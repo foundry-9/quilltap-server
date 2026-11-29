@@ -291,7 +291,10 @@ export function ThemeSelector({
         onUninstall={
           previewTheme?.source === 'bundle' ? () => handleUninstall(previewTheme.id) : undefined
         }
-        onExport={() => handleExport(previewThemeId === 'default' ? 'default' : previewThemeId ?? '')}
+        onExport={
+          // The built-in Default has no bundle to export, so it gets no button.
+          previewTheme?.source === 'bundle' ? () => handleExport(previewTheme.id) : undefined
+        }
       />
     </section>
   )

@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Theme preview hides Export for the built-in Default theme
+
+The preview window showed an Export button for the Default theme, which has no bundle, so pressing it always returned an error. The button is now passed only for bundle themes, as Uninstall already was. Fixes #377. Changed: `components/settings/appearance/ThemeSelector.tsx`, `help/themes.md`.
+
 #### Global search tag results open a real page and show a real count
 
 A tag result linked to `/gallery?tag=<name>`, a page that does not exist, and always read "Used 0 times". It now links to the Tags card (`/settings?section=tags`), and the count is the number of characters and listed chats that carry the tag. Fixes #376. Changed: `app/api/v1/ui/search/route.ts`, `help/search.md`. Test: `__tests__/unit/app/api/v1/ui/search/route.test.ts`.

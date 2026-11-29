@@ -54,7 +54,7 @@ Every theme card has a **Preview** button. It opens a full-page window so you ca
 - a gallery of the theme's images, including any page backgrounds, or a note that it has none;
 - a sheet of the theme's custom icons, each shown four ways (normal, muted, hovered, and on a colored button), or a note that it replaces none.
 
-At the top you can choose **Apply**, **Export**, or, for a theme you installed that is not in use, **Uninstall**. Close the window with the **×**, the Escape key, or a click outside it. Nothing changes until you press **Apply**.
+At the top you can choose **Apply**, **Export** (not shown for the built-in Default theme), or, for a theme you installed that is not in use, **Uninstall**. Close the window with the **×**, the Escape key, or a click outside it. Nothing changes until you press **Apply**.
 
 ## Install a theme from a file
 
@@ -102,7 +102,7 @@ To share a theme or keep a copy:
 2. Click **Export**.
 3. Save the `.qtap-theme` file.
 
-This works for any theme installed from a bundle, and gives you the bundle as installed. The built-in Default has no bundle, so there is nothing to export for it: its **Export** button is shown, but pressing it gives an error. To export a theme you are building, use **Export theme** or **Export draft** in the Atelier instead (see [Calliope's Atelier](theme-editor.md)).
+This works for any theme installed from a bundle, and gives you the bundle as installed. The built-in Default has no bundle, so there is nothing to export for it and its preview has no **Export** button. To export a theme you are building, use **Export theme** or **Export draft** in the Atelier instead (see [Calliope's Atelier](theme-editor.md)).
 
 ## Themes made for an earlier Quilltap
 
