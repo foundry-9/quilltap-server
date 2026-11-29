@@ -40,9 +40,8 @@ The Tasks Queue displays:
 
 **Queued Jobs:**
 
-- Jobs waiting to run
-- Estimated start time
-- Priority level
+- Jobs waiting to run, listed in the order they will be taken up
+- The station each belongs to (see [The Order of Service](#the-order-of-service))
 
 **Completed Jobs:**
 
@@ -64,7 +63,26 @@ At the top of the Tasks Queue card sits the **Simultaneous Labours** dial — a 
 - A stouter machine — a generous local model, or a cloud provider that tolerates a flurry of simultaneous requests — may be permitted up to **two-and-thirty**.
 - Slide it down to **one** when you would rather the works proceed in stately single file, sparing a modest backend from being overrun.
 
-Drag the slider and release; the new allowance takes hold within a breath or two — no restart required — and persists across restarts. Bear in mind that a single ravenous task type, set loose at a high allowance, may monopolise the works and leave lighter errands waiting their turn.
+Drag the slider and release; the new allowance takes hold within a breath or two — no restart required — and persists across restarts. Bear in mind that the dial counts errands of every rank alike, and that no errand, once begun, is turned out of its place for a grander one: should every hand be occupied when your chat wants a title, the title is taken up the moment the first hand falls free, and not before.
+
+## The Order of Service
+
+The household does not attend to its errands in the order they were handed in. Each task is assigned to one of four stations, and a free hand always goes first to the highest station with anything waiting; within a station, the oldest errand is served first. Every task in the queue wears its station as a small badge beside its name (hover over it for the particulars), and the list itself is arranged in the order the work will be taken up.
+
+| Station | What waits there |
+|---|---|
+| **Front of House** | Titles, scenery and portraits, scene-keeping, summaries and the Concierge's inspections: whatever the room is waiting to see. Attended to first. |
+| **The Card Catalogue** | The filing of conversations in the Scriptorium and the indexing of your document stores, that the stacks may be searched. Brisk work, done second. |
+| **The Parlour** | The autonomous rooms' own turns, and the memories made of a turn just played. These wait upon the two above. |
+| **The Cellar** | Rebuilds, tidying, the daily upkeep of the Commonplace Book and other long labours, taken up only when nothing else is asking. |
+
+Three consequences follow, and it is as well to know them in advance.
+
+- **A new chat's title and backdrop no longer queue behind the memory-making.** Ten memory errands may be waiting, and the title will still be the next thing begun.
+- **The Cellar is patient to a fault.** A regeneration of a long chat's memories, or the nightly maintenance, proceeds only while the stations above it stand empty. On a house kept perpetually busy (as many autonomous rooms running as there are hands, say) the Cellar's work may wait a very long while indeed; you will know it by a **Mem** or **Emb** chip that declines to fall. The remedy is more hands on the Simultaneous Labours dial, or a quieter hour.
+- **A first survey of a large document store holds up the Parlour** until its indexing is done, the Card Catalogue ranking above it.
+
+There are no levers here to pull. The stations are fixed, and a task cannot be promoted by hand.
 
 ## Task Types
 
@@ -255,11 +273,7 @@ One note on memory extraction in particular: a turn is extracted as a single pie
 - Let high-priority tasks complete
 - Restart system if needed
 
-**Task priority levels (if shown):**
-
-- **High:** Imports, critical operations
-- **Normal:** Most memory extraction
-- **Low:** Cleanup, analysis tasks
+**Which tasks give way to which** is settled by [The Order of Service](#the-order-of-service): what a chat is waiting to see comes first, and rebuilds and tidying come last.
 
 **To reduce system load:**
 

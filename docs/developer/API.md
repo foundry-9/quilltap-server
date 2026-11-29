@@ -7001,7 +7001,7 @@ tell that work passed through between two polls.
       "id": "job-uuid",
       "type": "MEMORY_EXTRACTION",
       "status": "pending",
-      "priority": 1,
+      "priority": 200,
       "estimatedTokens": 1500,
       "createdAt": "2025-01-19T10:00:00.000Z"
     }
@@ -7012,7 +7012,7 @@ tell that work passed through between two polls.
 
 #### `POST /api/v1/system/jobs`
 
-Enqueue a background job by hand (an operator tool; no UI calls it). Body (strict): `type` (a `BackgroundJobType`), `payload` (an object), optional `priority` (integer) and `maxAttempts` (integer 1–20). A malformed body is a `400`. The payload is not yet checked per job type. Answers `201 { jobId, message }`.
+Enqueue a background job by hand (an operator tool; no UI calls it). Body (strict): `type` (a `BackgroundJobType`), `payload` (an object), optional `lane` (`foreground`, `indexing`, `conversation` or `backfill`; default: the job type's lane from `lib/background-jobs/job-lanes.ts`) and `maxAttempts` (integer 1–20). The old `priority` field is gone; sending it is a `400`, as is any malformed body. The payload is not yet checked per job type. Answers `201 { jobId, message }`.
 
 #### `GET /api/v1/system/jobs/[id]`
 
@@ -7055,7 +7055,7 @@ Start or stop the background-job processor (no body). Formerly `POST ?action=tas
 
 #### `GET /api/v1/system/tools?action=tasks-queue`
 
-Get tasks queue status. The response includes `maxConcurrentJobs` — the current global background-job concurrency cap.
+Get tasks queue status. The response includes `maxConcurrentJobs` — the current global background-job concurrency cap. Each entry in `jobs` carries `priority` and `lane` (`foreground`, `indexing`, `conversation`, `backfill`, or `null` for a stored priority that names no lane). `jobs` is in the order the jobs will run: running jobs first, then claimable jobs by lane and age, then jobs not yet claimable (a retry in backoff, a held or paused job) by `scheduledAt`.
 
 #### `GET /api/v1/system/tools?action=job-concurrency`
 

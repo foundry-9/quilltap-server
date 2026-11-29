@@ -83,8 +83,9 @@ export function TasksQueueCard() {
         />
         <p className="qt-text-small qt-text-muted mt-1">
           How many background errands the engine may undertake at once. Four suits most
-          households; a stouter machine may shoulder up to two-and-thirty. Mind that a single
-          ravenous task type may then monopolise the works.
+          households; a stouter machine may shoulder up to two-and-thirty. Mind that an errand
+          once begun is never turned out for a grander one: the next free hand goes to the
+          highest station waiting.
         </p>
       </div>
 

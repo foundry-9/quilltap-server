@@ -205,7 +205,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
             await enqueueChatDangerClassification(
               settings.userId,
               { chatId: chat.id, connectionProfileId },
-              { priority: -2 }
+              { lane: 'backfill' }
             );
             chatsEnqueued++;
           } else if ((chat.messageCount ?? 0) > 50) {
@@ -213,7 +213,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
             await enqueueContextSummary(
               settings.userId,
               { chatId: chat.id, connectionProfileId, forceRegenerate: false },
-              { priority: -2 }
+              { lane: 'backfill' }
             );
             chatsEnqueued++;
           } else {
@@ -221,7 +221,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
             await enqueueChatDangerClassification(
               settings.userId,
               { chatId: chat.id, connectionProfileId },
-              { priority: -2 }
+              { lane: 'backfill' }
             );
             chatsEnqueued++;
           }

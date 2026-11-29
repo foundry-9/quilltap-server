@@ -69,6 +69,8 @@ interface DispatcherState {
   running: boolean;
   /** Last-read value of the `maxConcurrentJobs` instance setting. */
   maxInFlight: number;
+  /** The start-up lane re-ranking pass; claims wait for it to settle. */
+  laneNormalization?: Promise<void> | null;
 }
 
 declare global {
@@ -85,6 +87,7 @@ function getState(): DispatcherState {
       claiming: false,
       running: false,
       maxInFlight: DEFAULT_MAX_IN_FLIGHT,
+      laneNormalization: null,
     };
   }
   return globalThis.__quilltapJobDispatcher;
@@ -118,6 +121,17 @@ export function startDispatcher(): void {
   resetOrphanedJobs().catch(err => {
     log.error('Error resetting orphaned jobs at startup', { error: getErrorMessage(err) });
   });
+
+  // Re-rank rows an older build queued with a priority that is not a lane.
+  // pumpClaim waits on this, so nothing is claimed in the old order. A failure
+  // is logged and the dispatcher carries on.
+  // Dynamic import: queue-service imports the processor, which imports this.
+  state.laneNormalization = import('../queue-service')
+    .then(m => m.normalizeJobPriorities())
+    .then(() => undefined)
+    .catch(err => {
+      log.error('Error re-ranking queued jobs into lanes at startup', { error: getErrorMessage(err) });
+    });
 
   log.info('Dispatcher started', { pollIntervalMs: POLL_INTERVAL_MS, maxInFlight: state.maxInFlight });
 }
@@ -154,6 +168,9 @@ async function pumpClaim(): Promise<void> {
   if (!state.running || state.claiming) return;
   state.claiming = true;
   try {
+    // Never rejects (startDispatcher catches); a no-op once settled.
+    if (state.laneNormalization) await state.laneNormalization;
+
     // Refresh the global concurrency cap from the `maxConcurrentJobs` instance
     // setting before claiming. One indexed PK read per pump (every 2 s / on
     // wake / on job completion); a failure keeps the last-known value so the

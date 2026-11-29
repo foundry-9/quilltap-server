@@ -132,7 +132,7 @@ describe('runCharacterRename — execute', () => {
     // Staff message left untouched
     expect(messageUpdate).not.toHaveBeenCalledWith('chat-1', 'm2', expect.anything())
     // Archive re-render enqueued for the chat whose messages changed
-    expect(enqueueRenderMock).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', fullReembed: true })
+    expect(enqueueRenderMock).toHaveBeenCalledWith('user-1', { chatId: 'chat-1', fullReembed: true }, { lane: 'backfill' })
   })
 
   it('does not write when nothing matches', async () => {

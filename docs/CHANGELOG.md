@@ -4,6 +4,24 @@
 
 ### 4.15-dev
 
+#### Background jobs run in priority lanes
+
+Background jobs now run in four priority lanes. Titles, scene state, summaries, danger checks and images run before memory work; rebuilds and maintenance run last. Before, a chat's title and story background waited behind every queued memory job.
+
+- The lanes, in claim order: `foreground` (titles, scene state, context summaries, danger checks, story backgrounds, avatars, wardrobe pictures and announcements, the autonomous-room schedule tick), `indexing` (conversation rendering, chunk / mount / help-doc embeddings, refit, reapply-profile), `conversation` (autonomous-room turns, live memory extraction, Carina and established-fact memories), `backfill` (memory regenerates and maintenance, backfill and fold-catch-up extraction, memory embeddings, the reindex fan-out, summary regeneration, head-and-shoulders backfill, log cleanup). Within a lane, the oldest job runs first.
+- One table ranks every job type: `lib/background-jobs/job-lanes.ts`. A new job type without a lane is a type error. `newJobRow` in `queue-service.ts` is the only code that writes `background_jobs.priority`.
+- `EnqueueJobOptions.priority` is replaced by `lane`. A caller passes it only to demote work queued by a scan, start-up task or rebuild, or to give follow-on work the lane of the job that queued it. The scheduled danger scan, the start-up render reconcile, the re-render after a character rename, a character's "refresh archive", cold-chunk re-embedding and imported memory embeddings queue in `backfill`. A danger classification chained from a summary takes the summary job's lane; a render job's chunk embeddings take the render job's lane.
+- There is no reserved slot and no ageing. A running job is never pre-empted, so a title can still wait for a slot to free. A lower lane runs only when no higher lane has claimable work, so backfill can wait indefinitely on an instance that is always busy.
+- The autonomous-room schedule tick moved from near the bottom of the queue to `foreground`, so a memory backlog cannot make a scheduled room miss its slot.
+- When the job dispatcher starts, queued jobs left by an older build are re-ranked into their type's lane before anything is claimed. No migration.
+- The Tasks Queue card shows each task's lane by name (Front of House, The Card Catalogue, The Parlour, The Cellar) in place of the `P<n>` badge, and lists tasks in the order they will run. The detail view shows the lane in place of the priority number.
+- `GET /api/v1/system/tools?action=tasks-queue` returns `lane` on each job and sorts jobs in claim order. `POST /api/v1/system/jobs` takes `lane` in place of `priority`.
+- The `Background job enqueued` and `Claimed job` log lines include the lane.
+- New tests: the lane table, per-helper priority stamping, claim order and start-up re-ranking against real SQLite, and a guard that fails on a numeric job priority outside the two files above.
+- Docs: `BACKGROUND_JOBS_CHILD.md` (Concurrency), `rules/data-and-jobs.md`, `DDL.md`, `API.md`, `help/system-tasks-queue.md` (new "The Order of Service"). The spec moved to `features/complete/`.
+- The Tasks Queue card's caption under the Simultaneous Labours slider no longer says one task type can monopolise the queue.
+- Checked in a running instance (V4test); results are in the spec's status note.
+
 #### Refactor 4.12 and 4.13 closed: the last four specs
 
 The four refactor specs still open are done and moved to `docs/developer/features/complete/`: the 4.13 mount-index delete path, the 4.13 index, the 4.12 Salon stream frames (Phase 3) and the 4.12 browser family (Phases 4–5). `ROADMAP.md`, the 4.12 index and the documentation command's list are updated.

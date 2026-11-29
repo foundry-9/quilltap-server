@@ -57,7 +57,28 @@ Child → parent:
 
 A single global cap on in-flight jobs of any type, enforced in the dispatcher (`host/job-dispatcher.ts`). This replaced the old per-type caps. The cap is read live from the `maxConcurrentJobs` instance setting (via `getMaxConcurrentJobs()`); `DEFAULT_MAX_IN_FLIGHT = 4` is only the fallback when the setting is unreadable. (The earlier `chatSettings.memoryExtractionConcurrency` per-type slider is gone; a single instance-wide knob took its place.)
 
-**Trade-off**: a flat global cap means a burst of one job type starves others. Concretely, a full slate of concurrent maintenance jobs (long-running, read-heavy) will queue all memory-extraction work behind them. Memory extraction produces the memories that the next conversation will recall, so maintenance bursts can delay future memory availability by seconds-to-minutes. This is acceptable because (a) maintenance is rarely concurrent in normal operation, (b) the chat path doesn't depend on extraction completion to assemble its prompt, (c) per the design guidance, the chat path is OK getting "a little ahead of memory extraction." If this trade-off bites in practice, the fix is per-category caps (deferred follow-up), not raising the global cap.
+### Priority lanes
+
+Which queued job starts next is decided by its **lane**, stored in `background_jobs.priority`. `claimNextJob` takes the highest priority first and the oldest job within it. `lib/background-jobs/job-lanes.ts` is the one table that ranks every job type (it is a total `Record<BackgroundJobType, …>`, so an unranked type is a type error):
+
+| Lane | `priority` | What runs there |
+|---|---|---|
+| `foreground` | 400 | Titles, scene state, context summaries, danger checks, story backgrounds, avatars, wardrobe pictures and announcements, the autonomous-room schedule tick. |
+| `indexing` | 300 | Conversation rendering; chunk, mount and help-doc embeddings; refit, the reindex wrapper, reapply-profile. No chat-model calls. |
+| `conversation` | 200 | Autonomous-room turns, live memory extraction, Carina and established-fact memories. |
+| `backfill` | 100 | Memory regenerates and maintenance, backfill and fold-catch-up extraction, memory embeddings, the reindex fan-out, summary regeneration, head-and-shoulders backfill, log cleanup. |
+
+`newJobRow` in `queue-service.ts` is the only code that writes a priority; every insert path uses it. An enqueue takes its type's default lane unless it passes `EnqueueJobOptions.lane`, which is for two things only: demoting work a scheduled scan, start-up task or rebuild queued (`{ lane: 'backfill' }`), and passing a running job's own lane to its follow-on work (`{ lane: laneOfJob(job) }`). Nothing promotes; to rank a type higher, change the table. `job-lanes-guard.test.ts` fails on a numeric priority anywhere else.
+
+What the lanes do not do, by decision:
+
+- **No reserved slot.** Priority chooses among queued jobs; it never pre-empts a running one. If every slot is busy when a title is enqueued, the title starts when the first slot frees: seconds behind extraction or image jobs, up to about seven minutes behind a full slate of maintenance runs. Raising the cap shortens it.
+- **No ageing.** A lower lane runs only when no higher-lane job is claimable. On an instance whose higher lanes never empty (as many running rooms as slots, say), backfill waits indefinitely; it shows as a Mem or Emb chip that does not fall.
+- **Indexing outranks room turns and live memory**, so a first scan of a large store delays both until its embeddings drain.
+
+A FAILED job keeps its priority and returns to its lane when its backoff expires. When the dispatcher starts, `normalizeJobPriorities()` re-ranks any queued row (PENDING, FAILED, PAUSED) whose priority is not a lane value, such as rows an older build stamped 10, 0, −1 or −2, to its type's default lane; the claim loop waits for that pass. Design of record: [features/complete/jobs-4-15-priority-lanes.md](features/complete/jobs-4-15-priority-lanes.md).
+
+**Trade-off of the flat cap**: the cap counts jobs of every lane together, so slots already in use are not freed for higher-lane work. A full slate of running maintenance jobs holds every slot until one finishes, whatever is queued behind them. This is accepted: maintenance is rarely concurrent in normal operation, and the chat path does not depend on any background job to assemble its prompt.
 
 ## Batched writes and read-your-writes
 

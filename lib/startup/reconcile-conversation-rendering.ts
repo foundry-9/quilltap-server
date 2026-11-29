@@ -208,7 +208,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
 
   for (const row of rows) {
     try {
-      const { isNew } = await enqueueConversationRender(row.userId, { chatId: row.chatId });
+      const { isNew } = await enqueueConversationRender(row.userId, { chatId: row.chatId }, { lane: 'backfill' });
       if (isNew) {
         result.enqueued++;
       } else {

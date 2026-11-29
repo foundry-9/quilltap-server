@@ -378,7 +378,7 @@ async function enqueueImportedMemoryEmbeddings(
         entityId: ref.id,
         characterId: ref.characterId,
         profileId: profile.id,
-      });
+      }, { lane: 'backfill' });
       if (result.isNew) enqueued++;
     } catch (error) {
       moduleLogger.warn('Failed to enqueue embedding job for imported memory', {

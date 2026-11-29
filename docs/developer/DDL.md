@@ -1750,7 +1750,7 @@ CREATE TABLE "background_jobs" (
   "type" TEXT NOT NULL,
   "status" TEXT DEFAULT 'PENDING',
   "payload" TEXT DEFAULT '{}',
-  "priority" INTEGER DEFAULT 0,
+  "priority" INTEGER DEFAULT 0,                   -- a lane from lib/background-jobs/job-lanes.ts: 400 foreground, 300 indexing, 200 conversation, 100 backfill
   "attempts" INTEGER DEFAULT 0,
   "maxAttempts" INTEGER DEFAULT 3,
   "lastError" TEXT,
@@ -1766,6 +1766,8 @@ CREATE INDEX "idx_background_jobs_scheduledAt" ON "background_jobs" ("scheduledA
 CREATE INDEX "idx_background_jobs_status" ON "background_jobs" ("status");
 CREATE INDEX "idx_background_jobs_userId" ON "background_jobs" ("userId");
 ```
+
+`priority` is a lane value, written only by `newJobRow` (`lib/background-jobs/queue-service.ts`). The claimer orders by `priority DESC, createdAt ASC`. The column default of 0 is never used by an insert; a queued row holding any value that is not a lane (one an older build wrote) is re-ranked when the dispatcher starts.
 
 ### embedding_profiles
 

@@ -158,6 +158,27 @@ describe('TasksQueueCard', () => {
     )
   })
 
+  it("shows a task's lane by name, and no badge for a priority that is not a lane", async () => {
+    const [job] = defaultQueue.jobs
+    await renderQueueCard([{
+      ...defaultQueue,
+      jobs: [
+        { ...job, id: 'job-title', typeName: 'Title Update', priority: 400 },
+        { ...job, id: 'job-memory', priority: 200 },
+        { ...job, id: 'job-legacy', typeName: 'Legacy Row', priority: 0 },
+      ],
+    }])
+
+    await waitFor(() => {
+      expect(screen.getByText('Front of House')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Front of House')).toHaveAttribute('title', expect.stringContaining('Attended to first'))
+    expect(screen.getByText('The Parlour')).toBeInTheDocument()
+    expect(screen.queryByText(/^P\d/)).not.toBeInTheDocument()
+    expect(screen.queryByText('The Cellar')).not.toBeInTheDocument()
+    expect(screen.queryByText('The Card Catalogue')).not.toBeInTheDocument()
+  })
+
   it('sends start action and refreshes queue status', async () => {
     const fetchMock = await renderQueueCard()
 

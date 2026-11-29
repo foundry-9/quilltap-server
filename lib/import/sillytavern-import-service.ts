@@ -638,7 +638,6 @@ async function queueMemoryExtractionJobs(
     chatId,
     profileSource.connectionProfileId,
     turns,
-    { priority: 0 },
   )
 
   ensureProcessorRunning()

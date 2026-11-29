@@ -146,7 +146,6 @@ export async function handleQueueMemories(
     chatId,
     connectionProfileId,
     batchEntries,
-    { priority: 0 },
   );
 
   ensureProcessorRunning();

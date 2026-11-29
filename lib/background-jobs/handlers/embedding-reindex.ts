@@ -28,7 +28,7 @@
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import type { EmbeddingReindexAllPayload } from '../queue-service';
+import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
 import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
@@ -53,26 +53,14 @@ function embeddingMatchesDim(
 }
 
 /**
- * Build a raw job record ready for batch insert.
+ * Build a job row ready for batch insert. The whole fan-out is a rebuild, so
+ * every row goes to the backfill lane whatever its entity type.
  */
 function buildJobRecord(
   userId: string,
   payload: Record<string, unknown>,
 ): Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> {
-  const now = new Date().toISOString();
-  return {
-    userId,
-    type: 'EMBEDDING_GENERATE',
-    status: 'PENDING',
-    payload,
-    priority: 0,
-    attempts: 0,
-    maxAttempts: 3,
-    lastError: null,
-    scheduledAt: now,
-    startedAt: null,
-    completedAt: null,
-  };
+  return newJobRow(userId, 'EMBEDDING_GENERATE', payload, { lane: 'backfill' });
 }
 
 /**

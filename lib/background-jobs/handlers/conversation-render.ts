@@ -12,6 +12,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { enqueueEmbeddingGenerate } from '../queue-service';
+import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
 
 const logger = createServiceLogger('ConversationRenderHandler');
@@ -101,7 +102,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
             entityId: chunkId,
             chatId: payload.chatId,
             profileId: defaultProfile.id,
-          });
+          }, { lane: laneOfJob(job) }); // a backfill render's chunks stay in backfill
         }
       } else {
         logger.debug('[ConversationRender] No default embedding profile; chunks left for the startup reconcile', {

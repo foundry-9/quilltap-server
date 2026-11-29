@@ -446,7 +446,7 @@ export async function runCharacterRename(
       // a pending render job for the chat is reused rather than duplicated).
       if (messageUpdates.length > 0) {
         try {
-          await enqueueConversationRender(userId, { chatId, fullReembed: true });
+          await enqueueConversationRender(userId, { chatId, fullReembed: true }, { lane: 'backfill' });
         } catch (err) {
           logger.warn('[CharacterRename] Failed to enqueue archive re-render', {
             characterId,

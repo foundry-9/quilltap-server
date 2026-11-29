@@ -1,6 +1,16 @@
 # Background jobs: priority lanes
 
-Status: **specified, not implemented** (written 2026-11-29 against 4.15.0-dev.115).
+Status: **implemented and checked live 2026-11-29** (4.15-dev).
+
+Live check (§12, V4test on :3005): with a 75-job backfill extraction backlog queued, a turn at title checkpoints 2 and 3 had its `TITLE_UPDATE`, `SCENE_STATE_TRACKING`, `CONVERSATION_RENDER`, chunk embeddings and live `MEMORY_EXTRACTION` claimed in that order ahead of the remaining backlog, at four slots and at one slot (each within one slot's wait, about 2.5 s). The schedule tick also jumped the backlog. The Tasks Queue listing showed the same order with lane names, and the card showed the lane badge. Seven paused rows inserted with priorities 0, −1, −2 and 10 were re-ranked at the next start (`Re-ranked queued jobs into lanes`: 3 foreground, 1 indexing, 1 conversation, 2 backfill); a row already at 100 was untouched. Not observed: `STORY_BACKGROUND_GENERATION`, because story backgrounds are switched off in V4test, so the title job queued none; its rank is covered by the real-SQLite claim-order test.
+
+Implementation notes, where the code differs from or settles something in this spec:
+
+- `refresh-archive` in `app/api/v1/characters/[id]/handlers/post.ts` (§5.4, "decide on reading the handler") re-renders every chat a character is in, so it queues in backfill.
+- The claim-order and `normalizeJobPriorities` real-SQLite tests are in a new file beside the one §9 names, `job-lanes-real-sqlite.test.ts`, because they need the repository factory mocked.
+- The single-job endpoint (`GET /api/v1/system/jobs/[id]`) returns the raw row, so the card derives the lane from `priority` with `laneDisplayForPriority`; the queue listing still carries `lane`.
+- The dispatcher's claim loop waits for the start-up re-ranking pass to settle, which is how "before the first claim" (§6) is kept.
+- `SillyTavern` import and "queue memories" passed `{ priority: 0 }` to `enqueueMemoryExtractionBatch`; both now pass nothing.
 
 ## 1. Problem
 
