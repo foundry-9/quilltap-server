@@ -4,6 +4,15 @@
 
 ### 4.15-dev
 
+#### A chat set to "No Template" keeps no template
+
+Every reply path treated a chat with no roleplay template as "not set yet", applied the project default or the global default, and saved it onto the chat. Choosing "No Template" in the sidebar or on the New Chat form was undone by the next reply.
+
+- `getRoleplayTemplate` now reads only the chat's own `roleplayTemplateId`. Null means no template. It no longer writes to the chat.
+- Defaults are applied once, at creation (`lib/chat/opening/defaults.ts`, unchanged). SillyTavern chat import now stamps the global default at import, since the reply path no longer does it.
+- Existing chats whose template is null stay without one until a template is picked in the sidebar. There is no migration.
+- Fixes #368. Changed: `lib/services/chat-message/participant-resolver.service.ts`, its three callers, `lib/import/sillytavern-import-service.ts`, `help/roleplay-templates.md`.
+
 #### Help chats no longer accept an unused `fileIds`
 
 `POST /api/v1/help-chats/[id]/messages` accepted `fileIds`, and the Help streaming hook could send them, but the help-chat service never read them and the Help dialog has no way to attach a file. The field is removed from the route schema, `HelpChatSendOptions` and `useHelpChatStreaming`. The Help dialog stays text-only, as `help/help-chat.md` says. The Brahma Console and Calliope composers keep their attachments. Fixes #367. Changed: `app/api/v1/help-chats/[id]/messages/route.ts`, `lib/services/help-chat/types.ts`, `components/help-chat/hooks/useHelpChatStreaming.ts`, `components/help-chat/HelpChatDialog.tsx`, `docs/developer/API.md`.

@@ -207,13 +207,7 @@ export async function generateInSceneVoicedLine(
       description: resolvedIdentity.description,
     }
 
-    const roleplayTemplate = await getRoleplayTemplate(
-      repos,
-      chat,
-      chatSettings
-        ? { defaultRoleplayTemplateId: chatSettings.defaultRoleplayTemplateId ?? undefined }
-        : null,
-    )
+    const roleplayTemplate = await getRoleplayTemplate(repos, chat)
 
     // Taboo and standing instructions are style guidance, not payload — the
     // turn path tolerates a failed read and so does this.

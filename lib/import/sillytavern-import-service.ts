@@ -17,6 +17,25 @@ import { enrichWithDefaultImage } from '@/lib/api/middleware/enrichment'
 
 const importLogger = logger.child({ module: 'sillytavern-import' })
 
+/**
+ * The roleplay template an imported chat starts on: the user's global default,
+ * if it still exists. Stamped here because a chat's template is fixed when the
+ * chat is made — a reply never inherits a default onto a null (#368).
+ */
+async function importedChatRoleplayTemplateId(
+  repos: RepositoryContainer,
+  userId: string,
+): Promise<string | null> {
+  const defaultId = (await repos.chatSettings.findByUserId(userId))?.defaultRoleplayTemplateId
+  if (!defaultId) return null
+  const template = await repos.roleplayTemplates.findById(defaultId)
+  importLogger.debug('Resolved the default roleplay template for an imported chat', {
+    defaultRoleplayTemplateId: defaultId,
+    found: !!template,
+  })
+  return template ? defaultId : null
+}
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -335,6 +354,7 @@ export async function importMultiCharacterChat(
     userId,
     participants,
     title: chatTitle,
+    roleplayTemplateId: await importedChatRoleplayTemplateId(repos, userId),
     sillyTavernMetadata: chatMetadata,
     tags: Array.from(tagIds),
     messageCount: 0,
@@ -521,6 +541,7 @@ export async function importLegacyChat(
     userId,
     participants,
     title: title || `Chat with ${character.name}`,
+    roleplayTemplateId: await importedChatRoleplayTemplateId(repos, userId),
     sillyTavernMetadata: importedData.metadata || null,
     tags: Array.from(tagIds),
     messageCount: importedData.messages.length,

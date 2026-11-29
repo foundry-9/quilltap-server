@@ -72,7 +72,7 @@ A chat gets its template in this order, from most specific to least:
 3. Your global default template. Set it in Settings under **Roleplay Templates**.
 4. None, if no default is set.
 
-Changing a default affects only chats created afterward. A chat that has no template at the moment of a reply picks up the project default, or else the global default, and keeps it from then on.
+Changing a default affects only chats created afterward. The default is applied once, when the chat is created (or imported from SillyTavern, which uses the global default). A chat set to **No Template** stays that way until you pick a template in its sidebar.
 
 ## Narration delimiters
 
@@ -124,7 +124,7 @@ Built-in templates carry a **Built-in** badge, cannot be edited or deleted, and 
 
 **New chats do not use my default.** Defaults apply only to chats created after you set them, and a project's default wins over the global one.
 
-**I chose No Template, but the chat has a template again.** If a default is set, a chat with no template picks the default up on its next reply. To have no template, set the global default to **None (no formatting template)** and leave any project default on **Inherit from global default**.
+**An older chat has no template although a default is set.** Defaults are applied when a chat is created, not afterward. Pick a template for the chat in its sidebar.
 
 **I deleted a template and my chat lost its formatting.** A chat that points at a deleted template gets no template instructions. Choose another template for the chat.
 

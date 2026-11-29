@@ -44,7 +44,7 @@ Good to know:
 
 There is no Save button. The change is saved as soon as you choose, the list is disabled for a moment while it saves, and a message confirms "Roleplay template updated". If saving fails, a message says so and the list returns to the previous template. Try again.
 
-**No Template** lasts only while no default exists. If your project or global default is set, Quilltap fills the empty slot with that default the next time a character replies, and the list then shows it. See the troubleshooting section below.
+**No Template** stays in force until you pick a template again. A project or global default is applied only when a chat is created, so it does not replace your choice later.
 
 The same section also holds the other per-chat settings, such as the project, the image provider, the story's clock and the **Tools…** and **Run Tool…** buttons.
 
@@ -91,7 +91,7 @@ To go back to the default in an existing chat, pick the same template in the **R
 
 **My template is not in the list.** Reload the page. Check it was saved under **My Templates** in Settings, in the **Characters & Prompts** group.
 
-**I chose No Template, but a template came back.** If you have a default template set, a chat with no template picks the default up again on its next reply. To keep a chat without a template, set your global default to **None (no formatting template)**, and leave the project's **Default Roleplay Template** on **Inherit from global default**.
+**An older chat has no template although a default is set.** Defaults are applied when a chat is created, not afterward. Choose a template in the **Roleplay Template** list.
 
 **The template disappeared after I deleted it.** A deleted template cannot be applied. Pick another in the **Roleplay Template** list.
 

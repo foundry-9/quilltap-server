@@ -691,7 +691,7 @@ async function processMessage(
     routeVia: dangerState.effectiveProfile.id !== connectionProfile.id ? 'concierge' : 'primary',
   }
 
-  const roleplayTemplate = await getRoleplayTemplate(repos, chat, chatSettings ? { defaultRoleplayTemplateId: chatSettings.defaultRoleplayTemplateId ?? undefined } : null)
+  const roleplayTemplate = await getRoleplayTemplate(repos, chat)
   const imageProfile = imageProfileId ? await repos.imageProfiles.findById(imageProfileId) : null
   const participantCharacters = isMultiCharacter
     ? (await loadAllParticipantData(repos, chat, character)).participantCharacters

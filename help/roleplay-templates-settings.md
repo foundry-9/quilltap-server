@@ -24,7 +24,7 @@ What the default does and does not do:
 - It applies only to chats you create afterward. Existing chats keep their own template.
 - Any chat can override it. You can pick a different template on the **New Chat** form or later in the chat's sidebar.
 - A project can have its own default, which wins over this one for chats created in that project.
-- A chat that has no template when it replies picks up the default and keeps it.
+- The default is applied when a chat is created. A chat set to **No Template** keeps no template, and changing the default does not change existing chats.
 
 Change the default when you start a new kind of project, or when you have made a template you now prefer.
 
