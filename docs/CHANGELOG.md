@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Removed the Cheap LLM "Embedding Provider" radio
+
+The Cheap LLM settings card had an "Embedding Provider" choice (Same Provider, OpenAI, Local) that saved but was never read. Embeddings always come from the default embedding profile. The radio is removed, along with `cheapLLMSettings.embeddingProvider` and `EmbeddingProviderEnum` in the settings schema. The value is one key in a JSON column, so there is no migration; a stored or backed-up key is ignored. Fixes #365. Changed: `components/settings/chat-settings/CheapLLMSettings.tsx`, `lib/schemas/settings.types.ts`, `help/chat-settings-ai-services.md`, `docs/developer/API.md`, `docs/developer/DDL.md`.
+
 #### Removed two settings nothing used
 
 - `sidebarWidth` (chat settings): no screen set it and nothing read it to size a sidebar. Removed from the settings schema, the Help assistant's appearance report and the API docs. New migration `drop-chat-settings-sidebar-width-v1` drops the `chat_settings.sidebarWidth` column. An older backup that still carries the key restores normally; the key is ignored.

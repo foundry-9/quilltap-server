@@ -34,7 +34,6 @@ export function defaultChatSettings(userId: string): Omit<ChatSettings, 'id' | '
       strategy: 'PROVIDER_CHEAPEST',
       fallbackToLocal: true,
       allowCheapFallback: false,
-      embeddingProvider: 'OPENAI',
     },
     themePreference: {
       activeThemeId: null,

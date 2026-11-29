@@ -184,7 +184,6 @@ const WIDENED_CONCIERGE_OVERRIDE = 'UNCENSORED'
 const NEW_CHEAP_LLM_SETTINGS = {
   strategy: 'PROVIDER_CHEAPEST',
   fallbackToLocal: true,
-  embeddingProvider: 'OPENAI',
   allowCheapFallback: true,
 }
 

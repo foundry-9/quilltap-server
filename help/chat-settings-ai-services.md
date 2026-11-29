@@ -28,7 +28,6 @@ Other fields on the card:
 - **Green Room Wardrobe Model (Optional)**: when a character is left to choose their own opening outfit, the cheap model chooses unless you name a different profile here. Matching clothes to a scene is a matter of taste, so you may prefer a stronger model. It makes one call per character each time the character arrives in a chat. See [Wardrobe](wardrobe.md).
 - **Fallback to Local** (on by default): if an Ollama profile exists and is reachable, background work uses it ahead of the provider's cheapest model, unless a profile is named above.
 - **Allow a Similar-Tier Stand-In** (off by default): see the next section.
-- **Embedding Provider** (**Same Provider**, **OpenAI** or **Local**): the card shows this choice, but nothing in Quilltap reads it. Memory and search use the embedding profile you set up under [Embedding Profiles](embedding-profiles.md), so changing this choice has no effect.
 
 The [Almanack](the-almanack.md) shows which profile and model background work will actually use, so you can check the result of these settings.
 

@@ -64,7 +64,6 @@ describe('PUT /api/v1/settings/chat — patch schema', () => {
       cheapLLMSettings: {
         strategy: 'USER_DEFINED',
         fallbackToLocal: true,
-        embeddingProvider: 'OPENAI',
         allowCheapFallback: false,
       },
     })

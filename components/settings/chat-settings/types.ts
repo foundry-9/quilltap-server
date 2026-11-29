@@ -62,7 +62,6 @@ function chatSettingDefault<K extends keyof ChatSettingsShape>(key: K): z.output
 export type { AvatarDisplayMode, ImpersonationVoiceMode }
 export type {
   CheapLLMStrategy,
-  EmbeddingProvider,
   MemoryCascadeAction,
   TimestampFormat,
   TimestampMode,

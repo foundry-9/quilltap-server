@@ -43,8 +43,6 @@ export type ContextCompressionSettings = z.infer<typeof ContextCompressionSettin
 export const CheapLLMStrategyEnum = z.enum(['USER_DEFINED', 'PROVIDER_CHEAPEST', 'LOCAL_FIRST']);
 export type CheapLLMStrategy = z.infer<typeof CheapLLMStrategyEnum>;
 
-export const EmbeddingProviderEnum = z.enum(['SAME_PROVIDER', 'OPENAI', 'LOCAL']);
-export type EmbeddingProvider = z.infer<typeof EmbeddingProviderEnum>;
 
 export const CheapLLMSettingsSchema = z.object({
   /** Strategy for selecting the cheap LLM provider */
@@ -55,8 +53,6 @@ export const CheapLLMSettingsSchema = z.object({
   defaultCheapProfileId: UUIDSchema.nullable().optional(),
   /** Whether to fall back to local models if available */
   fallbackToLocal: z.boolean().default(true),
-  /** Provider for generating embeddings */
-  embeddingProvider: EmbeddingProviderEnum.default('OPENAI'),
   /**
    * Whether a cheap-LLM route with no connection profile behind it — a
    * pure-local Ollama pick, or a provider-cheapest synthesis — may have a
@@ -837,7 +833,6 @@ export const ChatSettingsSchema = z.object({
     strategy: 'PROVIDER_CHEAPEST',
     fallbackToLocal: true,
     allowCheapFallback: false,
-    embeddingProvider: 'OPENAI',
   }),
   /** Profile ID to use for image description fallback (when provider doesn't support images) */
   imageDescriptionProfileId: UUIDSchema.nullable().optional(),

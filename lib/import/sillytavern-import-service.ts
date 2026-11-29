@@ -591,7 +591,6 @@ async function triggerTitleGenerationAsync(
     defaultCheapProfileId: null,
     fallbackToLocal: true,
     allowCheapFallback: false,
-    embeddingProvider: 'SAME_PROVIDER' as const,
   }
 
   const allProfiles = await repos.connections.findByUserId(userId)

@@ -3,7 +3,7 @@
 import { useId } from 'react'
 import { SettingsCard } from '@/components/ui/SettingsCard'
 import { ProfileOption } from '@/components/ui/ProfileOption'
-import type { ChatSettings, CheapLLMSettings as CheapLLMSettingsType, ConnectionProfile, CheapLLMStrategy, EmbeddingProvider } from './types'
+import type { ChatSettings, CheapLLMSettings as CheapLLMSettingsType, ConnectionProfile, CheapLLMStrategy } from './types'
 
 export interface CheapLLMSettingsProps {
   settings: ChatSettings
@@ -176,41 +176,6 @@ export function CheapLLMSettings({
             </div>
           </div>
         </label>
-
-        {/* Embedding Provider */}
-        <div>
-          <span id={`${id}-embedding-provider`} className="block qt-text-label mb-2">
-            Embedding Provider
-          </span>
-          <div className="space-y-2" role="radiogroup" aria-labelledby={`${id}-embedding-provider`}>
-            {[
-              { value: 'SAME_PROVIDER' as EmbeddingProvider, label: 'Same Provider', description: 'Use embeddings from the same provider as the cheap LLM' },
-              { value: 'OPENAI' as EmbeddingProvider, label: 'OpenAI', description: 'Use OpenAI for embeddings' },
-              { value: 'LOCAL' as EmbeddingProvider, label: 'Local', description: 'Use local Ollama embeddings' },
-            ].map((provider) => (
-              <label
-                key={provider.value}
-                className="flex items-start gap-3 p-3 border qt-border-default rounded qt-hover-accent cursor-pointer transition-colors"
-              >
-                <input
-                  type="radio"
-                  name="embeddingProvider"
-                  value={provider.value}
-                  checked={settings?.cheapLLMSettings.embeddingProvider === provider.value}
-                  onChange={() => onUpdate({ embeddingProvider: provider.value })}
-                  disabled={saving}
-                  className="mt-1"
-                />
-                <div className="flex-1">
-                  <div className="font-medium text-sm">{provider.label}</div>
-                  <div className="qt-text-xs">
-                    {provider.description}
-                  </div>
-                </div>
-              </label>
-            ))}
-          </div>
-        </div>
 
         {/* Embedding profile is managed globally via Embedding Profiles — the default profile is always used */}
       </div>

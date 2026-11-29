@@ -118,7 +118,7 @@ describe('ChatSettingsRepository — a stored row with a refused value (#120)', 
     const newer = {
       ...INVALID_ROW,
       id: '33333333-3333-4333-8333-333333333333',
-      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true, allowCheapFallback: false, embeddingProvider: 'OPENAI' },
+      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true, allowCheapFallback: false },
       composerEmoji: false,
       updatedAt: '2026-02-01T00:00:00.000Z',
     }

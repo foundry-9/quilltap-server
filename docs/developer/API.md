@@ -475,8 +475,7 @@ Get chat settings for the current user. A user with no saved settings gets the d
   "tagStyles": {},
   "cheapLLMSettings": {
     "strategy": "PROVIDER_CHEAPEST",
-    "fallbackToLocal": true,
-    "embeddingProvider": "OPENAI"
+    "fallbackToLocal": true
   },
   "imageDescriptionProfileId": null,
   "themePreference": {
@@ -524,7 +523,6 @@ Update chat settings.
   "cheapLLMSettings": {
     "strategy": "USER_DEFINED" | "PROVIDER_CHEAPEST" | "LOCAL_FIRST",
     "fallbackToLocal": true,
-    "embeddingProvider": "SAME_PROVIDER" | "OPENAI" | "LOCAL",
     "outfitSelectionProfileId": "profile-uuid" | null
   },
   "imageDescriptionProfileId": "profile-uuid" | null,
