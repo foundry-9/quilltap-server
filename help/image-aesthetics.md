@@ -17,6 +17,8 @@ There are two instructions, because the look of a place and the look of a person
 
 Each field accepts Markdown text. Quilltap uses roughly the first 4,000 characters of each, so keep them short and concrete.
 
+Name the medium. For story backgrounds and `generate_image` pictures, a model writes the final image prompt, and it words the prompt to suit the medium you name. For a painted or drawn medium ("watercolor", "ink illustration") it describes brushwork, line and palette. For a photographic one ("35mm film photograph") it describes the lens, depth of field and grain. If you name no medium, it adds none and describes only the light, the materials and the composition.
+
 ## Setting them
 
 1. Open **Settings** and choose the **Images** group.

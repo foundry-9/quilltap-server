@@ -70,6 +70,23 @@ Respond with only the description text.`
 /**
  * Image prompt crafting prompt template
  */
+/**
+ * How a finished image prompt should be written, whatever it depicts. Shared by
+ * both crafters (`craftImagePrompt`, `craftStoryBackgroundPrompt`) so the two
+ * cannot drift; each adds its own ordering rule, because what leads differs (the
+ * people in a scene picture, the place in a background).
+ *
+ * Exported for the tests that pin it into both system prompts.
+ */
+export const IMAGE_PROMPT_CRAFT_RULES = `PROMPT CRAFT:
+- Image models weigh the opening words most and may cut a long prompt short. Put what the picture must get right first and incidental detail last.
+- State what is in the picture. Never write a negative ("no blur", "no clutter", "without people"); describe the positive instead ("crisp focus from foreground to background", "an uncluttered oak desk", "an empty street"). A guideline given to you as a prohibition is still binding: honor it through what you choose to describe.
+- Give each figure or important object its own sentence or clause, with its own place in the frame (left, right, foreground, behind) and its own colors, so no two subjects merge.
+- Never use empty quality words: "photorealistic", "hyperdetailed", "ultra-detailed", "masterpiece", "best quality", "high quality", "8k", "award-winning", "stunning". Describe the concrete property you mean instead.
+- Light always has a source, a direction and a hardness ("diffused overcast daylight from the upper left", "one hard-edged lamp behind the figures"), never just "dramatic lighting" or "beautiful light".
+- Name the finish of the surfaces that matter: matte, brushed metal, woven linen, wet stone, aged patina.
+- Match the rendering language to the medium. For a painted, drawn or illustrated medium, describe that medium's own properties (brushwork, line weight, wash, palette) and use no camera or lens terms. For a photographic medium, describe the photograph: lens feel (wide, normal, portrait telephoto), depth of field, film grain. If no medium is given, do not invent one: keep to light, material and composition.`
+
 const IMAGE_PROMPT_CRAFTING_PROMPT = `You are an expert image prompt writer. Your job is to craft coherent, well-structured image generation prompts by integrating physical descriptions of people into a scene description.
 
 You will receive:
@@ -86,13 +103,14 @@ Your task is to write a SINGLE COHERENT PARAGRAPH that:
 4. If a style trigger phrase is provided, incorporates it naturally (typically at the beginning of the prompt)
 
 CRITICAL WRITING GUIDELINES:
-- Write in a cinematic, descriptive style suitable for image generation
+- Write plain, concrete descriptive prose suitable for image generation
+- Order the prompt: the people and what they are doing first (after the style trigger phrase, if there is one), then the medium or style, then the light and the setting, then secondary details
 - If a person's gender is specified (e.g., [man] or [woman]), ALWAYS refer to them using that gender term (e.g., "a man with...", "a woman with...")
 - If an entity is marked [not humanoid], it has NO head, face, neck, shoulders, torso, arms, legs or any human or humanoid body. Describe only the form its description gives, never call it a man, woman or person, and never imply a body part it lacks
 - Introduce people with phrases like "A young woman with...", "Beside her, a middle-aged man with..."
 - NEVER just concatenate descriptions - write flowing prose that a human would write
 - Use transitional phrases to connect people: "sitting on the lap of", "next to", "holding hands with", etc.
-- Keep the scene context (location, mood, lighting) as a frame around the people descriptions
+- Keep the scene context (location, mood, lighting) in the prompt, after the people it surrounds
 - Each person must be clearly distinct and identifiable in the description
 
 STYLE TRIGGER PHRASE:
@@ -104,10 +122,13 @@ AESTHETIC & DEPICTION GUIDELINES:
 - You may receive an overall image aesthetic and/or a character depiction aesthetic. Apply these as the consistent visual style for the whole image (medium, era, palette, rendering).
 - You may also receive per-character depiction guidelines. These are MANDATORY, binding constraints for the named character and OVERRIDE the general aesthetic wherever they conflict. Never omit, soften, or contradict them.
 
+${IMAGE_PROMPT_CRAFT_RULES}
+
 STRUCTURE EXAMPLE:
 BAD (concatenated): "Woman with red hair, hazel eyes, fair skin. sitting on Man with gray hair, glasses, plaid shirt.'s lap on a bench"
-GOOD (coherent): "On a sunlit park bench, a young woman with flowing red-orange hair and warm hazel eyes sits comfortably on the lap of a middle-aged man wearing rectangular glasses and a cozy sweater vest. Dappled light filters through the leaves above them."
-GOOD (with trigger): "DB4RZ Daubrez style painting of a sunlit park bench scene, where a young woman with flowing red-orange hair..."
+BAD (empty words and negatives): "Photorealistic, hyperdetailed image of a couple on a bench, beautiful lighting, no blur, no other people"
+GOOD (coherent): "A young woman with flowing red-orange hair and warm hazel eyes sits on the lap of a middle-aged man in rectangular glasses and a knitted wool sweater vest, the two of them on a weathered wooden park bench. Low afternoon sun from the right filters through the leaves above and dapples their shoulders; the gravel path behind them lies empty."
+GOOD (with trigger): "DB4RZ Daubrez style painting of a young woman with flowing red-orange hair seated on the lap of a middle-aged man..."
 
 For the descriptions:
 - Use the most detailed tier that fits within the limit
@@ -275,8 +296,9 @@ CRITICAL GUIDELINES:
 - Characters should be described briefly, focusing on visual traits (hair color, clothing style, notable features)
 - Focus on atmospheric qualities: lighting, weather, time of day, mood
 - Include environmental details: location type, architectural elements, nature
-- Avoid cluttered compositions - keep it visually calm for use as a background
-- Write in a flowing, descriptive style suitable for image generation`
+- Keep the composition visually calm and uncluttered for use as a background
+- Order the prompt: the place and its light first, then the figures and where each stands, then the medium or style, then secondary details
+- Write plain, concrete descriptive prose suitable for image generation`
 
 /**
  * Appended to a character's description when the Concierge's appearance pass
@@ -328,10 +350,13 @@ const STORY_BACKGROUND_PROMPT_TAIL = `AESTHETIC & DEPICTION GUIDELINES:
 - You may also receive per-character depiction guidelines. These are MANDATORY, binding constraints for the named character and OVERRIDE the general aesthetic wherever they conflict. Never omit, soften, or contradict them.
 
 GOOD EXAMPLE OUTPUT:
-"A misty forest clearing at twilight. A woman with flowing dark hair in a simple dress stands near a weathered stone bridge at the left of the frame, a man in traveler's clothes paused at the right edge. Soft golden light filters through ancient oaks; fog drifts across the mossy ground; fireflies just beginning to glow. Painterly, calm, atmospheric."
+"A misty forest clearing at twilight, low golden light slanting from the right through ancient oaks. At the left of the frame a woman with flowing dark hair in a simple linen dress stands near a weathered stone bridge; at the right edge a man in a traveler's wool cloak has paused. Fog drifts across the mossy ground and the first fireflies glow. Loose painterly brushwork in muted greens and gold."
 
 BAD EXAMPLE OUTPUT:
-"Close-up of two people talking face-to-face in the center of the frame, the woman's smile filling most of the image, fine detail on her green eyes."`
+"Close-up of two people talking face-to-face in the center of the frame, the woman's smile filling most of the image, fine detail on her green eyes."
+
+BAD EXAMPLE OUTPUT (empty words and negatives):
+"A stunning, hyperdetailed forest scene with two people, dramatic lighting, no clutter, no blur."`
 
 /** Worked intimate-scene example matching the concealed guidance. */
 const STORY_BACKGROUND_CONCEALED_EXAMPLE = `INTIMATE-SCENE EXAMPLE:
@@ -373,6 +398,7 @@ function buildStoryBackgroundPrompt(uncensoredImageTarget: boolean, hasKnownThin
   return [
     STORY_BACKGROUND_PROMPT_HEAD,
     intimacy,
+    IMAGE_PROMPT_CRAFT_RULES,
     STORY_BACKGROUND_PROMPT_TAIL,
     ...(hasKnownThings ? [STORY_BACKGROUND_KNOWN_THINGS] : []),
     example,

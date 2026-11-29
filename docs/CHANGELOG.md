@@ -4,6 +4,20 @@
 
 ### 4.15-dev
 
+#### Image prompts are written most-important-first, in positive and concrete terms
+
+The two models that write image prompts (for `generate_image` pictures and for story backgrounds) follow a new shared set of rules.
+
+- Order: a `generate_image` prompt leads with the people and what they are doing, then the medium, then light and setting, then secondary details. Before, the setting was written as a frame around the people and usually came first. A story background still leads with the place. A style trigger phrase still comes first.
+- No negatives in the prompt text ("no blur", "no clutter"). The prompt states what is there instead. The separate `negativePrompt` parameter is unchanged.
+- Each figure or important object gets its own sentence, frame position and colors.
+- Empty quality words ("photorealistic", "hyperdetailed", "masterpiece", "8k") are banned. Light is given a source, direction and hardness, and important surfaces a finish.
+- Rendering language follows the medium in the aesthetic or the original prompt: brushwork, line and palette for painted or drawn media; lens, depth of field and grain for photographic ones. With no medium given, none is added.
+- The rules are one constant, `IMAGE_PROMPT_CRAFT_RULES`, used by both `craftImagePrompt` and `craftStoryBackgroundPrompt`. The worked examples in both system prompts were rewritten to follow them.
+- Not changed: the template-built prompts for avatars and for wardrobe, Inventory and Atlas pictures. The avatar prompt is also the avatar cache key, so rewording it would discard every cached avatar.
+- Not adopted: JSON-structured prompts. They help only on specific models and are not sent by default.
+- Changed: `lib/memory/cheap-llm-tasks/image-scene-tasks.ts`. Tests: `image-scene-aesthetics.test.ts`. Docs: `IMAGE_GENERATION.md`, `help/image-aesthetics.md`.
+
 #### The built-in help is rewritten in plain English
 
 Every page in `help/` (144 pages: the Help dialog's Guide, and what the help characters search) was rewritten. The pages no longer use the house voice.
