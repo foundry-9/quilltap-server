@@ -62,6 +62,7 @@ export const GET = createContextHandler(
           runPausedAccumMs: cAny.runPausedAccumMs ?? 0,
           runTurnsConsumed: cAny.runTurnsConsumed ?? 0,
           runTokensConsumed: cAny.runTokensConsumed ?? 0,
+          runSpendUSD: cAny.runSpendUSD ?? 0,
           scheduleCron: cAny.scheduleCron ?? null,
           scheduleNextRunAt: cAny.scheduleNextRunAt ?? null,
           scheduleLastRunAt: cAny.scheduleLastRunAt ?? null,

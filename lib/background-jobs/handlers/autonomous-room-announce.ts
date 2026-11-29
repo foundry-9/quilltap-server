@@ -55,6 +55,7 @@ export function runStartPatch(nowIso: string, runId: string): Partial<ChatMetada
     runPausedAccumMs: 0,
     runTurnsConsumed: 0,
     runTokensConsumed: 0,
+    runSpendUSD: 0,
     runMilestonesAnnounced: 0,
   } as unknown as Partial<ChatMetadataBase>;
 }

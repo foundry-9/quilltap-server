@@ -588,6 +588,71 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
+   * One autonomous-room run's token usage, grouped by provider and model, with
+   * prompt-cache reads and writes kept apart so each can be priced at its own
+   * rate. The input to the run's spend estimate (`estimateRunSpendUSD`).
+   *
+   * Follows `accountLLMCall`'s convention: `usage.promptTokens` already has
+   * cache reads stripped by the provider plugins, and cache writes are part of
+   * it, so they are moved out of the uncached prompt count here.
+   */
+  async getUsageByModelForRun(
+    autonomousRunId: string,
+  ): Promise<Array<{
+    provider: string;
+    modelName: string;
+    promptTokens: number;
+    completionTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  }>> {
+    return this.safeQuery(
+      async () => {
+        const filter: TypedQueryFilter<LLMLog> = {
+          autonomousRunId,
+          usage: { $exists: true },
+        };
+        const logs = await this.findByFilter(filter);
+
+        const byModel = new Map<string, {
+          provider: string;
+          modelName: string;
+          promptTokens: number;
+          completionTokens: number;
+          cacheReadTokens: number;
+          cacheWriteTokens: number;
+        }>();
+        for (const log of logs) {
+          if (!log.usage) continue;
+          const key = `${log.provider}\u0000${log.modelName}`;
+          let tally = byModel.get(key);
+          if (!tally) {
+            tally = {
+              provider: log.provider,
+              modelName: log.modelName,
+              promptTokens: 0,
+              completionTokens: 0,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+            };
+            byModel.set(key, tally);
+          }
+          const reportedPrompt = Math.max(0, log.usage.promptTokens || 0);
+          const cacheWrite = Math.min(Math.max(0, log.cacheUsage?.cacheCreationInputTokens || 0), reportedPrompt);
+          tally.promptTokens += reportedPrompt - cacheWrite;
+          tally.completionTokens += Math.max(0, log.usage.completionTokens || 0);
+          tally.cacheReadTokens += Math.max(0, log.cacheUsage?.cacheReadInputTokens || 0);
+          tally.cacheWriteTokens += cacheWrite;
+        }
+        return [...byModel.values()];
+      },
+      'Error getting per-model usage for autonomous run',
+      { autonomousRunId },
+      []
+    );
+  }
+
+  /**
    * Count a chat's logs written strictly after a timestamp — how many model
    * calls could have read a line that landed then. `only` narrows the count to
    * the given message ids and/or log types (used to subtract a line's own

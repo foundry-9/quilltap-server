@@ -4,6 +4,18 @@
 
 ### 4.15-dev
 
+#### Autonomous room spend cap is enforced
+
+A room's "Spend cap (USD)" was saved and shown but the run loop never checked it, so a room with only a spend cap ran without limit.
+
+- After each turn, a room that has a spend cap prices its run: the run's logged model calls (`llm_logs` rows tagged with the run id, the same calls the token budget counts), grouped by model, with cache reads and writes at their own rates (`getUsageByModelForRun`, `estimateRunSpendUSD`). The total is stored in the new `chats.runSpendUSD`.
+- `checkBudget` ends the run as `budgetExhausted` with reason `spend` once `runSpendUSD` reaches the cap. `computeBudgetProgress` counts the cap as a binding limit, so the Host's halfway and near-end nudges and the grace turn apply to it. Its new sixth argument is optional, so existing five-argument callers are unchanged.
+- `runSpendUSD` is reset to 0 at each run start with the turn and token counters, and survives pause and resume.
+- Limits: the figure is an estimate from price data and trails by about a turn. A model with no price data (a local model) counts as $0, so the cap cannot bind on it; a warning is logged. Background helpers outside the run scope are not counted.
+- The management list shows estimated spend against the cap. The toolbar badge readout is unchanged and shows nothing for a room whose only limit is a spend cap.
+- New migration `add-autonomous-run-spend-v1` (`chats.runSpendUSD REAL`). The field is in `DDL.md` and `qtap-export.schema.json`, and both autonomous-room API responses return it.
+- Fixes #374. Changed: `lib/background-jobs/handlers/autonomous-room-turn.ts`, `lib/database/repositories/llm-logs.repository.ts`, `lib/services/cost-estimation.service.ts`, `lib/schemas/chat.types.ts`, `components/tools/autonomous-rooms-card.tsx`, `help/autonomous-rooms.md`.
+
 #### Backup restore summary says "Connection Profiles"
 
 The restore summary had a card labeled "API Keys" that showed the number of connection profiles restored. API keys are not in backups. The card is now labeled "Connection Profiles". Fixes #373. Changed: `components/tools/restore/RestoreProgress.tsx`, `help/system-backup-restore.md`.

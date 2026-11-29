@@ -219,6 +219,7 @@ async function handleStatus(
     runPausedAccumMs: c.runPausedAccumMs ?? 0,
     runTurnsConsumed: c.runTurnsConsumed ?? 0,
     runTokensConsumed: c.runTokensConsumed ?? 0,
+    runSpendUSD: c.runSpendUSD ?? 0,
     scheduleCron: c.scheduleCron ?? null,
     scheduleNextRunAt: c.scheduleNextRunAt ?? null,
     scheduleLastRunAt: c.scheduleLastRunAt ?? null,

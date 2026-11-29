@@ -1323,7 +1323,11 @@ export const ChatMetadataSchema = z.object({
   budgetMaxTokens: z.number().int().positive().nullable().optional(),
   /** Cap on wall-clock duration per run, in milliseconds. */
   budgetMaxWallClockMs: z.number().int().positive().nullable().optional(),
-  /** Optional spend cap in USD, evaluated against running spend from llm_logs. */
+  /**
+   * Optional spend cap in USD per run, checked against `runSpendUSD` (the
+   * estimated cost of the run's logged model calls). A model with no price
+   * data adds nothing to that figure, so the cap cannot bind on it.
+   */
   budgetEstimatedSpendCapUSD: z.number().positive().nullable().optional(),
 
   /** Cron expression. NULL = manual-only room. */
@@ -1353,6 +1357,12 @@ export const ChatMetadataSchema = z.object({
   runTurnsConsumed: z.number().int().nonnegative().nullable().optional(),
   /** Tokens consumed in the current/most-recent run (cache-read tokens excluded — see `budgetMaxTokens`). */
   runTokensConsumed: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * Estimated USD spent in the current/most-recent run: the run's logged
+   * model calls priced by `estimateRunSpendUSD`. Maintained only while the
+   * room has a `budgetEstimatedSpendCapUSD`; reset to 0 at each run start.
+   */
+  runSpendUSD: z.number().nonnegative().nullable().optional(),
   /**
    * Bitmask of the per-run pacing milestones the Host has already announced
    * (bit 0 = halfway, bit 1 = near-end / 10% remaining). Reset to 0 at each
@@ -1715,6 +1725,7 @@ export const ChatMetadataBaseSchema = z.object({
   runPausedAccumMs: z.number().int().nonnegative().nullable().optional(),
   runTurnsConsumed: z.number().int().nonnegative().nullable().optional(),
   runTokensConsumed: z.number().int().nonnegative().nullable().optional(),
+  runSpendUSD: z.number().nonnegative().nullable().optional(),
   /** Per-run pacing-milestone bitmask (bit 0 = halfway, bit 1 = near-end). Reset to 0 at run start. See ChatMetadataSchema. */
   runMilestonesAnnounced: z.number().int().nonnegative().default(0),
   runDestructiveToolsAllowed: z.number().int().min(0).max(1).default(0),

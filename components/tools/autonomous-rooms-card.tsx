@@ -25,6 +25,7 @@ interface AutonomousRoom {
   runPausedAccumMs: number
   runTurnsConsumed: number
   runTokensConsumed: number
+  runSpendUSD?: number
   scheduleCron: string | null
   scheduleNextRunAt: string | null
   scheduleLastRunAt: string | null
@@ -66,6 +67,11 @@ function summarizeBudget(room: AutonomousRoom): string {
     // Exclude accumulated paused time so the readout matches the budget check.
     const elapsedMs = (room.runEndedAt ? Date.parse(room.runEndedAt) : Date.now()) - Date.parse(room.runStartedAt) - (room.runPausedAccumMs ?? 0)
     parts.push(`${Math.round(Math.max(0, elapsedMs) / 60000)}/${Math.round(room.budgetMaxWallClockMs / 60000)} min`)
+  }
+  if (room.budgetEstimatedSpendCapUSD != null) {
+    const spent = (room.runSpendUSD ?? 0).toFixed(2)
+    const cap = room.budgetEstimatedSpendCapUSD.toFixed(2)
+    parts.push('$' + spent + '/$' + cap + ' est.')
   }
   return parts.join(' · ')
 }

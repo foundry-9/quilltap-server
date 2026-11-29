@@ -3908,6 +3908,7 @@ Read the run status snapshot for the management UI.
   "runPausedAccumMs": 0,
   "runTurnsConsumed": 12,
   "runTokensConsumed": 45000,
+  "runSpendUSD": 0.42,
   "scheduleCron": "0 2 * * *",
   "scheduleNextRunAt": "2026-06-06T02:00:00.000Z",
   "scheduleLastRunAt": "2026-06-05T02:00:00.000Z",

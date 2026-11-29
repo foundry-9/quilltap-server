@@ -44,7 +44,7 @@ A run ends when the first of its limits is reached. These live in the **Budget c
 - **Max turns.** The number of character replies in one run. A character that passes still uses up a turn (see [Turn Skipping](turn-skipping.md)).
 - **Max tokens.** The total tokens used across the run. A token is a small chunk of text, roughly three-quarters of a word, and is the unit AI providers bill in. This counts the characters' own turns and any tools they use during a turn. Quilltap's background helpers (memory extraction, scene tracking, the Concierge) are counted separately and not charged to this limit.
 - **Max wall-clock (min).** Minutes of actual conversation. Time spent paused does not count.
-- **Spend cap (USD, optional).** This field is saved with the room, but nothing in Quilltap reads it. It does not stop or pause a run, and the Host's halfway and near-end messages ignore it. Do not rely on it to protect your wallet. Use **Max turns**, **Max tokens** or **Max wall-clock (min)** for a limit that works.
+- **Spend cap (USD, optional).** The estimated cost of the run in US dollars. After each turn Quilltap prices the run's own model calls (the characters' turns and any tools they use during a turn, the same calls **Max tokens** counts) and ends the run once the estimate reaches the cap. It is an estimate from published prices, it trails by about a turn, and it does not include background helpers. A model Quilltap has no price for, such as a local model, counts as $0, so the cap never stops a run on it. Treat the cap as a guard, not an exact bill.
 
 When a per-run limit is reached the room's state becomes **budgetExhausted**. A new run can be started later (see the section on pausing and starting below).
 
@@ -74,7 +74,7 @@ So the characters can wrap up gracefully, the Host (the staff member who posts s
 - **Halfway.** When half of the binding limit is used, the Host notes the midpoint and suggests the conversation start moving toward what matters most.
 - **Near the end.** When a tenth remains, the Host warns that the conversation will close soon and asks the characters to bring their threads to a rest.
 
-The "binding" limit is whichever of turns, tokens, minutes or the daily budget is closest to running out. Each message is posted once per run. If the daily budget is the binding limit, the near-end message says the room will pause for now and reconvene, rather than that it is over.
+The "binding" limit is whichever of turns, tokens, minutes, the spend cap or the daily budget is closest to running out. Each message is posted once per run. If the daily budget is the binding limit, the near-end message says the room will pause for now and reconvene, rather than that it is over.
 
 If a single long turn jumps past the limit before the near-end message was ever posted, the Host grants **one last turn** so nobody is cut off mid-thought. If the near-end message was already posted, there is no extra turn.
 
@@ -137,7 +137,7 @@ Green means running. Grey-blue means idle or paused. Hover over a badge for the 
 
 ### The management list
 
-Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, and turns and tokens used, plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise (a room that is out of budget gets **Start**, which begins a new run). It is greyed out for a room in the **error** state.
+Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, turns and tokens used (and estimated spend against the cap, for a room that has one), plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise (a room that is out of budget gets **Start**, which begins a new run). It is greyed out for a room in the **error** state.
 
 Scheduled rooms always appear. Rooms with no schedule appear only while idle, running or paused. Once such a room is stopped, out of budget or in error it drops off this list and the toolbar, and Quilltap has no other screen with a start button for it. If you want a room you can restart whenever you like, give it a schedule (even one that rarely fires), or leave it paused rather than stopping it.
 
@@ -195,7 +195,7 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 
 **The room is missing from the Salon list.** That is the default visibility. Use **Show Autonomous Rooms** in the user menu, or the toolbar badge.
 
-**It used more money than I expected.** The **Spend cap (USD, optional)** field is not enforced. A room with no limits runs until you stop it, and a limit can be overshot by a turn or so. Set **Max turns**, **Max tokens** or **Max wall-clock (min)** on every room, and set a **Daily token budget** as a second safety net. Pause a runaway room with the pause button on its toolbar badge, or pause or stop it from the management list.
+**It used more money than I expected.** A room with no limits runs until you stop it, and a limit can be overshot by a turn or so. The **Spend cap (USD, optional)** is an estimate: it does not count background helpers, and it cannot stop a run on a model Quilltap has no price for. Set **Max turns**, **Max tokens** or **Max wall-clock (min)** on every room as well, and set a **Daily token budget** as a second safety net. Pause a runaway room with the pause button on its toolbar badge, or pause or stop it from the management list.
 
 ## In-Chat Navigation
 

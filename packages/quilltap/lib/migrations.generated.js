@@ -1023,5 +1023,9 @@ module.exports = [
   {
     "id": "drop-chat-settings-sidebar-width-v1",
     "description": "Chat settings: drop the unused sidebarWidth column"
+  },
+  {
+    "id": "add-autonomous-run-spend-v1",
+    "description": "Autonomous rooms: chats.runSpendUSD (the run's estimated spend, for the spend cap)"
   }
 ];
