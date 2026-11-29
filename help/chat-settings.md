@@ -38,7 +38,7 @@ The rest of the chat-related settings are described on this page.
 | Avatar Settings | Appearance | This page |
 | LLM Logging | Data & Maintenance | [Background Models and Chat Services](chat-settings-ai-services.md) |
 
-Timestamps and the time zone are not on the Settings page. They are set when you create a chat (see **Timestamps and Time Zone** below). No Settings card sets a default time zone for all chats.
+Timestamps are not on the Settings page. They are set when you create a chat (see **Timestamps and Time Zone** below). The **Time Zone** card in this group sets a default time zone for all chats (see **Choosing the Time Zone** below).
 
 ## Defaults and Per-Chat Overrides
 
@@ -103,7 +103,7 @@ Quilltap can tell the model the current date and time, so a character knows when
 By default Quilltap uses the server's time zone, which is often UTC if you run Quilltap in Docker. Quilltap picks the time zone in this order:
 
 1. The **Timezone** field in the chat's own timestamp settings. Type a name from the list, such as `America/New_York`, or press **Detect** to use your browser's time zone. **Clear** removes it.
-2. A default time zone saved in the instance's chat settings. No screen in Settings sets this, and the settings API does not accept it, so you will normally have none.
+2. The default time zone from the **Time Zone** card in Settings (**Composer & Display** group). Type a name from the list or press **Detect**, and it is saved when you leave the field. **Clear** removes it. It is empty by default.
 3. The `QUILLTAP_TIMEZONE` environment variable.
 4. The server's own time zone.
 

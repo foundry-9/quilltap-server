@@ -277,6 +277,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     help: 'chat-settings',
   },
   {
+    id: 'time-zone',
+    group: 'composer-display',
+    title: 'Time Zone',
+    description: 'The default time zone for chat timestamps, memory dates and exported transcripts',
+    persona: 'salon',
+    keywords: ['time zone', 'timezone', 'clock', 'timestamp', 'utc', 'date', 'local time'],
+    help: 'chat-settings',
+  },
+  {
     id: 'thinking-display',
     group: 'composer-display',
     title: 'Thinking / Reasoning',

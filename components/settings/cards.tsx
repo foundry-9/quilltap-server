@@ -66,6 +66,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   'smart-typography': lazyCard(composer, (m) => m.SmartTypographyCard),
   'auto-scroll': lazyCard(composer, (m) => m.AutoScrollCard),
   'token-display': lazyCard(composer, (m) => m.TokenDisplayCard),
+  'time-zone': lazyCard(composer, (m) => m.TimeZoneCard),
   'thinking-display': lazyCard(composer, (m) => m.ThinkingDisplayCard),
 
   // Context & Memory

@@ -15,6 +15,7 @@ import { ImpersonationVoiceSettings } from '@/components/settings/chat-settings/
 import { AutoScrollSettings } from '@/components/settings/chat-settings/AutoScrollSettings'
 import { TextReplacementSettings } from '@/components/settings/chat-settings/TextReplacementSettings'
 import { TokenDisplaySettingsComponent } from '@/components/settings/chat-settings/TokenDisplaySettings'
+import { TimeZoneSettings } from '@/components/settings/chat-settings/TimeZoneSettings'
 import { ThinkingDisplaySettings } from '@/components/settings/chat-settings/ThinkingDisplaySettings'
 import { SmartTypographySettings } from '@/components/settings/chat-settings/SmartTypographySettings'
 import { WithChatSettings } from './with-chat-settings'
@@ -96,6 +97,16 @@ export function TokenDisplayCard() {
     <WithChatSettings>
       {({ settings, saving, handleTokenDisplayChange }) => (
         <TokenDisplaySettingsComponent settings={settings} saving={saving} onTokenDisplayChange={handleTokenDisplayChange} />
+      )}
+    </WithChatSettings>
+  )
+}
+
+export function TimeZoneCard() {
+  return (
+    <WithChatSettings>
+      {({ settings, saving, handleTimezoneChange }) => (
+        <TimeZoneSettings settings={settings} saving={saving} onTimezoneChange={handleTimezoneChange} />
       )}
     </WithChatSettings>
   )

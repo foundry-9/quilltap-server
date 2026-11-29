@@ -4,6 +4,16 @@
 
 ### 4.15-dev
 
+#### The instance default time zone can be set
+
+`ChatSettings.timezone` is read for chat timestamps, the memory calendar, the context builder and Markdown transcript exports, but nothing could set it: the settings route refused the key and no screen offered it.
+
+- `PUT /api/v1/settings/chat` now accepts `timezone`: an IANA name the runtime accepts, or `null` to clear. An unknown zone is a 400.
+- New settings card "Time Zone" (`time-zone`, Composer & Display group): a field with the zone list, Detect (the browser's zone) and Clear. It uses the `handleTimezoneChange` handler that already existed unused.
+- Empty stays the default and keeps the old fallback: `QUILLTAP_TIMEZONE`, then the server's zone. The memory calendar caches the zone, so a change reaches it when that cache next refreshes.
+- Not changed: autonomous room schedules and the daily budget rollover still follow the server process's zone.
+- Fixes #378. Changed: `app/api/v1/settings/chat/route.ts`, `components/settings/chat-settings/TimeZoneSettings.tsx`, `components/settings/cards/composer-display-cards.tsx`, `components/settings/cards.tsx`, `lib/settings/registry.ts`, `help/chat-settings.md`, `docs/developer/API.md`.
+
 #### Theme preview hides Export for the built-in Default theme
 
 The preview window showed an Export button for the Default theme, which has no bundle, so pressing it always returned an error. The button is now passed only for bundle themes, as Uninstall already was. Fixes #377. Changed: `components/settings/appearance/ThemeSelector.tsx`, `help/themes.md`.
