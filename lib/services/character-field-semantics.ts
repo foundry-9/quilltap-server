@@ -13,8 +13,9 @@
  * - Summon From Lore (lib/services/ai-import.service.ts)
  * - the External Prompt generator (lib/services/external-prompt-generator.service.ts)
  *
- * Keep these definitions aligned with the "Character field semantics" section
- * of CLAUDE.md and the doc comments on CharacterSchema
+ * Keep these definitions aligned with the "Character fields (by vantage
+ * point)" section of docs/developer/rules/characters.md and the doc
+ * comments on CharacterSchema
  * (lib/schemas/character.types.ts) and WardrobeItemSchema
  * (lib/schemas/wardrobe.types.ts).
  */

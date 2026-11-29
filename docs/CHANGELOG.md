@@ -10,6 +10,7 @@
 - The chokepoint list and the subsystem sections moved, text unchanged, into `docs/developer/rules/`, one file per area with a heading per rule: `memory.md`, `salon-turn.md`, `tools-and-consoles.md`, `characters.md`, `concierge-and-images.md`, `document-stores.md`, `item-families.md`, `api-and-security.md`, `data-and-jobs.md`, `frontend.md`, `themes.md`, `platform.md`, `workflow.md`. `README.md` there is the index.
 - The full feature-names table and the staff-sender avatar rules moved to `docs/developer/GLOSSARY.md`.
 - A new rule or chokepoint now goes in its area's file under `docs/developer/rules/`, not in `CLAUDE.md`. The documentation command, `DEVELOPMENT.md` and release checklists 4, 5, 8 and 15 point at the new files.
+- The 16 tool files under `lib/tools/` whose header comment cited "the CLAUDE.md tool chokepoint rule" now cite `docs/developer/rules/tools-and-consoles.md`. Three more comments that cited CLAUDE.md for a moved rule (`consolidation-writes.ts`, `character-field-semantics.ts`, `labelled-transcript.test.ts`) cite `memory.md`, `characters.md` and `salon-turn.md`. Comments only.
 
 #### Run Tool: pick from lists instead of typing; Give to… in the Inventory dialog
 

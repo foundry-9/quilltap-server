@@ -6,7 +6,8 @@
  * replaces the slow `qt_text(content) LIKE …` scan a model would otherwise
  * write. Read-only; offered on the operator surface only.
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schema is the single source
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schema is the single source
  * of truth.
  */
 

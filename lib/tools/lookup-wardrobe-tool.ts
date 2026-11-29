@@ -4,7 +4,8 @@
  * questions that recur in the logs: what someone can wear, and what an Atlas
  * entry says.
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schemas are the single
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schemas are the single
  * source of truth: `parameters` is derived via `zodToOpenAISchema(...)` and
  * the validators are one-line `safeParse(...).success` delegates. The logic
  * lives in `lib/research/records.ts`. Operator surface only.

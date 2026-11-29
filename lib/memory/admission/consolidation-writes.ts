@@ -24,8 +24,8 @@
  *    (capped against the count at write time), its members by
  *    `addConsolidatedMembers`, its links by {@link linkBothWays} and
  *    `removeRelatedMemoryIds`, and `lastReinforcedAt` only moves forward. A
- *    new digest is the sanctioned direct insert (CLAUDE.md), built from the
- *    re-read rows.
+ *    new digest is the sanctioned direct insert
+ *    (docs/developer/rules/memory.md), built from the re-read rows.
  *  - **Gone ids are dropped.** A link target, a tier-move row or a re-aim
  *    target that no longer exists is left out, so no retired id is written
  *    back into `relatedMemoryIds` or `consolidatedFrom`.

@@ -6,7 +6,8 @@
  * (see `lib/tools/handlers/run-sql-handler.ts`). Offered on the Brahma Console
  * surface only.
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schema is the single source
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schema is the single source
  * of truth: `parameters` is derived via `zodToOpenAISchema(...)` and
  * `validateRunSqlInput` is a one-line `safeParse(...).success` delegate. Do not
  * hand-write the JSON Schema.
