@@ -527,7 +527,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let dailyTokensSpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(now);
-    const usage = await repos.llmLogs.getTotalTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
     dailyTokensSpent = usage.totalTokens;
   }
 
@@ -736,7 +736,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let postDailySpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(Date.now());
-    const usage = await repos.llmLogs.getTotalTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
     postDailySpent = usage.totalTokens;
   }
   // Pass the freshly-computed counter values into the budget check rather

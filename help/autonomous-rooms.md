@@ -59,7 +59,7 @@ Some providers cache the start of a prompt and charge little or nothing to read 
 
 You can also set a cap on tokens for one day. Open **Settings**, go to the **Games & Tools** group, and use the **Autonomous Rooms** card to set **Daily token budget**. The day starts at midnight in the instance's local time. It is blank by default, which means no daily cap.
 
-This cap is not limited to autonomous rooms. Quilltap adds up every logged model call you have made since local midnight, including your ordinary chats, memory extraction and other background work, and compares that total to the budget. Cached tokens are left out of the count. Heavy use elsewhere can therefore pause your rooms.
+The cap covers autonomous rooms only. Quilltap adds up the model calls made inside every room's runs since local midnight and compares that total to the budget. Your ordinary chats, the Console and background work such as memory extraction are not counted. Cached tokens are left out of the count.
 
 When the total reaches the budget, a room pauses instead of ending, and the Host posts a notice saying so. A paused room does not wake itself after midnight. A room with a schedule starts a fresh run at its next scheduled time (if the daily total is below the budget by then). A room with no schedule stays paused until you click **Resume**. If you resume while the day's total is still over the budget, the room pauses again at once.
 
@@ -189,7 +189,7 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 
 **The room stopped by itself.** Look at the state in the management list. **budgetExhausted** means a limit was reached; click **Start** to begin a new run, after raising the limit with **Edit** if you want it to go further. **paused** after a restart or failure means click **Resume**. **error** means a turn failed (for example, a provider error, or no character was able to speak); the message under the room's name gives the reason. Fix the cause. A scheduled room tries again at its next scheduled time.
 
-**All my rooms paused at once.** The daily token budget was reached. It counts all your model use that day, not only the rooms. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
+**All my rooms paused at once.** The daily token budget was reached. It counts the tokens all your rooms used that day together. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
 
 **A character keeps getting refused.** Check the room's mode and the character's connection profile. See [the Concierge](the-concierge.md).
 

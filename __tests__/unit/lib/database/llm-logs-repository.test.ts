@@ -643,16 +643,21 @@ describe('LLMLogsRepository', () => {
     });
   });
 
-  describe('getTotalTokenUsageSince', () => {
+  describe('getAutonomousTokenUsageSince', () => {
     const SINCE = '2026-08-01T00:00:00.000Z';
 
-    it('filters on $exists only, never $ne: null', async () => {
+    it('counts only rows tagged with an autonomous run (issue #363), on $exists, never $ne: null', async () => {
       mockCollection.find.mockResolvedValue([]);
 
-      await repo.getTotalTokenUsageSince(USER_ID, SINCE);
+      await repo.getAutonomousTokenUsageSince(USER_ID, SINCE);
 
       expect(mockCollection.find).toHaveBeenCalledWith(
-        { userId: USER_ID, usage: { $exists: true }, createdAt: { $gte: SINCE } },
+        {
+          userId: USER_ID,
+          usage: { $exists: true },
+          autonomousRunId: { $exists: true },
+          createdAt: { $gte: SINCE },
+        },
         undefined
       );
     });
@@ -663,7 +668,7 @@ describe('LLMLogsRepository', () => {
         createMockLog({ id: LOG_ID_2, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } }),
       ]);
 
-      const result = await repo.getTotalTokenUsageSince(USER_ID, SINCE);
+      const result = await repo.getAutonomousTokenUsageSince(USER_ID, SINCE);
 
       expect(result).toEqual({ promptTokens: 11, completionTokens: 6, totalTokens: 17 });
     });

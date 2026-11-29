@@ -483,14 +483,16 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Get total token usage for a user since a given timestamp.
+   * Get total token usage across every autonomous-room run since a given
+   * timestamp: the rows tagged with an `autonomousRunId`. Ordinary chats,
+   * the Console, memory extraction and other untagged calls are not counted.
    *
-   * Used by the autonomous-room daily user-token budget check (4.6 Private
+   * Used by the autonomous-room daily token budget check (4.6 Private
    * Character Rooms) — the rollover boundary is instance-local midnight, so
    * the caller computes the ISO timestamp for that boundary and passes it
    * here. Returns zeroed totals when no logs match.
    */
-  async getTotalTokenUsageSince(
+  async getAutonomousTokenUsageSince(
     userId: string,
     sinceTimestamp: string,
   ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
@@ -500,6 +502,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         const filter: TypedQueryFilter<LLMLog> = {
           userId,
           usage: { $exists: true },
+          autonomousRunId: { $exists: true },
           createdAt: { $gte: sinceTimestamp },
         };
 
@@ -518,7 +521,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         }
         return { promptTokens: totalPromptTokens, completionTokens: totalCompletionTokens, totalTokens };
       },
-      'Error getting total token usage since timestamp',
+      'Error getting autonomous-room token usage since timestamp',
       { userId, sinceTimestamp },
       { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
     );

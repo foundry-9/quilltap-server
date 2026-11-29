@@ -90,7 +90,7 @@ const createBufferedRepos = (initial: {
       },
       llmLogs: {
         getTotalTokenUsageForRun: jest.fn(async () => ({ totalTokens: 0 })),
-        getTotalTokenUsageSince: jest.fn(async () => ({ totalTokens: 0 })),
+        getAutonomousTokenUsageSince: jest.fn(async () => ({ totalTokens: 0 })),
       },
       characters: {
         findById: jest.fn(async (id: string) => ({ id, name: `Char-${id}` })),
@@ -550,7 +550,7 @@ describe('handleAutonomousRoomTurn — pacing milestones', () => {
       chatId: 'chat-1',
     })
     repos.chatSettings.findByUserId = jest.fn(async () => ({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } })) as never
-    repos.llmLogs.getTotalTokenUsageSince = jest.fn(async () => ({ totalTokens: 9_500 })) as never
+    repos.llmLogs.getAutonomousTokenUsageSince = jest.fn(async () => ({ totalTokens: 9_500 })) as never
     mockGetRepositories.mockReturnValue(repos as never)
 
     await handleAutonomousRoomTurn(baseJob() as never)

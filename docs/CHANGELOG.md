@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Autonomous room daily token budget counts autonomous rooms only
+
+The daily budget summed every logged model call since local midnight, so ordinary chats, the Console and memory extraction could use it up and pause the rooms. The sum now covers only `llm_logs` rows tagged with an `autonomousRunId`. Calls a room causes outside its turn scope (queued background jobs) are not tagged and do not count. The repository method is renamed `getAutonomousTokenUsageSince`. Fixes #363. Changed: `lib/database/repositories/llm-logs.repository.ts`, `lib/background-jobs/handlers/autonomous-room-turn.ts`, `help/autonomous-rooms.md`.
+
 #### `quilltap migrations` works in an npm-installed CLI
 
 The command read the migration list from the repository's `migrations/scripts/` folder, which the npm package does not ship. An installed CLI reported 0 migrations in source, listed every applied migration as retired, and said nothing was pending.
