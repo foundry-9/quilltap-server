@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Chat Export fallback file name is `chat_export.jsonl`
+
+The chat Export action passed `chat_export.qtap` as the fallback download name, used when the server's `Content-Disposition` name is not (the Electron shell, the anchor fallback). The file is a SillyTavern JSONL transcript, so the fallback is now `chat_export.jsonl`. The server-supplied name is unchanged. Fixes #366. Changed: `components/chat/ChatSidebar.tsx`.
+
 #### Removed the Cheap LLM "Embedding Provider" radio
 
 The Cheap LLM settings card had an "Embedding Provider" choice (Same Provider, OpenAI, Local) that saved but was never read. Embeddings always come from the default embedding profile. The radio is removed, along with `cheapLLMSettings.embeddingProvider` and `EmbeddingProviderEnum` in the settings schema. The value is one key in a JSON column, so there is no migration; a stored or backed-up key is ignored. Fixes #365. Changed: `components/settings/chat-settings/CheapLLMSettings.tsx`, `lib/schemas/settings.types.ts`, `help/chat-settings-ai-services.md`, `docs/developer/API.md`, `docs/developer/DDL.md`.
