@@ -19,7 +19,7 @@ With no options, it prints the last 100 lines of the combined log for your defau
 | Flag | What it does |
 | --- | --- |
 | `--stream <name>` | Which log to read. The default is `combined`. See the list below. |
-| `--tail N` | Print the last N lines. The default is 100. |
+| `--tail N` | Print the last N lines. The default is 100. `--tail 0` prints the whole file. |
 | `-f, --follow` | Keep running and print new lines as they are written. It starts from the end of the file, so it does not print earlier lines first, and `--tail` has no effect. Press Ctrl+C to stop. |
 | `--grep <pattern>` | Print only lines that match a JavaScript regular expression. |
 | `-i, --instance <name>` | Use an instance from your registry (see the CLI instances page). |
@@ -112,8 +112,6 @@ You can delete or move the numbered backups at any time to free space. Quilltap 
 **It prints nothing.** The file for that stream may not exist yet. Check the instance with `quilltap instances show <name>`. A brand-new instance, or one that has never run, has no logs. A narrow `--grep` also produces no output.
 
 **It shows the wrong instance's logs.** You did not name an instance, so the `QUILLTAP_DATA_DIR` variable, the registered default or the standard location was used. Add `--instance <name>`.
-
-**`--tail 0` shows only 100 lines.** The help text says `--tail 0` means the whole file, but the tool currently treats 0 as "use the default" and prints 100 lines. To see more, give a large number such as `--tail 100000`.
 
 **The log is huge and slow to read.** Use `--grep` or a smaller `--tail`, or name only the `error` stream.
 

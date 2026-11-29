@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### `quilltap logs --tail 0` prints the whole file
+
+The flag was parsed with `|| 100`, so the documented `0` (whole file) became 100 lines. `0` is now kept. A value that is not a non-negative integer still falls back to 100. Fixes #361. Changed: `packages/quilltap/lib/logs-commands.js`, `help/cli-logs.md`. Test: `logs-tail-flag.test.js`.
+
 #### `quilltap instances remove` clears the default when it removes the default instance
 
 Removing the default instance left `defaultInstance` pointing at the removed name. `instances default` kept printing it, and flagless commands fell through to the platform default without a warning. `removeInstance` now clears the default, and the command prints a line saying so. Fixes #360. Changed: `packages/quilltap/lib/instances.js`, `packages/quilltap/lib/instances-commands.js`, `help/cli-instances.md`. Test: `instances-default-json.test.js`.
