@@ -1216,8 +1216,9 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // --- UI helpers ---
   const shouldShowAvatars = useCallback(() => {
     if (!chatSettings) return true
+    if (chatSettings.avatarDisplayMode === 'GROUP_ONLY') return participantsWithImpersonation.isGroupChat
     return chatSettings.avatarDisplayMode === 'ALWAYS'
-  }, [chatSettings])
+  }, [chatSettings, participantsWithImpersonation.isGroupChat])
 
   const announcerNameFor = useCallback((participantId: string | null | undefined) => {
     if (!participantId) return undefined

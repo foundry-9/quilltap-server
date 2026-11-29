@@ -97,6 +97,7 @@ export {
   getActiveCharacterParticipants,
   getActiveLLMParticipants,
   isMultiCharacterChat,
+  isGroupChat,
   isAllLLMChat,
   loneCharacterHasAnswered,
 } from './utils';

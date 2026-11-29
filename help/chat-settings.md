@@ -51,7 +51,7 @@ The **Avatar Settings** card in the **Appearance** group controls how avatars ap
 **Message Avatar Display**
 
 - **Always Show Avatars**: every message shows an avatar. This is the default.
-- **Group Chats Only**: not working yet. The card itself says it is planned for the future, and for now avatars are hidden, the same as the next option.
+- **Group Chats Only**: avatars show only in chats with two or more AI characters. In a chat with one AI character they are hidden.
 - **Never Show Avatars**: no avatars in any chat.
 
 **Avatar Display Style**

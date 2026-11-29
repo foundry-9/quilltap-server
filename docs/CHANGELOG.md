@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Avatar mode "Group Chats Only" works
+
+"Group Chats Only" hid avatars in every chat, the same as "Never Show Avatars". The Salon now shows avatars under that mode when the chat has two or more AI-controlled characters present, and hides them otherwise. New helper `isGroupChat` in `lib/chat/turn-manager/utils.ts`. Fixes #357. Changed: `app/salon/[id]/SalonView.tsx`, `app/salon/[id]/hooks/useParticipants.ts`, `components/settings/chat-settings/types.ts`, `help/chat-settings.md`, `help/appearance-settings.md`.
+
 #### Autonomous room list: a room that is out of budget shows "Start", not "Resume"
 
 In the Scheduled Autonomous Rooms card, a `budgetExhausted` room's first button was labeled "Resume" but sent `start`, which begins a new run with counters reset. The label now reads "Start". "Resume" is shown only for a paused room. The list filter is unchanged: rooms with no schedule still drop off the list once stopped, errored or out of budget. Fixes #356. Changed: `components/tools/autonomous-rooms-card.tsx`, `help/autonomous-rooms.md`.

@@ -70,7 +70,7 @@ The **Avatar Settings** card controls the pictures that appear next to messages 
 **Message Avatar Display** chooses when avatars appear:
 
 - **Always Show Avatars** shows an avatar on every message. This is the default.
-- **Group Chats Only** is meant to show avatars only in chats with several characters. It does not work yet, and the card itself says it "will be implemented in the future". Today the Salon shows avatars only when **Always Show Avatars** is chosen, so this option behaves like **Never Show Avatars**.
+- **Group Chats Only** shows avatars only in chats with two or more AI characters, and hides them in a chat with one.
 - **Never Show Avatars** hides avatars everywhere.
 
 **Avatar Display Style** chooses the shape:

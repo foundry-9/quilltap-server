@@ -6,6 +6,7 @@ import type { ChatParticipantBase, Character } from '@/lib/schemas/types'
 import {
   findUserParticipant,
   isMultiCharacterChat,
+  isGroupChat as isGroupChatOf,
   isAllLLMChat,
 } from '@/lib/chat/turn-manager'
 import type { Chat, Participant, CharacterData, Message } from '../types'
@@ -60,6 +61,8 @@ export function useParticipants({
     if (participantsAsBase.length === 0) return false
     return isMultiCharacterChat(participantsAsBase)
   }, [participantsAsBase])
+
+  const isGroupChat = useMemo(() => isGroupChatOf(participantsAsBase), [participantsAsBase])
 
   const hasActiveCharacters = useMemo(() => {
     return participantsAsBase.filter(p => p.type === 'CHARACTER' && p.isActive).length > 0
@@ -213,6 +216,7 @@ export function useParticipants({
     participantsAsBase,
     userParticipantId,
     isMultiChar,
+    isGroupChat,
     hasActiveCharacters,
     isSingleCharacterChat,
     llmCharacters,

@@ -258,7 +258,7 @@ export const AVATAR_MODES = [
   {
     value: 'GROUP_ONLY' as const,
     label: 'Group Chats Only',
-    description: 'Only show avatars in group chats (will be implemented in the future)',
+    description: 'Only show avatars in chats with two or more AI characters',
   },
   {
     value: 'NEVER' as const,
