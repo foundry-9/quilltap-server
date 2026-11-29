@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { pluginRegistry } from '@/lib/plugins/registry';
+import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, validationError, successResponse } from '@/lib/api/responses';
@@ -299,7 +300,8 @@ export const PUT = createContextParamsHandler<{ name: string }>(
         return notFound('Plugin');
       }
 
-      // Enable or disable the plugin
+      // Save the choice first, so a restart keeps it; then flip the live registry.
+      await persistPluginEnablement(user.id, pluginName, enabled);
       if (enabled) {
         pluginRegistry.enable(pluginName);
       } else {

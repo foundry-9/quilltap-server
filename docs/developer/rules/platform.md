@@ -17,3 +17,7 @@ Read before adding a dependency or native module, changing the build, the standa
 ## Next.js 16
 
 **Next.js (16+) — don't reach for old-version patterns:** App Router only (`app/`, no `pages/` dir). There's no `middleware.ts`; cross-cutting request handling lives in `proxy.ts` — the request-origin gate (*not* auth, which is single-user); static security headers (CSP and friends) live in `next.config.js` `headers()`. Request APIs are async: `await cookies()` / `await headers()`, and route `params` / `searchParams` are Promises (`await params`). Don't write the old synchronous forms or look for conventions that moved.
+
+## Plugin on/off state
+
+**Whether a plugin is on is decided in one place**, `lib/plugins/enablement.ts`. The manifest's `enabledByDefault` is the default; the operator's choice from Settings > Plugins is stored in `plugin_configs.enabled` (null = no choice) and wins. `persistPluginEnablement` is the only writer of that choice and `applyStoredPluginEnablement` (called from `initializePlugins`) the only reader. Never flip `pluginRegistry.enable()` / `disable()` for a user-facing switch without saving through it, or the change is lost at the next restart.

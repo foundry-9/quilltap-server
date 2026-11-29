@@ -4,6 +4,16 @@
 
 ### 4.15-dev
 
+#### The plugin on/off switch is saved
+
+The switch in Settings > Plugins only changed the in-memory plugin registry. After a restart every plugin went back to its manifest default.
+
+- The toggle route now saves the choice in `plugin_configs.enabled`, and plugin load overlays saved choices onto the manifest defaults. Both go through `lib/plugins/enablement.ts` (`persistPluginEnablement`, `applyStoredPluginEnablement`).
+- No schema change: the column already existed and was already carried by backup, restore and `.qtap` export and import, but nothing wrote or read it.
+- If the saved choices cannot be read at load, plugins use their manifest defaults and a warning is logged.
+- Not changed: the background-job child keeps the state it loaded at its own start, so a toggle reaches it when the child next starts.
+- Fixes #369. Changed: `app/api/v1/plugins/[name]/route.ts`, `lib/startup/plugin-initialization.ts`, `help/plugins.md`, `docs/developer/DDL.md`. Test: `__tests__/unit/lib/plugins/enablement.test.ts`.
+
 #### A chat set to "No Template" keeps no template
 
 Every reply path treated a chat with no roleplay template as "not set yet", applied the project default or the global default, and saved it onto the chat. Choosing "No Template" in the sidebar or on the New Chat form was undone by the next reply.

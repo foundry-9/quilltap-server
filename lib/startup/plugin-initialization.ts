@@ -9,6 +9,7 @@
 import { logger } from '@/lib/logger';
 import { scanPlugins, isPluginCompatible, validatePluginSecurity } from '@/lib/plugins/manifest-loader';
 import { pluginRegistry } from '@/lib/plugins/registry';
+import { applyStoredPluginEnablement } from '@/lib/plugins/enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from '@/lib/plugins/route-loader';
 import { initializeProviderRegistry } from '@/lib/plugins/provider-registry';
 import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
@@ -268,6 +269,9 @@ async function performInitialization(): Promise<PluginInitializationResult> {
 
       validatedPlugins.push(plugin);
     }
+
+    // The operator's saved on/off choices win over each manifest's default.
+    await applyStoredPluginEnablement(validatedPlugins);
 
     // Initialize registry with validated plugins
     await pluginRegistry.initialize({

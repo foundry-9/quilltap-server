@@ -46,7 +46,7 @@ The source badge tells you where the plugin came from: **Bundled** (shipped with
 1. Click the switch on the plugin's card.
 2. A message confirms "Plugin enabled successfully" or "Plugin disabled successfully".
 
-The change takes effect right away, though some features need a page refresh. Turning a plugin off does not delete it. In the current version, the switch is not saved across restarts: when Quilltap restarts, each plugin goes back to its default state, which is on for all the bundled ones.
+The change takes effect right away, though some features need a page refresh. Turning a plugin off does not delete it. Your choice is saved and survives a restart. It is also included in backups and exports.
 
 To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DISABLED` environment variable to a comma-separated list of plugin names (`SITE_PLUGINS_ENABLED` can list the ones to allow).
 
@@ -110,8 +110,6 @@ To write your own plugin, see the developer documents on plugin manifests and in
 **I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
 **Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. Try again, or restart and retry.
-
-**My plugin was on and is now off.** The on/off switch is not saved across restarts in the current version. Turn it on again.
 
 **A tool plugin is on but the model does not use it.** Tools are also controlled per chat and per project. See [Tools Usage](tools-usage.md).
 

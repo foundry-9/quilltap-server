@@ -1884,7 +1884,7 @@ CREATE TABLE "plugin_configs" (
   "userId" TEXT NOT NULL,
   "pluginName" TEXT NOT NULL,
   "config" TEXT NOT NULL,
-  "enabled" INTEGER,
+  "enabled" INTEGER,                     -- the operator's on/off choice from Settings > Plugins; NULL = no choice, use the manifest's enabledByDefault. Written by persistPluginEnablement, read at plugin load by applyStoredPluginEnablement (lib/plugins/enablement.ts)
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
   UNIQUE("userId", "pluginName")
