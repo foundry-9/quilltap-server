@@ -4,6 +4,12 @@
 
 ### 4.15-dev
 
+#### Removed two settings nothing used
+
+- `sidebarWidth` (chat settings): no screen set it and nothing read it to size a sidebar. Removed from the settings schema, the Help assistant's appearance report and the API docs. New migration `drop-chat-settings-sidebar-width-v1` drops the `chat_settings.sidebarWidth` column. An older backup that still carries the key restores normally; the key is ignored.
+- `sortByCharacter` on `GET /api/v1/connection-profiles`: no screen sent it. Removed from the route and the API docs. The same parameter on `GET /api/v1/image-profiles` is used by the image profile picker and stays.
+- Fixes #364. Changed: `lib/schemas/settings.types.ts`, `lib/tools/handlers/help-settings-handler.ts`, `app/api/v1/connection-profiles/route.ts`, `migrations/scripts/`, `lib/startup/prettify.ts`, `docs/developer/API.md`, `docs/developer/DDL.md`.
+
 #### Autonomous room daily token budget counts autonomous rooms only
 
 The daily budget summed every logged model call since local midnight, so ordinary chats, the Console and memory extraction could use it up and pause the rooms. The sum now covers only `llm_logs` rows tagged with an `autonomousRunId`. Calls a room causes outside its turn scope (queued background jobs) are not tagged and do not count. The repository method is renamed `getAutonomousTokenUsageSince`. Fixes #363. Changed: `lib/database/repositories/llm-logs.repository.ts`, `lib/background-jobs/handlers/autonomous-room-turn.ts`, `help/autonomous-rooms.md`.

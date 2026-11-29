@@ -1210,7 +1210,6 @@ CREATE TABLE "chat_settings" (
   "uncensoredImageDescriptionProfileId" TEXT, -- DEPRECATED in 4.10: no longer read; moved to conciergeSettings.uncensoredVisionProfileId by add-concierge-settings-v1. Column retained until a housekeeping migration drops it. (Added in 4.4 by add-uncensored-image-description-profile-field-v1.)
   "defaultRoleplayTemplateId" TEXT,
   "themePreference" TEXT DEFAULT '{}',
-  "sidebarWidth" INTEGER DEFAULT 256,
   "defaultTimestampConfig" TEXT DEFAULT '{}',
   "memoryCascadePreferences" TEXT DEFAULT '{}',
   "tokenDisplaySettings" TEXT DEFAULT '{}',

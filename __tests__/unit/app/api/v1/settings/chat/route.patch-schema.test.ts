@@ -45,7 +45,7 @@ beforeEach(() => {
 })
 
 describe('PUT /api/v1/settings/chat — patch schema', () => {
-  it('writes only the key it was sent (no sidebarWidth default rides along)', async () => {
+  it('writes only the key it was sent (no default rides along)', async () => {
     const res = await PUT(req({ avatarDisplayMode: 'NEVER' }))
     expect(res.status).toBe(200)
     expect(mockUpdateForUser.mock.calls[0][1]).toEqual({ avatarDisplayMode: 'NEVER' })

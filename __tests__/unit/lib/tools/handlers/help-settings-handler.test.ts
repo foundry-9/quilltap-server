@@ -327,7 +327,6 @@ describe('executeHelpSettingsTool', () => {
       avatarDisplayMode: 'inline',
       avatarDisplayStyle: 'circle',
       tagStyles: { characterName: 'bold' },
-      sidebarWidth: 280,
     }
 
     const mockRepos = {

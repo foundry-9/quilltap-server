@@ -413,6 +413,8 @@ import {
 import { retirePrefillOnGatewayClaudeProfilesMigration } from './retire-prefill-on-gateway-claude-profiles';
 import { addCharacterMemoryEditFlagMigration } from './add-character-memory-edit-flag-v1';
 import { splitProfileUsageCountersMigration } from './split-profile-usage-counters-v1';
+// Chat settings: drop the unused sidebarWidth column
+import { dropChatSettingsSidebarWidthMigration } from './drop-chat-settings-sidebar-width-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1012,6 +1014,8 @@ export const migrations: Migration[] = [
   addCharacterMemoryEditFlagMigration,
   // Usage: connection profiles' chat / automatic ledgers; chats' cache-token totals
   splitProfileUsageCountersMigration,
+  // Chat settings: drop the unused sidebarWidth column
+  dropChatSettingsSidebarWidthMigration,
 ];
 
 export {
@@ -1492,5 +1496,6 @@ export {
   retirePrefillOnGatewayClaudeProfilesMigration,
   addCharacterMemoryEditFlagMigration,
   splitProfileUsageCountersMigration,
+  dropChatSettingsSidebarWidthMigration,
 };
 

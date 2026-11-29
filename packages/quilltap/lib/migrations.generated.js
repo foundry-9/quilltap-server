@@ -1019,5 +1019,9 @@ module.exports = [
   {
     "id": "split-profile-usage-counters-v1",
     "description": "split-profile-usage-counters-v1"
+  },
+  {
+    "id": "drop-chat-settings-sidebar-width-v1",
+    "description": "Chat settings: drop the unused sidebarWidth column"
   }
 ];

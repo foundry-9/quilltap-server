@@ -71,7 +71,6 @@ const testMessageSchema = z.object({
 export const GET = createContextHandler(async (req, { user, repos }) => {
   try {
     const { searchParams } = req.nextUrl;
-    const sortByCharacter = searchParams.get('sortByCharacter');
     const imageCapable = searchParams.get('imageCapable') === 'true';// Get all connection profiles for user
     let profiles = await repos.connections.findByUserId(user.id);
 
@@ -106,38 +105,6 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
       }
       return a.name.localeCompare(b.name);
     });
-
-    // If sortByCharacter is specified, sort by matching tags
-    if (sortByCharacter) {
-      const character = await repos.characters.findById(sortByCharacter);
-      const characterTagIds = new Set(character?.tags || []);
-
-      const allTagIds = characterTagIds;
-
-      enrichedProfiles.sort((a, b) => {
-        const aMatchingTags = a.tags.filter((t) => t && allTagIds.has(t.tagId)).length;
-        const bMatchingTags = b.tags.filter((t) => t && allTagIds.has(t.tagId)).length;
-
-        if (aMatchingTags === bMatchingTags) {
-          return b.isDefault ? 1 : a.isDefault ? -1 : 0;
-        }
-
-        return bMatchingTags - aMatchingTags;
-      });
-
-      const profilesWithMatches = enrichedProfiles.map((profile) => ({
-        ...profile,
-        matchingTags: profile.tags
-          .filter((t) => t && allTagIds.has(t.tagId))
-          .map((t) => t?.tag),
-        matchingTagCount: profile.tags.filter((t) => t && allTagIds.has(t.tagId)).length,
-      }));
-
-      return successResponse({
-        profiles: profilesWithMatches,
-        count: profilesWithMatches.length,
-      });
-    }
 
     return successResponse({
       profiles: enrichedProfiles,

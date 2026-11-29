@@ -484,7 +484,6 @@ Get chat settings for the current user. A user with no saved settings gets the d
     "colorMode": "system"
   },
   "defaultRoleplayTemplateId": null,
-  "sidebarWidth": 320,
   "tokenDisplaySettings": {},
   "memoryCascadePreferences": {},
   "llmLoggingSettings": {},
@@ -536,7 +535,6 @@ Update chat settings.
     "colorMode": "light" | "dark" | "system"
   },
   "defaultRoleplayTemplateId": "template-uuid" | null,
-  "sidebarWidth": 320,
   "memoryCascadePreferences": {
     "onMessageDelete": "DELETE_MEMORIES" | "KEEP_MEMORIES" | "ASK_EVERY_TIME",
     "onSwipeRegenerate": "DELETE_MEMORIES" | "KEEP_MEMORIES" | "REGENERATE_MEMORIES"
@@ -795,7 +793,6 @@ Preview what keys would be imported without applying changes.
 List all LLM connection profiles.
 
 **Query Parameters**:
-- `sortByCharacter` - Sort profiles by matching tags with character
 - `imageCapable=true` - Filter to image-capable providers only
 
 **Response**: `200 OK`
