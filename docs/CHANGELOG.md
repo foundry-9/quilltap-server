@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Docs: spec for background-job priority lanes
+
+- Added `docs/developer/features/jobs-4-15-priority-lanes.md`, a spec for ranking every background job type into four lanes (foreground, indexing, conversation, backfill) from one table, so titles, scene state and images run before memory work and rebuilds run last. Not implemented. Added to `ROADMAP.md`.
+
 #### OpenRouter plugin 1.0.80: dead SDK build patch removed
 
 - Removed `applyOpenRouterSdkPatch` from the plugin's `esbuild.config.mjs`. It rewrote the SDK's streaming tool-call schema (`ChatStreamingMessageToolCall`) to accept a null `id`, but no request has gone through the SDK's streaming code since plugin 1.0.71. The schema is no longer in the bundle, so every build only logged "pattern not found". No behavior change.
