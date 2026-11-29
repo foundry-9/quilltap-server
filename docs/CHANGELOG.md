@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### `quilltap file-verify` detects evicted files on macOS only
+
+The command applied the macOS allocated-blocks test on every platform. On Linux a sparse or compressed file could be reported as evicted and read to "download" it. Detection now returns false off macOS, as the server's startup check does, and the command prints a note saying so. `--all` still reads every top-level file. The JSON summary gains `detectionSupported`. Fixes #359. Changed: `packages/quilltap/lib/file-verify-commands.js`, `help/cli-file-verify.md`. Test: `file-verify-platform.test.js`.
+
 #### CLI docs state the real data-dir precedence
 
 With no `--instance` or `--data-dir`, the CLI uses `QUILLTAP_DATA_DIR` before the registered default instance. That order is intended (an Ariel terminal sets the variable). The code comment in `db-helpers.js`, the `quilltap instances` help text and the CLI README said the default came first; they now give the real order: `--data-dir` > `--instance` > `QUILLTAP_DATA_DIR` > registered default > platform default. No behavior change. Fixes #358. Changed: `packages/quilltap/lib/db-helpers.js`, `packages/quilltap/lib/instances-commands.js`, `packages/quilltap/README.md`, `help/cli-instances.md`.

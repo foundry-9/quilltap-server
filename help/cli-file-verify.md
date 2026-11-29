@@ -80,6 +80,7 @@ Running the command again is harmless. When nothing is evicted it prints "Nothin
 Without `--json`, the tool prints one line per file as it downloads it, then a summary such as `Done — 3 secured, 0 failed.` With `--json`, it prints an object with these fields:
 
 - `dataDir`: the folder it examined.
+- `detectionSupported`: `true` on macOS, `false` elsewhere (no file is reported as evicted there).
 - `checked`: how many top-level files it found.
 - `targeted`: how many it tried to read.
 - `downloaded`: how many it read successfully.
@@ -95,7 +96,7 @@ The exit status is 0 when every file was read, or when there was nothing to read
 
 **The files are evicted again a while later.** This is how cloud storage works. `file-verify` fixes the moment, not the cause. A database that is kept open and used every day can still be evicted if the cloud service decides space is short. The lasting fixes are to keep the instance's `data/` folder on local storage that is not synced, or, on a Mac, to turn off "Optimize Mac Storage" so iCloud Drive keeps files on the disk.
 
-**Nothing happens on Linux or Windows.** Detecting evicted files is built for macOS only. The server skips the startup check on other systems, and this command is not supported there, so its report of which files are evicted may be wrong.
+**Nothing happens on Linux or Windows.** Detecting evicted files is built for macOS only. The server skips the startup check on other systems. On those systems this command prints a note saying so and reports no file as evicted. `--all` still reads every top-level file.
 
 ## In-Chat Navigation
 
