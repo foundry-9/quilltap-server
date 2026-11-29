@@ -331,3 +331,49 @@ describe("Calliope's conversations", () => {
     expect(searchMessagesGlobal).toHaveBeenCalledWith(['salon-1'], 'lighthouse', 100);
   });
 });
+
+// ============================================================================
+// Tag results (issue #376)
+// ============================================================================
+
+describe('tag results', () => {
+  const TAG = { id: 'tag-1', name: 'Lighthouse keepers', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+
+  it('links to the tags settings card and counts the characters and chats carrying the tag', async () => {
+    const { ctx } = makeCtx({
+      characters: {
+        findByUserId: jest.fn(async () => [
+          { id: 'c1', name: 'Ada', tags: ['tag-1'] },
+          { id: 'c2', name: 'Bea', tags: ['tag-2'] },
+          { id: 'c3', name: 'Cy', tags: ['tag-1', 'tag-1'] },
+        ]),
+      },
+      chats: {
+        findByUserId: jest.fn(async () => [
+          { id: 'chat-1', title: 'A', chatType: 'salon', participants: [], tags: ['tag-1'] },
+          { id: 'chat-2', title: 'B', chatType: 'salon', participants: [], tags: [] },
+        ]),
+        searchMessagesGlobal: jest.fn(async () => [] as unknown[]),
+      },
+      tags: { findByUserId: jest.fn(async () => [TAG]) },
+    });
+
+    const data = await body(await GET(req({ q: 'lighthouse', types: 'tags' }), ctx));
+
+    expect(data.results).toHaveLength(1);
+    expect(data.results[0]).toMatchObject({
+      type: 'tags',
+      id: 'tag-1',
+      url: '/settings?section=tags',
+      usageCount: 3,
+    });
+  });
+
+  it('reports zero for a tag nothing carries', async () => {
+    const { ctx } = makeCtx({ tags: { findByUserId: jest.fn(async () => [TAG]) } });
+
+    const data = await body(await GET(req({ q: 'lighthouse', types: 'tags' }), ctx));
+
+    expect(data.results[0]).toMatchObject({ usageCount: 0 });
+  });
+});

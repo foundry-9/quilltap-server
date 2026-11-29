@@ -40,7 +40,7 @@ Click a result to open it:
 - A **Chat** or **Character** result opens that chat or character.
 - A **Message** result opens the chat scrolled to that message, which flashes briefly. If you cannot see the message, it may be a whisper meant for other participants. The chat sidebar has a **Show all whispers** button.
 - A **Memory** result opens the character's memories.
-- A **Tag** result tries to open `/gallery?tag=` followed by the tag name. That page does not exist in this version, so a tag result is useful for confirming a tag's name but does not take you anywhere useful. To work with a tag, see [Tags](tags.md).
+- A **Tag** result opens the **Tags** card in Settings, where you can change how the tag looks or hide it. The result also shows how many characters and chats carry the tag.
 - A **Document** result opens the document in Document Mode (see below).
 
 ## Search inside the open chat
