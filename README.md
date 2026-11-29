@@ -90,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/foundry-9/quilltap-server/refs/head
 irm https://raw.githubusercontent.com/foundry-9/quilltap-server/refs/heads/main/scripts/start-quilltap.ps1 | iex
 ```
 
-The scripts auto-detect your platform, set the correct data directory, find local services like Ollama and forward their ports into the container, and bind any filesystem or Obsidian document stores you've set up at their own host paths. (A store added after the container exists needs `--recreate`; the script will tell you.)
+The scripts auto-detect your platform, set the correct data directory, and bind any filesystem or Obsidian document stores you've set up at their own host paths. (A store added after the container exists needs `--recreate`; the script will tell you.)
 
 Or run directly:
 

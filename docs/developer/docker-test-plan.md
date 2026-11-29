@@ -229,9 +229,8 @@ plan: build the image from the tree under test with that exact command.
    `os.homedir()`. In Docker it should default to `/app/quilltap` (or the image
    should create the home directory, which would also fix 7.4).
 5. **Help tells Docker users to set `HOST_REDIRECT_PORTS`, which nothing reads.**
-   See `help/connection-profiles.md:208`, `help/embedding-profiles.md:309` and
-   `help/startup-wizard.md:258,511`. Rewriting is now automatic (4.1 passed with no
-   env var).
+   Fixed. The help pages no longer mention it, and `scripts/start-quilltap.ps1` no
+   longer passes it (#372). Rewriting is automatic (4.1 passed with no env var).
 6. **`docs/DEPLOYMENT.md:272,472` tell users to `docker exec … sqlite3`.** The image
    has no `sqlite3`, and the DB is encrypted. These should use
    `quilltap db --data-dir /app/quilltap`.

@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### `start-quilltap.ps1` no longer passes `HOST_REDIRECT_PORTS`
+
+Nothing in the container reads `HOST_REDIRECT_PORTS`; host services are reached by the app's automatic localhost rewriting. The PowerShell start script still had the `-RedirectPorts` parameter, the `HOST_REDIRECT_PORTS` environment override, an Ollama port probe (and `-NoAutoDetect` to skip it), the `-e HOST_REDIRECT_PORTS=...` argument and a "Forwarding:" line. All are removed. On Linux the script now always adds `--add-host=host.docker.internal:host-gateway`, as `start-quilltap.sh` does; before, it was added only when a port was listed or detected. The README no longer says the scripts find Ollama and forward its port. Fixes #372. Changed: `scripts/start-quilltap.ps1`, `README.md`, `docs/developer/docker-test-plan.md`.
+
 #### The Profile page can clear the name and email
 
 Emptying the Display Name or Email Address field and saving failed with a validation error, because the page sent `null` and `PUT /api/v1/user/profile` accepted neither `null` nor an empty string. The route now accepts `null` for `name` and `email` and stores it (the user schema already allowed both to be null). The "email already in use" check is skipped for `null`. The email hint no longer says the address may be used for account recovery; Quilltap has no login and sends no mail. Fixes #371. Changed: `app/api/v1/user/profile/route.ts`, `components/profile/ProfileEditSection.tsx`, `help/profile-settings.md`.
