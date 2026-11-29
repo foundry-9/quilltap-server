@@ -421,6 +421,8 @@ Update current user's profile.
 }
 ```
 
+Both fields are optional. `null` clears a field; an empty string is a 400.
+
 **Response**: `200 OK`
 
 Returns updated profile (same format as GET).

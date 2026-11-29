@@ -20,18 +20,18 @@ To change it:
 2. Click the **Display Name** field and type a name. The field accepts up to 100 characters.
 3. Click **Save Changes**.
 
-The name does not have to be your real name. Spaces, punctuation and emoji are allowed.
+The name does not have to be your real name. Spaces, punctuation and emoji are allowed. You can also clear the field and save, which leaves you with no display name.
 
 ## Email Address
 
-The email address is stored with your profile. Quilltap does not use it to sign you in, because there is no sign-in. The field notes that it may be used for account recovery. Under the default setup it is a placeholder (`user@localhost.localdomain`), and nothing in Quilltap sends email to it.
+The email address is stored with your profile. Quilltap does not use it to sign you in, because there is no sign-in. It is optional, and the field says so. Under the default setup it is a placeholder (`user@localhost.localdomain`), and nothing in Quilltap sends email to it.
 
 To change it:
 
 1. Click the **Email Address** field and type an address.
 2. Click **Save Changes**.
 
-The address must look like a valid email address. Quilltap also refuses an address that is already used by another account on the instance, with the message "Email already in use".
+The address must look like a valid email address, or the field can be left empty to store none. Quilltap also refuses an address that is already used by another account on the instance, with the message "Email already in use".
 
 ## Profile avatar
 
@@ -54,7 +54,7 @@ Name and email are saved together with one click, so you can edit both first. To
 
 **Save Changes is greyed out.** You have not changed the name or the email yet.
 
-**An error appears when I save.** The most common cause is an email that is not a valid address, or one that another account already uses. Correct it and try again. If you cleared the name or the email box, enter a value instead: Quilltap rejects an empty name or email, so you cannot blank either one.
+**An error appears when I save.** The most common cause is an email that is not a valid address, or one that another account already uses. Correct it and try again.
 
 **My avatar did not change.** You must click **Set as Avatar** in the window. Just clicking a picture only highlights it. If the old picture stays on screen, reload the page.
 

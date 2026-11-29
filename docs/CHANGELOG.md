@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### The Profile page can clear the name and email
+
+Emptying the Display Name or Email Address field and saving failed with a validation error, because the page sent `null` and `PUT /api/v1/user/profile` accepted neither `null` nor an empty string. The route now accepts `null` for `name` and `email` and stores it (the user schema already allowed both to be null). The "email already in use" check is skipped for `null`. The email hint no longer says the address may be used for account recovery; Quilltap has no login and sends no mail. Fixes #371. Changed: `app/api/v1/user/profile/route.ts`, `components/profile/ProfileEditSection.tsx`, `help/profile-settings.md`.
+
 #### Default System Prompts plugin reports its real version
 
 The plugin's runtime metadata hardcoded version 1.1.25 while `package.json` and `manifest.json` said 1.1.39. The metadata version is now read from the plugin's `package.json` at load, so it cannot drift. Plugin version 1.1.40. Fixes #370. Changed: `plugins/dist/qtap-plugin-default-system-prompts/`.
