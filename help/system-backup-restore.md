@@ -95,7 +95,7 @@ Only the bundle files survive. The archived characters' records are replaced by 
 ## What happens after a restore
 
 - **Plugins.** A restore never installs plugin code from a backup. The preview and the result list the plugins that were in the backup, under **Plugins left at the door**. Reinstall the ones you want from the Plugins page.
-- **API keys.** Re-enter them in your connection, image and embedding profiles. The restore summary row labeled **API Keys** actually counts restored connection profiles, not keys.
+- **API keys.** Re-enter them in your connection, image and embedding profiles.
 - **Search data.** At the end of every restore, Quilltap checks the search data against this instance's embedding profile. The summary reports one of three results:
   - **Nothing to do.** The data matches. This is the normal result when you restore onto the computer that made the backup.
   - **Re-indexing queued.** Some data did not match, for example because the backup came from a computer with a different embedding profile, or you imported it as new data. Everything is readable at once and search catches up as the Tasks Queue drains.
