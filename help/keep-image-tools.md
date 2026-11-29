@@ -1,89 +1,127 @@
 ---
-url: /settings?group=composer-display
+url: /salon/:id
 ---
 
-# The Photo Album — Looking At, Keeping, Listing, and Re-Attaching Images
+# Photo Album Tools
 
-When a character generates an image in the Salon, that image is, by default, a passing thing. The chat is cleaned up after thirty days, the original file slips quietly into the void, and all that remains is a fond recollection. This is, as a rule, fine. But occasionally a character will produce a portrait, a backdrop, or an artefact of such evident merit that they should rather like to keep it about — to glance at it again later, to bring it up in conversation a fortnight hence, to file it tidily away under "covenant" or "the night we built the sunroom."
+> **[Open this page in Quilltap](/salon)**
 
-For these occasions Quilltap furnishes four brass-handled instruments: **`describe_image`**, **`keep_image`**, **`list_images`**, and **`attach_image`**.
+Four tools let a character work with pictures in a chat: `describe_image` reads what a picture shows, `keep_image` files a picture in the character's photo album, `list_images` searches the album, and `attach_image` shows a kept picture to the chat again. (A tool is an action a model can ask Quilltap to run for it. You do not call these yourself.)
 
-A word on which is which, because the distinction has tripped up better minds than ours. Exactly one of them — **`describe_image`** — tells a character what a picture *contains*. The other three move it about: into the album, out of the album, or across the desk to be shown to the room. A character who wants to know what they are looking at should ask `describe_image` and nothing else.
+By default, a picture a character generates is temporary. Quilltap tidies up superseded generated pictures in chats that have been idle for a while (30 days by default; see [Data Retention](data-retention.md)). A character who wants to keep a picture, find it later, or bring it up again in conversation uses the album.
 
-## What's actually happening
+## Which tool does what
 
-A character's photo album is not a separate filing system. It is a directory called `photos/` inside the character's own document vault, the same vault that holds their wardrobe and their commonplace book. When the character keeps an image, the system makes a hard link to the existing image binary — no duplication of bytes — and writes a small Markdown document describing the photograph (the original generation prompt, a snapshot of the scene at the time, the caption the character wished to remember it by, and a freeform tag or two). That Markdown is what becomes searchable. A blind LLM (one that cannot itself perceive images) can therefore still reason about the picture, because the description and provenance ride along with it in plain English.
+Only one of the four lets a character know what a picture contains:
 
-Because it's a hard link rather than a copy, the original image binary persists for as long as any link to it exists — including the link in the character's album. The thirty-day chat cleanup does not touch a kept image.
+| Tool | What it does | Shows the character the picture? |
+|---|---|---|
+| `describe_image` | Returns a written description of any picture | Yes, this is the only one |
+| `keep_image` | Files a picture in the character's album | No |
+| `list_images` | Searches or lists the album | No, it lists captions and prompts |
+| `attach_image` | Shows a kept picture to everyone in the chat | No |
 
-## The Tools
+A character who wants to know what a picture shows should use `describe_image` and nothing else.
 
-### `describe_image(uuid)`
+## How the album works
 
-Ask what is actually *in* a photograph — the only instrument on this shelf that answers that question.
+A character's album is the `photos/` folder in the character's own vault (the document store that also holds their wardrobe and other files). When a character keeps a picture, Quilltap links the existing image file into that folder without copying it, and writes a small Markdown note beside it. The note holds the prompt that made the picture, a snapshot of the scene at that moment, the caption, and any tags.
 
-The other three are custodial: `keep_image` files a picture away, `attach_image` takes it back out and holds it up, and `list_images` reads the catalogue. None of them shows the character anything. `describe_image` does, and it is the one to reach for whenever a character finds themselves squinting at a UUID and wondering what it depicts.
+That note is what makes the picture searchable. A model that cannot see images can still reason about a kept picture by reading the note.
 
-Pass any handle the character happens to be holding — the uuid from a Librarian upload announcement, the id `generate_image` returned, the catalogue handle from an Aurora or Lantern announcement, or an album link uuid from `list_images`. The image need **not** be in the character's own album; looking at a thing is not the same as owning it, and the tool declines to pretend otherwise.
+Because the album holds a link to the file, the file stays as long as any link to it exists. Chat cleanup does not remove a picture that is in an album.
 
-The answer is usually instantaneous and costs nothing at all, because the description has generally been written already:
+## describe_image
 
-1. **The prompt that made it.** For an image Quilltap generated — a Lantern backdrop, an Aurora portrait, a `generate_image` commission — the commissioning prompt is the most faithful description available, and it is free for the asking. It is consulted first, ahead of anything else filed on the picture; should the file also carry a description of its own, that comes along too, marked *On file*.
-2. **A description filed at upload.** Every image the user uploads into a chat is described on arrival by the configured vision profile, and that account is kept on the file itself.
-3. **A fresh look.** Only when neither exists does the tool send the picture to the vision profile — and the result is filed, so the next character to ask is served from step 2.
+Parameter: `uuid`, the ID of the picture. The picture does not need to be in the character's album. Any of these IDs works:
 
-Earlier editions of the house stamped a label onto every generated picture — "Story background for: *such-and-such*", or "*Name* — wardrobe portrait" — in the very slot the tool reads as a description, and served it as one. A character asking what a backdrop showed was told the title of the conversation. Those labels are no longer written, existing ones are cleared when the house next opens, and the prompt now takes precedence regardless.
+- the ID in a Librarian announcement of an uploaded picture,
+- the ID returned by `generate_image`,
+- the ID in a Lantern or Aurora announcement (see [The Lantern](lantern.md)),
+- an album ID from `list_images`.
 
-A character whose own eyes read pictures (a vision-capable model, handed the image directly with the message) does not strictly need this — but may still call it, and often should, when they want the particulars set down in words rather than merely glimpsed.
+The answer comes from the first of these that exists:
 
-### `keep_image(uuid, caption?, tags?)`
+1. **The prompt that made the picture.** For pictures Quilltap generated (backgrounds, avatars, `generate_image` pictures) the prompt is the most accurate description, and it costs nothing. If the file also has a stored description, that is added and marked "On file".
+2. **A description saved at upload.** Pictures you upload to a chat are described when they arrive by the image description profile. A stored description is free to reuse.
+3. **A fresh look.** If neither exists, Quilltap sends the picture to the image description profile and saves the result, so the next request is free.
 
-Save an image to the calling character's photo album. Pass:
+Step 3 needs an image description profile (a vision-capable model that can read pictures). Set one under **Settings**, **Images** group, **Image Description** card. Without one, the tool reports that it could not describe the picture.
 
-- **`uuid`** — the UUID of the image to save. The character receives one when they generate the image; it also appears in any prior `list_images` result.
-- **`caption`** — optional. A short, human-flavoured phrase the character wants to remember the image by (e.g. *"the night we built the sunroom"*).
-- **`tags`** — optional. Freeform retrieval labels (e.g. `["covenant", "sunroom"]`). These are not the platform's global Tag system — they exist purely to help the character find this photograph later by semantic similarity.
+A character whose own model can see images, and who was handed the picture with a message, does not strictly need this tool. It is still useful when the character wants the details written out.
 
-If the character has already kept this image, `keep_image` declines politely with the path of the existing copy. To amend a caption or tag set, delete the existing copy first (with `doc_delete_file`) and keep the image afresh.
+## keep_image
 
-### `list_images(query?, tags?, saved_by?, limit?, offset?)`
+Files a picture in the calling character's album.
 
-List photographs in the character's album, with optional semantic search and filters.
+- `uuid` is the ID of the picture. It is returned when a character generates one, and it appears in announcements.
+- `caption` is optional: a short phrase to remember the picture by, such as "the night we built the sunroom".
+- `tags` is optional: free-form labels such as `["covenant", "sunroom"]`. These are only for finding the picture later. They are not Quilltap's global tags.
 
-- **`query`** — a freeform phrase. The system embeds it and ranks against the prompt + scene + caption + tags of each kept image.
-- **`tags`** — restrict to images bearing any of these tags.
-- **`saved_by`** — restrict to images saved by a particular character (by name or id). Mostly useful when Shared Vaults is on and the chat contains characters who can see each other's albums.
-- **`limit`** / **`offset`** — pagination. Defaults: 20 results per page from the beginning.
+The result is the path where the picture now lives. If the character has already kept the picture, the tool refuses and gives the existing path. To change the caption or tags, delete the existing copy first with `doc_delete_file`, then keep the picture again.
 
-If Shared Vaults is enabled for the chat and the participating characters have `systemTransparency`, their albums become visible to one another. Otherwise each character sees only their own.
+## list_images
 
-### `attach_image(uuid)`
+Lists pictures in the character's album.
 
-Take a photograph the character has already kept and hold it up to the room again — render it inline in the conversation, attached to their reply. Pass the UUID returned by `list_images` (the album link uuid) or the original image-v2 uuid. The system resurfaces the image with its caption and tag set, attaching the descriptor to the outgoing reply.
+- `query` is a phrase. Quilltap ranks album pictures by how well they match the prompt, scene, caption, and tags. Searching by phrase needs an embedding profile (the setting that lets Quilltap search by meaning). If the search fails, the tool falls back to a plain listing.
+- `tags` limits results to pictures with any of those tags.
+- `saved_by` limits results to pictures saved by one character, by name or ID.
+- `limit` and `offset` page through results. The default is 20 per page, and the most you can ask for is 100.
 
-**This does not let the character see the picture.** It is a gesture outward, toward everyone else in the room. A character who wants to know what the photograph shows wants `describe_image`.
+A character normally sees only their own album. If **Shared Vaults** is on for the chat and the other characters have **System transparency** turned on, those characters' albums are visible too. See [Shared Character Vaults](shared-character-vaults.md).
 
-A character can only attach images from their own album. If they wish to share a photograph another character has kept, they must keep their own copy first.
+## attach_image
 
-## How the character knows the UUID
+Shows a picture the character has already kept, attached to their next reply. Pass the album ID from `list_images` or `keep_image`, or the original picture ID.
 
-Whenever a fresh image is announced in chat — a new portrait commissioned by Aurora, a backdrop projected by the Lantern, an ad-hoc picture from `generate_image`, or an image the user has uploaded as an attachment — the announcement message in the transcript names the file's UUID inline (catalogued thus: "...uuid `abc-123-...`..."). The character can simply read it off the page and feed it to `describe_image` (to find out what it shows) or `keep_image` (to file it). Library shelves are well-labelled, and so are these.
+This does not let the character see the picture. It shows it to the room. A character can attach only pictures in their own album. To show another character's kept picture, they must first keep their own copy.
 
-## Where the bytes live
+## Where the IDs come from
 
-- The image binary lives once, in `doc_mount_blobs`, shared by every link to it.
-- The character's album link lives in `doc_mount_file_links` under `<characterVault>/photos/`.
-- The link's `extractedText` carries the Markdown context document — YAML frontmatter (tags, `linkedBy`, `linkedById`, `generationModel`), the prompt, the revised prompt if present and different, a scene snapshot from `chat.sceneState` at keep-time, and a closing attribution line.
-- The Markdown is chunked and embedded inline, so the character's vault search picks it up automatically. No new search source, no new filter — just ask the character about their photographs.
+Whenever a picture is announced in the chat (a new background, a new avatar, a `generate_image` result, or an upload), the announcement names the picture's ID. The character can read it and pass it to `describe_image` or `keep_image`. Announcements for backgrounds and avatars only appear if announcements are turned on; see [The Lantern](lantern.md).
 
-## Enabling and Disabling
+## Turning the tools on or off
 
-The four photo album tools live in the same group as the document editing tools — gated by the **Document Editing** toggle in the chat tool settings. Disabling that group disables the photo album tools as well.
+The four tools form their own group, **Photo Albums**, in the chat's tool settings. Open the chat sidebar, open the **Chat** drawer, and press **Tools…** to switch the group, or any one tool in it, on or off for that chat. See [Configuring Chat Tools](tools-settings.md).
+
+The `doc_` tools that read and delete files in the vault (such as `doc_delete_file`) are a separate group, **Document Editing**.
+
+## Keeping pictures yourself
+
+You can also file pictures by hand. Use the bookmark on a message's picture, or on a picture in the chat gallery, to save it to an album. See [Message Actions](chat-message-actions.md) and [Chat Gallery](chat-gallery.md).
+
+## If something goes wrong
+
+**The tool says no character context.**
+The album tools act on behalf of a character, so they need a character to be speaking. They do nothing without one.
+
+**The tool says no vault is linked to the character.**
+The character needs a document vault. New characters get one automatically. For an older character, open the character and save any change once.
+
+**describe_image could not describe the picture.**
+No stored description or prompt exists and the image description profile could not read it. Check the **Image Description** card in the **Images** group of Settings.
+
+**keep_image says the picture is already kept.**
+Delete the old copy with `doc_delete_file` and keep it again with the new caption.
+
+**attach_image says there is no kept picture for that ID.**
+The picture is not in this character's album. Call `keep_image` first. If the character only wants to know what it shows, use `describe_image`.
+
+**list_images does not find a picture I know is there.**
+Search by words that appear in the caption, the tags, or the original prompt. Try with no `query` to list everything.
 
 ## In-Chat Navigation
 
-To navigate to the chat settings where tools can be configured:
+To navigate to the settings where tools can be configured:
 
-```
-help_navigate(url: "/settings?group=composer-display")
-```
+`help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [The Lantern](lantern.md) — announcements that give characters a picture's ID
+- [Chat Gallery](chat-gallery.md) — every picture in a conversation, and saving them to albums
+- [Message Actions](chat-message-actions.md) — saving a picture from a message
+- [Character Gallery](character-gallery.md) — a character's own pictures
+- [Shared Character Vaults](shared-character-vaults.md) — when characters can see each other's albums
+- [Configuring Chat Tools](tools-settings.md) — turning tool groups on and off

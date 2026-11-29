@@ -2,43 +2,91 @@
 url: /settings?section=thinking-display
 ---
 
-# The Thinking, Shown — A Glimpse Behind the Curtain
+# Thinking Display
 
-Certain of the modern engines do not simply blurt their answer. They mutter to themselves first — a private rehearsal, a working-out, a few turns of the mental crank before the polished line is delivered. This back-of-house deliberation goes by the workshop name *reasoning*, or, less grandly, *thinking*. Quilltap can show it to you, should you wish to watch the gears turn.
+> **[Open this page in Quilltap](/settings?section=thinking-display)**
 
-## What you will see
+Some AI models work out their answer in a private "thinking" step before they write the reply. This is also called reasoning or chain of thought. Quilltap can show you that thinking next to the reply, so you can see how the character reached it. Thinking is shown for your information only. It does not change the conversation.
 
-When a thinking engine is at work, its reasoning arrives **live**, streamed into the bubble as the model mulls — set apart from the finished prose so there is never any confusion about which is which. The thinking is **dimmed**, **italicised**, nudged to the **right**, and tucked into a **collapsible** fold you may open or close at leisure. It marks itself plainly as what it is: a temporary working, not the final word. Once the engine settles on its answer, the prose proceeds beneath as usual.
+## What you see in a chat
 
-The thinking is kept, too — so it survives a reload and may be re-read whenever the fold is opened, not merely glimpsed once as it streams past.
+When a model sends its thinking, it appears in the message as a block labeled **Thinking**. While the model is still working, the label reads **Thinking…** and the text streams in live. The block is dimmed, in italics and set to the right of the reply, so it is easy to tell apart from what the character says.
 
-## A firm promise: thinking is for your eyes only
+Click the block's heading to open or close it. Each message with thinking has its own block, and when a character stops to use a tool, the thinking before and after the tool call appears in order around it.
 
-This is the load-bearing assurance, and it admits no exceptions worth mentioning: **a character's reasoning is shown to you and to no one else, and it is used for nothing but the showing.**
+Thinking is saved with the message. It is still there after you reload the page, and you can read it later by opening the block.
 
-- It is **not** shared with other characters in the room.
-- It is **not** folded into the history sent to the next engine on the following turn.
-- It is **not** swept into conversation summaries, nor into the Commonplace Book, nor any other ledger.
+The same block is used in the Brahma Console, Quilltap's character-less chat with a model.
 
-It exists to be read, or to be left folded away — and that is the whole of its purpose. (The one strictly mechanical exception is invisible to you: when an engine pauses mid-turn to use a tool, a few of the engines demand their *own* current-turn reasoning handed straight back to themselves to finish that very turn. That is the engine talking to itself within a single breath; it is never another character's reasoning, and it is never the stored copy replayed as history.)
+## Thinking is for your eyes only
 
-## Choosing what to show
+A character's thinking is shown to you and used for nothing else:
 
-Visibility is yours to set, at two levels.
+- It is not shared with other characters in the chat.
+- It is not added to the history that is sent to the model on later turns.
+- It is not put into conversation summaries or the Commonplace Book (a character's long-term memory).
 
-- **Global default** — Settings → Composer & Display → *Thinking / Reasoning*. Decide whether new chats reveal thinking at all, and whether the fold begins open or closed. Out of the box, thinking is **shown but collapsed**: present and one click away, without crowding the page.
-- **Per-chat override** — inside any chat, the **Visibility** panel in the sidebar offers a *Thinking* control with three settings: **Inherit** (defer to the global default), **Show**, or **Hide**. Choose Hide and the reasoning is simply never rendered in that chat — though it is still quietly captured and stored, so a later change of heart costs you nothing.
+One technical exception exists inside a single reply. When a model pauses to use a tool, a few providers require the model's own thinking from that same reply to be handed straight back to it so it can finish. That never involves another character's thinking and never uses the saved copy as history.
 
-Note well: these settings govern only the *showing*. The reasoning is captured all the same, whichever way the dial is turned.
+## Choose whether thinking is shown
 
-## Which engines have thinking to show
+You can set this for all new chats and override it for any one chat. These settings only control whether the thinking is displayed. Thinking is always captured and saved when the model sends it, so changing your mind later costs nothing.
 
-It depends entirely on the engine and how it is configured. DeepSeek's thinking mode, Anthropic's extended thinking, Google's Gemini thinking models, the hybrid-reasoning GLM models from Z.AI, the reasoning summaries from OpenAI's and Grok's reasoning engines, and reasoning routed through OpenRouter can all surface their working. Some require a nudge in the connection profile — a thinking budget, say, or a request for a reasoning summary — before they will part with it. Z.AI's GLM models, by happy contrast, deliberate by default: their working streams in unbidden, and a fold appears with no coaxing at all. Should you prefer a GLM that holds its tongue, set **Thinking Mode** to *Disabled* in the connection profile. Engines that keep no separate counsel (or are not asked to share it) simply show nothing, and no fold appears.
+### Default for all chats
 
-A particular word on Google's latest: the **Gemini 3** family (including the rolling `gemini-pro-latest` alias) thinks diligently behind the curtain, but at present declines to pass its summarized musings down a *streaming* line — a quirk of Google's own making, not ours. And so, for the moment, a Gemini 3 model may reason at length yet show you nothing. Should you wish to actually *see* Gemini deliberate, point the connection profile at a **Gemini 2.5** model and pose it something worth chewing on. The day Google mends its streaming, the elder model's thoughts will appear here unbidden — no further fiddling required.
+1. Open **Settings** and choose the **Composer & Display** group.
+2. Open the **Thinking / Reasoning** card.
+3. Set the two options:
+   - **Show thinking by default**. On by default. New chats show a thinking model's reasoning.
+   - **Start collapsed**. On by default. The block starts folded and opens with one click. Turn it off to have thinking unfolded. This option is greyed out while **Show thinking by default** is off.
+
+### Override for one chat
+
+1. In the chat, open the sidebar and find the **Visibility** card.
+2. Set **Thinking** to one of three choices:
+   - **Inherit**. Follow the default above.
+   - **Show**. Always show thinking in this chat.
+   - **Hide**. Never show thinking in this chat.
+
+## Which models produce thinking
+
+Thinking appears only when the model sends it. Many models do not, and some send it only when asked. Whether it appears depends on the model and on options in the connection profile. Open the profile and look for the provider's options.
+
+| Provider | What controls it |
+|---|---|
+| **Anthropic** | **Enable Extended Thinking**, with **Thinking Budget (tokens)**. Off by default. The budget is at least 1024 and defaults to 4096. |
+| **OpenAI** | **Show Reasoning Summary** turns on a summary of the reasoning (GPT-5 and o-series models). **Reasoning Effort** sets how hard the model thinks. |
+| **xAI Grok** | **Show Reasoning Summary**, for the reasoning models. xAI does not always return a summary. |
+| **DeepSeek** | **Thinking Mode**. The V4 models think by default, so **(model default)** means on. Choose **Disabled** to turn it off. |
+| **Z.AI (GLM)** | **Thinking Mode**. The newer hybrid GLM models think by default. Choose **Disabled** to stop it. |
+| **Ollama** | **Enable Thinking**, for thinking-capable models such as Qwen3 and DeepSeek-R1. Off by default. **Thinking Effort** sets how long the model thinks. Any `<think>` text that leaks into a reply is moved into the thinking block. |
+| **Google Gemini** | Thinking models send their thinking without a setting. |
+| **OpenRouter** | Reasoning that the routed model returns is shown. |
+| **NanoGPT** | Models whose ids end in `:thinking` reason by default. **Reasoning Effort** asks any reasoning-capable model to think harder or not at all. |
+
+Models that do not think, or that were not asked to share their thinking, show no block.
+
+## If something goes wrong
+
+**I see no thinking block.** Check that the model is a thinking model, and that the provider option in the table is turned on in the connection profile. Check that **Thinking** in the chat's **Visibility** card is not set to **Hide**, and that **Show thinking by default** is on in **Settings**. OpenAI and Grok do not always return a summary even when you ask for one.
+
+**The block is there but closed.** That is the default. Click its heading, or turn off **Start collapsed**.
+
+**Thinking makes replies slower or more expensive.** Thinking uses output tokens (small pieces of text that providers bill by), so it adds to the cost of every reply. Lower the thinking budget or effort, or turn thinking off in the connection profile. Hiding it in Quilltap does not save money, because the model still thinks.
+
+**Will the other characters see what a character was thinking?** No.
+
+**I turned thinking off but old messages still show it.** Turning **Hide** on removes it from view in that chat. Turning thinking off in a connection profile affects only new replies.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/settings?section=thinking-display")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/settings?section=thinking-display")`
+
+## Related Pages
+
+- [Connection Profiles](connection-profiles.md) — the per-provider thinking options
+- [Chat Settings](chat-settings.md) — the other display settings
+- [Brahma Console](brahma-console.md) — the character-less chat that also shows thinking
+- [Provider Recommendations](provider-recommendations.md) — which models suit which jobs

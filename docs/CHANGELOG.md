@@ -4,6 +4,18 @@
 
 ### 4.15-dev
 
+#### The built-in help is rewritten in plain English
+
+Every page in `help/` (144 pages: the Help dialog's Guide, and what the help characters search) was rewritten. The pages no longer use the house voice.
+
+- Plain modern American English. Feature names are kept as the screen shows them and explained in plain words on first use.
+- Written for someone new to AI chat: technical terms are explained where they first appear, steps are numbered, settings give their default and when to change them, and pages have a troubleshooting or common-questions section where problems can be anticipated.
+- Each page was checked against the code. Statements that were no longer true were removed or corrected.
+- Links between help pages no longer carry `#section` anchors, and pages no longer link to their own headings. The Guide reader could not follow either and opened them as external links.
+- File names are unchanged. Ten pages whose `url` frontmatter pointed at the wrong screen now point at the right one, with their "Open this page" link and `help_navigate` call to match: `scriptorium` (`/scriptorium`), `document-editing-tools`, `tools`, `tools-settings`, `lantern`, `scene-state-tracker` and `keep-image-tools` (`/salon/:id`), `data-directory` (`/profile`), `quick-hide` (`*`), `tags-customization` (`/settings?section=tags`). `character-creation`'s "Open this page" link now goes to `/aurora/new`.
+- Defects found while checking the pages against the code are filed as issues #356 to #381.
+- The house voice still applies to the UI, prompts and loading-screen labels. Help pages now join `docs/CHANGELOG.md` as the plain-English exceptions. New rules file: `docs/developer/rules/help-docs.md` (voice, writing for newcomers, accuracy, page format). `CLAUDE.md`, `rules/workflow.md`, `rules/README.md` and the `update-documentation` command point to it.
+
 #### A refused story background is re-crafted candidly for the uncensored image profile
 
 When a Moderated chat's story background is refused and the Concierge reroutes it to an uncensored image profile, the prompt is now crafted again without the concealment guidance. Before, the understudy was sent the same concealed prompt (draped sheets, occlusion, cleaned appearances) that was written to get past the first provider.

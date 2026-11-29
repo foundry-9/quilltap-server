@@ -6,28 +6,33 @@ url: /aurora/:id?section=abilities
 
 > **[Open this page in Quilltap](/aurora)**
 
-Some explanations are simply better drawn than told. A family tree of feuding cousins, the chain of command aboard an airship, the precise order in which one brews a proper cup of chai — put any of these into prose and the reader is soon counting on their fingers. Hand a character a pen, however, and they may sketch the thing right into the conversation, where it appears in the Salon as a picture rather than a paragraph.
+A character can draw a diagram in the middle of a conversation: a flowchart, a family tree, a map of who knows whom, a floor plan. The Salon (Quilltap's chat screen) shows it as a picture instead of a block of code. This page explains how to let a character draw, what kinds of drawing are possible, and how to enlarge, copy or save one.
 
-## Granting the Pen
+## Let a Character Draw
 
-Drawing is an ability a character either has or hasn't, and you decide which. On the character's page in Aurora — the **Abilities** section, in the **Tools & talents** card — you will find **Draws diagrams**:
+A character can draw only if you allow it. Quilltap tells a character how to draw diagrams only when this setting is on, and says nothing about it otherwise.
 
-- **Draws diagrams** — tick it, and the character is told that diagrams are within their gift and how to write one. Untick it, and they hear nothing whatsoever about the matter. The change takes effect on the character's very next turn, mid-conversation or otherwise.
-- **Drawing style** — directly beneath, a choice of two hands:
-  - **Hand-drawn** — sketched in ink, a touch wobbly, lettered in a hand rather than a typeface. This is the default.
-  - **Clean** — ruled lines and tidy type, exactly as the drawing engine laid them out.
+1. Open **Aurora** (your characters) and open the character.
+2. Go to the **Abilities** section and find the **Tools & talents** card.
+3. Tick **Draws diagrams**.
+4. Under **Drawing style**, choose **Hand-drawn** or **Clean**.
 
-The style is greyed out while the pen is withheld, but it keeps its setting, so switching the ability off and on again forgets nothing. Both settings save the moment you change them, as everything on the character's page does.
+Settings save as soon as you change them. The change applies from the character's next turn, even in the middle of a chat.
 
-The toggle merely *permits* a character to draw. It does not make them prolific. Should you want a character who reaches for the pen at every opportunity, say so in their prompt or manifesto — something along the lines of *"You often sketch diagrams to explain things"* — and they will take the hint.
+- **Hand-drawn** (the default) looks sketched in ink, a little wobbly, with hand lettering.
+- **Clean** has ruled lines and tidy type, exactly as the drawing program laid them out.
 
-## The Three Kinds of Drawing
+**Drawing style** is greyed out while **Draws diagrams** is off, and it keeps its setting. Switching the ability off and on again loses nothing.
 
-A character draws by writing a fenced code block in one of three diagram languages. When the message arrives, the Salon swaps the code for the picture.
+The setting only gives permission. It does not make a character draw often. If you want a character that draws at every chance, say so in its prompt, for example "You often sketch diagrams to explain things".
 
-### Flowcharts, Sequences, Timelines and the Like
+## The Three Kinds of Diagram
 
-The `mermaid` fence handles the orderly sorts of diagram: flowcharts, sequence diagrams, timelines, mind maps, state machines, Gantt charts and more.
+A character draws by writing a fenced code block in one of three languages. When the message is finished, the Salon replaces the block with the picture.
+
+### Flowcharts, Sequences and Timelines (`mermaid`)
+
+Use a `mermaid` block for orderly diagrams: flowcharts, sequence diagrams, timelines, mind maps, state machines, Gantt charts and more.
 
 ````
 ```mermaid
@@ -40,9 +45,9 @@ flowchart TD
 ```
 ````
 
-### Webs of Connection
+### Networks of Connections (`dot` or `graphviz`)
 
-The `dot` fence (or `graphviz`, which means the same) is for the untidier sort of graph — who knows whom at the aerodrome, which faction owes which a favour, the rooms of a house and the doors between them.
+Use a `dot` block, or `graphviz`, which means the same thing, for graphs of relationships: who knows whom, which faction owes which, the rooms of a house and the doors between them.
 
 ````
 ```dot
@@ -55,9 +60,9 @@ graph aerodrome {
 ```
 ````
 
-### Freeform Drawings
+### Freeform Drawings (`svg`)
 
-The `svg` fence is for anything that isn't a diagram at all: a floor plan, a sketch of a curious object, a small teacup. The character draws it shape by shape, so it suits the simple better than the sprawling.
+Use an `svg` block for anything that is not really a diagram: a floor plan, a sketch of an object. The character draws it shape by shape, so it suits simple drawings better than complicated ones.
 
 ````
 ```svg
@@ -68,55 +73,67 @@ The `svg` fence is for anything that isn't a diagram at all: a floor plan, a ske
 ```
 ````
 
-A freeform drawing ignores the drawing style — it is already in whatever hand the character drew it. For safety's sake, anything in it that could run a script, fetch something from elsewhere, or smuggle in a photograph is quietly removed before it reaches the page.
+A freeform drawing ignores the drawing style. For safety, Quilltap strips anything that could run a script, load something from elsewhere or embed a picture. That includes scripts, style blocks, images and links to outside files. A drawing that depends on those will look incomplete.
 
-## Around Each Drawing
+## Buttons on Each Diagram
 
-Every diagram carries a small row of buttons along its top edge:
+Each diagram has a row of buttons along its top:
 
-- **View source** — shows the code beneath the drawing (and **Hide source** tucks it away again)
-- **Enlarge** — opens the drawing in the viewing room (see below)
-- **Copy source** — copies the diagram's code
-- **Copy SVG** — copies the drawing itself, ready to paste into anything that understands SVG
-- **Download SVG** — saves the drawing as a file
+- **View source** shows the code under the drawing. The button then reads **Hide source**.
+- **Enlarge** opens the drawing in a full-window viewer.
+- **Copy source** copies the diagram's code.
+- **Copy SVG** copies the drawing itself, ready to paste into anything that accepts SVG.
+- **Download SVG** saves the drawing as a file.
 
-## The Viewing Room
+## The Full-Window Viewer
 
-A diagram of any ambition soon outgrows the width of a message. Click the drawing itself — or press **Enlarge**, or tab to the drawing and press **Enter** — and it is brought out on its own, filling the window against a darkened room.
+Click the drawing, click **Enlarge**, or tab to the drawing and press Enter. The drawing opens large in front of a dimmed screen.
 
-- **Zooming** — turn the mouse wheel, or pinch on a trackpad or a touchscreen, and the drawing grows or shrinks about whatever point lies beneath your fingers. The **+** and **−** buttons (or keys) do the same about the middle. The figure between them tells you how large it stands.
-- **Panning** — drag the drawing about with the mouse, or with one finger.
-- **Fit** — the whole drawing, as large as the window allows. This is where the room opens, and while Fit is pressed the drawing follows the window if you resize it.
-- **100%** — the drawing at its natural size, as the engine laid it out. The **0** key does the same, and a double-click on the drawing swaps between the two.
-- **Copy PNG** — puts a picture of the drawing on your clipboard at twice its natural size, crisp enough for a slide or a letter. It is painted on the diagram's own card colour, unless you tick **Transparent**, in which case it comes with nothing behind it at all; the room shows a chequerboard behind the drawing while the box is ticked, so you can see what you will get. The choice is remembered until you leave the page. A truly enormous drawing is copied at whatever size the browser will allow, and you are told so.
+- **Zoom:** use the mouse wheel, or pinch on a trackpad or touchscreen, to zoom around the point under your fingers. The **+** and **−** buttons (or keys) zoom around the center. The number between them shows the zoom level.
+- **Pan:** drag the drawing with the mouse or one finger.
+- **Fit** shows the whole drawing as large as the window allows. The viewer opens this way, and while Fit is active the drawing follows the window if you resize it.
+- **100%** shows the drawing at its natural size. The **0** key does the same, and a double-click on the drawing switches between Fit and 100%.
+- **Copy PNG** puts a picture of the drawing on your clipboard at twice its natural size, which is sharp enough for a slide or document. It uses the diagram's own background color. Tick **Transparent** to copy with no background; a checkerboard shows what you will get. The choice is remembered until you leave the page. For a very large drawing, the copy is made as large as the browser allows, and you are told so.
+- **Close** with the Escape key, the **×**, or a click on the empty area around the drawing. You return to the same place in the conversation, even if a reply arrived while you were looking.
 
-Press **Escape** (or the **×**, or click the empty floor around the drawing) to leave. You return to precisely the spot in the conversation you left — examining a diagram never costs you your place, even if a reply arrived below while you were looking.
+The copied picture matches what you see, in your theme's colors and lettering.
 
-The picture you copy is drawn from the diagram as you see it, in your theme's colours and lettering. Labels that a drawing engine set as web-page text rather than as part of the drawing are re-lettered as drawing text for the copy, so they arrive intact rather than as empty boxes.
+Diagrams follow your theme, light or dark, and change when you change it. A diagram wider than the message scrolls sideways inside its frame.
 
-Diagrams follow your theme, light or dark, and recolour themselves when you change it. A diagram too wide for the message scrolls sideways within its frame rather than shouldering the conversation aside.
+## Whose Drawing Style Applies
 
-## Whose Hand?
+Each diagram uses the style of whoever wrote the message.
 
-Each diagram is drawn in the style of whoever wrote it. A character's diagrams use that character's drawing style — including your own lines, when you speak as a character you control. Diagrams you post speaking as no one in particular, and anything from the Staff, are drawn clean.
+- A character's message uses that character's **Drawing style**. This includes your own lines when you speak as a character you control.
+- A message you post as no one in particular, and any message from the Staff, is drawn **Clean**.
 
-Anyone may post a diagram; the **Draws diagrams** toggle governs only whether a character is *told* about the possibility. Paste a `mermaid` block into the Salon yourself and it will render as readily as anyone's.
+Anyone can post a diagram. The **Draws diagrams** setting only controls whether a character is told it can. If you paste a `mermaid` block into the Salon yourself, it renders as a drawing.
 
-## While a Reply Is Arriving
+## While a Reply Is Still Arriving
 
-A diagram is not drawn until it is finished. While a reply is still streaming in, its diagram shows as plain code; the moment the message is complete, the code gives way to the picture.
+A diagram is drawn only after the message is complete. While a reply is still streaming in (arriving word by word), the diagram appears as plain code. When the message finishes, the code turns into the picture.
 
-## When the Pen Blots
+## If a Diagram Does Not Draw
 
-Should a diagram contain an error its engine cannot forgive — a bracket left open, an arrow to nowhere — you will see a short note, *"The draughtsman's pen has blotted — the diagram below could not be drawn,"* followed by the diagram's code exactly as written. Open **What the … engine said** beneath the note for the engine's own complaint. Nothing else in the message is affected.
+If a diagram contains an error, such as an open bracket or an arrow to nowhere, you see a note that says "The draughtsman's pen has blotted — the diagram below could not be drawn." Below it is the code exactly as written. Open **What the Mermaid engine said** (or Graphviz, or SVG) to see the engine's own error message. The rest of the message is not affected. Ask the character to fix the diagram and draw it again.
 
-## Diagrams and Quick-Hide
+## Common Questions
 
-The **Salon Images** quick-hide filter leaves diagrams alone. It is meant to withhold photographs and generated pictures, and a diagram is neither — it is drawn on the page itself.
+### The character never draws
 
-## Where Diagrams Render
+Check that **Draws diagrams** is ticked on that character's **Abilities** section. Then ask for a diagram directly, or add a line to its prompt that encourages drawing.
 
-For now, diagrams render in **the Salon** only. Elsewhere — help pages, file previews, the Scriptorium — a diagram fence appears as an ordinary code block. Diagrams are stored as part of the message's text, so they travel with your chats through exports, backups and search like any other words.
+### The diagram looks like plain code
+
+It is either still streaming, or it is shown somewhere other than the Salon. Diagrams are drawn only in the Salon. In help pages, file previews and the Scriptorium, a diagram block appears as ordinary code. If it is in the Salon and the message is finished, the language name on the first line of the block may be wrong. It must be `mermaid`, `dot`, `graphviz` or `svg`.
+
+### Do diagrams count as images for Quick-Hide?
+
+No. The **Salon Images** filter in Quick-Hide leaves diagrams alone, because they are drawn on the page and are not pictures. See [Quick-Hide](quick-hide.md).
+
+### Are diagrams saved?
+
+Yes. A diagram is stored as text in the message, so it travels with chat exports, backups and search like any other words.
 
 ## In-Chat Navigation
 
@@ -126,7 +143,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Editing Characters](character-editing.md) — The Abilities section, where the pen is granted
-- [Mathematical Notation](math-notation.md) — The Salon's other typesetting trick
-- [Quick-Hide](quick-hide.md) — Filters for what the Salon shows
-- [Chats Overview](chats.md) — The Salon and its workings
+- [Editing Characters](character-editing.md) — the Abilities section, where drawing is allowed
+- [Mathematical Notation](math-notation.md) — the Salon's other formatting feature
+- [Quick-Hide](quick-hide.md) — filters for what the Salon shows
+- [Chats Overview](chats.md) — the Salon and how it works

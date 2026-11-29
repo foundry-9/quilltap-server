@@ -6,53 +6,55 @@ url: /settings?section=appearance
 
 > **[Open this page in Quilltap](/settings?section=appearance)**
 
-The theme picker is the house's quickest way of changing frocks: a small menu that switches themes and colour modes (light, dark or system) at once, without a trip to Settings. It is always at hand, and there is no setting to enable or disable it.
+The theme picker is a small menu on the left rail that changes your theme and your color mode (light, dark or system) in one click, without opening Settings. It is always available. There is no setting to turn it on or off.
 
-## Opening the Picker
+## Open the picker
 
-Open **Studio** and choose **Theme…**. A menu unfolds showing the themes available and, beneath them, the colour modes. It stays open until you choose something, click elsewhere, or press Escape.
+1. Open **Studio** on the left rail and choose **Theme…**.
+2. A panel titled **Theme** opens beside the rail. It lists your themes first, then the three color modes.
 
-## Selecting a Theme
+The panel closes when you choose a theme, click somewhere else, or press Escape. Choosing a color mode leaves it open, so you can try several modes in a row.
 
-The picker lists:
+## Choose a theme
 
-- **The default theme** — Always available, at the top
-- **Bundled themes** — Six ship with Quilltap (Art Deco, Earl Grey, Great Estate, Madman's Box, Old School, Rains)
-- **Installed bundle themes** — Any `.qtap-theme` bundles you have installed
+The list shows:
 
-Each entry shows colour swatches, the theme's name in its own heading font, a checkmark if it is the active one, and a dark-mode badge where the theme supports dark mode. Click any theme and the whole interface changes at once.
+- **Default**, the built-in Quilltap look, always at the top.
+- Every theme you have installed. Quilltap ships with six: Art Deco, Earl Grey, Great Estate, Madman's Box, Old School and Rains. Any `.qtap-theme` file you install, or any theme you build in the Atelier, is listed too.
 
-## Selecting a Colour Mode
+Each row shows three small color swatches (background, primary and secondary colors for the mode you are in now), and the theme's name set in its own heading font. A check mark shows the theme that is active. Click a row and the whole interface changes at once.
 
-Beneath the themes sit three colour modes:
+The picker does not show which themes have a dark mode. To see that, open **Settings** and go to the **Appearance** group. Each theme card there has a **Light** badge and, where it has one, a **Dark** badge.
 
-- **Light** — Always use light mode (bright background)
-- **Dark** — Always use dark mode (dark background)
-- **System** — Follow your computer's preference (recommended)
+## Choose a color mode
 
-Click one and the interface follows at once; the checkmark shows which is in force.
+Under the themes are three buttons:
 
-## The Picker or Settings?
+- **Light** always uses the theme's light colors.
+- **Dark** always uses the theme's dark colors.
+- **System** follows your computer's setting. It switches by itself when your computer switches between light and dark, for example at sunset. This is the usual choice.
 
-Use **Studio → Theme…** when you want to switch quickly or experiment. Use the Appearance group of Settings (click **Settings** on the rail) when you want the fuller instruments: theme installation, the registry browser, and the rest. See [Appearance Settings](appearance-settings.md).
+A check mark shows the one in force. A theme that has no dark mode of its own still has a dark appearance: Quilltap uses the default dark values wherever the theme says nothing. For more about modes, see [Themes](themes.md).
 
-## Troubleshooting
+## The picker or Settings
 
-### The Menu Won't Close
+Use the picker to switch quickly or try themes out. Use **Settings** and then **Appearance** when you need more: installing a theme from a file, browsing theme registries, previewing a theme before you apply it, uninstalling a theme, or exporting one. See [Appearance Settings](appearance-settings.md) and [Themes](themes.md).
 
-Click a theme or colour mode, click elsewhere on the page, or press Escape. If it is truly stuck, refresh the page.
+## Common questions
 
-### Themes Don't Change
+**I changed the theme and nothing happened.** Click the theme again and wait a moment. If it still does not change, reload the page. Your choice is stored by Quilltap, so reloading is safe.
 
-Try clicking again, refresh the page, and check the browser console for errors.
+**The colors are wrong for the time of day.** Check the color mode at the bottom of the picker. In **System** mode Quilltap follows your computer's light or dark setting, so change that setting if you want a different result, or pick **Light** or **Dark** directly.
 
-### Wrong Colours Display
+**My theme is missing from the list.** A theme made for an earlier version of Quilltap, or supplied by a plugin, cannot be worn. It is listed under **Garments Left at the Door** on the Appearance card instead. See [Themes](themes.md).
 
-Check your colour mode (Light, Dark or System), make sure the intended theme is selected, and, if you use System mode, verify your computer's own light/dark preference.
+**My theme reverted to Default.** If the theme you chose can no longer be loaded, for example because you uninstalled it, Quilltap shows a notice once and uses Default until you choose another.
 
-## Your Preferences Are Saved
+**The picker will not close.** Press Escape, click outside it, or choose a theme.
 
-Your theme and colour-mode choices are saved to your account and persist across sessions.
+## Does it save my choice?
+
+Yes. The theme and color mode you pick are saved by Quilltap, not just by the browser tab. If Quilltap cannot save your choice, it shows an error message and the choice lasts only until you reload.
 
 ## In-Chat Navigation
 
@@ -62,5 +64,6 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [The Rail and Its Menus](navigation.md) — Where the Studio menu lives
-- [Appearance Settings](appearance-settings.md) — The fuller set of appearance controls
+- [Themes](themes.md) — installing, previewing and managing themes, and how color modes work
+- [Appearance Settings](appearance-settings.md) — the full set of appearance controls
+- [The Rail and Its Menus](navigation.md) — where the Studio menu lives

@@ -6,50 +6,84 @@ url: /settings?group=data-maintenance
 
 > **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-Quilltap keeps one household and one key to the front door, and that key is the door itself: there is no login. Whoever can reach the port may read every letter, rearrange every drawer, open a terminal and install a plugin. The establishment therefore answers only at the tradesman's entrance of your own machine unless you instruct otherwise.
+By default, Quilltap can be opened only from the computer it runs on. This page explains how to let a phone, tablet or another computer on your network reach it, and what to do first to keep it safe. Network access is controlled from the command line, the desktop app's start screen or environment variables. There is no settings card for it.
 
-## Who Is Admitted by Default
+## Why the default is local only
 
-- **Your own machine.** Started from the command line (or the desktop app), Quilltap listens on `127.0.0.1` alone. Visitors from elsewhere on the network find the door bricked up, which is precisely the point.
-- **Docker.** The container listens on every interface *inside* the container; the port you publish with `-p` is the true threshold. `-p 127.0.0.1:3000:3000` keeps it to the host; plain `-p 3000:3000` opens it to the street.
+Quilltap has no login. Anyone who can reach its address can read every chat, change any character, open a terminal and install plugins. So Quilltap listens only on your own machine unless you tell it otherwise.
 
-## Opening the Door Wider
+- **Command line or desktop app:** Quilltap listens on `127.0.0.1` (this computer only). Other devices on your network cannot connect.
+- **Docker:** inside the container it listens on every address, so the port you publish with `-p` decides who can reach it. `-p 127.0.0.1:3000:3000` keeps it to the host computer. `-p 3000:3000` opens it to your whole network.
 
-To admit other machines on a network you trust:
+## Let other devices connect
+
+Only do this on a network you trust, such as your home network.
+
+**Command line.** Start Quilltap with:
 
 ```
 quilltap --host 0.0.0.0
 ```
 
-or set `QUILLTAP_HOST=0.0.0.0` in the environment. In the desktop app (quilltap-shell 4.2.6 or later), tick **Open to the network** at the foot of the splash screen before pressing **Start**; leave it unticked and the house keeps to itself. Visit by IP address (`http://192.168.1.20:3000`) and you will be shown in at once.
+or set `QUILLTAP_HOST=0.0.0.0` in the environment before starting it. Add `--port` and a number to change the port from the default, 3000.
 
-## Calling by Name
+**Desktop app** (version 4.2.6 or later of the Quilltap desktop shell). Tick **Open to the network** at the bottom of the start screen, then press **Start**. It is unticked by default, which keeps Quilltap local.
 
-Quilltap declines visitors who announce themselves under a name it has never been told about — a precaution against a certain kind of web page that disguises itself as your server. Loopback names (`localhost`) and plain IP addresses are always welcome. To be received under any other name, such as `nas.local` or the domain your reverse proxy answers to, list it:
+**Docker.** Publish the port without the `127.0.0.1:` prefix.
+
+Then, on the other device, go to `http://` followed by your computer's IP address and the port, for example `http://192.168.1.20:3000`. Quilltap accepts a visit by IP address with no further setup.
+
+## Use a name instead of an IP address
+
+Quilltap refuses requests addressed to a host name it does not know. This protects you from a malicious web page that tricks your browser into talking to your Quilltap. These addresses are always accepted:
+
+- `localhost` and names ending in `.localhost`
+- Any IP address
+
+To use any other name, such as `nas.local` or a domain served by a reverse proxy, list it in the `QUILLTAP_ALLOWED_HOSTS` environment variable, separated by commas:
 
 ```
 QUILLTAP_ALLOWED_HOSTS=nas.local,quill.example.com
 ```
 
-`*.example.com` admits every subdomain. The host named in `BASE_URL` is admitted without further ceremony.
+`*.example.com` accepts every subdomain. The host name in `BASE_URL`, if you set it, is accepted automatically. Restart Quilltap after changing environment variables.
 
-## Letters from Other Sites
+## Requests from other web sites
 
-Requests to Quilltap's API that your browser marks as coming from some *other* web site are turned away at the door, and Quilltap offers no cross-origin permissions at all. Quilltap's own pages are unaffected.
+Quilltap refuses requests to its API that your browser says came from a different web site, and it never grants cross-site permission. Quilltap's own pages are not affected. This also means another web application cannot connect to your Quilltap from a browser.
 
-## On the Open Internet
+## Do not expose Quilltap to the internet directly
 
-Do not put Quilltap on the open internet by itself. Place it behind a reverse proxy, a VPN or a single-sign-on gate that asks for credentials, and set `BASE_URL` to the public address. TLS keeps the conversation private; it does not check who is speaking.
+Never forward a port from your router straight to Quilltap, and do not publish it on a public server by itself. Without a login, the whole internet could use it.
+
+If you need access from outside your home:
+
+- Put it behind a VPN you control, or
+- Put it behind a reverse proxy or single-sign-on gate that asks for credentials, and set `BASE_URL` to the public address.
+
+HTTPS keeps the conversation private on the way, but it does not check who is connecting.
+
+## Common questions
+
+**Another device gets "Forbidden" or a blank error.**
+The address it used is probably a name Quilltap does not know. Use the IP address, or add the name to `QUILLTAP_ALLOWED_HOSTS` and restart.
+
+**The other device cannot connect at all.**
+Check that Quilltap was started with `--host 0.0.0.0` (or **Open to the network** ticked), that both devices are on the same network, and that your firewall allows the port. In Docker, check the `-p` mapping.
+
+**I opened it to the network by mistake.**
+Stop Quilltap and start it again without `--host`, or with the box unticked.
+
+**Does Quilltap work as an app on my phone?**
+You can open it in the phone's browser using the address above. Quilltap's interface adapts to small screens.
 
 ## In-Chat Navigation
 
-Network settings live in the environment and on the command line rather than in a settings card. The nearest room in the house is the Data & Maintenance group:
+Network settings live in the environment and on the command line rather than in a settings card. The nearest related screen is the Data & Maintenance group:
 
-```
-help_navigate(url: "/settings?group=data-maintenance")
-```
+`help_navigate(url: "/settings?group=data-maintenance")`
 
-## Related Topics
+## Related Pages
 
-- [Data Directory](data-directory.md)
-- [Database Protection](database-protection.md)
+- [Data Directory](data-directory.md) — where Quilltap keeps your data
+- [Database Protection](database-protection.md) — the encryption key and passphrase

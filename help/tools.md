@@ -1,156 +1,111 @@
 ---
-url: /settings?group=connections
+url: /salon/:id
 ---
 
 # Tools
 
-> **[Open this page in Quilltap](/settings?group=connections)**
+> **[Open this page in Quilltap](/salon)**
 
-Tools are AI capabilities that allow the AI assistant to perform actions within Quilltap and access information beyond the conversation. They extend what the AI can do during a chat session.
+A tool is an action that an AI model can ask Quilltap to perform during a chat: searching your memories, looking something up on the web, drawing a picture, reading a file, rolling dice. Without tools, a model can only produce text from what it already knows and what is in the conversation. With tools, it can fetch information and act on your instance.
 
-## What Are Tools?
+You decide which tools a chat may use, and you can also run a tool yourself. This page explains what tools exist and when each is available. The pages listed under Related Pages cover [using tools in a chat](tools-usage.md), [switching tools on and off](tools-settings.md) and [running a tool by hand](run-tool.md).
 
-Tools are functions that the AI can call to:
+## How a tool call works
 
-- **Generate images** - Create AI-generated artwork and images
-- **Search information** - Look up memories, past conversations, and web content
-- **Access files** - Read project files and manage documents
-- **Get context** - Access project information and character details
+1. You send a message.
+2. The model reads it, along with the list of tools it has been offered. If a tool would help, the model asks for it by name with the inputs it needs.
+3. Quilltap runs the tool and gives the result back to the model.
+4. The model may call more tools, one after another, and then writes its reply using what it learned.
 
-When you send a message, the AI decides which tools (if any) to use to best answer your question or fulfill your request.
+You do not choose when a tool is used. The model does, based on your request and each tool's description. Tools you did not switch off are only offered, never forced.
 
-## Types of Tools
+In the chat, a tool call appears as a labeled panel inside the character's message, at the point where the character called it. You can unfold a panel to see the request and the reply. When you run a tool yourself, its result appears as its own row instead.
 
-### Built-In Tools
+Tool use costs time and sometimes money. Each call is an extra round trip to the model, and tools such as image generation or web search may use paid services.
 
-These tools are always available in Quilltap:
+## Tools can be unavailable
 
-**Generate Image**
+A tool appears in the tool lists only if Quilltap has it. It is usable in a particular chat only if its requirements are met. Common requirements:
 
-- Creates images using AI image generation providers
-- Requires: Image generation profile configured for the character
-- Useful for: Illustrating descriptions, creating character artwork, visual ideas
+- **Generate Image** needs an image generation profile on the character or the chat.
+- **Search Web** needs **Allow web search tool** on the connection profile (a connection profile is a saved choice of provider, model and options) and a search provider key in Settings, in the **Connections** group, on the **API Keys** card.
+- **Project Info** needs the chat to belong to a project.
+- The document tools (`doc_*`) need the chat's project to have a linked document store.
+- **Whisper** needs more than one active character in the chat.
+- Wardrobe, Inventory and memory-editing tools depend on per-character permissions. Wardrobe and Inventory are on by default. Memory editing is off until you turn it on for the character.
+- The Help tools need **Help tools** turned on for the character, on the character's **Chat Defaults** page (in the **Tools in a new chat** card).
+- **Self-Inventory** is offered only to a character who is set to be transparent (see [Character System Transparency](character-system-transparency.md)).
 
-**Search Memories**
+If a connection profile has **Allow tool use** unticked, no tools are offered to the model at all, whatever the chat's settings say. Providers that do not announce tool support start with it off. Some models cannot call tools natively. For those, Quilltap describes the tools in the prompt and reads the model's answer. This is the **Tool format** setting on the connection profile, and **Auto** is right for most models.
 
-- Searches through stored memories and past conversations
-- Always available when memory is enabled
-- Useful for: Retrieving relevant past information and context
+## Built-in tools by group
 
-**Search Web**
+The **Tools…** dialog sorts built-in tools into groups. These are the tools and what they do.
 
-- Searches the internet for current information
-- Requires: Web search enabled in the connection profile
-- Useful for: Finding recent news, facts, and current information
+**Built-in Tools** (the ungrouped ones):
 
-**Project Info**
+| Tool | What it does |
+|---|---|
+| Generate Image | Creates an image with your image generation provider. |
+| Search | Searches character memories, past conversations, documents and your knowledge base. |
+| Search Web | Searches the internet for current information. |
+| Project Info | Returns the project's overview, character roster and instructions. |
+| Random Number Generator | Rolls dice, flips coins, picks a participant. See [RNG Tool](rng-tool.md). |
+| State Manager | Gets, sets or deletes saved values for the chat (chat state). |
+| Ask Carina | Asks a designated answerer character a quick question outside the conversation. See [Carina](carina.md). |
+| Send Mail, List Mail, Read Mail, Discard Mail | The Post Office: letters between characters. See [The Post Office](post-office.md). |
+| Whisper | Sends a private message to one character in a multi-character chat. |
+| Self-Inventory | Reports on the character itself. The character can ask for any of these parts: vault files (its own and its groups'), who can read or write those vaults, memory totals and the memories loaded into this turn, how many conversations it has had, the system prompt, the last turn's provider, model and token use, Quilltap's version and release notes, where it is right now (chat, project, groups, other characters present, attached files), and what it holds (wardrobe, Inventory, custom tools). Transparent characters only. |
+| Read Conversation, Annotate Conversation, Remove Annotation | Reads this or another conversation's transcript and manages the character's own margin notes. |
+| List Terminals, Read Terminal | Read-only view of the chat's terminals. |
 
-- Accesses project information and files
-- Requires: Chat associated with a project
-- Useful for: Getting project context and accessing project files
+**Document Editing**: Read Document, Write Document, Find & Replace in Document, Insert Text in Document, Search Documents, List Documents, Read and Update Frontmatter, Read and Update Heading Section, Move/Rename, Copy, Delete Document, Create and Delete Folder, and Open, Close and Focus Document for the document pane beside the chat. See [Document Editing Tools](document-editing-tools.md).
 
-**Manage Files**
+**Photo Albums**: Keep Image, List Kept Images, Attach Kept Image, Describe Image. See [Keep Image Tools](keep-image-tools.md).
 
-- Reads, writes, and manages files in the file system
-- Always available
-- Useful for: Working with documents and file-based information
+**Wardrobe**: List, Read, Create, Update and Archive Wardrobe Item, Wear, Take Off, Return to an Earlier Outfit, and Outfit History. See [Wardrobe](wardrobe.md).
 
-**Search Help**
+**Inventory**: List, Read, Create, Update, Archive, Give, Equip, Unequip and Pick Up objects. See [The Inventory](inventory.md).
 
-- Searches Quilltap's help documentation for features, settings, and usage guidance
-- Always available
-- Useful for: Getting accurate information about how to use Quilltap features, configure settings, or troubleshoot issues
+**The Commonplace Book**: Read Memory and Edit Memory, for a character allowed to edit their own memories.
 
-**Settings Reader**
+**Pascal's Custom Tools**: Custom Tools (runs one of your custom tools) and Edit Custom Tool (saves or checks a custom tool definition). See [Custom Tools](custom-tools.md).
 
-- Reads your current Quilltap settings by category (overview, chat, connections, embeddings, images, appearance, templates, system)
-- Requires: Help tools enabled on the character
-- Useful for: Checking your current configuration without leaving the chat, troubleshooting settings issues, or asking the AI to help you understand what you have configured
-- API keys and secrets are never disclosed
+**The Log**: Write Log Entry, Search Log, Read Log. See [The Log](the-log.md).
 
-**Random Number Generator (RNG)**
+**Quilltap Help**: Help Search (searches these help pages), Help Settings (reads your settings by category: overview, chat, concierge, connections, embeddings, images, appearance, templates or system; API keys are never shown) and Help Navigate (opens a Quilltap page for you).
 
-- Rolls dice, flips coins, or randomly selects a chat participant
-- Always available
-- Useful for: Tabletop gaming, roleplay decisions, adding chance elements to stories
-- See [RNG Tool](rng-tool.md) for detailed usage
+Some tools are never listed because they are not yours to switch: the tools only the Brahma Console, Calliope or the Scenario Builder use, the context-expansion safety valve, and agent mode's final-response tool.
 
-**Self-Inventory**
+## Plugin tools
 
-- Returns an introspection report for the calling character, assembled from whichever sections are requested:
-  - **vault** — the file listing of the character's own vault *and* the vaults of any groups it belongs to (with metadata for `doc_read_file`/`doc_write_file`). Auto-generated avatars and story backgrounds are hidden by default; pass `includeAutomaticImages: true` to list them. Request just `vault.character` (own vault) or `vault.groups` (group vaults) to narrow it.
-  - **vaultAccess** — who can read or write the character's own vault *in this chat* (read/write for the character itself and the user persona; read-only for other present characters when Shared Vaults is on) plus who can read/write each group vault (every group member, in any chat). Narrow with `vaultAccess.character` or `vaultAccess.groups`.
-  - **memory**, **loadedMemories**, **chats**, **prompt**, **lastTurn**, **quilltap** — memory totals and high-importance percentage; the actual memories loaded into this turn's prompt; conversation count and date range; the static system prompt; provider/model/token usage from the most recent LLM call; and Quilltap version/runtime/release notes/changelog (with the `quilltap.version`/`quilltap.releaseNotes`/`quilltap.changelog` sub-sections).
-  - **context** — where the character is right now: this chat (id and name), the current project (id, name, linked stores), its groups (ids, names, linked stores), the other characters present with it (names, aliases, identities, and which one is the user's persona), and the files attached to this chat with a copy-pasteable `doc_read_file(...)` call for reaching each. Narrow with `context.chat`, `context.project`, `context.groups`, `context.characters`, or `context.files`.
-- Omit the `sections` array to receive every top-level section; pass an array to fetch only what you need and save tokens.
-- Always available to character participants
-- Useful for: letting a character pick the right vault file to consult, see who is in the room and where shared files live, check which memories the prompt actually delivered this turn, ask the operator whether the context window is filling up, or dump its own configuration into the chat on request; useful to operators for debugging why a character is behaving a particular way without stepping out of the Salon
+Installed plugins can add tools. They appear as their own group in **Tools…**, with a subgroup for each server or sub-feature where the plugin has them (the MCP connector, for example, has one subgroup per server). Their availability depends on the plugin's configuration. See [Plugins](plugins.md).
 
-### Plugin Tools
+## What a tool does to your data (effects)
 
-Additional tools provided by installed plugins or extensions:
+Every tool declares an effect: **none** (a calculation), **read** (looks things up, changes nothing), **write** (changes saved data) or **destroy** (deletes something for good). Quilltap uses the effect in two places. [Storyteller Mode](storyteller-mode.md) decides from it which tools a chosen character may use. Autonomous rooms keep deleting tools behind the owner's permission. A plugin tool that does not declare an effect counts as a write.
 
-- These appear in the Tools section with their plugin name
-- Availability depends on plugin configuration
-- Can be organized into groups or categories
+## Common questions
 
-## How Tools Work
+**Why did the AI not use a tool I turned on?** A tool being on only means it is offered. The model decides whether to call it. Ask for what you want more directly ("search the web for…").
 
-**Automatic Tool Use:**
+**How do I see what a tool did?** Unfold the tool's panel in the message. It shows the request and the reply.
 
-1. You send a message to the AI
-2. The AI analyzes your message
-3. If relevant tools exist, the AI decides whether to use them
-4. The AI calls the selected tools with appropriate parameters
-5. Tool results are returned to the AI
-6. The AI uses these results to form its response
-7. You see the AI's response incorporating the tool results
+**Can I stop the AI from using tools?** Yes. Untick tools or groups in **Tools…**, or untick **Allow tool use** on the connection profile for no tools at all. See [Configuring Chat Tools](tools-settings.md).
 
-**Where Tool Calls Appear:**
-
-When a character reaches for a tool mid-conversation, the resulting flourish is tucked into their message at the very spot where they paused to summon it — not swept to the foot of the bubble, but set in its proper place between the line that came before and the line that follows. Should they call upon several tools in a row, each takes its turn in order, one beneath the next, exactly where the errand was run. You'll see a labeled panel for every tool, which you may unfold to inspect the request and the reply, threaded through the character's prose like a footnote that knew where to stand. (And because each passage between calls was its own composition, it is rendered as such — so the punctuation no longer collides at the seams.) Tools *you* set in motion — by way of the Run Tool dialog, or a result you attach to your own message — keep their own standalone card, since the honour of that errand is yours and not the character's. And while a character is still composing, any tool they invoke appears in its rightful place within the very bubble where their reply is taking shape.
-
-**Tool Availability:**
-
-- Some tools depend on your chat configuration (image generation requires an image profile)
-- Some tools are context-specific (Project Info only works in project chats)
-- You can enable or disable tools per chat in the Tool Settings
-
-## Why Enable/Disable Tools?
-
-**Enable tools when:**
-
-- You want the AI to have full access to capabilities
-- You're working on a task that benefits from tool use (generating images, searching web)
-- You want the AI to remember and search through your conversation history
-
-**Disable tools when:**
-
-- You want faster responses (fewer tool calls)
-- You want the AI to focus on text-only responses
-- You're on a limited connection or concerned about rate limits
-- A tool is interfering with your workflow
-
-## Quick Settings Access
-
-To configure which tools the AI can use in your current chat:
-
-1. **While in a chat**, look for the **Tool Settings** option (usually in a menu or toolbar)
-2. **Click Tool Settings** to open the configuration dialog
-3. **Enable or disable** individual tools
-4. **Apply your changes** - they take effect on the next message
-5. **The AI will use** only the enabled tools going forward
-
-For more details, see [Configuring Chat Tools](tools-settings.md).
+**Can I run a tool without the AI?** Yes. See [Run Tool](run-tool.md).
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
-`help_navigate(url: "/settings?group=connections")`
+`help_navigate(url: "/salon/:id")`
 
-## Related Topics
+## Related Pages
 
-- [Configuring Chat Tools](tools-settings.md) - How to enable/disable tools for your chat
-- [Using Tools in Chat](tools-usage.md) - Understanding how to work with tools
-- [Plugins](plugins.md) - Adding plugin tools to your system
+- [Configuring Chat Tools](tools-settings.md) — switch tools on and off for a chat or a project
+- [Using Tools in Chat](tools-usage.md) — how to ask for what you want and fix common problems
+- [Run Tool](run-tool.md) — run a tool yourself
+- [RNG Tool](rng-tool.md) — dice, coins and spin the bottle
+- [Plugins](plugins.md) — adding plugin tools
+- [Connection Profiles](connection-profiles.md) — **Allow tool use**, **Allow web search tool** and **Tool format**

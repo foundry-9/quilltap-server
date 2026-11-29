@@ -2,114 +2,131 @@
 url: /settings?group=data-maintenance
 ---
 
-# The Command Line and the Logs
+# Reading Logs from the Command Line
 
-When the muse departs on the morning train and leaves behind naught but error messages, one reaches for the logs. Quilltap keeps them in a tidy directory, organised by severity and source, and the `quilltap logs` subcommand is the door that opens onto that directory without requiring one to remember its true path — a mercy, that, when instances can live in any corner of the filesystem one elects.
+> **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-## The Subcommand
+Quilltap writes a log of what it does: requests, background jobs, warnings and errors. When something does not work, the log usually says why. `quilltap logs` prints or follows an instance's log files from the terminal, so you do not have to find the log folder yourself. It works for any instance, whether or not the server is running.
+
+## Basic use
 
 ```text
 quilltap logs [--instance <name>] [--stream <name>] [--tail N] [--follow] [--grep <pattern>]
 ```
 
-- `--stream <name>` — which log to read. Default `combined`. Comma-separated values (e.g., `--stream error,stdout`) read multiple streams at once.
-  - `combined` — all log entries
-  - `error` — error-level entries only
-  - `stdout` / `stderr` — captured stdout and stderr from the server process
-  - `startup` — Electron desktop-shell startup records (may not exist)
-- `--tail N` — last N lines (default 100). `--tail 0` means full file, no head trim.
-- `--follow` / `-f` — stream new lines as they arrive, like `tail -F`. Handles file rotation automatically — when a log file exceeds its size limit and rotates to backup, the command reopens the active file and carries on.
-- `--grep <pattern>` — filter lines by a JavaScript regex pattern. Applied before output.
+With no options, it prints the last 100 lines of the combined log for your default instance.
 
-## What the Logs Contain
+| Flag | What it does |
+| --- | --- |
+| `--stream <name>` | Which log to read. The default is `combined`. See the list below. |
+| `--tail N` | Print the last N lines. The default is 100. |
+| `-f, --follow` | Keep running and print new lines as they are written. It starts from the end of the file, so it does not print earlier lines first, and `--tail` has no effect. Press Ctrl+C to stop. |
+| `--grep <pattern>` | Print only lines that match a JavaScript regular expression. |
+| `-i, --instance <name>` | Use an instance from your registry (see the CLI instances page). |
+| `-d, --data-dir <path>` | Use a specific instance folder (the folder that contains `data/` and `logs/`). Do not combine with `--instance`. |
+| `-h, --help` | Show the help text. |
 
-Each log entry is a JSON object — one per line. The JSON objects contain:
+Without `--instance` or `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then your operating system's standard location. A hint on the screen tells you when it fell back to the standard location while you have other instances registered.
 
-- `timestamp` — RFC 3339 timestamp of the event
-- `level` — log level: `error`, `warn`, `info`, `debug`, or `trace`
-- `message` — human-readable summary
-- `context` — structured data relevant to the event (request IDs, row counts, paths, etc.)
-- Other fields as appropriate to the component that emitted the log
+The logs are in the `logs` folder of the instance, next to its `data` and `files` folders.
 
-When viewing the logs in the command line, the lines are printed raw (as JSON) so you can pipe them to `jq` for programmatic inspection. The command applies light colorization when the output is a terminal:
+## The log streams
 
-- Timestamps are dimmed
-- Error-level entries are red
-- Warning-level entries are yellow
-- Info-level entries are blue
-- Debug-level entries are gray
+| Stream | File | What is in it |
+| --- | --- | --- |
+| `combined` | `combined.log` | Everything the server logs. |
+| `error` | `error.log` | Only error-level entries. |
+| `stdout` | `quilltap-stdout.log` | Text the server process printed to its standard output. |
+| `stderr` | `quilltap-stderr.log` | Text the server process printed to its standard error. |
+| `startup` | `startup.log` | Startup records from the desktop app. |
 
-Suppress all coloring if the output is not a terminal (e.g., piped to a file or another command).
+Some of these files exist only for some ways of running Quilltap. If a file is missing, the tool prints nothing for that stream, and says "No matching log entries" if that was all you asked for.
 
-## Common Workflows
+To read several streams at once, separate them with commas, as in `--stream combined,error`. When you do, every line starts with the stream name in square brackets. A one-off print shows each stream in turn, not mixed by time. In follow mode, new lines from every stream appear as they are written.
 
-### Print the last 100 lines of the combined log for the default instance
+An unknown stream name prints an error that lists the valid names and exits with status 1.
 
-```bash
-quilltap logs
-```
+## What a log line looks like
 
-### Print the last 50 error-level entries
+In `combined.log` and `error.log`, each line is one JSON object. The usual fields are:
+
+- `timestamp`: when the event happened.
+- `level`: `error`, `warn`, `info`, `debug` or `trace`.
+- `message`: a short description of what happened.
+- `context`: extra details, such as ids, counts or file paths.
+
+The tool prints the lines unchanged, so you can pipe them into other tools such as `jq`. When the output goes to a terminal, whole lines are colored by level: red for errors, yellow for warnings, blue for info and gray for debug. When the output goes to a pipe or a file, no color is added.
+
+## Common tasks
+
+Show the last 50 lines of the error log:
 
 ```bash
 quilltap logs --stream error --tail 50
 ```
 
-### Print everything since this morning (or thereabouts)
+Watch the log live while you use Quilltap:
 
 ```bash
-quilltap logs --tail 0
+quilltap logs --follow
 ```
 
-### Follow new entries in real time across error and combined streams
+Watch only memory extraction messages:
 
 ```bash
-quilltap logs --stream combined,error --follow
+quilltap logs -f --grep "MEMORY_EXTRACTION"
 ```
 
-This is handy when running the server with `npm run dev` or in a background terminal, so you can watch for warnings or errors as you work.
-
-### Find a specific message in the logs
+Show every error or warning in the last 500 lines:
 
 ```bash
-quilltap logs --tail 0 --grep "error executing job"
+quilltap logs --tail 500 --grep "error|warn"
 ```
 
-The `--grep` pattern is a JavaScript regex, so you can use `(?i)` for case-insensitive matching (or pass multiple variants separated by `|`):
-
-```bash
-quilltap logs --tail 500 --grep "(?i)(error|warn)"
-```
-
-### Dump the log as JSON and filter with `jq`
+Pick out error entries with `jq`:
 
 ```bash
 quilltap logs --tail 1000 | jq 'select(.level == "error")'
 ```
 
-## Log File Rotation
+Follow the combined and error logs together:
 
-The active log files are auto-rotated when they exceed 10 MB. The rotated backups are named `combined.0.log` through `combined.9.log` (`.0` being the most recent). When you use `--follow`, file rotation is transparent — the command detects the changeover and reopens the active file.
+```bash
+quilltap logs --stream combined,error --follow
+```
 
-If you run into a large log file and want to archive it, you can delete or move the rotated backups; the active files will carry on logging as usual.
+The `--grep` pattern is a JavaScript regular expression. It is case-sensitive, and inline flags such as `(?i)` are not supported in JavaScript, so write both spellings with `|`, for example `--grep "error|Error"`. An invalid pattern prints "Invalid grep pattern" and exits with status 1.
 
-## Common Flags
+In print mode, the tool first takes the last N lines and then keeps the ones that match. So `--tail 100 --grep error` searches only the last 100 lines. To search further back, raise `--tail`.
 
-| Flag | Purpose |
-| --- | --- |
-| `-d, --data-dir <path>` | Use a non-default data directory |
-| `-i, --instance <name>` | Use a registered instance (see `quilltap instances`) |
-| `--passphrase <pass>` | Decrypt a peppered `.dbkey` file |
-| `-h, --help` | Show help text |
+## Log rotation and size
 
-## See Also
+By default each active log file is rotated when it grows past 10 MB. The old content moves to numbered backup files named `combined.0.log` up to `combined.9.log`, where `.0` is the newest. The `error` log is rotated the same way. Quilltap keeps ten backups for each, and the oldest is dropped.
 
-- `quilltap instances --help` — register and manage instance directories
-- `quilltap db --help` — lower-level database inspection
-- The running server logs to `<instance>/logs/combined.log` and appends to `<instance>/logs/error.log` for error-level entries.
+Follow mode notices a rotation and carries on with the new file. `quilltap logs` reads only the active file for a stream, not the numbered backups. To search an older backup, open that file in a text editor or use `grep` on it directly.
+
+You can delete or move the numbered backups at any time to free space. Quilltap keeps writing to the active file.
+
+## If something goes wrong
+
+**It prints nothing.** The file for that stream may not exist yet. Check the instance with `quilltap instances show <name>`. A brand-new instance, or one that has never run, has no logs. A narrow `--grep` also produces no output.
+
+**It shows the wrong instance's logs.** You did not name an instance, so the `QUILLTAP_DATA_DIR` variable, the registered default or the standard location was used. Add `--instance <name>`.
+
+**`--tail 0` shows only 100 lines.** The help text says `--tail 0` means the whole file, but the tool currently treats 0 as "use the default" and prints 100 lines. To see more, give a large number such as `--tail 100000`.
+
+**The log is huge and slow to read.** Use `--grep` or a smaller `--tail`, or name only the `error` stream.
+
+**It asks for a passphrase.** It should not. The tool reads only log files. Any `--passphrase` you give is ignored. If you gave `--passphrase`, you can leave it out.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?group=data-maintenance")`
+
+## Related Pages
+
+- [Instance Registry](cli-instances.md) — name and manage the instances `--instance` refers to
+- [LLM Logs](system-llm-logs.md) — the separate record of each model request
+- [Downloading Cloud-Evicted Files with file-verify](cli-file-verify.md) — fix the "file is not a database" startup error

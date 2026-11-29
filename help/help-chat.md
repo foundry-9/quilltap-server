@@ -6,119 +6,115 @@ tags: [help, chat, assistant, navigation, tools]
 
 # Help Chat
 
-> **The Help Chat is available from every screen via the question-mark on the rail.**
+> **[Open this page in Quilltap](/)**
 
-Picture, if you will, a well-appointed establishment where every guest is attended by a personal concierge of impeccable knowledge and unwavering patience --- one who not only knows every corridor and curiosity of the house, but who can escort you there on a moment's notice. That, dear reader, is your Help Chat: a contextual, LLM-driven assistant that hovers at your elbow on every page of Quilltap, ready to illuminate the obscure, untangle the perplexing, and point you toward whatever you seek.
+The Help dialog is where you read Quilltap's built-in documentation and ask questions about the program. It has two tabs. **Guide** is a searchable library of help pages. **Ask** lets you chat with a character that can search those pages, look at your settings, and take you to the right screen. The Help button is on every screen.
 
-## Opening Help
+## How to Get Help the First Time
 
-At the foot of the rail, you will find a **question-mark icon** --- the universal signal that enlightenment lies behind a single click. Press it, and a dialog shall appear, offering you two tabs of assistance:
+1. Click the **Help** button (the question mark on the rail).
+2. To read, stay on the **Guide** tab. Type a word in **Search topics...**, or open a category and click a topic. The category for the screen you are on is already open.
+3. To ask a question in your own words, click the **Ask** tab, type it in the box and send it. Lorian and Riya, the two characters that come with Quilltap, answer. They need a connection profile (a saved choice of AI provider and model) whose model can use tools. If the **Ask** tab says no help characters are available, see "Which Characters Can Help" below. If you have not set up a provider yet, start with the [AI Stack Setup Wizard](setup-wizard.md). The **Guide** works without one.
 
-### The Guide Tab
+## Open Help
 
-The **Guide** tab presents Quilltap's full documentation library as a browseable index, organised into sensible categories --- Characters, Chats, Projects, Settings, and so forth. No question need be formulated; simply browse, expand a category, and click any topic to read the guide in full, rendered handsomely right inside the dialog.
+The **Help** button is a question mark near the bottom of the rail, the vertical strip of buttons on the left. It sits next to **Quick-hide** and **Settings**. Click it to open the **Help** dialog.
 
-- **Context-aware** --- The category most relevant to your current page is automatically expanded, so the pertinent topics are already waiting when you arrive
-- **Searchable** --- A search bar at the top hunts through the *text* of every guide, not merely their titles. Type `describe`, or `uncensored`, or any other term you recall reading, and the topics containing it rise to the surface with the matching phrase quoted beneath each one, so you may judge at a glance which is the guide you actually want. (Titles still count, and count for more: a topic named for your search sits at the top of the pile.)
-- **Welcome card** --- New arrivals (those with fewer than three chats to their name) are greeted with quick-start links to the most essential guides
-- **Navigable** --- "Open this page in Quilltap" buttons within guides take you directly to the relevant page; links to related topics open within the Guide itself
+The dialog floats above the page, so you can read the help and see the screen it is about at the same time. You can drag it by its title, resize it, and it remembers its size and position in your browser. The tab you chose last is remembered until you close the browser tab or window.
 
-### The Ask Tab
+## The Guide Tab
 
-The **Ask** tab provides the conversational help experience:
+The **Guide** tab lists every help page, grouped into categories such as Characters, Chats and Settings.
 
-1. **Start a new help conversation** --- Select one or more help-enabled characters and type your question
-2. **Resume a past help chat** --- Pick up where you left off in a previous conversation
+- **Context-aware.** The category for the screen you are on is already open.
+- **Search.** The **Search topics...** box searches the text of every page, not only the titles. It starts searching after two characters. Matching topics are listed with the matching phrase under each. A page whose title matches ranks higher.
+- **Welcome card.** If you have fewer than three chats, the top of the list shows links to starting guides: Getting Started with Quilltap, AI Stack Setup Wizard, Creating Characters and Chats Overview.
+- **Reading.** Click a topic to read it in the dialog. Links to other help pages open in the dialog. A **Open this page in Quilltap** button at the top of a page takes you to the screen it describes.
 
-The Guide tab is shown by default when the dialog opens. Your tab selection persists for the session --- if you prefer Ask, it will remain selected until you close your browser.
+## The Ask Tab
 
-## Eligibility Requirements
+The **Ask** tab starts a conversation with a help character. It is a chat, but a simple one: you type messages and read answers. It has none of the Salon's other features, such as whispers, story backgrounds, attachments or the Chat Sidebar. You cannot attach a file or paste a screenshot here, so describe what you see in words.
 
-Not every character is suited to the role of guide. To serve as a help assistant, a character must meet two qualifications:
+### Start a Help Chat
 
-- **Help Tools Enabled** --- The character must have the "Help Tools" toggle activated on their Aurora profile
-- **Tool-Capable Connection Profile** --- The character must be connected to an LLM that supports tool use (function calling)
+1. Click **Ask**.
+2. Under **Help Characters**, click the characters you want to answer. You can pick one or several. The first time, Quilltap selects the first eligible character for you, and it remembers your choice in this browser.
+3. Type your question in the box that says "What would you like help with?" and send it.
 
-If no characters meet these requirements, the help button will appear disabled, with a tooltip explaining what must be arranged before service can commence.
+To start another conversation later, click the **+** button in the dialog's header while a help chat is open.
 
-**A note on image capability:** While not strictly required, an image-capable LLM (or a configured cheap LLM that can read images) will allow your help characters to interpret screenshots and visual elements you share with them. Consider it the difference between a concierge who can read the map and one who must rely on your description of it.
+### Continue an Earlier Help Chat
 
-## How It Works
+Past conversations are listed under **Recent Help Chats**, with the number of messages in each. Click one to continue it. The character is told which screen you are on now. Move the pointer over a past chat and click the **×** to delete it.
 
-Your help characters are equipped with a specialized set of tools for navigating the establishment:
+## Which Characters Can Help
 
-- **`help_search`** --- Searches the Quilltap documentation library to find relevant guidance
-- **`help_settings`** --- Reads your instance configuration (connection profiles, themes, templates, and the like) without ever exposing API keys or secrets
-- **`help_navigate`** --- Suggests and provides clickable links to specific pages within Quilltap, including deep-links to particular settings tabs and sections
+A character appears under **Help Characters** when both of these are true. Lorian and Riya normally qualify once they have a model to run on:
 
-The character operates in agent mode, meaning it may consult multiple tools across several turns before composing its final, considered response --- rather like a librarian who checks three card catalogues and two reference volumes before answering your question.
+- **Help tools are on.** In the character's page, open **Chat Defaults**, find **Tools in a new chat** and set **Help tools** on. Quilltap's two built-in characters, Lorian and Riya, are made for this.
+- **It has a tool-capable connection profile.** A connection profile is a saved choice of provider and model. The model must support tools (functions the model can call). Tool use must not be turned off for the profile. If the character has no default connection profile, any tool-capable profile you have counts.
 
-## Page-Aware Context
+If no character qualifies, the **Ask** tab says "No eligible help characters. Enable help tools on a character with a tool-capable connection profile." and the message box is disabled. The **Guide** tab still works.
 
-Here is the particularly clever bit: the Help Chat knows which page you are currently viewing. When you open a help conversation, the system automatically loads the relevant documentation for your current page into the character's context. If you navigate to a different page while the help dialog is open, the context updates accordingly, and the character is informed of the change. In the tabbed workspace, "the page you are viewing" means the tab in front of the pane you last attended to --- switch from the Foundry to a Salon tab mid-conversation and your help character is told of the move, just as though you had walked down the corridor yourself.
+## What a Help Character Can Do
 
-This means you need not explain where you are or what you are looking at. Your help character already knows. Simply ask your question.
+A help character has three tools:
 
-## Selecting Characters
+- **`help_search`** searches the help pages and returns the most relevant sections.
+- **`help_settings`** reads your instance's settings, such as connection profiles, themes and templates. It never shows API keys or other secrets, and it cannot change anything.
+- **`help_navigate`** gives you a clickable button that opens a particular screen, including a particular settings card.
 
-When you open the Help Chat, you will see a row of character avatars representing all eligible help characters. This is a checkbox selection, not a radio button --- you may choose one character or several to assist you.
+A help character may use several tools in one reply, for example searching twice and then checking your settings. It then answers in its own voice. Because it is an AI model, it can be wrong. If the answer matters, compare it with the Guide page it points to.
 
-By default, if both Lorian and Riya are present and help-enabled, both will be selected. If only one character qualifies, that character will be preselected and the selection disabled (you cannot, after all, choose from a list of one).
+### Page-Aware Answers
 
-## Past Help Chats
+The help character knows which screen you are on. It does not need you to explain where you are. If you switch screens while the dialog is open, it is told. In the tabbed workspace, the screen is the tab in front in the pane you last used.
 
-Below the character selection and question input, you will find a list of your previous help conversations. Each entry shows:
+### Navigation Buttons
 
-- **The chat title** --- So you can recall what you were asking about
-- **Character avatars** --- Showing who participated
-- **Availability indicators** --- If a character from a past chat is no longer eligible (perhaps deleted, perhaps stripped of their help tools), an indicator will note their unavailability, with a tooltip explaining the circumstances
+When a character tells you to visit a screen, it adds a button. Click it and Quilltap opens that screen. If the destination needs a particular item, such as one character or one project, a small **Select a character** (or project or chat) list appears first. Pick the item and Quilltap opens it.
 
-Click any past chat to resume it. The conversation picks up where it left off, with the character's context updated to reflect your current page.
+## Cost and Privacy
 
-## The Help Dialog
+Each reply is a call to the help character's model, so on a paid provider it costs tokens (the pieces of text a model is billed by). The `help_settings` tool never returns API keys or other secrets.
 
-The help chat appears in a **floating dialog** that does not consume the full screen. This is by design --- you are meant to see the application behind it, so you can reference what you are looking at while conversing with your assistant.
+## Tips for Better Answers
 
-The dialog is:
+- Be specific. "How do I change a character's connection profile?" gets a better answer than "help with characters".
+- Mention what you tried and what happened.
+- Copy the exact wording of an error message into your question.
+- Ask follow-up questions in the same chat.
+- Return to an earlier help chat when the same problem comes back.
 
-- **Movable** --- Drag it to any position on the screen
-- **Resizable** --- Adjust its dimensions to your preference
-- **Persistent** --- The system remembers your preferred size and position for future sessions
+## Troubleshooting
 
-### What You Can Do in the Dialog
+### The Ask tab says there are no eligible characters
 
-The help chat supports a focused subset of the full Salon chat experience:
+Turn on **Help tools** for a character, and make sure that character has a connection profile whose model supports tools. See Connection Profiles and Character Editing.
 
-- **Send messages** --- Type questions and receive answers
-- **Upload files and paste images** --- Share screenshots or documents for context (image capability recommended)
-- **Rename the chat** --- Or let the LLM retitle it automatically
-- **Export** --- Save the conversation as a SillyTavern-compatible chat
+### The help character gives wrong or outdated advice
 
-Features like whispers, the Concierge, story backgrounds, the Chat Sidebar, and user-initiated tool use are not present. The help chat is a streamlined affair --- all substance, no ceremony.
+Open the Guide page it names. The Guide is the reference. If a model keeps getting something wrong, try a stronger model for your help character.
 
-### Navigation Links
+### A navigation button asks me to select something
 
-When a help character determines you ought to visit a particular page --- say, to adjust a setting or explore a feature --- it can place a **clickable navigation link** directly in the chat. Click the link, and Quilltap will take you there. The character derives these URLs from the documentation, including deep-links to specific settings tabs and accordion sections.
+The destination is for one specific character, project or chat. Choose the one you mean. The list has a filter box.
 
-These links, the "See also" suggestions beneath an answer, the Guide's topic list and the character picker all wear your theme's colours: navigation links appear as tinted buttons in the theme's primary hue, suggestions as small bordered pills, and the topic you are reading is marked in the primary colour. The character picker's filter box shows a coloured border when it has the keyboard's attention, so you always know where your typing will land.
+### The Guide search finds nothing
 
-## Tips for Effective Help
-
-1. **Be specific** --- "How do I change my character's connection profile?" will yield better results than "help me with characters"
-2. **Share context** --- If something looks wrong, paste a screenshot (if your LLM supports images)
-3. **Ask follow-ups** --- The chat maintains history, so you can drill deeper into any topic
-4. **Resume when relevant** --- If you encounter the same issue again, resume the previous help chat rather than starting fresh
+Try a different word. The search looks for the words you type in the page text and titles. Try a shorter phrase, or ask in the **Ask** tab.
 
 ## In-Chat Navigation
 
 To direct the user to the rail where the help button lives:
-```
-help_navigate(url: "/")
-```
+
+`help_navigate(url: "/")`
 
 ## Related Pages
 
-- [The Rail and Its Menus](navigation.md) --- Where the help button lives
-- [Chats Overview](chats.md) --- The Salon chat system
-- [Using Tools](tools-usage.md) --- AI tools available during chat
-- [Characters](characters.md) --- Create and manage characters, including help tool access
+- [The Rail and Its Menus](navigation.md) — Where the Help button lives
+- [Characters](characters.md) — Creating characters, including the help tools setting
+- [Setup Wizard](setup-wizard.md) — Connecting a provider so a help character has a model
+- [Connection Profiles](connection-profiles.md) — Choosing a provider and model for a character
+- [Chats Overview](chats.md) — The Salon chat system
+- [Using Tools](tools-usage.md) — Tools characters can use

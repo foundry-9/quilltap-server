@@ -1,106 +1,109 @@
 ---
-url: /settings?group=data-maintenance
+url: /profile
 ---
 
 # Data Directory
 
 > **[Open this page in Quilltap](/profile)**
 
-The Data Directory section on your profile page shows you where Quilltap stores all your data, including your database, files, and logs.
+Quilltap keeps everything you create in one folder on your computer: your database, uploaded files, logs and installed plugins. The **Data Directory** card on the Profile page shows where that folder is. Knowing its location helps you back it up, move it, or find logs for a bug report.
 
-## Understanding Your Data Directory
+## Find your data directory
 
-Quilltap stores all your data in a single directory on your system. This includes:
+1. Open the **Profile** menu on the rail and choose **Profile**.
+2. Scroll to the **Data Directory** card.
 
-- **data/** - Your SQLite database containing all characters, chats, memories, and settings
-  - **data/quilltap.dbkey** - The database encryption key file (the key itself, wrapped with AES-256-GCM); one per instance, opening all three databases. Keep this file safe and back it up alongside your database — without it, your database cannot be opened
-- **files/** - Uploaded files, images, and attachments
-- **logs/** - Application logs for troubleshooting
-- **plugins/npm/** - Any npm-installed plugins
+The card shows:
 
-## Where Is My Data?
+- **Location**: the full path, with a copy button next to it.
+- **Configuration**: whether the path is the default for your platform or was set by the `QUILLTAP_DATA_DIR` environment variable.
+- **Platform**: macOS, Windows, Linux or Docker.
+- **Open in File Browser**: a button that opens the folder in Finder, File Explorer or your Linux file manager. It does not appear in Docker.
 
-The data directory location depends on your operating system:
+The path also appears in the footer at the bottom of the page. Click it to copy it (in the desktop app, clicking opens the folder).
 
-| Platform | Default Location |
-|----------|------------------|
+## Default locations
+
+| Platform | Default location |
+|---|---|
 | macOS | `~/Library/Application Support/Quilltap` |
 | Windows | `%APPDATA%\Quilltap` |
 | Linux | `~/.quilltap` |
-| Docker | `/app/quilltap` (mounted from host) |
+| Docker | `/app/quilltap` inside the container (you mount a folder from your host there) |
 
-### Custom Location
+## What is inside
 
-You can override the default location by setting the `QUILLTAP_DATA_DIR` environment variable before starting Quilltap. This is useful if you want to:
+| Folder or file | Contents |
+|---|---|
+| `data/` | The encrypted SQLite databases: the main database, the LLM logs database and the mount index (character content, wardrobe, photographs, mail and document stores). |
+| `data/quilltap.dbkey` | The database encryption key file, itself protected. One key opens all three databases. |
+| `data/backups/` | Physical database backups. |
+| `files/` | Uploaded files, images and attachments. |
+| `logs/` | Application logs for troubleshooting. |
+| `plugins/npm/` | Plugins installed from npm. |
+| `themes/` | Installed theme bundles. |
 
-- Store data on a different drive
-- Use a shared network location
-- Keep data in a specific backup location
+Keep `quilltap.dbkey` safe and back it up with the databases. Without it the databases cannot be opened. If you set a passphrase, you need that too; see [Database Protection](database-protection.md).
 
-**Note:** In Docker environments, `QUILLTAP_DATA_DIR` is ignored because the container must use the path that matches the volume mount.
+## Use a different location
 
-## Opening Your Data Directory
+Set the `QUILLTAP_DATA_DIR` environment variable before you start Quilltap, or start the command-line tool with `--data-dir` and a path:
 
-### On Desktop (macOS, Windows, Linux)
+```
+quilltap --data-dir /Volumes/Big/quilltap
+```
 
-Click the **Open in File Browser** button to open the data directory directly in your system's file browser:
+Reasons to do this: store data on another drive, keep it in a folder that is backed up, or keep several separate instances. The command-line tool can also remember named instances; see [Instances](cli-instances.md).
 
-- **macOS** - Opens in Finder
-- **Windows** - Opens in File Explorer
-- **Linux** - Opens in your default file manager (Nautilus, Dolphin, Thunar, or via xdg-open)
+`QUILLTAP_DATA_DIR` is ignored in Docker. The container always uses `/app/quilltap`, so choose the location with the volume mount instead.
 
-This makes it easy to:
+Do not run one data directory from two copies of Quilltap at once. The folder is locked while an instance uses it. Putting a data directory inside a cloud-sync folder such as iCloud or Dropbox is risky: files that are only partly downloaded can make the databases unreadable. Keep the live folder on a local disk and sync copies of your backups instead.
 
-- Browse your uploaded files
-- Back up your data manually
-- Access logs for troubleshooting
-- Manage plugins
+## Docker
 
-### In Docker
+The **Open in File Browser** button does not work inside a container. Open the folder you mounted instead. If you started the container with `-v /path/to/data:/app/quilltap`, the data is in `/path/to/data` on your computer.
 
-When running Quilltap in Docker, the "Open in File Browser" button is not available because the file browser would need to run inside the container.
+You can run Quilltap's command-line tool inside the container:
 
-Instead, access your data through your **host system**:
-
-1. Find the volume mount path you used with `docker run -v /path/to/data:/app/quilltap`
-2. Open that directory on your host system
-
-For example, if you're using the default configuration:
-- **macOS/Linux**: Open `~/.quilltap` in Finder or your file manager
-- **Windows**: Open `%USERPROFILE%\.quilltap` in File Explorer
-
-The `quilltap` command-line tool rides along inside the container and knows where it is, so a consultation from the host needs no further directions:
-
-```bash
+```
 docker exec quilltap quilltap db --lock-status
 docker exec quilltap quilltap db --tables
 ```
 
-## Copying the Path
+## Back up the folder
 
-Click the copy button next to the path to copy it to your clipboard. This is useful for:
+The data directory contains everything Quilltap needs.
 
-- Pasting into a terminal
-- Adding to backup scripts
-- Sharing in support requests
+1. Stop Quilltap. This is optional but gives the most consistent copy.
+2. Copy the whole folder to your backup location.
+3. Start Quilltap again.
 
-## Backing Up Your Data
+For a backup you can restore from inside the app, see [Backup & Restore](system-backup-restore.md).
 
-Your data directory contains everything Quilltap needs. To create a backup:
+## Common questions
 
-1. Stop Quilltap (optional, but recommended for consistency)
-2. Copy the entire data directory to your backup location
-3. Restart Quilltap
+**Open in File Browser does nothing, or is missing.**
+It is missing in Docker, by design. If it is present but fails, an error appears on the card; copy the path with the copy button and open it yourself.
 
-For more comprehensive backup strategies, see the Backup and Restore documentation.
+**I moved the folder and Quilltap starts empty.**
+Quilltap looks in the default location unless told otherwise. Point it at the new location with `QUILLTAP_DATA_DIR` or `--data-dir`.
+
+**Can I delete the logs folder?**
+Yes, but you lose the history used for troubleshooting. Stop Quilltap first.
+
+**I lost `quilltap.dbkey`.**
+Restore it from your backup. Without the key file the data cannot be opened.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
-`help_navigate(url: "/settings?group=data-maintenance")`
+`help_navigate(url: "/profile")`
 
-## Related Topics
+## Related Pages
 
-- [Your Profile](profile.md) - Overview of the profile page
-- [Settings](settings.md) - Overview of all configuration options
+- [Your Profile](profile.md) — the page that holds the Data Directory card
+- [Settings](settings.md) — overview of all configuration options
+- [Backup & Restore](system-backup-restore.md) — backups you can restore in the app
+- [Database Protection](database-protection.md) — the encryption key and passphrase
+- [Reaching Quilltap from Another Machine](network-access.md) — using Quilltap from another device

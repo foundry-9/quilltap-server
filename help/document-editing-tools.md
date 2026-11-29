@@ -1,144 +1,200 @@
 ---
-url: /settings?group=composer-display
+url: /salon/:id
 ---
 
 # Document Editing Tools
 
-Quilltap's document editing tools — a suite of fifteen instruments bearing the distinguished `doc_*` prefix — grant your AI characters the ability to read, edit, search, and manage files stored in document stores, project files, and general files, all without leaving the conversation. Think of them as the well-trained staff of a private library: capable of fetching any volume, making careful annotations, reorganizing the shelves, and — when instructed with appropriate gravity — disposing of materials that have outlived their usefulness.
+> **[Open this page in Quilltap](/salon)**
 
-## Prerequisites
+Document editing tools let a character read, search, edit and organize files during a chat without you copying anything into the message. A tool is something a model can call to do a job. These tools all have names that start with `doc_`. This page lists them, explains how a character addresses a file, and covers what to check when they do not work.
 
-These tools require:
+You do not run these tools yourself in a normal chat. You ask in plain language ("add a section on the harbor to the setting notes") and the character picks the tool. Each tool call and its result appears in the chat. To run one yourself, see [Run Tool](run-tool.md).
 
-1. A **project** associated with the chat
-2. At least one **document store** linked to the project (for the `document_store` scope)
+## When the Tools Are Available
 
-Configure document stores from **The Scriptorium** page and link them to projects from the project detail page.
+The tools are offered to a character only when both of these are true:
 
-## Scopes
+1. The chat belongs to a project.
+2. The project has at least one linked document store. Every project has its own store, and you can link more. See [The Scriptorium](mount-points.md).
 
-Every `doc_*` tool accepts a `scope` parameter that determines where it operates:
+In a chat with no project, characters do not get these tools. They can still use files you attach to a message. See [Using Files with AI](files-with-ai.md).
 
-- **`document_store`** (default) — Files within mounted document stores. Requires a `mount_point` parameter specifying which store to use. A `mount_point` may be given as the store's name *or* its identifier; a character may also reach into their **own** character vault with the reserved word `"self"` (see below).
-- **`project`** — Files stored in the project's own file area.
-- **`general`** — Files in the general (non-project) file storage.
-- **`group`** — Files in the document stores of the Groups the responding character belongs to. Available on `doc_list_files` (to enumerate just the group shelves) and on `search` (to confine a search to them). A character that belongs to no Groups sees nothing under this scope. Because membership is personal, a character only ever reaches *their own* Groups' stores — never a companion's.
+### Turning Them Off or On
 
-## The `self` shorthand for one's own vault
+In the Salon (Quilltap's chat screen), open the right-hand sidebar, open the **Chat** section and click **Tools…**. The **LLM Tool Settings** dialog opens. The document tools are in a group called **Document Editing**. You can switch off the whole group, or individual tools. For example, leave the reading tools on and switch off the writing tools to keep characters from changing files. Project-wide defaults are in the project's own tool settings. See [Configuring Chat Tools](tools-settings.md). In the list, a tool that is unavailable says why, such as "Chat must be associated with a project".
 
-Every character who keeps a personal vault may address it with the reserved `mount_point` value **`"self"`** — a standing latchkey to one's own private study. It works wherever a `doc_*` tool takes a `mount_point` (and as `source_mount_point` / `dest_mount_point` on `doc_copy_file`, and on the `doc_*_blob` family); it confines `doc_list_files` and `doc_grep` to the vault alone:
+## The Tools
+
+### Reading and Searching
+
+| Tool | What it does |
+|---|---|
+| `doc_read_file` | Reads a file. Takes `offset` (first line, counting from 1) and `limit` (number of lines) for long files |
+| `doc_list_files` | Lists files. Can filter by folder, by a glob pattern and by scope |
+| `doc_grep` | Searches inside files for text or a regular expression. Shows matching lines with their file paths and line numbers |
+| `doc_read_frontmatter` | Reads the YAML block at the top of a Markdown file (its front matter). Can ask for specific keys |
+| `doc_read_heading` | Reads everything under one heading of a Markdown file |
+
+Details that matter:
+
+- `doc_list_files` patterns are globs, and capital letters do not matter. `*.md` or a bare `CHANGELOG.md` matches that name in any folder. `drafts/*.md` stays in one folder. `**/` crosses any number of folders, so `**/CHANGELOG.md` also finds a file at the top. `*.{md,txt}` matches either extension.
+- Without a `mount_point`, `doc_list_files` and `doc_grep` look in every store the character can reach. `doc_list_files` also takes `folder` (list one folder) and `recursive` (on by default; set it to false to skip subfolders).
+- `doc_list_files` leaves out clutter by default: hidden system files such as `.DS_Store`, and the automatic images Quilltap generates in `character-avatars` and `story-backgrounds` folders. Pass `includeAutomaticImages: true` to include them. Images a character saved on purpose to an album are always listed.
+- `doc_grep` ignores case by default (`case_sensitive`), matches literal text unless `is_regex` is true, can show `context_lines` lines around each match, and returns at most 100 matching lines unless `max_results` says otherwise. Searching for plain words also ignores the difference between curly and straight quotes.
+- `doc_read_heading` takes the heading text without the `#` marks. If the same heading text appears at more than one level, `level` (1 to 6) chooses which.
+- A file you attached to a chat is readable and searchable too, by `doc_read_file` and `doc_grep` alike. A Markdown, text or JSON upload is returned as it arrived. For a PDF or Word document, the tool returns the text extracted when it was uploaded, with a short note saying so. A Markdown or text upload can also be edited like any other document, and the first edit files it as an ordinary document.
+
+### Editing
+
+| Tool | What it does |
+|---|---|
+| `doc_write_file` | Creates a file, or replaces a file's entire contents. `expected_mtime` (the modification time from an earlier read) makes the write fail if someone changed the file in between |
+| `doc_str_replace` | Replaces exact text. The text to find must occur exactly once. The character is expected to read the file first and include enough surrounding text to be unique |
+| `doc_insert_text` | Inserts text before or after a unique anchor string, or at the start or end of the file |
+| `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists |
+| `doc_update_heading` | Replaces the text under one heading. By default it keeps any subheadings and replaces only the text before the first one. Set `preserve_subheadings` to false to replace the whole section |
+
+`doc_str_replace` and `doc_grep` match accented letters loosely by default, so "Nimue" finds "Nimuë". Set `normalize_diacritics` to false for an exact match. `doc_str_replace` also has a `case_sensitive` option, on by default.
+
+### Managing Files and Folders
+
+| Tool | What it does |
+|---|---|
+| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename. It will not overwrite an existing file |
+| `doc_copy_file` | Copies a file to a different document store. It will not overwrite, creates folders as needed, and works for text files only. If the destination is an existing folder, the file keeps its name |
+| `doc_delete_file` | Permanently deletes a file. It cannot be undone |
+| `doc_create_folder` | Creates a folder and any missing parent folders. It succeeds quietly if the folder exists |
+| `doc_delete_folder` | Deletes an empty folder only. A folder with anything in it is refused |
+
+### Document Mode Tools
+
+Document Mode is a document editor that opens beside the chat. You can also open it yourself from **Library** with **Open Document…**.
+
+| Tool | What it does |
+|---|---|
+| `doc_open_document` | Opens a file in Document Mode. With no path, it starts a new blank document (`title` names it). A path that names no file is an error. Unlike the other tools, its `scope` defaults to `project`; a `qtap://` address avoids any doubt about where the file is. `mode` is `split` (chat and document side by side, the default) or `focus` (the document fills the screen) |
+| `doc_close_document` | Closes an open document. Unsaved changes are saved first. With several open, `path` chooses which; otherwise the most recently opened one closes |
+| `doc_focus` | Scrolls an open document to a heading (`anchor`), a line (`line`) or a passage (`highlight`), highlights the passage briefly, and leaves a marker in the margin. `clear_focus` removes the marker |
+
+### Tools Held in Reserve
+
+Quilltap also has `doc_move_folder` and four tools for binary files (`doc_read_blob`, `doc_write_blob`, `doc_list_blobs` and `doc_delete_blob`). Characters are not offered these in chats today, so they do not appear in Tool Settings.
+
+## Where a Tool Looks: Scope
+
+Most tools accept a `scope`:
+
+- **`document_store`** (the default) works on a document store. `mount_point` names the store, by name or by its ID.
+- **`project`** works on the project's own file area.
+- **`general`** works on the general shelves, the files that belong to no project (see [Files](files.md)).
+- **`group`** works on the document stores of the Groups the acting character belongs to. It is available on `doc_list_files`, and in search to limit a search to those stores. A character sees only its own Groups' stores, never another character's.
+
+## Your Own Vault: `self`
+
+A character with a vault (a private document store of its own) can use the reserved name `self` as the `mount_point` anywhere a store is expected. It also works as `source_mount_point` and `dest_mount_point` on `doc_copy_file`. In `doc_list_files` and `doc_grep`, `self` limits the tool to the character's own vault.
 
 ```
 doc_read_file(scope: "document_store", mount_point: "self", path: "Mail/letter-001.md")
 doc_list_files(mount_point: "self")
 ```
 
-The convenience is twofold. A character need not recall the formal title its vault was christened with, and should that title ever change, `"self"` keeps pointing true. The vault's actual name and identifier continue to work exactly as before — `"self"` is an addition, never a replacement. The shorthand resolves only for the character acting as itself; an operator or a non-character caller falls through to ordinary name-and-identifier matching, so a store one has genuinely *named* "self" remains reachable in those contexts.
+`self` always means the character who is acting. It keeps working if the vault is renamed. The vault's real name and ID still work too. `self` resolves only for a character acting as itself. If you actually have a store named "self", reach it by its ID.
 
-A character without [System Transparency](character-system-transparency.md) holds the same latchkey to a smaller study: her own vault's root-level files and its **Prompts**, **Wardrobe**, **Outfits**, **Inventory**, **Mail** and **images** folders stay locked to her (and unlisted), while **Scenarios**, **Knowledge**, **Tools**, **lore**, **files** and any folder of her own making are hers to use as freely as any other store.
+A character that does not have System Transparency has a smaller reach into its own vault. Its top-level files and its `Prompts`, `Wardrobe`, `Outfits`, `Inventory`, `Atlas`, `Mail` and `images` folders are closed to these tools. `Scenarios`, `Knowledge`, `Tools`, `lore`, `files` and folders it makes itself are open. See [System Transparency](character-system-transparency.md).
 
-## A single address for any document: the `qtap://` URI
+## One Address for Any File: the `qtap://` URI
 
-Where the older custom hands one a *bundle* of parameters — a scope here, a mount point there, a path besides — there is now a single, tidy way to name any document the Scriptorium can reach: the **`qtap://` URI**. It is, simply, all three particulars folded into one address-card:
+Instead of giving a scope, a mount point and a path separately, every `doc_*` tool accepts a single `uri`. If you give one, it replaces those three.
 
 ```
-qtap://<authority>/<path within the store>
+qtap://<store>/<path within the store>
 ```
-
-Every `doc_*` tool accepts an optional **`uri`** parameter. When you supply it, it supersedes `scope`, `mount_point`, and `path` — pass the one or the other, whichever suits:
 
 ```
 doc_read_file({ uri: "qtap://self/Mail/1781578632981-from-friday.md" })
 doc_write_file({ uri: "qtap://Project Files/Knowledge/rank_markings.md", content: "…" })
 ```
 
-The **authority** — the part just after `qtap://` — is read in this order:
+The first part after `qtap://` is read in this order:
 
-- **`self`** — your own vault, exactly as the shorthand above (`qtap://self/Backstory.md`).
-- **`project`** — the project's own file area (`qtap://project/Outline.md`).
-- **`general`** — the general, non-project shelf (`qtap://general/Scenarios/intro.md`).
-- **anything else** — a document store's **name** (the readable, preferred form) or, when a name is shared by more than one store, its **UUID** (the unambiguous escape hatch): `qtap://Voyages of the Covenant/notes/today.md` or `qtap://550e8400-e29b-41d4-a716-446655440000/notes/today.md`.
+- `self`: your own vault (`qtap://self/Backstory.md`).
+- `project`: the project's file area (`qtap://project/Outline.md`).
+- `general`: the general shelves (`qtap://general/Scenarios/intro.md`).
+- Anything else: a document store's name, or its ID if two stores share a name (`qtap://550e8400-e29b-41d4-a716-446655440000/notes/today.md`).
 
-The three reserved words — `self`, `project`, `general` — always win the authority slot. Should you keep a store genuinely *named* one of them, reach it by its UUID. Names bearing spaces, colons, and other such particulars are percent-encoded in the canonical form (a colon becomes `%3A`, a space `%20`), though a literal colon is graciously accepted on the way in.
+`self`, `project` and `general` always win. A store really named one of those must be reached by ID. Spaces and colons in names are written as `%20` and `%3A`, though a plain colon is also accepted.
 
-These URIs are not merely accepted — they are now what Quilltap *hands back*. Tool results, the self-inventory, search results, and the staff's whispers (Prospero, the Librarian, Suparṇā at the Post Office) all quote documents by their `qtap://` address.
+Quilltap uses these addresses in tool results, search results and system notes. An address Quilltap shows to everyone always names the vault (for example `qtap://Abigail%20Character%20Vault/metadata.json`) and never uses `self`, because `self` means "whoever is reading", and the next character to follow the link would open their own file by mistake. A path given with no store at all is refused rather than guessed.
 
-An address Quilltap hands back always **names the vault** — `qtap://Abigail%20Character%20Vault/metadata.json`, never `qtap://self/metadata.json` — because `self` means *whoever is reading*, and a tool result or a Librarian's note is read by the whole company. Were Abigail's note to say `qtap://self/metadata.json`, the next character to follow it would open their *own* `metadata.json`: a perfectly respectable document, the right filename, the wrong person, and not a murmur of complaint from anyone. So `self` remains yours to type for your own vault, and is never handed to anyone else. The one exception is a note meant for you alone — Prospero's whispered account of your own vault — which may still teach you the shorthand. Likewise a bare path such as `metadata.json` with no store is refused rather than guessed at, for every vault keeps one, and an unknown store is named in its error rather than quietly swapped for another. And in The Salon, a `qtap://` URI pointing at a document that genuinely exists is rendered as a tidy, clickable link — one tap opens it in the document pane. A `qtap://` link met *outside* a chat — in a file preview in the Scriptorium, a help page, a prompt preview or the Almanack — belongs to no conversation, and opens in standalone Document Mode instead, so no chat that happens to be open elsewhere hears of it from the Librarian. (Such a link cannot say `self`, nor use the project-file shorthand, since there is no chat to say whose they are; it stays plain text.) (A URI for a missing or unreachable document stays plain, unclickable text, lest you be sent chasing a phantom.)
+In the Salon, a `qtap://` address for a file that exists is shown as a link. Clicking it opens the file in the document pane. A link that appears outside a chat, such as in a file preview or a help page, opens the file in standalone Document Mode. If the file does not exist, the address stays plain text.
 
-## Available Tools
+## JSON and JSONL Files
 
-### Reading & Searching
+Quilltap treats JSON files as structured data.
 
-- **`doc_read_file`** — Read file contents with optional line-range pagination. A file you attached to a chat is readable too: it is shelved as an upload rather than written as a document, yet a Markdown, plain-text or JSON upload is handed over exactly as it arrived — the very same pages the editor shows you — while a PDF or Word document yields the words taken down from it on arrival, with a small note saying so. Such a Markdown or text upload may be edited like any other document (`doc_str_replace`, `doc_insert_text`, the heading and frontmatter tools, or opened with `doc_open_document`); the first edit files it away as an ordinary document, precisely as a save from the editor would
-- **`doc_list_files`** — List files across stores, with optional folder, glob pattern, and scope filters. The pattern is a proper glob, indifferent to capital letters: `*.md` or a bare `CHANGELOG.md` finds a file of that name in any folder; `drafts/*.md` keeps to one folder; `**/` crosses any number of folders, the store's own front hall included (so `**/CHANGELOG.md` finds one lying at the top); and `*.{md,txt}` takes either. By courtesy it omits the housekeeping clutter — hidden operating-system files (`.DS_Store` and its ilk) and the Estate's own auto-generated portraits and backdrops (anything resting in a `character-avatars` or `story-backgrounds` folder). Should one genuinely wish to see those incidental images, pass `includeAutomaticImages: true`; images a character has deliberately saved to an album live elsewhere and are always shown.
-- **`doc_grep`** — Search for text across files using literal or regex patterns, with context lines. Uploaded files — Markdown, text, JSON, PDF and Word documents — are searched along with everything written in place
-- **`doc_read_frontmatter`** — Read YAML frontmatter from a markdown file
-- **`doc_read_heading`** — Read all content under a specific heading in a markdown file
+- **`.json`**: `doc_read_file` returns the parsed object in `content`, with `parsed: true`, and the original text in `rawContent`. `doc_write_file` accepts either a JSON string, which is checked, or a native object or array, which is saved with indentation. Invalid JSON is rejected with an error and nothing is written.
+- **`.jsonl` and `.ndjson`** (one JSON value per line): reads return a list of lines. Each entry has `line` and either `value` or `error`, so one bad line does not spoil the others. Writes need an array, one line per element.
+- **`doc_str_replace`** works on the raw text of a JSON file. For changes to keys and values, writing the whole object with `doc_write_file` is safer.
 
-## Working with JSON and JSONL
+## Curly Quotes and Dashes in Edits
 
-Quilltap treats JSON and JSONL files as first-class document types alongside Markdown and plain text:
+Characters often write curly quotes and long dashes, and Quilltap saves their text as written. Later, a character may quote a sentence back using plain straight quotes. To avoid failed edits over this, `doc_str_replace` and `doc_insert_text` work in two steps:
 
-- **`.json` files**: `doc_read_file` returns the parsed object or array in the response's `content` field, with `parsed: true` and the original string in `rawContent`. `doc_write_file` accepts either a JSON string (validated) or a native JavaScript object or array (serialized canonically with indentation). Write failures include a clear error message if the JSON is invalid.
+1. First they look for your text exactly as given.
+2. Only if that finds nothing do they search again treating curly quotes as straight, dashes as hyphens, `…` as three periods and non-breaking spaces as ordinary spaces.
 
-- **`.jsonl` and `.ndjson` files**: These newline-delimited JSON formats are supported. Reads return an array of per-line parse results — each entry is `{ line, value?, error? }` — so one malformed line does not corrupt the rest of the file. Writes require an array value (for `doc_write_file`), with each element serialized as one JSON line.
+If the second search finds a match, the tool's reply says so. Nothing else in the file is changed. If a document uses both styles, the exact match always wins. This only affects matching. Quilltap does not rewrite the quotes in a file. The curly quotes you see in chat messages are added when the message is drawn and are not saved.
 
-- **`doc_str_replace` on JSON files**: This tool operates on the raw serialized string rather than the parsed structure. For structural edits (adding/removing/modifying keys), prefer `doc_write_file` with a native object — it avoids string-based fragility and returns canonical, well-formatted output.
+## Change Notes in the Chat
 
-- **Validation on write**: Invalid JSON is rejected immediately with a descriptive error, preventing corruption of your structured data.
+Whenever a character creates, edits, moves, renames, copies or deletes a file or folder, the Librarian (the part of Quilltap that reports document activity) posts a note in the chat. Each note names the character and links the file by its `qtap://` address.
 
-### Editing
+- **New file:** the note shows the full contents.
+- **Edit:** the note shows a diff of what changed. An edit that changes nothing posts no note.
+- **Move, rename or copy:** the note gives the old and new addresses.
+- **Folder created, moved or deleted:** the note says so.
 
-- **`doc_write_file`** — Write or create a file (replaces entire contents). For JSON/JSONL files, accepts either a string (validated) or a native object/array (serialized). Supports optimistic concurrency via `expected_mtime`
-- **`doc_str_replace`** — Find and replace exact text (requires a unique match for safety). For JSON/JSONL files, operates on the raw string; prefer `doc_write_file` with a native value for structural edits.
-- **`doc_insert_text`** — Insert text at a specific position (start, end, before/after an anchor string)
-- **`doc_update_frontmatter`** — Update individual YAML frontmatter properties
-- **`doc_update_heading`** — Replace content under a specific heading
+A very long new file or diff is cut to about 150 lines or 6,000 characters in the note, with a marker and a link to the full file. The file itself is never shortened. When a character moves a file that you have open in Document Mode, your open copy follows it to the new address.
 
-In Lexical-based markdown editors (including Document Mode), markdown delimiter characters are preserved as typed on save/export. Quilltap no longer rewrites ordinary delimiters as escaped punctuation (for example, writing `*`, `_`, `` ` ``, and `~` back as `\*`, `\_`, `\```, and `\~`).
+## What Characters Cannot Change
 
-#### A word on curly quotes, and why an edit no longer trips over one
+- A Markdown file whose front matter says `character_read: false` is invisible to characters. One with `character_write: false` cannot be changed, moved, renamed or deleted by them, and neither can its folder. Only front matter in Markdown files works this way. These flags never limit you. See [The Scriptorium](mount-points.md).
+- A character cannot edit another character's defining files, or the `instructions.md`, `description.md`, `properties.json` and `state.json` at the top of a project's or group's store. See [Using Files with AI](files-with-ai.md).
+- Other characters' vaults are read-only, and only when **Shared Vaults** is on. See [Shared Character Vaults](shared-character-vaults.md).
 
-Your characters write like authors, which is to say they write `’` and `—` without being asked, and Quilltap files their prose exactly as composed — a document is a record, not a fair copy. The difficulty arrives a turn later, when a character recalls a sentence from that page and sets it down again with an honest typewriter apostrophe. To the letter of the law the two sentences differ; to any reader on earth they are the same sentence, and the edit that follows ought not to be refused over a curl of ink.
+## Troubleshooting
 
-It no longer is. `doc_str_replace` and `doc_insert_text` first look for your text precisely as given; only when that finds *nothing whatsoever* do they look again with the punctuation set aside — curly quotes read as straight ones, the dash family as a plain hyphen, `…` as three periods, and the non-breaking spaces as ordinary ones. Should a passage be found only on that second reading, the tool says so plainly in its reply, and the passage is thereafter spelled as the character wrote it. Nothing else in the document is disturbed.
+### The character does not seem to have document tools
 
-The order of those two readings is the whole of the courtesy. A page that contains *both* spellings has one correct answer — the one you actually typed — and the exact reading always claims it first, so a document of mixed punctuation never dissolves into an ambiguity. `doc_grep`, having no such nicety to protect, simply ignores the distinction throughout when searching for literal text: a search for words is not a search for punctuation. (A search given a regular expression is left entirely to your own devising, as it should be.)
+Check that the chat is in a project, that the project has a linked store, and that the **Document Editing** group is on in the chat's **Tool Settings**. Some models also do not support tools at all. See [Tools Usage](tools-usage.md).
 
-None of this touches what is *stored*. Quilltap's typographic manners — the curled quotation marks you see in a chat message — are a matter of presentation only, applied as the page is drawn and never written into a file, an export, or anything a character reads.
+### doc_str_replace says the text was not found or was found more than once
 
-### File Management
+The text must match exactly once. Ask the character to read the file again and include more surrounding text. If the file changed since it was read, a fresh read helps.
 
-- **`doc_move_file`** — Move or rename a file. If the destination is in a different directory, the file is moved; if in the same directory, it is renamed. The destination must not already exist. The Librarian announces the move in the chat, naming the old and new addresses. Any chat with the file open in Document Mode follows it to its new address, however that chat happened to name the shelf — by the project, or by the store's own name — so no reader is left staring at an empty peg. `doc_move_folder` extends the same courtesy to every file beneath the folder.
-- **`doc_copy_file`** — Copy a file from one document store to a different document store. Takes `source_mount_point`, `source_path`, `dest_mount_point`, and `dest_path`; source and destination must be different stores. If `dest_path` is an existing folder, the file is dropped into it with the source filename; otherwise `dest_path` is treated as the full destination path (with filename). Parent directories are created automatically. Will not overwrite an existing file at the destination. Text files only — binary assets should use the blob tools. The Librarian announces the copy in the chat.
-- **`doc_open_document` and `doc_delete_blob`** — `doc_open_document` given an address that names no file is an error; to start a fresh blank document, give neither `uri` nor `path`. `doc_delete_blob` removes only blobs, and respects a document's write policy.
+### A write was rejected for an out-of-date modification time
 
-- **`doc_delete_file`** — Permanently delete a file. This cannot be undone, so your characters should confirm intent before calling. On success, the Librarian announces the removal in the chat, attributing the act to the calling character.
-- **`doc_create_folder`** — Create a new folder, including any necessary parent folders. Idempotent — succeeds silently if the folder already exists. For database-backed stores, explicit folder rows are created; for filesystem stores, directories are created on disk. The Librarian announces the new shelf in the chat.
-- **`doc_delete_folder`** — Delete an empty folder. Non-empty folders are rejected for safety; no recursive deletion is permitted. For database-backed stores, the folder row is deleted; for filesystem stores, the directory is removed from disk. The Librarian announces the dismantled shelf in the chat.
-- **`doc_move_folder`** — Move or rename a folder (and all its descendants). Works on both filesystem and database-backed stores. For database-backed stores, the destination parent directory is created automatically if needed (like `mkdir -p`), and all descendant paths and embeddings are cascaded in a transactional batch. For filesystem stores, parent directories are created on demand. The destination must not already exist. The Librarian announces the move in the chat.
+The character used `expected_mtime` and the file changed after it read it, perhaps because you edited it. Ask it to read the file again and repeat the change.
 
-## How the Librarian announces changes
+### The character says a file does not exist, but I can see it
 
-Whenever a character (or the operator) uses a `doc_*` tool to *change* something — create, edit, move, rename, copy, or delete a file or folder, or file or remove a binary asset — the Librarian quietly posts a note in the chat recording what happened, just as it does when you tend to a document yourself in Document Mode. Every such note names the calling character and quotes the document by its clickable `qtap://` address, so the whole company knows where things now stand.
+The file may be protected with `character_read: false`, or it may be in a store the character cannot reach. For a character without System Transparency, the top-level files and several folders of its own vault are closed too (see "Your Own Vault" above). A protected file is reported as missing so that characters cannot find it by name.
 
-The notes are tailored to the deed:
+### A document tool changed something I did not want
 
-- **Creating a file** — the note reports the new file's contents in full, that everyone may see what was set down.
-- **Editing a file** (`doc_write_file` over an existing file, `doc_str_replace`, `doc_insert_text`, `doc_update_frontmatter`, `doc_update_heading`) — the note carries a unified **diff** of precisely what changed. An edit that alters nothing passes in silence.
-- **Moving, renaming, or copying** — the note names both the old and new addresses.
-- **Filing a binary asset** (`doc_write_blob`) — the note records its name, type, and size; deleting one is announced like any other removal.
-
-A particularly voluminous new file or sprawling diff is trimmed in the note, with a courteous marker indicating how much was set aside and a link to consult the document in full — the document itself is never abbreviated, only its mention in the chat.
-
-## Enabling and Disabling
-
-Document editing tools appear as a group in the **Tool Settings** panel (accessible from chat settings or project defaults). You can enable or disable the entire "Document Editing" group or toggle individual tools. Tools are automatically marked as unavailable if the chat lacks a project or the project has no linked document stores.
+Edits and deletions are permanent. Use a backup if the change matters. Switch off the writing tools in **Tool Settings** if you want characters limited to reading.
 
 ## In-Chat Navigation
 
 To navigate to the chat settings where tools can be configured:
 
-```
-help_navigate(url: "/settings?group=composer-display")
-```
+`help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [Using Files with AI](files-with-ai.md) — which files characters can reach, and what they cannot change
+- [The Scriptorium](mount-points.md) — document stores, links and protection flags
+- [Configuring Chat Tools](tools-settings.md) — turning tools on and off per chat
+- [Run Tool](run-tool.md) — running a tool yourself
+- [Shared Character Vaults](shared-character-vaults.md) — letting characters read each other's vaults
+- [System Transparency](character-system-transparency.md) — how much of its own vault a character can reach

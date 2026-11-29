@@ -6,253 +6,76 @@ url: /salon/:id
 
 > **[Open this page in Quilltap](/salon)**
 
-This guide explains how to work effectively with AI tools during your conversations in Quilltap.
+This page shows how to get a character to use tools well, what you will see when it does, and what to do when a tool does not work. For what each tool is, see [Tools](tools.md). The Salon is Quilltap's chat screen.
 
-## Understanding Tool Use
+## You ask, the model decides
 
-**The AI uses tools automatically** - You don't explicitly call tools. Instead, the AI decides whether to use tools based on your message and the conversation context.
+You do not call tools yourself in normal chat. You write a message, and the model decides whether a tool would help. If it would, the model calls the tool, gets the result, and then writes its reply using it.
 
-**Example interactions:**
+- "Generate an image of a fantasy warrior" leads the model to use **Generate Image**.
+- "What did we talk about last week?" leads to **Search**, which looks through memories and past conversations.
+- "What is in the news about solar power today?" leads to **Search Web**.
+- "What is in the requirements document?" leads to the document tools or **Project Info**.
 
-**Scenario 1: Asking for Image Generation**
+While the character works, you may see a labeled panel for each tool call inside its message, at the point where it called the tool. Click a panel to see the request and the reply. Generated images appear in the message. A model may call several tools one after another, such as searching memories first and then using what it found to search the web.
 
-- You: "Generate an image of a fantasy warrior"
-- AI: Recognizes this as an image request and uses the Generate Image tool
-- Result: Image is generated and displayed in the chat
+If you would rather skip the model's judgment and run a tool yourself, use [Run Tool](run-tool.md).
 
-**Scenario 2: Asking for Memory Search**
+## Before you start: check the tools you need
 
-- You: "What did we talk about last week?"
-- AI: Uses Search Memories tool to find relevant past conversations
-- Result: Relevant memories are retrieved and used in the response
+Open **Tools…** (in the Salon's right sidebar, in the **Chat** section) to see which tools are on for this chat. A tool shown as "(unavailable)" has an unmet requirement, with the reason listed under it. See [Configuring Chat Tools](tools-settings.md) for the dialog and [Tools](tools.md) for each tool's requirements.
 
-**Scenario 3: Getting Web Information**
+Fewer tools means faster, cheaper turns, because the model has fewer chances to call a tool and there is less to describe in every request. Turn off groups you do not need.
 
-- You: "What's the current weather? What's happening in tech news?"
-- AI: Uses Search Web tool to find current information
-- Result: Recent information is included in the response
+## Image generation
 
-## What Happens When Tools Are Used
+Needs: **Generate Image** on, and an image generation profile set on the character or the chat.
 
-When the AI uses a tool:
+Describe what you want in concrete terms: subject, style, composition and mood. A request such as "a cozy library at night with warm lamplight, oil painting, wide shot" works better than "make a library picture". Image generation uses your image provider and may cost money per image.
 
-1. **AI decides to call a tool** based on your message
-2. **Tool executes** with appropriate parameters
-3. **Results are returned** to the AI
-4. **AI processes the results**
-5. **AI includes results** in its response to you
-6. **You see the final response** - usually with the tool results integrated
+## Searching memories and past chats
 
-**In the chat interface, you might see:**
+Needs: **Search** on. The tool searches character memories, rendered transcripts of past conversations, documents and the knowledge base.
 
-- The tool being called (sometimes shown in system messages)
-- Generated images appearing inline
-- Search results being summarized
-- File contents being referenced
-- Project information being cited
+Mention what you are after and, if it matters, when: "What did I tell you about my character's backstory?", "Remind me what we decided about the map in our first conversation". Time phrases like "last week" help, because the tool can limit its search to a period.
 
-## Enabling the Right Tools
+## Searching the web
 
-**Before a chat session:**
+Needs, all three: **Search Web** switched on in **Tools…**, **Allow web search tool** ticked on the character's connection profile, and a search provider key saved in Settings, in the **Connections** group, on the **API Keys** card. If any is missing, the tool is shown as unavailable with the reason.
 
-1. **Think about what you need** - What will this conversation require?
-   - Image generation? Enable "Generate Image" tool
-   - Referencing past conversations? Enable "Search Memories"
-   - Current information? Enable "Search Web"
-   - Project files? Enable "Project Info" and "Manage Files"
+Ask for current facts: "What is the latest stable release of Node?", "Search the web for recent reviews of this novel". Models can be wrong about recent events, so ask for sources when it matters.
 
-2. **Open Tool Settings** (see [Configuring Chat Tools](tools-settings.md))
+## Project files and documents
 
-3. **Enable the tools you need**
+Needs: a chat that belongs to a project. **Project Info** returns the project's overview, character roster and instructions. To read or change files, the document tools (**Document Editing** group) need the project to have a linked document store (Scriptorium). Without a linked store, those tools show as unavailable.
 
-4. **Disable unnecessary tools** for faster responses
+Ask about specific files: "Read `notes/outline.md` and summarize it", "Search the documents for every mention of the harbor". To keep a chat from changing files, untick the **Document Editing** group, or only the writing tools in it (Write Document, Find & Replace in Document, Insert Text in Document, Update Frontmatter, Update Heading Section, Move/Rename Document, Delete Document and the folder tools).
 
-## Getting Good Tool Results
+## Help and settings questions
 
-### For Image Generation
+Needs: **Help tools** turned on for the character, on the character's **Chat Defaults** page in the **Tools in a new chat** card. A character with it on can search these help pages, read your settings (never your API keys) and open the right Quilltap page for you.
 
-**Enable these first:**
+Try: "What connection profiles do I have?", "Show me my chat settings", "Give me an overview of my settings", "How do I add a project?".
 
-- Generate Image tool must be enabled
-- Character must have an image generation profile configured
+## Getting good results
 
-**Best practices:**
+- Be specific. Say which tool you want it to use when it matters ("search the web for…").
+- If a result is not helpful, rephrase, add context, or ask the character to try another approach.
+- Models can misread tool results or stop after one tool. Ask for another try.
 
-- Be descriptive in your requests
-- Give style references ("anime style", "oil painting", "photorealistic")
-- Include composition details ("wide landscape", "close-up portrait", "side view")
-- Specify mood/atmosphere ("dramatic", "cozy", "ethereal")
+## If something goes wrong
 
-**Example requests:**
+**The character never uses a tool.** Check that the tool is on in **Tools…** and not marked "(unavailable)". Check that the connection profile has **Allow tool use** ticked, because when it is off no tool is offered at all. Some models are poor at calling tools. Under **Tool format** on the connection profile, **Auto** is the right setting for most models, and a stronger model usually helps.
 
-- "Generate an image of a cozy library at night with warm lighting"
-- "Create a character design of a cyberpunk hacker, cyberpunk style, neon colors"
-- "Make an image of a fantasy tavern interior, dramatic lighting, detailed"
+**A tool is dimmed in Tools….** Read the reason under it. Typical fixes: add an image profile, put the chat in a project, link a document store to the project, or turn on web search.
 
-### For Memory Search
+**The character says it cannot do something.** It may not have been offered the tool. Check the dialog. Remember that **Tools…** applies to the whole chat, but some tools also depend on each character's own settings (wardrobe, inventory, memory editing, help tools).
 
-**Enable these first:**
+**Replies are slow.** Each tool call is an extra round trip to the model. Turn off the groups you do not need, or use a faster model.
 
-- Search Memories tool must be enabled
-- Chat must have conversation history to search
+**A tool call failed.** Unfold its panel and read the error. Then run the same tool from [Run Tool](run-tool.md) to see the problem on its own, such as a bad file path or a missing key.
 
-**Best practices:**
-
-- Reference what you want to find ("conversation about X", "when we discussed Y")
-- Use keywords from the topic you're looking for
-- Be specific about timeframes ("earlier today", "last week", "in our first messages")
-
-**Example requests:**
-
-- "What did I tell you about my character's backstory?"
-- "Can you remind me of the details from our first conversation?"
-- "Search for what we discussed about the plot of this story"
-
-### For Web Search
-
-**Enable these first:**
-
-- Search Web tool must be enabled
-- Connection profile must allow web search
-- A search provider API key must be configured in Settings → Connections → Providers → API Keys (e.g., Serper)
-
-**Best practices:**
-
-- Ask for current information ("latest", "today", "recent", "2024")
-- Search for facts you need verification on
-- Ask about current events or breaking news
-- Ask about recent developments in your field
-
-**Example requests:**
-
-- "What are the latest advances in AI language models?"
-- "Search the web for current JavaScript best practices"
-- "What's happening with [company] stock today?"
-
-### For Project Information
-
-**Enable these first:**
-
-- Project Info tool must be enabled
-- Chat must be associated with a project
-- Document Editing tools (the `doc_*` family) for reading and searching project files — requires a linked Scriptorium store on the project
-
-**Best practices:**
-
-- Reference project context when asking questions
-- Ask for specific file contents or information
-- Use the AI to analyze and summarize project files
-
-**Example requests:**
-
-- "Tell me about the project structure from the files"
-- "What's in the requirements document?"
-- "Can you analyze this code file and suggest improvements?"
-
-## Managing Tool Results
-
-**When the AI uses tools:**
-
-- Tool results are processed by the AI
-- The AI integrates results into its response
-- You see the final answer, not raw tool outputs
-
-**If tool results aren't helpful:**
-
-- Rephrase your request more specifically
-- Provide more context
-- Try disabling and re-enabling the tool
-- Ask the AI to try a different approach
-
-## Dealing with Tool Limitations
-
-**A tool doesn't seem to work:**
-
-1. Check if the tool is enabled in Tool Settings
-2. Check if the tool is available (not grayed out)
-3. If unavailable, read the reason and configure the requirement
-4. Try a different request that might work better with the tool
-5. Consider disabling the tool if it's not helpful for your workflow
-
-**A tool is interfering with responses:**
-
-- Disable the tool in Tool Settings
-- The AI will adjust its approach
-- You can re-enable it later if you change your mind
-
-**Tool is too slow:**
-
-- Disable the tool to get faster responses
-- Or disable other tools you don't need
-- Fewer enabled tools = fewer opportunities for tool calls = faster responses
-
-## Advanced Tool Usage
-
-**Combining Tools:**
-The AI often uses multiple tools in a single response:
-
-- Generate an image AND search memories for context
-- Look up web information AND access project files
-- Search memories AND provide additional analysis
-
-**Tool Chains:**
-Some responses involve a sequence of tool calls:
-
-1. AI searches memories
-2. AI uses results to refine a web search
-3. AI generates an image based on results
-4. Final response synthesizes all results
-
-**Tool Optimization:**
-
-- The AI learns which tools are most helpful for your requests
-- Over time, it uses tools more intelligently
-- Let it experiment with different tool combinations
-
-### For Settings Help
-
-**Enable these first:**
-
-- Help tools must be enabled on the character (in the **Chat Defaults** section of the character's page, under **Help tools**)
-
-**Best practices:**
-
-- Ask about specific setting categories for focused results
-- The tool accepts categories: overview, chat, connections, embeddings, images, appearance, templates, system
-- API keys and credentials are never disclosed
-
-**Example requests:**
-
-- "What connection profiles do I have configured?"
-- "Show me my chat settings"
-- "What are my current appearance settings?"
-- "Give me an overview of my settings"
-
-## Pro Tips
-
-**For Research Tasks:**
-
-- Enable Search Web for current information
-- Enable Search Memories for context from your conversations
-- Enable Project Info for project-specific research
-
-**For Creative Work:**
-
-- Enable Generate Image for visual inspiration
-- Enable Search Web for reference material
-- Enable Project Info to reference project documents
-
-**For Task Management:**
-
-- Enable Project Info and Manage Files for tracking
-- Enable Search Memories to recall previous plans
-- Disable unnecessary tools to focus on output speed
-
-**For Learning:**
-
-- Enable Search Web for explanations and examples
-- Enable Project Info to learn from your project context
-- Keep Search Memories on to reference past learnings
+**I want the character to stop using a tool for the rest of the chat.** Untick the tool in **Tools…** and click **Save**. It takes effect on the next message.
 
 ## In-Chat Navigation
 
@@ -260,9 +83,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/salon/:id")`
 
-## Related Topics
+## Related Pages
 
-- [Tools Overview](tools.md) - What tools are and how they work
-- [Configuring Chat Tools](tools-settings.md) - How to enable/disable tools
-- [Chat Settings](chat-settings.md) - Other chat configuration options
-- [Connection Profiles](connection-profiles.md) - Setting up profiles for tools
+- [Tools](tools.md) — what each tool is and what it needs
+- [Configuring Chat Tools](tools-settings.md) — switch tools on and off
+- [Run Tool](run-tool.md) — run a tool yourself
+- [Connection Profiles](connection-profiles.md) — **Allow tool use**, **Allow web search tool** and **Tool format**
+- [Chat Settings](chat-settings.md) — other chat options

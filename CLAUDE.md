@@ -17,8 +17,8 @@ The project is **"Quilltap"** (quill + tap), **never** "Quilttap" (quilt + tap).
 
 ### Writing voice
 
-- **User-facing** writing (UI, help docs, prompts, migration loading-screen labels) is in the style of *steampunk + Roaring 20s + Great Gatsby + Wodehouse + Lemony Snicket*.
-- **`docs/CHANGELOG.md` is the exception:** terse, direct, plain American English. No steampunk voice.
+- **User-facing** writing (UI, prompts, migration loading-screen labels) is in the style of *steampunk + Roaring 20s + Great Gatsby + Wodehouse + Lemony Snicket*.
+- **Two exceptions, both plain modern American English with no house voice:** `docs/CHANGELOG.md` (terse and direct) and the help pages in `help/*.md` (clear, accurate user documentation written for someone new to AI chat — [rules](docs/developer/rules/help-docs.md)).
 
 ### Commits and branches
 
@@ -34,7 +34,7 @@ Check where you are first: `git branch --show-current` (empty means a detached H
 ### Before committing
 
 - Record changes in `docs/CHANGELOG.md` (reverse chronological, plain voice — see above).
-- **All user-visible changes MUST be documented in `help/*.md`** ([format rules](docs/developer/rules/workflow.md#help-files)).
+- **All user-visible changes MUST be documented in `help/*.md`** ([voice, accuracy and format rules](docs/developer/rules/help-docs.md)).
 - Keep the docs listed in [update-documentation](/.claude/commands/update-documentation.md) current; update that file if you add docs. A new rule or chokepoint goes in its area's file under `docs/developer/rules/`, not here.
 - Linting, testing, type-checking, and version bumps are handled by the [/commit](/.claude/commands/commit.md) command.
 - Check TypeScript with **`npx tsc`**, not `npm run build`. Lint with **`npm run lint`**.
@@ -71,6 +71,7 @@ The code is built on chokepoints: for most decisions there is one function allow
 | Client data fetching, modals, settings cards, accessibility | [frontend.md](docs/developer/rules/frontend.md) |
 | Themes, CSS classes, CSS variables, `app/styles/` | [themes.md](docs/developer/rules/themes.md) |
 | Dependencies, native modules, builds, Next.js conventions | [platform.md](docs/developer/rules/platform.md) |
+| Help pages (`help/*.md`) | [help-docs.md](docs/developer/rules/help-docs.md) |
 | Tests | [TESTING_GUIDE.md](docs/developer/TESTING_GUIDE.md) |
 
 ### Conventions

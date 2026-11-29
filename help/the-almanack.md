@@ -6,128 +6,123 @@ url: /settings?section=capabilities-report
 
 > **[Open this page in Quilltap](/settings?section=capabilities-report)**
 
-The Almanack — formerly, and rather more prosaically, the Capabilities Report — is the annual compendium of your establishment, compiled on demand rather than annually, which is the only liberty it takes with the form. In the tradition of Whitaker's and Wisden, it sets down the state of things: what is installed, what is configured, what has accumulated in the cellars, and which of the boilers is making that noise. It is assembled with the thoroughness of a particularly zealous butler taking inventory after a weekend house party, and it is meant to be shared — in a bug report, in a support thread, or with anyone who asks how much you have actually built.
+The Almanack is Quilltap's system report. With one button it compiles a Markdown file that describes your instance: the machine it runs on, what is installed and configured, how much data you have, and how your models have been used. It was formerly called the Capabilities Report.
 
-## Compiling an Almanack
+Use it to attach to a bug report, to check your setup at a glance, or to compare your instance before and after a change. It contains counts, settings and names, but never the text of your chats, memories or documents.
 
-**Step by step:**
+## Compile an Almanack
 
-1. **Go to the Settings page, and open the *Data & Maintenance* group** (`/settings?section=capabilities-report`)
-2. **Find The Almanack** section
-3. **Click "Compile the Almanack"**
-4. **Watch the progress bar.** The compilation runs in seven named phases, and the bar tells you which one is under way:
-   - *Taking the measure of the premises* — the machine, the databases, the backups
-   - *Cataloguing the machinery* — plugins, providers, models, keys, themes
-   - *Auditing the ledgers* — the main database's census
-   - *Touring the Scriptorium* — the document stores, where most of your data actually lives
-   - *Assembling the dramatis personae* — characters, projects, groups
-   - *Reading the wire records* — the LLM logs
-   - *Binding the volume* — rendering and filing the result
-5. **The edition is filed** and appears in the list below the button, with its date and size.
+1. Choose **Settings** on the rail.
+2. Open the **Data & Maintenance** group.
+3. Open the card titled **The Almanack (System Report)**.
+4. Choose **Compile the Almanack**.
+5. Watch the progress bar. It names the phase under way. A typical run takes about half a minute, and longer on a large instance.
+6. When it finishes, a viewer opens with the new report, and the report is added to **Previous Editions** with its date and size.
 
-You may collapse the card mid-compilation and come back; the progress channel keeps its place and the bar picks up where it left off.
+The compilation runs in seven phases:
 
-## What's in an Almanack?
+1. **Taking the measure of the premises**: the machine, the databases and the backups.
+2. **Cataloguing the machinery**: plugins, providers, models, API keys and themes.
+3. **Auditing the ledgers**: the main database's contents and settings.
+4. **Touring the Scriptorium**: the document stores, where most of your data lives.
+5. **Assembling the dramatis personae**: characters, projects and groups.
+6. **Reading the wire records**: the LLM logs.
+7. **Binding the volume**: formatting and saving the report.
 
-### The Premises
+You can close the card or leave the Settings page while it runs. Come back and the bar picks up where it is. If the report finished while the card was closed, the next time you open the card the viewer shows it.
 
-The vital statistics of the machine itself — Quilltap version, Node version, operating system and architecture, memory, runtime type (Docker, Electron, or plain Node), uptime, timezone and data directory. Then the three databases and their sizes (main, LLM logs, and the mount index — the last being where character content, wardrobe, photographs, mail and every document byte now live), whether they are behind a passphrase, the state of their physical backups, and how far up the migration ladder this installation has climbed.
+## What is in a report
 
-### The Machinery
+### The premises
 
-Every installed plugin — enabled or not, npm-installed or shipped with the app — broken down by what each one declares itself capable of. Then the LLM providers and what each can do, the models available from each, and the freshness of the model-discovery cache (a cache that has not moved in months is precisely how a silently broken discovery endpoint presents itself). API keys are counted per provider, with the never-used ones called out, and never printed. Also: the designated background workers (Cheap LLM, Image Prompt LLM, Embedding Provider), image and embedding providers, MCP servers **by name only**, and Calliope's themes — including how many icons each theme overrides, and how many of those overrides name an icon that does not exist and therefore take effect on nothing.
+The Quilltap version, Node version, operating system and architecture, memory, how Quilltap is running (Docker, the desktop app, or plain Node), uptime, time zone and data directory. It also lists the three databases and their sizes: the main database, the LLM logs database, and the mount index, which holds character content, wardrobe, photographs, mail and every document. For each it says whether the database is protected by a passphrase, the state of its physical backups, and how many data migrations the installation has applied.
 
-### The Ledgers
+### The machinery
 
-The census of the main database: characters, chats, memories, tags, projects, groups, profiles and templates. Then the shape of it all —
+Every installed plugin, enabled or not, and what each can do. Then the LLM providers and their capabilities, the models each offers, and how recently the model list was refreshed. A model list that has not changed in months can mean the provider's model lookup is silently broken. API keys are counted per provider, with never-used keys called out. Keys themselves are never printed. The section also covers your background-work settings (cheap LLM, image prompt LLM, embedding provider), image and embedding providers, MCP servers by name only, and themes, including how many icon overrides each theme has and how many of those point at an icon that does not exist.
 
-- **Chats** by kind (salon, help, autonomous, Brahma), a histogram of cast sizes, how many are paused, in Document Mode, carrying an equipped outfit or a backlog of outfit notifications, running on the narrative clock, or holding chat state.
-- **Autonomous rooms** by run state, how many are scheduled and how many of those are overdue, which budgets are set, and how visibility is distributed.
-- **The Commonplace Book** split by kind (semantic versus episodic), by source, by witnessed context; how many memories carry an event time, a narrative time, extracted entities, an embedding; and the total reinforcement across the whole book.
-- **Characters** — vault-linked or not, NPCs, your own personas, Carina answerers, who may see the Staff, who may dress themselves.
-- **Every feature dial** with its effective value: the Concierge, context compression, Prospero, the Lantern, Aurora's Core whisper, Pascal, timestamps, Saquel Ytzama's auto-lock, memory cascade and maintenance, Salon behaviour, text replacements.
-- **Instance settings**, including the stale-chat retention window and how many chats the next maintenance sweep would actually touch.
-- **Background jobs** by status and type, with the failures and their most recent errors.
-- **The embedding pipeline** — what is indexed, what failed (a failure being permanent for the current embedding profile), and whether the vectors on disk match the width of the profile that would be used to query them (a mismatch is flagged, because recall against mismatched vectors is simply wrong).
-- **Ariel's terminal sessions**, and the legacy file ledger.
+### The ledgers
+
+A count of what is in the main database (characters, chats, memories, tags, projects, groups, profiles and templates), and a breakdown of it:
+
+- Chats by kind (Salon, help, autonomous, Brahma), a histogram of cast sizes, and counts of paused chats, chats in Document Mode, chats with an outfit equipped, and chats with chat state or a story clock.
+- Autonomous rooms by run state, how many are scheduled and how many are overdue, and which budgets are set.
+- The Commonplace Book (character memory) by kind, source and context, and how many memories have an event time, extracted entities or an embedding.
+- Characters: vault-linked or not, non-player characters, your own personas, and which characters may answer Carina questions.
+- Every feature setting and its current value.
+- Instance settings, including the stale-chat retention window and how many chats the next maintenance sweep would touch. See [Data Retention](data-retention.md).
+- Background jobs by status and type, with failures and their latest errors.
+- The embedding pipeline: what is indexed, what failed, and whether the stored vectors match the width the current embedding profile expects. A mismatch is flagged because recall against mismatched vectors is wrong.
+- Terminal sessions (Ariel).
 
 ### The Scriptorium
 
-Entirely new, and overdue: the document stores. How many there are by kind, which are wedged mid-scan or mid-conversion, and the three global stores resolved by name. Then the contents — content rows, links, text documents, binary blobs by MIME type (blobs are now the largest single consumer of disk and appeared nowhere in the old report), and chunks with their token totals. Then the hard-link groups and the dedup ratio, the per-document policy counts, the health of the character vaults (a vault missing its keystone file is a hard failure for that character, not a quiet one), the wardrobe by tier, Pascal's Workbench inventory **including definitions that failed to parse**, Suparṇā's Post Office, the photograph albums, the scenarios by tier and the state cascade.
+The document stores: how many there are by kind, which are stuck mid-scan or mid-conversion, and the three global stores. Then contents: documents, links, binary files by type (usually the largest consumer of disk), and search chunks with their token totals. It also covers duplicate-file savings, per-document policy counts, character vault health (a vault missing its keystone file is a hard failure for that character), wardrobe items by tier, Pascal's Workbench tools including definitions that failed to parse, the Post Office, photo albums, and scenarios.
 
-### Dramatis Personae
+### Dramatis personae
 
-The ten busiest characters, with the chats they have been in, the memories they hold and the size of their vaults. Then every project — its linked stores, chats, files and documents — and every group, with its members **by name**, its linked stores, and whether its official store was ever provisioned.
+The ten busiest characters, with their chats, memories and vault sizes. Then every project with its linked stores, chats, files and documents, and every group with its members by name, its linked stores, and whether its own store was ever created.
 
-### The Wire Records
+### The wire records
 
-Drawn from the LLM logs: requests by type with token totals and measured latency, per-profile usage both lifetime (from the profile rows) and within the retention window (from the logs), and the prompt-cache hit and miss figures by provider and by profile.
+Drawn from the LLM logs: requests by type with token totals and measured latency, per-profile usage over its lifetime and within the log retention window, and prompt-cache hit and miss figures by provider and profile.
 
-> **A note on richness.** This section is only as good as your logging settings. If the numbers look thin, that is the retention window talking, not the establishment. Enable LLM logging and lengthen the window (Settings → Data & Maintenance → LLM Logging) and the Almanack's arithmetic grows correspondingly richer. The section prints your current setting at the top so you can see why.
+This section is only as rich as your logging settings. If the numbers look thin, the log retention window is probably short or logging is off. Open the **LLM Logging** card in the same Settings group, turn logging on and lengthen the retention window. The report prints your current setting at the top of the section. See [LLM Logs](system-llm-logs.md).
 
-Two honesty notes are printed with the figures rather than buried here. Latency averages always carry the count they were averaged over, because a great many older log rows carry no timing at all. And if your database predates the per-row profile columns, per-profile attribution falls back to grouping by provider and model — which cannot tell two profiles apart if they share a pair — and says so.
+The report also notes two caveats beside the figures. Average latency always shows how many requests it averages, because many older log rows carry no timing. If your database predates per-row profile tracking, usage is grouped by provider and model, which cannot tell apart two profiles that share a pair.
 
-## Reading an Almanack
+## View, download and delete reports
 
-**In the app:** find the edition in the list, click the eye. It opens in a formatted view.
+The **Previous Editions** list shows each report's file name (`almanack-` and the time it was compiled, ending in `.md`), the date and the size. The list scrolls.
 
-**On your machine:** click the download arrow. It saves as Markdown, named for the moment it was compiled.
+- **View Report** (eye icon) opens the report in a formatted viewer.
+- **Download Report** (download icon) saves the Markdown file to your computer.
+- **Delete Report** (trash icon) removes it after you confirm.
 
-## Using an Almanack for troubleshooting
+Each report is a snapshot. Delete old ones freely, because a new one takes about half a minute.
 
-The Almanack was designed with bug reports in mind. When something goes sideways — and in any sufficiently advanced system, something eventually will — a fresh edition captures the exact state of affairs at the moment of the mishap.
+## Use it for troubleshooting
 
-**Filing a bug report:**
+When something goes wrong, compile a fresh edition right away, so it captures the state at the time of the problem, and attach it to your report. It gives a developer your version, platform, settings, database health and recent job failures without a long exchange of questions.
 
-1. Compile a fresh edition immediately after the trouble
-2. Attach it to your report
-3. It contains everything a developer needs to understand your environment without a lengthy back-and-forth interrogation
+To see what a change did, compile one before and one after, and compare the two files.
 
-**Comparing before and after:** compile one before a change and one after. The two together tell the story of what shifted.
+## Privacy: what is and is not included
 
-## Privacy & Security
+The Almanack is built to be safe to share, but read it first. It includes counts and names, never contents.
 
-The Almanack is designed to be safe to share publicly. It has been constructed to include everything useful for diagnosis while excluding everything sensitive.
+**Not included:**
 
-**What is NOT in an Almanack:**
-
-- API keys or authentication tokens
-- MCP server URLs or credentials
+- API keys and authentication tokens
+- MCP server URLs and credentials
 - Your database passphrase
-- Your email or name
-- Message contents, document contents, memory contents, letter contents
-- Photograph filenames, captions or titles
+- Your email address
+- Message, document, memory and letter contents
+- Photograph file names, captions and titles
 - Connection profile base URLs
 
-**What IS in an Almanack:**
+**Included:**
 
-- System configuration and version information
+- Version, platform and configuration
 - Database sizes, backup status and migration state
-- Provider configurations and capabilities
-- Every feature setting and its current value
-- Usage statistics — counts, totals, sizes and latencies
-- Theme information and installed themes
-- **Names you have written**: character names (in the ten-busiest table and in group membership), project names, group names, document-store names, connection- and image-profile names, and MCP server display names
+- Provider settings and capabilities
+- Every feature setting and its value
+- Usage totals, sizes and latencies
+- Theme information
+- **Names you have written:** character names (in the busiest-characters table and in group membership), project names, group names, document store names, connection and image profile names, and MCP server display names
 
-That last point is worth reading twice. The report contains counts and names, never contents — but if you have named a character or a project something you would rather not publish, look before you share.
+If a character, project or profile has a name you would not want public, check the report before you post it.
 
-## Managing editions
+## If something goes wrong
 
-Each entry shows the filename, the date compiled and the size, with buttons to view, download or delete. Delete freely; each edition is a snapshot, and a fresh one is thirty seconds away.
+**Compilation failed.**
+Check that you have free disk space, wait a moment and try again. If it keeps failing, look in the logs (the `logs` folder in your data directory; see [Data Directory](data-directory.md)).
 
-## Troubleshooting
+**A section is thin or says it is unavailable.**
+Sections for features you have not set up are naturally short. The wire records are limited by your LLM logging settings, as described above. If the Scriptorium section says it could not be reached, the mount index database could not be opened. That is a real problem worth reporting, since most of your data lives there.
 
-**Compilation failed**
-
-- Check that you have disk space available
-- Try again after a moment
-- If it persists, check your logs
-
-**A section looks thin or says it is unavailable**
-
-- Sections for unconfigured features are naturally sparse
-- The Wire Records section is bounded by your LLM logging settings (see the note above)
-- If the Scriptorium section reports itself unreachable, the mount-index database could not be opened — that is a real problem worth reporting, since most of your data lives there
+**Compile the Almanack is greyed out.**
+A report is already being compiled. Wait for the bar to finish.
 
 ## In-Chat Navigation
 
@@ -135,9 +130,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=capabilities-report")`
 
-## Related Topics
+## Related Pages
 
-- [System Tools](system-tools.md) - Overview of all system tools
-- [LLM Logs](system-llm-logs.md) - The logging the Wire Records section reads
-- [Connection Profiles](connection-profiles.md) - Configuring providers
-- [Plugins](plugins.md) - Installing and managing plugins
+- [System Tools](system-tools.md) — overview of the Data & Maintenance group
+- [LLM Logs](system-llm-logs.md) — the logs the wire records section reads
+- [Connection Profiles](connection-profiles.md) — configuring providers
+- [Plugins](plugins.md) — installing and managing plugins
+- [Capabilities Report](system-capabilities-report.md) — the old name for this page

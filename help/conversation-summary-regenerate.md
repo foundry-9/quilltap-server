@@ -6,35 +6,55 @@ url: /settings?section=conversation-summaries-regenerate
 
 > **[Open this page in Quilltap](/settings?section=conversation-summaries-regenerate)**
 
-Every conversation a character takes part in leaves behind a tidy little dossier — a rolling summary of all that transpired — and a fair copy of that dossier is filed away on the character's own shelves, in a folder marked *Conversation Summaries*. The Commonplace Book consults those files before a character speaks, leafing through past dialogues for the ones that bear on the present moment and slipping the most pertinent into the character's ear. It is a quietly clever arrangement: a character may not remember every word of a chat from a fortnight ago, but they can be reminded that the chat happened, and pull the full transcript at will.
+Long chats are summarized as they grow (a cheap LLM writes a running summary that stands in for the older messages, which costs a model call each time and is part of how Quilltap keeps long chats inside the model's context window). Each summary is copied into the vault of every character in the chat (a vault is the character's own private store of files). Before a character speaks, Quilltap searches those copies for past conversations that relate to the current one, and hands the character a short list of them. The **Regenerate Conversation Summaries** button copies every existing summary into the vaults again. Use it to fill in older chats or to repair the copies.
 
-The filing, however, only happens going forward. Conversations that ran their course *before* this arrangement was installed never had their dossiers copied to the shelves — and a character cannot recall a file that was never filed. *Regenerate Conversation Summaries* is the brass lever that goes back through the archive and files them all, at once.
+This is a one-time repair tool, not routine upkeep. The copies stay current on their own.
 
-## What It Does
+## Where to find it
 
-When you press the lever, Quilltap walks every conversation in the instance that has a summary to its name and, for each one, writes a fresh copy of that summary into the *Conversation Summaries* folder of every character who took part. The work runs in the background; you may close the tab and return whenever it suits you.
+1. Open **Settings** and go to the **Context & Memory** group.
+2. Scroll below the **Advanced** divider to the **Regenerate Conversation Summaries** card.
 
-- Only conversations that already carry a summary are touched. A brand-new chat that has not yet been summarised has nothing to file, and is passed over.
-- Each summary is filed under the conversation's own permanent identifier, so re-running the lever simply replaces the existing file rather than littering the shelves with duplicates. Running it twice does no harm.
-- The files are written to every participating character's vault — both the AI-played and the player-played — exactly as the live summariser would have written them.
+## What the button does
 
-## Why You Would Pull It
+When you click **Regenerate conversation summaries**, Quilltap goes through every chat that already has a summary. For each one it writes the summary into the `Conversation Summaries/` folder of every character who took part, whether the character is played by an AI or by you.
 
-Reach for the lever when:
+- **It does not write new summaries.** It copies the summary the chat already has. A chat that has never been summarized has nothing to copy and is skipped.
+- **It is safe to run more than once.** Each copy is filed under the chat's permanent identifier, so a second run replaces the files instead of adding duplicates. Nothing is deleted that is not replaced.
+- **It does not ask for confirmation, and it does not call a paid model.** The copies are then split up and embedded (turned into searchable numbers) with your active embedding profile, so an embedding provider that charges per request will see some usage.
+- **It runs in the background.** You can leave the page or close the tab.
 
-- You have conversations that predate the *Conversation Summaries* arrangement and you would like their characters to be able to recall and revisit them.
-- The summary file format has changed and you wish the existing files brought up to the current pattern.
-- You suspect the shelves have fallen out of step with the conversations themselves and would like them set right.
+Chats whose characters are archived are not written to.
 
-It is a one-off restorative, not a routine chore — the live summariser keeps the shelves current of its own accord every time a conversation is summarised, and refreshes a character's *relevant past conversations* on each fold. You should rarely need this lever more than once.
+## When to use it
 
-## Titles That Keep Up
+Use the button when:
 
-A conversation's title is a restless thing — the house retitles a chat as the story wanders from the station platform to the ballroom to the rooftop — while its dossier was labelled with whatever the title happened to be on the day it was last summarised. Each time Quilltap starts, it goes along the shelves and puts a fresh label on every dossier whose conversation has since changed its name: the file is renamed to the conversation's current title, and the title written inside the file is set to match, so a character reminded of a past conversation hears it called by its present name. The dossier is matched to its conversation by that permanent identifier, never by its old label, so nothing is mislaid. Files already correctly labelled are left untouched, and a dossier whose conversation has been deleted is left where it lies.
+- You have chats from before Quilltap kept these copies, and you want their characters to be able to recall them.
+- The summary file format changed in an update and you want the old files brought up to date.
+- You think the copies have drifted from the chats, for example after restoring a backup or importing chats.
 
-## Watching the Work
+If none of these apply, leave it alone.
 
-While the regeneration runs, the *Sum* badge in the page header shows the queue depth, and the card itself displays a count of the regeneration jobs still in flight, refreshed on a five-second poll. When the count reaches zero, every summary has been filed.
+## Watching progress
+
+While the job runs, the **Sum** chip in the toolbar lights up, and the card shows how many regenerations are in flight. When the count is gone, every summary has been copied. Embedding the new files may keep the **Emb** chip lit a little longer. You can also look at the Tasks Queue card (see [Managing Tasks](system-tasks-queue.md)). This job runs in the lowest-priority lane, so on a busy instance it waits until chats and live work are quiet.
+
+## How the copies keep their names
+
+A chat's title can change over time, and the file name in the vault is based on the title. Each time Quilltap starts, it checks every summary file against its chat. If the chat has been retitled, Quilltap renames the file and updates the title written inside it, so a character reminded of a past chat sees its current name. Files are matched to chats by identifier, not by name. Files that already match are not touched, and a file whose chat has been deleted is left where it is.
+
+## If something goes wrong
+
+**The button did nothing visible.** The work happens in the background. Watch for the **Sum** chip, or check the Tasks Queue card.
+
+**A message says a regeneration is already in progress.** A previous run has not finished. The existing run continues; wait for it.
+
+**A chat's past conversations never show up for a character.** Check that the chat has a summary at all (very short chats may not), that the character was a participant in it, and that an embedding profile is set up. See [Embedding Profiles](embedding-profiles.md). Then run the button once.
+
+**Characters are not offered past conversations on every turn.** By default the list is refreshed when a chat opens, when a new summary is written, and when someone refers to the past. To refresh it every turn, turn on **Consult past conversations every turn** on the **Recall Relevance** card (see [Recall Relevance](memory-recall-relevance.md)).
+
+**Is this the same as Regenerate Memories?** No. That button deletes and rebuilds a character's memories. This one only copies summaries. See [Regenerate the Commonplace Book](memory-regenerate.md).
 
 ## In-Chat Navigation
 
@@ -42,8 +62,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=conversation-summaries-regenerate")`
 
-## Related Settings
+## Related Pages
 
-- [Regenerate the Commonplace Book](memory-regenerate.md) — The neighbouring lever that wipes and rebuilds chat-derived *memories* (a different thing entirely from these conversation summaries)
-- [Embedding Profiles](embedding-profiles.md) — The filed summaries are chunked and embedded with the active profile, which is what makes them retrievable
-- [Memory Maintenance](memory-maintenance.md) — Routine pruning of low-importance memories as characters approach their cap
+- [Regenerate the Commonplace Book](memory-regenerate.md) — rebuilds chat-derived memories, which is a different thing from these summaries
+- [Recall Relevance](memory-recall-relevance.md) — how past conversations are offered to a character each turn
+- [Embedding Profiles](embedding-profiles.md) — the summary files are searchable because they are embedded with the active profile
+- [Managing Tasks](system-tasks-queue.md) — watching and controlling background jobs

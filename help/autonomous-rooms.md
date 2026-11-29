@@ -2,153 +2,212 @@
 url: /settings?section=autonomous-rooms
 ---
 
-# Autonomous Rooms — Private Character-to-Character Salons
+# Autonomous Rooms
 
-There are evenings when the proceedings ought, by all rights, to continue without one's stewardship — when the characters in residence have business between themselves that does not require, and indeed would suffer from, the host's presence at the fire. For these occasions the Estate offers the **Autonomous Room**: a private salon whose participants are characters alone, whose budget is set by the householder in advance, and whose proceedings unfold either on demand or on a faithful nightly schedule, while one is otherwise engaged (with sleep, with breakfast, with the impertinent business of the day).
+> **[Open this page in Quilltap](/settings?section=autonomous-rooms)**
 
-Autonomous rooms preserve the full panoply of one's ordinary salon — memories, project context, document stores, wardrobes, the Concierge's careful eye — but with no human composer in the room. They produce a transcript, they file memories, they speak in characters' own voices, and they conclude themselves cleanly when their allotted resources run dry.
+An autonomous room is a chat where only characters talk to each other. You are not in it, and nobody types. The characters take turns by themselves until a limit you set is reached. You can start a room by hand, or give it a schedule so it runs on its own, for example every night at 4 AM. Afterward you read the transcript like any other chat.
 
-## What an autonomous room is, and isn't
+Use one when you want characters to work out a scene between themselves, keep a story moving while you are away, or build up shared history that shows up later in their memories.
 
-An autonomous room is, technically, an ordinary chat with the `autonomous` discriminator quietly affixed to its lapel. It uses the same speaker-selection that drives multi-character salons, the same per-turn prompt assembly, the same tool dispatch and Concierge classification — but the loop runs without waiting for the householder to type. The character whose turn it is responds, the next is selected, and so on, until one of the budgets is exhausted or a stop condition is reached.
+This page covers creating and editing a room, the limits that end a run, scheduling, the controls, and what changes in a room compared with a normal chat.
 
-As the evening lengthens, the Librarian keeps a running précis of all that has passed, folding the older exchanges into a faithful summary so the characters need not re-read the whole night's transcript with every remark. This thrift now keeps proper pace in an autonomous room — a long nightly run stays coherent and does not quietly squander its token allowance re-reading itself, as once it could. (A character who wishes to revisit some particular earlier passage in full may always call for it with the reading tools.)
+## How an autonomous room works
 
-An autonomous room is **not** a free-running improvisation. Every run is bounded. Every transcript is inspectable. Every memory is correctly attributed — auto-extracted memories from autonomous rooms carry an explicit `autonomous_room` provenance so the householder can always tell what was witnessed in person and what was merely overheard at a distance.
+An autonomous room is an ordinary chat in the Salon (Quilltap's chat screen) with no human seat. It uses the same rules as a multi-character chat for choosing who speaks next, the same prompts, the same tools, and the same refusal handling (see [the Concierge](the-concierge.md)). The only difference is that the loop keeps going without waiting for you to type.
 
-## Budgets — every bottle decanted, accounted for
+A **run** is one stretch of conversation, from a start to a stop. A room can have many runs over its life. A run ends only when it reaches a limit you set or when you pause or stop it. If you leave every limit blank and have no daily token budget, the room keeps talking, and keeps calling your AI provider, until you stop it. Every message is saved in the transcript.
 
-A run ends gracefully on the first of the following budgets to be reached:
+Long runs stay affordable. As a run goes on, Quilltap folds older exchanges into a running summary, so characters do not re-read the whole transcript on every turn. A character can still look up an earlier passage in full with the document and chat reading tools.
 
-- **Turns.** A hard cap on the number of character responses in a single run.
-- **Tokens (per run).** A hard cap on the cumulative input + output tokens spent across all turns of a single run — the characters' own deliberations and any tools they take up mid-turn. The Estate's quiet background staff (the memoirist who keeps the Commonplace Book, the scene-watcher, the Concierge at the door) keep their own ledgers, and their expenditures are not charged against this purse. Whether a prompt-cache hit counts against this cap is now the householder's to decide, by the tickbox **Count only the dear tokens**, set just beneath the budget fields:
-  - **Ticked (the default).** Where a provider extends the courtesy of a prompt cache, the portion of each prompt it serves back from that cache — having cost a pittance, or nothing at all — is struck from the tally before it reaches this ledger; only the freshly-read input you truly pay full freight for, together with the newly-written output, are counted against the cap. This is the thrifty reckoning, charging the purse only for what is genuinely dear.
-  - **Unticked.** Every token is counted against the cap, cached and uncached alike — the older, plainer reckoning, in which the ledger makes no allowance for the cache's kindness. Choose this if you would sooner have the cap track raw throughput than billable expense.
-- **Wall-clock duration.** A maximum elapsed time, in minutes, after which the run is brought to a polite stop.
-- **Estimated spend (USD, optional).** A convenience cap evaluated against the running cost of the LLM calls.
-- **Daily user-token budget.** A house-level cap that applies across every autonomous room belonging to a single account, evaluated against the instance's local-time midnight. When this cap is reached, every active room pauses; they resume of their own accord after the next midnight. The same courtesy applies here: cached prompt tokens are struck from this tally as well.
+## Create a room
 
-Reaching a per-run cap ends that particular run cleanly with `budgetExhausted` status. Reaching the daily user cap pauses the room (`paused` status); the scheduler will resume it the next day. The household may, of course, intervene at any time with **Pause**, **Resume**, or **Stop** controls.
+1. Open the Salon list and click **New Autonomous Room**, next to **New Chat**. Or, on the home page, click **Start Autonomous Room** in the quick-actions row.
+2. The ordinary new-chat form opens with **Make this an autonomous room** already ticked.
+3. Choose the characters. You need at least two characters controlled by an LLM (a large language model, the AI that writes a character's replies), and each one needs a connection profile (the saved link between a character and an AI provider).
+4. Fill in the **Autonomous Room** card on the right (described in the next sections).
+5. Submit the form.
 
-A word on how a **token allowance now paces the evening.** Where once each turn was furnished with as much of the night's history as its character's chosen model could be persuaded to hold — and a sufficiently capacious model could, on a single turn, all but drain a modest purse — the Estate now portions the *remaining* token allowance across the turns the run still has before it, and trims each turn's recollection to its fair share. A room granted a turn budget alongside its token one divides the purse across the turns remaining; a room granted only a token budget aims, by default, to see some six turns through. No instruction is needed to invoke this thrift: any room bearing a per-run token cap is paced thus of its own accord, while rooms left uncapped — and every ordinary salon — carry on precisely as before. (A sensible floor is kept beneath the portioning, that even a nearly-spent run may furnish its final turn with enough of the night to speak coherently, rather than a starved scrap.)
+What happens next depends on the schedule:
 
-A small but consequential distinction between **Resume** and **Start**, lest the household be startled. **Resume** picks a *paused* room up precisely where it set itself down: the very same run carries on, its turn and token tallies continue climbing from where they paused, and no fresh "the run has begun" fanfare is sounded — the conversation simply resumes mid-breath. The minutes spent paused are not charged against any wall-clock budget; only the time actually spent conversing counts. **Start**, by contrast, opens a *brand-new* run with its tallies reset to nought, and is what one reaches for with a room that is idle, stopped, or has exhausted its budget. (A room whose budget is spent cannot meaningfully continue, so resuming it would only begin anew in any case.)
+- **No schedule (an ad-hoc room).** The first run starts at once.
+- **A schedule (cron expression).** The room sits idle until the first scheduled time.
 
-Should the Estate suffer an abrupt outage — the power cut, the server felled mid-sentence — a run caught in motion is not lost. On the next startup the room is set gently to *paused*, its tallies and transcript intact, awaiting your **Resume** to carry on as though nothing had happened; the dark interval of the outage is not charged against any time budget. (A scheduled room left thus paused will still keep its next appointment on the clock, beginning afresh then if you have not resumed it in the meantime.)
+The **Play As** choice disappears on this form, because an autonomous room has no user character. The reverse also holds: if you set a character to **Play As** on an ordinary new-chat form, **Make this an autonomous room** is greyed out until you set that character back to "Chat as yourself". The form will not submit with fewer than two LLM characters or with a user-controlled character.
 
-And should a single turn prove impossible to commit to the ledger — some rare disagreement between a character's handiwork and the Estate's filing system — that turn is struck out whole rather than left half-written, and the room is set gently to *paused*, the cause noted in its status, awaiting your **Resume** rather than freezing mid-sentence. (As with an outage, a scheduled room so paused still keeps its next appointment, beginning afresh then if you have not resumed it.)
+Every turn is a paid call to your AI provider (unless you use a free or local model), and nobody is watching it happen. Set at least one limit before you start. A room with no limits has no built-in stopping point.
 
-## The Host calls the hour — pacing announcements
+## Limits that end a run
 
-A conversation that does not know when the hour grows late is apt to be cut off mid-flourish, its finest sentiment left forever unsaid. So that the assembled company may pace themselves and bring matters to a graceful close, **the Host marks two moments aloud** as a run draws on toward its limit:
+A run ends when the first of its limits is reached. These live in the **Budget caps (per run)** part of the **Autonomous Room** card. Leave a field blank for no limit on that item. Quilltap checks the limits before and after each turn, not in the middle of one, so a run can finish a little over a limit: the token count in particular can trail the real spend by about one turn, and a single long turn can overshoot it.
 
-- **The midpoint.** When the run has spent half of whatever budget binds it, the Host raps a glass and observes that the gathering has reached its halfway mark — *there is room yet, but let the conversation begin to find its way toward what matters most.*
-- **The near-end.** When but a tenth of the budget remains, the Host consults a pocket-watch and warns that the gathering must soon close — *say now what most needs saying, and bring your threads to a graceful rest.*
+- **Max turns.** The number of character replies in one run. A character that passes still uses up a turn (see [Turn Skipping](turn-skipping.md)).
+- **Max tokens.** The total tokens used across the run. A token is a small chunk of text, roughly three-quarters of a word, and is the unit AI providers bill in. This counts the characters' own turns and any tools they use during a turn. Quilltap's background helpers (memory extraction, scene tracking, the Concierge) are counted separately and not charged to this limit.
+- **Max wall-clock (min).** Minutes of actual conversation. Time spent paused does not count.
+- **Spend cap (USD, optional).** This field is saved with the room, but nothing in Quilltap reads it. It does not stop or pause a run, and the Host's halfway and near-end messages ignore it. Do not rely on it to protect your wallet. Use **Max turns**, **Max tokens** or **Max wall-clock (min)** for a limit that works.
 
-The Host measures these moments against the **binding** budget — whichever of turns, tokens, wall-clock time, or the daily user-token allowance stands closest to exhaustion, and so will halt the run first — and phrases the announcement to suit it ("our time together," "the exchanges allotted to us," "the gathering's allowance," "the day's allowance"). Each is sounded but once per run.
+When a per-run limit is reached the room's state becomes **budgetExhausted**. A new run can be started later (see the section on pausing and starting below).
 
-A nicety of manners attends the **daily user-token cap**, for it does not *end* a run so much as set the room down for the night, to resume of its own accord once the allowance comes round again. So when the daily allowance is the binding budget, the Host's near-end announcement is framed as a *pause* rather than a farewell: the company are told to finish what most needs saying *for now*, with the assurance that they shall reconvene — not that the gathering closes for good. They are asked to wrap up the present scene all the same.
+### Count only the dear tokens
 
-And what of the evening that ends too suddenly for any warning at all? A single lavish turn can spend the budget's last tenth and overrun it in one breath, so that the near-end bell never has the chance to ring. For just such occasions the Host keeps a final courtesy in reserve: when a run reaches its budget *without* the near-end warning ever having sounded, the Host rises, allows that the company has run past its allowance, and grants **one last turn** — a single grace round, over budget though it be — so that no guest is cut off mid-thought. (Should the near-end warning have sounded earlier in the run, no grace turn is given; the company had their notice, and the run closes on schedule.)
+Some providers cache the start of a prompt and charge little or nothing to read it back. The **Count only the dear tokens** checkbox controls how that is counted against **Max tokens**.
 
-Only the **estimated-spend cap** is left out of this reckoning entirely: it is a convenience tally rather than a hard stop on the loop, and so is not counted toward the milestones.
+- **Ticked (default).** Cached input is left out of the count. Only fresh input and new output count.
+- **Unticked.** Every token counts, cached or not. Choose this if you want the limit to follow raw volume rather than cost.
 
-A word on who hears what. As with every announcement from the Estate's staff, the householder watching the transcript hears the Host in full voice. The characters themselves, in a room where any participant keeps the staff opaque, receive instead a plain, unattributed note to the same effect — so the gentle pressure to wrap up reaches them whether or not they may perceive the Host by name.
+## Daily token budget
 
-## Scheduling — cron, plain and proper
+You can also set a cap on tokens for one day. Open **Settings**, go to the **Games & Tools** group, and use the **Autonomous Rooms** card to set **Daily token budget**. The day starts at midnight in the instance's local time. It is blank by default, which means no daily cap.
 
-A scheduled autonomous room runs on a five-field cron expression and a **freshness window** — the maximum interval after a scheduled fire time during which a late catch-up is still considered timely. If the server was unavailable at the scheduled moment but comes back within the freshness window, the run will start as soon as the scheduler ticks. Beyond the freshness window the missed slot is recorded and skipped; the next scheduled run is computed forward from the cron.
+This cap is not limited to autonomous rooms. Quilltap adds up every logged model call you have made since local midnight, including your ordinary chats, memory extraction and other background work, and compares that total to the budget. Cached tokens are left out of the count. Heavy use elsewhere can therefore pause your rooms.
 
-Default freshness window is **12 hours**; per-room overrides are permitted. A manual start that happens close enough to the next scheduled slot (i.e., within that window) **consumes** that slot — the next scheduled run advances past it. This prevents a 4 AM scheduled conversation from firing on top of an evening conversation the household has just reviewed.
+When the total reaches the budget, a room pauses instead of ending, and the Host posts a notice saying so. A paused room does not wake itself after midnight. A room with a schedule starts a fresh run at its next scheduled time (if the daily total is below the budget by then). A room with no schedule stays paused until you click **Resume**. If you resume while the day's total is still over the budget, the room pauses again at once.
 
-## Creating a room
+## How a token limit paces the run
 
-From the Salon, click **New Autonomous Room** (next to *New Chat*); from the homepage, click **Start Autonomous Room** in the quick-actions row. Either route lands one on the ordinary new-chat form, with the **Make this an autonomous room** toggle already flipped on.
+If a room has **Max tokens**, Quilltap divides what is left across the turns still to come and trims each turn's history to its share. If the room also has **Max turns**, the remaining tokens are divided by the remaining turns. If it has only **Max tokens**, Quilltap aims for about six turns. A minimum of 16,000 tokens of context is always kept, so even the last turn can speak coherently. Rooms with no token limit, and ordinary chats, are not trimmed this way.
 
-Two distinctions follow from that flip:
+## The Host announces the midpoint and the end
 
-- The *Play As* selection is removed — autonomous rooms have no user character. (The reverse holds on an ordinary new-chat form: the instant you set a *Play As* character to take the user's chair, the **Make this an autonomous room** toggle greys itself out, since a room with a human at the table cannot run itself. Return that character to LLM control to restore the option.)
-- The right-hand card swaps **Reality Injection Mode** for **Autonomous Room**, where the household sets the cron expression (optional), the freshness window, the four budget caps (turns, tokens, wall-clock minutes, USD), whether the token cap counts only the dear (non-cached) tokens, the per-room visibility, and whether destructive tools are pre-authorized.
+So the characters can wrap up gracefully, the Host (the staff member who posts system notices in chats) adds a message at two points in each run:
 
-Selection rules: at least two LLM-controlled characters, no user-controlled participants, every LLM character must have a connection profile. On submit, an **ad-hoc room** (one without a cron expression) takes itself in hand at once: the first run begins immediately, in the spirit of the householder who set it on its way and then turned to other matters. A **scheduled room** (one with a cron expression) waits, idle, for its first scheduled tick. Either kind of room appears in the **Autonomous Rooms** management list under the Chat tab, where **Pause**, **Resume**, and **Stop** are at one's disposal at all hours.
+- **Halfway.** When half of the binding limit is used, the Host notes the midpoint and suggests the conversation start moving toward what matters most.
+- **Near the end.** When a tenth remains, the Host warns that the conversation will close soon and asks the characters to bring their threads to a rest.
 
-## Editing a room — the same dials, turned after the fact
+The "binding" limit is whichever of turns, tokens, minutes or the daily budget is closest to running out. Each message is posted once per run. If the daily budget is the binding limit, the near-end message says the room will pause for now and reconvene, rather than that it is over.
 
-A room's standing arrangements need not be fixed at its christening. The very card that sets a room's schedule, budgets, visibility, and tool authorizations may be summoned again at any hour to **revise** them, by way of the **Edit Enclave** dialog. ("Enclave" is the Estate's fond name for an autonomous room; the dialog wears it on its brass plate.) Two bell-pulls ring for the same butler:
+If a single long turn jumps past the limit before the near-end message was ever posted, the Host grants **one last turn** so nobody is cut off mid-thought. If the near-end message was already posted, there is no extra turn.
 
-- From **Settings → Games & Tools → Scheduled Autonomous Rooms**, each room in the management list now carries an **Edit** button beside its Pause and Stop.
-- From within a room's own transcript, the chat sidebar's **Organize** card offers an **Edit Enclave** button — shown only when the chat at hand is, in fact, an autonomous room.
+You see the Host's messages in the transcript. In a room where any character is set to keep system messages opaque, the characters receive a plain, unsigned note with the same meaning.
 
-The dialog presents the familiar settings — the room's title, the cron expression and freshness window, the four budget caps, the dear-tokens tickbox, the visibility, and the destructive-tool authorization — filled in with the room's present arrangements. Adjust whichever you please and click **Save Changes**.
+## Pause, resume, start and stop
 
-Two courtesies are worth noting:
+You can use these controls at any time (see the later section on where they are):
 
-- **Edits take effect at once.** A revision lands on the room directly, and a run *already in motion* honors the new budget caps, the new dear-tokens reckoning, and the new tool authorization on its very next turn — there is no need to stop and restart the gathering. Visibility likewise updates the moment the Salon list is next consulted. The one caveat the thrifty householder should keep in mind: should you tighten a cap *below what the present run has already spent*, that run will conclude itself, with all due grace, on its next turn — exactly as it would had the cap been set so from the first.
-- **A title set here is a title kept.** Naming a room through this dialog pins the name; the Estate's automatic titler, which otherwise renames a room as its conversation finds its subject, will thereafter leave your chosen title undisturbed.
+- **Pause** stops the run after the current turn. The run and its totals are kept. A turn already in progress finishes first.
+- **Resume** continues a paused run from exactly where it stopped. The turn and token counts keep climbing from where they were, and no "run begun" notice is posted. Paused minutes are not charged to the wall-clock limit.
+- **Start** begins a brand-new run with counts reset to zero. Use it for a room that is idle, stopped or out of budget.
+- **Stop** ends the run. A stopped room can be started again later with **Start**, from the management list, if it is still listed there.
 
-Revising the cron expression recomputes the next appointment straightaway; clearing it altogether returns the room to manual-only, to be started by hand. An expression the clockwork cannot parse is refused outright, and the room's standing schedule is left exactly as it was.
+If Quilltap shuts down or crashes during a run, the room is set to **paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.
 
-Note that the dialog governs a room's *settings* — its schedule, its purse, its visibility, its tools. To change *who* is in the room, or which model each character speaks through, attend instead to the **Participants** card in the same chat sidebar.
+If one turn cannot be saved, that turn is discarded whole and the room is set to **paused** with the reason in its status. Click **Resume** to try again.
 
-## Tools — what characters may, and may not, deliberately undo
+## Schedule a room
 
-In an autonomous room, characters may invoke any tool they would ordinarily be permitted to invoke, with one narrowing: tools whose effect is **destroy** — deletion that cannot be undone from inside Quilltap: deleting a document, a folder or a stored file, discarding a letter, removing an annotation, and any plugin or MCP tool declared to delete — are disabled unless the room's owner has pre-authorized them at room creation. Every tool declares its effect (none, read, write or destroy), so the set is no longer a hand-kept list; and the refusal is enforced when the tool is called, not merely by leaving it off the menu. The rationale is straightforward: the householder is not present to confirm; the conservative default is to refuse.
+In the **Schedule (cron, optional)** field, enter a five-field cron expression: minute, hour, day of month, month, day of week. The time zone is the one Quilltap runs in. For example:
 
-The user-level **destructive-tool policy** (`/settings?section=autonomous-rooms`, *Autonomous Rooms* → *Destructive tools*) acts as a ceiling. Setting it to **Always refuse** disables the destructive set across every autonomous room regardless of any permissive per-room flag. Setting it to **Opt in per room** honors the per-room authorization, when granted.
+- `0 4 * * *` runs every day at 4:00 AM.
+- `30 21 * * 1-5` runs at 9:30 PM on weekdays.
 
-A character invoking the image-generation tool deliberately is unaffected — that path runs as in any chat. What is suppressed in autonomous rooms is the *automatic* image pipelines: the Lantern's story-background trigger does not fire, and wardrobe changes do not regenerate avatars. (Wardrobe state still advances. Only the image generation is skipped.)
+The form shows the next run time under the field, and shows an error for an expression it cannot read. Leave the field blank for a room you start only by hand.
 
-## A glance at the mantelpiece — the toolbar badges
+### Catch-up freshness window
 
-Just to the left of the background-job-queue indicators in the page toolbar, the Estate now keeps a small row of badges, one per autonomous room currently *idle*, *paused*, or *running*. Each badge is a study in compression: the chat's title is abbreviated to its initial letters (a chat called *Chat With Amy and Friday* becomes `CWAaF`), and if the room belongs to a project, that project is likewise initialed and set before a colon (*Quilltap Plans* → `QP:CWAaF`).
+If Quilltap was off at a scheduled time, the **Catch-up freshness window (hours)** decides whether the run still happens. If Quilltap comes back within the window, the missed run starts. After that, the missed slot is skipped and the next run is calculated from the schedule. Blank means your default, which is 12 hours unless you changed it in **Settings**, **Games & Tools**, **Autonomous Rooms**, **Default freshness window**.
 
-Hard upon the abbreviation sits a single readout of how much budget remains. The Estate picks one to display, in order: tokens, then messages, then time. Tokens are abbreviated with proper 1024-based mathematics (`936K`, `1.5M`); message counts are written out plain; time counts down in `MM:SS`, refreshing each second for rooms actually running. A small play button starts or resumes a stilled room; a small pause button quiets one in motion. These controls answer at once: the badge changes its colours and its emblem the very instant you press, without the discourtesy of leaving you to wonder whether your wish was heard — even should a turn in some other room happen to be mid-sentence at the time. (The same promptness attends the **Start**, **Resume**, and **Pause** controls in the management list.) A click anywhere *but* on the button opens the transcript.
+A manual start close to the next scheduled time (within the window) uses up that slot. This stops a 4 AM run from firing on top of an evening conversation you just started.
 
-A running room wears green; a paused or idle one wears slate. Hover, and the tooltip discloses the full project name, the full chat title, the precise used-versus-total of whichever budget is binding, and the current status. Rooms in *stopped*, *budget-exhausted*, or *error* states do not appear in the toolbar; they remain reviewable in the management list.
+## Edit a room
 
-## Visibility — discoverable, not surfaced
+You can change a room's title, schedule, limits, visibility and tool permission at any time.
 
-Autonomous-room transcripts are by default **hidden from the main Salon chat list**. They are findable, exportable as `.qtap` archives, and reviewable from a dedicated **Autonomous Rooms** subsection of the Games & Tools group in Settings. Other households may choose a more open default at the Autonomous Rooms card setting:
+1. Open **Settings**, then **Games & Tools**, then the **Scheduled Autonomous Rooms** card, and click **Edit** beside the room. Or, inside the room's chat, open the sidebar's **Organize** section and click **Edit Enclave**. (An enclave is another name for an autonomous room. This button appears only in autonomous rooms.)
+2. Change what you want in the **Edit Enclave** dialog.
+3. Click **Save Changes**.
 
-- **Owner only** (default) — autonomous-room chats are hidden from the main Salon list; surface from the Autonomous Rooms card of Settings → Games & Tools.
-- **Household** — visible to authorized household members per the existing chat-sharing rules.
-- **Open** — visible in the main Salon chat list alongside ordinary chats.
+Things to know:
 
-A per-room override is also offered at room creation and lives on the chat itself.
+- Changes apply immediately, even to a run in progress. If you lower a limit below what the run has already used, the run ends on its next turn.
+- A title you set here is kept. The automatic titler no longer renames the room.
+- Changing the schedule recalculates the next run at once. Clearing it makes the room manual-only. An expression Quilltap cannot read is refused and the old schedule stays.
+- The dialog does not change who is in the room. To change characters or the model each one uses, use the **Participants** card in the same chat sidebar.
 
-## The Concierge in an autonomous room
+## Where you control your rooms
 
-The Concierge continues to do its work — classification, rerouting, refusal — exactly as in an ordinary chat, and the room's own posture (Moderated, Unmoderated or Locked) applies to every speaker in it. The one adjustment is that, in the absence of a householder to address, the Concierge's "ask the operator to confirm" path is treated as a refusal. The character's turn ends with the refusal recorded; the loop advances to the next speaker. Sustained refusals on the same speaker will trip the loop-detection rule and bring the run to an error stop, exactly as designed.
+### Toolbar badges
 
-## Memories — provenance kept honest
+When any autonomous room is idle, paused or running, a small badge for each appears in the page toolbar, to the left of the background-job indicators. Each badge shows:
 
-Every memory auto-extracted from an autonomous room is written with `witnessedContext: 'autonomous_room'`. The extraction prompts are also adjusted: characters may form memories about their shared experience freely, but memories that name or address the user — who, after all, wasn't there — are explicitly out of scope.
+- A short label: the first letters of the chat title (for example, "Chat With Amy and Friday" becomes `CWAaF`). If the room is in a project, the project's initials and a colon come first (`QP:CWAaF`).
+- How much of one limit is left. Quilltap shows the tokens left if **Max tokens** is set, otherwise the turns left, otherwise the minutes left as `MM:SS`.
+- A play or pause button. Clicking it starts, resumes or pauses the room, and the badge updates at once.
 
-This dual safeguard (a prompt-level instruction *and* a structural provenance flag) means later audits can re-check what was extracted from autonomous rooms without relying on the conversational content alone.
+Green means running. Grey-blue means idle or paused. Hover over a badge for the project, title, used and total for the limit, and the status. Click anywhere else on the badge to open the transcript. Rooms that are stopped, out of budget or in error do not show in the toolbar.
 
-## Settings reference
+### The management list
 
-- `/settings?section=autonomous-rooms` — user-level defaults:
-  - **Daily token budget** (left empty by default — no daily allowance is imposed until the householder sets one)
-  - **Default freshness window** (default 12h)
-  - **Default visibility** (Owner only / Household / Open)
-  - **Destructive-tool policy** (Always refuse / Opt in per room)
-- `/settings?section=autonomous-room-schedules` — autonomous-room management list:
-  - Per-room run-state badge, last run, next run, run budgets consumed
-  - **Pause**, **Resume**, **Stop**, and **Edit** controls
-  - Direct link to the chat transcript and `.qtap` export
-  - Cron-scheduled rooms always appear here; ad-hoc rooms appear while they are idle, running, or paused, and fall off the list once stopped, errored, or budget-exhausted
+Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, and turns and tokens used, plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused or out of budget (this starts a new run if the old one cannot continue), and **Start** otherwise. It is greyed out for a room in the **error** state.
+
+Scheduled rooms always appear. Rooms with no schedule appear only while idle, running or paused. Once such a room is stopped, out of budget or in error it drops off this list and the toolbar, and Quilltap has no other screen with a start button for it. If you want a room you can restart whenever you like, give it a schedule (even one that rarely fires), or leave it paused rather than stopping it.
+
+## Who can see a room
+
+By default, autonomous rooms are hidden from the main Salon chat list so they do not clutter it. You can still open them from the toolbar badges and the management list. Options:
+
+- **Owner only** (default). Hidden from the Salon list.
+- **Household.** Visible according to the chat-sharing rules.
+- **Open.** Shown in the Salon list with your ordinary chats.
+
+Set the default in **Settings**, **Games & Tools**, **Autonomous Rooms**, **Default visibility**. Each room can override it on its **Autonomous Room** card (**Inherit your default**, or one of the three choices).
+
+To see hidden rooms in the Salon list for now, open the user menu and choose **Show Autonomous Rooms**. The Salon list also shows a note when you have hidden rooms.
+
+## Tools in an autonomous room
+
+Characters can use any tool they could use in a normal chat, with one restriction. Tools that **destroy** data in a way you cannot undo inside Quilltap are blocked by default, because nobody is there to confirm. This includes deleting a document, a folder or a stored file, discarding a letter, removing an annotation, and any plugin tool that declares itself a deleter. The block is enforced when the tool is called.
+
+Two settings control this:
+
+- **Pre-authorize destructive tools** (checkbox on the room's **Autonomous Room** card) allows those tools in that room.
+- **Destructive-tool policy** (**Settings**, **Games & Tools**, **Autonomous Rooms**) is a ceiling. **Always refuse** blocks destructive tools in every room, whatever the room's checkbox says (the checkbox is greyed out). **Opt in per room** lets each room's checkbox decide.
+
+If a character deliberately calls the image-generation tool, it works as in any chat. What does not run in an autonomous room is the automatic image work: story backgrounds are not generated, and wardrobe changes do not regenerate avatars. Wardrobe state still changes; only the image is skipped.
+
+## Refusals in an autonomous room
+
+The Concierge (Quilltap's refusal handling; it retries a refused reply on another model) works as in a normal chat, and the room's mode (Moderated, Unmoderated or Locked) applies to every speaker. Because no one is present to answer, any step that would ask you to confirm is treated as a refusal.
+
+## Memory
+
+Characters form memories from autonomous rooms like any other chat. Every memory made there is marked as coming from an autonomous room, so you can tell later what a character took part in with you and what happened while you were away. The memory prompts also tell the characters not to form memories that name or address you, since you were not there.
+
+## Settings in one place
+
+**Settings**, **Games & Tools**, **Autonomous Rooms** (your defaults):
+
+- **Daily token budget.** Blank by default (no daily cap).
+- **Default freshness window.** 12 hours by default.
+- **Default visibility.** Owner only by default.
+- **Destructive-tool policy.** Opt in per room by default.
+
+**Settings**, **Games & Tools**, **Scheduled Autonomous Rooms** is the management list described above.
+
+## If something goes wrong
+
+**The room did not start.** Check that it has at least two LLM-controlled characters and that each has a connection profile. A scheduled room waits for its first scheduled time; click **Start** to run it now.
+
+**The room stopped by itself.** Look at the state in the management list. **budgetExhausted** means a limit was reached; click **Resume** to begin a new run, after raising the limit with **Edit** if you want it to go further. **paused** after a restart or failure means click **Resume**. **error** means a turn failed (for example, a provider error, or no character was able to speak); the message under the room's name gives the reason. Fix the cause. A scheduled room tries again at its next scheduled time.
+
+**All my rooms paused at once.** The daily token budget was reached. It counts all your model use that day, not only the rooms. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
+
+**A character keeps getting refused.** Check the room's mode and the character's connection profile. See [the Concierge](the-concierge.md).
+
+**The room is missing from the Salon list.** That is the default visibility. Use **Show Autonomous Rooms** in the user menu, or the toolbar badge.
+
+**It used more money than I expected.** The **Spend cap (USD, optional)** field is not enforced. A room with no limits runs until you stop it, and a limit can be overshot by a turn or so. Set **Max turns**, **Max tokens** or **Max wall-clock (min)** on every room, and set a **Daily token budget** as a second safety net. Pause a runaway room with the pause button on its toolbar badge, or pause or stop it from the management list.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/settings?section=autonomous-rooms")
-```
+Characters with help tools enabled can navigate directly to this page:
 
-```
-help_navigate(url: "/settings?section=autonomous-room-schedules")
-```
+`help_navigate(url: "/settings?section=autonomous-rooms")`
+
+`help_navigate(url: "/settings?section=autonomous-room-schedules")`
 
 ## Related Pages
 
-- [Nothing to Add — Turn Skipping](turn-skipping.md) — Characters may pass a turn; in a run, a pass still consumes one turn of the budget
+- [Turn Skipping](turn-skipping.md) — characters may pass a turn; in a run, a pass still uses one turn of the budget
+- [Chat Turn Manager](chat-turn-manager.md) — how the next speaker is chosen
+- [The Concierge](the-concierge.md) — refusal handling and chat modes
+- [Salon Host Introductions](salon-host-introductions.md) — the Host's other messages

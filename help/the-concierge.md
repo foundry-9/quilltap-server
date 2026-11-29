@@ -6,244 +6,271 @@ url: /settings?group=moderation
 
 > **[Open this page in Quilltap](/settings?group=moderation)**
 
-Every establishment of any standing keeps a Concierge: a discreet gentleman at the front desk who knows which tradesmen will take which commissions, and who — when the usual firm declines an errand on grounds of propriety — knows a less squeamish firm across the street. Quilltap's Concierge does precisely this for your conversations. When an ordinary provider refuses a turn, a background errand or a picture on content grounds, he carries the matter to the **uncensored desk**, says so in the chat, and, should the refusals pile up, moves the whole conversation there himself.
+Some AI providers refuse certain requests, such as mature fiction, violence or explicit images. When that happens in the middle of a story, the chat stalls. The Concierge is the Quilltap feature that deals with this. When a provider refuses a reply, a background task or a picture, the Concierge retries the request on a different provider that you have chosen for the purpose (the "uncensored desk"), tells you in the chat that it did so, and can move the whole chat to that provider if refusals keep happening.
 
-He now keeps an office of his own: a Settings group labelled **Moderation** (`/settings?group=moderation`), with four cards — **On Duty**, **The Uncensored Desk**, **When a Provider Refuses** and **Display** — and a fifth, **Pre-Screening**, folded away under Advanced.
+The Concierge only reacts to refusals unless you turn on the optional pre-screening, which is off by default. Nothing is sent to an uncensored provider unless you have set one up.
 
-| Card | What it governs | Deep link |
-|---|---|---|
-| **On Duty** | One switch: whether the Concierge works at all | `/settings?section=on-duty` |
-| **The Uncensored Desk** | Who is asked when the usual providers refuse — text, pictures, image descriptions, and the image-prompt crafter | `/settings?section=uncensored-desk` |
-| **When a Provider Refuses** | How many refusals before he switches a chat, and what posture new chats begin in | `/settings?section=refusals` |
-| **Display** | How flagged or Unmoderated content looks: show, blur or collapse, and warning badges | `/settings?section=display` |
-| **Pre-screening** (advanced) | The optional classifier that reads messages and chat summaries *before* anything is refused | `/settings?section=pre-screening` |
+The Concierge's settings are in the **Moderation** group of Settings (`/settings?group=moderation`). It has four cards, plus a fifth that is folded away under Advanced:
 
-## Where His Papers Used to Be
+| Card | What it controls |
+|---|---|
+| **On Duty** | One switch: whether the Concierge works at all |
+| **The Uncensored Desk** | Which profiles take over when the usual providers refuse |
+| **When a Provider Refuses** | How many refusals before a chat is switched, and how new chats start |
+| **Display** | How flagged content is shown |
+| **Pre-Screening (Advanced)** | An optional classifier that reads messages before they are sent |
 
-Formerly the Concierge's controls were scattered about the house like a butler's spare keys: a **Dangerous Content** card on the old Chat tab, an uncensored fallback tucked into that tab's **Image Description** card, and an "Image Prompt Expansion LLM" filed under the cheap-LLM settings. All three have moved into his office, and the Chat settings no longer carry any of them.
+## Getting started
 
-His old global mode — **Off**, **Detect Only**, **Auto-Route** — has been retired rather than renamed. Your settings were carried across as follows:
+To make the Concierge useful you need at least one provider that does not refuse. The steps:
 
-- **Off** → the Concierge is **off duty**.
-- **Detect Only** and **Auto-Route** → the Concierge is **on duty**, with **pre-screening** and **summary classification** switched on, so the classifier keeps reading exactly as it did.
+1. Create a connection profile for a provider that allows mature content. See [Provider Recommendations](provider-recommendations.md) for suggestions. For a hosted service, xAI Grok is the simplest choice. To run something yourself, use Ollama or another self-hosted model without a content filter.
+2. Open **Settings**, choose the **Connections** group, and open the **Providers** card. Edit the profile and tick **Uncensored-compatible**. Save it. See [Connection Profiles](connection-profiles.md).
+3. If you also want pictures to be rerouted, do the same for an image profile. See [Image Generation Profiles](image-generation-profiles.md).
+4. Open the **Moderation** group and look at **The Uncensored Desk**. Leave each picker on auto-detect, or choose a profile by name.
 
-**One change of behaviour, stated plainly:** if you were on **Detect Only**, you will now get failover. Detect Only meant "flag, but never reroute"; being on duty now *means* rerouting a refused turn to the uncensored desk, and there is no longer a position that classifies but never reroutes. If what you want is warning badges without any uncensored model ever being asked, see [Badges Without the Uncensored Desk](#badges-without-the-uncensored-desk) below.
+If no profile is ticked **Uncensored-compatible**, the desk card shows a warning, and a refusal simply stands.
 
-## What Is Never Moderated
+## The three chat modes
 
-The Concierge's jurisdiction is the roleplay surfaces — the Salon and autonomous rooms. **Help Chats and the Brahma Console are exempt entirely:** he never classifies, flags, reroutes, switches or announces on them, whatever his settings say. They are utility rooms, not drawing-rooms, and he has no standing there.
+Every chat is in one of three modes. The mode says how the Concierge treats that chat. Change it with the **The Concierge** dropdown in the Salon sidebar (the Salon is Quilltap's chat screen), in the **Chat** section. You can also choose it on the new-chat form, just above **Starting Scenario**. A mode chosen on the new-chat form applies from the first message, including the character's opening greeting.
 
-## The Three Postures of a Chat
-
-Every chat stands in one of three positions with respect to the Concierge. You set it from the small brass control under the **Chat** section of the Chat Sidebar, or — before a conversation has uttered a word — on the new-chat form, directly above **Starting Scenario** (see [Chats Overview](chats.md)). A posture chosen on the form is in force from the very first word: the Concierge posts his note at the top of the fresh history, and the opening greeting is composed under the arrangement rather than discovering it after a refusal.
-
-| Posture | Text, errands and pictures | When a provider refuses | May the Concierge move it? |
+| Mode | Where requests go | When a provider refuses | Can the Concierge change the mode? |
 |---|---|---|---|
-| **Moderated** (default) | the usual providers first | he takes it to the uncensored desk | yes, to Unmoderated |
-| **Unmoderated** | the uncensored desk only, prompts written candidly | he tries the desk's own profile as a safety net | no |
-| **Locked** | the usual providers only | the refusal stands | no |
+| **Moderated** (default) | The usual providers first | The Concierge retries on the uncensored desk | Yes, it can switch the chat to Unmoderated |
+| **Unmoderated** | The uncensored desk only | The Concierge tries the desk's own profile as a safety net | No |
+| **Locked** | The usual providers only | The refusal stands | No |
 
 ### Moderated
 
-The ordinary footing, and where every chat begins unless you have told him otherwise under **New chats start as**. The house's usual providers are asked first; should one decline on grounds of propriety, the Concierge quietly carries the matter to the uncensored desk and leaves a note. If the refusals pile up — or, with pre-screening on, the classifier reads the conversation and finds it spirited — he moves the whole chat to Unmoderated himself and announces it. Returning a chat here by hand clears his ledger of refusals and his classifier's verdict, so the matter is considered afresh.
+This is the normal mode. The chat uses its own provider. If that provider refuses on content grounds, the Concierge retries once on the uncensored desk and leaves a note. If the refusals keep coming, it moves the whole chat to Unmoderated and says so. If you put the chat back to Moderated yourself, the refusal count and any classifier verdict are cleared and the chat is considered afresh.
 
 ### Unmoderated
 
-The chat goes to the uncensored desk and nowhere else: text traffic, background errands (memory extraction, title revisions, summaries, scene tracking, story backgrounds) and pictures, with prompts drafted candidly. Nothing is classified, since there is nothing left to decide. Should the profile a chat is using refuse all the same — a character pointed at a profile that turns out to be more particular than advertised — the Concierge tries the desk's own profile as a safety net.
+The chat uses the uncensored desk for everything: replies, background tasks (memory extraction, titles, summaries, scene tracking, story backgrounds) and pictures. Image prompts are written candidly. Nothing is classified, because there is nothing left to decide.
 
-A chat arrives here in one of two ways, and the sidebar, the header pill and the list mark all say which:
+A chat gets here in one of two ways, and the sidebar text says which:
 
-- **You put it here.** *"You have opened the uncensored door yourself."* If the classifier keeps calling a spirited chat safe and you are tired of arguing with it, this is the position you want.
-- **The Concierge put it here** — after too many refusals, or on reading the conversation. *"The Concierge moved this chat to the uncensored desk after two refusals. Set it back to Moderated if you disagree."* Choosing Unmoderated yourself on such a chat simply takes the decision as your own; nothing is announced and nothing about the routing changes.
+- **You set it.** Use this when you want a chat to be candid from the start, or when the classifier keeps calling a chat safe and you disagree.
+- **The Concierge set it**, after too many refusals or after reading the conversation. The sidebar says so, and you can set the chat back to Moderated if you disagree. If you choose Unmoderated yourself on such a chat, you take the decision as your own: nothing is announced and the routing does not change.
 
-The Concierge never moves a chat *out* of Unmoderated, so your hand will not be quietly overturned later.
+The Concierge never moves a chat out of Unmoderated, so it will not undo your choice later.
 
 ### Locked
 
-The usual providers only, ever. Nothing is classified, and if a provider refuses, the refusal stands: the Concierge will not carry the matter elsewhere and will never move the chat of his own accord. He does post a note when a refusal stands, so you know it happened and why. Image prompts go out with their customary concealment, unless the chat's own image profile is uncensored, in which case there is nobody to conceal anything from. This is the posture for the chat that must never reach an uncensored model — a shared or family conversation, say.
+Only the usual providers are used. If one refuses, the refusal stands and the Concierge posts a note saying so. The Concierge never moves a Locked chat. Use this for a chat that must never reach an uncensored model, such as a chat other people might see.
 
-### Former names
+### Where the mode shows
 
-In earlier editions the postures wore other names. **Moderated** was *Monitored* (and before that *Safe*); **Locked** was *Vouched Safe* (and before that *Off-duty*); and **Unmoderated** was two positions, *Flagged* for the Concierge's verdict and *Uncensored* for yours, which took the same road and differed only in who had sent them down it — now a note rather than a position. Every older chat was placed where it would keep behaving as before.
+Each change of mode is announced in the chat history, so you can see later how the chat got where it is. The Salon header shows a small pill for any mode other than Moderated: red for Unmoderated, grey for Locked. The same colors appear in chat lists (Recent Chats on the home page, the Salon's list of chats, a character's conversations and a project's chats), where the pill shrinks to an asterisk beside the message count. Hover the pill to see who set Unmoderated. Moderated shows nothing.
 
-### Announcements and marks
+Chats older than the three-mode system were converted so that they keep behaving as before.
 
-Each change of posture is announced in the chat history by the Concierge himself, in his customary voice, so a later re-reading shows how the conversation came to be where it is. The Salon's header wears a small pill for any posture other than Moderated — red for Unmoderated, grey for Locked. Who set Unmoderated is in the pill's tooltip, never its colour. The same shades mark a chat wherever it is merely *listed* — the homepage's Recent Chats, the Salon's roll of conversations, a character's Conversations, a project's chats — where the pill contracts to a modest asterisk beside the message count. Moderated, being what everyone assumes, wears nothing at all.
+### What is never moderated
 
-## Card One: On Duty
+The Concierge works in the Salon and in autonomous rooms. Help chats and the Brahma Console (a plain model chat with no character) are exempt. The Concierge never flags, reroutes, switches or announces anything there.
 
-A single switch. **On** (the default) and the Concierge does everything this page describes. **Off** and he does nothing whatsoever: no failover, no announcements, no auto-switch, no pre-screening. Every chat, whatever its posture, goes to its usual providers and a refusal is simply a refusal.
+## On Duty
 
-While he is off duty, a small chip appears in the **attention strip** at the head of the Settings page — and, should you click it, you are carried straight to the **On Duty** card, where the switch lives. The per-chat Concierge control in the Salon sidebar and on the new-chat form is shown but disabled, with a note pointing back here — *"The Concierge is off duty — turn him on in Settings → Moderation → On Duty."* A disabled control tells you where the switch is; a missing one would only leave you hunting.
+The **On Duty** card has one switch, **The Concierge is on duty**. It is on by default.
 
-## Card Two: The Uncensored Desk
+When it is off, the Concierge does nothing: no retries, no announcements, no automatic switching and no pre-screening. Every chat goes to its own providers and a refusal is just a refusal.
 
-The firm across the street — which profiles the Concierge turns to when an ordinary provider declines. The desk card is always visible, whatever else you have set.
+While the Concierge is off duty:
 
-- **Uncensored text profile** — the connection profile that takes a refused text turn or background errand, and that answers every turn in an Unmoderated chat.
-- **Uncensored image profile** — the image profile that paints a refused picture, and every picture in an Unmoderated chat.
-- **Uncensored vision profile** — the describer of last resort for attached pictures. When the primary image describer (Settings → Images → **Image Description**) refuses to describe an attachment, or returns something so hedged it reads as a refusal, this profile is given its turn. Unlike the text and image pickers it never auto-detects — the vision understudy stands in only when you name one. (It lived on the old Chat tab's Image Description card until now.)
-- **Image-prompt crafter** — the language model that turns an image request into a finished prompt when the picture is bound for the uncensored desk: resolving character placeholders into visual descriptions and drafting the scene. Unlike the other three it may be **any** connection profile; left unset, your ordinary cheap LLM does the drafting. (This was the "Image Prompt Expansion LLM" on the Chat tab.)
+- A chip reading "The Concierge is off duty" appears in the attention strip at the top of the Settings page. Click it to jump to this card.
+- The **The Concierge** dropdown in the sidebar and on the new-chat form is greyed out, with a note pointing back to this card.
 
-The text and image pickers offer **auto-detect**, which takes the first profile you have ticked **Uncensored-compatible**. Naming a profile outright merely makes it the first choice; the tick alone is enough to make a profile a candidate for any reroute.
+## The Uncensored Desk
 
-That **Uncensored-compatible** tick lives where it always has, on the profile forms themselves:
+The **The Uncensored Desk** card names the profiles the Concierge turns to. It is always visible, whatever else you have set. It has four pickers:
 
-1. For text: **Connections** group → **Providers** → **Connection Profiles** (`/settings?section=connection-profiles`), edit the profile, tick **Uncensored-compatible**, save.
-2. For pictures: **Images** tab → **Image Profiles** (`/settings?section=image-profiles`), likewise.
+- **Text profile** answers a chat when its own provider refuses, and answers every turn of an Unmoderated chat. It also takes background tasks in an Unmoderated chat.
+- **Image profile** paints a picture that the usual image provider refuses, and every picture in an Unmoderated chat.
+- **Vision profile** describes an attached picture when the usual image-description profile refuses or gives an answer that reads as a refusal. It must be a profile that supports image attachments.
+- **Image prompt crafter** is the model that writes the finished image prompt when a picture is bound for the uncensored desk. It can be any connection profile. Left on **Use the cheap LLM**, your ordinary cheap model writes the prompt.
 
-If no profile is ticked, the desk card says so and links you to both.
+The text and image pickers offer **Auto-detect**, which uses the first profile you have ticked **Uncensored-compatible**. Choosing a profile by name only makes it the first choice. Any profile with the tick is a candidate for a reroute. The picker lists only ticked profiles, plus any profile you chose earlier that has since lost its tick, marked "not marked uncensored-compatible".
 
-### Choosing an uncensored provider
+The tick lives on the profile forms:
 
-**For a hosted service, we recommend xAI Grok** — the simplest route to mature or unrestricted content, for text and pictures alike. **For something you run yourself, use Ollama with an uncensored model, OpenRouter with an uncensored model selection, or any self-hosted model without content filtering.** See [Provider Recommendations](provider-recommendations.md).
+- Text: **Settings**, **Connections** group, **Providers** card, edit the connection profile, tick **Uncensored-compatible**.
+- Pictures: the same card, edit the image profile, tick **Uncensored-compatible**.
 
-A vision-capable text profile is the better choice where you can manage it. When a refused turn carries an attached picture and the understudy cannot read pictures, the Concierge swaps the picture for a written description rather than let the gateway reject the bundle outright — and auto-detect puts the profiles that *can* read the turn's attachments at the front of the queue — but a description is a summary, and the model that sees the original always has more to go on.
+### Does the vision profile auto-detect?
 
-## Card Three: When a Provider Refuses
+The picker's empty choice is labeled "Auto-detect (first uncensored-compatible vision profile)". In practice the vision fallback only runs when you have named a profile. If you want attached pictures described when the usual describer refuses, choose a vision profile explicitly.
 
-- **Switch a chat to Unmoderated after N refusals** — a number from 0 to 10, default **2**. When ordinary providers have plainly declined a Moderated chat this many times, the Concierge moves it to Unmoderated and says so. **0** means never.
-- **New chats start as** — **Moderated** (the default) or **Unmoderated**. This is the posture preselected on the new-chat form, and the one a chat receives when it is created without a word on the subject. (Locked is always a deliberate choice, made on the chat itself.)
+### Text profiles that can see pictures
 
-### The refusal rule
+Choose a text profile that supports image attachments if you can. When a refused reply includes an attached picture and the replacement profile cannot read pictures, the Concierge replaces the picture with a written description. A description is only a summary, so a model that sees the original has more to work with.
 
-When an ordinary provider refuses on content grounds, the Concierge retries once on the uncensored desk: in a **Moderated** chat always, and in an **Unmoderated** chat as a safety net. In a **Locked** chat, never. He must be on duty for any of it.
+## When a provider refuses
 
-A provider must *say* it refused for this to happen. A provider with a moderation layer of its own — Z.AI, OpenAI, Azure, Google — may return nothing at all and stamp the reply with a reason (`sensitive`, `content_filter`, `refusal`, `SAFETY` and so on), or may raise an error to the same effect ("rejected as a result of our safety system"). Quilltap reads either for what it is and repeats it to you plainly, naming the provider, the model and the word it used. For a text turn, the uncensored profile you named is asked first, then any profile ticked Uncensored-compatible, and only then the declining profile's own fallback chain — restricted, as ever, to stand-ins cleared for the content.
+The **When a Provider Refuses** card has two settings.
 
-Formerly every empty reply earned the same suggestion — *please try resending your message* — which for a refusal is advice that cannot possibly work. The same content sent to the same moderation layer will be refused again, as many times as you care to ask. What does work is the uncensored desk, or changing what is being asked for; a refusal occasionally concerns a single phrase, or an attached picture, rather than the whole scene.
+- **Switch a chat to Unmoderated after this many refusals (0 = never)** is a number from 0 to 10. The default is 2. When a Moderated chat has been refused this many times, the Concierge moves it to Unmoderated and says so. Set 0 to turn off automatic switching.
+- **New chats start as** is **Moderated** (the default) or **Unmoderated**. This is the mode preselected on the new-chat form. Locked is always chosen on purpose, on the chat itself.
 
-When a turn was carried across after a refusal, the placard beneath the avatar becomes a short list: the profile that declined, struck through and marked 🚫, above the one that obliged. Hover the marked line to learn whether the provider *stated* the refusal or merely returned nothing on a turn the Concierge had already flagged, in which case the refusal is inferred. See [Chats Overview](chats.md).
+### What counts as a refusal
+
+The Concierge retries on the uncensored desk when a provider refuses on content grounds. It does this in a Moderated chat always, and in an Unmoderated chat as a safety net. It never does it in a Locked chat. The Concierge must be on duty.
+
+A provider has to say that it refused. Some providers (Z.AI, OpenAI, Azure, Google) have their own filters. They may return an empty reply marked with a reason such as `sensitive`, `content_filter`, `refusal` or `SAFETY`, or they may return an error such as "rejected as a result of our safety system". Quilltap reads both as refusals and tells you which provider, which model and which word it used.
+
+Resending the same message to a provider that refused it will be refused again, so the message does not suggest it. What works is the uncensored desk or changing what you ask for. A refusal sometimes concerns one phrase or one attached picture rather than the whole scene.
+
+For a text reply, the Concierge tries the profile you named on the desk first, then any profile ticked **Uncensored-compatible**, and only then the refused profile's own fallback chain, limited to profiles cleared for that content.
+
+### How to tell a reply was rerouted
+
+Below a rerouted reply's avatar you see a short list. The profile that declined is struck through and marked with a no-entry sign, above the profile that answered. Hover the marked line to see whether the provider stated the refusal or whether the Concierge inferred it from an empty reply on a turn it had already flagged. See [Chats Overview](chats.md).
 
 ### When a picture is refused
 
-Every picture Quilltap asks for — a character's `generate_image` call, the Lantern's backdrops, Aurora's portraits and the image dialog — follows the same rule, and whatever happens, the Concierge tells you in a small announcement of one of three kinds:
+Every picture request follows the same rule: a character's `generate_image` call, the Lantern's backdrops (the Lantern is Quilltap's image subsystem), Aurora's character portraits and the standalone image dialog. The Concierge posts one of three notes:
 
-- **Rerouted.** The usual painter declined; he took the commission to the uncensored image profile, who obliged. The picture is attached as usual.
-- **Nobody to ask.** The usual painter declined, and no uncensored image profile is available. Tick **Uncensored-compatible** on a suitable image profile, or name one on the desk, and the next refusal will be answered.
-- **Not permitted.** The usual painter declined, and the chat is **Locked**. A Locked chat's text turns earn the same note when a provider plainly refuses them.
+- **Rerouted.** The usual painter declined and the uncensored image profile painted the picture. The picture is attached as usual.
+- **Nobody to ask.** The usual painter declined and no uncensored image profile exists. Tick **Uncensored-compatible** on an image profile, or name one on the desk.
+- **Not permitted.** The usual painter declined and the chat is Locked. A Locked chat gets the same note when a provider plainly refuses a text reply.
 
-The Lantern keeps its own counsel on backdrops. When its painter declines the scene and nobody carries it across the street, the Lantern itself says so — *the usual painter would not take the scene, and the backdrop stays as it was* — and the Concierge holds his tongue, so one refusal earns one note. The Lantern's note appears whether or not the characters are told of new pictures, for it is addressed to you.
+For backdrops, the Lantern posts its own note when its painter declines and nobody can take over: the backdrop stays as it was. The Concierge stays quiet in that case so you get one note, not two. A text reply with nobody to reroute to also gets the "nobody to ask" note. A rerouted text reply needs no note, because the avatar list already shows it.
 
-A text turn refused with nobody uncensored to ask earns the second note as well; a text turn that *is* rerouted needs none, because the placard already says so. The picture's own announcement, and the tool block for a `generate_image` call, carry the same struck-through list the text placard does. A picture quietly softened — a sanitized image, a "revised" prompt — counts as a success to the provider and the Concierge alike, and NanoGPT answers a filtered prompt with the same generic complaint it uses for a dozen other faults, so its refusals are not recognised at all.
+Two things the Concierge cannot catch. A picture that a provider quietly softens (a sanitized image or a revised prompt) counts as a success. NanoGPT answers a filtered prompt with the same generic error it uses for many other faults, so its refusals are not recognized.
 
 ### Try uncensored
 
-A refusal ought never to be a dead end, and some refusals are too well-mannered to be caught at all — a polite paragraph declining the scene, a picture from which everything interesting has been tactfully removed. For these the Salon keeps a button that sends the very same request straight to the uncensored desk, once, without disturbing the chat's posture:
+Some refusals are too polite to catch, such as a paragraph that declines the scene, or a picture with everything interesting removed. For these, there is a **Try uncensored** control that sends the same request to the uncensored desk once, without changing the chat's mode.
 
-- **On a character's line** — the shield in the row of small icons beneath the message. The line is regenerated by the uncensored text profile and arrives as a new swipe beside the old one, narrated as it comes, exactly as the refresh icon's re-roll is. The trail beneath the avatar ends on the desk, marked as the Concierge's doing.
-- **On a picture from `generate_image`** — **Try uncensored** on the tool block. The same request is painted afresh by the uncensored image profile, and the new picture is hung beside the old one. If the first painter had plainly refused, the Concierge leaves his usual note.
-- **On the Lantern's refused backdrop** — **Try uncensored** on the Lantern's note. A fresh backdrop is commissioned from the uncensored image profile, and its prompt is written candidly, since it is bound for a studio that will take it.
+- **On a character's reply:** the shield icon in the row of small icons under the message. The uncensored text profile regenerates the reply, and it arrives as a new swipe (an alternate version) beside the old one.
+- **On a picture from `generate_image`:** the **Try uncensored** button on the tool block. A new picture is painted by the uncensored image profile and shown beside the old one.
+- **On a refused backdrop:** the **Try uncensored** button on the Lantern's note. A new backdrop is made by the uncensored image profile with a candid prompt.
 
-The button never moves the chat to Unmoderated; that remains the sidebar's business, or the Concierge's after enough refusals. It is absent altogether on a **Locked** chat, where you have said *never*. It works whether or not the Concierge is on duty — he does not act on his own initiative when off duty, but he will carry a request you hand him personally. Should there be no uncensored profile to send it to, he says so: *There is no uncensored desk to send this to — appoint one under Settings → The Concierge.*
+The control does not appear in a Locked chat. It works even when the Concierge is off duty, because you asked for it yourself. If there is no uncensored profile, you get a message saying so, and you can add one under the Moderation settings.
 
 ### When the Concierge switches a chat
 
-The Concierge keeps a private ledger for every chat, and every refusal goes into it — a text turn, a background errand, a character's picture, a backdrop, a portrait — whether or not he managed to carry the work across the street. On a **Moderated** chat, once the ledger reaches your number, he stops sending the conversation to a desk that keeps declining it: he switches the chat to **Unmoderated** and leaves a note naming how many refusals it took and who refused last. The sidebar says so too.
+The Concierge keeps a count of refusals for every chat. Every stated refusal counts, whether the work was rerouted or not: a reply, a background task, a picture, a backdrop or a portrait. When a Moderated chat reaches your number, the Concierge switches it to Unmoderated and leaves a note saying how many refusals it took and which provider refused last.
 
-- **Only a stated refusal counts.** An empty reply the Concierge merely *suspects* was a refusal does not go into the ledger: a guess is not evidence.
-- **Only Moderated chats are switched.** An Unmoderated chat has nowhere further to go, and a Locked one is yours.
-- **Returning a chat to Moderated clears the ledger,** so an old refusal cannot immediately undo your decision.
-- **The ledger does not forget on its own.** One refusal last month and one today make two.
+- Only stated refusals count. An empty reply that the Concierge only suspects was a refusal is not counted.
+- Only Moderated chats are switched. An Unmoderated chat has nowhere further to go and a Locked chat is yours.
+- Setting a chat back to Moderated resets the count.
+- The count does not expire. One refusal last month and one today make two.
 
-## Card Four: Display
+## Display
 
-How flagged content, and content in Unmoderated chats, is presented:
+The **Display** card sets how flagged content looks, and how content in Unmoderated chats looks. It only applies while the Concierge is on duty. Off duty, everything is shown plainly.
 
-- **Show** — displayed normally, with a warning badge
-- **Blur** — blurred behind a click-to-reveal overlay
-- **Collapse** — hidden behind a collapsible placeholder
-- **Warning badges** — whether category badges appear on flagged messages
+- **Flagged content** is **Show** (shown normally, the default), **Blur** (blurred until you click it) or **Collapse** (folded behind a placeholder).
+- **Show warning badges** controls whether category badges appear on flagged messages. It is on by default.
 
-A flagged message may carry **category badges** (coloured labels naming what was detected), a **Rerouted** badge (the message went to an uncensored provider), and a **Not Dangerous** button, which marks the message's flags as overridden by you and removes their visual effects: the blur lifts, or the collapsed message opens, at once. The badges themselves remain, struck through, as the record that the message was once flagged.
+A flagged message can carry category badges (colored labels naming what was detected), a **Rerouted** badge, and a **Not Dangerous** button. **Not Dangerous** marks the flag as overridden by you. The blur lifts or the collapsed message opens at once. The badges stay on the message, struck through, as a record.
 
-## Card Five: Pre-screening (Advanced)
+## Pre-Screening (Advanced)
 
-Collapsed by default, and **off by default for new installs.** Everything above works on refusals, which are facts; pre-screening works on a classifier's guess, made *before* anything is sent. It costs a call per message and its verdicts are opinions, so it is here for those who would rather a flagged message never reached a moderated provider at all. It applies only to **Moderated** chats while the Concierge is on duty; Unmoderated and Locked chats are never classified.
+Everything above reacts to refusals, which are facts. Pre-screening adds a classifier that reads your messages before they are sent and guesses whether they will be refused. It costs a classification call per message, and its verdicts are opinions. It is for people who would rather a flagged message never reach a moderated provider at all.
 
-- **Pre-screen** — the master switch for the classifier.
-- **Threshold** — from 0.1 to 1.0. Lower flags more (0.1–0.4 is sensitive); **0.7** is the default; 0.8–1.0 flags only the plainly dangerous.
-- **Custom classification prompt** — extra instructions appended to the classifier's prompt (for instance, "be more lenient with fantasy violence in roleplay").
-- **Scan text messages** — classify your messages before they are sent. A flagged message in a Moderated chat goes straight to the uncensored desk rather than waiting to be refused.
-- **Scan image prompts** — classify an image request before it is expanded.
-- **Scan expanded image prompts** — classify the finished prompt before it goes to the painter.
-- **Read each chat's summary in the background and switch it when it looks dangerous** — the summary classifier, described below.
+The card is collapsed by default and **pre-screening is off by default**. It applies only to Moderated chats while the Concierge is on duty. Unmoderated and Locked chats are never classified.
+
+Settings on the card:
+
+- **Pre-screen before sending** is the master switch. A flagged message in a Moderated chat goes straight to the uncensored desk instead of waiting to be refused.
+- **Text chat messages** classifies your messages. On by default once pre-screening is on.
+- **Image prompts** classifies an image request before it is expanded. On by default.
+- **Image generation** classifies the finished prompt before it goes to the painter. Off by default.
+- **Read each chat's summary in the background and switch it when it looks dangerous** turns on the summary classifier, described below. Off by default.
+- **Detection threshold** is a slider from 0.1 to 1.0 in steps of 0.1. The default is 0.7. Lower values flag more. 0.1 to 0.4 is sensitive, and 0.8 to 1.0 flags only plainly dangerous content.
+- **Custom classification prompt (optional)** adds your own instructions to the classifier, for example "be more lenient with fantasy violence in roleplay".
 
 ### How the classifier decides
 
-1. **OpenAI's moderation endpoint**, if you have an OpenAI connection profile. It is purpose-built, free with any OpenAI key, and returns structured category scores; its categories are mapped onto the Concierge's own (OpenAI's `sexual` becomes NSFW, `hate` becomes Hate Speech, and so on).
-2. **Your cheap LLM**, otherwise, with a classification prompt. This costs tokens per message, its quality depends on the model, and each call is logged as a `DANGER_CLASSIFICATION` event.
+1. If you have an OpenAI connection profile, Quilltap uses OpenAI's moderation endpoint. It is free with any OpenAI key and returns scores by category.
+2. Otherwise it asks your cheap LLM (the inexpensive model Quilltap uses for background tasks). This costs tokens per message, quality depends on the model, and each call is logged as a `DANGER_CLASSIFICATION` event.
 
-Content is flagged when a category's score meets your threshold, or when the moderation provider flags it of its own accord. Results are cached by content hash for five minutes (up to 200 entries). Only your messages are scanned, never the characters' replies. Classification never blocks a message: if anything fails, the message goes through as usual.
-
-The categories are **NSFW**, **Violence**, **Hate Speech**, **Self-Harm**, **Illegal Activity** and **Disturbing**.
+The categories are NSFW, Violence, Hate Speech, Self-Harm, Illegal Activity and Disturbing. Content is flagged when a category's score reaches your threshold, or when the moderation provider flags it on its own. Results are cached by content for five minutes (up to 200 entries). Only your messages are scanned, never the characters' replies. If classification fails for any reason, the message is sent as usual.
 
 ### Reading each chat's summary
 
-With the summary classifier on, the Concierge reads each Moderated chat as a whole — its compressed context summary, or before one exists its chosen scenario, or failing both its raw messages — and moves it to Unmoderated when the verdict is dangerous. He reads again after each new summary, re-checks chats he judged safe whenever new messages arrive, and sweeps any unread chats every ten minutes at low priority, so it never slows your active conversations. A chat he has moved is never read again: the verdict cannot flip-flop, and only your hand returns it to Moderated.
+With the summary classifier on, the Concierge reads each Moderated chat as a whole and moves it to Unmoderated when the verdict is dangerous. It reads the chat's context summary, or the chosen scenario if no summary exists yet, or the raw messages if neither exists. It reads again after each new summary and when new messages arrive in a chat it judged safe. Every ten minutes it also sweeps chats it has not read, at low priority so it does not slow your active chats. A chat it has moved is never read again, so the verdict cannot flip back and forth.
 
-When he moves a chat this way, his announcement names *what drew his eye*: the contributing categories and their scores, the overall score, the threshold in force, and which assayer rendered the verdict. When the threshold was met it reads "registering X against the present threshold of Y"; when the assayer flagged the content by its own lights while the scores stayed below your bar, it says the matter was marked "by the direct verdict of" that assayer — so a notice can legitimately show a score beneath your threshold.
+The announcement names what drew attention: the categories and their scores, the overall score, the threshold, and which classifier gave the verdict. A notice can show a score below your threshold when the moderation provider flagged the content itself.
 
-If you disagree, set the chat back to **Moderated** from the sidebar: that clears his verdict and his ledger, and the chat is read afresh. The API also offers `POST /api/v1/chats/[id]?action=reclassify-danger`, which clears the classifier's own record and re-queues it without moving the chat's posture.
+To undo it, set the chat back to **Moderated** in the sidebar. That clears the verdict and the refusal count, and the chat is read afresh.
 
-## What Gets Cleaned Up
+## How image prompts are handled
 
-A picture's description is tidied for polite company in exactly one circumstance: the chat is **Moderated** and the picture is bound for an **ordinary** painter. Everywhere else it goes out as written.
+A picture's description is toned down in only one situation: the chat is Moderated and the picture is bound for an ordinary painter. Everywhere else it goes out as written.
 
-- **An uncensored painter gets the scene as written, in every posture.** If the image profile a picture will actually be painted on is uncensored — ticked **Uncensored-compatible**, or the one named on the desk — nothing is softened and nothing is draped, whether the chat is Moderated, Unmoderated or Locked. That includes a picture the pre-screen has just carried across the street to the desk.
-- **An Unmoderated chat gets the scene as written, whatever its painter.** If an Unmoderated chat has only an ordinary painter to hand, the description is not tidied on its behalf. Should the painter refuse, the Concierge carries the picture to an uncensored one if he is on duty and has someone to ask; failing that, the refusal stands and he says so. You asked for the scene as written, and that is what is sent.
-- **An uncensored painter is never traded for another.** A chat whose own image profile is already uncensored keeps it; the desk is asked only if that profile refuses anyway.
+- **An uncensored painter always gets the scene as written**, in every mode. This applies if the image profile that will actually paint is ticked **Uncensored-compatible** or is the one named on the desk.
+- **An Unmoderated chat gets the scene as written, whatever its painter.** If the painter is an ordinary one and refuses, the Concierge carries the picture to an uncensored painter when it is on duty and has one. Otherwise the refusal stands and the Concierge says so.
+- **An uncensored painter is never swapped for another.** A chat whose own image profile is already uncensored keeps it. The desk is asked only if that profile refuses anyway.
 
-## Story Background Prompts
+### Story backgrounds
 
-The Lantern's story backgrounds hold a courtesy of their own. By default the prompt crafter translates any undressed or intimate moment into cinematic concealment — drapery, silhouette, foreground occlusion — because ordinary image providers reject the alternative. The concealment is dropped, and the scene described plainly, when **any** of these holds:
+By default, the Lantern's story backgrounds describe an undressed or intimate moment with concealment: drapery, silhouette, objects in the foreground. Ordinary image providers reject the alternative. The concealment is dropped and the scene is described plainly when any of these is true:
 
-- the chat's own image profile is **uncensored** (ticked Uncensored-compatible, or named on the desk);
-- the chat is **Unmoderated** — sent straight to the desk's image profile when the Concierge is on duty and one is named, or otherwise to the chat's usual painter, candidly all the same;
-- you pressed **Try uncensored** on a refused backdrop;
-- an ordinary painter refused the draped version and the Concierge carried the backdrop to the uncensored desk (of which more below).
+- The chat's own image profile is uncensored.
+- The chat is Unmoderated.
+- You pressed **Try uncensored** on a refused backdrop.
+- An ordinary painter refused the concealed version and the Concierge carried the backdrop to the uncensored desk.
 
-Where the Concierge vets a character's appearance on the way in (a Moderated chat with the pre-screen on, bound for an ordinary painter), a backdrop gets the gentler treatment: he removes the frank wording but leaves the character as undressed as the story has them, and marks them for the sheet. It is only the `generate_image` tool, whose drafting has no drapery of its own to offer, that still receives a change of clothes.
+In the last case, a refused backdrop in a Moderated chat is rewritten before it goes to the uncensored painter, because the first version was written to get past the first painter. The image prompt crafter on the desk (or your cheap LLM, if none is named) writes the plain version from each character's appearance. If that writer returns nothing, the desk's uncensored text profile, or any profile ticked **Uncensored-compatible**, is used instead. If the rewrite fails, the concealed original is sent, since a discreet picture is better than none. The chat stays Moderated. One refused backdrop changes one backdrop.
 
-A refused backdrop in a Moderated chat is carried across the street like any other picture, and it is *redrafted* on the way. The sheet was arranged to get past the first painter; the second has no such scruples, so the scene is drawn up afresh for him, plainly, from each character's appearance as the story has it. The image-prompt crafter named on the desk does the redrafting, or your ordinary cheap LLM when none is named; and should that scribe lay down his pen in silence, the desk's uncensored text profile (or, failing one, any connection profile ticked Uncensored-compatible) is handed it instead. Should the redraft come to nothing all the same, the draped original is sent instead — a discreet picture being preferable to none. The chat stays Moderated throughout: one refused backdrop changes one backdrop.
+If the Concierge checks a character's appearance on the way in (a Moderated chat with pre-screening on and an ordinary painter), a backdrop gets a gentler treatment. The frank wording is removed and the character is marked on the sheet, but they are not covered up beyond what the story says. Only the `generate_image` tool, which has no concealment of its own to offer, still receives a change of clothes.
 
-A picture that comes back unexpectedly demure has almost always lost one of two things:
+### If a picture comes out more modest than you asked
 
-- **The chat is Moderated and its painter is an ordinary one.** A scene can be thoroughly undressed without the refusals or the classifier ever moving it. If a chat ought to be candid, set it **Unmoderated** yourself, or give it an image profile ticked **Uncensored-compatible**.
-- **The adapter sits on a different profile from the one the desk names.** Configure a LoRA on one image profile while the desk points at another and a reroute will hand your scene to the other — obediently, and without the adapter. When you retire an uncensored profile, move the desk's setting across with it.
+Read the prompt shown on the finished image. If it describes the scene with concealment ("modestly covered", "a sheet arranged just so"), the Concierge softened it. The usual causes:
 
-Read the prompt on the finished image to tell them apart: if it drapes the scene ("modestly concealed", "a sheet arranged just so"), the first condition failed; if it says plainly what the scene is and the picture is still demure, a provider or adapter declined it — see *The adapter seems to have made no difference* in [Image Generation Profiles](image-generation-profiles.md).
+- **The chat is Moderated and its painter is an ordinary one.** A scene can be fully undressed without a refusal ever moving the chat. If a chat should be candid, set it to Unmoderated, or give it an image profile ticked **Uncensored-compatible**.
+- **A LoRA (a small add-on that changes a model's style) is on a different profile than the one the desk names.** A reroute sends your scene to the desk's profile, which does not have the adapter. When you retire an uncensored profile, change the desk's setting too.
 
-## What Changes in an Unmoderated Chat
+If the prompt says plainly what the scene is and the picture is still modest, the provider or adapter declined it. See the section on adapters not changing a picture in [Image Generation Profiles](image-generation-profiles.md).
 
-- **No per-message classification, and no per-message badges.** The whole chat is already on the uncensored road, so the Concierge no longer pins a badge to every message saying so; the chat's own mark and the trail beneath each reply tell the story.
-- **An uncensored provider you chose is left alone.** If a character already uses an uncensored-compatible profile, the Concierge does not swap it for the desk's; he steps in only if that profile refuses anyway. The same holds for an uncensored image profile in any posture.
-- **Background errands go to the desk too.** Memory extraction, titles, summaries, scene tracking, story backgrounds and inter-character memory all use the uncensored text profile, so a squeamish cheap LLM cannot silently fail them.
+## What changes in an Unmoderated chat
 
-## The Uncensored Badge on Pictures
+- No per-message classification and no per-message badges. The chat's own mark and the list under each reply say what happened.
+- An uncensored provider you chose is left alone. If a character already uses an uncensored-compatible profile, the Concierge does not swap it for the desk's. It steps in only if that profile refuses. The same holds for an uncensored image profile in any mode.
+- Background tasks go to the desk too: memory extraction, titles, summaries, scene tracking, story backgrounds and inter-character memory. A cheap model that would refuse cannot silently fail them.
 
-A picture remembers which studio painted it. Whenever an avatar, a story background, or a picture summoned through the image tool or the Generate Image page is drawn by an uncensored image provider, the fact is written down beside it — and every gallery in the house shows it with a small red **Uncensored** badge in the tile's corner: the chat's Gallery, a character's album, Avatar Rolls and Wardrobe Pictures in Aurora, your own My Photos, and the image picker. The badge follows the picture into its enlarged view, too.
+## The Uncensored badge on pictures
 
-Hover over the badge and it tells you how the picture came to the uncensored desk:
+Quilltap records which image provider painted each picture. When an uncensored image provider painted an avatar, a story background, or a picture from the image tool or the Generate Image page, a small red **Uncensored** badge appears in the tile's corner. You see it in the chat's Gallery, a character's album, Avatar Rolls and Wardrobe Pictures in Aurora, My Photos, and the image picker, and in the enlarged view.
 
-- **Painted by an uncensored studio of your own choosing** — the image profile that drew it is itself marked Uncensored-compatible, or is the desk's own image profile.
-- **Sent round to the uncensored studio by the Concierge** — he sent the request across the street before anyone asked the usual firm: the chat was Unmoderated, the pre-screen took a dim view of the prompt, or you pressed **Try uncensored**.
-- **The house painter declined** — an ordinary provider refused the picture and the uncensored understudy painted it instead.
+Hover over the badge to see how the picture reached the uncensored desk:
 
-A photograph kept into an album wears the badge of the picture it was kept from, since it is the very same bytes. Pictures painted before the house began keeping this record wear no badge either way, and nor do uploads, imports, or the likenesses of wardrobe items, inventory objects and Atlas entries.
+- **Painted by an uncensored studio of your own choosing.** The image profile that drew it is ticked **Uncensored-compatible**, or is the desk's image profile.
+- **Sent round to the uncensored studio by the Concierge.** The request was sent there before the usual provider was asked: the chat was Unmoderated, pre-screening objected to the prompt, or you pressed **Try uncensored**.
+- **The house painter declined.** An ordinary provider refused and the uncensored fallback painted it.
 
-The same record decides which pictures may hang in a [Dynamic Backgrounds](dynamic-backgrounds.md) collage: a badged picture stays off the walls unless you allow uncensored images there. For older, unbadged pictures the collage makes a guess from the chats they belong to.
+A photo kept into an album shows the badge of the picture it came from, because it is the same image. Pictures made before Quilltap kept this record have no badge. Uploads, imports, and pictures of wardrobe items, inventory objects and Atlas entries never have one.
 
-## Badges Without the Uncensored Desk
+The same record decides which pictures may appear in a [Dynamic Backgrounds](dynamic-backgrounds.md) collage. A badged picture stays out unless you allow uncensored images there. For older pictures without a badge, the collage guesses from the chats they belong to.
 
-If you want the Concierge's badges and blur but never want an uncensored model consulted, you have two honest arrangements:
+## Getting badges without an uncensored model
 
-- **Set the chats in question Locked.** Nothing is rerouted, nothing is classified, and a refusal stands with a note.
-- **Give him nobody to ask:** leave every picker on the desk unset and untick **Uncensored-compatible** on every connection and image profile. He will still note each refusal, but there will be no one across the street.
+If you want the Concierge's badges and blur but never want an uncensored model to be asked, you have two options:
 
-## Quick-Hide Integration
+- **Set those chats to Locked.** Nothing is rerouted or classified, and a refusal stands with a note.
+- **Give the Concierge nobody to ask.** Leave every picker on the desk on auto-detect and untick **Uncensored-compatible** on every connection and image profile. The Concierge still notes each refusal but has no one to send it to.
 
-The **Dangerous Chats** toggle in the quick-hide menu (the eye on the rail, under **Content Filters**) hides every chat on the uncensored road — every **Unmoderated** chat, whoever put it there — from the sidebar, the projects section and the all-chats page. Locked and Moderated chats stay where they are. The preference is kept in your browser's local storage. See [Quick-Hide](quick-hide.md).
+## Hiding Unmoderated chats
+
+The **Dangerous Chats** toggle in the quick-hide menu (the eye on the rail, under **Content Filters**) hides every Unmoderated chat from the sidebar, the projects section and the all-chats page, whoever set it. Locked and Moderated chats stay visible. The setting is kept in your browser's local storage. See [Quick-Hide](quick-hide.md).
+
+## Common questions
+
+**A reply was refused and nothing was rerouted.** Check these in order: Is the Concierge on duty (the **On Duty** card)? Is the chat Locked? Is any text profile ticked **Uncensored-compatible**, or named on the desk? Did the provider actually say it refused? An empty reply that the Concierge only suspects was a refusal is not retried on the desk by itself, but you can press **Try uncensored**.
+
+**The Concierge moved my chat and I did not want that.** Set the chat back to Moderated in the sidebar. To stop it happening, raise the refusal number on the **When a Provider Refuses** card, or set it to 0, or set the chat to Locked.
+
+**I turned the Concierge off, and the dropdown is greyed out.** That is expected. Turn the **The Concierge is on duty** switch back on.
+
+**A reroute produced a refusal anyway.** The uncensored profile may be more restrictive than you expected. Try a different profile on the desk.
+
+**Does the uncensored desk cost extra?** It calls your own providers, so each reroute is an extra request to a paid provider. Pre-screening adds one classification call per message unless you have an OpenAI profile, whose moderation endpoint is free.
+
+**Does the Concierge read my characters' replies?** The classifier only reads your messages, plus chat summaries if you turn that on. The Concierge reacts to refusals in replies.
 
 ## In-Chat Settings Access
 
@@ -263,12 +290,12 @@ Or straight to a particular card:
 - `help_navigate(url: "/settings?section=display")`
 - `help_navigate(url: "/settings?section=pre-screening")`
 
-## Related Topics
+## Related Pages
 
-- [Settings](settings.md) - The whole of the Settings page
-- [Connection Profiles](connection-profiles.md) - Set up LLM providers and the Uncensored-compatible tick
-- [Image Generation Profiles](image-generation-profiles.md) - Configure image providers
-- [Provider Recommendations](provider-recommendations.md) - Which providers suit the uncensored desk
-- [Story Backgrounds](story-backgrounds.md) - The Lantern's backdrops
-- [Quick-Hide](quick-hide.md) - Hiding Unmoderated chats
-- [Chats Overview](chats.md) - The new-chat form and the reply placard
+- [Settings](settings.md) — the Settings page as a whole
+- [Connection Profiles](connection-profiles.md) — set up providers and the **Uncensored-compatible** tick
+- [Image Generation Profiles](image-generation-profiles.md) — set up image providers
+- [Provider Recommendations](provider-recommendations.md) — which providers suit the uncensored desk
+- [Story Backgrounds](story-backgrounds.md) — the Lantern's backdrops
+- [Quick-Hide](quick-hide.md) — hiding Unmoderated chats
+- [Chats Overview](chats.md) — the new-chat form and the reply avatar list

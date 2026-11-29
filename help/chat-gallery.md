@@ -2,74 +2,92 @@
 url: /salon/:id
 ---
 
-# The Chat Gallery — Every Picture in the Conversation
+# Chat Gallery
 
-A conversation accumulates pictures the way a drawing room accumulates ash: from every direction, all evening, and without anybody quite meaning it. The Lantern paints a fresh backdrop every few turns. Aurora repaints a character's portrait when they change their coat. A character summons an illustration, or brings out a photograph they filed away nine chats ago. The Librarian fetches a plate from a document store. You yourself upload a snapshot. And the whole cast has been hanging their standing portraits over every message since the first line was written.
+> **[Open this page in Quilltap](/salon)**
 
-Until lately, the only way to lay hands on any of it was to find the message it hung beneath — assuming it hung beneath one at all, which backdrops and repainted portraits generally do not — and press the bookmark on that message's ribbon. This was, we are told, considered a nuisance.
+The chat gallery shows every picture in one conversation in a single grid: backgrounds, avatars, pictures you uploaded, pictures characters generated, and more. Use it to find a picture without scrolling through the transcript, to save one to a photo album, to download it, or to delete it.
 
-The **Gallery** now sits in the sidebar's **Organize** drawer, at the foot of the list, and reads `Gallery (12)` or whatever the tally happens to be. Press it and every picture in the conversation is laid out at once.
+## Opening it
 
-## What's in it
+1. Open the chat in the Salon.
+2. Open the chat sidebar and expand the **Organize** drawer.
+3. Press **Gallery**. The button shows the number of pictures, for example **Gallery (12)**.
 
-Seven kinds of picture, and the gallery knows which is which:
+The window is titled **Chat Photos**. The button is always there, because the characters' own portraits count as pictures in the chat. The number updates by itself when a new background or avatar finishes, so you do not need to reload.
 
-- **Backgrounds** — the backdrops the Lantern painted for this story. Every one of them, not merely the one currently on the wall: a conversation's backdrops over the course of an evening are a record of where the evening went, and it would be a poor gallery that showed only the last.
-- **Avatars** — the portraits Aurora repainted mid-conversation, when a character changed their outfit or their circumstances. Again, all of them; the one presently being worn is marked. When Aurora finds she has already painted exactly this outfit for another conversation, she hands that portrait over rather than painting it twice, and it appears here all the same.
-- **Portraits** — the cast's own standing portraits, the faces they wear by default. These belong to the characters, not to this conversation, and the gallery is only looking at them.
-- **Generated** — the pictures summoned in this conversation, whether by a character reaching for `generate_image` or by your own hand at the Generate Image dialog.
-- **Attached** — photographs you uploaded, files you linked in from the library, and plates the Librarian fetched out of a document store.
-- **Kept** — pictures brought back out of a photo album by a character who wanted to show you something again.
-- **Inline** — pictures written directly into the prose with a Markdown link, rather than pinned beneath a message.
+## What is in it
 
-A row of chips across the top lets you narrow to any one of these, with its count beside it. A kind with nothing in it gets no chip, and if the whole gallery turns out to be one kind, the row does not appear at all — there is nothing to filter.
+Every picture in the conversation falls into one of seven kinds:
 
-## The "current" badge
+- **Backgrounds**: every story background made for this chat, not only the one currently showing.
+- **Avatars**: portraits repainted during the chat when a character changed outfit or circumstances. All of them appear, and the one currently worn is marked. If the same outfit was already painted for another chat, that picture is reused and still appears here.
+- **Portraits**: each character's standing portrait. These belong to the characters, and the gallery only shows them.
+- **Generated**: pictures made in this chat, either by a character using `generate_image` or by you through the Generate Image dialog.
+- **Attached**: pictures you uploaded, files you added from the library, and plates the Librarian fetched from a document store.
+- **Kept**: pictures a character brought back out of a photo album.
+- **Inline**: pictures placed in a message's text with a Markdown image link, rather than attached to a message.
 
-Two of the seven change over time: the backdrop on the wall and the portrait a character is wearing. Both leave their predecessors behind in the gallery, which is the point — but you will want to know which one is presently in play. Those wear a small **current** badge in the corner. They are also, deliberately, the two you cannot delete.
+Chips across the top narrow the grid to one kind, with the count beside each. A kind with nothing in it has no chip. If every picture is the same kind, the chips are hidden. Use the small buttons at the top of the window to make thumbnails smaller or larger.
 
-## The "Uncensored" badge
+## Badges
 
-A picture an uncensored image provider painted wears a small red **Uncensored** badge in its corner, beneath any **current** badge, and again beside its name in the enlarged view. Hover over it to learn how it came to the uncensored desk. The whole arrangement is set out under [The Concierge](/settings?group=moderation).
-
-## Saving a picture to an album
-
-Hover any thumbnail and a small bookmark appears. It opens exactly the dialog the message ribbon's bookmark opens, with the same list of albums — your own persona's, each character in the chat, the project's album, every linked document store, and Quilltap General at the foot — the same caption field, and the same polite refusal if that album already holds the picture. See [Save Image to a Photo Album](chat-message-actions.md) for the full account of that dialog.
-
-The difference is only in what it will accept. The ribbon's bookmark can save an image that hangs beneath a message; the gallery's can save anything in the conversation, message or no message. A backdrop the Lantern painted without announcing itself, a standing portrait, a picture woven into the prose — all of them can now be filed away properly.
-
-## Downloading a picture
-
-Hover and press the downward arrow, and the picture is handed to you as a proper file: a native save dialog in the desktop application, your browser's customary arrangements otherwise. No right-clicking required, which matters a great deal in the desktop shell, where right-clicking offers nothing at all.
-
-The picture is not first hauled into the application's memory to be handed over — it is streamed straight to disk. On a four-thousand-pixel backdrop this is the difference between a download and a hesitation.
-
-The same **Download** button, with **Copy** beside it, sits at the top right of the enlarged view when you click a thumbnail.
-
-## When the bin appears, and when it does not
-
-The bin is offered only where the conversation itself minted the record: photographs you uploaded, pictures generated here, and superseded backdrops and repainted portraits. A portrait Aurora borrowed from another conversation is that conversation's to retire, not this one's, so it carries no bin. Everything else in the gallery belongs to somebody else — a character owns their standing portrait, an album owns a kept picture, a document store owns a fetched plate — and the gallery is a view over other people's shelves, not a licence to clear them.
-
-Nor will you find a bin on the backdrop presently on the wall or the portrait a character is presently wearing. Those are what the conversation is showing; retiring one out from under it would leave the Salon looking at nothing.
-
-Where the bin does appear, it asks once before it acts. Deleting severs the link; if this conversation was the last place holding a hand on those bytes, the bytes themselves are garbage-collected. (If a character's album, your own *My Photos* gallery, or any other link still points at the picture, it stays exactly where it is.) A picture deleted from beneath a message leaves a small note in its place, so the transcript does not silently rearrange itself.
+- **current** marks the background now showing and the avatar a character is now wearing.
+- **Uncensored** (red) marks a picture that an uncensored image profile painted. Hover it to see how it came to be painted there. See [The Concierge](the-concierge.md).
 
 ## The enlarged view
 
-Click any thumbnail and the picture fills the frame. Along the top: **Save**, **Download**, **Copy** and **Close**. In the bottom corner, where the conversation owns the record, the bin. Arrow keys walk you along the roll; Escape closes it.
+Click a thumbnail to open the picture full size. The toolbar has **Save to a photo album**, **Download**, and **Copy to clipboard**. The arrow keys move to the next or previous picture. **Escape** closes the view.
 
-Under the picture sits a line of provenance — what kind of picture it is, whose it is when that is known, when it was made, and whether it is the current one. Where the picture hangs beneath a message, a **Jump to message** link takes you to that place in the transcript.
+Under the picture is a line saying what kind of picture it is, whose it is when that is known, when it was made, and whether it is the current one. When the picture is attached to a message, a **Jump to message** link takes you to that place in the transcript.
 
-## A note on the tally
+## Saving a picture to an album
 
-The number beside the **Gallery** button and the pictures in the grid are the same answer to the same question, asked once. This was not always so, and for a good long while the button did not appear at all, on account of a count that was reading an address that had never existed. It now keeps itself current on its own: when the Lantern finishes a backdrop or Aurora finishes a portrait, the number moves without your having to reload anything.
+Hover over a thumbnail and press the bookmark (**Save to a photo album**), or use the same button in the enlarged view. The dialog is the same one the message toolbar's bookmark opens. It lists the albums you can save to, has a caption field, and refuses to save the same picture to the same album twice. See [Message Actions](chat-message-actions.md).
 
-Because the cast's standing portraits are in the gallery, a conversation with anybody in it is never empty, and the button is always there.
+The gallery's bookmark works on every picture in the conversation, including ones with no message, such as a background or a standing portrait.
+
+## Downloading a picture
+
+Hover over a thumbnail and press the download arrow (**Download image**), or use **Download** in the enlarged view. In the desktop app you get a save dialog. In a browser, the browser's usual download handling applies. Large pictures are streamed straight to disk.
+
+**Copy to clipboard** in the enlarged view copies the image so you can paste it elsewhere.
+
+## Deleting a picture
+
+A bin appears (**Delete image**) only on pictures this chat owns:
+
+- pictures you uploaded to the chat,
+- pictures generated in the chat,
+- backgrounds that are no longer the current one,
+- avatars that are no longer the one being worn.
+
+There is no bin on the current background or the avatar a character is wearing, because removing it would leave the chat showing nothing. There is no bin on standing portraits (they belong to the character), kept pictures (they belong to an album), or plates from a document store (they belong to that store).
+
+The bin also appears in the enlarged view (**Delete image permanently**) under the same rules. Pressing it asks **Permanently delete this photo? This cannot be undone.** If you confirm, the picture is removed from the chat. If any other album, your **My Photos** gallery, or anything else still links to the same file, the file stays there. If this chat was the last link, the file is removed from disk. If the picture was attached to a message, a short note replaces it in the transcript.
+
+## If something goes wrong
+
+**The gallery is missing a picture.**
+Only pictures this conversation can reach are listed. A picture in another chat or only in an album does not appear unless a character brought it into this chat.
+
+**There is no bin on a picture.**
+See the list above. It is only offered for pictures the chat owns and that are not current.
+
+**I saved a picture and it said it was already there.**
+That album already holds the picture. Choose another album, or leave it.
 
 ## In-Chat Navigation
 
 To direct the conversation to the gallery, navigate to the chat itself and open the **Organize** drawer in the sidebar:
 
-```
-help_navigate(url: "/salon/:id")
-```
+`help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [Message Actions](chat-message-actions.md) — saving a picture from a message
+- [Photo Album Tools](keep-image-tools.md) — how characters keep and re-show pictures
+- [Story Backgrounds](story-backgrounds.md) — where backgrounds come from
+- [The Lantern](lantern.md) — announcements of new pictures in the chat
+- [The Concierge](the-concierge.md) — the Uncensored badge
+- [Photo Gallery](photo-gallery.md) — your own photos across Quilltap

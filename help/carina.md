@@ -2,140 +2,153 @@
 url: /salon
 ---
 
-# Carina — Inline Queries to a Reference Character
+# Carina: Quick Questions to a Reference Character
 
-There are moments in any well-appointed Salon when the conversation calls for a swift consultation — not a full discourse, not a fresh interlocutor joining the party with all the attendant ceremony, but simply an answer. The capital of a country. The formula for a compound. The contents of a particular file. In civilised establishments, one dispatches such questions to the reference desk.
+> **[Open this page in Quilltap](/salon)**
 
-Carina is Quilltap's reference desk. She does not speak as herself — she has no self to speak from, strictly speaking. What she does is route your inquiry to whichever character you have designated as the answerer, extract a clean response from that character's personality, their own recollections, and the chat's available tools, and deliver it back to you with a minimum of fuss. No conversation history consulted. No elaborate entrance. Just the answer, attributed to the character who provided it, appearing in your chat with the discreet economy of a well-trained librarian. The answerer does, however, remember being asked — a question put to the reference desk is a question the desk recalls afterward.
+Carina lets you ask one character a quick, standalone question from inside any chat, without that character joining the conversation. You type the question on its own line, starting with `@` and the character's name. The character answers from its own personality, its own memories and the tools available in the chat. The answer appears in the chat as a compact reference card with the character's name on it. Use it for a fact, a lookup or a second opinion, such as "What were the main clauses of the Treaty of Westphalia?", when you do not want to interrupt the scene.
 
-## The `@Name` syntax
+Carina is not a character you talk to. It is the name of the feature, which routes your question to the character you pick. That character is called the answerer.
 
-To consult a Carina answerer from any message in the Salon, place an `@Name` invocation at the beginning of a line. The character name must be followed immediately by either a colon (`:`) for a public answer or a question mark (`?`) for a whispered one.
+## Asking a question with @Name
 
-You need not spell the name out in full: type `@` and the first letters, and the composer's name list will finish it for you with **Enter** or **Tab**. At the start of a line the `@` stays in place so long as you follow the name with `:` or `?` and a space, which is precisely what a query wants.
+Put the question on its own line in a Salon (chat) message, starting at the beginning of the line.
 
-### Public queries (`@Name:`)
+1. Type `@` and the first letters of a character's name. A list of names appears. Press **Enter** or **Tab** to complete the name.
+2. Type a colon (`:`) for a public answer, or a question mark (`?`) for a private one.
+3. Type your question and send the message.
+
+Public answers (`@Name:`) appear in the chat for everyone to see:
 
 ```
 @Archivist: What were the main clauses of the Treaty of Westphalia?
 ```
 
-The answerer's reply appears in the chat for all participants to see — a compact reference card, visually distinct from ordinary conversation turns, attributed to the character named. The card arrives the very instant the answer is ready: you need not wait for the assembled company to finish their own remarks before the reference desk slides its note across the table to you.
-
-### Whispered queries (`@Name?`)
+Private answers (`@Name?`) are whispered to you alone. Other characters in the chat do not see them:
 
 ```
 @Archivist? What were the main clauses of the Treaty of Westphalia?
 ```
 
-Precisely the same machinery, but the answer is whispered back to you alone. Other characters in the chat remain blissfully unaware that any consultation took place.
+The answer card appears as soon as the answer is ready. You do not have to wait for the other characters in the chat to finish speaking.
 
-### Multi-sentence questions (quoted form)
+### Longer questions
 
-If your inquiry spans more than a few words and you are concerned about how the parser will read it, wrap the question in quotation marks — straight or the elegant curled variety are both received with equal grace:
+If your question is more than a few words, you can put it in quotation marks. Straight and curly quotation marks both work, and matching pairs are recognized:
 
 ```
-@Archivist: "What were the main clauses of the Treaty of Westphalia? And who were the principal signatories?"
-@Archivist? 'What is the melting point of pure iron, and how does carbon content affect that figure?'
+@Archivist: "What were the main clauses of the Treaty of Westphalia? And who signed it?"
+@Archivist? 'What is the melting point of pure iron, and how does carbon content change it?'
 ```
 
-The quoted form captures everything between the opening and closing mark. Smart quotes pair correctly with their counterparts (`"…"` and `'…'`). Questions do not span multiple lines even in the quoted form.
+The text between the opening and closing marks is the question. The whole question must be on one line, even in quotes.
 
-### One query per message
+### Rules to know
 
-A message may contain only one `@Name` invocation that fires — the first matching line is acted upon, and any subsequent `@Name` lines in the same message are left as plain text. This is a deliberate courtesy rather than a limitation: it keeps consultations orderly without requiring time-based throttling machinery that nobody particularly wishes to think about.
+- The `@` must be the first character on its line, and the name must be followed directly by `:` or `?`.
+- Only one query fires per message. If you write several `@Name` lines, only the first with a real question is used, and the rest stay as ordinary text.
+- A line with a name but no question, such as `@Archivist:` alone, is ignored.
+- Names can contain letters, numbers, underscores and spaces in the middle.
 
-## What the answerer knows (and does not know)
+## What the answerer knows
 
-The answerer character builds its response from:
+The answerer builds its reply from:
 
-- Its own **personality**, **identity**, **description**, and **manifesto** — its full character as configured in Aurora
-- A card naming **who is asking** — the surface-level view any character would have of the petitioner who has stepped up to the desk: their name, title, pronouns, aliases, and public identity (precisely what a stranger might know on sight or by reputation). The desk is no longer addressed by an anonymous voice. It does **not** receive the asker's private personality — only what is plainly knowable from the outside.
-- Its own **memories** — recollections from its Commonplace Book that bear on your question, whispered in for the occasion just as they would be for an ordinary turn
-- Its **default scenario**, if one is set
-- Any **previous Carina exchanges** in this chat directed at this same character — so follow-up questions ("And what about...?") carry appropriate continuity
+- Its own personality, identity, description and manifesto, as set in Aurora (the characters screen).
+- A short card about who is asking: name, title, pronouns, aliases and public identity. It does not receive the asker's private personality.
+- Its own memories (from its Commonplace Book, a character's long-term memory) that relate to your question.
+- Its default scenario, if one is set.
+- Earlier Carina questions in this chat that were put to the same character, so a follow-up like "And what about the second treaty?" makes sense.
+- The tools enabled in this chat, except `ask_carina` itself. The answerer may use up to five rounds of tool calls.
 
-What the answerer does **not** receive:
+It does not receive the chat history, project context or other characters' messages. This is intentional: a Carina answer is a reference answer, not a contribution to the scene.
 
-- The chat history — the answerer cannot see what has been discussed
-- Project context or core whispers
-- Other characters' messages or perspectives
+### Which model answers
 
-This isolation is the point. A Carina answer is a reference answer: drawn from the character's nature, its own recollections, and the tools at hand — not from the conversational context it has not been party to.
+The answerer uses its own default connection profile if it has one. Otherwise it uses your default profile. If you have no default, Quilltap uses the first profile whose provider supports web search. If none of these exist, you get an error (see "If something goes wrong").
 
-### When the records are silent
+## When the answerer does not know
 
-A roleplay character rung at the desk is assumed, by everyone in the room, to know their own business, and they now answer accordingly. They **look first**: if their memory or a tool holds the answer, you receive it exactly as it stands. Where both are silent and nothing established says otherwise, they supply the particulars a person in their position would have (the date, the name, the figure, what the ledger says) in place of a regretful "I couldn't say." Since they cannot see the conversation, they make no claims about what anyone in it has said or done. Whatever they supply is remembered afterward, so the same question fetches the same answer next time.
+A roleplay character is expected to know its own business. It looks first: if its memories or a tool have the answer, you get that answer as it stands. If both are silent and nothing established says otherwise, it supplies the detail a person in its position would have (a date, a name, a figure) rather than saying "I don't know". Because it cannot see the chat, it makes no claims about what anyone in the chat has said or done. What it makes up is remembered afterward, so the same question gets the same answer next time. If an invented answer ever conflicts with your story, tell the story the true way and the character will go along with it.
 
-A character whose kind is set to **Assistant** does no such thing: asked for what it does not have, it tells you so. Neither does Brahma, of whom more below. Should an invented answer ever collide with your story, narrate the truth of the matter and the character will fall in with it.
+A character whose kind is **Assistant** does not do this. Asked for something it does not have, it says so.
 
-### What the answerer remembers afterward
+## What the answerer remembers
 
-A consultation is not forgotten the moment it concludes. After the answer is delivered, the answerer forms its own memories of the exchange — what it was asked, and what it replied — filed away in its Commonplace Book exactly as any other turn would be. Whispered consultations are remembered no less than public ones: the answerer experienced the question regardless of who was permitted to see the reply. Over time, a frequently consulted reference character accumulates a sense of what it is repeatedly asked, and its recollections inform later answers. (The party putting the question — you, or another character via `ask_carina` — forms no memory of the exchange on Carina's account; only the answerer remembers.)
+After it answers, the answerer forms memories of the exchange (what it was asked and what it replied), just as it would for a normal turn. This applies to private questions too. Over time, a character that is asked often builds up a sense of what it is usually asked. The asker, whether you or a character using `ask_carina`, forms no memory from the exchange.
 
-## The `ask_carina` tool
+## The ask_carina tool
 
-LLM characters with tool-calling capabilities may invoke Carina programmatically via the `ask_carina` tool, rather than writing `@Name` markup in their message. The effect is identical: the named character is consulted, and the answer is posted into the chat (publicly or as a whisper, per the `whisper` parameter). The calling character receives the answer as a tool result and may incorporate it into their own response.
+Characters with tools enabled can ask a Carina question themselves with the `ask_carina` tool, instead of writing `@Name` markup. The tool takes three inputs: `character` (the name), `question`, and `whisper` (true for a private answer, false for a public one; the default is public). The answer is posted into the chat. The asking character also gets it back as a tool result and can use it in its reply. This is mostly useful in autonomous rooms (chats where characters talk among themselves) or multi-character chats, where a character can look something up without interrupting the scene.
 
-This is chiefly of interest in autonomous rooms or multi-character scenarios where a character might need to look something up without interrupting the conversational flow — like sending a discreet note to the reference desk from across the room.
+## Making a character an answerer
 
-## Enabling a character as a Carina answerer
+A character can be asked with `@Name` when it is marked as an answerer.
 
-Not every character is available for `@Name` consultation by default. To designate a character as a Carina answerer:
+1. Open **Characters** and select the character.
+2. Go to the **Abilities** section.
+3. In the **Tools & talents** card, turn on **Can answer @-queries (Carina)**.
 
-1. Open **Aurora** (`/aurora`) and click the character you wish to designate
-2. Go to the **Abilities** section of their page
-3. In the **Tools & talents** card, tick **Can answer @-queries (Carina)**
-4. That is all — it saves the moment you tick it, and a **Carina** badge appears in the character's header
+The change saves immediately, and a **Carina** badge appears in the character's header. There is also a quicker way: every character card on the Characters screen has a small console-shaped toggle (**Enable Carina answers (@-queries)**). Click it to turn the setting on or off for that character.
 
-For a quicker enrolment still, a small **console** switch sits among the toggles in the upper right of every character card on the Aurora roster. Click it to enlist or dismiss the character as a Carina answerer on the spot; the console glows when the character is enrolled, and the change is saved at once with no further ceremony.
+An answerer does not need to be a participant in the chat. It can be asked from any chat.
 
-A character with this flag enabled may be invoked by `@Name` from any chat — they need not be a participant in the chat to answer. If no answerer by the requested name can be found, or if the character in question lacks an LLM connection, Prospero will report the difficulty.
+## Who can ask whom
 
-### A line opens from either side
+A Carina line opens when either side is an answerer.
 
-Here is the courtesy worth committing to memory: **a Carina line opens whenever either party to it is an answerer.** The flag on the answerer is the usual arrangement — designate a reference character, and anyone at all may consult them. But the flag on the *asker* serves just as well. A character who is themselves a Carina answerer may put a question to *any* character in your establishment — colleague, rival, or perfect stranger — whether or not that second party has ever been enrolled at the reference desk. Being a member of the desk's staff, one supposes, comes with the privilege of ringing anyone's bell.
+- If the one being asked is an answerer, anyone can ask them.
+- If the one asking is an answerer (a character with the setting turned on), they can ask any character, even one that is not an answerer.
+- If neither is an answerer, the line stays closed and your `@Name` line is treated as ordinary text, or the tool returns an error.
+- **You** are an exception. When you type `@Name` yourself, the line always opens, to any character, whether or not your persona or the character has the setting on.
 
-So the rule, stated plainly: if the one asking is an answerer, they may reach everyone; if the one being asked is an answerer, everyone may reach them. Only when *neither* party holds the flag does the line stay closed, and the `@Name` invocation pass by as ordinary text.
+If two characters share a name, an answerer is preferred. Otherwise the oldest matching character is used.
 
-**You, the proprietor, are the exception that needs no flag.** When you type `@Name` markup yourself, the line always opens — to any character in the house, answerer or not, whether or not your persona has ever been enrolled at the desk. The establishment answers to its owner. The either-side rule above governs the *characters* consulting one another; the human at the keyboard simply rings whatever bell they like.
+## Asking Brahma
 
-## Consulting the Brahma Console
-
-There is one answerer at the reference desk who keeps no character file at all, and yet may be rung by name: **Brahma**. The Brahma Console — Quilltap's plain, persona-free line to a large language model, with leave to inspect your records and read your document stores — answers to `@Brahma:` and `@Brahma?` exactly as any reference character would, and may likewise be reached by an LLM character through the `ask_carina` tool. Put a question to Brahma and the reply lands in your chat as a tidy reference card, whispered or public as you please. Type `@` at the start of a line and Brahma appears in the composer's name list alongside your characters.
+`@Brahma` is a special answerer that is not a character. It is the Brahma Console, Quilltap's plain model chat that can read your databases and document stores. You can use `@Brahma:` or `@Brahma?` just like a character's name, and `@Brahma` appears in the name list when you type `@` at the start of a line.
 
 ```
 @Brahma: How many chats reference the character "Aria"?
 @Brahma? "List every document store linked to this project."
 ```
 
-Brahma is a creature apart, and a few particulars follow from that:
+- **It keeps no memories.** Nothing you ask it is saved, and earlier questions do not affect later ones. Each question stands alone. It is told which conversation it was called from (but not what was said), so it can look up that conversation's current state, such as who is present and what each is carrying and wearing.
+- **It is not on any roster.** It is not in Aurora and not in a participant list.
+- **It has the Console's full powers**, including read-only database queries and access to your document stores.
+- **Its model is your choice.** In Settings, under **Games & Tools**, open the **Brahma Console** card and set **Engine for @Brahma in the Salon**. A project can override this with the **Inline Brahma Engine** setting on its **Model Behavior** card.
+- **Not everyone can ask it.** The line opens for you, for your own user-controlled persona, and for characters with **system transparency**. For anyone else, it behaves as if no such answerer exists.
+- **Limited turns.** In a turn restricted to looking things up (a Storyteller turn, or a capped turn in an autonomous room), asking Brahma is refused. Other answerers work under the same limit as the turn that asked.
+- **Your character wins.** If you have a character named "Brahma", `@Brahma` goes to your character.
 
-- **It keeps no memories.** Nothing asked of Brahma is filed away, and nothing it has answered before colours a later reply. Each consultation stands entirely alone — Brahma does not even recall the rest of the present conversation, only the single question you put to it. It does know *which* conversation it was rung from, and may look up that conversation's present state — who is here, and what each is carrying and wearing.
-- **It appears on no roster.** Brahma is not a character; you will not find it in Aurora, in a participant list, or anywhere a character might ordinarily be enrolled. It exists only at the moment it is consulted.
-- **It answers with the Console's full powers** — the same read-only inspection of your records and access to your document stores that the standalone Console enjoys.
-- **It answers with the engine you appoint.** **Settings → Games & Tools → Brahma Console** names the connection profile for `@Brahma` (your default, unless you choose otherwise), and a project's **Model Behavior** card may overrule it for that project's chats. See [Brahma Console](brahma-console.md).
+See [Brahma Console](brahma-console.md) for more.
 
-Because those powers are considerable, **not everyone may ring Brahma's bell.** The line opens for you, the proprietor, whenever you type the markup yourself; for your own user-controlled persona; and for any character granted **system transparency** (the same covenant that lets a character see behind the establishment's staff curtain). A character without that standing who writes `@Brahma:` — or reaches for the tool — receives the very same "no answerer by that name" reply as if Brahma had never existed. The Console stays invisible to those not in the know.
+## If something goes wrong
 
-In a turn limited to looking things up (a Storyteller bid, or an autonomous room's capped turn), asking Brahma is refused and Prospero says so; every other answerer works under the same limit as the turn that asked.
+When a Carina question fails, a system message from Prospero (the part of Quilltap that runs tools and turns) appears in the chat. A public question gets a public message. A private question gets a private one.
 
-Finally, a point of precedence: should you happen to keep a real character of your own named "Brahma," **your character wins.** The Console only answers to the name when no character of yours bears it, so your own creations are never shadowed.
+**"Prospero regrets to inform you that no answerer by that name is currently on duty."** There is no character by that name, or the line is closed because neither you nor the character is an answerer, or (for `@Brahma`) the asker is not allowed. Check the spelling, then turn on **Can answer @-queries (Carina)** for the character. (If a character called the `ask_carina` tool, it sees the plainer text "No answerer by that name is on duty.")
 
-## Errors
+**"Prospero notes that (name) lacks a connection to any LLM provider."** Neither the character nor you have a usable connection profile. Set a default profile in Settings (see [Connection Profiles](connection-profiles.md)).
 
-When something goes awry — the named character is not found, the line cannot be opened from either side (neither asker nor answerer holds the flag), or the answerer has no LLM connection that can be resolved — Prospero steps in to deliver the news. Public queries receive a public error message; whispered queries receive a whispered one. Carina herself has no voice for these announcements; she dispatches the matter to Prospero with the quiet efficiency of someone who knows better than to make a scene.
+**"Prospero reports that (name) was unable to respond."** The model call failed or returned nothing. The reason is shown after the message. Try again, or give that character a different default profile.
+
+**"Prospero must decline…"** The question was asked during a turn that is limited to looking things up, which cannot start a Carina query. Ask again outside that turn.
+
+**My `@Name` line was posted as ordinary text.** The `@` was not at the start of a line, the name was not followed directly by `:` or `?`, there was no question, or an earlier line in the same message already fired.
+
+**The answerer talks as if it had missed the conversation.** It did, by design. It cannot see the chat. Put the context you want into the question.
+
+**The answer is long or uses tools slowly.** The answerer may use up to five tool rounds. A fast model gives quicker answers.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/salon")
-```
+`help_navigate(url: "/salon")`
 
 ## Related Pages
 
 - [Characters](characters.md) — Creating and managing characters in Aurora
-- [Character Editing](character-editing.md) — Editing character properties and control flags
-- [Multi-Character Chats](chat-multi-character.md) — Working with multiple characters in the Salon
-- [Whispers](chat-multi-character.md) — Private messages in multi-character chats
-- [Tools](tools.md) — Available LLM tools including `ask_carina`
+- [Character Editing](character-editing.md) — Editing character settings, including the Abilities section
+- [Multi-Character Chats](chat-multi-character.md) — Working with several characters in one chat, including whispers
+- [Brahma Console](brahma-console.md) — The answerer behind `@Brahma`
+- [Tools](tools.md) — The tools characters can use, including `ask_carina`

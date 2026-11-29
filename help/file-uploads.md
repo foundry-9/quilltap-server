@@ -6,100 +6,97 @@ url: /files
 
 > **[Open this page in Quilltap](/files)**
 
-There are several doors by which a file may enter Quilltap, and it is as well to know which door leads to which room. This page gives the tour.
+You can add files to Quilltap in several places. Which one you use decides where the file ends up and who can use it. This page lists each way in, what Quilltap does with a file on arrival, and what to check if an upload does not work.
 
-## Onto the General Shelves
+## Upload to the General Shelves
 
 The [Files](files.md) page holds everything that belongs to no project.
 
 1. Open **Library** and choose **Files**.
-2. Step into the folder that is to receive the file (or stay at the top).
-3. Press **Upload here** and choose one file or several.
+2. Open the folder that should receive the file, or stay at the top.
+3. Click **Upload here** and choose one or more files.
 
-Each file is shelved in the folder you were looking at. Should a file of that name already be there, the newcomer takes its place — the shelves hold one file to a name — so do mind what you call things.
+Each file is saved in the folder you were looking at. If a file with the same name is already there, the new file replaces it. A folder holds only one file per name, so rename the new file first if you want to keep both.
 
-The same **Upload here** button stands on every document store in the [Scriptorium](mount-points.md), and does the same thing there.
+The same **Upload here** button is at the bottom of every document store in the [Scriptorium](mount-points.md), and works the same way.
 
-## Into a Project
+## Upload to a Project
 
-Open the project from **Library → Projects** and use the Files card on its page. A project's files are kept in the project's own document store, where the characters of that project can reach them.
+1. Open **Library** and choose **Projects**, then open the project.
+2. Find the **Files** card and click **Upload Files**.
 
-## Into a Chat
+A project's files are saved in the project's own document store, where characters in that project's chats can reach them. See [Project Files](project-files.md).
 
-Attach a file to a message from the Salon's composer: **Attach file** (the paperclip) takes a file from your computer, and pasting or dropping a picture works as well.
+## Attach a File in a Chat
 
-An attachment is shelved as it is sent: in the chat's project store when the chat belongs to a project, and on the general shelves, under `chat/`, when it does not. It is therefore a file like any other afterwards, and may be found, moved or deleted from the browser.
+In the Salon (the chat screen), the composer has a column of buttons. Two of them add files:
 
-To attach something that is *already* on a shelf, press **Attach file from library** beside the composer and choose where to look: **General**, your photo gallery, a project, or any document store. The Librarian announces the file in the chat with the document attached.
+- **Attach file** (the paperclip) uploads a file from your computer. You can also paste or drop a picture into the composer.
+- **Attach file from library** picks a file Quilltap already holds. Choose where to look: **General**, your photo gallery, a project, a group, or any document store. Quilltap posts a note in the chat and attaches the file.
 
-**A word on pictures.** An image attached to a chat is quietly shown to a
-describing model shortly after it lands (see [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md#image-description-settings)),
-and the description is filed in three places: on the file's own record, on
-every shelf in the [Scriptorium](scriptorium.md) where those same bytes appear,
-and in the search index — so *"the photograph of the kettle on the windowsill"*
-finds the picture later even though a picture holds no words. Until 4.9.0 only
-the first of the three was reached for any bitmap the house converted to WebP
-on its way in, which was rather a lot of them; converted uploads made before
-that release are repaired on first start.
+A file you attach is also stored as a normal file:
 
-**A word on company.** When several characters share a room, an attachment is
-put before *each* of them in turn, and not merely before whoever happens to
-speak first. Until 4.9.0 the file was unrolled for the opening reply and then,
-with the quiet finality of a butler clearing a plate, taken away again — so the
-second character to speak, and every character on every later turn, was left
-holding your typed words and an empty gesture toward a document nobody would
-show them. The attachment clip in the transcript said otherwise, which is the
-sort of thing that makes a perfectly honest companion look forgetful, and a
-less scrupulous one look inventive. The file is now re-read from the shelf for
-each character who has not yet been shown it — once apiece, not once a turn,
-since even the most engrossing transcript wears out its welcome on the fourth
-reading — and this holds for pictures exactly as it does for prose.
+- In a chat that belongs to a project, it is saved in that project's store.
+- In a chat with no project, it is saved on the general shelves, in the `chat/` folder.
 
-**A word on manuscripts.** A file you attach is shelved in the chat's project
-store (or, in a chat with no project, in Quilltap Uploads), and the company may
-go and fetch it again with the document tools — `doc_read_file`, `doc_grep`,
-and the house search alike. Markdown, plain text, JSON, PDF and Word documents
-all have their words lifted out the moment they arrive, so a character told
-*"it's `CHANGELOG.md`, in the project"* finds precisely that. Until 4.11.0 the
-house filed every upload as an unread parcel: the clip in the transcript was
-honest, the shelf was honest, and yet a character sent to look found the door
-locked and the catalogue silent on the matter. Uploads shelved before that
-release are read and indexed once, on the first start after it.
+You can find, move or delete it afterward from the file browser.
 
-## Onto a Character
+The limit for one attached file is 10 MB. There is no restriction on file type. Whether the model can use the file depends on its type. See [Using Files with AI](files-with-ai.md).
 
-Portraits and other character pictures are uploaded from the character's own page in [Aurora](characters.md), and are kept in the character's vault.
+### If the File Already Exists in a Project
 
-## What Happens on the Way In
+When you attach a file to a project chat and the project already holds one with the same name or the same contents, a **File Already Exists** dialog appears. Choose one:
 
-- **Pictures are converted.** A bitmap (PNG, JPEG, GIF and their relations) is converted to WebP as it is shelved, so a file sent in as `portrait.png` is to be found as `portrait.webp`. It is the same picture, in a smaller trunk.
-- **Words are lifted out.** Markdown, plain text, JSON, PDF and Word documents have their text extracted on arrival, so that search — and the company's document tools — can read them.
-- **Pictures are described.** An image is shown to a describing model, and the description is filed with it and indexed, so that a picture may be found by what it shows.
-- **Everything is indexed.** New arrivals are queued for embedding, which is what lets [search](search.md) find a document by its meaning and not merely by its name.
+- **Replace** deletes the old file and uploads the new one.
+- **Keep Both** uploads the new file under a changed name, such as `file (1).pdf`.
+- **Skip Upload** cancels and keeps the old file.
 
-Any kind of file may be shelved. One that Quilltap cannot read is simply kept, and offered for download when asked for.
+### Several Characters in One Chat
 
-## What Opens in the Browser, and What Downloads
+When a chat has several characters, Quilltap shows the attachment to each character in turn, once per character.
 
-Stored files open in the browser only when they are images (PNG, JPEG, GIF, WebP, AVIF), PDFs or plain text. Every other stored file — HTML, SVG, XML, scripts and their kin — is downloaded rather than opened, which is a precaution and not a slight.
+## Upload for a Character
 
-## Troubleshooting
+Portraits and other character pictures are uploaded from the character's own page in Aurora. They are saved in the character's vault (its private document store). See [Characters](characters.md).
+
+## What Quilltap Does with a File on Arrival
+
+- **Pictures are converted.** PNG, JPEG, GIF, HEIC, TIFF and AVIF images are converted to WebP (quality 85) when saved, so `portrait.png` becomes `portrait.webp`. The conversion is lossy: the stored copy is not byte-for-byte the original. WebP files that are already compressed with loss are left alone. Large lossless WebP files (512 KB or more) are re-compressed. SVG and BMP files are kept as they are.
+- **Text is extracted.** Markdown, plain text, JSON, PDF and Word documents have their text extracted when saved. This lets search and the character document tools read them.
+- **Pictures get descriptions.** An image attached to a chat is described in the background shortly after it uploads, by the model you chose under **Image Description** (open **Settings** and go to the **Images** group), or by any connection profile that can read images if you chose none. This happens whichever model the chat uses, and it is one call to a paid model. The description is saved on the file, on every copy of the file in the Scriptorium, and in the search index, so you can find the picture later by what it shows. If the chat's own model cannot see images, the same description is what that model receives in place of the picture. You can read and edit the description with **Edit description…**. See [Searching and Previewing Files](file-search-preview.md).
+- **Files are indexed.** New files are queued for embedding (a numeric fingerprint of the text's meaning). That is how [search](search.md) can find a document by meaning and not only by name. This runs in the background and can take a while for big files.
+
+Quilltap stores any kind of file. If it cannot read a file, it keeps it and offers it for download.
+
+## Which Files Open in the Browser
+
+When you open a stored file directly, the browser displays only images (PNG, JPEG, GIF, WebP, AVIF), PDFs and plain text. Every other type, such as HTML, SVG, XML and scripts, downloads instead. This is a safety measure.
+
+## If Something Goes Wrong
 
 ### The upload was refused
 
-The browser's toast gives the store's reason alongside the file's name. A store that is disabled, or partway through a conversion, accepts nothing until it is itself again.
+The error message names the file and gives the reason. A store that is disabled, or in the middle of a conversion, accepts no uploads until it finishes.
 
-### The file is not where I left it
+### The attachment is too large
 
-It is in the folder you were looking at when you pressed **Upload here**. **Search this store…** looks through every folder at once. And if it was a picture, look for it under a `.webp` name.
+Chat attachments are limited to 10 MB. Split the file, or upload it to a document store with **Upload here** and let characters read it with the document tools.
+
+### I cannot find the file I uploaded
+
+It is in the folder you were looking at when you clicked **Upload here**. **Search this store…** looks in all folders. If the file was a picture, look for a `.webp` name.
 
 ### A character cannot see the file
 
-A file on the general shelves is put before the company by attaching it to the chat. A file the characters of a project should reach on their own belongs in that project's store; move it there from its ⋮ menu. See [Using Files with AI](files-with-ai.md).
+A file on the general shelves is shown to characters only by attaching it to the chat. A file that characters in a project should reach on their own belongs in that project's store. Move it there from its **⋮** menu. See [Using Files with AI](files-with-ai.md).
 
-### A very large file is slow
+### A very large file is slow to become searchable
 
-Large files take time to extract and to index after they land. The file is on the shelf and usable while that goes on; only search lags behind.
+Text extraction and indexing take time after the upload finishes. The file is already saved and usable. Only search lags behind.
+
+### The picture description is missing or wrong
+
+A missing description usually means no vision-capable model was available, or the describing model refused or timed out. Open **Settings**, go to the **Images** group and check the **Image Description** card, which must name a connection profile that accepts images (see [Chat Settings: AI Services](chat-settings-ai-services.md)). A picture uploaded straight to the Files page or another store is not described automatically. It gets a description when you attach it to a chat, or when you write one yourself. You can also write the description yourself with **Edit description…**.
 
 ## In-Chat Navigation
 
@@ -107,10 +104,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/files")`
 
-## Related Topics
+## Related Pages
 
 - [Files](files.md) — the general shelves
 - [Organizing Files](file-organization.md) — folders, moves and copies
-- [Searching and Previewing Files](file-search-preview.md) — finding a file and looking at it
-- [Using Files with AI](files-with-ai.md) — what the company can do with files
+- [Searching and Previewing Files](file-search-preview.md) — finding a file and viewing it
+- [Using Files with AI](files-with-ai.md) — what characters can do with files
 - [The Scriptorium](mount-points.md) — every document store
+- [Project Files](project-files.md) — files that belong to a project

@@ -6,661 +6,260 @@ url: /salon/:id
 
 > **[Open this page in Quilltap](/salon)**
 
-The Chat Sidebar is your right-hand control room for any conversation in The Salon — a single tasteful cabinet of drawers from which the entire chat may be conducted, tuned, and tidied. Where once there were three separate apparatus (a Participants Sidebar, a Tools palette popover, and a Chat Settings modal) you now have one cabinet with five drawers: **Participants**, **Chat**, **Visibility**, **Organize**, and **Edit Content** — and a sixth, **Concepts Named**, which appears only once the conversation has mentioned a character who is not in it, or something from [the Atlas](atlas.md).
+The Chat Sidebar is the panel on the right side of every conversation in the Salon (Quilltap's chat screen). It shows who is in the chat and lets you control them: which model each character uses, how often each one speaks, who goes next, and who is present. It also holds the settings that belong to this one chat, such as the roleplay template, the image profile, and the tools.
 
-## What the Chat Sidebar Holds
+The sidebar is organized into drawers. Only one drawer is open at a time, and opening another closes the first.
 
-Each drawer attends to a different aspect of running the conversation:
+| Drawer | What it holds |
+|---|---|
+| **Participants** | The cast, the turn controls, and **Add Character**. Open by default. |
+| **Concepts Named** | Appears only after the chat mentions a character who is not in it, or an Atlas entry. |
+| **Chat** | Per-chat settings: Concierge posture, agent mode, roleplay template, scenario, clock, project, images, tools. |
+| **Visibility** | Whispers, shared vaults, turn skipping, and a few per-chat overrides. |
+| **Organize** | Rename, state, export, merge, continue elsewhere, gallery. |
+| **Edit Content** | Search and replace, re-attribute messages, and manage this chat's memories. |
 
-- **Participants** — the cast of characters, who's speaking, who's queued, and every dial for tuning their behaviour. (This page treats that drawer in considerable detail; the rest are sketched briefly below with cross-references.)
-- **Concepts Named** — only present once the chat has named a character who is not in it, or something from [the Atlas](atlas.md). Everyone and everything mentioned so far, in the order first named, with a portrait or picture; rest the pointer on one for its card, click it to be taken to its first mention.
-- **Chat** — the per-chat dials. Agent Mode, Roleplay Template, Project assignment, Image Provider, Lantern announcements, automatic avatar generation, and the gateways to the Tools and Run Tool modals. Regenerate Background lives here too, when story backgrounds are switched on.
-- **Visibility** — only present in multi-character chats. Two toggles: **All Whispers** (show or hide private asides) and **Shared Vaults** (whether characters may read one another's vaults).
-- **Organize** — the chat as an object. Copy ID, Rename, State editor, Continue Elsewhere, Export, and the Gallery, which is always present and holds every picture in the conversation.
-- **Edit Content** — the heavier instruments. Replace, Bulk Replace, Re-extract Memories, and Delete Memories.
+This page covers the sidebar as a whole and the Participants drawer in detail. For how the turn order works, see [Turn Manager](chat-turn-manager.md). For setting up a group scene, see [Multi-Character Chats](chat-multi-character.md).
 
-Only one drawer stands open at a time, in the manner of a well-mannered campaign desk; opening another closes the previous. Participants is open by default whenever the sidebar is expanded.
+## Opening, Closing and Resizing the Sidebar
 
-## Accessing the Sidebar
+The sidebar exists in every chat, including chats with one character. A new browser starts with it collapsed into a narrow strip.
 
-### Opening the Sidebar
+1. To open it, click the left-pointing arrow at the top of the strip (**Expand chat sidebar**), or click any avatar in the strip.
+2. To close it, click the right-pointing arrow in the sidebar header (**Collapse chat sidebar**).
 
-The sidebar appears automatically in multi-character chats. If collapsed:
+Quilltap remembers whether you left it open or closed, per browser.
 
-1. Look for the sidebar strip on the right edge of the chat
-2. Click the **expand button** (left-facing arrow)
-3. Or click any mini avatar in the collapsed strip
-4. Sidebar expands to full width and reveals the five drawers
+The collapsed strip shows one small avatar per participant, sorted by turn order. The avatar of whoever is speaking has a glowing border, a number badge shows each character's place in the order, and a small icon marks anyone who is silent or absent. A pause button at the top of the strip reads **Pause auto-responses** or **Resume auto-responses**, depending on state.
 
-### Closing the Sidebar
+### Resizing
 
-To collapse and save space:
+1. Move the pointer to the inner edge of the open sidebar, where it meets the conversation. A small grip of three dots appears.
+2. Drag toward the conversation to widen the sidebar, or away from it to narrow it.
 
-1. Click the **collapse button** (right-facing arrow) in the sidebar header
-2. Sidebar minimizes to a thin strip with mini avatars (always the Participants view, in miniature)
-3. Click expand or any avatar to open the cabinet again
+The width runs from 240 to 560 pixels, and Quilltap always leaves at least 360 pixels for the conversation. To resize with the keyboard, Tab to the grip and press the left arrow to widen, the right arrow to narrow, **Home** for the narrowest, or **End** for the widest. The width is saved in your browser.
 
-### Resizing the Sidebar
+### In a narrow window or split pane
 
-Should the cabinet feel too narrow for your cast — or too greedy with the page — you may take it by the handle and let it out a notch:
+When the chat's pane is narrower than 640 pixels (a small window, or a narrow pane in the tabbed workspace), the sidebar stays a strip and opens on top of the conversation when you expand it. Clicking elsewhere on the page, or pressing **Escape**, folds it back. Clicking inside a dialog that the sidebar opened does not fold it.
 
-1. Hover the **inner edge** of the expanded sidebar (the seam where it meets the conversation). A slim grip of three dots reveals itself and the cursor turns to the resize arrows.
-2. **Drag toward the chat** to widen the cabinet, or **back toward the wall** to slim it. The conversation reflows to make room as you go.
-3. Release wherever it suits you. The width is held within sensible bounds so neither the cabinet nor the conversation is ever crushed to a sliver.
+### Which drawer is open
 
-Prefer the keyboard? Give the grip focus (Tab to it) and use **← / →** to nudge the width, or **Home / End** to leap to the narrowest and widest settings.
+Which drawer is open is not saved. After you reload the page, the sidebar opens on **Participants** again.
 
-Your chosen width is **remembered across reloads** (saved in your browser), so the cabinet opens to the size you left it. The slim collapsed strip keeps its own fixed, modest footprint regardless.
+## The Participants Drawer
 
-### Moving Between Drawers
+The drawer header shows how many AI-controlled characters are active ("3 characters"). The count does not include a seat you type for yourself.
 
-Each drawer is a clickable header within the expanded sidebar. Click the header to open the drawer; click it again, or open any other drawer, to close it. Which drawer is open is **session-only** — every reload returns you to Participants, by design.
+At the top of the drawer you see:
 
-## Sidebar Views
+- **A turn status line.** It reads "Your turn to speak", "All characters have spoken - your turn", "Generating response...", "Waiting for next turn...", or "No characters available".
+- **A queue count**, such as "2 in queue", when you have queued characters.
+- **The turn mode control**, described in the next section.
+- **A card for each participant**, sorted by their place in the turn order.
+- **Add Character** at the bottom.
 
-### Collapsed View
+When the server reports why it picked the next speaker, a small **Turn Debug Info** disclosure appears at the bottom of the sidebar. You can ignore it unless you are investigating a turn-order question.
 
-When collapsed, the sidebar shows:
+## Turn Mode: Normal, Manual, Turns, Storyteller
 
-**Mini Avatars:**
-- Small circular avatars for each participant
-- Stacked vertically on the right edge, sorted by turn order
-- Shows current speaker with glowing border
-- Turn position badges on all active participants (color-coded by status)
-- Status overlay icons on avatars indicate non-active states (silent, absent) so you can see at a glance who's participating even with the sidebar collapsed
-- Absent participants shown dimmed
+A four-position control in the Participants drawer sets how the conversation advances. (The collapsed strip has only a single pause button, which switches between Normal and Manual.)
 
-**Quick Actions:**
-- Pause/Resume button at the top
-- Click any avatar to expand sidebar
+- **Normal.** The characters answer in turn order and keep going among themselves until it is your turn.
+- **Manual.** Nothing happens by itself. Your messages are saved, but no character replies. Use **Nudge** on a card to let one character take exactly one turn; the room then goes quiet again. This is the same as pausing.
+- **Turns.** One round at a time. Each character present speaks once (or passes), and then the room waits for you. While the room is waiting, a **Next Round** button appears below the control; press it to run another round without posting.
+- **Storyteller.** Each of your posts asks every character, privately, whether they want to answer and what they plan to do. You then choose who goes ahead. See [Storyteller Mode](storyteller-mode.md).
 
-**When to use:**
-- Maximize chat space
-- Quick glance at participants
-- On smaller screens
+Choosing Manual keeps whichever mode you were in. A storyteller chat set to Manual saves your posts without asking for bids, and choosing **Storyteller** again resumes the bidding.
 
-### Expanded View
+In Storyteller mode, an **Invite by talkativeness** checkbox appears under the control. Off (the default), every character is asked every round. On, each character is asked with a probability based on their talkativeness: about one in three at the lowest slider setting (10%), rising to every round at 100%. A character who is left out shows as "kept quiet" with an **Ask anyway** button.
 
-Full sidebar showing the five accordion drawers. The slim header at the top is now nothing more than the word **Chat** and a collapse arrow; the participant count moved into the **Participants** drawer's own header line, and the turn status, queue indicator, pause button, participant cards, and Add Character button all live inside that drawer's body.
+Quilltap also pauses a chat for you in these cases:
 
-**Participants drawer (open by default):**
-- Participant count in the drawer header ("3 characters")
-- Turn status message
-- Queue count if applicable
-- Pause/Resume button
-- Full participant cards (talkativeness sliders, action buttons, status dropdowns, impersonation controls)
-- Add Character button at the bottom
+- A turn fails outright.
+- A chat with no human-controlled character reaches a turn limit (see [Multi-Character Chats](chat-multi-character.md)).
+- The Courier is waiting for you to paste in a reply by hand (see [The Courier](the-courier.md)).
 
-**Other drawers** sit closed beneath Participants until summoned — see the brief tours below.
-
-**When to use:**
-- Managing participants
-- Adjusting settings
-- Multi-character scene orchestration
+In every case, the control shows **Manual**. Choose another position, or press **Resume** on the collapsed strip, to continue.
 
 ## Participant Cards
 
-The following sections describe what appears inside the **Participants** drawer when it is open. The pause/resume button sits above the list; the participant cards form the bulk of the drawer; the **Add Character** button sits at the bottom.
+Each card has an identity area, several dropdowns, a slider and a row of buttons.
 
-Each character in the sidebar has a card with:
+### Identity
 
-### Identity Section
+ The character's avatar and name, plus an optional title. Three small tools sit under the avatar when they apply: a camera (**Regenerate avatar for** the character), a wardrobe icon (opens the character's wardrobe), and an inventory icon (opens their inventory). A badge beside the name says what is driving the character:
 
-**Avatar:**
-- Character's profile image or initials
-- Current speaker has glowing/animated border
-- Turn position badge showing predicted speaking order (color-coded by status)
+- **AI**, with a badge for the provider and model, for a character driven by a model.
+- **You** for your own seat. **Speaking as** appears on a character you are impersonating when that is the voice currently selected in the composer.
+- **Silent**, **Absent** or **Archived** when those apply. An archived character cannot speak until you restore them from their character page.
 
-**Name and Title:**
-- Character's name
-- Optional title/role beneath
+A glowing border and a dot mark the card whose turn it is, and the number badge shows the order. Badge colors are explained in [Turn Manager](chat-turn-manager.md).
 
-**Type Badge:**
-- "Character" for regular characters
-- "User Character" for user-controlled characters
-- "NPC" for on-the-fly characters
+### Model, prompt and subprompts
 
-### Connection Profile Dropdown
+**Connection profile dropdown.** Shows which model drives this character and lets you change it immediately. A connection profile is a saved choice of provider, model and settings (see [Connection Profiles](connection-profiles.md)). The list offers **User (you type)** and each of your profiles, shown as "profile name — model". The dropdown appears on every card, including your own, so you can hand any seat to a model or take it back. When you reassign a character to a different profile, a system message from Prospero (the part of Quilltap that handles tools and projects) records the change in the chat.
 
-Each character card includes a **connection profile dropdown** that lets you change which LLM service and model the character uses, directly from the sidebar:
+**System prompt dropdown.** Appears for AI characters that have more than one named system prompt on their character page. Choose **Use default prompt** or one of the named prompts. The next turn uses your choice. A system prompt is the standing instructions a model receives about who it is playing.
 
-- **Dropdown selector** shows the current model (e.g., "gpt-4-turbo", "claude-3-opus")
-- **"User (you type)"** option switches the character to user control (impersonation)
-- **Change immediately** — selecting a different profile saves automatically
-- Present on **every** participant card — including the seat you are presently typing as. The card you've claimed as your own ("You") carries the very same dropdown, so any participant may be handed off to an LLM, and any LLM reclaimed for your own pen, all from the one control. Pass your own seat to a model and the room can carry on without you (you may still slip back in by impersonating); pick a model for a character and they answer for themselves once more.
+**Rebuild button (circular arrow).** Quilltap saves each character's compiled system prompt in the chat. Changing the dropdown refreshes it at once, but edits you make on the character's page may not appear in a running chat for a turn or two. Press the rebuild button to recompile it right away. A message confirms it. Use it after you edit a character's personality, manifesto or prompts and want the chat to use the new text immediately.
 
-This makes switching models the fastest possible action — no need to open a settings modal.
+**Subprompts dropdown.** Shows a summary such as "2 of 5 in play". Open it and tick the [subprompts](character-subprompts.md) (short, optional instructions stored with the character) that should apply in this chat. The change takes effect at once. **New subprompt...** at the bottom opens the editor and turns the new subprompt on for this chat. Each chat keeps its own selection. A character with none shows "None on file".
 
-### System Prompt Dropdown
+### Talkativeness
 
-Immediately beneath the connection profile selector, each LLM-controlled character card also carries a **system prompt dropdown**. If the character has more than one named system prompt (kept in the **Prompts** section of the character's page), this lets you pick which one the LLM should speak from — without leaving the chat:
+The slider runs from 10% to 100% in steps of 10%. A higher value makes the character more likely to land early in each round. The slider changes the value for this chat only; the character's own setting does not change. It saves a moment after you stop moving it. On your own seat the slider shows N/A and is disabled. In Storyteller mode it also affects how eager a character is to bid.
 
-- **Use default prompt** — the entry marked as default on the character takes the stage
-- **Every named prompt** the character carries appears in the list, with the default marked
-- **Effect is immediate** — the next turn (nudge, auto-response, or swipe) uses the newly chosen prompt
-- Only shown for LLM-controlled characters that have at least one named prompt on file
+### Buttons
 
-If you want a character to keep the same costume but change their register for an afternoon — swap them from their "Formal" variant to their "Casual" one here, and the switch takes effect with the very next line they speak.
+- **Nudge** makes a character speak now. Nudge works even if they already spoke this round.
+- **Queue** adds the character to a speaking list. While someone else is speaking, the button reads **Queue** instead of **Nudge**, because Quilltap does not interrupt a reply in progress. Queued characters show their position, and the button becomes **Dequeue**.
+- On your own seat, the buttons are **Queue** and **Skip**. **Skip** passes your turn to the next character. It is greyed out when it is not your turn.
+- The **status dropdown** sets **Active**, **Silent** or **Absent** (see below).
+- The **X** button removes the character (see below).
+- The **person icon** has the tooltip "Speak as" the character. It starts impersonating them. While you are impersonating, the tooltip reads "Stop speaking as" the character.
+- The **speech bubble icon** (**Whisper to** the character) opens a private message dialog. It appears only when three or more participants are active.
 
-### Subprompts Dropdown
+## Participation Status: Active, Silent, Absent, Removed
 
-Directly beneath the system prompt dropdown sits a second, smaller one labelled **Subprompts**, with a summary of how many are in play ("2 of 5 in play"). Open it and you are shown a checkbox for every [subprompt](character-subprompts.md) the character keeps in their vault's `Subprompts/` folder — the short, optional instructions that may be switched on or off for one conversation without editing the prompt itself.
+The status dropdown on each card has three choices.
 
-- **Tick or untick** any subprompt and the change takes hold at once: the chat's cached prompt is rebuilt and the character's next line is composed under the new arrangement. A toast confirms it.
-- **New subprompt…** at the foot of the list opens the editor right there in the drawer — title, instruction in Markdown, and the standing reminder to write in the second person. A subprompt created this way is ticked on for this chat automatically.
-- Each chat keeps its own selection, so the same character may be terse here and expansive elsewhere.
-- Only shown for LLM-controlled characters. A character with no subprompts on file shows "None on file" and still offers to create one.
+- **Active.** The character takes part normally.
+- **Silent.** The character still gets turns, but their instructions tell them to observe without speaking aloud. They may show thoughts, reactions and actions. Their messages appear with a dotted border and muted colors.
+- **Absent.** The character is away from the scene. Turns skip them, and their card is dimmed.
 
-### Rebuild System Prompt Button
+Removing a character is a separate action (the X button). A removed character leaves the chat. They cannot be whispered to, and they know nothing of events after they left. Their earlier messages stay visible, and you can add them back later as a fresh participant.
 
-Tucked beside the system prompt dropdown — and present even for characters who carry no named prompts at all — is a small refresh button with a circular-arrow glyph. Press it and Quilltap will re-compile this character's system prompt for the chat from the ground up, drawing on whatever is presently inscribed on the character's record: manifesto, personality, named prompts, aliases, pronouns, and the rest of the identity pantry.
+When any character's status changes, the other AI characters are told in their next turn. The Host (the part of Quilltap that narrates room events) also posts a chip in the chat.
 
-Why on earth would one need such a thing? Because while changing the dropdown is caught the moment you let go of it, **edits to the underlying character — say, you stepped away to polish their manifesto on the character page — are not propagated to a running chat's cached prompt automatically.** Your edits will eventually take effect, but the cached version may linger through a turn or two first. The refresh button settles the matter at once. A toast confirms the rebuild has been completed, and the very next turn speaks from the fresh draft.
+## Adding a Character
 
-Reach for it whenever you've revised a character's prompt content elsewhere and want to be quite certain the chat is reading from the updated copy rather than yesterday's.
+1. Open the Participants drawer and click **Add Character**.
+2. In the **Add Character to Chat** dialog, search with **Search characters...** and click a character. Characters already in the chat are not listed. NPCs are listed under their own divider.
+3. Under **Controlled By**, choose **User (you will type for this character)** or one of your connection profiles. The dialog picks the character's default profile for you.
+4. Optionally tick **Include chat history in context**. It is off by default. When it is off, the new character sees only messages from when they joined. When it is on, they also see everything said before.
+5. Optionally fill in **How did they join?**. The Host whispers this note privately to the new character alone, and nobody else sees it.
+6. Choose a starting outfit. See [Multi-Character Chats](chat-multi-character.md) for the five outfit choices.
+7. Click **Add Character**.
 
-### Status Indicators
+The dialog closes, and the Green Room, a panel above the chat, narrates the arrival: the wardrobe choice, what the character packed, the Host's welcome, and a note from Aurora (the characters system) about what they are wearing. If the chat generates avatars, the character's portrait is updated to match the outfit.
 
-**Control Mode:**
-- LLM icon if AI-controlled, with a provider icon badge showing the current LLM service and model
-- "You" indicator if impersonated
+The same starting point applies when you bring back a removed character (they keep what they were wearing unless you choose otherwise) and when you use **Merge In...** (merged characters arrive dressed as they were in the other conversation).
 
-**Participation Status:**
-- Full color when **active** — speaking and roleplaying normally
-- Muted styling with **Silent** badge when silenced — present but observing
-- Dimmed with **Absent** badge when away — turns are skipped entirely
-- Removed participants no longer appear in the sidebar
+### Creating a one-off NPC
 
-**Current Turn:**
-- Glowing border when it's this character's turn
-- "Generating..." text while responding
-- Typing animation during generation
+Click **Create New NPC** in the character grid. Fill in:
 
-### Control Section
+- **Name** (required) and **Description** (required). The description also serves as the character's personality.
+- **Connection Profile** (required).
+- Optionally a **Physical Description**, a **Scenario**, a **System Prompt** and an **Avatar**.
 
-**Talkativeness Slider:**
-- Horizontal slider (LLM-controlled characters only)
-- Drag to adjust speaking frequency
-- Left = quieter, Right = chattier
-- Changes apply immediately
-- In [Storyteller Mode](storyteller-mode.md) it also colours how eager a character is to bid, and —
-  with *Invite by talkativeness* on — how often they are asked at all
+When you confirm, the new NPC is selected in the picker, so you can choose outfit and history settings and then click **Add Character**. 
 
-**Turn Action Buttons:**
+### Summoning a character from lore
 
-- **Nudge** — Force immediate response (LLM characters)
-- **Queue** — Add to speaking queue
-- **Dequeue** — Remove from queue (if queued)
+Click **Summon from Lore** to create a character from your own worldbuilding notes. Upload files or paste text, choose a connection profile for the job, and review the result. A model reads your notes to write the character, so this costs a model call. On the review page, **Export as .qtap** saves the character to a file without importing it. If one summoning produces exactly one character, that character is added to your library and selected in the picker. If it produces several or none, Quilltap tells you and leaves the picker alone; use Aurora (the characters section) to sort the results out.
 
-**Status Dropdown:**
-- A dropdown selector on every participant card lets you set their participation state
-- **Active** — Character speaks and roleplays normally (default)
-- **Silent** — Character receives turns but is instructed to observe silently; they may have inner thoughts, physical reactions, and actions, but must not speak aloud. Messages from silent characters appear with a distinctive dotted border and muted tones, rather like whispered asides at a particularly discreet garden party
-- **Absent** — Character is temporarily away from the scene; the turn manager skips them entirely, and they appear dimmed at the bottom of the sidebar. Other characters are notified of their departure
-- **Removed** — Character has left the chat for good; they cannot be whispered to and have no knowledge of events after their departure. Their past messages remain visible
-- When any character's status changes, all other LLM-controlled characters are informed in their next turn's prompt
+## Removing a Character
 
-**Impersonation Controls:**
+1. Click the **X** on the character's card.
+2. Confirm in the dialog.
 
-- **Impersonate** — Take control of this character
-- **Stop Impersonate** — Return to AI control
+You cannot remove a character while they are generating a reply, and the X is hidden when only one AI-controlled character is left. A chat needs at least one.
 
-**Remove Button:**
-- Remove this character from the chat
-- Only available if more than one character present
+## Impersonating a Character
 
-## Participants Drawer Header
+Impersonating means you type a character's lines yourself. Click the person icon (tooltip "Speak as") on a card. The card shows **Speaking as** or **You**, and the composer shows the character's portrait. When it is their turn, the chat waits for you.
 
-These items appear at the top of the **Participants** drawer body, above the participant cards:
+- If you impersonate more than one character, a speaker selector above the composer lets you choose which voice your next message uses. When the turn rotation reaches one of your characters, the selector switches to that character on its own, unless you picked a different voice for the current turn.
+- To stop, click the icon again (tooltip "Stop speaking as"). If the character has no connection profile of its own, the **Hand Off Character to AI** dialog asks you to choose one; click **Assign & Hand Off**. The character answers for themselves from then on.
 
-### Participant Count
+An optional setting, **Impersonated lines in the character's own words**, can restate your typed line in the character's voice before it is posted, using that character's own model, so it costs a model call per line. It is off by default. To turn it on, open **Settings**, go to the **Composer & Display** group, and open the **Composer** card. See [In their own words](impersonation-voice.md).
 
-"3 characters" or "2 characters" appears in the drawer's own header line, beside the word *Participants*.
+## Staff Announcements in the Transcript
 
-- Counts only LLM-controlled characters
-- Helps track chat complexity
+The Host, Prospero, the Lantern, Aurora, the Librarian, the Concierge, the Commonplace Book and Ariel post short notices in the chat. Notices appear as small folded chips, packed several to a row. Click a chip to unfold it, and click again to fold it. A colored dot shows how significant the notice is.
 
-### Turn Status
+- **Red dot**: structural changes such as a character joining, leaving or changing status, files saved or deleted, and Concierge warnings.
+- **Amber dot**: things like a new backdrop, an updated portrait or outfit, a terminal opened or closed, or a character's model being changed.
+- **Hollow grey dot**: routine background notes.
 
-Current state of the conversation:
-
-- **"Your turn to speak"** — All characters have spoken, waiting for you
-- **"Generating response..."** — AI is creating a response
-- **"Waiting for [Name]..."** — Waiting for specific character
-- **"[Name] is thinking..."** — Character actively generating
-
-### Queue Information
-
-If characters are queued:
-
-- **"2 in queue"** — Shows how many are waiting
-- Queue empties as characters speak
-
-### Turn Mode: Normal, Manual, Turns, Storyteller
-
-In the expanded sidebar the old Pause button has become a four-way control (the collapsed strip
-keeps its single Pause/Resume button):
-
-- **Normal** — The company answers in its ordinary weighted rotation, carrying on among itself
-  until the floor comes back to you
-- **Manual** — Nothing happens by itself. Your remarks are set down in the record and answered by
-  nobody; the rotation waits where you left it. **Nudge** a character and they take exactly one
-  turn, and the room falls quiet again. (This position was once called *Paused*.)
-- **Turns** — One full round at a time. Every character present speaks once — or passes, if they
-  have nothing to add — and then the room waits, with the round's memories sent off to the
-  Commonplace Book. Post a line, or press **Next Round** beneath the control, to run the next one
-- **Storyteller** — Each of your posts asks every character, privately, whether they wish to answer
-  and what they mean to do, and you choose who goes ahead. See [Storyteller Mode](storyteller-mode.md)
-
-Manual keeps whichever mode you were in: a storyteller chat set to Manual records your posts without
-asking for bids, and choosing Storyteller again resumes the bidding.
-
-**Invite by talkativeness** appears beneath the control in Storyteller mode. Off (the default),
-every character is asked every round. On, each is asked with a likelihood that rises with their
-**Talkativeness** — from one round in four at the quietest to every round at the chattiest — and a
-character left out shows on the board as *kept quiet*, with an **Ask anyway** button.
-
-## Managing Participants
-
-### Announcements from the Host
-
-Whenever a character is added to the chat, removed from it, or switched between **active**, **silent**, and **absent** states, the Host steps forward and announces the change in the conversation as a synthetic message — visible to you and to every other LLM character in the chat. Add announcements include the new arrival's avatar and either their **identity** (drawn from `identity.md` in the character's vault, when one exists) or their **description** field as a fallback — identity preferred, description used only when there is no vault identity to draw upon. Remove and state-switch announcements are text-only.
-
-Characters whose **System Transparency** is off do not see the Host's messages — the same Staff-filter rule that already hides Lantern, Aurora, Librarian, and Prospero announcements from opaque characters applies here too. You always see them.
-
-The Host also issues a one-time advisory whisper when a chat has no user-controlled character attached. Without one, the auto-memory pipeline cannot record what your characters come to know about *you* — only what they come to know about themselves — so the Host gently nudges you toward attaching or creating a user persona. The whisper appears at most once per chat; once acted upon (or once a user-controlled character has been added), it does not return.
-
-### Announcements from Prospero
-
-When you reassign a participant to a different connection profile from the sidebar — swapping the LLM that drives a particular character — Prospero, master of the agentic and tool-using systems, steps forward and announces the change so the rest of the room is in on the news. The note records the participant's name, the new profile, and the one it replaced. Like the Host's announcements, Prospero's messages are filtered out of the conversation handed to characters whose **System Transparency** is off; you always see them.
-
-### How Staff Announcements Appear
-
-All of the Staff — the Host, Prospero, the Lantern, Aurora, the Librarian, the Concierge, the Commonplace Book, and Ariel — make their remarks not as full-throated bubbles but as slim, foldable **chips** set into the flow of conversation. When several arrive in quick succession (the opening flurry of a chat, say, or a busy spell of document tidying), they pack themselves cheek by jowl across a row, flowing left to right and wrapping to the next line as needed, so that a whole parade of notices occupies but a sliver of vertical space.
-
-Each chip wears a small coloured dot before the speaker's name, a quiet signal of how much it ought to command your attention:
-
-- A **red dot** marks the consequential — files saved, renamed, or struck from the catalogue; characters arriving, taking their leave, or changing their bearing between active, silent, and absent; the Concierge's warnings about delicate content.
-- An **amber dot** marks the noteworthy — a fresh backdrop from the Lantern, a refreshed portrait or change of attire from Aurora, a terminal opened or closed by Ariel, a character's driving LLM swapped by Prospero.
-- A **hollow grey dot** marks the merely ambient — Prospero's periodic notes on the project and its papers, the Host's calls of the hour, the Commonplace Book's quiet recollections.
-
-Click any chip to unfold it into its full announcement; click it again — or the chevron at its end — to fold it back into the row. Unfolding one chip in the middle of a packed run simply lifts that single notice out for a closer look, leaving its neighbours snug in their row.
-
-### Adding Characters
-
-1. Click **Add Character** at the bottom of the sidebar
-2. A character selector opens, offering three doors:
-   - **Choose from your library** — pick a soul already in your keeping
-   - **Create New NPC** — conjure an ad-hoc character on the spot (see below)
-   - **Summon from Lore** — distil a character out of your worldbuilding notes (see below)
-3. Whichever door you take, the chosen character lands back in the selector, ready for you to settle the particulars
-4. Configure options:
-   - **History Access** — Can they see previous messages?
-   - **Join Scenario** — Optional entrance description
-   - **Starting Outfit** — The wardrobe with which they cross the threshold: defaults, a slot-by-slot composition, the cheap LLM's best guess from the scene, or nothing at all. Leave it be and a character permitted to dress themselves does exactly that; everyone else arrives in their defaults
-5. Click **Add** to confirm
-6. Character appears in the sidebar — and is dressed in plain view
-
-A newcomer is received precisely as an opening cast is. The dialog closes at once and **The Green Room** unfolds above the conversation to narrate the arrival: the wardrobe consultation (should they be choosing for themselves), what they packed, the Host's welcome, and Aurora's note of what they walked in wearing — after which, if the chat draws avatars, their portrait is brought up to date to match as soon as the conversation takes its next turn. The same courtesy attends a character returning from removal, who keeps whatever they had on unless you chose otherwise, and characters folded in by **Merge In…**, who arrive dressed as they were in the conversation they came from.
-
-#### Creating an Ad-Hoc NPC
-
-For a quick walk-on who needn't trouble your permanent library, click **Create New NPC** and fill in a few essentials:
-
-- **Name** and **Description** (the description doubles as the character's personality)
-- Optionally a **Physical Description**, a **Scenario**, a custom **System Prompt**, and an **Avatar**
-
-Every field you complete is set down faithfully — Scenario and Physical Description included. Confirm, and the new NPC is preselected in the picker so you can choose their connection profile and starting outfit before adding them to the chat.
-
-#### Summoning from Lore
-
-When the soul you want is already implied by your notes, click **Summon from Lore** to open the summoning apparatus. Upload lore files or paste text, choose a connection profile for the conjuration, and let the wizard draw out a fully-formed character. The summoned character is added to your library and preselected in the picker, where you finish as you would for any other arrival. Should you prefer to keep the conjuration in your pocket rather than seat it, **Export as .qtap** on the review page saves the character to a file without importing them.
-
-A single summoning produces a single soul; should the lore yield more than one (or none at all), the apparatus will say so and leave the picker untouched — repair to **Aurora** to sort out a crowded conjuration.
-
-### Removing Characters
-
-1. Find the character's card in the sidebar
-2. Click the **Remove** button (X or trash icon)
-3. Confirm removal
-4. Character leaves the chat
-
-**Notes:**
-- Cannot remove the last character
-- Past messages from removed characters remain visible
-- Character can be re-added later
-
-### Reordering (if supported)
-
-Some versions support drag-and-drop reordering:
-
-1. Click and hold a character card
-2. Drag to new position
-3. Release to drop
-4. Order affects display, not turn selection
-
-## Talkativeness Control
-
-### What Talkativeness Does
-
-Controls how likely a character is to speak when it's time to select the next speaker:
-
-- **Higher values** — More likely to be selected
-- **Lower values** — Less likely to be selected
-- **Zero** — Never volunteers (must be nudged or queued)
-
-### Adjusting Talkativeness
-
-1. Find the character's card
-2. Locate the slider below their name
-3. Drag left or right to adjust
-4. Value updates immediately
-5. Next turn selection uses new value
-
-### Suggested Settings
-
-**Lead Character:** 0.7-1.0
-- Speaks frequently, drives the conversation
-
-**Supporting Character:** 0.4-0.6
-- Balanced participation
-
-**Background Character:** 0.1-0.3
-- Chimes in occasionally
-
-**Silent/Reactive:** 0.0
-- Only speaks when prompted
-
-## Turn Control
-
-### Using Nudge
-
-Forces a character to speak immediately:
-
-1. Find the character in sidebar
-2. Click **Nudge**
-3. Character generates response immediately
-4. Overrides normal turn order
-
-**Use cases:**
-- Character should react to something specific
-- Breaking normal flow for dramatic effect
-- Testing a character's response
-
-### Using Queue
-
-Adds characters to an ordered speaking list:
-
-1. Click **Queue** on first character to speak
-2. Badge "1" appears on their avatar
-3. Queue more characters as needed
-4. They speak in the order queued
-
-**Managing queue:**
-- Click **Dequeue** to remove from queue
-- Queue persists until processed or cleared
-- Queued characters speak before random selection
-
-### Turn Order Badges
-
-Position badges on each participant show the cycle's running order — drawn before the cycle begins, so the numbers are a schedule rather than a forecast (see [The Running Order](chat-turn-manager.md#the-running-order)):
-
-- **Green pulsing** — Currently generating (#1)
-- **Green static** — Next speaker
-- **Blue** — Queued to speak
-- **Neutral** — Still to come, in the order they will speak
-- **Amber** — Your turn position
-- **Dimmed** — Already spoke this cycle
-- **No badge** — Absent or removed participant
-
-## Impersonation
-
-### Starting Impersonation
-
-1. Find the character to control
-2. Click **Impersonate**
-3. Character switches to user control
-4. When it's their turn, you type their response
-
-### Visual Indicators
-
-When impersonating:
-
-- Card shows "You" indicator
-- Impersonate button changes to "Stop Impersonate"
-- Input area shows which character you're typing as
-
-### Switching Characters
-
-If impersonating multiple characters:
-
-1. Look above the input field
-2. Click the character name/avatar to switch
-3. Your next message sends as that character
-
-### Stopping Impersonation
-
-1. Click **Stop Impersonate** on the character's card — always present there, so you are never stranded mid-impersonation
-2. If the character has no connection profile of its own, you'll be asked to pick one so it can answer under its own steam again
-3. The character resumes speaking for itself; nothing else about the seat is disturbed
-
-### In Their Own Words
-
-An optional amenity, switched off by the factory, addresses the perennial embarrassment of an impersonated character who sounds rather too much like you. Turn on **Impersonated lines in the character's own words** in the Composer card in the Composer & Display group of Settings, and a line you type while wearing a character's seat is handed first to that character — their own model, their own prompt, their own memory of the evening — and returned for your inspection before anything reaches the room. Send their restatement, have it attempted afresh, retire to the composer and rewrite, or send your own words exactly as typed; nothing posts until you choose. It fires only for seats taken with **Impersonate** — speaking as yourself, or as a seat you have set to *User (you type)*, is left entirely alone. See [In their own words](/settings?section=composer-spellcheck) for the full account.
-
-## Pause and Resume
-
-### The Pause Button
-
-Located in the sidebar header, and reading **Resume** whenever a pause is in force:
-
-- **Pause** — The room stops dead. No rotation, no chain of replies, and no answer even to a remark
-  of your own: what you type is set down in the record in full and handed to nobody
-- **Nudge** or **Skip** while paused — borrows a single turn against the pause. One character
-  answers, the room falls quiet again, and the floor returns to you. The pause is *not* lifted
-- **Resume** — Returns the company to its ordinary rotation
-
-The first remark you enter into a paused room is answered with a quiet notice to that effect, lest
-the silence be mistaken for a message that never arrived.
-
-### When to Pause
-
-- Laying down a long passage of scene-setting before anyone is allowed to respond to it
-- Inviting precisely one character to answer, and letting the rest of the table wait
-- Reading and absorbing a complex scene
-- Taking a break during long sessions
-- Preventing runaway all-LLM conversations
-
-### Auto-Pause
-
-In all-LLM chats (no user-controlled characters):
-
-- The house calls a halt of its own accord after several turns
-- A dialogue appears asking whether the company should carry on
-- **Continue** lifts the pause and sets them going again; **Stop** leaves the floor yours
-- Prevents infinite conversation loops
-
-The same pause is pressed for you when a turn fails outright, and while the Courier holds a
-conversation waiting for a reply you must paste in by hand. **Resume** is the way out of all of them.
+Characters whose **System Transparency** is off do not see these notices, though you always do. See [System Transparency](character-system-transparency.md). When a chat has no human-controlled character, the Host posts a one-time note suggesting you attach or create a user persona, because without one the memory system cannot record what characters learn about you.
 
 ## The Other Drawers
 
-Opening any of these closes whichever drawer is presently open. None of them is open by default.
-
 ### Concepts Named
 
-Present only when the conversation has named at least one [character who is not in it](salon-host-introductions.md), or one entry from [the Atlas](atlas.md) — the very people and things that wear a chip in the transcript. The drawer's header line counts them ("1 character not here · 2 from the Atlas"). Inside are two short lists, **Characters not here** and **From the Atlas**, each in the order first mentioned and each shown only when it has someone or something in it. Every row carries a portrait or picture (or a plain silhouette, or the Atlas's compass, when there is none), the name, and, when the transcript called it something else, the word it went by ("as “Grandma”", "as “ship”"). Rest the pointer on a row, or tab to it, to read the same card its chip would show. Click it and the transcript is scrolled to the message where it was first named, with a brief glow to mark the spot; if that is the Host's folded scenario card, the card is unfolded for you. On a narrow window, where the sidebar lies over the conversation, the sidebar steps aside as you go.
+This drawer appears once the chat has mentioned a character who is not in it, or an entry from [the Atlas](atlas.md) (named things that are not characters). Its header counts them, for example "1 character not here · 2 from the Atlas". It has two lists, **Characters not here** and **From the Atlas**, each in the order they were first mentioned. Each row shows a picture, the name, and the word the chat used if it differs ("as 'Grandma'"). Hover over a row to see its card. Click a row to scroll the chat to the message that first named it. See [Host Introductions](salon-host-introductions.md).
 
 ### Chat
 
-The per-chat dials, formerly scattered across a Tools palette popover and a Chat Settings modal, now in one place:
+Per-chat settings. Each saves when you change it.
 
-- **Agent Mode toggle** — flick on for iterative tool use; see [Agent Mode](agent-mode.md)
-- **Roleplay Template** — pick the prose style; see [Templates in Chats](templates-in-chats.md)
-- **Project** — assign this chat to a project (or none)
-- **Image Provider** — which image profile generates pictures for this chat
-- **Announce Generated Images** — whether the Lantern announces fresh images in-chat; see [The Lantern](lantern.md)
-- **Auto-generate Character Avatars** — when on, characters receive a fresh portrait each time their wardrobe shifts. A costume they have sat for before needs no new sitting: the portrait already on file is brought out again. See [The Wardrobe](wardrobe.md)
-- **Tools…** — opens the per-chat tool allowlist modal
-- **Run Tool…** — opens the manual tool-invocation modal; see [Run Tool](run-tool.md)
-- **Regenerate Background** — only appears when story backgrounds are enabled; queues a fresh background; see [Story Backgrounds](story-backgrounds.md)
+- **The Concierge**: **Moderated**, **Unmoderated** or **Locked**. This decides what happens when a model refuses a request (for example, by retrying on a different model). It is disabled if the Concierge is switched off in Settings. See [The Concierge](the-concierge.md).
+- **Agent On / Agent Off**: turns on iterative tool use. See [Agent Mode](agent-mode.md).
+- **Roleplay Template**: the prose style, or **No Template**. See [Templates in Chats](templates-in-chats.md).
+- **Scenario**: the scene this chat runs on. Pick one, browse, write your own, or use **Ask the Host to set the scene**. See [Scenario Builder](scenario-builder.md).
+- **The Story's Clock**: **Real time** or **Story time**. This decides whether the Commonplace Book (a character's long-term memory) dates memories by the calendar or by the story's own timeline. Use **Story time** for fictional settings.
+- **Project**: assigns this chat to a project, or none.
+- **Image Provider**: which image profile makes pictures for this chat. **None (image generation disabled)** turns it off.
+- **Announce Generated Images**: **Inherit from project**, **Announce to characters** or **Keep silent**. This controls whether characters are told when the Lantern (the image system) makes a new image. See [The Lantern](lantern.md).
+- **Auto-generate character avatars**: when ticked, a character gets a new portrait when their outfit changes. If they have worn the outfit before, Quilltap reuses that portrait. See [The Wardrobe](wardrobe.md).
+- **Tools...** opens the per-chat tool list. See [Tools](tools.md).
+- **Run Tool...** lets you run a tool yourself. See [Run Tool](run-tool.md).
+- **Regenerate Background**: appears only when story backgrounds are turned on. See [Story Backgrounds](story-backgrounds.md).
 
 ### Visibility
 
-Only present in chats with two or more characters. Two toggles:
-
-- **All Whispers** — show or hide the private asides characters send to one another, along with the Staff's own whispers to your cast: the Commonplace Book's murmured recollections, Prospero's notes to a character on which shelves they may read, Carina's quiet answers, and the rest. A short list never hides, on the grounds that these are your machinery rather than the scene's: Pascal's private rolls, your own private Run Tool results, and the failure notices belonging to each — a tool that went wrong, or a question Carina could not answer. The house does not conceal the dice from the person who called for them, nor the news that a die failed to land. Anything you wrote yourself — an announcement you whispered from the composer — likewise always stays in your view.
-- **Shared Vaults** — let characters in this chat peek at one another's vaults (read-only) via the `doc_*` tools; off by default, in which case vault reads remain whispered to the caller. Sharing is strictly a matter of reading: no character may alter the files that define another, with this toggle on or off
+- **All Whispers**: shows or hides private messages between characters, and the Staff's private notes to characters (memory recalls, Carina's answers, and similar). Private rolls, your own Run Tool results, and their failure notices are always shown to you. This switch is not saved. It turns off again when you reload.
+- **Shared Vaults**: when on, characters in this chat can read each other's vaults (a vault is the set of files that define a character) with the `doc_*` tools. Off by default. Reading only; no character can change another's files, whichever way the switch is set.
+- **Turn Skipping**: appears only in group scenes (more than two characters, or at least two AI characters). On by default. When on, a character with nothing to add may pass. See [Turn Skipping](turn-skipping.md).
+- **Aurora's Core Whisper**: **Offering** (**Inherit**, **Always**, **Never**) and **Cadence** (**Inherit** or every 3, 6, 9, 12, 15, 20, 25, 30, 40 or 50 turns). See [Core Whisper](core-whisper.md).
+- **Thinking**: **Inherit**, **Show** or **Hide** the reasoning some models produce. Display only; it is never sent back to a model. See [Thinking Display](thinking-display.md).
+- **Answer Confirmation**: **Inherit**, **On** or **Off**. See [Answer Confirmation](answer-confirmation.md).
 
 ### Organize
 
-The chat as an object, rather than a conversation:
-
-- **Copy ID** — spirits the conversation's unique identifier onto the clipboard, ready to be pasted to the CLI or handed to a colleague; the button flashes a check-mark once the deed is done
-- **Rename** — give it a different title
-- **State…** — open the chat state editor; see [Chat State](chat-state.md)
-- **Continue Elsewhere** — fork this conversation into a new chat with a different scenario or project
-- **Export** — download a SillyTavern-compatible export of the chat
-- **Gallery** — opens the chat gallery: every picture in the conversation, whatever brought it there — backdrops the Lantern painted, portraits Aurora repainted, the cast's standing portraits, pictures a character summoned or brought out of an album, photographs you uploaded, and pictures woven into the prose. Each one can be saved to a photo album or downloaded as a proper file. Always present; the count beside it is the tally. See [The Chat Gallery](chat-gallery.md)
+- **Edit Enclave**: autonomous rooms only. See [Autonomous Rooms](autonomous-rooms.md).
+- **Copy ID**: copies the chat's ID, for use with the command line or in a bug report.
+- **Rename**.
+- **State...**: opens the chat state editor. See [Chat State](chat-state.md).
+- **Continue Elsewhere**: starts a new chat from this one with a different scenario or project.
+- **Merge In...**: brings another conversation's characters and summary into this one. Not available in autonomous rooms.
+- **Rebuild Summary...**: discards the chat's running summary and writes a new one from the start of the conversation. A running summary is the short account of earlier messages that keeps long chats inside the model's context window (the amount of text it can read at once). Rebuilding calls a model, so on a paid provider it costs a little.
+- **Export**: downloads the chat as a SillyTavern-style `.jsonl` file (one message per line), named after the chat's main character and the date. Other chat tools that read SillyTavern chats can open it. It is not a `.qtap` file.
+- **Export Markdown**: downloads a readable Markdown transcript, named after the chat's title.
+- **Gallery (n)**: every image in the conversation. See [The Chat Gallery](chat-gallery.md).
 
 ### Edit Content
 
-The heavier instruments — best wielded with deliberation:
+- **Replace**: find and replace text across the conversation.
+- **Bulk Replace**: re-attribute messages from one character to another.
+- **Re-extract Memories**: clears the memories that were extracted from this chat and reads the whole conversation again. It uses the connection profile of one of the chat's characters, or your cheap LLM profile (a low-cost model you set aside for background jobs) if none works. It reads the conversation turn by turn with a model, so a long chat on a paid provider can cost real money. Hand-written, archived and consolidated memories are not touched. If there is nothing to read or no profile available, Quilltap declines before changing anything.
+- **Delete Memories (n)**: deletes the memories extracted from this chat. The count updates by itself as memories arrive, which happens a minute or two after the conversation. The button is greyed out at zero. Hand-written, archived and consolidated memories are kept; delete those from the Commonplace Book itself.
 
-- **Replace** — find and replace text across the conversation
-- **Bulk Replace** — re-attribute messages between characters in bulk
-- **Re-extract Memories** — clear the memories extracted from this chat and have the Commonplace Book extractor read the whole conversation afresh, turn by turn (in an autonomous room, one turn for each character's contribution). Hand-written entries, archived entries and consolidated digests stay where they are. It runs on the connection profile of one of the chat's characters, or failing that on your cheap LLM profile; should neither be on hand, or the chat have nothing yet to read, the house declines before a single memory is disturbed. The same button on a chat card in the Salon list and in a character's Conversations tab does precisely the same thing
-- **Delete Memories** — remove the memories extracted from this chat from the Commonplace Book (with a count of how many are on record). Hand-written entries, archived entries and consolidated digests are left on the shelf; delete one of those from the Commonplace Book itself if you truly mean it
+## Common Questions and Problems
 
-The count on that last button keeps its own counsel and revises it as the
-evening wears on. Memories are laid down a minute or two behind the
-conversation, by the Commonplace Book's extractor working quietly in the back
-office, so a chat opened before its first memory was written begins at nought
-and climbs from there without any prompting from you — no reload, no leaving
-the tab and returning. Should the tally genuinely stand at nought, the button
-declines the invitation and greys itself out rather than accepting a click and
-doing nothing with it; hover over it and it will say as much. And the number
-quoted in the confirmation is always freshly asked for at the moment you press,
-never the one that happened to be painted on the button.
+### The sidebar is not on screen.
+It may be collapsed into the strip at the right edge. Click the arrow, or any avatar. In a narrow window, expand it from the strip each time you need it.
 
-## Sidebar Behavior
+### A character's talkativeness slider changes nothing.
+Talkativeness only affects who lands early in each round. With one AI character, queued characters, or equal values, you may see no difference. The order is set at the start of each round, so a change takes effect from the next round. See [Turn Manager](chat-turn-manager.md).
 
-### Responsiveness
+### Nudge does nothing, or the button says Queue.
+Someone is already speaking. Wait for the reply to finish, or use **Queue** to line the character up. A character who is silent still gets turns, but an absent one does not, so set an absent character back to **Active** first.
 
-The sidebar adapts to screen size:
+### I cannot remove a character.
+The character is still generating, or they are the only AI-controlled character left. Wait for the reply, or add another character first.
 
-- **Wide screens** — Full expanded sidebar by default
-- **Medium screens** — Collapsed by default, expand on click
-- **Narrow screens** — Overlay mode, closes after action. A click elsewhere on the page (or **Escape**) folds it back to its strip, but a click inside a dialog it opened — the Host's scene-setting apparatus, say, or **Save as scenario…** — is understood to be business with that dialog, and the cabinet stays politely open behind it
+### My edits to a character do not show up in the chat.
+Press the circular-arrow rebuild button on that character's card.
 
-### Persistence
+### I changed a character's connection profile and the style changed.
+That is expected. Different models write differently. Change back from the same dropdown.
 
-Your sidebar state is remembered with measured discretion:
-
-- **Collapsed/expanded preference** — saved across reloads (the mini-avatar strip remembers it has retired into its cubby)
-- **Sidebar width** — the size you drag it to is saved in your browser and restored on the next visit
-- **Which drawer was open** — session-only; every reload returns to Participants
-- **Talkativeness settings** persist per chat
-- **Queue clears** when processed
-
-### Updates
-
-The sidebar updates in real-time:
-
-- Turn indicators update as characters speak
-- Queue badges update as queue processes
-- Status messages reflect current state
-
-## Troubleshooting
-
-### Sidebar won't open
-
-**Causes:**
-- Single-character chat (sidebar not shown)
-- UI issue
-- Screen too narrow
-
-**Solutions:**
-- Verify multiple characters in chat
-- Refresh the page
-- Try wider screen or zoom out
-
-### Can't remove character
-
-**Causes:**
-- Last remaining character
-- Character is speaking
-
-**Solutions:**
-- Add another character first
-- Wait for current generation to complete
-
-### Talkativeness not affecting turns
-
-**Causes:**
-- Only one character active
-- Characters are queued (queue overrides)
-- Very similar talkativeness values
-
-**Solutions:**
-- Ensure multiple characters active
-- Clear the queue
-- Increase difference between values
-
-### Nudge not working
-
-**Causes:**
-- Character is inactive
-- Connection profile issue
-- Already generating
-
-**Solutions:**
-- Activate the character
-- Check connection profile
-- Wait for current generation
-
-### Queue order wrong
-
-**Causes:**
-- Clicked in wrong order
-- Queue was modified
-- Display not updated
-
-**Solutions:**
-- Clear queue (dequeue all) and re-queue
-- Refresh if display seems stale
-
-### Impersonation issues
-
-**Causes:**
-- Character already AI-controlled with active generation
-- Multiple impersonations confusing input
-
-**Solutions:**
-- Wait for generation to complete
-- Check which character is selected above input
-- Click correct character to switch
-
-## Tips for Using the Sidebar
-
-### For Roleplay
-
-- Keep sidebar expanded during complex scenes
-- Adjust talkativeness as scene focus shifts
-- Use queue to set up dramatic moments
-- Pause to plan important responses
-
-### For Performance
-
-- Collapse sidebar on small screens
-- Reduce active characters when not needed
-- Use talkativeness instead of removing/adding
-
-### For Organization
-
-- Note queue positions for planned sequences
-- Watch turn indicators to follow conversation
-- Use pause to prevent missed content
+### The whisper icon is missing.
+It appears only when three or more participants are active.
 
 ## In-Chat Navigation
 
@@ -670,8 +269,8 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Chats Overview](chats.md) — Basic chat functionality
-- [Multi-Character Chats](chat-multi-character.md) — Setting up group conversations
-- [Turn Manager](chat-turn-manager.md) — How turns are determined
-- [Message Actions](chat-message-actions.md) — Working with messages
-- [Characters](characters.md) — Creating chat participants
+- [Chats Overview](chats.md) — The basics of chatting
+- [Multi-Character Chats](chat-multi-character.md) — Setting up and running group scenes
+- [Turn Manager](chat-turn-manager.md) — How the next speaker is chosen
+- [Message Actions](chat-message-actions.md) — Working with individual messages
+- [Characters](characters.md) — Creating the characters you chat with

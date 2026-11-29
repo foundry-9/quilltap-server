@@ -2,91 +2,121 @@
 url: /settings
 ---
 
-# Shell Completion for Quilltap
+# Shell Completion for the quilltap Command
 
-Like a notary stamp on the margin of a ledger, shell completion puts the thing you need at your fingertip — one keystroke, not a gauntlet of flags.
+> **[Open this page in Quilltap](/settings)**
 
-The `quilltap completion` command generates a completion script for your shell. Sourcing it (or placing it in your shell's completion directory) will let you tab through subcommands and mount points without spelling them out.
+Shell completion lets you press the Tab key in your terminal to finish a `quilltap` command for you: subcommands, flags, instance names and document store names. It saves typing and helps you find commands you have forgotten. This page explains how to turn it on for bash, zsh or fish. It applies to the `quilltap` command-line tool, not to the Quilltap web app.
 
-## Installation
+## How it works
 
-### Bash
+Run `quilltap completion <shell>`, where `<shell>` is `bash`, `zsh` or `fish`. The command prints a completion script to the terminal. You either load that script in your shell's startup file or save it in the folder where your shell looks for completions. Nothing is installed or changed until you do one of those two things.
 
-Append the generated script to `~/.bashrc`:
+Any other shell name prints an error ("Unknown shell") and exits with status 1. Running `quilltap completion` with no shell name prints a short help text and also exits with status 1. `quilltap completion --help` prints the same help and exits with status 0.
+
+## Set up bash
+
+The simplest way is to append the script to your `~/.bashrc`:
 
 ```bash
 quilltap completion bash >> ~/.bashrc
 ```
 
-Or drop it into a system completion directory:
+Run that command once only. Running it again adds a second copy of the script.
+
+Instead of editing `~/.bashrc`, you can save the script in a system completion folder:
 
 ```bash
 quilltap completion bash > /usr/local/etc/bash_completion.d/quilltap
 ```
 
-(Or `/etc/bash_completion.d/` on Linux, if you have admin rights.)
+On Linux the system folder is usually `/etc/bash_completion.d/quilltap`, and writing there needs administrator rights.
 
-Then restart your shell, or `source ~/.bashrc`.
+Then open a new terminal window, or run `source ~/.bashrc` in the current one.
 
-### Zsh
+## Set up zsh
 
-There are two reasonable ways to wire this up. Pick one.
+There are two ways to set up zsh. Pick one.
 
-**Option A — one line in `.zshrc`** (simpler; adds noticeable shell-startup latency, because `quilltap` runs every time you open a new shell):
+### Option A: one line in .zshrc
+
+Add this line to `~/.zshrc`:
 
 ```zsh
-# In ~/.zshrc:
 source <(quilltap completion zsh)
 ```
 
-**Option B — canonical `fpath` setup** (faster; what zsh expects):
+This is the simplest option. The cost is that `quilltap` runs every time you open a new terminal, which makes the shell start a little more slowly.
 
-```zsh
-# In ~/.zshrc, before compinit runs:
-fpath=(~/.zsh/completions $fpath)
-autoload -Uz compinit
-compinit
-```
+### Option B: a completions folder
 
-Then once, from any shell:
+This option starts faster and is the way zsh normally expects completions to be installed. First save the script in a folder of your choice:
 
 ```zsh
 mkdir -p ~/.zsh/completions
 quilltap completion zsh > ~/.zsh/completions/_quilltap
 ```
 
-The leading underscore on `_quilltap` is the zsh convention — it marks the file as a completion definition rather than a regular autoloaded function.
+The file must be named `_quilltap`, with the leading underscore. zsh uses that underscore to recognize a completion file.
 
-**Using oh-my-zsh or another framework?** The framework runs `compinit` for you, so either set the `fpath` line *before* the framework loads, or delete the completion cache (`rm -f ~/.zcompdump*`) after dropping the file in, and start a new shell. The more idiomatic location under oh-my-zsh is:
+Then add these lines to `~/.zshrc`. The `fpath` line must come before `compinit` runs:
+
+```zsh
+fpath=(~/.zsh/completions $fpath)
+autoload -Uz compinit
+compinit
+```
+
+### oh-my-zsh and other zsh frameworks
+
+A framework such as oh-my-zsh runs `compinit` for you. Either put the `fpath` line before the framework loads, or save the script as a plugin:
 
 ```zsh
 mkdir -p ~/.oh-my-zsh/custom/plugins/quilltap
 quilltap completion zsh > ~/.oh-my-zsh/custom/plugins/quilltap/_quilltap
-# then add `quilltap` to the plugins=(...) line in ~/.zshrc
 ```
 
-### Fish
+Then add `quilltap` to the `plugins=(...)` line in `~/.zshrc`. If completion still does not appear, delete zsh's cache with `rm -f ~/.zcompdump*` and open a new terminal.
+
+## Set up fish
 
 ```fish
 quilltap completion fish > ~/.config/fish/completions/quilltap.fish
 ```
 
-Fish picks new completion files up automatically — no shell restart needed.
+Fish finds new completion files by itself, so you do not need to restart the shell.
 
-## What Gets Completed
+## What gets completed
 
-- **Subcommands**: `quilltap d<TAB>` will suggest `db`, `docs`, and so on.
-- **Sub-verbs per namespace**: `quilltap db s<TAB>` will suggest `schema`, `show`.
-- **Flags for the verb at hand**: `quilltap docs docker-mounts --<TAB>` will suggest only the flags that verb actually entertains.
-- **Instance names**: `quilltap --instance Fr<TAB>` will suggest registered instances from `instances.json`.
-- **Mount names**: offered both after `--mount` and in the place the verb keeps for one — `quilltap docs ls Qu<TAB>`, and at either end of `docs move`, `docs copy`, and `docs link`.
+- **Subcommands.** `quilltap d` and Tab suggests `db` and `docs`.
+- **Verbs inside a subcommand.** `quilltap db ch` and Tab suggests `chats` and `characters`.
+- **Flags for the command you are typing.** `quilltap docs docker-mounts --` and Tab lists only the flags that verb accepts.
+- **Instance names.** `quilltap --instance Fr` and Tab suggests names from your instance registry (see the CLI instances page).
+- **Document store names.** Names are offered after `--mount` and in the place where a verb expects a store, for example `quilltap docs ls Qu` and Tab. For `docs move`, `docs copy` and `docs link`, both the source and the destination store are completed.
 
-A flag typed early no longer throws the whole business off. The completions read the line as the CLI itself would, rather than counting words, so `quilltap docs --instance Friday <TAB>` still offers up the `docs` verbs. Better still, bash and zsh notice the `-i`, `-d`, or `--passphrase` you have already typed and consult *that* instance for store names — not whichever one happens to be the default. Fish, more modest in its ambitions, completes `--mount` but not the positional, and always asks the default instance.
+Completion reads the command line the way `quilltap` itself does, so a flag typed early does not confuse it. `quilltap docs --instance Friday ` and Tab still offers the `docs` verbs. In bash and zsh, if you have already typed `-i`, `-d` or `--passphrase`, the store names come from that instance and not from the default one.
 
-Dynamic completions (instance names, mount names, etc.) shell out to quilltap's own subcommands. If your instance is encrypted and quilltap can't open it without a passphrase, the completion will silently return no suggestions — this is by design, to avoid prompting in the middle of a tab press.
+fish completes `--mount` but not the store name in a verb's own position, and it always reads the default instance.
+
+## If something goes wrong
+
+**Tab does nothing at all.** The script has not been loaded. Open a new terminal window. In zsh, check that `compinit` runs after your `fpath` line, and delete `~/.zcompdump*` if you use a framework.
+
+**Instance or store names are never suggested.** Names come from running `quilltap` itself in the background (`quilltap instances list` and `quilltap docs list`). If the instance's database needs a passphrase and the registry does not store one for it, the names cannot be read. Store the passphrase with `quilltap instances set-passphrase <name>` (the CLI instances page explains it), or set the `QUILLTAP_DB_PASSPHRASE` environment variable. Instance names are always offered, because they come from the registry file and not from a database.
+
+**Store names come from the wrong instance.** Type `--instance <name>` or `-d <path>` earlier on the line, before the place where you press Tab. In fish, only the default instance is ever used.
+
+**Completion is slow to start a new shell (zsh).** You are probably using Option A. Switch to Option B.
+
+**The scripts need updating after an upgrade.** The script is a snapshot made by the `quilltap` version that printed it. After you upgrade `quilltap`, run the command for your shell again and replace the old script, so new subcommands and flags are included.
 
 ## In-Chat Navigation
 
-```help_navigate
-help_navigate(url: "/settings")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/settings")`
+
+## Related Pages
+
+- [Instance Registry](cli-instances.md) — register named instances so `--instance` completes
+- [Document Stores from the Command Line](cli-docs.md) — the `docs` subcommand whose store names are completed

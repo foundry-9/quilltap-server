@@ -2,47 +2,82 @@
 url: /salon/:id
 ---
 
-# Nothing to Add — Turn Skipping
+# Turn Skipping
 
 > **[Open this page in Quilltap](/salon)**
 
-In a lively Salon with several characters present, not every voice has something worth saying on every turn. Rather than press each character to manufacture a remark it does not have, Quilltap grants the company leave to hold their peace: a character may **pass** its turn, the Host makes a graceful note of it, and the conversation carries on to the next speaker.
+In a chat with several characters, not every character has something to say on every turn. Turn skipping lets a character pass its turn when it has nothing worth adding. The Host (the staff member who posts system notices in a chat) records the pass in the transcript, and the conversation moves on to the next speaker. This saves you from reading filler, and saves the cost of replies that only repeat what was already said.
 
-This is a courtesy for a crowd, not a tête-à-tête. It comes into play only in a genuine group scene — a conversation with **more than two characters present**, or with **at least two AI-driven characters**. A quiet one-on-one between you and a single companion is left exactly as it was: there is no one else for the floor to pass to, so no pass is offered.
+Turn skipping is on by default. It works in group scenes only. You also have a **Skip** button for passing your own turn when you are speaking as a character.
 
-## How a Pass Works
+## When turn skipping applies
 
-On any turn but the very first character turn of a fresh conversation, each thinking character is quietly offered the option to pass. Should it genuinely have nothing to add to the moment, it replies with a single agreed phrase and nothing else. The Host then inclines his head — *"so-and-so waves the turn graciously by — nothing to add for the moment, it seems"* — and the floor moves on. No empty bubble is left behind; only the Host's brief note remains in the transcript, marked **nothing to add**.
+Passing is offered only in a group scene: a chat with more than two characters present, or with at least two LLM-controlled characters. In a one-on-one chat between you and a single character, nobody else could take the floor, so no pass is offered.
 
-A pass is never an invitation to be coy or mysterious. A brief in-character remark is always the better contribution; the pass exists only for the genuine case of *nothing to say*. And the turn note is now candid about what counts: a reply that would merely restate, applaud, or handsomely rephrase what the company has already said *is* nothing to say, and the character is advised to pass rather than echo.
+Even in a group, a character is not offered the pass:
 
-Occasionally a character says its piece — a gesture, a quiet observation, a real contribution to the moment — and *then* tacks the pass phrase on at the very end, as a sort of afterthought. That is not a pass: there is genuine communication above it, and it is kept and remembered in full. Quilltap simply strikes the stray closing phrase from the message, so what remains in the transcript is the remark the character actually made, with no dangling *"nothing to add"* line trailing beneath it.
+- On the very first character turn of a chat, which includes a greeting.
+- When you nudged that character or took it from the queue. A character you summon always speaks (see [Chat Turn Manager](chat-turn-manager.md)).
+- When it has already passed since the last real remark.
+- When every other character present has already passed since the last real remark (see "The stall guard" below).
+- When turn skipping is turned off for the chat.
 
-### When a character is expected to speak
+## How a pass works
 
-If a character has been spoken to *directly* since it last spoke — called by name ("Marion, what do you think?"), asked after with a bare "Marion?", or sent a whisper — its turn note carries a gentle caution to answer rather than pass. Someone spoke to you; the courteous thing is to reply.
+On each eligible turn, Quilltap adds a private note to the character's instructions. The note says that if the character truly has nothing to add, it can reply with the single line `[NOTHING TO ADD]` and nothing else. The note also asks the character to say something if it has anything worth saying, and not to use the pass to be coy.
 
-Merely being *mentioned*, however, no longer counts. A room of raconteurs citing one another's contributions by name — "Marion's excellent point, Greg's earned wisdom" — should not oblige every soul cited to deliver a speech in return, or nobody would ever hold their peace again.
+If the character replies with just that line, no message bubble appears for it. Instead the Host posts a short note in the transcript, such as "the Host inclines his head as Marion waves the turn graciously by," marked as a turn pass. The floor then goes to the next character.
+
+The note also tells the character that a reply that only restates or agrees with what has already been said counts as having nothing to add, and that it should pass instead.
+
+### A remark followed by "nothing to add"
+
+Sometimes a character writes a real remark and then adds the pass line at the end. That is not a pass. Quilltap keeps the remark and removes the stray last line, so the transcript and the character's memories hold only what it actually said.
+
+### When a character is addressed directly
+
+If someone spoke to a character directly since it last spoke, its private note adds a caution to answer instead of passing. "Directly" means the character's name or alias used as address ("Marion, what do you think?", "Marion?"), or a whisper sent to it. Quilltap looks at the last 10 visible turns for this. Merely being mentioned in passing ("Marion's point was good") does not count.
 
 ### The stall guard
 
-A room where everyone passes would fall silent forever, so a single rule prevents it: when every *other* active character has already passed since the last real remark, the next speaker is **not** offered the option — the floor falls to them, and they must say something. This guarantees the conversation always finds its footing again.
+If every other active character has already passed since the last real remark, the next character is not offered the pass. It has to say something. This stops a room from going silent because everyone passed.
 
-## The Skip Button
+## The Skip button
 
-Whenever the composer will take your words as a character — your own, or one whose pen you have taken up for the evening — a small banner sits above it with a **Skip** button. It is there every time you *could* speak, not merely when the rotation has formally come round to you. When it is your character's turn, the banner says so: *"\<name\>'s turn — type as them, or skip to let someone else respond."* Between turns it reads *"Speaking as \<name\> — type, or skip to let someone else take the floor."* Either way, pressing Skip passes exactly as a character's pass does: the Host notes it, and the floor moves to the next character who is minded to speak. Should the conversation have been paused, a Skip lifts the pause first — a pass is, after all, an instruction to carry on without you.
+When the composer will send your words as a character (your own character, or one you have taken over by impersonating), a banner appears above it with a **Skip** button. It shows whenever you could speak, not only when it is your turn. The banner reads one of these:
 
-Because your passes feed the same stall guard as everyone else's, the Skip button quietly disappears — and a direct request is refused — when every other character has already passed and it truly falls to you to speak. The banner then reads *"Everyone else has passed — it falls to \<name\> to say something."*
+- "*Name*'s turn — type as them, or skip to let someone else respond." (It is that character's turn.)
+- "Speaking as *Name* — type, or skip to let someone else take the floor." (Between turns.)
+- "*Name*'s turn — switch the speaker to them to type, or skip to let someone else respond." (It is the turn of another character you control, and the composer is set to a different one.)
 
-## Turning It On or Off
+Pressing **Skip** records your pass as a Host note and moves the floor to the next character. It works the same as a character's pass. If the chat is paused (Manual), a skip grants exactly one turn to the next character and the room then goes quiet again. It does not lift the pause.
 
-Turn skipping is **on by default**. To change it for a single conversation, open the **Chat Sidebar → Visibility** drawer and toggle **Turn Skipping**. When it is off, no character is ever offered the pass option, and your Skip button behaves as it always did — the stall guard never blocks you.
+The **Skip** button also appears on your character's card in the **Participants** section of the chat sidebar.
 
-The setting travels with a conversation: it is preserved in `.qtap` exports and restored on import.
+In a chat that is not a group scene (see above), **Skip** still moves the floor but no Host note is posted. When every other character has already passed, the stall guard applies to you too. The **Skip** button disappears, a skip sent any other way is refused, and the banner reads "Everyone else has passed — it falls to *Name* to say something."
 
-## In Autonomous Rooms
+## Turn skipping on or off
 
-Passes work in autonomous character rooms just as they do in ordinary chats. A pass still consumes one turn from the run's budget — an autonomous room advances by counting turns, and a quiet turn is a turn all the same — and the stall guard keeps a room of reticent characters from looping endlessly.
+To change it for one chat:
+
+1. Open the chat sidebar and find the **Visibility** section.
+2. Switch **Turn Skipping** on or off.
+
+The switch appears only in chats with several characters. When it is off, no character is offered the pass, your **Skip** button always works, and the stall guard never blocks you. The setting travels with the chat in a `.qtap` export and is restored on import.
+
+## Autonomous rooms
+
+Passes work in autonomous rooms too. A pass still uses up one turn of the run's turn limit, and the stall guard keeps a room of quiet characters from looping forever. See [Autonomous Rooms](autonomous-rooms.md).
+
+## Common questions
+
+**A character passed every time and never talks.** Passing is a choice made by the model, and some models pass more than others. Nudge the character to make it speak (a nudge always gets a reply), or turn **Turn Skipping** off for the chat so that everyone must speak.
+
+**A character with something to say passed anyway.** The model judged that its reply would repeat the others. If you want a reply, nudge it or address it by name.
+
+**I don't see a Skip button.** It shows only when you control a character in the chat, and not when everyone else has passed. In a chat where all characters are LLM-controlled, there is nothing for you to skip.
+
+**There is no Turn Skipping switch.** It shows only in chats with more than one character.
 
 ## In-Chat Navigation
 
@@ -52,7 +87,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Multi-Character Chats](chat-multi-character.md) — How several characters share a scene
-- [Turn Manager](chat-turn-manager.md) — Who speaks next, and why
-- [Autonomous Rooms](autonomous-rooms.md) — Self-running character rooms
-- [Chat Sidebar](chat-participants.md) — The Visibility drawer and its toggles
+- [Chat Turn Manager](chat-turn-manager.md) — who speaks next, and why
+- [Multi-Character Chats](chat-multi-character.md) — how several characters share a scene
+- [Autonomous Rooms](autonomous-rooms.md) — chats that run without you
+- [Chat Sidebar](chat-participants.md) — the Visibility section and its switches

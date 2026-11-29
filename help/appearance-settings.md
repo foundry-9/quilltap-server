@@ -6,330 +6,115 @@ url: /settings?group=appearance
 
 > **[Open this page in Quilltap](/settings?group=appearance)**
 
-The Appearance group of Settings is where you customize how Quilltap looks and feels. Here you can change themes, select your preferred color mode (light/dark/system), reach the theme picker (open **Studio** and choose **Theme…**), and adjust sidebar width.
+The Appearance group in Settings controls how Quilltap looks. You can pick a theme (a complete set of colors, fonts and styles), choose light or dark mode, show a changing picture behind some pages, decide how character avatars appear in chats, and manage the tags you use to organize things.
 
-## Dynamic Backgrounds
+## Opening Appearance Settings
 
-The **Dynamic Backgrounds** card hangs a changing collage of your own generated pictures behind the home parlour, each project and each character. It is off until you switch it on, and it pays no attention to the theme. See [Dynamic Backgrounds](dynamic-backgrounds.md).
+1. Click **Settings** (the gear) at the bottom of the left rail.
+2. Choose **Appearance** in the group list on the left.
+3. The group has five cards: **Appearance**, **Dynamic Backgrounds**, **Avatar Settings**, **Calliope** and **Tags**. Click a card's title to open it.
 
-## Accessing Appearance Settings
+## Color Mode
 
-1. Click **Settings** (gear icon) on the rail
-2. Open the **Appearance** group in the left rail
-3. You'll see options for themes, color modes, and layout controls
+Open the **Appearance** card. Its first section, **Color Mode**, has three buttons:
 
-## Theme Selection
+- **Light** always uses light colors.
+- **Dark** always uses dark colors.
+- **System** follows your computer's light or dark setting. The button shows which one is in effect now, for example "System (dark)". This is the default.
 
-### Understanding Themes
+Click a button and the change applies at once and is saved. Theme cards show a **Dark** badge when the theme has a dark version.
 
-Quilltap includes a default theme, a set of bundled themes, and any `.qtap-theme` bundles you install:
+## Choosing a Theme
 
-- **Default theme** — Professional, clean design (always available)
-- **Bundled and installed themes** — Further designs, from the ones that ship with Quilltap to bundles you have added yourself
-- **Color modes** — Each theme can be viewed in light or dark mode
-- **Icons and small animations** — A theme may re-cut the icons themselves, and even the little flourishes that move
+A theme changes the colors, fonts and look of the whole interface. Below **Color Mode**, the **Theme** section shows one card per theme. The **Default** theme is always there and is labeled **Built-in**. Other themes are bundled with Quilltap or installed by you.
 
-### The Waiting Quill
+Each theme card shows:
 
-While a character gathers their thoughts — and again while the words are actually arriving — a small quill keeps you company. By default it rocks upon its nib, as though poised over the page mid-sentence.
+- the theme's name, a short description and a color preview
+- a badge for its source, and **Light** and **Dark** badges for the modes it supports
+- a check mark on the theme that is active now
+- a **Preview** button
 
-A theme is entitled to its own opinion on the matter. It may substitute its own mark and give it quite a different motion: **Madman's Box**, for instance, declines to write at all, and instead turns its ringed quill slowly through a full revolution, in the manner of a rotor idling in the corner of the cabin. Should you have asked your system to reduce motion, the quill holds admirably still in every theme.
+To switch themes, click a theme card. Quilltap applies it immediately and remembers your choice. To look first, click **Preview**. The preview shows how the theme looks in light and dark mode, and lets you apply it, export it as a `.qtap-theme` file, or, for themes you installed, uninstall it.
 
-### Viewing Available Themes
+### Switching Quickly
 
-In the Theme Selection section, you'll see:
-
-- **Theme cards** — Each theme displayed in a grid
-- **Color preview** — Sample colors for each theme
-- **Theme name** — What to call the theme
-- **Description** — What makes this theme unique
-- **Dark mode badge** — Whether the theme supports dark mode
-- **Active indicator** — A checkmark on the current theme
-
-### Designing a Theme of Your Own
-
-The **Design a theme** button at the head of the Theme section opens [Calliope's Atelier](theme-editor.md), where you may begin a theme from a blank canvas or a copy of one in your wardrobe, see the whole of Quilltap wear it while you choose its colours, and install it when it suits.
-
-### Selecting a Theme
-
-1. Browse the available themes
-2. Click on a theme card to select it
-3. The checkmark moves to show the new selection
-4. Your interface updates instantly with the new theme
-5. Your choice is saved automatically
-
-### Expanding Theme Details
-
-Some themes may have additional details:
-
-1. Click the theme card or the expand button
-2. See more information about the theme
-3. View color palette details
-4. Read a full theme description
-5. Click to collapse again
+You do not need to open Settings to change theme or color mode. Open **Studio** and choose **Theme…** on the left rail. Both places change the same setting. See [Theme Quick-Switcher](theme-quick-switcher.md).
 
 ### Installing More Themes
 
-To get more themes:
+Themes come as `.qtap-theme` bundle files.
 
-1. Click **Install Theme** on the Appearance card and choose a `.qtap-theme` file, or browse a theme registry from the same card
-2. The new theme appears on the shelf at once
+1. Click **Install Theme** at the top of the **Theme** section.
+2. Choose a `.qtap-theme` file. A `.zip` is accepted too.
+3. The new theme appears among the cards. If the install fails, the message says why.
 
-### Garments Left at the Door
+Below the theme cards you can also browse theme registries (online lists of themes), search them, and install a theme from one. You can add or remove registry sources there. Install themes only from sources you trust.
 
-A theme made for an earlier Quilltap — a version 1 bundle, or a theme supplied by a plugin — can no longer be worn. Rather than vanish without a word, it is listed beneath the shelf under **Garments Left at the Door**, with an explanation, a button to the Themes help page and, for a bundle, an **Uninstall** button. Nothing is removed unless you press it. Should the theme you had chosen be one of these, Quilltap returns to the Default theme and says so once. The [Themes](/settings?section=appearance) help page explains the particulars.
+### Designing Your Own Theme
 
-## Color Mode Selection
+Click **Design a theme** at the top of the **Theme** section to open Calliope's Atelier, the theme editor. You can start from a blank draft or from a copy of an existing theme, see all of Quilltap change as you edit, and install the result. The Atelier has an assistant, also named Calliope, that proposes changes for you. See [Calliope's Atelier](theme-editor.md) and [Making a Theme](making-a-theme.md).
 
-### What are Color Modes?
+### Themes That Cannot Be Used
 
-Color modes determine whether Quilltap uses light or dark styling:
+Some themes are made for an earlier version of Quilltap, such as version 1 theme bundles and themes supplied by a plugin. Quilltap cannot use them. They appear below the theme cards under **Garments Left at the Door**, with an explanation and a **Read the Themes help page** button. Bundles also get an **Uninstall** button. Nothing is deleted unless you click it. If the theme you were using is one of these, Quilltap goes back to the Default theme and tells you once. See [Themes](themes.md).
 
-- **Light Mode** — Bright backgrounds, dark text (daytime use)
-- **Dark Mode** — Dark backgrounds, light text (nighttime use)
-- **System** — Automatically matches your computer's setting
+## Dynamic Backgrounds
 
-### Available Modes
+The **Dynamic Backgrounds** card turns on a changing collage of your own generated pictures behind the homepage, each project and each character page. It is off until you switch it on, and it ignores the theme. See [Dynamic Backgrounds](dynamic-backgrounds.md).
 
-Below the theme cards, you'll see three color mode options:
+## Avatar Settings
 
-- **☀ Light** — Always use light colors
-- **☀ Dark** — Always use dark colors
-- **◐ System** — Follow OS preference (recommended)
+The **Avatar Settings** card controls the pictures that appear next to messages in chats. Changes save at once.
 
-### Choosing a Color Mode
+**Message Avatar Display** chooses when avatars appear:
 
-1. Find the color mode section
-2. Click the radio button or option for your preference
-3. The checkmark shows the current selection
-4. Your interface updates instantly
-5. Your choice is saved automatically
+- **Always Show Avatars** shows an avatar on every message. This is the default.
+- **Group Chats Only** is meant to show avatars only in chats with several characters. It does not work yet, and the card itself says it "will be implemented in the future". Today the Salon shows avatars only when **Always Show Avatars** is chosen, so this option behaves like **Never Show Avatars**.
+- **Never Show Avatars** hides avatars everywhere.
 
-### System Mode (Recommended)
+**Avatar Display Style** chooses the shape:
 
-System mode is recommended because it:
-
-- **Automatically switches** when your OS switches between light/dark
-- **Reduces manual switching** — You don't need to remember to change it
-- **Matches your environment** — Light during day, dark at night (on most systems)
-- **Consistent** — Same as your other applications
-
-### Manual Modes
-
-Choose Light or Dark mode manually if you:
-
-- **Always prefer one mode** — Regardless of time of day
-- **Don't want automatic switching** — Want consistent appearance
-- **Have custom OS settings** — Your OS doesn't switch automatically
-
-## Theme Quick-Switcher
-
-The theme picker is always at hand — no setting enables it. Open **Studio** and choose **Theme…** to switch themes or colour modes at any moment without opening Settings.
-
-See the [Theme Quick-Switcher help file](theme-quick-switcher.md) for detailed instructions.
-
-## Sidebar Width Control
-
-### Current Width Display
-
-The sidebar width control shows:
-
-- **Current width** — The current sidebar width in pixels (e.g., "280px")
-- **Visual indicator** — Shows your width compared to default
-- **Reset button** — Restore the default width if needed
-
-### Adjusting Width
-
-You can adjust sidebar width in two ways:
-
-#### Method 1: Drag the Resize Handle
-
-1. Position your cursor at the right edge of the sidebar
-2. The cursor changes to a resize cursor (↔)
-3. Drag left or right to adjust width
-4. Your preference is saved automatically
-
-#### Method 2: Via Settings
-
-1. In Appearance settings, find the sidebar width section
-2. See your current width
-3. Click the "Reset" button to restore default width (if you've customized it)
-4. Or use the drag method for precise control
-
-### Minimum and Maximum Widths
-
-- **Minimum** — Around 200px (keeps content readable)
-- **Maximum** — Adjustable based on your screen size
-- **Default** — Optimized for most use cases
-
-### Why Adjust Width?
-
-Adjust your sidebar width to:
-
-- **Add more space** — Make sidebar wider for easier reading
-- **See more content** — Narrow sidebar to view more main content
-- **Fit your screen** — Adapt to different screen sizes
-- **Customize layout** — Match your personal workflow
-
-### Resetting to Default
-
-1. Find the sidebar width section in Appearance settings
-2. Click **Reset to Default** (if available)
-3. Your sidebar returns to standard width
-4. Other settings unchanged
-
-## Layout Display Options
-
-### What This Section Shows
-
-The layout section may display:
-
-- **Current sidebar width** — Your selected width
-- **Collapse button location** — Where sidebar collapse button is
-- **Responsive indicators** — How layout adapts to screen size
-- **Visual preview** — How your current layout looks
-
-### Sidebar Collapse
-
-Your sidebar can be collapsed to show only icons:
-
-1. Look for the collapse button at the top of the sidebar
-2. Click to toggle between expanded and collapsed modes
-3. Collapsed mode saves space for main content
-4. Icons show labels on hover
-5. Your collapse preference is saved
-
-### A Word on Tooltips
-
-The little labels that appear when you rest the pointer on a button are Quilltap's own, not the browser's. They arrive after a short pause, and they take their leave the moment the pointer wanders elsewhere, you click anywhere, press **Esc**, or step away to another window. Reach a control by **Tab** and its label appears and stays put until you move on; a mouse click, or a dialog handing focus back to the button that opened it, summons no label at all. On a touch screen, a tap does not raise one.
-
-## Debug and Development Features
-
-### Development Settings (if visible)
-
-Some installations may show debug features:
-
-- **Theme state display** — Current theme information
-- **CSS variable testing** — Visual test of theme colors
-- **Configuration details** — Technical theme information
-
-These are useful for developers and are usually hidden in production.
+- **Circular** is the default.
+- **Rectangular (5:4)** shows avatars as rectangles.
 
 ## Calliope
 
-The **Calliope** card ([open it](/settings?section=calliope)) sets two things for the muse who attends the theme editor: **Calliope's engine**, the connection profile her conversations start on (your default unless you name another, and one that permits tool use), and **Let Calliope take up to … turns**, how many steps she may take on one request. What she does, and how her proposals are tried, kept and discarded, is in [Calliope's Atelier](theme-editor.md#calliope-herself).
+The **Calliope** card has two settings for the theme editor's assistant:
 
-## Preferences Are Saved Automatically
+- **Calliope's engine** is the connection profile her conversations start on. The choice **Use my default profile** uses your default. A profile you pick must allow tool use.
+- **Let Calliope take up to … turns** sets how many steps she may take on one request. Quilltap also stops her if she begins repeating herself.
 
-All Appearance settings are saved automatically:
+## Tags
 
-- **Theme choice** — Your selected theme
-- **Color mode** — Light/dark/system preference
-- **Quick-switcher state** — Enabled or disabled
-- **Sidebar width** — Your custom width
-- **Collapse state** — Expanded or collapsed sidebar
+The **Tags** card lets you change how each tag looks, such as its emoji, bold, italic and strikethrough styling and whether it shows only the emoji. See [Tags Customization](tags-customization.md) and [Tags](tags.md).
 
-Your preferences persist across sessions when logged in.
+## Keyboard and Motion
 
-## How Appearance Settings Work Together
+- The first time you press **Tab** on a page, a **Skip to content** link appears so that you can jump past the rail.
+- If your operating system is set to reduce motion, Quilltap's animations slow to a minimum in every theme.
 
-### Theme + Color Mode
+## If Something Goes Wrong
 
-The combination works as:
+### A theme I installed is missing
 
-1. **Select a theme** — Defines colors, fonts, component styles
-2. **Select a color mode** — Determines if those colors are light or dark
-3. **Both apply together** — Theme provides the design, color mode applies it
+Look under **Garments Left at the Door** below the theme cards. A theme made for an earlier version, or supplied by a plugin, is listed there instead of among the usable themes. If you installed a bundle yourself and it is not listed at all, install it again. A failed install shows the reason.
 
-For example:
+### Light and dark mode do not change
 
-- Earl Grey theme + Light mode = Earl Grey theme's light color palette
-- Earl Grey theme + Dark mode = Earl Grey theme's dark color palette
-- Same theme, different modes = Different appearance
+Check which button is selected. If **System** is selected, Quilltap follows your computer's setting, so change the setting there, or click **Light** or **Dark**. Reload the page if nothing changes.
 
-### Quick-Switcher + Settings
+### My choice does not stay
 
-- **Settings** — Full control and information
-- **Theme picker (Studio → Theme…)** — Faster switching without opening Settings
-- **Both ways work** — Changes in one are reflected in the other
-- **Choose your method** — Use whichever fits your workflow
+Quilltap stores the theme choice with your settings. If a change does not stick, reload and try again. Look for an error message at the top of the Appearance card.
 
-### Legibility and Motion
+### I cannot find a control for the sidebar width
 
-Every theme the house supplies — in light dress and dark — is held to the customary standard of legibility: ordinary text stands at least four and a half times brighter (or darker) than the ground beneath it, and focus rings and other signposts at least three. You will notice the consequences chiefly in the status colours. In light mode, success, warning and information messages wear a deeper shade so they may be read rather than merely glimpsed; in dark mode the red "delete" buttons and their green and blue cousins are lighter, with dark lettering upon them. Art Deco and Great Estate, finding gold lettering illegible on cream, now set their links and the active tab in bronze in light mode, and the gold focus ring in Art Deco is likewise burnished.
-
-Should you have asked your operating system to reduce motion, every theme now obliges — not only the default — and the various pulses, slides and spinners settle down to a single, nearly instantaneous gesture.
-
-Notices that appear in the corner (the little toasts announcing a save or a mishap) now wear the theme's own status colours and are read aloud by screen readers, and dialog boxes take the keyboard's attention when they open, keep it while they are open, and hand it back politely when they close.
-
-That courtesy now extends to every dialog in the house, not merely the principal few: each one announces itself to a screen reader by its title, keeps the Tab key circulating within its walls, closes at a touch of Escape, and returns you to the very button that summoned it. The floating Help and Console windows take your attention on opening but do not hold it hostage — the page behind them stays within reach of Tab, and Escape dismisses them wherever you happen to be, unless a proper dialog is open and has the prior claim.
-
-Nor need you reach for the mouse to open things. The name on a character card, a document store's title, a folder or a file in the Scriptorium's lists, an entry in the LLM log, a picture in a gallery and a document's title (to rename it) may all be reached with Tab and set going with Enter or the space bar.
-
-The very first press of Tab on any page now offers a **Skip to content** link, so the keyboard may bypass the sidebar entirely and land in the page proper. In the Salon, a screen reader is told each time a character replies, and Document Mode murmurs "Saved" when your work is safely put away. A whisper you are merely overhearing says so in words, not just in a paler ink, and the close buttons on workspace tabs have grown large enough to hit without squinting. Should your system be set to Windows High Contrast, the icons now keep their ink rather than vanishing into the page.
-
-The ring that marks where the keyboard has got to is now a reliable companion. It no longer vanishes from buttons that wear a little shadow (the red delete buttons on character cards were the chief absentees); its inner margin takes the colour of the page rather than a stark white band in dark mode; it survives Windows High Contrast; and a choice drawn as a card around a hidden radio button, such as picking a connection profile, now shows the ring on the card itself. The places where you drop a picture or a chat file to import it may likewise be reached with Tab and opened with Enter or the space bar, and the result of testing a connection is read aloud.
-
-The edges of text boxes, menus and other fields are now drawn firmly enough to be found at a glance in every theme, light and dark (Earl Grey's fields, formerly borderless, now wear a quiet grey rule). The little badges at the top right that report background work no longer fade to a ghost when idle; they keep their lettering legible and merely pale their colour, flashing it briefly when a task has come and gone. And in dark mode the photograph behind a page is hung a shade fainter, so the headings and greeting set upon it stay readable even over its brightest corners.
-
-## Troubleshooting Appearance Settings
-
-### Themes Won't Load
-
-**Problem:** A theme you expected is missing from the shelf
-
-**Solutions:**
-
-- Look under **Garments Left at the Door**: a theme made for an earlier Quilltap, or supplied by a plugin, is listed there instead
-- Refresh the page
-- If you installed the bundle yourself, install it again; a failed install says why
-
-### Color Mode Changes Don't Apply
-
-**Problem:** Switching between light/dark doesn't work
-
-**Solutions:**
-
-- Refresh the page
-- Check your internet connection
-- Make sure you're not in a special UI mode
-- Try switching themes to see if that works
-
-### Sidebar Width Won't Change
-
-**Problem:** Dragging the sidebar resize handle doesn't work
-
-**Solutions:**
-
-- Ensure you're grabbing the right edge of the sidebar
-- Look for the resize cursor (↔) before dragging
-- Try adjusting in the opposite direction slightly first
-- Refresh the page if stuck
-
-### Changes Not Saving
-
-**Problem:** Appearance settings don't persist
-
-**Solutions:**
-
-- Check your internet connection
-- Verify you're logged in
-- Try making the change again
-- Check if local storage is available in your browser
-- Look for browser console errors
-
-## Tips for Best Results
-
-1. **Try System mode** — Let your OS handle light/dark switching
-2. **Match your workflow** — Choose themes that match your creative style
-3. **Experiment** — Try different themes to find your favorite
-4. **Use the theme picker if you switch themes** — Studio → Theme… makes switching fast
-5. **Adjust sidebar width to your needs** — Find what's comfortable for you
-6. **Use both Settings and the Studio theme picker** — Each has advantages
+There is no sidebar width setting. The left rail has a fixed width. To change how wide the page content is, use the width toggle. See [Width Toggle](width-toggle.md).
 
 ## In-Chat Settings Access
 
-Characters with help tools enabled can read your current appearance settings during a conversation using the `help_settings` tool with `category: "appearance"`. This returns your theme preference, avatar display mode and style, tag styles, and sidebar width. Ask a help-tools-enabled character something like "What are my appearance settings?" and it will report back.
+Characters with help tools enabled can read your appearance settings with the `help_settings` tool and `category: "appearance"`. It returns your theme preference, avatar display mode and style, tag styles, sidebar width and dynamic backgrounds setting. Ask a help-enabled character, "What are my appearance settings?"
 
 ## In-Chat Navigation
 
@@ -337,16 +122,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?group=appearance")`
 
-## Related Help
+## Related Pages
 
-For more information, see:
-
-- [Themes](themes.md) — Complete guide to themes and color modes
-- [Dynamic Backgrounds](dynamic-backgrounds.md) — A changing collage of your pictures behind the home, project and character pages
-- [Theme Quick-Switcher](theme-quick-switcher.md) — The Studio theme picker in detail
-- [Calliope's Atelier](theme-editor.md) — Designing a theme with a live preview
-- [Making a Theme](making-a-theme.md) — A guided tour from a blank draft to a finished theme
-- [The Rail and Its Menus](navigation.md) — Information about the left rail
-- [Width Toggle](width-toggle.md) — Content width toggle button
-
-Appearance settings help you make Quilltap look exactly how you want it!
+- [Themes](themes.md) — How themes work, and which ones are supported
+- [Theme Quick-Switcher](theme-quick-switcher.md) — Switch theme and color mode from the rail
+- [Calliope's Atelier](theme-editor.md) — The theme editor
+- [Making a Theme](making-a-theme.md) — A guided tour of making your own theme
+- [Dynamic Backgrounds](dynamic-backgrounds.md) — A changing picture behind some pages
+- [Width Toggle](width-toggle.md) — Narrow or wide page content
+- [The Rail and Its Menus](navigation.md) — The left rail
+- [Settings](settings.md) — The Settings page

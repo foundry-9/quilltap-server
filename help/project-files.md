@@ -6,349 +6,134 @@ url: /prospero/:id
 
 > **[Open this page in Quilltap](/prospero)**
 
-Project files are documents, images, and other materials associated with a specific project. They provide context that the AI can access during conversations, enabling richer, more informed interactions.
+Project files are the documents, notes and pictures that belong to one project. The characters in the project's chats can list, read, search and (if you allow it) write them. Put your world bible, outlines, research and style guides here, and the characters can use them without you pasting anything into the chat.
 
-## What Are Project Files?
+Project files are stored in the project's own document store in the Scriptorium (Quilltap's file and document system). The **Files** card on the project page and the Scriptorium show the same store, so a file you see in one place is the same file in the other.
 
-Project files are:
+## What Goes Into a Project's Store
 
-- **Contextual** — Accessible to the AI in project chats
-- **Organized** — Grouped by project for easy management
-- **Searchable** — AI can find relevant files using semantic search
-- **Referenced** — AI can read and quote from your documents
+Files get into the store in several ways:
 
-Unlike the general shelves on the [Files](files.md) page, which belong to no project at all, project files are scoped to their project, helping focus the AI on relevant materials.
+- You upload them from the **Files** card.
+- You move or copy them from another store.
+- Chat attachments sent in a project chat are saved there.
+- Story backgrounds and images generated in a project chat are saved there.
+- Scenario files go in a `Scenarios/` folder, and wardrobe, inventory and Atlas items have folders of their own. See the pages for those features.
+- Characters write files there when they use tools such as `doc_write_file`.
 
-## The Project's Own Papers
+## The Four Files Every Project Has
 
-Every project now keeps four of its own documents at the very top of its store, penned and maintained by Quilltap itself:
+Each project's store always has four files at its top level. Quilltap creates and maintains them.
 
-- **`description.md`** — the project's description
-- **`instructions.md`** — the standing instructions handed to the AI in this project's chats
-- **`state.json`** — saved game and session state (inventory, counters, and the like)
-- **`properties.json`** — the project's settings (character roster, default tools, background preferences, and so on)
+| File | What it holds |
+|---|---|
+| `description.md` | The project's description |
+| `instructions.md` | The project instructions that every project chat receives |
+| `state.json` | The project state (counters, flags, inventory lists and similar data) |
+| `properties.json` | The project's settings, such as the roster and defaults |
 
-You may open and edit **`description.md`** and **`instructions.md`** right there in the Scriptorium, exactly as you would any other document — whatever you save becomes the project's description and instructions. The two `.json` papers hold structured data and are best adjusted through the project's ordinary settings, though they remain on view for the curious.
+You can open and edit `description.md` and `instructions.md` in the Scriptorium like any other document. Whatever you save becomes the project's description and instructions. Changing them in the project's settings rewrites the same files. Leave `state.json` and `properties.json` to the project page and its dialogs unless you know what you are doing. A broken `properties.json` can stop the project from loading.
 
-These four are looked after for you: a project always has them, and changing a project's description or instructions in the usual settings simply rewrites the matching file. (Behind the scenes, the project's row in the ledger keeps only its name and a pointer to this store — everything else lives in these papers.)
+## Adding Files
 
-## Supported File Types
+1. Open the project and find the **Files** card.
+2. Click **Upload Files**.
+3. Choose one or more files. The button shows progress such as "Uploading 2/5…" while it works.
 
-### Text Files
+The upload button accepts JPEG, PNG, GIF and WebP images, PDF, plain text, Markdown and CSV files. For other kinds of file, click **Browse All Files** and use **Upload here** inside the browser window. The browser takes any file type.
 
-Fully readable and searchable:
+A file you upload goes into the top folder of the store. If a file with the same name is already in the folder, the new file replaces it. The store holds one file per name in each folder, so rename a file first if you want to keep both.
 
-- **Plain Text** — `.txt` files
-- **Markdown** — `.md` files with formatting preserved
-- **CSV** — Data files readable as structured text
-- **JSON/XML** — Configuration and data files
+### Getting Files From Elsewhere
 
-### Documents
+To bring in a file that is already in Quilltap, such as one on the general Files shelves:
 
-Text extracted and made searchable:
+1. Find the file in its store (open **Library** and choose **Files** or **The Scriptorium**).
+2. Open the file's **⋮** menu and choose **Move to…** to move it, or **Copy to…** to keep a copy where it is.
+3. Pick the project's store (named `Project Files: ` followed by the project name) and a folder in it.
+4. Confirm.
 
-- **PDF** — Text content extracted from PDF documents
-- **Rich Text** — `.rtf` files converted to plain text
+To move a file between two projects, do the same from one project's store to the other's.
 
-**Note:** PDF extraction works best with text-based PDFs. Scanned documents may have limited text extraction.
+## The Files Card
 
-### Code Files
+The **Files** card shows the number of files and a list of the first ten, with a thumbnail, the file name, its size and its type. A line at the bottom says how many more there are. Click a file to preview it. The preview window has arrows to step through the files and a button to delete the file.
 
-Syntax-aware with language detection:
+## The File Browser
 
-- **JavaScript/TypeScript** — `.js`, `.ts`, `.jsx`, `.tsx`
-- **Python** — `.py` files
-- **Java** — `.java` files
-- **C/C++** — `.c`, `.cpp`, `.h`, `.hpp`
-- **And many more** — Most programming languages supported
+Click **Browse All Files** to open the **Project Files** window. It is the Scriptorium's folder browser, pointed at the project's store.
 
-### Images
+- Click a folder to go into it. Use the path across the top to go back.
+- **Search this store…** finds files by path.
+- **List** and **Pictures** switch between rows and large image tiles.
+- **New folder** makes a folder where you are. **Upload here** adds files to the current folder.
+- **Select** lets you tick several files to move, copy or delete at once.
+- Click a file name to open it in a viewer.
 
-Auto-described for AI understanding:
+Every file and folder has a **⋮** menu. On a file it offers **Open**, **Download**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…** (for an image, PDF or Word document) and **Delete**. See Scriptorium for the full tour.
 
-- **JPEG/PNG** — Common image formats
-- **GIF** — Including static GIFs
-- **WebP** — Modern web format
+Closing the window refreshes the **Files** card.
 
-Images are automatically described using your cheap LLM profile, making the description searchable and accessible to the AI.
+## Deleting Files
 
-### Other Files
+Delete a file from the preview window or from the **⋮** menu in the browser. Deletion is permanent. Quilltap has no trash to recover from. Deleting a folder deletes everything in it.
 
-- **Binary files** — Stored but content not readable
-- **Archives** — `.zip`, `.tar` stored but not extracted
-- **Media** — Audio/video files stored but not transcribed
+## How Characters Use Project Files
 
-## Adding Files to a Project
+A character in a project chat uses the file tools of the Scriptorium:
 
-### Upload New Files
+- `doc_list_files` lists what is in a folder.
+- `doc_read_file` reads a file. Other `doc_*` tools read a single heading or the frontmatter of a Markdown file.
+- `doc_grep` searches the text of files for a word or phrase.
+- `search_scriptorium` searches by meaning, so "healing magic" can find a page about "restorative spells".
+- `doc_write_file`, `doc_str_replace` and related tools create and edit files.
 
-1. Open the project
-2. Go to the **Files** section
-3. Click **Upload** button
-4. Select file(s) from your computer
-5. Files are uploaded and associated with the project
+Reading a file puts its text into the character's context (the text the model can see). A very large file uses a lot of that space and costs more tokens (the pieces of text a model is billed by). Split large documents into focused files so a character can read just the part it needs.
 
-### Drag and Drop
+Pictures are described by a model when they arrive, and the description is searchable. This uses a model call, which may cost money depending on your provider. See Using Files with AI for the full tool list and examples.
 
-1. Open the project page
-2. Drag files from your computer
-3. Drop onto the Files section
-4. Files are uploaded automatically
+### Who May Use Them
 
-### Multiple File Upload
+By default every character in a project chat may use the project files. If the project is set to roster only, only the characters on the roster may. See Project Characters.
 
-1. Click **Upload** button
-2. Hold **Ctrl** (Windows) or **Cmd** (Mac)
-3. Select multiple files
-4. All selected files are uploaded
+A document can also carry its own rules in frontmatter (settings written at the top of a Markdown file), such as `character_read: false` to hide it from characters. See The Scriptorium for the list.
 
-### From Existing Files
+## Tips for Organizing
 
-If you have files in your general library:
+- Use clear names. `magic-system-rules.md` helps a character and you more than `notes.txt`.
+- Use folders such as `World/`, `Characters/` and `Plot/`.
+- Keep each file on one topic. Short files search better and cost less to read.
+- Use Markdown for notes. Characters can read it by heading.
+- Delete outdated files, so a character does not quote an old version of your world.
+- Text-based PDFs work well. Scanned PDFs may give little or no text.
 
-1. Go to the **Files** page
-2. Find the file you want to associate
-3. Click **Move** or **Associate with Project**
-4. Select the target project
-5. File is now a project file
+## Linking More Document Stores
 
-## Viewing Project Files
-
-### Files Section
-
-On the project page, the Files section shows:
-
-- **File Name** — Original filename
-- **File Type** — Category and MIME type indicator
-- **Size** — Formatted as B, KB, or MB
-- **Date** — When the file was added
-
-### File Preview
-
-Click a file to preview:
-
-- **Text/Markdown** — Formatted content display
-- **Code** — Syntax-highlighted source
-- **PDF** — Page-by-page viewer
-- **Images** — Full-size display
-- **Other** — File information and download option
-
-### Browse All Files
-
-Click **Browse All** to open the full file browser:
-
-- See all project files in list or grid view
-- Sort by name, date, size, or type
-- Search within project files
-- Bulk actions available
-
-## Managing Project Files
-
-### Removing Files
-
-To remove a file from a project:
-
-1. Find the file in the Files section
-2. Click the **X** or **Remove** button
-3. Confirm removal
-
-**Note:** This removes the project association. The file itself is not deleted and remains in your file library.
-
-### Deleting Files
-
-To permanently delete a file:
-
-1. Open file preview or file browser
-2. Click **Delete** button
-3. Confirm deletion
-
-**Warning:** This permanently removes the file from the system.
-
-### Renaming Files
-
-1. Open file preview
-2. Click the filename or **Rename** option
-3. Enter new name
-4. Save changes
-
-### Moving Files Between Projects
-
-1. Open the project's store in the [Scriptorium](mount-points.md#browsing-a-store) and find the file
-2. Open its ⋮ menu and choose **Move to…** (or **Copy to…** to leave one behind)
-3. Pick the other project's store — or **Quilltap Uploads**, for the general shelves on the [Files](files.md) page — and a folder within it
-4. Confirm the move
-
-## How AI Uses Project Files
-
-### Automatic Access
-
-When chatting in a project, the AI can:
-
-1. **List Files** — See what's available in the project
-2. **Read Files** — Access full content of text, code, or documents
-3. **Search Files** — Find relevant files semantically
-
-### Example Interaction
-
-**You:** "What does the magic system doc say about healing spells?"
-
-**AI's Process:**
-1. Uses `doc_grep` with query "healing spells" across the project's document store
-2. Finds `magic-system.md` with matching hits
-3. Uses `doc_read_file` to get the surrounding content
-4. Responds with information from your document
-
-### File Content in Context
-
-When AI reads a file, it receives:
-
-- **Text Files** — Full text content
-- **Code Files** — Source code with language hint
-- **Markdown** — Formatted content
-- **Images** — Auto-generated description
-- **PDF** — Extracted text content
-
-### Semantic Search
-
-The AI searches files using meaning, not just keywords:
-
-- "healing magic" finds content about "restorative spells"
-- "character background" finds "protagonist history"
-- Relevance scores help AI prioritize results
-
-## File Organization
-
-### Recommended Structure
-
-Organize project files by purpose:
-
-```
-Project: Eldoria Novel
-├── World Building
-│   ├── magic-system.md
-│   ├── geography.md
-│   └── history.md
-├── Characters
-│   ├── protagonist-bio.md
-│   └── antagonist-notes.md
-├── Plot
-│   ├── outline.md
-│   └── chapter-summaries.md
-└── Research
-    ├── medieval-weapons.pdf
-    └── castle-architecture.md
-```
-
-**Note:** Folder structure is conceptual — use filenames or prefixes to organize.
-
-### Naming Conventions
-
-Good file names help the AI find content:
-
-**Clear and Descriptive:**
-- `magic-system-rules.md`
-- `character-aria-backstory.md`
-- `world-map-description.md`
-
-**Avoid Vague Names:**
-- `notes.txt` (too generic)
-- `doc1.md` (no context)
-- `stuff.md` (meaningless)
-
-### File Size Considerations
-
-**Optimal Sizes:**
-- Text files: Any size (split very large files for better search)
-- Documents: Under 10MB recommended
-- Images: Standard web sizes
-
-**Large Files:**
-- May take longer to process
-- Consider splitting into logical sections
-- AI reads full content, affecting token usage
-
-## Best Practices
-
-### For World Building
-
-- Keep lore documents updated as world evolves
-- Use consistent formatting for easy AI parsing
-- Break large documents into focused topics
-- Include example scenarios or Q&A sections
-
-### For Character Development
-
-- Maintain character sheets with key details
-- Include relationship maps if relevant
-- Document character arcs and growth
-- Add example dialogue for voice reference
-
-### For Writing Projects
-
-- Upload outlines and plot summaries
-- Include style guides if applicable
-- Add research materials as reference
-- Keep revision notes separate from final drafts
-
-### General Tips
-
-- Use markdown for formatted documents
-- Keep files focused on single topics
-- Update files as your project evolves
-- Remove outdated files to reduce confusion
+The **The Scriptorium** card on the project page lists other document stores linked to the project, such as a research folder shared by several projects. Click **Link Document Store**, choose a store, and click **Link**. Click the **×** on a store to unlink it. A linked store's files are available to the project's characters in the same way.
 
 ## Troubleshooting
 
-### File not appearing in project
+### I uploaded a file and cannot see it
 
-**Causes:**
-- Upload still in progress
-- File association failed
-- Viewing wrong project
+- Wait for the upload to finish. The button shows progress.
+- Reload the page if the card still shows the old count.
+- Check you are in the right project.
+- If the file type is not accepted by **Upload Files**, use **Browse All Files** and **Upload here**.
 
-**Solutions:**
-- Wait for upload to complete
-- Refresh the page
-- Verify you're in the correct project
-- Re-upload if necessary
+### A character says the file does not exist
 
-### AI not finding file content
+- The character may be off the roster. See Project Characters.
+- The file's frontmatter may say `character_read: false`.
+- A new file may not be indexed yet. Searching by meaning only finds files after they have been indexed. `doc_list_files` works at once.
+- Ask the character to list the files first so it knows the exact name.
 
-**Causes:**
-- File type not readable
-- Content not indexed yet
-- Search terms don't match
+### A new upload replaced an old file
 
-**Solutions:**
-- Check file type is supported
-- Wait for indexing (especially for new files)
-- Try different search terms
-- Ask AI to list files first
+Files in a folder are unique by name. Rename the existing file or upload into a different folder.
 
-### File preview not working
+### I deleted a file by mistake
 
-**Causes:**
-- Unsupported file type
-- File corrupted
-- Browser issue
-
-**Solutions:**
-- Try downloading the file instead
-- Re-upload the file
-- Try different browser
-- Check file opens locally
-
-### Can't delete or remove file
-
-**Causes:**
-- File in use
-- Permission issue
-- UI not responding
-
-**Solutions:**
-- Wait for any active operations
-- Refresh and try again
-- Check file associations
+There is no recovery inside Quilltap. Restore from a backup if you have one. See System Backup and Restore.
 
 ## In-Chat Navigation
 
@@ -358,10 +143,12 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Projects Overview](projects.md) — Main project documentation
+- [Projects Overview](projects.md) — The project page
 - [Project Chats](project-chats.md) — Conversations in projects
-- [Project Settings](project-settings.md) — Storage and configuration
-- [Files Management](files.md) — General file operations
-- [File Uploads](file-uploads.md) — Upload procedures
-- [Files with AI](files-with-ai.md) — AI file access
-
+- [Project Characters](project-characters.md) — Who may use the files
+- [Project Settings](project-settings.md) — Instructions and defaults
+- [The Scriptorium](scriptorium.md) — Document stores in general
+- [Files Management](files.md) — The general file shelves
+- [File Uploads](file-uploads.md) — All the ways to add a file
+- [Files with AI](files-with-ai.md) — The tools characters use on files
+- [System Backup and Restore](system-backup-restore.md) — Recovering lost data

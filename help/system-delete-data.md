@@ -6,306 +6,84 @@ url: /settings?section=delete-all-data
 
 > **[Open this page in Quilltap](/settings?section=delete-all-data)**
 
-The Delete All Data tool permanently removes your entire Quilltap account and all associated data.
+**Delete All Data** erases the content of your Quilltap instance in one step: characters, chats, memories, files and more. Use it when you want to start over with an empty Quilltap, or to remove your data before you uninstall or pass on the computer. It cannot be undone, and Quilltap has no recycle bin for it, so read this page before you use it.
 
-## ⚠️ Warning - This Action Is Permanent
+To find it, go to **Settings** and open the **Security** group. The **Delete All Data** card is under the **Advanced** divider at the bottom of the group.
 
-**Deleting data:**
+## Before you delete
 
-- Cannot be undone
-- Removes all your information from the system
-- Data is permanently deleted (not recoverable)
-- Should only be done if you're certain
+If there is any chance you will want something back, save it first.
 
-**Before proceeding, create a backup** if you might want this data in the future.
+1. Make a full backup. Go to the **Data & Maintenance** group and use the **Backup & Restore** card. Keep the downloaded `.zip` somewhere outside Quilltap's data folder. Delete All Data also removes any `.zip` files in your Quilltap file library, such as backups kept there.
+2. Export anything you want to share or reuse on its own, such as a favorite character, with **Import / Export**.
+3. Write down anything only you know, such as the API keys that you will need to enter again. API keys are deleted and are not in backups.
 
-## What Gets Deleted?
+## What is deleted
 
-A complete data deletion removes:
+Delete All Data removes:
 
-**Chat & Message Data**
+- All chats and messages, and chat settings.
+- All characters, including their vaults, images and memories.
+- All memories.
+- All uploaded files, images and folders.
+- Projects, tags, groups, and your own prompt templates and roleplay templates.
+- Connection, image and embedding profiles, and the API keys stored in them.
+- Your document stores in the Scriptorium and their contents. A store that points at a folder on your disk (a filesystem or Obsidian store) is removed from Quilltap, but the files in that folder are not touched.
+- The LLM request logs and the Log (entries characters wrote with their log tool), annotations, and text replacement rules.
+- Backup `.zip` files kept in Quilltap's file library.
 
-- All chats and conversations
-- All messages and replies
-- Chat settings and configurations
+Archived-character bundles are the one thing you can choose to keep. See the section on archived characters below.
 
-**Characters**
+## What is not deleted
 
-- All character profiles
-- Character configurations
-- Character images
-- All character-specific data
+- The encryption key file (`quilltap.dbkey`) and your passphrase, so the instance still opens the same way.
+- Installed plugins and instance-wide settings.
+- Backups you downloaded to your own computer.
+- Quilltap itself. The program stays installed.
 
-**Memories**
+This is a data wipe. It does not remove your instance or its folders, and it does not uninstall Quilltap. To remove those, delete the data directory yourself. The Data Directory page lists where it is.
 
-- All extracted memories
-- Memory metadata
-- Memory relationships
-- Memory analysis data
+## How to delete everything
 
-**Files & Media**
+1. Go to **Settings** and open the **Security** group.
+2. Scroll to the **Advanced** divider and find the **Delete All Data** card.
+3. Click **Delete All Data**. A dialog opens and shows what will be deleted, with counts for characters, chats, projects, tags, files, memories, API keys and backups, and a total.
+4. If archived-character bundles exist, a checkbox offers to keep them. It is ticked by default.
+5. Click **Continue**. The button is disabled if there is nothing to delete.
+6. Type `DELETE` in the box. Typing is converted to capitals. The **Delete Everything** button stays disabled until the box reads `DELETE`.
+7. Click **Delete Everything**. Keep the browser tab open while Quilltap works. A large instance can take several minutes.
+8. When the dialog says **Deletion Complete**, click **Done**. The page reloads so nothing on screen shows data that is gone.
 
-- All uploaded files
-- All images
-- All media attachments
-- File organization and tags
+Click **Cancel** (or **Back** on the second step) to stop. Nothing is deleted until you click **Delete Everything**.
 
-**Settings & Profiles**
+## Keeping archived-character bundles
 
-- Connection profiles
-- Image generation profiles
-- API keys and credentials
-- Embedding profiles
-- User preferences
+When a character is archived, Quilltap packs its mail, photos, memories and other items into an encrypted `.qtap` bundle and stores it. The dialog offers **Leave the archived-character bundles on the shelf**, with the number of files, and it is ticked by default.
 
-**Templates & Prompts**
+Only the bundle files survive. The archived character's record is deleted along with everything else, so you cannot wake a kept bundle with Rehydrate. It is a loose bundle that you can import with the normal character import. Each bundle is sealed with your passphrase, not with anything in the deleted databases, so it still opens after the wipe. Untick the box to delete the bundles too.
 
-- Roleplay templates
-- System prompts
-- Saved prompts
-- Template configurations
+## After the deletion
 
-**Organization**
+You are left with an empty Quilltap. You can start fresh, importing characters and chats you exported, or restore a backup with **Restore from Backup**. Your API keys are gone, so add them again in new connection profiles before you chat.
 
-- Tags and categories
-- Projects
-- Collections
-- Custom organization
+If you deleted by accident, the only way back is a backup or export file that you still have. Without one, the data cannot be recovered. Physical database copies in the `data/backups/` folder may still exist, since this tool does not clear them. See the Database Protection page for restoring from them.
 
-**Account Data**
+## If something goes wrong
 
-- Account information
-- Login history
-- API keys
-- Sync data
-- All account settings
+**The Continue button is greyed out.**
+Quilltap found nothing to delete, or the preview is still loading. If the preview failed to load, the dialog shows an error. Close it and try again.
 
-**Backups**
+**Delete Everything is greyed out.**
+The box must read exactly `DELETE`.
 
-- Stored backups (cloud and local)
-- Export files
-- Recovery data
+**The deletion failed.**
+The dialog shows an error and returns to the confirmation step, and Quilltap logs the details. Some data may already be gone. Try again, and if it keeps failing, check the log in the instance's `logs` folder.
 
-**Archived-character bundles** are the one exception, and only if you ask. See
-[Sparing the Archive Shelf](#sparing-the-archive-shelf) below.
+**I only want to remove some things.**
+Delete individual chats, characters or files from their own screens, or use **Replace Existing Data** in a restore if you want to swap everything for a backup. Delete All Data is for starting from nothing.
 
-## Deleting Your Data
-
-**Important:** Take time to consider if you really want to delete everything.
-
-### Step-by-Step
-
-1. **Go to the Settings page, and open the *Security* group** (`/settings?section=delete-all-data`)
-
-2. **Find the Delete All Data card** (it keeps to the Advanced fold of the group)
-
-3. **Click "Delete All Data"** button
-
-4. **Preview what will be deleted**
-   - Dialog shows summary of what will be removed
-   - Lists counts of characters, chats, files, etc.
-   - Shows storage space that will be freed
-   - If any archived-character bundles are on the shelf, a checkbox offers to
-     spare them (ticked by default — see below)
-   - Review carefully
-
-5. **Understand the consequences**
-   - Read the warning message
-   - Understand it cannot be undone
-   - Confirm you're ready
-
-6. **Confirm deletion**
-   - You're asked to type a confirmation phrase
-   - Typing confirms you understand consequences
-   - Button remains disabled until you type confirmation
-   - This prevents accidental deletion
-
-7. **Click "Permanently Delete"**
-   - Final confirmation
-   - Deletion begins
-   - May take several minutes
-
-8. **Deletion in progress**
-   - System deletes all data
-   - Shows progress
-   - Don't close browser tab during deletion
-
-9. **Deletion complete**
-   - Account is now empty
-   - All data permanently removed
-   - Closing the dialog (Done, the X, Escape or a click outside) reloads the page, so no list, picker or sidebar goes on showing what was deleted
-
-## Sparing the Archive Shelf
-
-When a character is archived, its correspondence, photographs, memories and
-sundry effects are packed into an encrypted `.qtap` bundle and set on the
-shelf. The Delete All Data dialog, upon noticing such bundles, offers a
-checkbox — **ticked by default** — to leave them where they stand while the
-rest of the establishment is cleared out.
-
-Be clear-eyed about what survives: the bundle *file*, and nothing else. The
-archived character's own record perishes with every other record, so a spared
-bundle cannot simply be woken with the Rehydrate action afterward — it is a
-loose bundle, importable through the ordinary character import like any
-travelling `.qtap`. Because each bundle is sealed under your passphrase (never
-under anything stored in the databases being deleted), it remains perfectly
-openable after the wipe.
-
-Untick the box, and the shelf is swept bare along with everything else.
-
-## Before Deleting: Checklist
-
-**Create backups:**
-
-- ☐ Full backup created and saved
-- ☐ Important data exported
-- ☐ Files downloaded locally
-- ☐ Backups stored safely
-
-**Say goodbye to data:**
-
-- ☐ Screenshot important information
-- ☐ Export chats you want to keep
-- ☐ Download character definitions
-- ☐ Note important settings
-
-**Inform others:**
-
-- ☐ Notify team members if shared instance
-- ☐ Transfer responsibilities
-- ☐ Archive shared data
-- ☐ Update any documentation
-
-**Final preparation:**
-
-- ☐ Ensure you have access to backups
-- ☐ Double-check file downloads
-- ☐ Document any setup that took time
-- ☐ Take final screenshots if needed
-
-## Why You Might Delete Data
-
-**Normal reasons:**
-
-- You're done with this Quilltap instance
-- Starting fresh with new instance
-- Cleaning up for security
-- Uninstalling Quilltap completely
-- Privacy/data minimization
-
-**Not recommended for:**
-
-- Clearing temporary data (just delete individual items instead)
-- Removing specific chats (delete them individually instead)
-- Removing characters (delete them individually instead)
-- Making space (use individual deletion instead)
-
-## After Deleting
-
-**What happens after deletion:**
-
-- Your account still exists but is empty
-- You can log back in to an empty instance
-- You can delete the account entirely if desired
-- Or start fresh with new characters/chats
-
-**Recovering after deletion:**
-
-- If you have a backup, you can restore it
-- Otherwise, data is unrecoverable
-- Exports can be re-imported to restore specific data
-- Contact support if deletion was accidental
-
-## Accidental Deletion Recovery
-
-**If you accidentally delete your data:**
-
-1. **Contact support immediately**
-   - Provide account details
-   - Explain what happened
-   - Request recovery if possible
-
-2. **Check for backups**
-   - Do you have a backup file?
-   - Can backup be restored?
-   - Is backup complete?
-
-3. **Restore from backup**
-   - If backup exists, data may be recoverable
-   - Use Backup & Restore tool
-   - May take time to recover
-
-4. **Re-import from exports**
-   - If you have export files, re-import them
-   - May lose data added since export
-   - Better than complete loss
-
-**Important:** Data recovery is not guaranteed. Always backup first.
-
-## Alternatives to Full Deletion
-
-**If you don't want everything:**
-
-**Delete individual items:**
-
-- Delete specific chats one at a time
-- Delete specific characters
-- Remove specific memories
-- Clear specific files
-
-**Clear data by category:**
-
-- Delete all chats but keep characters
-- Delete memories but keep chats
-- Clear files but keep everything else
-- Remove specific types of data
-
-**Archive instead:**
-
-- Export data to backup file
-- Don't delete, just store offline
-- Can re-import later if needed
-- Keeps data safe but hidden
-
-**Start fresh gradually:**
-
-- Create new characters
-- Start new chats
-- Ignore old data
-- Gradually transition without deletion
-
-## Billing & Account Deletion
-
-**After data deletion:**
-
-- Active subscription continues
-- Backups may still incur storage costs
-- You can cancel subscription
-- Contact billing if questions
-
-**To delete account entirely:**
-
-- Contact support
-- Provide account details
-- Request account deletion
-- Usually permanent
-- May have grace period
-
-## Privacy & Data Deletion
-
-**GDPR & Data Rights:**
-
-- You have right to data deletion
-- Deletion is permanent
-- Complies with privacy regulations
-- Contact support for compliance documentation
-
-**Data retention:**
-
-- We can't recover deleted data
-- Logs may be retained briefly
-- Backups are deleted if not manually kept
-- Some audit trails may be kept for compliance
+**I deleted my data but my passphrase is still required.**
+The key file and passphrase are not part of the wipe. Change or remove the passphrase on the **Encryption Passphrase** card.
 
 ## In-Chat Navigation
 
@@ -313,8 +91,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=delete-all-data")`
 
-## Related Topics
+## Related Pages
 
-- [System Tools](system-tools.md) - Overview of all system tools
-- [Backup & Restore](system-backup-restore.md) - Creating backups before deletion
-- [Import & Export Data](system-import-export.md) - Exporting before deletion
+- [Backup & Restore](system-backup-restore.md) — make a backup before deleting, or restore afterward
+- [Import & Export Data](system-import-export.md) — save individual items first
+- [Database Protection](database-protection.md) — the key file, the passphrase and automatic database copies
+- [Data Directory](data-directory.md) — where Quilltap keeps its files on disk
+- [System Tools](system-tools.md) — overview of the maintenance tools

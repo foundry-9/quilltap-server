@@ -6,177 +6,125 @@ url: *
 
 > **[Open this page in Quilltap](/)**
 
-The search bar is your powerful tool for finding anything across Quilltap quickly. Located at the top center of the page, it helps you discover chats, characters, messages, documents, tags, and memories in seconds.
+The search bar at the top of Quilltap finds chats, characters, messages, documents, tags and memories from one place. When a Salon chat (Quilltap's chat screen) is open, it also searches inside that chat first and highlights your words in the transcript. Use it to find something you remember saying, jump to a character, or open a document without browsing.
 
-## How to Search
+## Start a search
 
-### Getting Started
+- Click the search bar and type, or press **Cmd+K** (Mac) or **Ctrl+K** (Windows and Linux) from anywhere in Quilltap.
+- Type at least 2 characters. Results appear after a short pause. Press **Enter** to search immediately.
+- On a narrow screen (a phone, for example), the bar becomes a search icon. Tap it to open a full-screen search.
+- Press **Escape** once to close the results, and again to clear the search. The **×** at the end of the bar clears it too.
+- Use the arrow keys to move through results, and **Enter** to open one.
 
-- **Click the search bar** to open it and start typing
-- **Use the keyboard shortcut** — Press **Cmd+K** (Mac) or **Ctrl+K** (Windows/Linux) from anywhere in Quilltap to focus the search bar instantly
-- **Type your query** — Start searching with 2 or more characters
+## What each category searches
 
-### Search Types
+| Category | What it matches |
+|---|---|
+| **Chats** | Chat titles. |
+| **Characters** | Character names and descriptions. |
+| **Messages** | The words of messages you and your characters wrote, in any chat. |
+| **Documents** | Document names, folders and the text inside them, across your document stores. |
+| **Tags** | Tag names. |
+| **Memories** | The summaries of memories in every character's Commonplace Book (long-term memory). |
 
-The search bar searches across six categories:
+Search is not case-sensitive: "alice" finds "Alice". It matches words and phrases you type, not meanings. It finds "manifesto" but not "declaration of principles". Searching by meaning is something your characters do with their own tools; see [The Scriptorium](scriptorium.md).
 
-1. **Chats** — Find conversations by title
-2. **Characters** — Locate characters by name or description
-3. **Messages** — Find what was actually said, inside any conversation. Searched through a proper index, so the answer arrives before your finger leaves the key
-4. **Documents** — Find documents in any of your document stores, by name, by folder, or by what is written inside them
-5. **Tags** — Search for content tagged with specific keywords
-6. **Memories** — Find stored memories and notes from conversations
+## Read the results
 
-Each category has a chip in the full search dialog; switch one off and the search obligingly stops looking there.
+The dropdown shows up to 20 results, grouped by category, with a count for each category. Results are ordered by how closely they match: a result whose whole text is exactly what you typed comes first, then results that contain your text as typed, then looser matches. Within each group the most recently updated comes first. Click a category's count to see everything in that category.
 
-### Searching the Conversation in Front of You
+Choose **See all results →** to open the full search dialog. It has a chip for each category; click a chip to turn that category off or on, so you search only where you want. The dialog loads more results as you scroll.
 
-When a Salon conversation is open — and, in a split workspace, it is the pane you last touched — the search bar looks there **first**. The placeholder says as much ("Search this chat & all…"), and the results arrive in two parcels:
+Click a result to open it:
 
-- **This conversation** — every message and announcement you can see in the open chat that contains your words, newest first, each with its speaker, its moment, and a little excerpt. A message that says it more than once is marked with a count.
-- **Everywhere** — the ordinary search across all six categories, beneath.
+- A **Chat** or **Character** result opens that chat or character.
+- A **Message** result opens the chat scrolled to that message, which flashes briefly. If you cannot see the message, it may be a whisper meant for other participants. The chat sidebar has a **Show all whispers** button.
+- A **Memory** result opens the character's memories.
+- A **Tag** result tries to open `/gallery?tag=` followed by the tag name. That page does not exist in this version, so a tag result is useful for confirming a tag's name but does not take you anywhere useful. To work with a tag, see [Tags](tags.md).
+- A **Document** result opens the document in Document Mode (see below).
 
-Choose a line from *This conversation* and the Salon scrolls to it — to the **top** of that message, so a long speech may need a little further scrolling to reach the passage itself — and the message flashes briefly to show you where you have landed. An announcement folded down to a chip is unfolded first, so its text is actually on the page.
+## Search inside the open chat
 
-Meanwhile, **every visible occurrence of your words is highlighted** throughout the transcript, and it stays so for as long as the words remain in the search bar — including in messages that scroll into view later and in replies still being written. Your query stays put after you choose a match, so the next one is a single click away.
+When a Salon chat is open, and in a split workspace the pane you touched last, the placeholder reads "Search this chat & all…" and the results come in two parts:
 
-To put the highlighter down:
+- **This conversation**: messages and announcements you can see in the open chat that contain your words, newest first, with who said it, when, and an excerpt. The dropdown lists the 5 newest and shows a count such as 5/12 when there are more; the full search dialog (**See all results →**) lists up to 50. A ×2 style count appears on a message that contains your words more than once.
+- **Everywhere**: the normal search across all categories.
 
-- Press **Escape** once to close the results, and **again** to clear the search (and the highlighting with it), or
-- Click the little **×** at the end of the search bar.
+Choose a line under **This conversation** and the Salon scrolls to the top of that message and flashes it. A long message may need a little more scrolling to reach the passage. An announcement that is folded into a small chip is unfolded first.
 
-A few particulars:
+While your words are in the search bar, every visible occurrence in the transcript is highlighted, including messages that scroll into view later and replies still being written. The query stays in the bar after you pick a match, so the next match is one click away. To remove the highlighting, press **Escape** twice or click the **×**.
 
-- It searches only what you can **see**: whispers hidden from you stay hidden, and a regenerated reply is searched in whichever version is showing.
-- It reads what was *written*, not how it was dressed: `fine morning` finds *a **fine** morning*. It matches any run of letters, so `walk` does find *sidewalk* here, unlike the Messages category below.
-- Tool payloads are not searched; they are paperwork, not conversation.
-- A phrase split across formatting (half of it in bold, say) is still listed among the results, but the highlighter may not paint it on screen.
-- In the full search dialog, **This conversation** has a chip of its own beside the six categories; switch it off and the dialog searches only everywhere else.
+Details:
 
-### Opening a Document from Search
+- It searches only what you can see. Whispers hidden from you stay hidden, and a regenerated reply is searched in whichever version is showing.
+- It searches the text as written, not the formatting. `fine morning` finds "a **fine** morning". It matches any run of letters, so `walk` also finds "sidewalk" here.
+- Tool payloads are not searched.
+- If a phrase is split across formatting, such as half of it in bold, it is listed but the highlight may not show on screen.
+- In the full search dialog, **This conversation** is a chip of its own beside the categories. Turn it off to search only everywhere else.
 
-Click a document result and it opens in Document Mode — but *where* it opens depends on what you were doing at the time, which is rather the point:
+## Open a document from search
 
-- **If you have a conversation in front of you**, the document opens **in that conversation**, precisely as though you had summoned it from the composer's document picker. The Librarian announces the arrival, and your characters see every subsequent save. This is deliberate: a document opened at the table is a document everyone at the table can see.
-- **If you have no conversation in front of you**, the document opens in **standalone Document Mode** — no conversation attached, no announcement made, and not a whisper to anybody about anything you write there.
+Clicking a **Document** result opens it in Document Mode. Where it opens depends on what you are doing.
 
-Middle-click (or "open in new tab") always takes the discreet standalone route, whatever else is on your screen.
+- **A chat is open:** the document opens in that chat, as if you had picked it from the composer's document picker. The Librarian (the system sender for Document Mode events) posts a note in the chat saying so, and your characters see your later saves.
+- **No chat is open:** the document opens on its own, in standalone Document Mode. No chat is told about it.
+- **Middle-click, or "open in new tab":** always the standalone route, whatever else is on screen.
 
-### Using Search Results
+## What the document search reaches
 
-As you type, you'll see:
+- Only documents in enabled document stores are searched, and only ones that can be opened and edited: Markdown, plain text, JSON and JSONL. PDFs, Word files, photographs and other binary files are not searched.
+- A new file's text may not be searchable for a moment while it is being read.
+- Character vaults are searched, but archived characters' vaults are not.
+- Documents marked as hidden from characters (`character_read: false` in the file's frontmatter) are still found by you.
+- Up to 100 document matches are returned.
 
-- **Result previews** — A dropdown showing matching items
-- **Result counts** — How many results match in each category
-- **Result categories** — Items grouped by type (chats, characters, messages, documents, tags, memories)
-- **View all option** — Click "View all" under any category to see the complete list
+## How message search treats your words
 
-Click any result to navigate directly to it. A **Message** result opens its conversation scrolled to that very message (to the top of it), which flashes briefly so you know where you have fetched up. Should the line be one you cannot see from your seat — a whisper meant for other ears, say — a note will tell you so, and the sidebar's **Show all whispers** will bring it into view.
+The Messages category uses a fast word index. It behaves in these ways:
 
-## Mobile vs. Desktop
+- **Whole words and word beginnings.** `walk` finds "walking" and "walked" but not "sidewalk". Use the in-chat search if you need to find a fragment inside a word.
+- **Accents and capitals are ignored.** `café` finds "cafe" and the reverse, in any alphabet.
+- **Punctuation is ignored.** `Mr. Smith` and `Ms. Havisham (née Anybody)` work as you would expect.
+- **A query made only of punctuation or single letters**, such as `C++`, is searched letter by letter instead. It is slower but exact.
+- **Word order matters.** Two words are searched together, in the order you typed them.
+- **Newest first**, up to 100 messages.
 
-### Desktop Search
+Only what was said is indexed: your messages and your characters' messages. Announcements, system events, tool results and the Staff's own notes (including the whispered reminders from the Commonplace Book) are not.
 
-- **Inline dropdown** — Results appear in a dropdown as you type
-- **Quick preview** — See results instantly without leaving the page
-- **Fast navigation** — Click a result to jump to it immediately
+## Limits
 
-### Mobile Search
+- At least 2 characters are required.
+- You see only your own content. Quilltap has one user per instance.
+- Calliope's theme-editing conversations are not listed as chats or messages.
+- Tag search finds tags by name. It does not list the characters or chats that carry the tag. To see the tags on a character, open the character's page; see [Tags](tags.md).
+- A very large document store can take a moment to search.
 
-- **Full-screen dialog** — On smaller screens, search opens in an expanded view
-- **Better visibility** — More space to see and select results
-- **Easier scrolling** — Swipe through results comfortably on your phone
+## Common questions
 
-On mobile, the search experience automatically adapts for better usability.
+**I know I wrote it, but Messages does not find it.**
+Check that you typed whole words or the start of a word. Check that the text was spoken in a chat rather than posted as an announcement. If the message sits in a chat that is open, try the in-chat search, which matches any run of letters.
 
-## Search Tips
+**A document I just added does not appear.**
+It may still be being read, or it may be a file type that is not searched (PDF, image, Word). Convert it to Markdown or plain text, or add it to a document store as text.
 
-1. **Use specific keywords** — Search for exact names or titles for best results
-   - Example: "Alice" finds the character Alice quickly
-   - Example: "Project A" finds chats or files related to Project A
+**A character's document does not appear.**
+Documents in the vault of an archived character are not searched.
 
-2. **Search for tags** — If you tag your content, search for tags to find related items
-   - Example: "romance" finds all tagged items related to romance
+**The shortcut does nothing on my Mac.**
+On macOS the shortcut is **Cmd+K**, not **Ctrl+K**.
 
-3. **Use memory searches** — Find specific conversations or details you've stored
-   - Example: "character background" finds related memories
-
-4. **Minimum 2 characters** — The search requires at least 2 characters to begin searching
-
-5. **Find it in this chat** — With a conversation open, the *This conversation* results come first; choose one to scroll straight to it
-
-6. **Navigate with keyboard** — On desktop:
-   - Use **arrow keys** to navigate through results
-   - Press **Enter** to select a result
-   - Press **Escape** to close the search dropdown, and again to clear the search
-
-## What Gets Indexed
-
-The search indexes:
-
-- **Chat titles and content** — Find conversations by name or message content; every line ever spoken sits in a catalogue built for the purpose
-- **Character names and bios** — Locate characters by their profiles
-- **Document names, paths, and text** — Every enabled document store is searched, character vaults included
-- **Tags and keywords** — Search by labels you've applied to content
-- **Memories** — Find stored facts, relationships, and notes about your characters
-
-### What the Document Search Reaches
-
-The Documents category searches the *text* of your documents — the words themselves, plus the file's name and the folders it sits in. A few sensible boundaries apply:
-
-- **Only documents that can be opened and edited** are searched: Markdown, plain text, JSON and JSONL. A PDF, a Word file, a photograph, or any other parcel of bytes is not searched, so no result can lead you somewhere you cannot go.
-- **A document whose text has not yet been extracted** is not searchable until it has been. Freshly added files may take a moment.
-- **Archived characters' vaults are never searched.** An archived character is a closed chapter; its papers stay in the box.
-- **Documents hidden from characters are still found by you.** A document marked `character_read: false` in its frontmatter is invisible to your characters, not to their employer.
-
-### How the Message Search Reads Your Words
-
-The Messages category consults a catalogue of every word in every
-conversation — an arrangement of admirable speed, and one with its own
-manners, which it is only civil to explain:
-
-- **It matches whole words and the beginnings of words**, not any stray run of
-  letters. Searching `walk` finds *walking* and *walked*; it does **not** find
-  *sidewalk*. This is the one genuine trade for the speed, and in practice
-  nobody misses it.
-- **Accents are treated as decoration.** `café` finds *cafe*, and `cafe` finds
-  *café*. Capital letters remain irrelevant, as they always were — and now in
-  every alphabet, not merely the English one.
-- **Punctuation is not catalogued**, but it no longer trips the thing up
-  either. `Mr. Smith`, `Ms. Havisham (née Anybody)` and their punctuated
-  brethren now find what they are looking for; previously they returned, with
-  great confidence, nothing whatsoever.
-- **A search made entirely of punctuation or single letters** — `C++`, say —
-  steps off the catalogue and searches the transcripts letter by letter. It is
-  slower. It is also exactly right, which on balance seems the better bargain.
-- **Word order still counts.** Type two words and the search looks for them
-  together, in that order, as you typed them.
-- **Results arrive newest first**, capped at one hundred, as before — not
-  ordered by how well they match.
-
-Only what was actually *said* is catalogued: your messages and your
-characters'. House announcements, announcement bubbles, system events and the
-Staff's own asides — the Commonplace Book's whispered reminiscences among them —
-remain unsearchable. (For a spell they slipped into the catalogue disguised as
-your characters; they have been politely shown out.)
-
-## Search Limitations
-
-- Search requires at least **2 characters** to start
-- Search matches **words**, not meanings — it finds "manifesto", not "declaration of principles". (Your characters have semantic search; the search bar is a plain, honest, literal-minded instrument.)
-- Results are limited to your **personal content** (you only see your own chats, characters, etc.)
-- Some very large documents may take a moment to search
-- Search is **case-insensitive** — "alice" finds "Alice"
-- Message search finds **whole words and word beginnings**, not arbitrary fragments — see *How the Message Search Reads Your Words*, above
-
-## Quick Access
-
-The keyboard shortcut **Cmd+K** (Mac) or **Ctrl+K** (Windows/Linux) is the fastest way to search from anywhere in Quilltap. Use it frequently to speed up your workflow!
-
-Need help with search results? Click the result to navigate to its full page where you can see all details.
+**Clicking a message result did not highlight the right place.**
+The highlight is on the top of the message. For a long message, scroll down to the passage.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/")`
+
+## Related Pages
+
+- [The Scriptorium](scriptorium.md) — document stores and searching by meaning
+- [Tags](tags.md) — organizing and hiding characters with tags
+- [Quick-Hide](quick-hide.md) — hiding tagged content
+- [File Search Preview](file-search-preview.md) — searching files in the Files screen

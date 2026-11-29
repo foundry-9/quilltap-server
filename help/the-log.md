@@ -6,40 +6,79 @@ url: /salon/:id
 
 > **[Open this page in Quilltap](/salon)**
 
-Every well-run household keeps a log. Not a diary, mind you, which is a private and rather fretful thing, but the plain ship's-log sort of record: *Tuesday, fog; the silver counted twice; Mr. Fenwick not yet returned.* **The Log** is that book for your Quilltap instance. Characters write a line in it when something deserves remembering by anyone who happens to glance in, and any character, in any chat, may afterwards turn the pages and find it.
+The Log is a shared notebook for your whole Quilltap instance. A character (or a custom tool) writes a short line into it when something is worth remembering, and any character in any chat can later search or read it. Use it for facts that should outlive a single chat: who owes whom a favor, what was decided, when something happened.
 
-It is not the [Commonplace Book](memory.md). Memories belong to one character and are weighed, folded and recalled on their own account. The Log belongs to the whole house: one shared book, every chat, every character, plain lines in order of writing.
+The Log is not the same as the Commonplace Book (a character's private long-term memory, see [Memory Maintenance](memory-maintenance.md)). Memories belong to one character, are rated and recalled automatically, and can be merged or forgotten over time. The Log belongs to everyone: one book, every chat, every character, plain lines in the order they were written.
 
-## What a line is
+There is no screen in Quilltap for browsing the Log. Characters use it through three tools, and you can run those tools yourself with [Run Tool](run-tool.md).
 
-- A message of one to four thousand characters.
-- Stamped with the time, the chat it was written from, and the character who wrote it. When you run one of the tools yourself from the Salon, the line goes down under the character you ran it as (the first active character, if you did not choose one); it carries no character only when the chat has no character in it at all.
-- Written once and never altered. If the facts change, write another line.
+## What a log line is
+
+- A message of 1 to 4,000 characters.
+- Stamped with the time, the chat it was written in, and the character who wrote it. If you run the tool yourself from Run Tool, the line is credited to the character you chose under **Run as character**, which starts as the first active character. A line has no character only when the chat has no character in it at all.
+- Written once and never edited. If the facts change, write another line.
 
 ## The three tools
 
-Three tools are offered to characters in the Salon, switched on by default:
+Three tools are offered to characters in the Salon (Quilltap's chat screen). They are on by default, and they appear in the tool lists as **Write Log Entry**, **Search Log** and **Read Log**.
 
-- **`log_create_entry`** takes a `message` and writes it, stamped as above.
-- **`log_grep`** searches every line in the Log with a regular expression (JavaScript syntax), newest first. It takes a `pattern`, an optional `ignore_case`, and a `limit` (50 unless told otherwise, 200 at most).
-- **`log_read`** reads the book by any combination of: `conversationId` (`"current"` means this very chat), `character` (a name, any case, or an id), `from` and `to` (ISO-8601 dates or times, both ends inclusive; a bare date such as `2026-10-19` means the whole of that day, reckoned in UTC, so giving the same date for both reads that one day), and `limit`. Given no filters at all, it returns the latest lines from everywhere.
+- **`log_create_entry`** (Write Log Entry) takes a `message` and records it.
+- **`log_grep`** (Search Log) searches every line with a regular expression (a text-matching pattern, written in JavaScript syntax), newest first. It takes a `pattern` (up to 500 characters), an optional `ignore_case`, and a `limit` (50 unless told otherwise, 200 at most).
+- **`log_read`** (Read Log) reads lines by any mix of these filters:
+  - `conversationId`: a chat's id, or `"current"` for this chat.
+  - `character`: a character's name (any case) or id.
+  - `from` and `to`: ISO-8601 dates or times, both ends included. A bare date such as `2026-10-19` means the whole of that day, counted in UTC, so giving the same date for both reads that one day.
+  - `limit`: as above.
 
-Both reading tools answer with the entries (each with its text, chat, character, character name and time), a count, and the limit applied. The scope is the entire instance, every chat and every character, so a character may read what another wrote in a different story. If that is not to your taste, switch the tools off, as below.
+  With no filters, it returns the latest lines from everywhere.
 
-One quirk: during an autonomous-room turn, a line written is not committed until the turn's work lands, so a `log_read` or `log_grep` later in that same turn will not see it. The next turn will.
+The two reading tools answer with the lines (each with its text, chat, character id and name, and time), a count, and the limit applied.
 
-## Switching it off
+## Who can read what
 
-In a chat's tool settings (the wrench in the Salon's toolbar) and in a project's tool settings, the three tools sit together under a group called **The Log**. Untick the group, or any one tool, and the character is no longer told it exists. See [Tool Settings](tools-settings.md). The Brahma Console does not offer the Log.
+The Log covers the whole instance. A character can read lines that another character wrote in a different story, in a different project. If you do not want that, switch the Log tools off (see below).
+
+One quirk applies to autonomous rooms (chats where characters talk among themselves). A line written during a turn is not saved until that turn's work lands, so a Read Log or Search Log later in the same turn does not see it. The next turn does.
+
+## Switch the Log off
+
+In a chat, open the right-hand sidebar, open the **Chat** section, and click **Tools…** to open **LLM Tool Settings**. The three tools sit together in a group called **The Log**. Untick the group, or any single tool, and click **Save**. The character is then not told those tools exist. Changes apply from the next message. A project's **Default Tool Settings** (on the project page, in the **Model Behavior** card) do the same for new chats in that project. See [Configuring Chat Tools](tools-settings.md).
+
+The Brahma Console (the character-less model chat) does not offer the Log tools.
 
 ## Custom tools can write to it
 
-A [custom tool](custom-tools.md#writing-to-the-log) may carry a **log** effect: a line of text, with the usual `{{value}}`, `{{roll}}`, `{{character}}`, `{{params.x}}` placeholders, written once the roll is done. In [Pascal's Workbench](pascals-workbench.md) it is the **Log line** kind of side effect. It is a handy way to have a dice-driven event leave a note that other characters can find later.
+A custom tool can have a log-line side effect: a line of text, written once the roll is done. It can use placeholders such as `{{value}}`, `{{roll}}`, `{{character}}` and `{{params.x}}`. In [Pascal's Workbench](pascals-workbench.md) this is the **Enter a log line** kind of side effect. It is a handy way to have a dice-driven event leave a note that other characters can find later. See [Custom Tools](custom-tools.md).
 
-## How long it is kept
+## How long lines are kept
 
-Lines are pruned with the LLM logs: anything older than the retention period in Settings → Data & Maintenance → LLM Logging (30 days by default; 0 keeps everything) is swept away by the nightly tidy-up, even if LLM logging itself is switched off. See [LLM Logs](system-llm-logs.md#log-retention--storage). The Log travels in a full backup, alongside the LLM logs, and comes home again on restore; it is not carried in `.qtap` exports, any more than the LLM logs are.
+Log lines are pruned on the same schedule as the LLM logs (the technical record of model requests). Lines older than the retention period are removed by the nightly clean-up. The retention period is in **Settings**, in the **Data & Maintenance** group, on the **LLM Logging** card, under **Log Retention**: 30 days by default, 0 for unlimited, and at most 365. Lines are removed even if LLM logging itself is switched off. The field looks dimmed when LLM logging is off, but the value still applies. Because of this, anything you want to keep for good should also go into a memory, a character's vault or a document. See [LLM Logs](system-llm-logs.md).
+
+A full backup includes the Log and restores it. Exports of a single chat or character (`.qtap` files) do not include it, just as they do not include the LLM logs.
+
+## If something goes wrong
+
+**A character does not use the Log.** Characters only use a tool when it fits what you ask. Tell them what you want recorded ("write that down in the Log") or what to look up. Check that the group is ticked in **Tools…**, and that the connection profile has **Allow tool use** on, since that overrides the chat's settings.
+
+**Searching finds nothing.** `log_grep` takes a regular expression, so characters such as `.`, `(` and `?` have special meanings. Searching is case sensitive unless `ignore_case` is set. Use Read Log with a character or date filter if the wording is uncertain.
+
+**A date filter returns the wrong day.** Dates are counted in UTC, not your local time zone. Give a full timestamp with a time zone for exact ranges.
+
+**A line is missing from a few minutes ago.** In an autonomous room, a line written in the current turn is visible from the next turn. Otherwise, check that the line is not older than the retention period.
+
+**I wrote a line by mistake.** Lines cannot be edited or deleted from the chat. Write a correcting line. Old lines age out under the retention setting.
 
 ## In-Chat Navigation
 
+Characters with help tools enabled can navigate directly to this page:
+
 `help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [Configuring Chat Tools](tools-settings.md) — switch the Log tools on and off
+- [Run Tool](run-tool.md) — write or read Log lines yourself
+- [Custom Tools](custom-tools.md) — tools that write Log lines as a side effect
+- [Pascal's Workbench](pascals-workbench.md) — where the log-line effect is set up
+- [Memory Maintenance](memory-maintenance.md) — how each character's private long-term memory is kept
+- [LLM Logs](system-llm-logs.md) — retention and the other logs

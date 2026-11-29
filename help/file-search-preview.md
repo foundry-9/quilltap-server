@@ -6,78 +6,84 @@ url: /files
 
 > **[Open this page in Quilltap](/files)**
 
-The whole point of putting a thing on a shelf is to be able to take it down again. This page concerns finding a file on the [Files](files.md) page and having a look at it once found. It holds equally for any document store in the [Scriptorium](mount-points.md#browsing-a-store), which uses the same browser.
+This page explains how to find a file on the [Files](files.md) page and how to look at it once you have found it. Everything here also applies to any document store in the [Scriptorium](mount-points.md), which uses the same file browser.
 
-## Finding a File
+## Find a File by Name
 
 ### Search This Store
 
-Type in **Search this store…** at the head of the browser. The folders politely stand aside, and every file whose path matches is listed — from every folder at once — with the folder it lives in written beneath its name. Clear the box to have the folders back.
+Type in **Search this store…** at the top of the browser. The folders disappear and the list shows every file whose path contains what you typed, from all folders at once, with each file's folder shown under its name. Clear the box to bring the folders back.
 
-The search looks at the whole path, so the name of a folder is as good a clue as the name of a file: `diagnostics` finds everything shelved under `diagnostics/`.
+The search looks at the whole path, so a folder name counts as much as a file name. Typing `diagnostics` finds everything in the `diagnostics/` folder. It does not look inside files.
 
-### Walking the Shelves
+### Browse the Folders
 
-- Click a folder's row to step into it.
-- Click a crumb in the **breadcrumb** to step back out to that level.
+- Click a folder's row to open it.
+- Click a crumb in the breadcrumb to go back to that level.
 
-### List or Pictures
+### Switch Between List and Pictures
 
-Two buttons beside the search box choose the view:
+Two buttons next to the search box change the view.
 
-- **List** is the ledger: one slim row per file, with its name, size and date.
-- **Pictures** lays the folder out as a wall of large tiles. Every image shows itself; documents and folders wear a plain emblem; each file's name and date run across the foot of its tile.
+- **List** shows one row per file, with its name, size and date.
+- **Pictures** shows a wall of large tiles. Images show themselves. Documents and folders show a plain icon. Each tile has the file name and date along the bottom.
 
-Pictures is the view for hunting a likeness you remember better by its face than by `2026-10-09T18-26-57.webp`. Whichever you choose is remembered by this browser and applies to every store's file browser, the Salon's **Attach file from library** picker included.
+**Pictures** is useful when you remember what an image looks like but not what it is called, such as `2026-10-09T18-26-57.webp`. Your choice is remembered by this browser and applies to every file browser, including the **Attach file from library** picker in the Salon.
 
-### Finding a Document by What It Says
+## Find a File by What It Says
 
-The browser's search box matches names and paths. To find a document by its *contents* — or a picture by what it shows — use Quilltap's [search](search.md), which reads the text lifted from each document and the description filed with each picture.
+The search box in the file browser matches names and paths only. To find a document by what is written in it, or a picture by what it shows, use Quilltap's [search](search.md). It searches the text taken from each document and the description saved with each picture.
 
-## Looking at a File
+## View a File
 
-Click a file's name (or choose **Open** from its ⋮ menu) and it opens, read-only, in a viewer suited to its kind:
+Click a file's name, or choose **Open** from its **⋮** menu. The file opens in a read-only viewer that fits its type.
 
-| Kind of file | What you see |
+| Type of file | What you see |
 |---|---|
-| Images | The picture itself |
+| Images | The picture |
 | PDFs | The document, page by page |
-| Markdown | Rendered: headings, emphasis, lists, tables and links |
-| Plain text, JSON, code | The text, as text |
-| Word documents (`.docx`) | A reading copy — headings, emphasis, lists, tables and links survive the journey, though finer typography does not |
-| Anything else | Its particulars, and a **Download** button |
+| Markdown | Formatted text: headings, emphasis, lists, tables and links |
+| Plain text, JSON and code | The text as text |
+| Word documents (`.docx`) | A reading copy. Headings, emphasis, lists, tables and links are kept. Fine typography is not |
+| Anything else | The file's details and a **Download** button |
 
-Nothing in the viewer can alter the file. To change a text document, open it in Document Mode from the Salon, or ask a character to do so with the [document tools](document-editing-tools.md).
+You cannot change a file in the viewer. To edit a text document, open it in Document Mode (the side-by-side editor in the Salon, also available from **Library** then **Open Document…**), or ask a character to edit it with the [document tools](document-editing-tools.md).
 
-**Download** is on every file's ⋮ menu and in the viewer.
+Mathematical notation in Markdown files is displayed as formulas. See [Mathematical Notation](math-notation.md).
+
+To save a copy, choose **Download** from the file's **⋮** menu, or click **Download** in the viewer.
 
 ## Descriptions
 
-Images, PDFs and Word documents on the general shelves carry a **description**: the searchable account of what the file holds. For a picture it is usually written by the describing model when the picture arrives; for a document it is the text lifted out of it.
+Images, PDFs, Word documents and other binary files in a database-backed store (including the general shelves) have a **description**. This is the text that search uses to find the file. For a picture, the description is written by a vision-capable model when you attach the picture to a chat, and is also what a model that cannot see images receives in place of the picture. See [Uploading Files](file-uploads.md). A picture uploaded straight to a store has no description until you write one.
 
-Choose **Edit description…** from the file's ⋮ menu to read it or to put it right. The description is what search finds the file by, so a correction there is a correction to every future search.
+To read or change a description, open the file's **⋮** menu and choose **Edit description…**. A window titled **Describe** and the file's name opens, with a box labeled **Description or transcript (searchable)**. Edit the text and click **Save** (it stays greyed out until you change something). Because search finds the file by its description, a correction improves every later search.
 
-## Where Else a File Appears
+## Files Stored in More Than One Place
 
-A file that has been [hard-linked](mount-points.md#hard-links-between-shelves) is marked **Hard-linked**, and its ⋮ menu gains **Where else this appears…**, which lists every address the file answers to.
+A file that is hard-linked into other places shows a **Hard-linked** badge. Its **⋮** menu then also offers **Where else this appears…**, which lists every address. See [Organizing Files](file-organization.md).
 
-## Troubleshooting
+## Common Questions
 
 ### The search finds nothing
 
-The box matches names and paths, not contents. Try a shorter fragment of the name, or use Quilltap's [search](search.md) to look inside documents. Remember that a picture sent in as a `.png` is shelved as a `.webp`.
+The search box matches names and paths, not contents. Try a shorter piece of the name. To search inside documents, use [search](search.md). If you uploaded a `.png`, remember Quilltap stored it as a `.webp`.
 
-### A file opens as a Download button and nothing more
+### A file shows only a Download button
 
-There is no viewer for that kind of file. It is safely on the shelf; download it to open it in whatever program understands it.
+There is no viewer for that type. The file is safe. Download it and open it in a program that understands it.
 
-### A Word document looks plainer than it did
+### A Word document looks plainer than the original
 
-The reading copy keeps structure, not typesetting. The file itself is untouched — download it for the original in full dress.
+The viewer shows a reading copy that keeps structure but not page layout. Download the file to see the original.
 
-### A picture's description is wrong, or missing
+### A picture's description is wrong or missing
 
-Open **Edit description…** and write a better one. A missing description generally means the describing model was not available when the picture arrived; see [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md#image-description-settings).
+Choose **Edit description…** and write a better one. A missing description usually means the picture was never attached to a chat, or no vision-capable model was available when it was. Open **Settings**, go to the **Images** group and check the **Image Description** card (see [Chat Settings: AI Services](chat-settings-ai-services.md)).
+
+### Edit description… is missing
+
+It appears only for images, PDFs, Word documents and other binary files in database-backed stores, and only when the store lets you make changes. Text and Markdown files do not offer it.
 
 ## In-Chat Navigation
 
@@ -85,10 +91,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/files")`
 
-## Related Topics
+## Related Pages
 
 - [Files](files.md) — the general shelves
 - [Organizing Files](file-organization.md) — folders, moves and copies
 - [Uploading Files](file-uploads.md) — every way a file gets in
 - [Search](search.md) — finding documents by what they say
-- [The Scriptorium](mount-points.md) — every document store, and the browser in full
+- [The Scriptorium](mount-points.md) — every document store and its file browser
+- [Mathematical Notation](math-notation.md) — formulas in Markdown files

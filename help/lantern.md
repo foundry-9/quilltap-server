@@ -1,36 +1,80 @@
 ---
-url: /prospero
+url: /salon/:id
 ---
 
-# The Lantern — Announcing Generated Images to Characters
+# The Lantern: Announcing Images to Characters
 
-The Lantern produces three distinct flavors of picture during your salon session: the atmospheric backdrop projected behind the chat, the per-character avatar that keeps pace with wardrobe changes, and any image conjured by a character's own use of the `generate_image` tool. By default these images appear in the UI but pass entirely unnoticed by your characters — they cannot refer to them, react to them, or remark on the likeness of their new attire.
+> **[Open this page in Quilltap](/salon)**
 
-The **Announce Lantern Images to Characters** setting changes that. When enabled, each successful generation drops a polite announcement into the chat — a proper ASSISTANT-role message with the picture attached as a thumbnail — so every character present may behold the image on their next turn. Vision-capable providers see the image itself; other providers see the announcement text and can reference it.
+The Lantern is Quilltap's image system. During a chat it can produce three kinds of pictures: a story background behind the chat, a new avatar for a character whose outfit changed, and any picture a character makes with the `generate_image` tool (a tool is an action a model can ask Quilltap to perform).
 
-## What characters see
+By default these pictures appear on screen but the characters are not told about them. A character cannot mention a new background or react to a new avatar. The **Announce Lantern Images to Characters** setting changes that, so characters can see and discuss what was made.
 
-- **A new background** — "The Lantern has projected a new backdrop behind the proceedings..."
-- **A new avatar** — "The Lantern has thrown up a fresh likeness of {character name}..."
-- **A character-requested image** — "The Lantern, acting upon the instructions of {requester name}, has produced the following picture..."
+## What an announcement is
 
-Each announcement carries the generated file as an attachment. Click the thumbnail in the chat to open the standard full-screen viewer. On the character's next turn, the image is forwarded to vision-capable models alongside the recent conversation, so the character may actually look at it and respond accordingly.
+When the setting is on, each successful picture adds a system message to the chat with the picture attached as a thumbnail. The message is posted by the Lantern (for backgrounds and character-requested pictures) or by Aurora (for avatars). It is part of the conversation, so every character can read it on their next turn.
 
-## Where the setting lives
+The text depends on the kind of picture:
 
-The toggle exists at two levels, and they work the way project defaults always do:
+- **A new background** says that the Lantern has projected a new backdrop and includes the description the image was made from.
+- **A new avatar** says that Aurora has commissioned a new portrait for the named character.
+- **A character-requested picture** says that the Lantern produced a picture at that character's request.
 
-- **Project default** — `/prospero/{id}`, Image Generation card, *Announce Lantern Images to Characters*. Choose **Announce to characters**, **Keep silent**, or **Inherit from global** (the global default is silent).
-- **Per-chat override** — inside any chat, open the **Chat Sidebar** on the right, expand the **Chat** drawer, and pick *Announce to characters*, *Keep silent*, or *Inherit from project* from the **Announce Generated Images** dropdown.
+Each message also names the picture's file ID (a UUID). A character can use that ID with tools such as `describe_image` and `keep_image`; see [Photo Album Tools](keep-image-tools.md).
 
-A chat-level override always wins. If both the chat and the project defer to inheritance, the global default applies, which is silent.
+What each character gets depends on their model:
 
-## When to use it
+- A model that can read images (a vision-capable model) receives the picture itself on its next turn.
+- Other models receive the text, including the description the picture was made from, and can still talk about it.
 
-Enable it when you want your characters to be aware of visual context — for instance, when a character's outfit has just been visibly updated by the sidebar, when the Lantern has rendered a new setting you'd like the narrator to describe, or when one character has summoned an image for another to examine. Leave it off for chats where you'd rather the images remain purely for the reader's benefit.
+You can click the thumbnail in the chat to open it full screen.
+
+## Where to set it
+
+There are three levels. The most specific one that has a value wins.
+
+1. **This chat.** In the chat, open the chat sidebar, open the **Chat** drawer, and use the **Announce Generated Images** list. Choices: **Inherit from project**, **Announce to characters**, **Keep silent**.
+2. **The project.** Open the project (open **Library** and choose **Projects**), open its **Image Generation** card, and use **Announce Lantern Images to Characters**. Choices: **Inherit from global**, **Announce to characters**, **Keep silent**.
+3. **Quilltap as a whole.** There is no global switch. If neither the chat nor the project says anything, the answer is silent.
+
+A chat's own choice always beats the project's. A chat with no project, set to **Inherit**, is silent.
+
+## When to turn it on
+
+Turn it on when you want characters to react to pictures. For example:
+
+- A character changes clothes and the new avatar appears, and you want others in the room to notice.
+- A new background shows a setting the narrator should describe.
+- One character makes an image for another to look at.
+
+Leave it off when the pictures are only for you. Announcements add messages to the chat, and a vision-capable model that receives the image uses more tokens (the units models read and are billed in) on its next turn.
+
+## Refusal notes are separate
+
+If an image provider refuses to paint a story background, the Lantern posts a note in the chat saying so, whether or not announcements are on. That note is for you, not for the characters. It has a **Try uncensored** button unless the chat is **Locked**. See [Story Backgrounds](story-backgrounds.md) and [The Concierge](the-concierge.md).
+
+## If something goes wrong
+
+**No announcement appeared.**
+- Check the chat's **Announce Generated Images** setting. If it says **Inherit from project**, check the project's setting. If that also inherits, the answer is silent.
+- Announcements appear only after a picture is made successfully.
+- The setting affects pictures made after you change it, not earlier ones.
+
+**A character does not seem to see the picture.**
+The character's model may not read images. It still receives the text of the announcement. A character can call `describe_image` with the picture's ID to get a written description.
+
+**The chat fills with announcements.**
+Set the chat to **Keep silent**. Frequent avatar and background changes each add a message.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/prospero")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [Story Backgrounds](story-backgrounds.md) — the backgrounds the Lantern paints
+- [Photo Album Tools](keep-image-tools.md) — how characters describe, keep, and re-show pictures
+- [Default Aesthetics](image-aesthetics.md) — one art style for every picture
+- [Projects](projects.md) — project settings, including the Image Generation card

@@ -2,33 +2,33 @@
 url: *
 ---
 
-# Finding Your Way: The Rail and Its Menus
+# The Rail and Its Menus
 
 > **[Open this page in Quilltap](/)**
 
-Down the left edge of every page runs the **rail** — a slim column of buttons that is, in effect, the house's switchboard. Ten buttons in all, and four of them open neat little menus, so that every room in the establishment is no more than two clicks away and every one of them has its name written plainly beside it.
+The rail is the narrow column of buttons down the left edge of every Quilltap page. It is how you move around: it holds ten buttons. Four of them open the main menus, and the profile picture at the bottom opens a small fifth menu. Every screen in Quilltap is no more than two clicks away.
 
-When these pages tell you to **open Library and choose The Scriptorium**, they mean exactly that: press the **Library** button on the rail, and pick **The Scriptorium** from the menu that unfolds beside it.
+Other help pages give directions in a fixed form. When a page says open **Library** and choose **The Scriptorium**, press the **Library** button on the rail and pick **The Scriptorium** from the menu that opens beside it.
 
 ## The Rail, Top to Bottom
 
 From the top:
 
-1. **Home** — the quill. Back to the front parlour.
-2. **Characters** — your cast, in Aurora. One click; no menu.
-3. **Conversations** — a menu (see below).
-4. **Objects** — a menu.
-5. **Library** — a menu.
-6. **Studio** — a menu.
+1. **Home** goes to the [homepage](homepage.md).
+2. **Characters** goes to Aurora, where you create and manage your characters. It is a plain button with no menu.
+3. **Conversations** opens a menu.
+4. **Objects** opens a menu.
+5. **Library** opens a menu.
+6. **Studio** opens a menu.
 
-And at the foot, kept within a single click because they are what a lost or hurried visitor reaches for:
+The bottom of the rail holds buttons you can always reach, because they are the ones you want when you are lost or in a hurry:
 
-7. **Help** — the question mark, which opens the help chat.
-8. **Quick-hide** — the eye, which folds sensitive things out of view at once.
-9. **Settings** — the gear.
-10. **Your profile picture** — a small menu holding **Profile** and **About**.
+7. **Help** opens the Help dialog, with a guide to every feature and a chat with a help character.
+8. **Quick-hide** opens the panel that hides tagged content from view.
+9. **Settings** opens the Settings page.
+10. **Profile** (your profile picture) opens a small menu with **Profile** and **About**.
 
-Rest the pointer on any rail button for its name. The button for whatever you are looking at wears a subtle mark, so you may always tell which menu the present page belongs to.
+Rest the pointer on any button to see its name. The button for the page you are on is marked, so you can tell which menu the current page belongs to.
 
 ## The Four Menus
 
@@ -36,10 +36,10 @@ Rest the pointer on any rail button for its name. The button for whatever you ar
 
 | Choose | To |
 |---|---|
-| **Chats** | See every conversation in the Salon |
+| **Chats** | See every conversation in the Salon (Quilltap's chat screen) |
 | **New Chat…** | Start a new conversation |
-| **Scenarios** | Manage the general scenarios a chat may begin from |
-| **Brahma Console** | Open the Console, the plain-spoken model chat |
+| **Scenarios** | Manage the general scenarios a chat can begin from |
+| **Brahma Console** | Open the Console, a chat with a model that has no character and no memory |
 
 ### Objects
 
@@ -48,39 +48,53 @@ Rest the pointer on any rail button for its name. The button for whatever you ar
 | **Wardrobe** | Browse and edit clothing and outfits |
 | **Inventory** | Browse and edit the things characters carry |
 | **The Atlas** | Browse and edit the named places and things of your world |
-| **Pascal's Workbench** | Build and prove custom tools |
+| **Pascal's Workbench** | Build and test custom tools |
 
 ### Library
 
 | Choose | To |
 |---|---|
-| **Projects** | Every project, in Prospero |
-| **Files** | Every file you have kept |
-| **The Scriptorium** | Your document stores |
-| **My Photos** | Your saved photo gallery |
-| **Open Document…** | Pick a document and open it in Document Mode, with no chat attached |
+| **Projects** | See every project |
+| **Files** | See every file Quilltap keeps for you |
+| **The Scriptorium** | Manage your document stores |
+| **My Photos** | Open your saved photo gallery |
+| **Open Document…** | Pick a document and open it in Document Mode, without a chat |
 
 ### Studio
 
 | Choose | To |
 |---|---|
 | **Generate Image** | Make a picture outside any chat |
-| **The Atelier** | Calliope's theme editor |
-| **Theme Gallery** | The specimen gallery, showing every themed element at once |
-| **Theme…** | Switch theme and colour mode on the spot |
+| **The Atelier** | Open Calliope's theme editor |
+| **Theme Gallery** | See a gallery that shows every themed element at once |
+| **Theme…** | Switch theme and color mode right away |
 
-## Working the Menus
+## Using the Menus
 
-- **Click** a menu button to open it; click it again, press **Escape**, or click anywhere else to close it. Menus do not spring open on a mere hover — a wandering pointer will not ambush you.
+- **Click** a menu button to open it. Click it again, press **Escape**, or click elsewhere to close it. Menus do not open when you only hover over them.
 - Only one menu is open at a time. Opening another closes the first.
-- **From the keyboard**: Tab to a menu button and press **Enter**, **Space** or the **Right arrow** to open it. **Up** and **Down** move through the rows, **Home** and **End** leap to either end, and **Left** or **Escape** closes the menu and returns you to its button.
-- A row you cannot use just now (the **Brahma Console** with no connection profile, say) stays in its menu, dimmed, with the reason written beneath it.
-- Inside the workspace, a choice opens its page as a tab in place, so a conversation still being written is never interrupted. Middle-click, or Cmd/Ctrl-click, a page row to open it in a new browser tab instead.
-- On a phone-width screen, a menu rises from the bottom of the screen as a sheet rather than unfolding beside the rail.
+- **With the keyboard:** press **Tab** to reach a menu button, then **Enter**, **Space**, **Right arrow** or **Down arrow** to open it. **Up** and **Down** move through the rows. **Home** and **End** jump to the first and last row. **Left arrow** or **Escape** closes the menu and returns you to its button.
+- A row you cannot use right now stays in the menu, dimmed, with the reason written under it. **Brahma Console** says "Needs a connection profile" until you have one. The **Help** button says it needs a help-enabled character with a tool-capable connection.
+- Inside the workspace, choosing a row opens the page as a tab, so a chat that is still being written is not interrupted. To open a page row in a new browser tab instead, hold **Cmd** (Mac) or **Ctrl** (Windows and Linux) while you click, or click with the middle mouse button. See [The Tabbed Workspace](tabbed-workspace.md).
+- On a phone-sized screen, a menu rises from the bottom of the screen as a sheet instead of opening beside the rail.
 
 ## In the Desktop App
 
-The Quilltap desktop app keeps the rail exactly as it is, and — from quilltap-shell 4.2.7 onward — adds a menu bar along the top of the window with the very same names: **Conversations**, **Objects**, **Library** and **Studio**, plus a **Go** menu holding Home, Characters, Help, Quick-hide, Settings, Profile and About. Choosing from the menu bar does precisely what choosing from the rail does.
+The Quilltap desktop app keeps the rail as it is. It can also show a menu bar along the top of the window with the same menu names: **Conversations**, **Objects**, **Library** and **Studio**, plus a **Go** menu that holds Home, Characters, Help, Quick-hide, Settings, Profile and About. Choosing from the menu bar does the same thing as choosing from the rail.
+
+## If Something Goes Wrong
+
+### A row is dimmed
+
+Read the line under it. It names what is missing, such as a connection profile. See [Getting Started with Quilltap](startup-wizard.md) to set one up.
+
+### I cannot find a feature
+
+Use the search bar at the top of the page to find chats, characters and files. See [Search Bar](search.md). For a setting, open **Settings** and type in its search field. See [Settings](settings.md).
+
+### A page opened as a tab and I wanted a new browser window
+
+Cmd-click or Ctrl-click the row, or middle-click it.
 
 ## In-Chat Navigation
 
@@ -90,8 +104,8 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Search Bar](search.md) — The quickest way to find any particular thing
+- [Search Bar](search.md) — Find any chat, character or file
 - [Settings](settings.md) — The Settings page and its groups
-- [Theme Quick-Switcher](theme-quick-switcher.md) — Studio's **Theme…** in detail
-- [Quick-hide](quick-hide.md) — What the eye at the foot of the rail hides
+- [Theme Quick-Switcher](theme-quick-switcher.md) — The **Theme…** row in Studio, in detail
+- [Quick-Hide](quick-hide.md) — What the Quick-hide button hides
 - [The Tabbed Workspace](tabbed-workspace.md) — Tabs, panes, and why a choice opens in place

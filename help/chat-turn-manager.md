@@ -6,450 +6,155 @@ url: /salon/:id
 
 > **[Open this page in Quilltap](/salon)**
 
-The Turn Manager controls who speaks next in multi-character chats. It ensures conversations flow naturally, with each character getting opportunities to contribute while preventing any single character from dominating.
+In a chat with more than one character, something has to decide who speaks next. That is the turn manager. It makes sure each character gets a turn, lets some characters speak more often than others, and stops to hand the floor back to you. You can steer it with a few controls in the chat sidebar: **Nudge**, **Queue**, a **Turn mode** control, and a **Talkativeness** slider for each character.
 
-## What Is the Turn Manager?
+This page explains how turns work, what each control does, and what to try when a chat does not behave the way you expect. It applies to chats with several characters. In a chat with one character there is nothing to choose.
 
-The Turn Manager is the system that:
+## How turns work
 
-- **Selects Speakers** — Determines which character speaks next
-- **Tracks Rounds** — Knows who has spoken since your last message
-- **Manages Fairness** — Ensures balanced participation using talkativeness weights
-- **Handles Queues** — Processes manual queue requests first
-- **Signals Your Turn** — Tells you when all characters have spoken
+A chat's turns run in **cycles**. A cycle is one pass in which every character present speaks once. When everyone has had a turn, the cycle ends and a new one begins.
 
-## How Turn Cycles Work
+At the start of each cycle, Quilltap draws the whole speaking order at once and then follows it. Characters with higher talkativeness are more likely to be drawn early, but every character who is present speaks once per cycle. The character who spoke last is not put first in the next cycle, so nobody speaks twice in a row, unless they are the only character present.
 
-### The Basic Cycle
+This is what you see in the chat sidebar. The numbers on the character cards are the real order that will happen, not a guess. They are saved with the chat, so reloading the page or reopening the chat does not change them.
 
-A complete turn cycle looks like this:
+When you send a message, the characters answer one after another in the current cycle. The chain of replies runs until one of these happens:
 
-1. **You Send a Message**
-   - Your message triggers the auto-response phase
-   - All active characters become eligible to speak
+- The next speaker is a character you control, so the floor is yours.
+- The cycle is complete, and every character has answered. The sidebar then says "All characters have spoken - your turn."
+- The chat is paused or set to **Manual**, or the mode is **Turns**.
+- A safety limit is reached: 20 replies in a row, or five minutes.
 
-2. **Characters Take Turns**
-   - Each character speaks once per cycle
-   - Turn Manager selects who goes next
-   - Characters speak one at a time
+If you are not playing a character in the chat, the floor comes back to you as soon as every character has answered (or passed) since your last message.
 
-3. **Cycle Completes**
-   - When all active characters have spoken once
-   - Turn indicator shows "Your turn"
-   - You can send your next message
+## Who can speak
 
-4. **Repeat**
-   - Your next message starts a new cycle
+A character's status decides how it takes part. Change it with the status menu on its card in the **Participants** section of the chat sidebar:
 
-### Example Cycle
+- **Active.** Takes turns normally.
+- **Silent.** Still gets turns, but is told to observe without speaking aloud. It may describe inner thoughts and physical reactions, but no audible dialogue.
+- **Absent.** Away from the scene. Its turns are skipped entirely, and it is not part of the cycle.
 
-With three characters (Alice, Bob, Carol):
+Archived characters are never chosen. Characters you control, or are speaking as, also have a place in the order. When the order reaches one, the chat waits for you (see "Characters you control" below).
 
-1. You: "Hello everyone!"
-2. Alice: "Hi there!" (selected first)
-3. Carol: "Nice to meet you!" (selected second)
-4. Bob: "Greetings!" (selected third)
-5. **Your turn** — All have spoken, you can respond
+## Talkativeness
 
-## Speaker Selection
+Each character has a talkativeness value that sets how likely it is to be drawn early in the order. On each character's card in the sidebar, drag the **Talkativeness** slider. The range is 10% to 100%, and the default is 50%. Changes apply right away to that chat, and a character's own default is set on its character page.
 
-### Priority Order
+- Lower values mean the character tends to speak later in each cycle.
+- Higher values mean it tends to speak earlier.
 
-The Turn Manager selects the next speaker in this order:
+The value is a weight in a random draw. A character at 80% is about four times as likely as one at 20% to be drawn for any given place in the order. A chat with only one character has no order at all, and that character simply answers each time.
 
-1. **Queued Characters First**
-   - If you've manually queued someone, they speak next
-   - Queue is first-in-first-out (FIFO)
+It changes the order, not whether a character speaks. Every active character still speaks once per cycle. If you want a character to speak less often, use **Silent**, **Absent** or the **Turns** mode, or let it pass (see [Turn Skipping](turn-skipping.md)).
 
-2. **The Cycle's Running Order**
-   - Drawn once when the cycle begins, then followed to the letter
-   - Talkativeness decides the draw, not each individual turn
-   - See [The Running Order](#the-running-order) below
+Changing a slider in the middle of a cycle does not reshuffle the current order. It takes effect when the next order is drawn. A character who joins mid-cycle goes to the end of the current order.
 
-3. **Your Turn**
-   - When no eligible characters remain
-   - All have spoken since your last message
+## Nudge, Queue and Dequeue
 
-### Eligibility Rules
-
-A character is eligible to speak if:
-
-- They are **active** or **silent** (not absent or removed)
-- They are **LLM-controlled** (not impersonated, unless queued)
-- They have **not spoken** since your last message
-- They are **not the previous speaker** (except in single-character situations)
-
-**Note:** Silent characters are still selected for turns — the difference is that their prompt instructs them to observe without speaking aloud. They may describe inner thoughts and physical reactions but not audible dialogue.
-
-### Talkativeness Weights
-
-Each character has a talkativeness setting (0 to 1):
-
-- **0.0** — Never volunteers to speak (can still be nudged/queued)
-- **0.25** — Quiet, speaks occasionally
-- **0.5** — Balanced participation (default)
-- **0.75** — Talkative, speaks often
-- **1.0** — Very talkative, speaks as often as possible
-
-The selection formula considers all eligible characters' weights. A character with weight 0.8 is roughly four times more likely to be selected than one with weight 0.2.
-
-### The Running Order
-
-Quilltap draws up the evening's running order in advance, the way a decent host settles the seating before the guests arrive rather than deciding at each course who shall speak next.
-
-When a cycle begins, the Turn Manager draws the **whole order at once** — every character present, arranged into a sequence, with the talkativeness weights above governing the draw. That order is then written down and followed, seat by seat, until everyone has had their turn. Only when the cycle wraps is a fresh order drawn.
-
-**What this means for you:**
-
-- **The sidebar tells the truth.** The numbered positions are the sequence that will actually happen, not a polite guess at it. Position 3 means third.
-- **Your talkativeness settings work exactly as before.** They govern the draw instead of governing each pick, which comes to the same thing over a conversation — a talkative character still lands early far more often than a reticent one.
-- **The order holds for the cycle.** Adjust a character's talkativeness mid-cycle and the current order carries on unbothered; your change takes effect at the next draw.
-- **A latecomer waits at the back.** A character who joins a scene already under way is added to the end of the current order, and is dealt in properly when the next one is drawn.
-- **Departures cost nothing.** A character who leaves, or is archived, is simply passed over when their place comes up.
-- **Nudge and Queue still jump the line.** A summoned character speaks at once, and is then struck from the remaining order so they do not speak twice in one cycle.
-
-## Manual Turn Control
+These three controls are on each character's card in the **Participants** section.
 
 ### Nudge
 
-**What it does:** Forces a character to speak immediately.
+**Nudge** makes a character speak right now, out of order. Use it to get a reaction from a particular character at a particular moment.
 
-**How to use:**
+- It works even if the character has already spoken this cycle.
+- It goes ahead of the queue.
+- It works only on LLM-controlled characters. For a character you control, use **Queue**.
+- The Host posts a note in the chat saying it invited the character to take the floor, so the invitation is part of the transcript.
+- In a paused or **Manual** chat, a nudge gives exactly one turn, and the chat then goes quiet again.
+- A character you nudge is never offered the option to pass its turn.
 
-1. Find the character in the Participants drawer of the Chat Sidebar
-2. Click the **Nudge** button
-3. They respond immediately, regardless of the normal queue
-
-**When to use:**
-
-- A character should react to something specific right now
-- You want to hear from a particular character next
-- Breaking the normal flow for dramatic effect
-
-**Notes:**
-
-- Nudged character speaks even if they already spoke this cycle
-- Nudge takes priority over the queue
-- Only works for LLM-controlled characters
-- The Host announces the summons in the transcript ("The Host turns to _Name_ … and invites them to take the floor"), so the invitation is a permanent part of the conversation rather than a note that vanishes on reload
-- Reach for **Nudge** (or **Continue**, or **Skip**) whilst a reply is still arriving and the Salon declines aloud — *One moment — the room is still speaking* — rather than swallowing the click. Wait for the current turn to land and press again
+If you press **Nudge** while a reply is still arriving, a message says "One moment — the room is still speaking." Wait for the reply to finish and press it again. While a reply is being written, the button reads **Queue** for other characters.
 
 ### Queue
 
-**What it does:** Adds characters to an ordered speaking list.
+**Queue** adds a character to the end of a speaking list. Queued characters speak in the order queued, before the normal order resumes. A numbered badge shows the position in the queue, and the sidebar header shows how many are queued ("2 in queue").
 
-**How to use:**
-
-1. Click **Queue** on a character's card
-2. They're added to the back of the queue
-3. Badge shows their queue position (1, 2, 3...)
-4. Queued characters speak in order before random selection resumes
-
-**When to use:**
-
-- Planning a sequence of speakers
-- Ensuring specific characters respond to something
-- Setting up a deliberate conversation flow
-
-**Managing the queue:**
-
-- Queue is processed in order (first queued speaks first)
-- After queue empties, normal weighted selection resumes
-- Click **Dequeue** to remove someone from the queue
-- Queue persists across your messages until cleared
+The queue stays until it is used or cleared. Queued characters are removed from the queue when they speak.
 
 ### Dequeue
 
-**What it does:** Removes a character from the pending queue.
+When a character is in the queue, its button reads **Dequeue**. Click it to remove the character from the queue. Others move up.
 
-**How to use:**
+## Turn mode: Normal, Manual, Turns, Storyteller
 
-1. Find the queued character (they'll have a position badge)
-2. Click **Dequeue** button
-3. They're removed from the queue
-4. Other characters' positions adjust accordingly
+The **Turn mode** control in the **Participants** section sets what happens when you send a message:
 
-## Turn Indicators
+- **Normal.** Characters answer by the cycle order.
+- **Manual.** Your messages are saved and nobody answers until you nudge a character. This is the pause.
+- **Turns.** Each cycle runs once, then the room waits. A **Next Round** button appears to start another.
+- **Storyteller.** Every message you send asks each character for a bid, and you choose who speaks. See [Storyteller Mode](storyteller-mode.md).
 
-### Turn Order Display
+The same pause is available as a Pause/Resume button in the collapsed chat sidebar strip.
 
-The participant sidebar shows the **turn order** for all participants. Each participant has a numbered position badge saying when they will speak:
+### What Manual does in detail
 
-**Position Badges:**
+- The turn in progress finishes.
+- Your messages are saved, and no character answers.
+- **Nudge** or **Skip** grants one turn, and the chat then pauses again. Neither lifts the pause.
+- **Queue** records a character's place for the next turn you call for.
+- Choose **Normal**, **Turns** or **Storyteller** to leave Manual.
 
-1. **Generating (green, pulsing)** — Currently generating a response (#1 during generation)
-2. **Next (green, static)** — Selected as the next speaker
-3. **Queued (blue)** — Manually queued to speak
-4. **Eligible (neutral)** — Still to come this cycle, in the order they will actually speak
-5. **Your Turn (amber)** — Indicates the user's position in the cycle
-6. **Spoken (dimmed)** — Already spoke this cycle
-7. **Silent (no badge, muted)** — Present but observing silently, still receives turns
-8. **Absent (no badge, dimmed)** — Away from the scene, turns skipped entirely
+### When a turn fails
 
-Participants are automatically sorted in the sidebar by their turn position, so you can see at a glance who's speaking, who follows, and who has already had their say. Since [the running order](#the-running-order) is drawn for the whole cycle before it begins, those positions are a schedule rather than a forecast — the sidebar and the turn banner both read that one stored running order, so what they tell you is what the house will actually do, and not a second opinion arrived at independently.
+If a character's turn fails completely (its connection profile errors, and every fallback in its chain fails too), Quilltap pauses the chat instead of trying the same failing connection again and again. A notice says so. Fix the connection profile (or pick another on the character's card), then choose **Normal** to continue, or nudge someone for a single turn.
 
-### Raising a Hand and Stopping
+## Characters you control
 
-While a character is generating, the composer's two interruption buttons wake beside **Send**: the amber **raised hand**, which asks the *next* speaker whether they will yield the floor to you (a yield is announced by the Host and does not pause the room), and the red **Stop** octagon, which cuts the current reply off where it stands, keeps what had appeared, and pauses the room. The full account is in [Cutting In — Raising a Hand and Stopping](interrupting.md).
+If you speak as a character (your own or one you took over), that character holds a place in the order like any other. When the order reaches it, the chat waits for you, and a banner above the composer says so ("*Name*'s turn — type as them, or skip to let someone else respond."). Between turns it reads "Speaking as *Name* — type, or skip to let someone else take the floor."
 
-### Visual Feedback
+- Type your reply and send it as normal.
+- Or click **Skip** to count that character's turn as taken, with no message, and let the next character respond. See [Turn Skipping](turn-skipping.md).
+- If you control two characters, a message from one of them gives the floor straight to the other, without calling a model. The banner names whose turn it is.
+- When the order reaches a character you control, the composer switches the "speaking as" voice to that character for you. A voice you pick by hand stays for that turn.
+- A paused chat grants a **Skip** one turn and then stays paused.
+- Taking over a character gives it the floor at once.
 
-The UI shows turn status in several ways:
+## Chats with only AI characters
 
-**Current Speaker:**
-- Glowing/animated avatar border
-- Green pulsing position badge (#1)
-- Active highlight on their card
+When no character is controlled by you and you have not posted yet, the characters talk to each other. To keep this from running up costs, Quilltap pauses the chat after 3 turns, then 6, 12, 24, 48 and so on, doubling each time. A dialog titled "All Characters Controlled by AI" appears with these choices:
 
-**Your Turn:**
-- Header shows "Your turn to speak"
-- Amber position badge on your user character card
-- Input field may have focus indicator
+- **Continue (N more turns).** Carries on until the next pause.
+- **Stop.** Leaves the chat paused.
+- **Play as** a character. You take over that character, and the pauses stop.
 
-**Queued Characters:**
-- Blue position badge with queue position
-- Queue position visible in both expanded and collapsed sidebar
+For a chat that runs on its own without you, use an autonomous room (see [Autonomous Rooms](autonomous-rooms.md)).
 
-**Characters Still to Come:**
-- Neutral position badge with their place in the cycle
-- Ordered by the running order drawn at the start of the cycle
+## Turn indicators
 
-**Silent Characters:**
-- Muted appearance with "Silent" badge
-- Still receive turns (shown in turn order)
-- Messages styled with dotted borders and muted tones
+Each character's card shows a position badge:
 
-**Absent Characters:**
-- Dimmed/greyed appearance
-- No position badge
-- Shown at the bottom of the participant list
+- **Green, pulsing.** Generating a reply now.
+- **Green.** Next to speak.
+- **Blue.** Queued.
+- **Neutral.** Still to speak this cycle, in the order it will happen.
+- **Amber.** A character you control, whose turn it is.
+- **Dimmed.** Already spoken this cycle.
 
-### Turn Status Messages
+Silent characters have a "Silent" overlay and muted styling, and their messages have a dotted border. Absent characters are dimmed and have no badge. The sidebar sorts characters by turn position.
 
-The sidebar header shows current status:
+The sidebar header says what is happening: "Your turn to speak", "All characters have spoken - your turn", "Generating response...", "Waiting for next turn...", or "No characters available".
 
-- "Your turn to speak" — Ready for your input
-- "Generating response..." — AI is creating a response
-- "Waiting for [Character]..." — Waiting for LLM response
-- "[Character] is thinking..." — Character actively generating
-- "2 in queue" — Shows queue count if characters are queued
+## Stopping and interrupting
 
-## Special Situations
+While a character is writing, two buttons appear beside **Send**: a raised hand, which asks the next speaker to yield the floor to you, and a red **Stop** button, which cuts the current reply off, keeps what has appeared so far, and pauses the chat. See [Interrupting](interrupting.md).
 
-### Single Active Character
+## If something goes wrong
 
-When only one character is active:
+**A character never speaks.** Check its status (**Absent** skips it), that it is not archived, and that its connection profile works. Remember that each character speaks once per cycle. Use **Nudge** to make it speak now.
 
-- Normal "no repeat speaker" rule is suspended
-- Character can speak multiple times in a row
-- Creates a back-and-forth between you and one character
+**The same character always speaks first.** It probably has a much higher talkativeness than the others. Lower its slider or raise the others'. Over a few cycles the order varies, but a high-talkativeness character usually comes early.
 
-### All Characters Have Spoken
+**Nobody answers my message.** The chat may be on **Manual** or paused after a failed turn. Check the **Turn mode** control. If the chat is in **Turns** mode, click **Next Round** after the round ends. In **Storyteller**, look for the bidding board above the composer.
 
-When everyone in the rotation (including any user-controlled characters) has taken a turn this cycle, the cycle wraps and the next round starts fresh with a new weighted-random pick — the previous speaker can't go twice in a row.
+**A queued character does not speak.** It may be absent or have a broken connection profile. Remove it with **Dequeue** and queue it again, or refresh the page.
 
-- For chats with at least one user-controlled character, your turn typically comes up via the rotation banner rather than after every cycle wrap
-- The cycle is persisted per chat so reloads and reopened sessions keep the same rotation state
+**The sidebar shows the wrong turn.** Refresh the page. If it still seems stuck after a reply failed, send a new message or nudge a character.
 
-### User-Controlled Characters
+**An AI-only chat stopped.** That is the automatic pause. Click **Continue** in the dialog, or take over a character.
 
-Characters you're impersonating sit in the same weighted rotation as the LLM characters. When the rotation lands on one of them, the chat waits for you, and the banner above the composer says so — "Alice's turn — type as them, or skip…" The banner and its **Skip** button are present whenever you could speak as a character at all, not only on that character's turn; between turns it reads "Speaking as Alice — type, or skip to let someone else take the floor."
-
-**The banner always speaks for whoever holds the floor.** If you happen to be driving two characters at once — your own, say, and a guest whose pen you've taken up — the turn may belong to one of them whilst the composer is still poised over the other. In that case the banner names the character whose turn it is, and **Skip** passes *that* turn: "Bertram's turn — switch the speaker to them to type, or skip to let someone else respond." It will not quietly pass the turn of the character you were last writing as, which was never outstanding in the first place. Only when the floor belongs to one of the house's own characters does the banner fall back to the voice you're holding, and offer you the courtesy of declining early.
-
-- Type your character's response in the composer and send normally
-- Or hit **Skip** to record their turn as taken (no message) and let the next character respond — on their turn or off it. In a paused room a Skip buys exactly one turn and leaves the pause standing
-- With two of your own characters in the room, a message from one of them hands the floor straight to the other rather than summoning an LLM to answer — so two turns in a row are yours, and the banner will name each in its proper order. The message so handed on is filed in full all the same: any tool results you staged in the composer, any dice you wrote out ("I roll 1d20"), any custom tool whose trigger phrase you spoke, and the Librarian's note of an uploaded picture all land in the transcript exactly as they would had a character been about to answer
-- Talkativeness applies to user characters too — a chatty user character will come up more often than a quiet one
-- Other LLM characters continue their turns normally; you can still queue an impersonated character with the sidebar's Queue button if you want them up sooner
-- When the rotation reaches a seat you're driving, the composer defaults the voice above the input to *that* seat, so you're already speaking as whoever's turn it is. Taking up a character's pen also hands them the floor at once, rather than making you wait for the rotation to come round. A voice you pick by hand for the turn still stands; the composer only re-defaults as the turn moves on.
-
-### All-LLM Chats
-
-When no characters are user-controlled:
-
-- Characters take turns automatically
-- No user input required between turns
-- **Auto-pause** activates after several turns:
-  - Prevents infinite conversation loops
-  - Notification asks if you want to continue
-  - Click Resume or Pause to control flow
-
-### Characters with Zero Talkativeness
-
-If talkativeness is set to 0:
-
-- Character never volunteers to speak
-- Can still be nudged or queued
-- Useful for "background" characters who speak only when prompted
-
-### All Remaining Characters at Zero
-
-If all eligible characters have zero talkativeness:
-
-- No one is automatically selected
-- It becomes your turn (or the cycle ends)
-- Use nudge or queue to make someone speak
-
-## Pause and Resume
-
-**Pause:**
-
-- Click **Pause** in the sidebar header
-- The room stops dead: no rotation, no chain of replies
-- The turn already in flight (if any) completes
-- A message you type is set down in the record in full and answered by nobody — the floor waits
-  where you left it
-- **Nudge** or **Skip** borrows a single turn against the pause: one character answers and the room
-  falls quiet again. Neither lifts the pause
-- **Queue** notes a character's place against the next turn you call for
-
-**Resume:**
-
-- Click **Resume** to return the company to its ordinary rotation
-- The next eligible character speaks when you next send, nudge or skip
-
-### When a Turn Fails
-
-If a character's turn fails outright — its connection profile errors and every understudy in the fallback chain comes back empty — the Turn Manager pauses the conversation rather than knock on the same broken door turn after turn. A notice says so, and the sidebar button reads **Resume**. Mend the profile (or pick another from the character's card), then press **Resume** to set the rotation going again — or nudge someone for a single turn, which leaves the pause where it is. Until the pause is lifted, each message you send is recorded and answered by nobody.
-
-### Auto-Pause
-
-Triggers automatically when:
-
-- Multiple LLM characters are active
-- No user messages for several turns
-- Prevents runaway conversations
-
-You'll see a notification with options:
-
-- **Continue** — Lifts the pause and sets the company going again
-- **Stop** — Leaves the room paused and the floor yours
-
-## Configuration
-
-### Adjusting Talkativeness
-
-1. Expand the Chat Sidebar (and, if needed, open the Participants drawer)
-2. Find character's card
-3. Use the slider to adjust:
-   - Drag left for quieter (speaks less)
-   - Drag right for chattier (speaks more)
-4. Changes apply immediately
-
-### Turn Settings
-
-Some turn behavior can be configured:
-
-- **Auto-pause threshold** — How many turns before pausing all-LLM chats
-- **Queue behavior** — Whether queue persists across your messages
-
-Access these in Settings → Games & Tools if available.
-
-## Troubleshooting
-
-### Character never speaks
-
-**Causes:**
-
-- Talkativeness set to 0
-- Character is inactive
-- Character already spoke this cycle
-- Connection profile issue
-
-**Solutions:**
-
-- Increase talkativeness slider
-- Check Active status
-- Wait for your turn, then send another message
-- Use Nudge to force a response
-- Verify connection profile is valid
-
-### Same character always speaks first
-
-**Causes:**
-
-- Very high talkativeness compared to others
-- Others have very low talkativeness
-- Small sample size (random selection variance)
-
-**Solutions:**
-
-- Balance talkativeness across characters
-- Use Queue to control specific order
-- Raise other characters' talkativeness
-
-### Queue not processing
-
-**Causes:**
-
-- Queued character is inactive
-- Queued character has connection issues
-- UI not updated
-
-**Solutions:**
-
-- Check character is active
-- Verify connection profile works
-- Refresh the page
-- Clear queue and re-queue
-
-### Turn indicator stuck
-
-**Causes:**
-
-- Generation failed silently
-- Network issue
-- Server problem
-
-**Solutions:**
-
-- Refresh the page
-- Check network connection
-- Try sending a new message
-- Check if response eventually appears
-
-### All-LLM chat won't pause
-
-**Causes:**
-
-- Pause threshold not reached
-- Pause feature disabled
-- Quick responses cycling fast
-
-**Solutions:**
-
-- Click Pause button manually
-- Wait for auto-pause notification
-- Refresh if button doesn't respond
-
-## Tips for Effective Turn Management
-
-### For Roleplay
-
-- **Set protagonist high** — Main characters should talk more
-- **Supporting cast lower** — Background characters chime in less
-- **Use nudge for reactions** — When someone should specifically respond
-- **Queue for set pieces** — Plan important conversation sequences
-
-### For Group Dynamics
-
-- **Balance talkativeness** — For equal ensemble participation
-- **Vary by scene** — Adjust who's prominent based on scene focus
-- **Mark absent** — Set characters not in the scene to Absent
-- **Silence observers** — Use Silent for characters who should watch but not speak
-
-### For Pacing
-
-- **Pause to read** — Don't let scenes rush past
-- **Queue for timing** — Set up dramatic reveals
-- **Single character mode** — Focus on one-on-one within group chat
-
-### For Cost Control
-
-- **Fewer active characters** — Less API calls per cycle
-- **Lower talkativeness** — Some characters speak less often
-- **Pause between cycles** — Read before continuing
+**It costs too much.** Every reply is a call to your AI provider. Use fewer active characters, set some to **Silent** or **Absent**, use **Turns** or **Manual** mode, or lower the agent mode turn limit (see [Agent Mode](agent-mode.md)).
 
 ## In-Chat Navigation
 
@@ -459,9 +164,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Chats Overview](chats.md) — Basic chat functionality
-- [Multi-Character Chats](chat-multi-character.md) — Setting up group conversations
-- [Nothing to Add — Turn Skipping](turn-skipping.md) — Letting a character pass a turn
-- [Cutting In — Raising a Hand and Stopping](interrupting.md) — The composer's interruption buttons
-- [Chat Sidebar](chat-participants.md) — Managing participants and per-chat settings
-- [Message Actions](chat-message-actions.md) — Editing and managing messages
+- [Chats Overview](chats.md) — basic chat features
+- [Multi-Character Chats](chat-multi-character.md) — setting up group conversations
+- [Turn Skipping](turn-skipping.md) — letting a character pass a turn
+- [Storyteller Mode](storyteller-mode.md) — choosing who answers each message
+- [Interrupting](interrupting.md) — the raised hand and Stop buttons
+- [Chat Sidebar](chat-participants.md) — managing participants and per-chat settings
+- [Message Actions](chat-message-actions.md) — editing and managing messages

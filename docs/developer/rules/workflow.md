@@ -34,7 +34,7 @@ New defects are **GitHub issues** filed with the Bug issue form
 
 ## Help files
 
-**All user-visible changes MUST be documented in `help/*.md`.** Help files need a `url` frontmatter field (with `?tab=`/`&section=` for settings deep-links) and an "In-Chat Navigation" section whose `help_navigate(url: "...")` call matches that `url`.
+**All user-visible changes MUST be documented in `help/*.md`.** Help pages are written in plain modern English, not the house voice, and each needs a `url` frontmatter field and an "In-Chat Navigation" section whose `help_navigate(url: "...")` call matches it. The full rules for voice, accuracy and format are in [help-docs.md](help-docs.md).
 
 ## The commit command and the pre-commit hook
 

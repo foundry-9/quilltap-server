@@ -6,29 +6,40 @@ url: /scenarios
 
 > **[Open this page in Quilltap](/scenarios)**
 
-A scenario, as a reminder, is the sealed envelope handed to your characters at the moment a chat opens — a brief paragraph that sets the stage. **General Scenarios** are the envelopes you'd like Quilltap to keep on the hall table, ready to hand to every new conversation regardless of which project it belongs to (or whether it belongs to a project at all). They are the household standbys; the ones you don't want to draft afresh in every wing of the estate.
+A scenario is the starting situation for a chat: a short passage that sets the scene, such as where the characters are and what has just happened. Quilltap gives it to every character in the chat as part of their instructions.
 
-## Asking the Host
+General scenarios are the ones you keep for every chat, whatever project it belongs to, or whether it belongs to a project at all. Use them for scenes you reuse often, so you do not have to write them again each time.
 
-Beside **+ New scenario** stands **Ask the Host to set the scene**, which sends the Host off to draft a scene from a place and a time, reading Quilltap General (and, for a real place, the wider world). When he returns you may file the scene here — the General shelf is chosen for you — or in any project, any group, or any character's own collection. See [The Scenario Builder](scenario-builder.md).
+Open **Conversations** and choose **Scenarios** to manage them.
 
-## The Three Scopes, Briefly
+## The four places a scenario can live
 
-Quilltap now keeps scenarios in three places, each pitched at a different scale:
+Quilltap keeps scenarios in four places:
 
-- **Project Scenarios** — particular to a single project; rather like a guestbook kept only at one country house.
-- **General Scenarios** — instance-wide; available to *every* non-help chat you begin, project or no.
-- **Character Scenarios** — personal to one character; the parlour she returns to.
+- **General scenarios** (this page) are available to every chat except help chats.
+- **Project scenarios** belong to one project. See [Project Scenarios](project-scenarios.md).
+- **Group scenarios** belong to a group of characters. See [Groups](groups.md).
+- **Character scenarios** belong to one character, and are offered only when exactly one AI character is in the chat.
 
-When a chat is started, all three groups appear in the same **Starting Scenario** drop-down, neatly partitioned. Pre-selection follows the order the chat itself obeys: a single character's own default first, then the project default, then the general default (the more particular wish wins out over the household custom). What the drop-down shows is exactly what the chat will be given. When the project default is showing and the character has a default of her own, a note offers a one-click switch.
+When you start a chat, the **Starting Scenario (Optional)** list shows all that apply, grouped under **Project Scenarios**, **General Scenarios**, **Group Scenarios: (group name)**, and **Character Scenarios**. A default scenario is tagged "(project default)", "(general default)", "(group default)" or "(character default)". At the top are **Custom...** (write your own) and **Browse all scenarios…** (search every scenario in Quilltap; see [Scenario Browser](scenario-browser.md)).
 
-And should the scene you want live on some *other* shelf — another project's, another character's — **Browse all scenarios…** in the same drop-down opens the [Scenario Browser](scenario-browser.md), which searches every shelf in the house.
+## Which scenario is chosen for you
 
-## The Files Themselves
+If a scenario is marked as a default, the list starts on it. Quilltap picks the first default it finds, in this order:
 
-General scenarios live in a top-level `Scenarios/` folder inside a singleton document store called **Quilltap General** — a discreet butler of a store, present in every Quilltap instance but unobtrusive about it. The store is conjured at server startup; you needn't lift a finger.
+1. the single character's own default scenario,
+2. the project's default,
+3. the general default.
 
-Each scenario is a plain Markdown file. The same YAML frontmatter applies as in project scenarios:
+If none of these exists, the list starts on **Custom...**. Group scenarios are never chosen automatically.
+
+When the project's default is selected and the character also has a default of its own, a note under the list offers a one-click switch to the character's default.
+
+## The scenario files
+
+General scenarios are Markdown files in the `Scenarios/` folder of a document store called **Quilltap General**. This store exists in every Quilltap instance and is shared by all chats. Quilltap creates it at startup. If the store or its `Scenarios/` folder is ever deleted, they are recreated at the next start. Files you deleted do not come back.
+
+A scenario file looks like this:
 
 ```yaml
 ---
@@ -37,79 +48,72 @@ description: For when the cast simply wants to talk.
 isDefault: true
 ---
 
-The day's small triumphs and minor catastrophes are still warm to the touch.
-{{char}} and {{user}} settle into the parlour with the easy, unhurried air of
-old friends who have nothing to prove…
+The day is over. {{char}} and {{user}} settle into the parlour and talk
+about nothing in particular.
 ```
 
-- **`name`** — Display title used in the drop-down. Falls back to the filename when absent.
-- **`description`** — Optional one-line subtitle.
-- **`isDefault`** — Marks the general default. One file should claim it; alphabetically-first wins ties, with a soft warning.
-- **`archived`** — Set `true` to retire the scenario from the pickers without destroying it. Omit the key entirely to keep it in circulation; there is no need to write `archived: false`.
+- `name` is the title in the lists. If it is missing, the file name is used.
+- `description` is an optional one-line subtitle.
+- `isDefault` marks the general default. Only one file should have it. If several do, the one whose file name comes first alphabetically wins, and the page shows a warning.
+- `archived` set to `true` hides the scenario from the lists. Leave the key out for a normal scenario.
 
-The body that follows the closing `---` is what is spliced into the system prompt at chat creation. The customary `{{char}}` and `{{user}}` substitutions are honoured.
+The text after the closing `---` is what the characters receive when the chat is created. `{{char}}` becomes the character's name and `{{user}}` becomes your name. Use the exact key `isDefault`. A file marked `default: true` is just an ordinary scenario, and no default is chosen.
 
-## Tending the Collection
+## Creating and editing
 
-Open **Conversations** and choose **Scenarios** to reach the dedicated page where you may:
+On the **Scenarios** page you can:
 
-- **Create** a new scenario via **+ New scenario** — a modal opens with a filename, name, description, default checkbox, and the same Markdown editor used elsewhere in the workspace.
-- **Edit** an existing scenario with the **Edit** button — the modal returns, pre-filled.
-- **Rename** the underlying file via **Rename** — useful as scenarios mature past their working titles.
-- **Delete** a scenario with **Delete**, after a moment's confirmation. Chats that already used it are unaffected, since the scenario text is woven into the chat at the moment of its creation.
-- **Set the default** by clicking the radio button at the start of a row. The newly elected default has its frontmatter rewritten to `isDefault: true`, and any sibling that previously claimed the title is gently demoted.
-- **Archive** a scenario that has served its purpose but which you cannot quite bring yourself to burn. Consult **Retiring a Scenario Without Burning It**, below.
+- **+ New scenario** opens a form with **Filename**, **Name**, **Description**, a checkbox to use the scenario as the general default, and the **Scenario body** editor. Press **Create scenario** to save. The file name is limited to 100 characters, the name to 200, and the description to 500.
+- **Edit** changes an existing scenario. Press **Save changes** when done.
+- **Rename** changes the file name only.
+- **Delete** removes the file after you confirm. Chats that already used the scenario are not affected, because its text was copied into the chat when it began.
+- The radio button at the start of a row makes that scenario the general default. The old default is demoted.
+- **Ask the Host to set the scene** asks the Host to research and write a scene. See [Scenario Builder](scenario-builder.md).
 
-On a generous, full-width page the **Edit**, **Rename**, **Archive**, and **Delete** buttons present themselves inline; should the window narrow to a sliver, the four retire behind a tidy **⋮** menu at the end of each row, a click away from service.
+On a wide window the **Edit**, **Rename**, **Archive**, and **Delete** buttons are shown in each row. On a narrow window they move into a **⋮** menu at the end of the row.
 
-## Retiring a Scenario Without Burning It
+## Archiving a scenario
 
-Not every scenario that has outlived its usefulness deserves the incinerator. Some are merely *out of season* — the Christmas envelope in July, the opening scene of a story since concluded. For these, Quilltap offers **archiving**: a dust sheet rather than a bonfire.
+Archiving hides a scenario you no longer want in the lists but do not want to delete, such as a seasonal scene. Press **Archive** on a row. The scenario disappears from the New Chat list, the in-chat picker, and this page. The file stays, with `archived: true` added to its header.
 
-Click **Archive** on any row and the scenario withdraws from every drop-down and every manager list at once — the Salon's in-chat picker, the New Chat dialog, this very page. The file itself is untouched save for a single line of frontmatter, `archived: true`, added at the top.
+To see archived scenarios, tick **Show archived** on this page. They return with an **Archived** badge and a **Restore** button. The same checkbox sits under the scenario list on the New Chat form and in the chat sidebar, where archived scenarios can be picked.
 
-To see what you have put away, tick the **Show archived** box that sits beside **+ New scenario**. The retired scenarios return to the list, each wearing a small **Archived** badge, and you may **Restore** any of them with a click. The same box appears above the scenario drop-down in the Salon sidebar and on the new-chat form; tick it there and an archived scenario may be selected outright. Archiving *conceals*; it does not forbid.
+- A chat that already uses a scenario you archive carries on unchanged.
+- An archived scenario cannot be the default. If you archive the current default, the scope has no default until you choose another or restore the old one.
+- Unticking **Show archived** hides them again.
 
-Three courtesies are worth knowing:
+## Picking a scenario for a new chat
 
-- **A chat already using an archived scenario carries on undisturbed.** The scenario text was woven into the chat when it began; putting the original under a dust sheet cannot unweave it.
-- **An archived scenario can never be the default.** Should you archive the reigning default, the scope is left with none until you elect another (or restore the old one). Its radio button is disabled while it sleeps, and the new-chat form will not pre-select it under any circumstances.
-- **Untick the box and they vanish again**, as decorously as they arrived.
+Choose from the **Starting Scenario (Optional)** list, or choose **Custom...** to write one.
 
-If multiple files claim the default at once (perhaps after direct editing through the Scriptorium), the page surfaces a soft warning so you can settle the matter at your leisure.
+- Within each group, scenarios are sorted by title (then file name), ignoring a leading "The". This order is the same everywhere in Quilltap.
+- If you pick a ready-made scenario, a notes box stays open below it. What you type there is added beneath the chosen scenario rather than replacing it. Use it for details such as "and a storm has cut the power". Your notes stay in place if you change the selection.
+- If you choose **Custom...**, what you write is the whole scenario.
+- A scenario from another shelf (chosen through **Browse all scenarios…**) appears under **Elsewhere**.
 
-## Picking a Scenario for a New Chat
+## Changing a chat's scenario later
 
-In the new-chat drop-down you'll see, in order:
+A chat's scenario can be changed while you are talking. In the chat sidebar, open the **Chat** drawer, choose a scenario under **Scenario**, and press **Change scenario**. Quilltap rewrites the characters' instructions and the Host posts a message announcing the change. See [Chats](chats.md).
 
-- **Project Scenarios** — the contents of the project's `Scenarios/` folder, when a project is selected.
-- **General Scenarios** — the contents of the Quilltap General `Scenarios/` folder, always.
-- **Character Scenarios** — the personal scenarios of the single character you've chosen, when exactly one LLM-controlled character is selected.
-- **Custom...** — the blank-slate option, for a one-off scenario typed on the spot.
+## Everything else in Quilltap General
 
-A project default still pre-selects when present; otherwise the general default takes the field. You may, of course, choose any item from any group.
+Quilltap General is also a shared shelf for any file you want every chat to reach. Every character in every chat except help chats can use the document tools on it, naming it as `mount_point: "Quilltap General"`. See [The Scriptorium](scriptorium.md).
 
-Within each group the scenarios are shelved by title, as a well-run library would have it: by the frontmatter `name`, then by filename where two titles coincide. A leading "The" is politely ignored, so *The Gilded Cage* files under G and not among the Ts. Every list of scenarios in the house — the drop-downs, the scenario pages, the browser — keeps the same order.
+A `Knowledge/` folder in Quilltap General is searched for passages relevant to the conversation. A matching file can then be shown to the character during a turn. Put a style guide or a world glossary there if every chat should know it. Character vaults and project stores can have their own `Knowledge/` folders, and when a phrase matches in several places the character's own folder ranks first, then the project's, then Quilltap General.
 
-Beneath the drop-down sits a writing-desk that never leaves the room. Choose **Custom...** and whatever you compose there *is* the scenario, plain and simple. But pick a ready-made scenario from any group and the desk politely remains — anything you jot beneath it is **added below** the chosen scenario rather than replacing it. So you may begin from a trusted envelope and then pencil in tonight's particulars ("...and a storm has knocked out the lights") without rewriting the whole thing. Your pencilled notes survive a change of selection, too, should you reconsider which envelope to start from.
+## If something goes wrong
 
-Would you rather not write the scene yourself? The **Ask the Host to set the scene** button beside the **Starting Scenario** label sends the Host to research the place and time you name and bring back a scene — which you may then **Save as scenario…** straight into this collection. See [The Scenario Builder](scenario-builder.md).
+**My scenario is not in the list.**
+Check that it is not archived (tick **Show archived**), that it is in the `Scenarios/` folder, and that you are not looking at a help chat. A character's scenarios appear only when exactly one AI character is chosen.
 
-## Keeping the Folder Healthy
+**The list opens on Custom... instead of my default.**
+Check the file uses `isDefault: true`, not `default: true`, and that the scenario is not archived. A character or project default, when it exists, is chosen first.
 
-Should the Quilltap General store or its `Scenarios/` folder be deleted by some moment of housekeeping zeal, both are reconstructed at the next server start. Previously-deleted files, however, do not reappear.
+**Two scenarios claim to be the default.**
+The page shows a warning. Edit one file, or use the radio button on the one you want.
 
-## Every Character, Every Chat
-
-The Quilltap General store isn't only a pantry for scenarios. Every character in every non-help chat — project or no project, character vault or no — has standing access to it via the `doc_*` tools. Prospero whispers a reminder at chat-start (and again on the periodic context cadence) so the cast can address it by name: `mount_point: "Quilltap General"`. Curate it as a household shelf for things you'd like every chat to be able to reach.
-
-## Quilltap General's Knowledge Shelf
-
-Alongside `Scenarios/`, a `Knowledge/` folder in the Quilltap General store is read on every turn by every character, and is searchable through the unified `search` tool as the **general** tier of the knowledge source. Drop one's house style guide, master glossary, or the rules by which all one's worlds abide here, and they'll be available to every chat without further ceremony. Character vaults and project-linked stores keep their own `Knowledge/` folders too; in the rankings, the closer voice wins on a literal-substring hit — character first, project next, general last — so the general shelf is best reserved for material that should genuinely span everything.
-
-## Changing a Chat's Scenario Later
-
-A scenario chosen at the outset is not binding for the evening. In an open chat, the **Chat Sidebar**'s **Chat** drawer holds a **Scenario** control offering these same tiers; picking a new one rewrites the chat's scene, recompiles every character's standing instructions, and has the Host announce the revision to the room. The particulars are set out in [Chats Overview](chats.md). Note that the frontmatter key the default is read from is `isDefault` — a file marked `default: true` instead is simply a scenario with no claim to the title, and the drop-down will open on **Custom...** with no pre-selection at all.
+**I changed a scenario but my existing chat did not change.**
+A chat gets a copy of the text when it starts. Use **Change scenario** in the chat's sidebar to apply a different one.
 
 ## In-Chat Navigation
 
@@ -119,7 +123,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Project Scenarios](project-scenarios.md) — Per-project scenarios offered alongside the general ones.
-- [The Scenario Builder](scenario-builder.md) — Having the Host research and draft a scene.
-- [The Scenario Browser](scenario-browser.md) — Plucking a scene from any shelf in the house.
-- [The Scriptorium](scriptorium.md) — Browsing and editing document stores directly.
+- [Project Scenarios](project-scenarios.md) — scenarios kept with a project
+- [Scenario Builder](scenario-builder.md) — having the Host research and write a scene
+- [Scenario Browser](scenario-browser.md) — choosing a scene from any shelf
+- [Groups](groups.md) — group scenarios
+- [The Scriptorium](scriptorium.md) — browsing and editing document stores directly
+- [Chats](chats.md) — starting a chat and changing its scene

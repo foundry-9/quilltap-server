@@ -134,6 +134,15 @@ Read before adding a dependency or native module, changing the build, the standa
 - Technology stack
 - Next.js 16
 
+## [Help pages](help-docs.md)
+
+Read before writing or changing a file in `help/`.
+
+- Voice: plain English, not the house voice
+- Writing for someone new to AI chat
+- Accuracy: check each statement against the code
+- The page format the tests check
+
 ## [Workflow: releases, bugs, packages, plugins, help files](workflow.md)
 
 Read before working out what changed since a release, filing or fixing a bug, changing anything under `packages/` or `plugins/`, writing a help file, or planning a large change.

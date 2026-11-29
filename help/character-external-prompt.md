@@ -6,62 +6,84 @@ url: /aurora
 
 > **[Open this page in Quilltap](/aurora)** — then select a character and choose **Generate ▾ → Non-Quilltap prompt…**
 
-There comes a time in every character's life when they must venture beyond the comfortable confines of Quilltap and make their debut in the wider world — Claude Desktop, ChatGPT, or some other establishment that, while perfectly respectable, lacks the sophisticated character management to which they've grown accustomed. The Non-Quilltap Prompt Generator is their letter of introduction: a single, self-contained system prompt that captures everything an external tool needs to portray your character faithfully.
+The Non-Quilltap Prompt Generator turns a character into a single, self-contained prompt that you can paste into another AI tool, such as Claude Desktop, ChatGPT Custom Instructions, or any app that accepts a system prompt. A system prompt is the standing text that tells an AI model who it is and how to behave. Use this feature when you want to talk to a character you built in Quilltap somewhere outside Quilltap.
 
-## How It Works
+The generator uses an AI model to write the prompt, so each run is a request to your chosen provider. It uses tokens (the units providers count and bill by), and it may cost money, depending on the model. The result is ordinary Markdown text. Nothing is saved in Quilltap, so copy or download it before you close the window.
 
-The generator takes your character's carefully curated fields — description, personality, system prompt, and optionally a scenario, physical appearance, and attire — and hands them to an LLM of your choosing with instructions to synthesize everything into a single second-person Markdown prompt. The result is a document written in the style of "You are [Name]. You always..." that can be pasted directly into any tool that accepts a system prompt or custom instructions.
+## Generate a prompt
 
-The generated prompt now carries the same listening and register direction as Quilltap's other character generators — answer what is meant, size the reply to the moment, save the formal language for matters of weight — and the safeguards described under [Whose story it is](prompts.md): what you narrate is what happened, the conversation outranks the character's notes, no setting facts invented to win a point, nothing binds you unless you agreed in plain words, and disagreement without a committee. As ever, these are rendered in the character's own voice rather than as a pasted list. A *disposition of trust* is included only when the character's material establishes them as your companion, partner, family, or crew. Since the prompt travels to establishments where Quilltap cannot keep an eye on things, these safeguards matter there at least as much as at home. It also follows the character's **kind** (set in the **Facts** card on their **Details** section): a roleplay character's prompt says how they react when the story turns — matching the stakes, with their usual temper as a starting point rather than a vow, so that no prompt ever decrees "never tense" or "always calm" — while an assistant's prompt says how they do the work: accurately, owning up to what they do not know, and without padding.
+1. Open **Aurora** and click the character.
+2. In the character's header, open the **Generate ▾** menu and choose **Non-Quilltap prompt…**. The **Generate External Prompt** dialog opens.
+3. Choose a **LLM Connection Profile** (required). A connection profile is a saved provider and model setup. Quilltap preselects your default profile, or the first one if none is marked default.
+4. Choose a **System Prompt** (required). Quilltap preselects the character's default prompt.
+5. Optionally choose a **Scenario**.
+6. Set **Maximum Output Size** with the slider.
+7. Click **Generate Prompt**. Wait while the button shows "Generating...". A long prompt on a slow model can take a minute or more.
 
-## Accessing the Generator
+When it finishes, a **Generated Prompt** window shows the result rendered as Markdown.
 
-1. Navigate to the **Aurora** page (`/aurora`)
-2. Select the character whose external debut you wish to arrange
-3. In the character's header, open the **Generate ▾** menu and choose **Non-Quilltap prompt…**
-4. A configuration dialog opens
+## The options
 
-## Configuration Options
+### LLM Connection Profile
 
-### LLM Connection Profile (Required)
+This is the model that writes the prompt. The task is creative writing as much as summarizing, so a stronger model usually gives a more characterful result. The list shows each profile as name, provider, and model. If the list is empty, create a connection profile first (see [Connection Profiles](connection-profiles.md)).
 
-Select which AI model should compose the prompt. This model will read your character's data and write the synthesized output. A more capable model generally produces a more nuanced and well-organized result — this is a task where quality of prose matters.
+### System Prompt
 
-### System Prompt (Required)
+A character can have several system prompts. Pick the one that fits the place the character is going. The prompt is included in full.
 
-Choose which of the character's system prompts should inform the generation. If the character has multiple system prompts for different interaction styles, pick the one most appropriate for the external environment.
+### Scenario
 
-### Scenario (Optional)
-
-If you'd like the generated prompt to include a particular setting or context, select one of the character's named scenarios. The scenario's environment and circumstances will be woven into the prompt so the character arrives at their new venue already situated in the proper scene.
-
-### Physical Description (Optional)
-
-Select a physical description record if you want the character to be aware of their own appearance in the external environment. The generator uses the most detailed version available.
-
-### Clothing / Attire (Optional)
-
-Select a clothing record to include the character's current attire in the prompt.
+The **Scenario** drop-down appears only if the character has scenarios. Choose one if you want the generated prompt to place the character in a setting. Without a scenario, the character arrives with no situation, which can feel aimless in a tool that has no other context. Leave it on **None** for a general-purpose prompt.
 
 ### Maximum Output Size
 
-A slider controls the target length of the generated prompt, from 1,000 to 20,000 tokens (roughly 4,000 to 80,000 characters). Larger budgets allow for more detailed and nuanced prompts; smaller budgets produce tighter, more focused instructions.
+The slider sets the target length of the generated prompt, from 1,000 to 20,000 tokens in steps of 500. As a rough guide, one token is about four characters of English, and the dialog shows the estimate. The default is 4,000 tokens, which is enough for most characters. Try 8,000 to 12,000 for a character with an elaborate voice or a lot of world detail.
 
-The default of 4,000 tokens is generally sufficient for most characters. Characters with complex personalities, elaborate speech patterns, or detailed worldbuilding context may benefit from 8,000–12,000 tokens.
+The size is a target and a ceiling for the model, not a guarantee. A model may write less.
 
-## The Result
+## What goes into the prompt
 
-Once generation completes, you'll see the rendered Markdown output in a preview dialog. From here you can:
+Quilltap sends the model these parts of the character:
 
-- **Copy to Clipboard** — paste directly into Claude Desktop, ChatGPT Custom Instructions, or any other tool
-- **Download as .md** — save the prompt as a Markdown file for your records or for sharing
+- Name, title, aliases, and pronouns
+- Description, Manifesto, and Personality
+- The system prompt you chose
+- The scenario you chose, if any
+- The character's physical description (Quilltap uses the most detailed version it has, with no option to turn it off)
+- First Message and Example Dialogues
 
-## Tips
+Not included: the character's memories, subprompts, wardrobe, inventory, and the Identity field. If you want any of these in the external tool, add them to the result by hand.
 
-- **Choose your model wisely.** The generator is a creative writing task as much as a summarization task. Models with strong writing abilities tend to produce more characterful results.
-- **Start with a moderate token budget.** You can always regenerate with more tokens if the result feels thin, or fewer if it's verbose.
-- **Review and edit.** The generated prompt is a starting point. You know your character better than any model — don't hesitate to adjust the output before deploying it.
-- **Include a scenario for context.** Characters dropped into an external tool without any situational context can feel adrift. A scenario gives them an anchor.
+The model is told to write in the second person ("You are Name. You always…"), to make the prompt complete without the reader knowing anything about Quilltap, and to avoid mentioning Quilltap. The character's kind (set on the **Details** section) shapes the result: a roleplay character's prompt says how they respond when the story turns serious, and an assistant's prompt says how they do their work.
+
+The generator also builds in the same conversation guidance that Quilltap's other character generators use: answer what is meant, match the length of the reply to the moment, treat what the user narrates as what happened, and don't invent facts to win an argument. A short section about trusting the user is included only if the character is clearly the user's companion, partner, family, or crew. See [Sample Prompts](prompts.md) for the background.
+
+## Use the result
+
+The **Generated Prompt** window has these controls:
+
+- **Copy** puts the whole prompt on your clipboard. Paste it into the other tool's system prompt or custom instructions field.
+- **Download** saves a Markdown file named after the character, such as `Ariadne-external-prompt.md`.
+- **Close** shuts the window. The prompt is not kept, so run the generator again if you need it back.
+
+Treat the result as a first draft. You know the character better than the model does. Read it, correct anything wrong, and try it in the other tool before you rely on it.
+
+## If something goes wrong
+
+**The Generate Prompt button is greyed out.** You need both a connection profile and a system prompt. If the dialog says "This character has no system prompts. Add one first," open the **Prompts** section and add one (see [Character System Prompts](character-system-prompts.md)).
+
+**An error says the character data is too large for the model.** The character's text plus the output size you asked for does not fit in the model's context window (the amount of text a model can read at once). Lower **Maximum Output Size**, choose a model with a larger context window, or shorten very long fields on the character.
+
+**The profile list is empty.** There are no connection profiles. Open **Settings**, go to the **Connections** group, and add one on the **Connection Profiles** card, then reopen the dialog.
+
+**The model returned an error or nothing.** The message comes from the provider. Common causes are an invalid API key, a rate limit, or an unavailable model. Check the profile on the [Connection Profiles](connection-profiles.md) page, or try a different model. If the model declines because of the character's content, try another model.
+
+**The result is too thin or too long.** Run it again with a larger or smaller size. Each run is a fresh call and gives a different result.
+
+**The result mentions a placeholder like {{user}}.** The prompt is meant to say "the user" in plain words. If a placeholder slips through, replace it by hand before you paste it. The other tool will not fill it in.
+
+**I can't find the generated prompt later.** Quilltap does not store it. The model call appears in the character's LLM logs on the **History** section if you need the text again.
 
 ## In-Chat Navigation
 
@@ -69,8 +91,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora")`
 
-## Related Topics
+## Related Pages
 
-- [Character System Prompts](character-system-prompts.md) — managing multiple system prompts per character
+- [Character System Prompts](character-system-prompts.md) — managing several system prompts per character
 - [Character Import & Export](character-import-export.md) — other ways to move characters between systems
-- [Refine from Memories & Instructions](character-optimizer.md) — improving character data before generating an external prompt
+- [Refine from Memories & Instructions](character-optimizer.md) — improve the character's data before generating an external prompt
+- [Editing Characters](character-editing.md) — the character page and its fields
+- [Connection Profiles](connection-profiles.md) — choosing the model that writes the prompt

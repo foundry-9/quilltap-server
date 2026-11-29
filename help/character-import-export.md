@@ -6,509 +6,129 @@ url: /aurora
 
 > **[Open this page in Quilltap](/aurora)**
 
-This guide covers how to export characters for sharing or backup, and how to import characters created by others or from other tools.
+Quilltap can move characters in and out as files. You can back up a character, copy one to another Quilltap instance, share one with a friend, or bring in a character card made for SillyTavern (another popular roleplay chat program). There are two ways to export a character and two ways to import one, and they do different jobs, so this page starts with a summary of which to use.
 
-## Character Export
+## Which method should I use?
 
-### Why Export Characters
+| You want to... | Use this |
+|---|---|
+| Back up or move a character with everything: memories, wardrobe, photos, mail | **Export Data** in Settings (a `.qtap` file) |
+| Give a character to someone who uses SillyTavern | The download button on the character, or **Export…** on the character's page (a SillyTavern `.json` file) |
+| Bring in a SillyTavern card (`.png` or `.json`) | **Import from SillyTavern** on the Characters page |
+| Bring in a `.qtap` file from Quilltap | **Import Data** in Settings |
+| Build a character from notes, a wiki page or a story | **Summon From Lore**; see [AI Character Import](ai-character-import.md) |
 
-Export characters for:
+A `.qtap` file is Quilltap's own export format. It keeps everything. A SillyTavern file keeps only the basic fields, because SillyTavern has no place for the rest.
 
-- **Backup** — Save characters as backup files
-- **Sharing** — Share characters with other users
-- **Transfer** — Move characters to another device
-- **Archival** — Keep permanent records
-- **Modification** — Edit exported file, re-import with changes
-- **Publishing** — Share character with community
-
-### How to Export a Character
+## Export a full backup (.qtap)
 
-**Method 1: From the Character's Page**
+Use this when you want nothing left behind. A `.qtap` export of a character includes:
 
-1. Open the character's page
-2. Click the **⋯** menu in the header
-3. Select **Export…**
-4. Export options appear
-5. Choose format (usually JSON)
-6. File downloads to computer
-7. Saved as "[Character Name].json"
-
-**Method 2: From Character List**
+- The character's fields, prompts, scenarios and tags.
+- The wardrobe items and their pictures.
+- Plugin data stored for the character.
+- The character's whole vault (the document store that belongs to them): avatar and alternate portraits, the photo album, the `Mail/` folder, conversation summaries and every other document in it.
+- The character's memories, if you tick the memories option.
 
-1. Go to Characters page
-2. Hover over character or right-click
-3. Click **Export**
-4. Format options appear
-5. Select desired format
-6. File downloads
-
-**Method 3: From the Character's Page**
-
-1. Open the character's page
-2. Click the **⋯** menu in the header
-3. Select **Export…**
-4. Choose format
-5. File downloads
-
-### Export Formats
-
-**JSON Format** (Recommended)
-
-- Format: `.json` file
-- Compatibility: Quilltap can re-import
-- Content: Complete character data
-- Portability: Works across devices
-- Editability: Can edit with text editor
-
-**SillyTavern Format** (Compatibility)
-
-- Format: `.json` or `.card.png`
-- Compatibility: Import to SillyTavern
-- Use: Sharing with SillyTavern users
-- Note: Some Quilltap-specific features may not transfer
+To export:
 
-**Text Format** (Archive)
+1. Open [Settings, Import / Export](/settings?section=import-export). The card is in the **Data & Maintenance** group.
+2. Click **Export Data**.
+3. On the first step, choose **Characters**. An export carries one kind of thing at a time.
+4. Choose **Export All**, or choose **Select Specific**, search for the characters you want and tick them.
+5. On the next step, tick **Include associated memories** if you want the Commonplace Book (a character's long-term memory) to travel too. The step also shows how many memories will be included.
+6. If vaults are included, the same step tells you how many vaults, documents and photographs are being packed and roughly how large the file will be. Photographs are usually most of the size.
+7. Click **Export**. The file downloads as `quilltap-characters-` followed by the date, ending in `.qtap`.
 
-- Format: `.txt` or `.md` file
-- Compatibility: Human-readable
-- Use: Archival, human reference
-- Note: Cannot re-import
+Archived characters (characters you have put away from the Characters page) cannot be exported until you click **Rehydrate** on their page.
 
-**Multiple Formats Available:**
-Some views allow exporting in multiple formats:
+## Export for SillyTavern
 
-- Quilltap native format (most complete)
-- SillyTavern format (compatibility)
-- Text format (human-readable)
-- Markdown format (formatted text)
+This is a quick, single-character download in the format SillyTavern reads.
 
-### Bulk Export
-
-If supported by your view:
-
-1. Select multiple characters
-2. Right-click or click **Bulk Actions**
-3. Select **Export All**
-4. Choose format
-5. Exported as `.zip` file containing all characters
-6. Download `.zip` with all character files
-
-### Export File Structure
-
-When you export, the file contains:
-
-**Quilltap format (.json):**
+1. Open the **Characters** page and click the download icon on the character's card, or open the character and choose **⋯** (More actions) then **Export…**.
+2. A `.json` file named after the character downloads at once. There are no options to choose.
 
-```json
-{
-  "name": "Alice",
-  "title": "The Wanderer",
-  "description": "...",
-  "manifesto": "...",
-  "personality": "...",
-  "scenarios": [
-    { "title": "The Brass Lantern Tavern", "content": "..." },
-    { "title": "The Road to Vienna", "content": "..." }
-  ],
-  "firstMessage": "...",
-  "exampleDialogues": "...",
-  "systemPrompt": "...",
-  "avatar": "...",
-  "tags": [...],
-  "connectionProfile": "...",
-  "imageProfile": "..."
-}
-```
-
-All character data in one JSON file. The Manifesto field round-trips with Quilltap exports and imports.
-
-### The Vault Travels Too
-
-A Quilltap `.qtap` character export carries more than the dossier above — it
-packs the character's entire document vault into the same file:
+What the file contains: name, title, description, personality, scenario, first message, example dialogues and the default system prompt. If the character has more than one scenario, they are joined into one scenario text, each under its own heading. Memories, wardrobe, photos, the avatar and tags are not included.
 
-- **The avatar** (and every alternate portrait), so the character arrives with
-  their face rather than a blank silhouette
-- **The photograph album** — every image in the vault
-- **Correspondence** — the character's `Mail/` folder in full
-- **The wardrobe** — `wardrobe.json` and every garment file
-- **Conversation summaries** and all other vault documents
-
-When you export characters, the wizard's options step shows what the vaults
-add to the bundle — how many documents and images, and roughly how large the
-file will be. On import, the vault is restored whole and the avatar resolves
-immediately; nothing needs re-uploading. (Exports made by older Quilltap
-versions carried no vault; importing one still works, but the character
-arrives without photographs or correspondence, and without a face.)
-
-### Backing Up Your Characters
+If the character was originally imported from SillyTavern, Quilltap keeps the original card data and writes your current values over it, so extra SillyTavern fields survive the round trip.
 
-**Best practice backup workflow:**
+## Import a .qtap file
 
-1. **Periodic bulk export:**
-   - Every month/week, export all characters
-   - Save as "[Date] Character Backup.zip"
-   - Store in safe location
+1. Open **Settings**, find the **Import / Export** card and click **Import Data**.
+2. Drag a `.qtap` file onto the dialog, or click it to browse. (Older exports ending in `.json` are accepted too.)
+3. Review the preview. It shows the export type, when it was made, the Quilltap version that made it, and every item in the file with a checkbox. Items that already exist in your Quilltap are marked **Exists**. Untick anything you do not want.
+4. On the options step, choose a **Conflict Strategy** for items that already exist:
+   - **Skip existing entities (default)** keeps what you have and does not import the duplicate.
+   - **Overwrite existing entities** replaces yours with the imported version.
+   - **Import as duplicates** creates a second copy with new IDs.
+5. If the file contains memories, tick **Import associated memories** to bring them in.
+6. Click **Import**.
 
-2. **Before major changes:**
-   - Export individual characters before major edits
-   - Keep backup named "[Character Name] v1.json"
-   - Can restore if changes don't work out
+The vault arrives whole, so the avatar, photos, mail and wardrobe are in place immediately. Nothing needs to be uploaded again. Files exported by older versions of Quilltap carry no vault. They still import, but the character arrives without photographs, mail or an avatar.
 
-3. **Cloud backup:**
-   - Download exported files
-   - Upload to cloud storage (Drive, Dropbox, etc.)
-   - Ensures characters survive computer loss
+## Import a SillyTavern card
 
-## Character Import
+1. On the **Characters** page, click **Import from SillyTavern**.
+2. Choose a `.png` or `.json` file. A SillyTavern card is often a PNG image with the character data hidden inside it.
+3. Click **Import**. The new character appears in your list.
 
-### Where Do Imported Characters Come From
+What comes across:
 
-Import characters from:
+| SillyTavern field | In Quilltap |
+|---|---|
+| Name, title, description, personality | The same fields |
+| First message, example dialogues | The same fields |
+| Scenario | One scenario titled **Default** |
+| System prompt | One system prompt named **Default**, set as the default prompt |
+| The card image (PNG only) | The character's avatar |
 
-- **Your own exports** — Characters you previously exported
-- **Other users** — Characters friends shared with you
-- **Character libraries** — Public character collections
-- **SillyTavern** — Characters from SillyTavern
-- **Community sources** — Characters shared online
-- **Modified exports** — Your own characters modified as JSON
+If the card has no scenario or no system prompt, Quilltap does not create an empty one. Quilltap also keeps a copy of the original card data, which is what lets extra SillyTavern fields survive if you export the character again.
 
-### How to Import a Character
+What does not come across: tags, memories, wardrobe and relationships. SillyTavern has no equivalent of a manifesto either, so that field starts empty.
 
-**Method 1: From Characters Page**
+Quilltap reads the version 2 card format, and also files that hold the character fields directly. A card in another format may be refused.
 
-1. Go to **Characters** page
-2. Click **Import** or **+ Import Character**
-3. Select file from your computer
-4. Choose what to import:
-   - Create new character from file
-   - Or merge with existing character
-5. Review import preview
-6. Click **Import** or **Confirm**
-7. Character imported
+After importing a card, open the character and read through the prompts. Prompts written for another program often need small changes to suit the model you use. Then start a chat and see how the character behaves. See [Character Editing](character-editing.md) for how to change fields.
 
-**Method 2: Using Drag and Drop**
+## Back up characters regularly
 
-1. Open Characters page
-2. Find character file on computer
-3. Drag and drop onto Characters page
-4. Import dialog appears
-5. Confirm options
-6. Character imported
+Characters are among the things you will least want to lose. Some suggestions:
 
-**Method 3: From File Manager**
+- Export all characters as a `.qtap` file now and then, and before a big round of edits to one character.
+- Keep the file somewhere other than the computer Quilltap runs on, such as cloud storage.
+- To restore, use **Import Data** and choose **Overwrite existing entities** if the character is still there but damaged.
+- For a copy of your whole instance, use the backup tools described in [System Backup and Restore](system-backup-restore.md). That is the better choice when you want everything, not only characters.
 
-1. Right-click character file
-2. Select "Open with" if available
-3. Opens in Quilltap
-4. Automatically imports
+## Sharing characters
 
-### Import File Formats
+Send the exported file to the other person. If they use Quilltap, send the `.qtap` file and they import it with **Import Data**. If they use SillyTavern, send the `.json` file from the character's page. Before sending a `.qtap` file, remember that it contains the character's memories (if you included them), photographs and mail. Leave out anything private.
 
-**Quilltap Format (.json)**
+## Editing an export by hand
 
-- Full compatibility
-- All character data imports perfectly
-- Recommended for backup/restore
+A `.qtap` file is plain text with one JSON record on each line. The line with `"kind":"character"` holds the character's fields inside its `data` object. You can open the file in a text editor, change a field, save it and import it again.
 
-**SillyTavern Format**
+Be careful with this:
 
-- Generally compatible
-- Most data transfers over
-- Some features may not transfer
-- Image handling may differ
+- Every line must remain valid JSON, and each record must stay on its own line. If a line is broken, the import stops and names the line number.
+- Do not edit IDs, and do not delete lines that other lines refer to.
+- Photographs and other binary files are stored in the same file as encoded data. Leave those lines alone.
 
-**Other JSON Formats**
+For small changes it is almost always easier to import the character and edit it on its own page.
 
-- May be partially compatible
-- Import attempt may work
-- May need manual adjustment after import
+## If something goes wrong
 
-### Import Preview
+**The import says the file is not valid.** For a SillyTavern import, check that the file ends in `.png` or `.json` and that the PNG really is a character card. An ordinary picture has no character data in it. For **Import Data**, check that the file is a `.qtap` file and was not cut short by an interrupted download. Try exporting it again.
 
-Before finalizing import, see preview of:
+**A `.qtap` export is very large.** Photographs in the vaults make up most of the size. The size estimate on the options step tells you before you export. To make it smaller, export fewer characters at a time.
 
-- Character name
-- Description
-- Key attributes
-- Tags
-- Avatar/image
+**The imported character has no avatar.** A SillyTavern JSON file has no image, and a PNG only helps if it was the card image. Open the character and set an avatar from the avatar menu in the page header.
 
-**Option to:**
+**The character was imported twice.** Importing a SillyTavern card always creates a new character. Delete the extra one from the Characters page. For `.qtap` imports, use the default **Skip existing entities** strategy to avoid duplicates.
 
-- Import as-is
-- Change character name during import
-- Adjust settings
-- Cancel import
+**Export is missing for one character.** Archived characters cannot be exported. Open the character's page and click **Rehydrate**.
 
-### Handling Import Issues
-
-**Issue: Character imports but name is weird**
-
-1. Open the character's page after import
-2. Change the name in the **Facts** card on **Details**
-3. It saves when you leave the field
-
-**Issue: Avatar/image doesn't import**
-
-1. Character imports without image
-2. Open the character's page
-3. Click the avatar in the header and choose **Upload…**
-
-**Issue: System prompt looks wrong**
-
-1. Character imported with original prompt
-2. Open the character's **Prompts** section
-3. Open the prompt with its pencil, correct or replace it
-4. Save the dialog
-
-**Issue: Tags don't exist in new Quilltap**
-
-1. Import creates tags automatically
-2. Tags appear if needed
-3. Can reorganize after import
-
-### Importing Multiple Characters
-
-**Bulk Import:**
-
-1. Have exported `.zip` file with characters
-2. Go to Characters page
-3. Click **Import Multiple** or drag `.zip`
-4. All characters import
-5. Creates any necessary tags
-6. Characters now available in system
-
-### SillyTavern Compatibility
-
-If importing from SillyTavern:
-
-**What imports well:**
-
-- Character name ✓
-- Description ✓
-- Personality ✓
-- Scenario ✓ (imported as a single scenario in the scenarios list)
-- First message ✓
-- Example dialogues ✓
-- Avatar image ✓
-
-**What may not transfer:**
-
-- Manifesto (SillyTavern has no equivalent — the field will be empty on round-trip)
-- Custom system prompts (may need re-creation)
-- External links (may break)
-- Special formatting (may lose structure)
-- Character relationships (need manual setup)
-
-**Best practice for SillyTavern import:**
-
-1. Import character
-2. Review system prompt
-3. Adjust if needed for your LLM
-4. Test character in chat
-5. Make any necessary adjustments
-
-## Sharing Characters
-
-### How to Share Exported Characters
-
-**Send to Friend:**
-
-1. Export character as JSON
-2. Email the `.json` file to friend
-3. Friend downloads file
-4. Friend imports in their Quilltap
-
-**Share on Forum/Community:**
-
-1. Export character
-2. Post `.json` file to community
-3. Others download and import
-4. Character shared with community
-
-**Share as Attachment:**
-
-1. Export character
-2. Share via messaging app
-3. Recipient imports when downloaded
-4. Works cross-platform
-
-### Sharing Best Practices
-
-| Do | Don't |
-|----|-------|
-| Include character description with file | Share without context |
-| Note any special setup required | Assume others know character |
-| Include version number | Keep overwriting old versions |
-| Test before sharing | Share untested character |
-| Note any dependencies | Assume character works standalone |
-
-### Collaboration Workflow
-
-**When collaborating on character:**
-
-1. One person creates and exports character
-2. Sends to collaborator
-3. Collaborator imports and makes edits
-4. Exports modified version
-5. Original person imports updated version
-6. Continue back and forth as needed
-
-## Advanced Import/Export
-
-### Editing Exported Characters (JSON)
-
-If you're comfortable with JSON, you can edit directly:
-
-1. Export character
-2. Open the `.qtap` file in a text editor — it's newline-delimited JSON, one entity per line
-3. Find the line whose first field is `"kind":"character"` and edit fields inside its `"data":{...}` object:
-
-   ```json
-   {"kind":"character","data":{"name":"New Name","description":"New description..."}}
-   ```
-
-4. Save file (keep the newline-per-record structure intact)
-5. Re-import in Quilltap
-
-**Caution:** JSON syntax must be valid on every line or the import will fail with a specific line number.
-
-### Creating Characters from JSON
-
-If you know JSON structure:
-
-1. Create new `.json` file
-2. Follow Quilltap character JSON structure
-3. Fill in all required fields
-4. Save as `.json`
-5. Import in Quilltap
-
-**Quilltap Character JSON Structure:**
-
-```json
-{
-  "name": "Character Name",
-  "title": "Character Title",
-  "description": "Full description text",
-  "manifesto": "Foundational tenets and load-bearing truths",
-  "personality": "Personality traits",
-  "scenarios": [
-    { "title": "Scenario Title", "content": "Setting/scenario description" }
-  ],
-  "firstMessage": "Opening message",
-  "exampleDialogues": "Example conversations",
-  "systemPrompt": "AI instructions",
-  "avatar": "image or URL",
-  "tags": ["tag1", "tag2"],
-  "connectionProfile": null,
-  "imageProfile": null
-}
-```
-
-Note that `scenarios` is an array of objects with `title` and `content` fields. A character may have zero, one, or many scenarios. The SillyTavern format uses a single `"scenario"` string field, which Quilltap imports as a single entry in the scenarios list. The `manifesto` field is optional and Quilltap-specific.
-
-### Batch Import/Export with Scripts
-
-For power users with technical knowledge:
-
-1. Character files can be processed with scripts
-2. Automate batch operations
-3. Transfer characters between systems
-4. Requires command-line knowledge
-
-**Not covered in this guide** — See technical documentation if needed.
-
-## Cloud Backup Strategy
-
-### Using Cloud Storage
-
-**Setup:**
-
-1. Export all characters regularly
-2. Save exports to computer
-3. Upload to cloud storage (Google Drive, Dropbox, iCloud)
-4. Automatic sync ensures backup
-
-**Recovery:**
-
-1. If needed, download from cloud storage
-2. Import characters back into Quilltap
-3. Restore full collection
-
-**Benefits:**
-
-- Automatic backup
-- Access from multiple devices
-- Safe offsite storage
-- Easy to share backups
-
-### Backup Naming Convention
-
-Use clear naming for backups:
-
-```
-Character Backups/
-├── 2024-01-15 Full Backup.zip
-├── 2024-02-01 Full Backup.zip
-├── Alice v1.json (original)
-├── Alice v2.json (revised)
-└── Alice v3.json (final)
-```
-
-This makes it easy to:
-
-- Find backups by date
-- Track character versions
-- Restore specific versions
-
-## Troubleshooting Import/Export
-
-### Problem: Export File Won't Download
-
-**Solution:**
-
-1. Check browser settings
-2. Allow downloads
-3. Check download location
-4. Try again
-5. Try different format
-
-### Problem: Import Says File is Invalid
-
-**Solution:**
-
-1. Ensure file is `.json` or `.json.png`
-2. Check file isn't corrupted
-3. Try exporting fresh character
-4. Try importing to test
-
-### Problem: Character Imports But Data is Wrong
-
-**Solution:**
-
-1. Check original character
-2. If export was wrong, re-export
-3. Correct the character on their page after import
-4. Test character
-
-### Problem: SillyTavern Character Won't Import
-
-**Solution:**
-
-1. Ensure file is valid SillyTavern format
-2. Try re-export from SillyTavern
-3. Import may partially work — fix manually after
-4. Contact support with specific format issue
-
-### Problem: Bulk Import Creates Duplicates
-
-**Solution:**
-
-1. Check if characters already exist
-2. If accidental duplicates, delete extras
-3. Be careful importing same file twice
-4. Always check before bulk import
+**The imported prompts behave oddly.** Prompts from other programs may rely on features Quilltap handles differently. Read the character's prompts and edit them.
 
 ## In-Chat Navigation
 
@@ -516,10 +136,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora")`
 
-## Related Topics
+## Related Pages
 
-- [Characters Overview](characters.md) — About the character system
-- [Creating Characters](character-creation.md) — Making new characters
-- [Character Management](character-management.md) — Deletion and relationships
-- [Organizing Characters](character-organization.md) — Tags and filtering
-- [Chats](chats.md) — Using characters in conversations
+- [AI Character Import](ai-character-import.md) — build a character from notes with Summon From Lore
+- [Characters](characters.md) — how characters work
+- [Character Creation](character-creation.md) — making a character by hand
+- [Character Editing](character-editing.md) — changing a character's fields
+- [Import & Export Data](system-import-export.md) — the full Import / Export tool in Settings
+- [System Backup and Restore](system-backup-restore.md) — backing up the whole instance

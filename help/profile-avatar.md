@@ -6,124 +6,63 @@ url: /profile
 
 > **[Open this page in Quilltap](/profile)**
 
-Your profile avatar is a visual representation of you in Quilltap. Here's how to select and manage it.
+Your profile avatar is the picture shown beside your name on the Profile page. You choose it from the images in your Quilltap image library, and you can add a new image (by uploading a file, importing from a web address, or generating one with AI) while you are choosing.
 
-## What's a Profile Avatar?
+## Choose an avatar
 
-A profile avatar is an image displayed next to your name throughout the application. It helps personalize your account and makes you instantly recognizable in the app interface.
+1. Open the **Profile** menu and choose **Profile**.
+2. In the **Profile Settings** card, click the pencil button on your picture, or click **Change avatar**.
+3. The **Select Avatar** window opens with a grid of your images. Click the picture you want. A check mark appears on it.
+4. Click **Set as Avatar**.
 
-Your avatar typically appears:
+The window closes, your avatar changes, and a message says "Avatar updated successfully". You do not need to click **Save Changes** for an avatar.
 
-- On your Profile page
-- In user menus in the navigation
-- In any interface showing account information
-- Next to your name when you create or interact with content
+Click **Cancel** to close the window without changing anything.
 
-## Avatar Requirements
+## Remove your avatar
 
-To use an image as your profile avatar:
+Open the **Select Avatar** window and click **Clear Avatar** at the bottom left. The picture is removed and the default user icon returns.
 
-- **Source:** The image must be from your Quilltap image library
-- **Format:** Supported image formats (JPEG, PNG, etc.) that are already in your library
-- **Size:** Images are automatically displayed at avatar size (96x96 pixels on the profile page)
+## Add a new image
 
-**If you don't have images yet:**
-If you don't see any images in the avatar selector, you'll need to upload some first:
+If the grid is empty or the picture you want is not there, click **Import Image** at the top of the window. The **Import Image** dialog has three tabs:
 
-1. Go to the Files section in Quilltap
-2. Upload images you want to use
-3. Return to your Profile Settings to select one as your avatar
+- **Upload File**: choose an image file from your computer. Any image type your browser calls an image is accepted. Click **Upload**.
+- **Import from URL**: paste the web address of an image, then click **Import**.
+- **Generate with AI**: have an image provider draw a picture from a description. This calls your image provider and may cost money. You need an image generation profile first (see [Image Generation Profiles](image-generation-profiles.md)). Avatars are always generated in portrait orientation, whatever shape the provider calls portrait, so the size choice is replaced with a note saying so.
 
-## How to Select an Avatar
+When the image has been added, it appears in the grid. Click it and choose **Set as Avatar**.
 
-**Step-by-Step:**
+## Manage images in the window
 
-1. **Go to your Profile page** - Access your profile from the app's user menu or by navigating to `/profile`
+Hover over a picture to see two buttons:
 
-2. **Look for the avatar section** - In the Profile Settings section, you'll see a large circular image (or a user icon placeholder if no avatar is set)
+- **Download image** saves a copy to your computer.
+- **Delete image** permanently deletes the picture from Quilltap after you confirm. This is not only for the avatar: if the picture is used anywhere else, it disappears there too. Use it with care.
 
-3. **Click the Change button** - You can either:
-   - Click the blue **Change avatar** button text below the avatar
-   - Click the blue pencil/edit icon button in the bottom-right corner of the avatar circle
+An image that has gone missing from disk shows a placeholder with an option to clean up the entry.
 
-4. **Browse available images** - A modal window opens showing images from your library
-   - Scroll through available images
-   - Click on the image you want to use
-   - Hovering over an image reveals a **download** button (to save a copy of the picture — with a native save dialog in the desktop app) and a **delete** button
+The grid shows images from your whole library, not only ones you uploaded for this purpose. You can also find and manage them in [Files](files.md).
 
-5. **Image is applied** - Your new avatar is immediately set and the modal closes automatically
+## How the avatar is displayed
 
-6. **See your avatar everywhere** - Your new profile picture appears throughout the app within seconds
+Avatars are shown in a circle and cropped to fit, so a square picture with the face in the middle works best. A very wide or very tall picture may lose its edges. On the Profile page the avatar is 96 pixels across, and Quilltap scales the image for you.
 
-## Drawing a New Avatar
+The avatar is shown on the Profile page and on the profile button at the bottom of the navigation rail. It is stored on your own computer along with the rest of your data, and is not shared with anyone.
 
-The **Select Avatar** window has an **Import Image** button in its header, and the import dialog offers **Generate with AI**. Commissioned from there, a picture is always drawn in **portrait** --- taller than wide, as befits a likeness --- whatever shape the chosen image provider calls portrait; the size picker steps aside in favour of a plain note saying so. (Character avatars chosen through the same window — from the avatar menu at the top of a character's page — are drawn the same way, as are the portraits the wardrobe draws when a character changes clothes.)
+## If something goes wrong
 
-## Changing Your Avatar
+**The window shows "No images found".** Your library is empty. Click **Import Image** and add one.
 
-**To change to a different image:**
+**Set as Avatar is greyed out.** You have not selected a picture yet. Click one in the grid.
 
-- Simply follow the steps above again
-- Select a new image from the modal
-- Your avatar updates immediately
+**I picked a picture but my avatar did not change.** Make sure you clicked **Set as Avatar** and not only the picture. If the old picture still shows, reload the page.
 
-**To remove your avatar:**
+**The avatar looks cropped.** The circle crops the picture. Choose a square picture, or crop it before uploading.
 
-- Select "no avatar" or clear the selection in the avatar picker
-- This returns your profile to showing the default user icon placeholder
+**"Invalid file category" error.** Only files in the image categories can be avatars. Choose a picture from the image grid, not a document.
 
-## Avatar Tips
-
-**Size and Display:**
-
-- Avatars are displayed as circles in most places
-- Images are automatically cropped to fit the circular frame
-- Square or circular images work best
-- Very wide or very tall images may be partially hidden
-
-**Privacy:**
-
-- Your avatar is visible to anyone viewing your profile
-- Choose images you're comfortable sharing
-- You can change your avatar anytime
-
-**Consistency:**
-
-- Keep the same avatar to maintain visual recognition
-- Changing your avatar frequently might confuse other users
-- You might want to use a consistent profile picture across apps
-
-## Troubleshooting
-
-**I don't see any images in the avatar selector**
-
-- This means you haven't uploaded any images to your library yet
-- Go to your Files section and upload some images first
-- Return to your Profile Settings and try again
-
-**My avatar isn't showing up**
-
-- Try refreshing the page (Cmd+R on Mac, Ctrl+R on Windows/Linux)
-- The avatar may take a moment to propagate throughout the app
-- Clear your browser cache if the issue persists
-
-**I want to use an image that's not in the list**
-
-- The avatar selector only shows images you've uploaded to your library
-- Upload the new image in your Files section
-- Return to your Profile Settings and it should appear
-
-**My avatar looks cropped or stretched**
-
-- Avatars are displayed as circles and may crop square images
-- Consider uploading a properly square image for best results
-- Try a different image if the current one doesn't display well
-
-**The avatar picker modal won't open**
-
-- Make sure you have at least one image in your library
-- Try refreshing the page
-- Check that you have permission to upload and select images
+**Generate with AI fails.** Check that you have an image generation profile and a working API key for it. See [Image Generation Profiles](image-generation-profiles.md).
 
 ## In-Chat Navigation
 
@@ -131,9 +70,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/profile")`
 
-## Related Topics
+## Related Pages
 
-- [Profile Settings](profile-settings.md) - Edit your Display Name and Email
-- [Account Information](account-information.md) - View your account details
-- [Your Profile](profile.md) - Overview of the profile page
-- [Files](files.md) - Managing images and files in your library
+- [Profile Settings](profile-settings.md) — edit your name and email
+- [Account Information](account-information.md) — the read-only account details
+- [Your Profile](profile.md) — overview of the Profile page
+- [Files](files.md) — managing images and files in your library
+- [Image Generation Profiles](image-generation-profiles.md) — setting up AI image generation

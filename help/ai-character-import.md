@@ -2,109 +2,136 @@
 url: /aurora
 ---
 
-# AI Character Import
+# AI Character Import (Summon From Lore)
 
 > **[Open this page in Quilltap](/aurora)**
 
-The AI Character Import tool — known affectionately as **Summon From Lore** — lets you generate complete characters from source material like wiki pages, story documents, character sheets, or freeform notes. Instead of manually copying fields into the character editor, an AI analyzes your source material and creates a fully-populated character with descriptions, system prompts, memories, and more.
+Summon From Lore builds a complete character from source material you already have: a wiki page, a character sheet, a story excerpt or a few rough notes. You supply the text. A language model (an AI that reads and writes text) reads it and fills in the character's fields for you: description, personality, prompts, appearance, wardrobe, pronouns, and optionally memories and a sample conversation. You review the result before anything is saved.
 
-## Accessing AI Character Import
+This is faster than copying text into the character editor by hand, and it works best when your source material is detailed.
 
-1. Navigate to the **Characters** page (`/aurora`)
-2. Click the **Summon From Lore** button in the toolbar
-3. The wizard opens in a large dialog overlay
+## What it costs
 
-## How It Works
+Summon From Lore sends your source text to the AI provider behind the connection profile you pick (a saved set of provider, model and API key settings; see [Connection Profiles](connection-profiles.md)). It makes several separate requests, one per part of the character. With a paid provider that costs money, and a long source or a strong model costs more. A local model costs nothing in fees but may be slower and less accurate.
 
-The wizard uses a multi-step AI approach:
+## Where to find it
 
-1. Your source material is sent to the AI in focused calls, each extracting one aspect of the character
-2. The AI generates character basics, dialogue, system prompts, physical descriptions, pronouns, and optionally memories and example chats
-3. All generated content is assembled into Quilltap's native `.qtap` export format
-4. The result is validated and imported through the standard import system
+There are two doors, and both open the same wizard:
 
-The AI never generates technical data like IDs or timestamps — those are handled programmatically, ensuring data integrity.
+- On the **Characters** page, click **Summon From Lore** in the toolbar.
+- In a chat, open the dialog for adding a character to the chat and choose **Summon from Lore**. The new character is selected for you when it finishes.
 
-## Wizard Steps
+The wizard has four steps, shown as numbered circles at the top.
 
-### Step 1: Source Material
+## Step 1: Source Material
 
-Provide the material the AI will analyze:
+Give the model something to read. You need at least one file or some pasted text before **Next** becomes available.
 
-- **Upload Files** — Drag and drop or browse for `.txt`, `.md`, or `.pdf` files containing character information. You can upload multiple files.
-- **Freeform Text** — Paste any additional character information, backstory, personality notes, or wiki content into the text area.
+- **Upload Source Files**: drop files onto the box or click it to browse. Accepted types are `.txt`, `.md` and `.pdf`. You can add several files. Each file shows its size and a **Remove** button. The files are uploaded to your Quilltap file library.
+- **Freeform Text**: paste anything else you want the model to know, such as backstory, personality notes or wiki text.
 
-You need at least one file or some text to proceed.
+Several short documents work well together, for example a wiki page for the backstory and a separate note for personality.
 
-### Step 2: Configuration
+## Step 2: Configuration
 
-- **Connection Profile** — Choose which AI provider and model to use for generation. The default profile is pre-selected.
-- **Generate Memories** — When checked, the AI extracts key facts and experiences as Commonplace Book memories. Default: on.
-- **Generate Example Chat** — When checked, the AI creates a sample conversation demonstrating the character's voice. Default: off.
+- **Connection Profile**: the provider and model that will do the work. Your default profile is selected for you. The list shows each profile's name, provider and model. If the list says no profiles were found, create one first in Settings (see [Connection Profiles](connection-profiles.md)). A more capable model gives better results.
+- **Generate Memories**: on by default. The model extracts key facts and experiences from your source as Commonplace Book memories (the character's long-term memory), so the character knows them in chat.
+- **Generate Example Chat**: off by default. The model writes a short sample conversation that shows how the character talks.
 
-### Step 3: Generation
+Click **Generate Character** to start.
 
-Watch the AI work through each extraction step:
+## Step 3: Generation
 
-| Step | What It Does |
-|------|-------------|
-| Analyzing Source Material | Summarizes large source documents (only for long texts) |
-| Extracting Character Basics | Name, title, identity, description, manifesto, personality, and an initial scenario (title and content) |
-| Generating Dialogue | First message and example dialogue exchanges |
-| Creating System Prompts | Instructions for AI roleplay behavior |
-| Describing Appearance | Physical descriptions at 5 detail levels for image generation |
-| Generating Wardrobe | Slot-typed clothing, accessories, and hairstyles (top, bottom, footwear, accessories, hair), each with an image-generation cue, plus one or two composite outfits — the everyday one marked as the character's default |
-| Determining Pronouns & Aliases | Subject/object/possessive pronouns, and any nicknames the source material establishes |
-| Generating Memories | Key facts and experiences (if enabled) |
-| Creating Example Chat | Sample conversation (if enabled) |
-| Assembling Export | Builds the `.qtap` file |
-| Validating Data | Checks data integrity |
+Quilltap works through the character one part at a time and shows the state of each part: waiting, in progress, finished, or finished with a warning. It can take a minute or more, longer for long sources.
 
-Each step shows its status: pending, in progress, complete, or warning. Non-critical failures (like dialogue generation) won't block the import — only character basics are required.
+| Part | What it produces |
+|---|---|
+| Analyzing Source Material | A summary of the source. This runs only when the source is longer than about 30,000 characters. |
+| Extracting Character Basics | Name, title, identity, description, manifesto, personality and a starting scenario |
+| Generating Dialogue | A first message and example dialogue |
+| Creating System Prompts | Instructions for how to play the character |
+| Describing Appearance | Physical descriptions at five levels of detail, which are also used when generating images |
+| Generating Wardrobe | Clothing, accessories and hairstyles, each with a short cue for image generation, plus one or two complete outfits. The everyday outfit is marked as the character's default. |
+| Determining Pronouns & Aliases | Pronouns, and any nicknames the source establishes |
+| Generating Memories | Only if you ticked **Generate Memories** |
+| Creating Example Chat | Only if you ticked **Generate Example Chat** |
+| Assembling Export | Packs everything into Quilltap's `.qtap` format |
+| Validating Data | Checks the result. If it finds faults, a **Repairing Issues** part appears and tries to fix them. The repair may correct values but will not discard memories or wardrobe pieces. |
 
-Should the generation fail outright — the model says nothing, the profile has gone missing, the server stumbles — the error is shown with two buttons beneath it: **Back** returns you to the configuration with your material and settings intact, and **Retry** runs the generation again. Closing the dialog while the generation is still under way stops the work on the server as well.
+Only the character basics are required. If another part fails, the others still finish, and the failed part is marked with a warning.
 
-A step whose answer the model could not finish — it ran out of room mid-sentence — is marked as a warning rather than quietly kept half-written, so you will never import a system prompt that stops in the middle of a thought or a memory without its summary. Such a step is first in line for **Add More & Regenerate**. The shorter physical description prompts have firm length limits; when the model overshoots one, the prompt is trimmed back to its last whole phrase rather than cut off mid-word. Should the final validation turn up a fault, the repair may mend values but is never permitted to throw memories or wardrobe pieces overboard.
+A part is also marked with a warning if the model ran out of room and stopped mid-sentence. Quilltap does not keep half-written text and call it done. The short appearance descriptions have strict length limits. If the model goes over, Quilltap trims the text back to the last complete phrase.
 
-### Step 4: Review & Import
+Quilltap generates IDs and timestamps itself. The model never makes them up.
 
-Review the generated character before importing:
+### If generation fails
 
-- **Character Summary** — Name, title, pronouns, aliases, and description preview
-- **Generated Content** — Which fields were successfully generated and which had issues
-- **Content Counts** — Number of memories, system prompts, wardrobe items and outfits, and chat messages generated
+If the whole run fails (the model returned nothing, the profile was deleted, the server hit an error), the error appears with two buttons:
 
-Four actions are available:
+- **Back** returns to the configuration with your material and settings still in place.
+- **Retry** runs the generation again.
 
-- **Import Character** — Imports the character into Quilltap immediately; the success notice counts everything that came in with them (the character, their memories, their example chat and the rest)
-- **Export as .qtap** — Saves the freshly conjured soul to a `.qtap` file instead, without admitting them to your library. The file carries everything the wizard drew up (memories, prompts, wardrobe and example chat included) and may be brought in later through the ordinary import, here or on another instance entirely. The button lingers on the success page as well, should you wish to keep a copy of someone you have already let in.
-- **Add More & Regenerate** — Go back to Step 1 with existing material preserved, add new sources, and re-run generation. Only failed or missing steps re-run.
-- **Start Over** — Clear everything and begin fresh
+If you close the dialog during generation, the work stops on the server too.
 
-## Field Vantage Points and Buckets
+When generation finishes, click **Review Results**.
 
-Summon From Lore distinguishes the character fields by *vantage point*, plus the buckets that sit alongside them. The AI is instructed not to mix them up — the same trait should not appear in two places.
+## Step 4: Review & Import
 
-- **Identity** — outside view; what strangers know on sight or by reputation (name, station, occupation, public reputation). Never private mannerisms or appearance. Written about the character from outside, because only *others* ever read it: *"Ariadne is a research librarian at the Athenaeum."*
-- **Description** — acquaintance view; behaviour, mannerisms, frequent verbal patterns. Never physical appearance — that lives in physical descriptions. Written about the character from outside, like Identity: *"She finishes other people's sentences and apologises afterwards."*
-- **Manifesto** — axiomatic core; the character's foundational tenets and most important facts of existence. Load-bearing truths that every other field should remain consistent with. Never opinions or trends. Addressed to the character, who is the only one who ever reads it: *"You do not lie to Charlie, not even kindly."*
-- **Personality** — internal view; the character's own self-knowledge, inner drivers, motivations, beliefs. Addressed to the character, whose self-knowledge it is: *"You keep your worry behind your teeth."*
-- **System prompts** — stage direction for the model, written as though speaking to the character (*"You are…"*, *"You always…"*); how to perform the character, not lore about them.
-- **Properties** — structured facts: pronouns and aliases. Only extracted when the source material actually supports them — the AI never invents placeholder pronouns.
-- **Physical descriptions** — appearance only, with nothing removable; generated as a separate step in five detail levels. Bare descriptive phrases, never addressed to anyone — this text also feeds the image models, which want nouns, not sentences about "you": *"auburn hair cut short; grey eyes; a scar across the left knuckle."*
-- **Wardrobe** — everything removable: clothing, accessories, and composite outfits, kept strictly apart from the physical description.
+Check the character before it is saved. The page shows:
 
-If your source material describes a character's looks, those details flow into the physical descriptions; her habitual coat flows into the wardrobe, not into her body's description. Similarly, foundational tenets (core beliefs, immutable principles) flow into the manifesto, not into personality or description.
+- **Character Summary**: name, title, pronouns, aliases and a short preview of the description.
+- **Generated Wording**: the generated prose fields and system prompts, each with a note about how that field is meant to be written.
+- **Generated Content**: a check mark for each part that succeeded and a warning for each part that did not.
+- Counts of physical descriptions, system prompts, wardrobe items and outfits, memories and example chat messages.
 
-The system prompts the wizard writes also carry the safeguards described under [Whose story it is](prompts.md): what you narrate is what happened, the conversation outranks the character's notes, no setting facts are invented to win an argument, nothing binds you unless you agreed in plain words, and disagreement never hardens into votes, sign-offs, or standing conditions on your persona. They are written in the character's own voice and idiom, not pasted in as a rule list, and they bind a sworn enemy as surely as a dear friend. A *disposition of trust* is added only when the source material (or the wizard's own reading of the character's relationships) establishes the character as your companion, partner, family, or crew; when the relationship is neutral, professional, adversarial, or simply unknown, it is left out. A summoned character arrives as a roleplay character, and their prompts say how they react when the story turns: matching the stakes, with their usual temper as a starting point rather than a vow. Should you want an assistant instead, set the kind in the **Facts** card on their **Details** section and run the Optimizer or the Wizard again.
+Then choose one of four buttons:
 
-## Tips
+- **Import Character** saves the character to Quilltap. A success message names the character and says how many items came in with them.
+- **Export as .qtap** saves the result to a file instead, without adding the character to your list. The file holds everything the wizard made. You can import it later, here or in another Quilltap, using **Import Data** (see [Importing and Exporting Characters](character-import-export.md)). The button is also on the success page, in case you want a copy of a character you already imported.
+- **Add More & Regenerate** returns to step 1 with your material kept. Add more sources and run again. Only the parts that failed or are missing are generated again; parts that already succeeded are kept.
+- **Start Over** clears everything.
 
-- **Better source material = better results.** Detailed wiki pages or character sheets produce more accurate characters than brief notes.
-- **Use multiple files.** Upload a wiki page for backstory plus a separate document for personality notes.
-- **Try different models.** If results are unsatisfying, try a different connection profile with a more capable model.
-- **Iterate.** Use "Add More & Regenerate" to refine results by adding more context.
-- **Memories improve roleplay.** Generated memories give the character knowledge to draw on during conversations.
+After a successful import, **Import Another Character** starts a new run, and **Done** closes the wizard.
+
+## Which field holds what
+
+The wizard puts each fact in one place. Knowing the purpose of each field helps you edit the result.
+
+- **Identity** is the outside view: what strangers know on sight or by reputation, such as name, occupation and public standing. It is written about the character in the third person.
+- **Description** is the acquaintance's view: behavior, mannerisms and verbal habits. It never describes physical appearance. It is also written in the third person.
+- **Manifesto** holds the character's foundational tenets, the truths everything else must stay consistent with. It is written to the character, in the second person ("You do not lie to Charlie").
+- **Personality** is the character's own self-knowledge: inner drivers, motives and beliefs. It is also written to the character.
+- **System prompts** tell the model how to play the character ("You are...", "You always..."). They describe the performance, not the lore.
+- **Physical descriptions** cover appearance only, nothing a person could take off. They are short phrases rather than sentences, because they are also used as image prompts.
+- **Wardrobe** holds everything removable: clothes, accessories and outfits.
+- **Pronouns and aliases** are filled in only when the source supports them. The wizard does not guess.
+
+If your source describes a coat the character always wears, it goes into the wardrobe, not into the physical description.
+
+The system prompts the wizard writes also tell the character to respect that the conversation belongs to you as well: what you narrate is what happened, the chat outranks the character's own notes, and the character does not invent setting facts to win an argument or demand sign-offs or conditions from you. A line about a trusting relationship with you is added only when the source (or the wizard's reading of the character's relationships) makes the character your companion, partner, family or crew. For a neutral, professional, hostile or unknown relationship it is left out.
+
+A summoned character is created as a roleplay character. If you want an assistant instead, change the kind in the **Facts** card in the **Details** section of the character's page, and then run the Optimizer or the Wizard again. See [Character Optimizer](character-optimizer.md).
+
+## Getting better results
+
+- Detailed source material produces a more accurate character than a few lines of notes.
+- Use several files if you have them.
+- If the result disappoints, try a more capable model in a different connection profile, or use **Add More & Regenerate** with extra context.
+- Leave **Generate Memories** on if you want the character to know their own history in chat.
+
+## If something goes wrong
+
+**Next is greyed out in step 1.** Add a file or paste some text.
+
+**The profile list is empty.** You have no connection profiles. Create one in Settings first.
+
+**An uploaded file is rejected.** Only `.txt`, `.md` and `.pdf` files are accepted. For anything else, copy the text and paste it into the **Freeform Text** box.
+
+**A part shows a warning.** That part failed or was cut off. The rest of the character is usable. Open the character after import and fill in the missing field by hand, or use **Add More & Regenerate** to run the failed part again before importing.
+
+**The character sounds wrong in chat.** Review the system prompts and edit them on the character's **Prompts** section. See [Character System Prompts](character-system-prompts.md).
+
+**The result mixes up physical features and clothing.** Edit the physical description and the wardrobe on the character's page, or add a clearer source and regenerate.
 
 ## In-Chat Navigation
 
@@ -112,10 +139,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora")`
 
-## Related Topics
+## Related Pages
 
-- [Character Creation](character-creation.md) — Manual character creation
-- [Character Editing](character-editing.md) — Editing character fields
-- [Character Import & Export](character-import-export.md) — Other import/export methods
-- [Connection Profiles](connection-profiles.md) — Setting up AI providers
-- [Roleplay Templates Settings](roleplay-templates-settings.md) — Templates and prompts
+- [Character Creation](character-creation.md) — making a character by hand
+- [Character Editing](character-editing.md) — changing a character's fields
+- [Importing and Exporting Characters](character-import-export.md) — `.qtap` and SillyTavern files
+- [Connection Profiles](connection-profiles.md) — setting up AI providers
+- [Character Optimizer](character-optimizer.md) — refining a character from memories and instructions
+- [Roleplay Templates Settings](roleplay-templates-settings.md) — templates and prompts

@@ -6,60 +6,96 @@ url: /files
 
 > **[Open this page in Quilltap](/files)**
 
-A shelf without order is merely a floor with ambitions. This page concerns the keeping of order on the [Files](files.md) page — folders, moves, copies and the occasional judicious deletion. Everything here applies equally to any document store browsed in the [Scriptorium](mount-points.md#browsing-a-store), for the Files page is one of those stores and uses the very same browser.
+This page shows how to keep the [Files](files.md) page tidy: making folders, moving and copying files, renaming, linking and deleting. Everything here works the same in any document store in the [Scriptorium](mount-points.md), because the Files page is one of those stores and uses the same file browser.
 
-## The Folders Quilltap Keeps
+Some buttons only appear when the store allows the action. A store that is turned off, or in the middle of a conversion (a document store being switched between storage kinds), lets you open and download files but not rename, move, copy, link or delete them.
 
-The general shelves arrive with a few folders already labelled, because Quilltap files things there itself: `chat/` for attachments from project-less chats, `images/` for pasted pictures, `photos/` for the general gallery, `diagnostics/` for reports, and so on (the full roll is on the [Files](files.md#what-lives-here) page). Quilltap will go on using those names for new arrivals, so a folder you rename or remove will simply be made again the next time something is addressed to it. Add folders of your own beside them freely.
+## Folders Quilltap Creates
 
-## Making a Folder
+The general shelves come with folders Quilltap fills itself: `chat/`, `images/`, `uploads/`, `photos/`, `diagnostics/`, `restored/`, `imported/` and `recovered/`. The [Files](files.md) page says what goes in each. If you rename or delete one, Quilltap makes it again when something next needs it. Add your own folders next to them as you like.
 
-1. Step into the folder that is to be the parent (or stay at the top).
-2. Press **New folder**.
-3. Give it a name and press Enter.
+## Make a Folder
 
-Folders are real: an empty one stays where you put it, appears in the breadcrumb, and can be moved or renamed like any other. Folder names pay no heed to capitals — `Notes` and `notes` are one and the same shelf.
+1. Open the folder that should contain the new one, or stay at the top.
+2. Click **New folder**. (The button is hidden while the search box has text in it.)
+3. Type a name and press Enter.
 
-A folder may also be made in passing. Every **Move to…** and **Copy to…** dialog has a **New folder…** of its own, for the moment you discover the right destination does not yet exist.
+An empty folder stays where you put it. You can move and rename it like any other. Folder names ignore capitals, so `Notes` and `notes` are the same folder.
 
-## Getting About
+You can also make a folder from inside a **Move to…** or **Copy to…** dialog using **New folder…**, when the folder you want does not exist yet.
 
-- Click a folder's row to step into it.
-- Click any crumb in the **breadcrumb** to step back out to that level.
-- Type in **Search this store…** to see matching files from every folder at once, each with its folder written beneath its name.
+## Move Around
 
-## Moving and Copying
+- Click a folder's row to open it.
+- Click a crumb in the breadcrumb to go back to that level.
+- Type in **Search this store…** to list matching files from every folder, each with its folder shown under its name.
 
-Open a file's or a folder's ⋮ menu and choose **Move to…** or **Copy to…**. The dialog asks two things: which store, and which folder within it.
+## Move or Copy a File or Folder
 
-- To tidy within the general shelves, leave the store as it is and pick a folder.
-- To hand something to a project, pick the project's store. This is how a general file becomes a project file.
+1. Open the item's **⋮** menu.
+2. Choose **Move to…** or **Copy to…**.
+3. In the dialog, choose a store, then a folder in it.
+4. Confirm.
+
+- To tidy within the general shelves, leave the store as it is and choose a folder.
+- To give a file to a project, choose the project's store. That is how a general file becomes a project file.
 - Moving or copying a folder carries everything inside it.
+- A copy never replaces an existing file, and neither does a move. If the destination already has a file of that name, the action fails. Rename one of the files and try again.
 
-**Several at once.** Press **Select**, tick the files you want, and use **Move…**, **Copy…** or **Delete** on the lot.
+A moved file keeps its description and its place in the search index. If you have it open in a chat, the chat follows it to the new location.
 
-A moved file keeps its description and its place in the search index. Anything open in the Salon follows it to its new address rather than being left calling at the old one.
+## Work on Several Files at Once
+
+1. Click **Select**. A checkbox appears on every file.
+2. Tick the files you want.
+3. Use **Move…**, **Copy…** or **Delete** in the bar that appears. Click **Cancel** to leave selection mode.
+
+The buttons stay greyed out until at least one file is ticked.
 
 ## Hard Links
 
-**Hard link to…** gives one file a second address without making a second copy: amend it at either address and the amendment appears at both. It is the thing to reach for when a file genuinely belongs in two places. The full account is under [Hard Links Between Shelves](mount-points.md#hard-links-between-shelves).
+A hard link gives one file a second address without making a second copy. Edit it at either address and the change shows at both. Use this when a file really belongs in two places.
 
-## Renaming
+1. Open the file's **⋮** menu.
+2. Choose **Hard link to…**.
+3. Choose the other store and folder.
 
-Choose **Rename** from the ⋮ menu. The name becomes editable where it stands; press Enter to keep the new name or Escape to think better of it.
+The menu entry appears only where a link can be made. Between database-backed stores, a link works to any other store. Folder-based stores (stores that mirror a directory on disk) can only link within the same store. A link never crosses between the two kinds.
 
-## Deleting
+A linked file shows a **Hard-linked** badge. Choose **Where else this appears…** to list every address. Choose **Unlink from its twins** to turn one address back into a separate file with its own copy of the contents. Two files that merely contain identical text are not linked. The full explanation is in [The Scriptorium](mount-points.md).
 
-Choose **Delete** from the ⋮ menu. Deleting a folder deletes everything inside it, and the confirmation says so before anything happens. Deletion is permanent.
+## Rename
 
-A file that is hard-linked elsewhere survives at its other addresses; only the address you deleted is withdrawn.
+1. Open the **⋮** menu and choose **Rename**.
+2. Edit the name in place.
+3. Press Enter to keep it, or Escape to cancel.
 
-## A Few Words of Counsel
+## Delete
 
-- **Name folders for what is in them.** `Research` will still mean something in a year. `Misc` will not, and `New Folder (2)` never did.
-- **Keep the tree shallow.** Three levels will find most things faster than seven.
-- **Let search do the walking.** A file's whole path is searched, so a well-named folder is itself a search term.
-- **Give project files to the project.** A file that only one project needs is better kept in that project's store, where its characters can reach it.
+Choose **Delete** from the **⋮** menu. A confirmation asks first. Deleting a folder deletes everything inside it, and the confirmation says so. Deleting is permanent and there is no trash. Keep a backup if the files matter. See [Backup and Restore](system-backup-restore.md).
+
+If a file is hard-linked, deleting one address leaves the file at its other addresses. Only the address you deleted goes away.
+
+## Advice for Keeping Order
+
+- Name folders for what is in them. `Research` still means something in a year, and `Misc` does not.
+- Keep the folder tree shallow. Three levels find most things faster than seven.
+- Use search. It matches the whole path, so a well-named folder also helps you find files.
+- Put a file that only one project needs into that project's store, where its characters can reach it.
+
+## Common Questions
+
+### Move to… says the file already exists
+
+The destination folder already has a file of that name. Rename the file you are moving, or the one at the destination.
+
+### I cannot move a file out of a store
+
+A store that is turned off, or that is being converted, allows nothing to leave or enter, so its menu offers only entries like **Open** and **Download**. Open the Scriptorium (**Library**, then **The Scriptorium**) to edit the store and switch **Enabled** back on, or wait for the conversion to finish.
+
+### There is no Hard link to… entry
+
+No store can take a link of that file. For a folder-based store, links work only inside that one store.
 
 ## In-Chat Navigation
 
@@ -67,10 +103,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/files")`
 
-## Related Topics
+## Related Pages
 
 - [Files](files.md) — the general shelves
 - [Uploading Files](file-uploads.md) — every way a file gets in
-- [Searching and Previewing Files](file-search-preview.md) — finding a file and looking at it
-- [The Scriptorium](mount-points.md) — every document store, and the browser in full
+- [Searching and Previewing Files](file-search-preview.md) — finding a file and viewing it
+- [The Scriptorium](mount-points.md) — every document store and its file browser
 - [Projects](projects.md) — files that belong to a project

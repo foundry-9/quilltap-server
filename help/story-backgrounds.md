@@ -4,110 +4,111 @@ url: /settings?section=story-backgrounds
 
 # Story Backgrounds
 
-Story Backgrounds is a feature that automatically generates atmospheric background images for your chats, creating an immersive visual context for your conversations and roleplay sessions.
+> **[Open this page in Quilltap](/settings?section=story-backgrounds)**
 
-## How It Works
+Story Backgrounds gives each chat a picture behind its messages: a wide scene that shows where the story is and who is in it. Quilltap writes a description of the scene, sends it to an image model, and displays the result faded behind the conversation. The feature is part of the Lantern, Quilltap's image system.
 
-When enabled, Quilltap generates a landscape scene image featuring your characters whenever the Estate retitles a chat — the moment a new title is written being, by long custom, the Lantern's cue that the scene has shifted. The image appears as a subtle background behind your chat messages, adding atmosphere without interfering with readability.
+Story Backgrounds is off by default. Each picture costs one call to an image model (which your provider may charge for) plus a few cheap text calls to write the description.
 
-### Generation Process
+## Turning it on
 
-1. **Trigger**: A fresh background is commissioned whenever a chat's title actually changes at the hands of the automatic titler — whether at one of its periodic look-ins, when the Librarian folds older turns into the running summary and proposes a truer name for the evening, or when you tick **Use automatic naming** in the chat's rename dialog. A title typed in by hand does not summon the Lantern (use **Regenerate Background** for that), and a title that comes back unchanged commissions nothing, so the same scene is never painted twice.
-2. **Scene Understanding**: The system determines the current scene in one of two ways:
-   - **Scene State Tracker** (preferred): After every chat turn, a lightweight background task automatically tracks the current scene — where characters are, what they're doing, and what they look like. When this data is fresh (within 5 messages), the Lantern uses it directly, saving an extra LLM call.
-   - **On-demand derivation** (fallback): If no recent scene state exists, the system reads your recent messages and asks a cheap LLM to describe the scene, much as a particularly attentive stage manager might.
-3. **Casting**: Only characters presently in the scene are painted into it. A participant marked **Silent** is still standing there and duly appears; one marked **Absent**, or one shown the door altogether, does not — the Lantern declines to sketch a figure who has excused themselves from the room. Should every last participant have wandered off, no background is attempted at all, on the sensible grounds that an empty room furnishes poor atmosphere.
-4. **Prompt Creation**: The system uses a cheap LLM to craft an atmospheric scene prompt based on the scene context and character appearances. When the scene, its state, the recent conversation or the scenario names a thing kept in [the Atlas](atlas.md) — a vehicle, a house, a contraption — the artist is handed that thing's appearance as a reference: drawn exactly so *if* it is in the scene, left out if it is not. A Convertible mentioned in the scenario is therefore not parked in every drawing room, but is the same silver roadster whenever it is at the kerb. The things are drawn from everything the company present can reach between them.
-5. **Image Generation**: The prompt is sent to your configured image generation profile
-6. **Display**: The generated image appears as a semi-transparent background (30% opacity) behind your chat content
+1. Open **Settings** and choose the **Images** group.
+2. Open the **Story Backgrounds** card.
+3. Tick **Enable Story Backgrounds**.
+4. Optionally, choose an **Image Generation Profile** from the list. The default entry is **Use default profile**.
 
-## Enabling Story Backgrounds
+You need at least one image generation profile with a working API key (the secret code that lets Quilltap use your account with an image provider). See [Image Generation Profiles](image-generation-profiles.md). You also need a Cheap LLM configured (a small, inexpensive text model that Quilltap uses for background chores); see [Chat Settings: AI Services](chat-settings-ai-services.md).
 
-1. Go to the **Images** group in Settings (`/settings?section=story-backgrounds`)
-2. Expand the **Story Backgrounds** card
-3. Toggle **Enable Story Backgrounds** on
-4. (Optional) Select a specific **Image Generation Profile** to use
+Turning the setting off stops new backgrounds. Backgrounds already made stay in place.
 
-If you don't select a specific profile, the system will use your default image generation profile.
+## When a background is made
 
-## Requirements
+Quilltap makes a new background when a chat's title changes by itself. This happens in three situations:
 
-- At least one image generation profile configured (see [Image Generation Profiles](image-generation-profiles.md))
-- An active API key for your image provider
-- Characters in your chat with physical descriptions (helps create better scenes)
+- The automatic title writer revises the title during the chat.
+- The chat summary is updated and the title is revised with it.
+- You open the rename dialog for a chat and tick **Use automatic naming**.
 
-## Tips for Best Results
+A title you typed yourself does not trigger a background, and a chat you renamed by hand keeps its name until you tick **Use automatic naming**. A title that comes back unchanged triggers nothing, so the same scene is never painted twice.
 
-### Character Descriptions
-The more detailed your character's physical descriptions, the better they'll appear in backgrounds. Focus on:
-- Physical appearance (height, build, hair, eyes)
-- Typical clothing or attire
-- Distinctive features
+To make a background on demand, open the chat's sidebar, open the **Chat** drawer, and press **Regenerate Background**. The button appears only while Story Backgrounds is enabled. If a background job for the chat is already running, pressing it again does not start a second one.
 
-### Chat Titles
-Chat titles are used as scene context. Descriptive titles like "Midnight conversation in the garden" produce better results than generic titles like "Chat 5".
+Story Backgrounds does not run for the Help chat, the Brahma Console, Calliope chats, or autonomous rooms (chats where characters talk among themselves). In those chats you can still ask a character to draw something with the `generate_image` tool.
 
-### Image Profiles
-Consider using an image profile with a model optimized for landscape/scene generation rather than portrait-focused models.
+## How the picture is made
 
-## Intimate Scenes and the Draped Sheet
+1. **Scene.** Quilltap needs to know what is happening. If the Scene State Tracker has updated the chat within the last 5 messages, Quilltap uses its notes. Otherwise it reads the recent messages and asks the Cheap LLM to describe the scene. See [Scene State Tracker](scene-state-tracker.md).
+2. **Cast.** Characters who are present are painted into the scene. A participant marked **Silent** is present and is painted. A participant marked **Absent**, or removed from the chat, is not. If nobody is present, no background is made.
+3. **Appearance.** Each character's physical description and current outfit are folded into the scene description.
+4. **Things from the Atlas.** If the scene, the recent conversation, or the scenario names something stored in [the Atlas](atlas.md), such as a vehicle or a house, Quilltap gives the image writer that thing's description. It is drawn only if it belongs in the scene.
+5. **House style.** The Default Aesthetics for scenes and for people are added. See [Default Aesthetics](image-aesthetics.md).
+6. **Image.** The prompt goes to the image profile. When it finishes, the picture is saved and shown behind the chat.
 
-A story that has wandered somewhere less than fully clothed presents the Lantern with a small difficulty of etiquette, and the answer depends entirely on which door the picture is going out through.
+Backgrounds are made by a background job, so they do not slow the chat down. You can watch the job in the Tasks Queue; see [Tasks Queue](system-tasks-queue.md).
 
-**Ordinary image providers.** Most houses will simply decline the commission, so the Lantern practises what one might call cinematic discretion. The scene is rendered honestly — the mood, the hour, the tousled bedding, the clothing on the floor — but the figure itself is arranged behind a sheet slipped just so, a bedpost, a shoulder turned away, a doorway's shadow, or the merciful steam of a bath. Nothing about the story is altered; the camera has merely learned some manners. What the Lantern will *never* do is put everyone back into pyjamas and pretend a different evening took place. The courtesy is extended to each figure in turn, not merely the one who first catches the eye: a character the story has left topless or wholly unclothed is draped individually, never passed through as a bare word and never dressed. When the Concierge's pre-screen finds a character's appearance too frank for the house, he trims the frank wording and hands the Lantern a discreet note that this figure wants the sheet — he no longer fetches a change of clothes.
+## Which image profile is used
 
-**Uncensored image providers.** If the conversation is **Unmoderated**, you have named an uncensored image profile on the Concierge's desk (the **Moderation** group of Settings, `/settings?section=uncensored-desk`), and the Concierge is on duty, the drapery is dispensed with. There is no moderation to slip past at that door, so the Lantern describes the scene plainly instead of arranging occlusions nobody asked for. The framing rules survive intact — this remains a wide, calm background with the figures toward the edges of the frame, never an anatomical study. With the Concierge off duty the sheet stays put: the picture cannot be carried to the uncensored door, so there is no point drafting it for one. The prompt itself is drafted by the **image-prompt crafter** named on the same desk, or by your ordinary cheap LLM when none is named.
+Quilltap picks the first of these that exists and has an API key:
 
-**When a provider changes its mind.** Should an ordinary provider decline the commission on moderation grounds, the Concierge — on duty, and in any chat not **Locked** — carries the scene across the street to an uncensored image profile: the one you named, or failing that any profile ticked "Uncensored-compatible". A prompt that was drafted with the sheet in place is rewritten on the way — the drapery was for the benefit of the first painter, and the second does not require it, so the scene is described plainly, as the story has it. (A prompt that was already candid is sent as it stands; and if the rewriting fails, the draped one goes rather than nothing.) The Concierge leaves a note in the chat either way, and the Lantern's announcement lists the painter who declined above the one who obliged. See [The Concierge](the-concierge.md) for the whole of the rule.
+1. The chat's own **Image Provider** (in the **Chat** drawer of the chat sidebar).
+2. The **Image Generation Profile** chosen on the Story Backgrounds card.
+3. The default image profile of the chat's project.
+4. Your default image profile.
 
-## Project Backgrounds
+The card's help text mentions "the character's image profile". Characters do not take part in this choice.
 
-A project may wear one of two faces:
+## Getting good results
 
-- **Theme**: No background image (uses your theme colors)
-- **Latest Chat**: Automatically uses the most recent chat's background
+- **Describe your characters.** The more specific a character's physical description, the better the figures match. Include build, hair, eyes, and usual clothing.
+- **Use descriptive titles.** The title is part of the scene. "Midnight talk in the garden" gives the image model more to work with than "Chat 5".
+- **Pick a scene-friendly model.** Models tuned for landscapes and environments usually do better here than models tuned for portraits.
+- **Expect small figures.** A background is a wide, calm scene. Characters appear as figures toward the edges, not as portraits.
 
-Set the mode on the project's own page, in the **Image Generation** card under **Story Backgrounds**. In **Theme** mode the project page falls back to whatever decorative backdrop your theme gives the Prospero section, exactly as the projects list does; **Latest Chat** replaces it with the most recently generated background from any conversation in the project.
+## Intimate and mature scenes
 
-Two further options — **Project-generated background** and **Static uploaded image** — were struck from the menu in 4.9, having been advertised without ever having been built. Neither could produce a picture: the first read a slot only the Latest Chat machinery ever filled, and the second read a slot nothing filled at all, there being no means anywhere in the building to upload such an image. A project left in either mode now shows its theme backdrop, which is precisely what it was showing before, only now the menu has the decency to admit it.
+Many image providers refuse to draw nudity or sexual content. Quilltap handles it according to the chat's **Moderated**, **Unmoderated**, and **Locked** settings (the Concierge's postures; see [The Concierge](the-concierge.md)) like this:
 
-With [Dynamic Backgrounds](dynamic-backgrounds.md) switched on (Settings → Appearance), a project with at least three story backgrounds shows a changing collage of them instead, whatever its display mode says; the mode takes charge again when the setting is off. The home parlour gets a collage of every story background in the house.
+- **Moderated chat, ordinary image provider.** The scene is drawn honestly, but a character the story has left unclothed is shown with something in front of them: a sheet, a bedpost, a turned shoulder, steam, a shadow. Each such character is handled this way. Quilltap does not put them back in clothes or change what happened. If a character's appearance text is too frank, the Concierge trims the wording before it reaches the prompt writer.
+- **Unmoderated chat, or a chat whose own image profile is uncensored.** The scene is described plainly with no concealment. If the chat is Unmoderated, the Concierge is on duty, and an uncensored image profile is named in Settings, the picture is sent straight to that profile. To name one, open **Settings**, choose the **Moderation** group, and open **The Uncensored Desk**. The picture is still a wide background, not a close-up. With no desk profile, your ordinary image profile receives the plain description, and a refusal is handled as described next.
+- **If a provider refuses a concealed prompt.** In a chat that is not **Locked**, with the Concierge on duty, Quilltap retries on an uncensored image profile: the one named on the desk, or any profile marked **Uncensored-compatible**. The prompt is not simply resent. It is written again from scratch without the concealment guidance, from the character descriptions as they were before the Concierge trimmed them, and tuned for the uncensored profile's provider. The desk's image-prompt crafter writes it, or your Cheap LLM if none is named. If that model returns nothing, Quilltap tries once more with the desk's text profile, or any uncensored-compatible connection profile. If nobody produces a new prompt, the original concealed prompt is sent. A prompt that was already plain (an Unmoderated chat, an uncensored profile, **Try uncensored**) is resent as it is. The re-crafted prompt changes only that one picture. The chat's Moderated or Unmoderated setting does not change. A note in the chat shows which providers were tried, and the picture records the prompt the answering provider was sent.
+- **If nothing can paint it.** The Lantern posts a note in the chat, and the previous background stays. Press **Try uncensored** on that note to paint the scene on the uncensored profile. The button is not offered in a **Locked** chat. A refusal is not recorded as a failed job.
 
-When a project is open beside a conversation in a split workspace, the conversation's background wins the whole screen; the project's background returns when you close or move away from that conversation.
+The re-crafting costs one or two extra Cheap LLM or desk-model calls, and only when a refusal happens.
 
-## Performance Notes
+## Project backgrounds
 
-- Background images are generated as background jobs, so they won't slow down your chat
-- Images are cached and don't re-generate unless the title changes
-- A chat you have renamed by hand keeps its name: neither the periodic titler nor the Librarian's summary will overwrite it. Tick **Use automatic naming** in the rename dialog to hand the naming back to the Estate
-- The feature can be disabled at any time without affecting existing backgrounds
+A project can show a background of its own. On the project's page, open the **Image Generation** card and look at **Story Backgrounds**:
 
-## Troubleshooting
+- **Use theme background (no image)** is the default. The page shows your theme's own backdrop.
+- **Latest chat background** shows the newest background made for any chat in the project. At least one chat in the project must already have one.
 
-**Background not appearing:**
-- Check that Story Backgrounds is enabled in the **Images** group of Settings (`/settings?section=story-backgrounds`)
-- On a project page, check the project's background display mode — in **Theme** mode the project shows the theme's backdrop rather than a generated one
-- In **Latest Chat** mode, at least one chat in the project must already have a generated background
-- Verify your image profile has a valid API key
-- Check the Tasks Queue for any failed generation jobs
+If [Dynamic Backgrounds](dynamic-backgrounds.md) is on and the project has at least three story backgrounds, a rotating collage replaces the project's own setting. When a project and a conversation are open side by side in the workspace, the conversation's background fills the screen.
 
-**Low quality backgrounds:**
-- Try a different image generation model
-- Ensure characters have detailed physical descriptions
-- Use more descriptive chat titles
+## If something goes wrong
 
-**The painter refused the scene:**
-- Some image providers decline a backdrop on grounds of propriety. When that happens and the Concierge cannot carry it to an uncensored image profile, the Lantern leaves a note in the chat saying so, and the previous backdrop stays up. Nothing is marked as failed in the Tasks Queue: a refusal is an answer, not a breakdown
-- Press **Try uncensored** on the Lantern's note to commission the backdrop from the uncensored image profile instead (not offered on a Locked chat). See [The Concierge](the-concierge.md)
+**No background appears.**
+- Check that **Enable Story Backgrounds** is ticked.
+- Check that a character is present in the chat. Absent and removed characters do not count.
+- The title has to change. Press **Regenerate Background** in the **Chat** drawer to force one.
+- Check that your image profile has a valid API key and enough credit with the provider.
+- Look at the Tasks Queue for failed **Story Background** jobs and read the error.
+- On a project page, check the background mode. **Use theme background (no image)** never shows a generated picture.
 
-**Generation failing:**
-- Check your image provider API key is valid and has credits
-- Review the Tasks Queue for error messages
-- Try a different image profile
+**The background does not match the story.**
+The picture is drawn from the recent messages (or the scene notes) and the current title. Press **Regenerate Background** after the story has moved on. Better character descriptions and a more descriptive title also help.
+
+**The background looks faded.**
+This is deliberate. The picture is shown at reduced strength so the text stays readable.
+
+**The provider refused the scene.**
+See the section on mature scenes above, and [The Concierge](the-concierge.md).
+
+**I renamed the chat and no new background was made.**
+Titles you type by hand do not trigger backgrounds. Use **Regenerate Background**.
 
 ## In-Chat Settings Access
 
-Characters with help tools enabled can read your story backgrounds configuration during a conversation using the `help_settings` tool with `category: "images"`. This returns your image generation profiles and story background settings. Ask a help-tools-enabled character something like "Are story backgrounds enabled?" and it will consult the records.
+Characters with help tools enabled can read your story backgrounds configuration during a conversation using the `help_settings` tool with `category: "images"`. This returns your image generation profiles and story background settings.
 
 ## In-Chat Navigation
 
@@ -115,11 +116,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=story-backgrounds")`
 
-## Related Topics
+## Related Pages
 
-- [The Atlas](atlas.md) — the named things a background is told how to draw
-
-- [Image Generation Profiles](image-generation-profiles.md)
-- [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md#story-backgrounds-settings)
-- [Projects](projects.md)
-- [Dynamic Backgrounds](dynamic-backgrounds.md)
+- [Dynamic Backgrounds](dynamic-backgrounds.md) — a rotating collage of your backgrounds behind the home, project, and character pages
+- [Default Aesthetics](image-aesthetics.md) — one art style for all generated images
+- [The Lantern](lantern.md) — letting characters know about generated pictures
+- [Scene State Tracker](scene-state-tracker.md) — the scene notes a background is drawn from
+- [The Atlas](atlas.md) — named things a background is told how to draw
+- [Image Generation Profiles](image-generation-profiles.md) — setting up the image model
+- [The Concierge](the-concierge.md) — what happens when a provider refuses
+- [Projects](projects.md) — project settings

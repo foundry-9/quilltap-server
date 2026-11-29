@@ -6,98 +6,130 @@ url: /salon
 
 > **[Open this page in Quilltap](/salon)**
 
-A story is furnished with more than people. There is the Convertible that has carried the party through three chapters and two border crossings; the Lighthouse whose keeper keeps rather more than the light; the brass contraption in the cellar that nobody admits to having wound. Characters forget such things, and painters invent them afresh each time, which is how a silver roadster becomes a green coupé between one background and the next. **The Atlas** is the remedy: a gazetteer of the named things in your world, kept one entry to a page, consulted quietly whenever a thing is mentioned.
+The Atlas is a reference list of the named things in your story world that are not characters: a car, a lighthouse, a house, a device in the cellar. Models forget these details between turns, and image models invent them again each time, so a silver roadster can turn into a green coupe from one background to the next. In the Atlas you write each thing down once, as an entry. When someone mentions the thing, Quilltap looks the entry up and gives the character the details. This is similar to a "lorebook" in other chat apps.
 
-The Atlas has no tools for the characters and no voice of its own. It does not speak; it is *looked up* — and what is found there is read out to each character by [the Commonplace Book](memory-recall-relevance.md), in the same private whisper that carries their memories and their Knowledge. It is, in short, the company's lorebook.
+The Atlas has no tools for characters, and nothing in it speaks. It is only looked up. When a character takes a turn, the entries that apply are passed to them in the same private note that carries their memories and Knowledge files. That note is built by [the Commonplace Book](memory-recall-relevance.md), which is the part of Quilltap that handles a character's long-term memory.
 
 ## Where to find it
 
-- Open **Objects** and choose **The Atlas**. In the workspace it opens as a tab; in a Salon chat it opens with the chat's project selected (or Quilltap General, for a chat with no project); anywhere else it opens on Quilltap General.
-- **On a project's page in Prospero**, the **Atlas** card browses the project's own pages (see [Project Atlas](project-atlas.md)).
-- **On a character's page in Aurora**, the **Atlas** card in the **Appearance** section opens that character's private pages.
+- **From the menu:** open **Objects** and choose **The Atlas**. In the workspace it opens as a tab. In a Salon chat it opens with the chat's project selected, or Quilltap General if the chat has no project. Anywhere else it opens on Quilltap General.
+- **On a project's page in Prospero:** the card titled **The Atlas** shows how many entries the project has and browses them. See [Project Atlas](project-atlas.md).
+- **On a character's page in Aurora:** open the **Appearance** section. The card titled **The Atlas** there has an **Open atlas** button for that character's private entries.
 
-There is no Atlas button on a chat's participant cards. A thing belongs to the world, not to a seat at the table.
+There is no Atlas button on a chat's participant cards, because a thing belongs to the world and not to one character.
 
 ## The four shelves
 
-Every entry is filed on one of four shelves, chosen from the dropdown at the top of the dialog — the same four the Wardrobe and the Inventory keep:
+Every entry is filed on one of four shelves. You choose the shelf from the dropdown at the top of the Atlas. The Wardrobe and the Inventory use the same four.
 
-| Shelf | Who is told of it |
+| Shelf | Who is told about it |
 |---|---|
-| **A character's vault** | That character alone |
-| **A group** | Every member of the group |
-| **A project** | Every character seated in a chat of that project |
-| **Quilltap General** | Everyone, everywhere |
+| A character's vault | That character only |
+| A group | Every member of the group |
+| A project | Every character in a chat of that project |
+| Quilltap General | Every character in every chat |
 
-When two shelves hold an entry of the same name, the nearer one wins for each character: their own vault, then their groups, then the project, then General. So the project's *Convertible* is what most of the company knows, while the one character who has spent a lifetime under its bonnet may keep a fuller page of their own in their vault — and is told that one instead.
+If two shelves hold an entry with the same name, the nearer one wins for each character, in this order: the character's own vault, their groups, the project, then Quilltap General. For example, the project's "Convertible" entry is what most characters know. A character who spent years working on the car can have a fuller "Convertible" entry in their own vault, and they are told that one instead.
 
-## An entry
+## What an entry contains
 
-- **Name** — what the thing is properly called. No two live entries on one shelf may share a name (case does not count); Quilltap will decline the second politely.
-- **Also called** — every other word the thing answers to: *lander*, *car*, *dinghy*. Type a word and press Enter or a comma to add it; Backspace in an empty box takes the last one back; each word has its own little ✕. Plurals are not guessed — if the company speaks of "the cars", add *cars* yourself.
-- **Graphic prompt** — what it looks like, in a sentence or two, for the image models and for a character asked to describe it. The editor counts as you type and clears its throat past 200 characters, since painters attend best to brevity; it will never stop you saving a longer one.
-- **What is known** — everything else, in Markdown, with the same editor (and typeaheads) as the rest of Quilltap. History, quirks, who owns it, what is hidden under the floor of the boot.
-- **Folder** and **Pictures**, as below.
+Click **+ New Entry** to create one. The editor has these fields:
 
-Beneath the name and the words it answers to, the editor posts the occasional notice: another entry within reach also answers to one of your words (the stronger shelf will win it), or a word is a character's name or alias. People always outrank things, so a word a character answers to will never call up an entry — rename one or the other if you meant it to.
+- **Name.** What the thing is properly called. Two live entries on the same shelf cannot have the same name (capitals do not count). Quilltap refuses the second one.
+- **Aliases.** Every other word the thing goes by, such as "lander", "car" or "dinghy". Type a word and press Enter or a comma to add it. Press Backspace in the empty box to remove the last one, or click the small ✕ on a word. Plurals are not guessed. If characters say "the cars", add "cars" yourself.
+- **Graphic prompt.** What the thing looks like, in a sentence or two. It is used as a reference for image models and for a character asked to describe the thing. A counter warns you when it passes 200 characters, because image models work best with short descriptions. It never stops you saving a longer one.
+- **Knowledge.** Everything else, in Markdown: history, quirks, who owns it, what is hidden under the floor. It uses the same editor as the rest of Quilltap.
+- **Folder** and **Pictures**, described below.
 
-## Asking Brahma to write one up
+Below the name and aliases, the editor can show a notice in two cases. The first is when another entry within reach also answers to one of your words. The nearer shelf wins that word. The second is when a word is a character's name or alias. People always take priority over things, so a word that a character answers to never brings up an entry. Rename one of them if you meant otherwise.
 
-Writing an entry by hand is a fine thing when the particulars live in your head. When they are scattered across three chapters, a character's backstory and a conversation from last spring, let [Brahma](brahma-console.md) do the legwork. Beside **+ New Entry** at the foot of the Atlas sits **New Entry from Lore…**:
+## Drafting an entry with Brahma
 
-1. **Name the thing** — "the Convertible", "Blackmoor Hall", "the brass contraption in the cellar". A description good enough to find it by will serve.
-2. **Search the document stores and records** is ticked to begin with. Brahma may then read every document store and look through characters, memories and conversations — reading only; he can change nothing. Untick it and he works from what you write below and nothing else (and from general knowledge, should the thing be a real one).
-3. **Further details** (optional) — facts he should take as given, where to look, what to leave out, how long you would like it.
-4. **Model** — Brahma's own engine is chosen for you (the project's Brahma engine for a project's Atlas, else the one set in [the Console's settings](brahma-console.md#choosing-the-engine-for-brahma), else your default). Any other profile may be chosen; while searching is on, profiles with tool use switched off are not offered.
+Writing an entry by hand works when the details are in your head. When they are spread across chapters, character backstories and old conversations, you can have Brahma (the character-less model chat, also called the Console) write a draft. Next to **+ New Entry** at the foot of the Atlas is **New Entry from Lore…**.
 
-Before he lifts a finger, Brahma is handed what a first look already turned up — the documents that mention your subject, a few lines from each, and the conversations where it was spoken of — so he begins by opening the two or three that matter rather than hunting for them. He works to the same research discipline as [the Console](brahma-console.md#how-the-console-researches), and stops once he has enough.
+1. In **Name the thing**, type the thing's name or a short description, for example "the Convertible" or "the brass contraption in the cellar".
+2. **Search the document stores and records** is ticked at first. Brahma then reads your document stores and searches your characters, memories and conversations. It can only read; it changes nothing. Untick it and Brahma uses only what you write here and its general knowledge.
+3. **Further details (optional)** is for facts Brahma should take as given, where to look, what to leave out, or how long the entry should be.
+4. **Model** picks the model. It defaults to the project's Brahma model for a project's Atlas, otherwise the model set in the Console's settings (see [The Brahma Console](brahma-console.md)), otherwise your default profile. While searching is on, profiles with tool use switched off are listed as "(no tools)" and cannot be chosen.
+5. Click **Draft the entry**. Brahma's searches appear as it makes them.
 
-Press **Draft the entry** and his searches tick by as he makes them. What comes back is a draft of everything but the picture: a **name**, the other words it is **also called** (he is told which names the shelf already uses, and steers clear of them), a **graphic prompt** if the sources say what it looks like, and **what is known**. Ask for changes in the **Revise** box ("shorter, and find out what became of it after the war") as often as you like.
+Before it starts, Brahma is given what a first search already found: documents that mention your subject, and conversations that discuss it. It then opens the few that matter and stops once it has enough.
 
-Nothing is filed until you say so. **Open in the editor** carries the draft into the ordinary new-entry editor, on the shelf and in the folder you were browsing, where you may amend any of it before pressing **Save**. Add a picture once it is saved, as below.
+The result is a draft with a name, the other names it goes by (it is told which names the shelf already uses and avoids them), a graphic prompt if the sources say what the thing looks like, and what is known. Use the **Revise** box to ask for changes, such as "shorter, and look for what happened to it after the war". You can do this as often as you like.
 
-Should the model's answer come back in a muddle, the whole of it is kept as *what is known*, under the name you gave, with a note saying so.
+Nothing is saved until you choose. **Open in the editor** moves the draft into the normal new-entry editor, on the shelf and folder you were browsing. Edit it, then click **Save**. Add a picture after saving. If the model's answer cannot be read, Quilltap keeps the whole text as the entry's knowledge, under the name you gave, and tells you so. A draft calls a model and may cost money, and a search run can take a while.
 
-## When a thing is named
+## How characters are told about an entry
 
-Quilltap listens for an entry's name and its other words, whole and in any case: *car* finds "the car" and "Car!", never "cars" or "carpet". Then:
+Quilltap listens for an entry's name and its aliases as whole words, in any capitalization. "car" matches "the car" and "Car!" but not "cars" or "carpet". Then:
 
-- **The characters are told.** On each turn, a character who can reach the entry and has heard it named in the last few lines of conversation is handed its particulars — name, other words, appearance and what is known — by the Commonplace Book, in the private whisper it sends before they speak. You will see it there yourself, under the line about the Atlas being unrolled across the table. Six quiet lines later the thing drops out of the whisper until it is mentioned again. Nothing is remembered about having told them; it is simply looked up afresh each time.
-- **The scenario counts once.** A thing named in the chat's scenario is told to each character on their first turn under that scenario — and again on their first turn after the scenario is revised — and thereafter only when someone names it.
-- **A thing need not be named to be remembered.** The Commonplace Book also consults the Atlas by *sense*: when the talk turns to smuggling routes and the Convertible's page is the one that mentions the false floor, the page may be fetched though nobody has said "Convertible". This is the same search that fetches a character's `Knowledge/` files, made with the same question — though the Atlas is held to a rather stricter standard of resemblance, a page being handed over whole where a file is merely pointed at — and it obeys the same shelves — an entry a character cannot reach, an archived one, or one hidden behind a nearer page of the same name is never fetched. A short entry arrives whole; of a long one, only the passage that answered.
-- **There is one purse for it all.** Lore and Knowledge are paid for out of a single allowance of the character's attention (two parts in a hundred of the model's window, and never less than 800 tokens). Things *named* are served first, in the order they were said, up to eight of them; a page too long for what remains is trimmed at a word and marked with an ellipsis. Whatever is left is shared between the Knowledge files and the pages fetched by sense, best match first. A very long entry is therefore better kept as several shorter ones.
-- **You get a chip.** The first mention of each thing in the chat — very often in the Host's scenario card — wears a chip with a dashed rule beneath (a person's chip has a dotted one). Rest the pointer on it, or tab to it, to see the entry: its picture, its other words, its appearance, what is known, and the shelf it came from. Click to pin it open. Later mentions, by name or by any other word, get no second chip. Edit the entry and the chip's card follows at once.
-- **A folded card still shows its chips.** The Host's scenario card usually sits folded to a single line, and a chip inside a folded card would be a chip nobody sees. So the chips of whatever is first named in it are set out beside the folded line instead, each wearing the entry's own name — the Convertible's chip reads *Berline* even if the scenario called it "the lander".
-- **The sidebar keeps the list.** Once a chat has named anything from the Atlas (or anyone [not in the room](salon-host-introductions.md)), the [Chat Sidebar](chat-participants.md) grows a **Concepts Named** drawer: every entry the conversation has mentioned, in the order it first came up, each with its picture and — where it was called something else — the word it went by. Rest the pointer on one for its card; click it and the transcript is wound back to the first mention, unfolding the scenario card if that is where it lies. A chat that has named nothing has no such drawer, which is itself a useful answer.
-- **The painters are given a reference.** See below.
+- **Named things are passed to the character.** On each turn, a character who can reach an entry, and who has heard it named in the last six lines of conversation, is given its name, aliases, appearance and knowledge. Six lines later the entry drops out until it is mentioned again. Nothing is remembered about having been told. It is looked up fresh each turn.
+- **The scenario counts once.** A thing named in the chat's scenario is passed to each character on their first turn under that scenario, and again on their first turn after the scenario is revised. After that, it is passed only when someone names it.
+- **Meaning can bring up an entry too.** The Commonplace Book also searches the Atlas by meaning. If the conversation turns to smuggling routes and the Convertible's entry mentions a false floor, that entry can be fetched although nobody said "Convertible". This is the same search that fetches a character's `Knowledge/` files, held to a stricter standard of similarity. It follows the same shelf rules: an entry the character cannot reach, an archived entry, or one hidden behind a nearer entry of the same name is never fetched. A short entry arrives whole. For a long entry, only the passage that matched is sent.
+- **There is one shared allowance.** Atlas entries and Knowledge files draw on a single, limited share of the character's context window (the amount of text a model can read at once): 2 percent of the window, and never less than 800 tokens. Things named are served first, in the order they were said, up to eight entries. An entry that is too long for what remains is cut at a word and ended with an ellipsis. Whatever is left is shared between Knowledge files and entries found by meaning, best match first. A very long entry is better split into several shorter ones.
+
+## Chips and the Concepts Named list
+
+- **Chips.** The first mention of each thing in a chat, often in the Host's scenario card, shows a chip with a dashed underline. A person's chip has a dotted underline. Hover over it, or tab to it, to see the entry: its picture, aliases, appearance, knowledge and the shelf it came from. Click to pin it open. Later mentions get no second chip. If you edit the entry, the chip's card updates at once.
+- **Folded cards.** The Host's scenario card is usually folded to one line. The chips for whatever is first named in it are shown beside the folded line, each labeled with the entry's own name. If the scenario said "the lander", the chip still reads "Convertible" if that is the entry's name.
+- **Concepts Named.** Once a chat has mentioned anything from the Atlas, or a character who is not in the room (see [Absent Acquaintances](salon-host-introductions.md)), the right-hand [Chat Sidebar](chat-participants.md) gets a **Concepts Named** drawer. It lists each one in order of first mention, with its picture and the word it was called if that differed. Hover for the card. Click to scroll the chat to the first mention, unfolding the scenario card if the mention is there. A chat that has named nothing has no such drawer.
 
 ## Pictures that mention things
 
-When the Lantern paints a [story background](story-backgrounds.md), it gathers the things named in the scene, the scene's state, the recent conversation and the scenario, and hands their appearances to the artist who writes the painter's instructions — as a reference, *not* an order: "if this thing is in the picture, it looks like this". A Convertible named only in the scenario is therefore not parked in every drawing room the story wanders into; when the scene is at the kerb, it is silver and of the 1930s, every time. A background's things are drawn from everything the company present can reach between them.
+When [the Lantern](lantern.md) paints a [story background](story-backgrounds.md), Quilltap collects the things named in the scene, the scene's state, the recent conversation and the scenario. It gives their appearances to the model that writes the painter's instructions, as a reference and not an order: "if this thing is in the picture, it looks like this". A Convertible named only in the scenario is therefore not drawn in every room. When the scene is at the kerb, it is silver and 1930s every time. A background draws on everything that the characters present can reach between them.
 
-When a character (or you) calls `generate_image`, a prompt that names a thing is likewise handed to the artist with the thing's appearance, and a placeholder such as `{{Convertible}}` that names no character but does name an entry is read as that entry. Should the artist be indisposed, the appearance is simply added to the end of the prompt. A prompt that names nothing goes out exactly as written.
+When a character or you call `generate_image`, a prompt that names an entry is handed to that model with the entry's appearance. A placeholder such as `{{Convertible}}` that is not a character's name but is an entry's name is read as that entry. If the prompt-writing model is unavailable, the appearance is added to the end of the prompt. A prompt that names nothing goes out exactly as written.
 
-In the plain image dialog there is no artist at all, so a thing you name there is in the picture by your own word, and its appearance is added to your prompt.
+In the plain image dialog there is no prompt-writing model, so a thing you name there appears because you wrote it, and its appearance is added to your prompt.
 
-Avatars, wardrobe and Inventory pictures, and an entry's own picture never consult the Atlas.
+Avatars, wardrobe and Inventory pictures, and an entry's own picture never use the Atlas.
 
 ## Pictures of an entry
 
-Each entry keeps a small gallery: **Upload** one, or **Generate** one from its graphic prompt (the Concierge's usual arrangements apply). **Delete** asks before it takes a picture down for good. Choose which is current; the current one appears on the entry's row, in the editor, full-screen, and in the chip's card. These pictures are for you — they are never shown to a painter as a reference.
+Each entry has a small gallery. In the editor, **Upload…** adds a picture. **Generate** draws one from the graphic prompt, which calls a paid image model, and [the Concierge](the-concierge.md) can retry on another image profile if the provider refuses. **Delete** asks before removing a picture permanently. Choose which picture is current. The current one appears on the entry's row, in the editor, full screen and in the chip's card. These pictures are for you. They are never given to an image model as a reference.
 
-To see one full-screen, click the thumbnail on the entry's row in the Atlas — no need to open the editor — or click any picture in the editor's Pictures section, where the arrows walk the whole gallery. Three buttons wait in the corner. **Save to a document store** (the bookmark) files a copy in the `photos/` folder of whichever store you choose — a character's vault, a project's files, any document store you keep, or Quilltap General, which is offered first — with an optional caption; leave it blank and the entry's name is used. Should the store already hold that very picture, you are told when it was filed rather than handed a duplicate. **Download** and **Copy** do precisely what they say. The entry's own gallery is not disturbed by any of it.
+To see a picture full screen, click the thumbnail on the entry's row, or click any picture in the editor's Pictures section, where the arrows move through the gallery. Three buttons appear in the corner:
 
-## Filing, moving and putting away
+- **Save to a document store** (the bookmark icon) files a copy in the `photos/` folder of a store you choose: a character's vault, a project's files, any document store you keep, or Quilltap General (offered first). You can add a caption. If you leave it blank, the entry's name is used. If that store already holds the same picture, you are told when it was filed instead of getting a duplicate.
+- **Download** saves the file to your computer.
+- **Copy** copies the image to the clipboard.
 
-Everything the Inventory's browser does, the Atlas's does too: **folders** (make, rename, delete, file into), **select several** at once, **duplicate**, **move or copy to a folder**, **move or copy to another shelf** (pictures travel along; a move keeps the entry's identity, and a shelf that already holds a live entry of that name declines it), **archive** (an archived entry is told to no one and chipped nowhere, and **Show archived** brings it back into view) and **delete**. Entries are listed alphabetically, as the Scenarios are: without regard to capitals, and with a leading *The* politely overlooked, so *The Covenant* waits its turn among the Cs rather than crowding the Ts.
+None of these change the entry's own gallery.
 
-## Things to know
+## Filing, moving and archiving
 
-- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](scriptorium.md), the fields in frontmatter and *what is known* as the body. You may edit one in Document Mode; the browser, the next turn and the chip all see the change at once. A file there with no `id` in its frontmatter is a note of yours, and is left alone.
-- `Atlas/` in a character's vault is a private folder, hidden from the character's own document tools like `Wardrobe/` and `Inventory/`.
-- A character's Atlas pages are not kept when the character is archived.
-- Entries ride along in backups and `.qtap` exports as ordinary store documents.
-- SillyTavern lorebooks are neither read nor written.
+The Atlas browser works like the Inventory browser:
+
+- **Folders:** make, rename, delete and file into folders.
+- **Select** several entries at once.
+- **Duplicate**, **Move to folder…** and **Copy to folder…**.
+- **Move to another atlas…** and **Copy to another atlas…**. Pictures travel along. A move keeps the entry's identity. A shelf that already has a live entry of that name refuses the entry.
+- **Archive.** An archived entry is passed to no one and shows no chip. Tick **Show archived** to see archived entries, and use **Restore** to bring one back.
+- **Delete.**
+
+Entries are listed alphabetically, ignoring capitals and a leading "The", so "The Covenant" is filed under C. You can search by name, alias or appearance in the search box.
+
+## Files and backups
+
+- Entries are ordinary Markdown files in an `Atlas/` folder of the shelf's [document store](scriptorium.md). The fields are in the frontmatter and the knowledge is the body. You can edit one in Document Mode, and the browser, the next turn and the chips all see the change at once. A file in `Atlas/` with no `id` in its frontmatter is treated as your own note and left alone.
+- `Atlas/` in a character's vault is a private folder. It is hidden from the character's own document tools, as `Wardrobe/` and `Inventory/` are.
+- A character's own Atlas entries are not kept when the character is archived.
+- Entries are included in backups and `.qtap` exports as ordinary store documents.
+- SillyTavern lorebooks are not imported or exported.
+
+## If something goes wrong
+
+**A character does not seem to know about an entry.** Check that the thing was named in the last six lines, by its name or an alias, as a whole word. Check that the character can reach the shelf: a character's own entries are told only to that character, and a group shelf only to its members. Check that the entry is not archived, and that a nearer entry of the same name is not hiding it. Entries are not told on turns where nothing names them, unless the meaning-based search finds them.
+
+**I cannot save: the name is taken.** Another live entry on this shelf has that name. Rename one, or edit the existing entry.
+
+**A word brings up nothing.** If the word is a character's name or alias, the character takes priority. Rename one of them.
+
+**The picture looks different from the entry's description.** Atlas appearances are references for the prompt-writing model, so image providers may still vary. Make the graphic prompt specific: colors, period, materials, condition.
+
+**The draft from Brahma is poor.** Add detail in **Further details (optional)**, point it to where the facts are, or use **Revise**. Pick a stronger model in **Model**.
+
+**The characters seem to ignore a long entry.** Entries share a limited allowance with Knowledge. Split a long entry into several shorter ones.
 
 ## In-Chat Navigation
 
@@ -107,9 +139,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Project Atlas](project-atlas.md) — a project's own pages
-- [Absent Acquaintances](salon-host-introductions.md) — the same arrangement, for people
+- [Project Atlas](project-atlas.md) — a project's own entries
+- [Absent Acquaintances](salon-host-introductions.md) — the same arrangement, for people who are not in the room
 - [Story Backgrounds](story-backgrounds.md) — how the Lantern paints, and what it consults
-- [The Inventory](inventory.md) — the things a character carries, as opposed to the things the world contains
-- [The Wardrobe](wardrobe.md#import-from-instructions) — where Aurora designs an outfit from a written brief, much as Brahma drafts an entry here
+- [The Inventory](inventory.md) — what a character carries, as opposed to what the world contains
+- [The Wardrobe](wardrobe.md) — where a character's clothing is kept, including designing an outfit from a written brief
 - [The Scriptorium](scriptorium.md) — where the `Atlas/` folders live as files

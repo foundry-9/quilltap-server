@@ -2,46 +2,105 @@
 url: /photos
 ---
 
-# Your Own Photo Gallery — Saving, Searching, Re-sharing
+# Your Photo Gallery (My Photos)
 
-A character may keep a photograph in their album with `keep_image`, but you, the gentle reader, ought to have a parlour cabinet of your own — a place where the pictures you find worth a second glance are filed tidily away, searchable, and ready to be brought out again whenever the conversation calls for one.
+> **[Open this page in Quilltap](/photos)**
 
-That parlour cabinet is **My Photos**. You'll find it by opening **Library** and choosing **My Photos**.
+**My Photos** is a page where you keep and search the pictures you want to hold on to. Saving a picture from a chat to an album keeps it where you can find it later. You can then find it again by describing it, view where else it is used, download it, or remove it.
 
-## How a photograph finds its way into the cabinet
+To open it, open **Library** and choose **My Photos**.
 
-When you click an image in the Salon — any image: one a character has just summoned, an avatar, an attachment you yourself uploaded, a story background — a detail panel slides into view. Among its controls (download, copy-to-clipboard, close) you'll see a small bookmark-shaped button. A click is all that's required. The image is hard-linked into your gallery; no bytes are duplicated, and the original goes on living wherever it already was.
+## Saving a picture to an album
 
-If the image has already been saved to your gallery, the system politely declines the second saving and tells you so. (One link per image is plenty.)
+You can save any image in a chat: one a character generated, an avatar, a file you uploaded, or a story background.
 
-There is a second route, for the pictures that never had a message to hang beneath — the backdrops the Lantern painted quietly, the cast's standing portraits. The **Gallery** in a chat's sidebar (Organize drawer) lays out every picture in that conversation and offers the same album picker on each. See [The Chat Gallery](chat-gallery.md).
+1. In the Salon (Quilltap's chat screen), find the image in a message and click the bookmark button on the message's toolbar. The tooltip reads "Save image to a photo album". When you have the enlarged view open, its bookmark button does the same job.
+2. The **Save image to album** dialog opens. Use the album list to choose where the picture goes. Albums are grouped as **Character**, **Project**, **Document Store** and **Quilltap General**. Your own character appears with "(you)" after the name.
+3. Optionally type a note in the caption box ("A short note to remember this image by"). It can be up to 200 characters, and it becomes searchable.
+4. Click **Save image**.
 
-## Whose cabinet is whose
+Saving does not copy the image. The album and the original share one file, so it costs no extra disk space, and the original stays where it was. If the album already holds that picture, the dialog tells you and gives the date it was filed.
 
-Your own gallery gathers every picture filed in Quilltap Uploads, Quilltap General, the project albums and the other document stores. It does not include your characters' albums. A character's vault holds their own photographs: the ones they kept with `keep_image`, and any portrait you promoted from their Avatar Rolls. Those stay in the character's cabinet, so choosing Glenn's new likeness won't leave a copy among your own effects.
+A second route covers pictures that have no message, such as backgrounds Quilltap painted quietly or the cast's standing portraits. The **Gallery** in the chat sidebar's **Organize** drawer lists every picture in that conversation and offers the same save dialog. See [The Chat Gallery](chat-gallery.md).
+
+Characters can also keep images in their own albums using the `keep_image` tool. See [The Photo Album tools](keep-image-tools.md).
+
+## What My Photos shows
+
+My Photos gathers every picture filed in:
+
+- Quilltap General (the shared store for everything that is not tied to a project or character),
+- Quilltap Uploads (the store that holds files you uploaded yourself),
+- your project albums, and
+- your other document stores.
+
+It does not include characters' albums. A character's album holds the photographs they kept and any portraits you promoted from their Avatar Rolls, and stays in the character's vault. See [A Character's Photo Album](character-gallery.md).
 
 ## Choosing an album
 
-Beneath the page title sits an **Album** selector. It opens on **My Photos**, the gathered collection described above. Choose any character, project, document store or Quilltap General instead, and the page shows that one album alone. Search works the same in every album, and **Remove from this album** removes the picture from whichever album you're looking at. A character's album here is the same one Aurora shows in the **Photos** card on that character's page, so a photo removed in one place is gone from both.
+Below the page title is an album list. It starts on **My Photos**. You can instead choose a single album from the groups **Characters**, **Projects**, **Document stores** or **Quilltap General**, and the page shows only that album.
 
-## What you'll see when you visit
+Search works the same way in every album. **Remove from this album** removes the picture from whichever album you are looking at. A character's album here is the same one shown in the **Photos** card on the character's page, so a photo removed in one place disappears from both.
 
-The gallery presents your photographs as a tidy grid of thumbnails. A picture that an uncensored image provider painted wears a small red **Uncensored** badge in its top-left corner, on the thumbnail and in the detail card alike; hover over it to learn how it came to the uncensored desk. Some thumbnails carry a small badge with a number. That number tells you in how many places the image is hard-linked: the album you're looking at, of course, but also any other album that has kept the same picture (a character's included), plus any chat attachments still pointing at the same bytes.
+## Browsing
 
-A click on a thumbnail unfolds a detail card with the picture, the original generation prompt (when known), the caption you assigned (if any), the tags, the time you saved it, and a list of every other place that's holding a link to those bytes — by mount name and relative path. So if your character Friday saved a portrait of a copper kettle six chats ago and you save the same picture today, both of you will appear in each other's link lists.
+The page shows a grid of thumbnails with a count at the top, such as "12 photos". More photos load as you scroll. If a batch fails to load, the page says so and offers **Try again**. When you reach the end of a long gallery the page says so.
 
-Along the bottom of the card sit a **Download** button and a **Copy** button. Download hands you the picture as a proper file — a native save dialog in the desktop application, your browser's usual arrangements otherwise — and Copy places it on the clipboard, ready to be pasted wherever pictures are welcome. No right-clicking or other conjuring required.
+A thumbnail with a small number on it means the same image is used in that many places: this album, other albums that kept it, and chat attachments that still point at the same file. A red **Uncensored** badge in the top-left corner means an uncensored image provider drew the picture. Hover over it for details (see [The Concierge](the-concierge.md)).
 
-The grid fetches more photographs as you scroll toward the bottom. Should the next batch fail to arrive, the page says so and waits, offering a **Try again** button rather than knocking at the same door over and over; a fresh search starts afresh.
+Click a thumbnail to open the detail card. It shows:
 
-There's a search bar at the top. Set it to *"sunroom"* and the gallery rummages, semantically, through every saved photograph's prompt, scene snapshot, caption, and tags, returning the ones whose stored description best matches your phrase.
+- the picture,
+- **Original prompt**: the text used to generate it, when known,
+- the caption you gave it, if any,
+- **Tags**,
+- **Linked in** a number of places, listing every album or vault that holds the same picture, by store name and path, and
+- **Identity**: technical identifiers, useful if you are tracing a file.
 
-## Removing a photograph
+The buttons along the bottom are:
 
-The detail card has a discreet **Remove from this album** button. Click it and the link is severed; if that album was the last place holding a link to those bytes, the bytes themselves are quietly garbage-collected. (If another character's album, a chat attachment, or any other link is still pointing at the picture, the bytes stay where they are — this album's link is the only thing removed.)
+- **Remove from this album**
+- **Download**: saves the picture as a file (a save dialog in the desktop app, your browser's normal download otherwise)
+- **Copy**: places the picture on your clipboard so you can paste it elsewhere
+- **Close**
+
+## Searching
+
+Type a phrase in the search box ("Search by prompt, caption, scene, or tag…") and click **Search**. Quilltap searches by meaning, not by exact words. It compares your phrase with each photo's generation prompt, a snapshot of the scene when it was saved, your caption and tags, and returns the best matches. A search for "sunroom" can find a picture that was described as "a glass-walled conservatory". A line above the grid says how many matches were found, or that there were none.
+
+Search only returns results that match well. A phrase that resembles nothing in your photos gives "No matches for" your phrase instead of a list of poor guesses. To go back to the full list, click **Clear**.
+
+Search needs an embedding profile (the setting that lets Quilltap compare meanings). See [Embedding Profiles](embedding-profiles.md). Pictures saved a moment ago may take a short while to become searchable, because the text has to be indexed first.
+
+## Removing a picture
+
+1. Click the thumbnail to open the detail card.
+2. Click **Remove from this album**.
+
+The link is removed from this album. If this album was the last place that used the image file, the file is deleted. If another album, a chat attachment or anything else still uses it, the file stays and only this album's link goes.
+
+## If something goes wrong
+
+**My Photos is empty.** Nothing has been saved yet. Save an image from a chat as described above. Pictures kept by characters are in their own albums, not in My Photos. Use the album list to look at them.
+
+**Search finds nothing.** Try a different wording, or describe the scene rather than a name. If it never finds anything, check that you have an embedding profile set up, and give newly saved pictures a little time to be indexed.
+
+**A picture I saved is not under My Photos.** You may have chosen a character's album in the save dialog. Use the album list on this page to switch to that character.
+
+**I removed a picture and it is still in a chat.** Removing it from an album does not touch the chat's own copy.
+
+**A thumbnail shows a broken image.** The file may have been deleted from the store it lived in. Remove the entry from the album.
 
 ## In-Chat Navigation
 
-To take a guest directly there:
+Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/photos")`
+
+## Related Pages
+
+- [A Character's Photo Album](character-gallery.md) — albums that belong to characters
+- [The Chat Gallery](chat-gallery.md) — every picture in one conversation
+- [The Photo Album tools](keep-image-tools.md) — how characters keep and re-attach images
+- [Embedding Profiles](embedding-profiles.md) — what makes search by meaning work
+- [The Scriptorium](scriptorium.md) — the document stores that hold albums

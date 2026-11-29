@@ -4,80 +4,119 @@ url: /settings/wizard
 
 # AI Stack Setup Wizard
 
-> **[Open the Setup Wizard](/settings/wizard)**
+> **[Open this page in Quilltap](/settings/wizard)**
 
-## The Grand Tour of Your AI Establishment
+The AI Stack Setup Wizard connects Quilltap to the AI services you want to use. In one guided pass it takes your provider choices, checks your API keys, lets you pick models, and creates the saved setups (called profiles) that Quilltap needs. Use it on your first run, and again whenever you want to add a provider or change models.
 
-Rather like having a particularly competent concierge walk you through every room of a newly-acquired hotel, the AI Stack Setup Wizard handles the entire business of connecting Quilltap to your preferred AI services in one brisk, guided expedition. No need to rummage through separate settings tabs like a guest searching for the linen closet.
+A few terms first. A **provider** is a company or program that runs AI models, such as Anthropic, OpenAI or Ollama. An **API key** is a secret string that proves to the provider that a request comes from your account. A **profile** is a saved setup in Quilltap: a connection profile says "chat with this model through this provider," an embedding profile says which service computes memory-search data, and an image profile says which service draws pictures. [Getting Started with Quilltap](startup-wizard.md) explains these terms in more detail.
 
-## When You'll Encounter It
+## When You See the Wizard
 
-The wizard appears in two circumstances:
+**On first run.** After you set up encryption and your profile, the wizard opens automatically. Its first step has no **Back** button, and you need a working chat connection to finish.
 
-**First Run** — After you've set up your encryption and created your profile, the wizard materialises automatically at `/setup/providers`. It shan't let you pass without at least one working chat connection, which is really quite reasonable of it.
+**Later, from Settings.** Open **Settings**, stay in the **Connections** group, and click the **AI Stack Setup Wizard** card. The Providers card also has an **Open the Setup Wizard** button. When you open it this way, the wizard fills in your current setup so you do not start from scratch.
 
-**Return Visit** — Should you wish to add new providers, adjust your AI stack, or simply revisit your arrangements, you'll find a link to the wizard at the top of [The Forge](/settings). It pre-fills your existing configuration so you needn't start from scratch, which would be tedious beyond endurance. On saving, whatever you left alone is left alone; a profile whose model you changed is amended in place rather than duplicated; and only a provider you had no profile for gets a new one.
+When you save from Settings, Quilltap changes only what you changed:
+
+- A profile you did not touch stays as it is.
+- A profile whose model you changed is updated in place, not duplicated.
+- A provider that had no profile gets a new one.
+
+On the first step, **Back** returns you to Settings. If you leave without saving, nothing changes.
 
 ## The Six Steps
 
-### Step 1: Choose Your Providers
+A row of step labels at the top shows where you are: **Providers**, **API Keys**, **Models**, **Embeddings**, **Images** and **Confirm**. **Back** and **Next** move between steps. **Next** stays greyed out until the current step has what it needs. The Embeddings and Images steps also have a **Skip** button.
 
-A gallery of available AI providers, each displayed with its particular capabilities. Select one or several — Quilltap is perfectly happy to maintain relationships with multiple providers simultaneously. At minimum, you must select one provider capable of chat, as an AI workspace without conversation would be rather like a library without books.
+## Step 1: Providers
 
-Each provider card shows capability badges:
-- **Chat** — Can hold conversations (required)
-- **Embeddings** — Can power the Commonplace Book memory system
-- **Images** — Can generate images for The Lantern
-- **Web Search** — Can search the internet during conversations
+This step shows a card for each available provider. Click a card to select it, and click again to deselect it. Select as many as you like. You must select at least one that can chat.
 
-Change your mind and untick a provider later in the tour, and the wizard forgets every model you had chosen from it — chat, background, embedding and image alike — so nothing is saved for a provider you have shown the door.
+Each card lists what the provider can do:
 
-### Step 2: Present Your Credentials
+- **Chat** can hold conversations. At least one selected provider needs this.
+- **Embeddings** can power memory search.
+- **Images** can generate pictures.
+- **Web Search** can search the internet during a conversation.
 
-For each selected provider that requires an API key, you'll enter your key and the wizard will validate it against the provider's servers. A green checkmark confirms all is in order; a red notice means something's amiss — usually a miscopied key or insufficient credits. A key is put away in the vault only once the provider has accepted it, so a mistyped one leaves no trace, and validating again with a corrected key replaces the one the wizard saved rather than filing a second copy. When you revisit the wizard from Settings, a key you already have shows as asterisks; leave it be and **Re-validate** tests the stored key without touching it. Alter a key or a base URL after it has been validated and the checkmark withdraws: **Next** waits until you validate again, so the wizard never carries on with the old key or the old address while showing you the new one.
+The providers bundled with Quilltap are Anthropic, DeepSeek, Google Gemini, Grok (xAI), NanoGPT, Ollama, OpenAI, OpenAI-Compatible (any server that uses the OpenAI format), OpenRouter, Z.AI (GLM), and the Built-in (TF-IDF) embedder. If you deselect a provider later in the wizard, Quilltap forgets every model you chose from it, so nothing is saved for a provider you dropped.
 
-Providers like Ollama, which run locally and don't require credentials, need only a base URL (typically `http://localhost:11434`).
+## Step 2: API Keys
 
-### Step 3: Select Your Models
+For each selected provider that needs a key, paste the key and click **Validate**. Quilltap sends a small test request to the provider.
 
-With credentials verified, the wizard fetches available models from each provider and presents them for your selection:
+- A green check and "Connection validated successfully" mean the provider accepted the key.
+- A red notice means it did not. The provider reports only that it "did not accept" the key, so check that you copied all of it, that you chose the right provider, and that your account has credits.
+- Quilltap saves the key only after the provider accepts it. A mistyped key leaves nothing behind. Validating again with a corrected key replaces the one the wizard saved. It does not create a second copy.
+- Wizard-created keys are labeled "(Setup Wizard)" followed by the provider name, for example "Anthropic (Setup Wizard)". You can rename them later in **Settings**.
+- If you change a key or an address after validating, the check disappears and **Next** stays greyed out until you validate again.
 
-- **Primary Chat Model** — Your main conversationalist, the model that will power most interactions
-- **Cheap LLM Strategy** — For background tasks like memory extraction and title generation. "Auto" (recommended) uses the cheapest model of your primary chat provider — for Anthropic, whichever Haiku Anthropic reports as newest, looked up rather than remembered; "Manual" lets you choose a specific provider and model, which the wizard saves as a profile and sets as your **User Defined** cheap LLM. See [Cheap LLM Configuration](chat-settings-ai-services.md#cheap-llm-configuration)
+A provider that runs on your machine, such as Ollama, needs no key. It needs an address instead. The default for Ollama is `http://localhost:11434`. The **OpenAI-Compatible** provider needs an address and makes the key optional, so you can use it for local servers such as LM Studio.
 
-A provider with a long roster of models offers a search box rather than a plain list. Type to narrow it, or press the Down arrow to step into the list; the arrows move between models, Enter chooses one, and Escape closes the list and returns you to the search box. A screen reader announces it as a list of choices, labelled with the provider's name.
+When you reopen the wizard from Settings, a key you already have shows as dots. Leave it alone and click **Re-validate** to test the stored key without changing it.
 
-### Step 4: The Memory Engine (Optional)
+## Step 3: Models
 
-If any of your selected providers support embeddings, you may configure an embedding profile here. Embeddings power the Commonplace Book — your characters' long-term memory system. You can skip this step and configure it later, or use the built-in TF-IDF system which requires no external service.
+This step has two parts.
 
-### Step 5: The Lantern (Optional)
+**Primary Chat Model.** Each chat-capable provider you selected has its own list of models. Choose one model. This is the model your characters talk through by default. A long list has a search box: type to narrow it, use the arrow keys to move through it, press **Enter** to choose, and press **Escape** to close it. If a list fails to load, click **Retry**. If it is empty, the usual cause is a key that lacks permission.
 
-Similarly optional, this step lets you configure image generation if your providers support it. Image generation powers The Lantern background system, which can provide atmospheric visual accompaniments to your stories and conversations.
+**Background Model (Cheap LLM).** Quilltap uses a smaller, cheaper model for background chores such as chat summaries, memory extraction and classification. Choose how it is picked:
 
-### Step 6: Review & Confirm
+- **Auto (Recommended)** uses the cheapest suitable model from your primary chat provider. For Anthropic that is the newest Haiku model that Anthropic reports.
+- **Manual** lets you pick a provider and a model. The wizard saves a separate connection profile for it and marks it as your **User Defined** cheap LLM.
 
-A summary of everything you've configured, with the opportunity to test your connections before committing. The "Test All" button sends a brief message to verify your chat model responds properly (and, should you have chosen your background model by hand, sends one to that model as well, since every summary and memory in the house will be entrusted to it), and asks your embedding model to file away a single short line, so a mistake on the Memory Engine step is caught here rather than after your first conversation. Each row it checks earns a tick or a cross of its own, and the note beside the button names exactly what was tested. The Built-in (TF-IDF) option has nothing to dial up, and image generation is deliberately left untested, since a test would commission (and bill you for) an actual picture; try the Lantern once you're settled. When satisfied, "Save & Complete" creates all necessary profiles in one decisive stroke.
+[Chat Settings: AI Services](chat-settings-ai-services.md) explains the cheap LLM in full. For Ollama, the model list shows only models you have already downloaded. To add one, run `ollama pull <model-name>` in a terminal and reload the wizard.
 
-## Multi-Provider Stacking
+## Step 4: Embeddings (Optional)
 
-The wizard excels at configuring mixed provider stacks. For instance:
-- Chat via Anthropic (Claude for creative writing)
-- Embeddings via OpenAI (reliable, cost-effective)
-- Images via Google (Imagen)
-- Cheap LLM via Ollama (free, local)
+Embeddings are what let a character find the right memory in the Commonplace Book (a character's long-term memory). Choose an embedding provider and a model, or choose **Built-in (TF-IDF)**, which is free and needs no key. The Built-in option matches by shared words rather than by meaning, so it is less precise. The wizard shows the number of dimensions of the model you choose. This is only a size, and you do not need to act on it.
 
-Each service connects through its own API key, and the wizard ensures all the plumbing is properly arranged.
+Choosing **Built-in (TF-IDF)** here does not create anything, and it does not need to. On first run Quilltap already creates an embedding profile named **Built-in TF-IDF** and makes it the default, and the wizard leaves it as it is. If you choose a model from a real provider instead, the wizard creates a profile for it and makes it the default. Embedding calls to a real provider are paid, but they are small.
 
-## Troubleshooting
+You can click **Skip** and set up embeddings later. See [Embedding Profiles](embedding-profiles.md).
 
-**"No chat-capable provider selected"** — You must select at least one provider with the Chat capability badge before proceeding past Step 1.
+## Step 5: Images (Optional)
 
-**API key validation fails** — The wizard says the provider "did not accept this key", which is all the provider tells it. Double-check you've copied the entire key. Verify your account has credits. If both are right, the provider may simply be unreachable for the moment; try again shortly. For Ollama, ensure the service is running locally.
+If a selected provider can generate images, you can pick one and choose an image model. Images are used by the Lantern (the part of Quilltap that draws story backgrounds, avatars and other pictures). If no selected provider supports images, the step says so and you can skip it. See [Image Generation Profiles](image-generation-profiles.md).
 
-**No models appear** — The provider may be temporarily unavailable, or your API key may lack the necessary permissions. Try the "Refresh" button or check your provider's status page.
+## Step 6: Confirm and Save
 
-**For Ollama, only downloaded models appear** — The wizard shows models already available on your system. To add more, run `ollama pull <model-name>` in your terminal before returning to the wizard.
+The last step shows a summary table of the chat model, background model, embeddings and images you chose.
+
+1. Click **Test All** to check your choices. This makes a few tiny paid calls, which cost a negligible amount. Quilltap sends a short message to your chat model and, if you picked a Manual background model, to that one too. It asks your embedding model to process one short line. Each row shows a check mark or a cross, and the note beside the button says what was tested.
+2. Click **Save & Complete**. Quilltap creates or updates all the profiles together.
+3. Click **Continue to Quilltap**.
+
+Some things are not tested. Built-in (TF-IDF) has nothing to connect to. Image generation is left untested because a test would create, and charge you for, a real picture. Try the Lantern after you finish.
+
+The saved profiles get automatic names, such as "Anthropic - model-name". The chat profile becomes your default. The cheap profile, if you chose Manual, gets a name starting "Cheap -".
+
+## Mixed Setups
+
+You can combine providers freely. For example, you could chat through Anthropic, compute embeddings through OpenAI, draw images through Google, and use a local Ollama model for background work. Each provider uses its own key.
+
+## If Something Goes Wrong
+
+### I cannot get past the Providers step
+
+You need at least one selected provider with the **Chat** badge. Select one.
+
+### Validation fails
+
+Check the key for missing characters or spaces, confirm you picked the right provider, and make sure your account has credits. If both are fine, the provider may be unreachable. Try again in a minute. For Ollama or another local server, make sure it is running and that the address is right.
+
+### No models appear
+
+The provider may be down, or your key may not be allowed to list models. Click **Retry** or check the provider's status page.
+
+### The wizard saved but chat does not work
+
+Open the **Providers** card in **Settings**, open the provider, and check that the connection profile points at the right key. The attention strip at the top of Settings also lights up when a profile is missing its key.
+
+### Can I run the wizard again?
+
+Yes. It is safe to re-run. It starts from your current setup and changes only what you edit.
 
 ## In-Chat Navigation
 
@@ -85,10 +124,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings/wizard")`
 
-## See Also
+## Related Pages
 
-- [Getting Started with Quilltap](startup-wizard.md) — The complete first-run guide
-- [API Keys Settings](api-keys-settings.md) — Managing API keys in detail
-- [Connection Profiles](connection-profiles.md) — Advanced connection profile configuration
-- [Embedding Profiles](embedding-profiles.md) — Embedding configuration details
+- [Getting Started with Quilltap](startup-wizard.md) — The full first-run guide
+- [API Keys Settings](api-keys-settings.md) — Managing API keys by hand
+- [Connection Profiles](connection-profiles.md) — Fine-tuning a chat connection
+- [Embedding Profiles](embedding-profiles.md) — Memory search setup
 - [Image Generation Profiles](image-generation-profiles.md) — Image provider setup
+- [Chat Settings: AI Services](chat-settings-ai-services.md) — The cheap LLM and related background settings

@@ -2,31 +2,37 @@
 url: /settings?section=custom-tools
 ---
 
-# Custom Tools — Pascal's Table
+# Custom Tools
 
-> **[Open this setting in Quilltap](/settings?section=custom-tools)**
+> **[Open this page in Quilltap](/settings?section=custom-tools)**
 
-There comes a moment in every story when the outcome ought not to be anybody's decision. Can she pick the lock? Does the detector register anything at all? What, precisely, does one draw from a deck of many things? You could decide. Your characters could decide. But a story in which the interesting questions are settled by whoever is most eager to settle them is not, in the end, a story with much suspense in it.
+A custom tool is a small action you define yourself, with a chance roll and a table that says what each result means. Examples are "pick the lock", "check the detector" or "draw a card". Characters (the AI models playing them) can use these tools, and so can you. The roll happens on the server, and Pascal the Croupier, Quilltap's dice and game-tools helper, announces the result in his own message. A character cannot write that message, so a model cannot decide that its own lockpicking succeeded. Regenerating a reply does not roll again.
 
-This is what Pascal the Croupier is for. A **custom tool** is a small contrivance of your own design — a named action, a roll of chance, and a table telling Pascal what each result means. You write it once, as a modest JSON document. Thereafter your characters may reach for it, and so may you, and neither of you gets to argue with the wheel.
+Use custom tools when you want the outcome of something in a story to be settled by chance, by a character's recorded stats, or by what a character is carrying, instead of by whoever writes the next message.
 
-**The wheel cannot be argued with.** This is the entire point, so it bears stating plainly: the roll happens on the server, and Pascal announces the outcome himself, in his own message. Your characters do not write that message. A model that would dearly love to have picked the lock will find the lock has not been picked, and will have to go on from there. Regenerating a reply does not spin again — a roll, once fallen, has fallen.
+A "tool" in this sense is something a model can call during a chat. A model decides to call it, Quilltap runs it, and the result goes back into the conversation.
 
-## Pascal's Workbench
+## Quick start
 
-You need not write the JSON by hand at all. **[Pascal's Workbench](pascals-workbench.md)** (`/custom-tools`) is a visual editor for everything on this page: a library of every definition in every store, a form that cannot produce an invalid file, a proving bench for dry-run rolls and a ten-thousand-hand audit, and a repair mode for files that would not read. The hand-format below remains fully supported — the Workbench is sugar, and its live JSON preview is a fine way to learn the format.
+1. Open the **Salon** (Quilltap's chat screen) and choose a chat.
+2. Open the Scriptorium (Quilltap's document stores) and pick a store the character can reach, such as the project's store or the character's own vault. See [The Scriptorium](scriptorium.md).
+3. Create a folder named `Tools` at the top of the store.
+4. Inside it, create a file named `unlock.tool.json` with the example under "A first tool" below.
+5. Return to the chat. The tool is available at once; there is nothing to restart.
 
-## Where the tools live
+You do not have to write the JSON by hand. [Pascal's Workbench](pascals-workbench.md) is a visual editor (at `/custom-tools`) with a library of every tool, a form that cannot produce an invalid file, a proving bench for dry runs and a ten-thousand-roll audit, and a repair mode for files that would not load. Its live JSON preview is also a good way to learn the format. Open it with the **Open Pascal's Workbench** button on the **Custom Tools** settings card.
 
-Pascal looks for a folder called `Tools` at the top of any document store, and reads every file in it whose name ends in `.tool.json`. One tool per file.
+## Where tool files live
 
-The folder is not made for you and need not exist; if you want one, simply create `Tools/` in a store and put a file in it. The filename itself carries no weight — a tool's identity is the `name` inside it, so `lockpicking.tool.json` may perfectly well contain a tool named `unlock`.
+Quilltap looks for a folder called `Tools` at the top of any document store and reads every file in it whose name ends in `.tool.json`. Each file holds one tool.
+
+- Quilltap does not create the `Tools` folder for you. Create it when you want your first tool.
+- The file name does not matter. A tool's identity is the `name` inside the file, so `lockpicking.tool.json` can contain a tool named `unlock`.
+- A tool file can only be directly inside `Tools`. A subfolder is not read.
 
 ## A first tool
 
-Here is a complete one. Copy it, put it in `Tools/unlock.tool.json` in any store your character can reach, and it is available immediately — there is nothing to restart and no button to press.
-
-> Should you prefer to see every key at once rather than meet them one at a time, there is an annotated specimen at `docs/developer/CUSTOM_TOOL_SPEC.json` that exercises the lot, and a dice-form companion beside it at `docs/developer/CUSTOM_TOOL_SPEC_DICE.json`. Both are valid and may be copied wholesale.
+Copy this into `Tools/unlock.tool.json`:
 
 ```json
 {
@@ -51,33 +57,29 @@ Here is a complete one. Copy it, put it in `Tools/unlock.tool.json` in any store
 }
 ```
 
-That `$schema` line at the top is worth keeping. It is what lets a decent text editor complete the field names for you and complain before Quilltap has to.
+The `$schema` line is optional at run time. Keep it: a good text editor uses it to complete field names and flag mistakes before Quilltap does. Quilltap ignores an unknown key at the top level of the file, but it refuses a misspelled key anywhere deeper (inside a `when`, an outcome, an effect and so on).
 
-### `title` — what the thing is called in polite company
+If you would rather see every key at once, the repository has two complete examples, `docs/developer/CUSTOM_TOOL_SPEC.json` and a dice version, `docs/developer/CUSTOM_TOOL_SPEC_DICE.json`. Both are valid and can be copied.
 
-The `name` is the tool's identity: lowercase, no spaces, and the string your characters actually call. It is not, however, a thing anyone wants to read. Add a `title` and Pascal will announce that instead:
+## Name, title and description
 
-```json
-{ "name": "scan_hawking_radiation", "title": "Scan Hawking Radiation" }
-```
+**`name`** is the tool's identity and the string characters use to call the tool. It must start with a lowercase letter, and the rest can be lowercase letters, digits, underscores and hyphens, up to 64 characters in all. Parameter names follow the same rule.
 
-Omit it and Quilltap derives one from the name — underscores and hyphens become spaces, and each word is given its capital — which for the example above produces precisely the same string, and for a great many tools will do perfectly well. Write a `title` when the derivation isn't what you'd have said yourself: `saving_throw` might be *Save vs. the House*.
+**`title`** is optional display text. Pascal's announcement and the chip above the message use it. If you leave it out, Quilltap builds one from the name by turning underscores and hyphens into spaces and capitalizing each word. Write a title when that is not what you would have said: `saving_throw` might be "Save vs. the House". Characters never see the title; they know the tool only by its name.
 
-Your characters never see the title. They know the tool as `unlock` and ask for it by that name, which spares them the confusion of a thing with two names and spares you a model that guesses wrong about which one to use.
+**`description`** is how a character decides whether this is the tool it wants. Describe what the tool does in the story ("Attempt to pick the lock"), not what it does with numbers ("rolls 0 to 1 against thresholds"). A story-style description gets more natural play from the model.
 
-### `description` — write it for the story, not for the machinery
+## Parameters
 
-This is the single most consequential sentence in the file, because it is how a character decides whether this tool is the thing they want. Write what the tool *does in the fiction*: "Attempt to pick the lock." Do not write what it does arithmetically: "rolls 0–1 against thresholds." Your character is picking a lock; they are not consulting a probability distribution, and describing it as one is a reliable way to get stilted results.
+A tool can have up to eight parameters. Each one has a name, a `type` (`number`, `integer`, `string` or `boolean`), and a `default`. The default is required, so a character that calls the tool without filling everything in still gets a sensible roll instead of an error. A `description` (up to 500 characters) tells the character what the parameter means. A default can also be a `$state` or `$inventory` reference, described below.
 
-### `parameters` — optional, and always optional in practice
+On number and integer parameters you can set `min` and `max`. They are enforced: any value that arrives is clamped into the range first. A `bonus` of 900 on a parameter with `max` 10 becomes 10. An `integer` parameter also rounds what it receives to a whole number, and a number that arrives as text (for example `"3"`) is accepted. Setting `min` or `max` on a string or boolean parameter is refused when the file loads.
 
-Up to eight, each with a name, a `type` (`number`, `integer`, `string`, or `boolean`), and — required, without exception — a `default`. The default is required so that a character who reaches for the tool without thinking too hard about it still gets a sensible roll rather than an error.
+## The roll
 
-On numeric parameters you may set `min` and `max`. These are not suggestions: a value arriving from anywhere is clamped into that range before it is used for anything. A character feeling optimistic about a `bonus` of 900 will find it has become 10.
+A tool rolls in one of two ways.
 
-### `roll` — two ways to leave it to chance
-
-**A range.** A number drawn evenly between `min` and `max` (0 and 1 if you don't say), then put through a small, fixed transformation:
+**A range.** Quilltap draws a number evenly from `min` up to, but not including, `max` (0 and 1 if you leave them out), then applies the same steps in the same order every time. If `min` ends up above `max` when the tool runs, the run fails with an error:
 
 ```
 value = raw × multiplier
@@ -85,105 +87,113 @@ value = value + offset
 if round: value = the nearest whole number
 ```
 
-That order matters and does not vary. Any of `min`, `max`, `multiplier`, and `offset` may be a plain number, a `{ "$param": "bonus" }` referring to one of your numeric parameters, or a `{ "$state": "path", "fallback": 0 }` drawing on persistent state (of which more below). In rolls and tests these two references are the *only* indirection — no formulas, no expressions, nothing that gets evaluated. (The one place the format keeps a small arithmetic grammar is a side effect's `value`, of which more below.) You will find this restriction generous rather than mean: it means a typo is caught when the file loads, not three hours into a scene.
+Each of `min`, `max`, `multiplier` and `offset` can be a plain number, a reference such as `{ "$param": "bonus" }` to one of your number parameters, or a reference such as `{ "$state": "path", "fallback": 0 }` to persistent state (explained below). Rolls and comparisons allow only these references. They have no formulas, and nothing in them is evaluated. This is deliberate, because it lets Quilltap catch a typo when the file loads instead of hours into a scene. The one place a small arithmetic grammar exists is the `value` of a side effect, described later.
 
-**Dice.** Or simply write dice, as dice are written:
+**Dice.** Write dice notation as a string:
 
 ```json
 { "roll": "1d20" }
 ```
 
-`3d6+2`, `2d10-1`, `d20` — all understood, modifiers and all, rolled by the same dice Quilltap rolls everywhere else. Between 2 and 1000 sides, up to 100 of them. With dice, the value your outcomes test against is the total, modifier included.
+`3d6+2`, `2d10-1` and `d20` all work. A die can have 2 to 1000 sides, you can roll up to 100 of them, and the flat modifier can be up to 1000 either way. With dice, the value your outcomes test is the total including the modifier. Dice are written out literally; a `$param` cannot go inside the notation.
 
-If you leave `roll` out altogether, you get a plain number between 0 and 1.
+If you leave `roll` out entirely, the tool rolls a plain number between 0 and 1.
 
-### `outcomes` — an ordered table, first match wins
+## Outcomes
 
-Each entry has a `when`, a `message`, and a `state`.
+`outcomes` is an ordered table. Quilltap reads it from the top and uses the first row that matches. A tool can have up to 32 outcomes. Each row has a `when`, a `message` and a `state`.
 
-`when` is either the word `true` — meaning "anything" — or a small object of comparisons: `gt`, `gte`, `lt`, `lte`, `eq`, `neq`, and — for text — `contains` and `ncontains`. Several in one object must *all* hold, so a middling band is written:
+The last row must have `"when": true`, which matches anything. Quilltap refuses to load a tool that does not end this way, because a gap in the table could produce a roll that matches nothing. For the same reason, a `true` anywhere except the last row is also refused, since every row below it would be unreachable.
+
+`state` is one of `success`, `partial`, `failure` or `info`. It tints Pascal's announcement: the bar above the message and the mark beside Pascal's name use the same colored edge, so you can see how a roll went without reading it. The Workbench uses the same colors. You never write any styling.
+
+### Writing a `when`
+
+A `when` is either `true` or an object of comparisons. The comparisons are `gt`, `gte`, `lt`, `lte`, `eq`, `neq`, and, for text, `contains` and `ncontains`. If one object holds several comparisons, all of them must hold. A middle band looks like this:
 
 ```json
 { "when": { "gte": 0.30, "lte": 0.60 }, "message": "…", "state": "partial" }
 ```
 
-Most of the time you will not need an "or": the table is read from the top and the first entry that matches wins, so ordering says most of what an "or" would have said, and says it legibly. For the rest — one outcome reached by two quite different roads — write the `when` as a **list** of such objects, and the row wins if *any one of them* holds:
+For "or", write the `when` as a list of such objects. The row matches if any one object matches:
 
 ```json
 { "when": [ { "gte": 0.90 }, { "inventory": { "lucky charm": { "eq": "equipped" } } } ],
   "message": "Fortune smiles, whether by the dice or by the charm.", "state": "success" }
 ```
 
-Inside each object the tests still AND together, so **AND binds tighter than OR**: `[ {A, B}, {A, C} ]` reads *"A and B, or A and C"*. There is one level of it only — no lists within lists, no parentheses, and at most eight objects to a list. An author who means *"(B or C) and A"* writes it as `[ {A, B}, {A, C} ]`, which says the same and is a good deal easier on the eye at three in the morning.
+Inside each object the tests are ANDed, so AND binds tighter than OR: `[ {A, B}, {A, C} ]` means "A and B, or A and C". There is one level only. You cannot nest lists or use parentheses, and a list can hold at most eight objects. To write "(B or C) and A", write `[ {A, B}, {A, C} ]`.
 
-#### Asking about more than the number
+Misspelled keys are refused. A `when` containing `gt3` is rejected when the file loads rather than quietly ignored.
 
-Written bare like that, the comparisons are about the rolled value. Four other things may be asked about in the same breath, and everything you name must hold:
+### What a `when` can ask about
 
-| | |
+Bare comparisons test the rolled value. You can also test other things in the same object, and everything you name must hold.
+
+| Key | What it tests |
 |---|---|
-| bare `gt`, `gte`, … | the final value, after the transformation |
-| `roll` | the raw number, *before* it |
+| bare `gt`, `gte`, and so on | the final value, after the transformation |
+| `roll` | the raw number, before the transformation |
 | `params` | what the tool was actually called with, by parameter name |
-| `metadata` | what the *character doing the rolling* carries on their fact sheet |
-| `progress` | how far along one of that character's timed **progressions** is |
-| `inventory`, `inventoryCount`, `inventoryAggregate` | what that character carries — one object, or everything at once (below) |
-| `llm` | what the consulted oracle answered, if the tool keeps one — see below |
+| `metadata` | values on the rolling character's fact sheet |
+| `progress` | how far along one of that character's timed progressions is |
+| `inventory`, `inventoryCount`, `inventoryAggregate` | what that character carries |
+| `llm` | what the tool's consulted oracle answered, if it keeps one |
 
-So *"the value exceeded 1, and the scale was set past 12"* is written:
+For example, "the value exceeded 1 and the scale was set past 12":
 
 ```json
 { "when": { "gt": 1, "params": { "scale": { "gt": 12 } } }, "message": "…", "state": "success" }
 ```
 
-`roll` earns its keep when a multiplier or an offset has carried the value some distance from what the dice actually did — a raw draw in the bottom fiftieth is a fumble whatever you have since multiplied it by, and only `roll` can say so.
+Use `roll` when a multiplier or offset has moved the value far from what the dice did. A raw draw in the bottom fiftieth is a fumble however much you later multiplied it, and only `roll` can say so.
 
-`params` will compare numbers with any of the ordering four, and will compare a string or a boolean with `eq` and `neq` — `{ "params": { "material": { "eq": "brass" } } }` is a perfectly good question. It will not pretend to *order* a string: asking whether `"brass"` is greater than 1 is refused when the file loads rather than quietly never happening.
+`params` compares numbers with the four ordering comparisons, and strings or booleans with `eq` and `neq`. Asking whether the string `"brass"` is greater than 1 is refused when the file loads.
 
-For text, equality is often too blunt an instrument, and so there is `contains` — and its opposite number, `ncontains` — which ask whether a string *holds* a substring rather than whether it *is* one. `{ "params": { "cargo": { "contains": "opium" } } }` matches a manifest of `"silk, opium, brandy"` without requiring the whole inventory verbatim. The substring must be actual text: something to look for (an empty one is refused when the file loads, on the grounds that everything contains nothing), and pointing it at a number parameter is refused the same way. On `params` and `metadata` the search is exact and case-minded, like `eq` there; the oracle's answer is treated more forgivingly, as you will see below.
+`contains` and `ncontains` ask whether a text value holds a substring. `{ "params": { "cargo": { "contains": "opium" } } }` matches `"silk, opium, brandy"`. The substring must not be empty, and you cannot use it on a number parameter. Both rules are checked when the file loads. On `params` and `metadata` the search is exact and case-sensitive.
 
-A comparison may also be made against a parameter instead of a number you fixed in advance, by writing `{ "$param": "difficulty" }` where the number would go. This is the opposed check, and it is written thus:
+You can compare against another parameter instead of a fixed number by writing `{ "$param": "difficulty" }` where the number would go. This is an opposed check:
 
 ```json
 { "when": { "gte": { "$param": "difficulty" } }, "message": "Beaten, by exactly enough.", "state": "success" }
 ```
 
-The same trick serves a substring: `{ "contains": { "$param": "searchTerm" } }` looks for whatever text the caller supplied, so one input may be sought inside another — or, as below, inside an oracle's answer.
+The same works for a substring: `{ "contains": { "$param": "searchTerm" } }`.
 
-Still no formulas, still nothing evaluated — only comparisons that must all hold, and at most a list of such bundles, any one of which will do. It is a smaller box than you might like for about a week, and a considerable comfort thereafter.
+## Using a character's fact sheet: `metadata`
 
-#### Asking what the character is carrying
-
-`metadata` asks about the roller's **fact sheet** — the `metadata.json` file at the root of their character vault, holding whatever keys you troubled to write there. (See *[Editing Characters](character-editing.md)* for the file itself.) It is how one table deals differently to different people:
+A character's fact sheet is the `metadata.json` file at the root of their character vault. It holds whatever keys you chose to write there. See [Editing Characters](character-editing.md). A `metadata` test lets one table treat different characters differently:
 
 ```json
 { "when": { "gt": 0.60, "metadata": { "hasAnsibleAccess": { "eq": true } } },
   "message": "The ansible flickers to life.", "state": "success" }
 ```
 
-The same comparisons, ANDed the same way — `contains` and `ncontains` included, when the key holds text — and `{ "$param": "…" }` operands work here too — `{ "metadata": { "clearanceLevel": { "gte": { "$param": "required" } } } }` weighs what the character *has* against what the caller *asked for*, which is a great deal of drama for one line of JSON.
+The comparisons are the same as above, including `contains`, `ncontains` and `{ "$param": "…" }` operands. For example, `{ "metadata": { "clearanceLevel": { "gte": { "$param": "required" } } } }` compares what the character has with what the caller asked for.
 
-**And now the important part: a character who hasn't got the key.** Suppose Bertie, who has never in his life heard of an ansible, reaches for that tool. The `hasAnsibleAccess` test simply does not match — no error, no complaint, no bubble in the transcript. The row is passed over, the table reads on, and Bertie lands wherever your catch-all sends him. This is not Quilltap being lenient; it is the only sensible reading. Metadata keys are yours to invent, per character, and no file could possibly know which characters have which. A table branching on a key **must** still deal to whoever lacks it, and the `true` at the bottom of your table is precisely where you say what that means.
+### When a character does not have the key
 
-The same quiet non-match covers every way a sheet can decline to answer:
+A test that cannot be answered simply does not match. There is no error and no message in the chat. The row is skipped, and the table keeps reading until it reaches a row that matches, usually your final `true` row. Metadata keys are yours to invent per character, so a tool file cannot know which characters have which keys. A table that branches on a key must therefore still say, in its last row, what happens to everyone else.
 
-- **The key isn't there at all.** Including under `neq` — absence is not inequality, and `{ "faction": { "neq": "Ordo Ferrum" } }` will not match a character who has no `faction` whatsoever. `ncontains` follows the same rule: a character with no `faction` does not thereby *lack the substring* — they lack the sheet entry, which is a different thing. If you want "hasn't got it" to be *interesting*, put it in the catch-all, or order a row above it that tests something they do have.
-- **The key holds a list — which is compared entry by entry.** `knownLanguages: ["Trade Cant", "Latin"]` is a perfectly good thing to keep on a sheet, and `{ "eq": "Latin" }` matches it: `eq` holds when *any* entry equals what you named, `neq` when *none* does, `contains` when any entry contains the text, `ncontains` when none does. Exact and case-minded, as ever — `"latin"` is not `"Latin"`. What a list will not do is be *ordered*: there is no sensible way to ask whether a list is greater than 3, so `gt` and its relations decline. An empty list is a fact rather than an absence: `neq` and `ncontains` hold against it, `eq` and `contains` do not.
-- **The key holds an object, or a list with anything but plain values in it.** `dossier: { "rank": "adept" }`, or a list with an object tucked inside, has no entries Pascal can compare, and no comparison against it matches.
-- **The key holds the wrong sort of thing.** Ordering a string (`{ "faction": { "gt": 1 } }`) doesn't match; nor does comparing a number against a string. Note the contrast with `params`, where the very same mistake is refused when the file loads: there, the tool declares its own parameters, so the types are knowable and a nonsense comparison is certainly a typo. Here the file has never met the character, so it cannot be told apart from a perfectly deliberate test of a key that some characters keep as a number and others don't keep at all.
-- **`null` cannot be tested.** There is no way to write `{ "eq": null }`, and that is deliberate: an empty key and an absent one both simply fail to match, which spares you having to decide which of the two you meant.
+The same quiet non-match applies in these cases:
 
-One consequence worth stating plainly: because a row only wins when its metadata tests *held*, a metadata branch is silent in the failure direction. It cannot tell you *why* a character fell through. If a table isn't behaving, check the sheet, not the tool.
+- **The key is missing.** This includes `neq` and `ncontains`: a character with no `faction` key does not match `{ "faction": { "neq": "Ordo Ferrum" } }`, because having no entry is not the same as having a different one.
+- **The key holds a list.** Lists are compared entry by entry. `eq` holds when any entry equals the value, `neq` when no entry does, `contains` when any entry contains the text, and `ncontains` when none does. Matching is exact and case-sensitive. A list cannot be ordered, so `gt` and its relatives never match. An empty list is a real value: `neq` and `ncontains` hold against it, and `eq` and `contains` do not.
+- **The key holds an object**, or a list with anything other than plain values inside. Nothing can be compared, so nothing matches.
+- **The key holds the wrong type.** Ordering a string, searching a number with `contains`, or testing a number for `eq` against a string does not match. The same mistake on `params` is refused when the file loads, because a tool declares its own parameters. A fact sheet is not known when the file loads. (A `neq` against a value of a different type does match, since the two really are not equal.)
+- **`null` cannot be tested.** There is no way to write `{ "eq": null }`.
 
-#### Asking what the character has on them — `inventory`
+Because a metadata row only wins when its tests held, a metadata branch gives no sign of why a character fell through. If a table is not behaving, check the character's sheet first, not the tool.
 
-Where `metadata` asks what a character *is*, `inventory` asks what they *have* — the objects in [the Inventory](inventory.md) they carry or can reach in this very chat. It is keyed by the object, named by its id, its title or its name, without regard to case, and it asks one question: which of four states the object is in for the roller.
+## What a character is carrying: `inventory`
+
+Where `metadata` asks what a character is, `inventory` asks what they have. It looks at the objects in [the Inventory](inventory.md) that the character carries or can reach in this chat. The key is the object's id, title or name, without regard to case, and the test asks which of four states the object is in:
 
 | State | Meaning |
 |---|---|
 | `equipped` | on their person in this chat |
 | `carried` | in their own vault, but not equipped here |
-| `reachable` | on a shared shelf — a group's, the project's, Quilltap General — and not equipped |
+| `reachable` | on a shared shelf (a group's, the project's, or Quilltap General) and not equipped |
 | `absent` | nowhere within their reach |
 
 ```json
@@ -191,40 +201,40 @@ Where `metadata` asks what a character *is*, `inventory` asks what they *have* �
   "message": "{{inventory.crowbar.title}} makes short work of it.", "state": "success" }
 ```
 
-Only `eq` and `neq` — a state has no order to it. When several objects answer to the same name, the best state wins: equipped over carried over reachable over absent.
+Only `eq` and `neq` are allowed, since states have no order. If several objects answer to the same name, the best state wins, in the order equipped, carried, reachable, absent.
 
-Its sibling **`inventoryCount`** counts how many objects of that *kind* (the same name) the roller has equipped, and takes the ordinary number comparisons: `{ "inventoryCount": { "lockpick": { "gte": 2 } } }`.
+**`inventoryCount`** counts how many objects of one kind (the same name) the character has equipped, and takes the ordinary number comparisons: `{ "inventoryCount": { "lockpick": { "gte": 2 } } }`.
 
-The object's name is a **template**, as a wardrobe item's is: `{ "inventory": { "{{params.weapon}}": { "eq": "equipped" } } }` lets whoever reaches for the tool say which weapon they mean.
+The object name is a template, so `{ "inventory": { "{{params.weapon}}": { "eq": "equipped" } } }` lets whoever uses the tool say which weapon they mean.
 
-**A run nobody made has no inventory at all** — and so every `inventory` and `inventoryCount` test declines, `{ "eq": "absent" }` and `{ "lt": 1 }` included. That is the same quiet non-match a missing metadata key gets, and for the same reason: we could not establish anything about a bag that does not exist. Only a real character's bag ever reads as `absent` or `0`.
+**A run nobody made has no inventory.** When you roll from the composer without choosing a character, every `inventory` and `inventoryCount` test fails to match, including `{ "eq": "absent" }` and `{ "lt": 1 }`. Only a real character's bag can read as absent or zero.
 
-#### Asking about everything they carry — `inventoryAggregate`
+### Everything they carry: `inventoryAggregate`
 
-`inventory` asks after one object by name. Sometimes the question is broader: *is anything she carries a suppressor?* *Does he have an ansible resonator equipped, whatever it is called on his sheet?* *What is the best `toolVersion` among the gadgets in her hand?* For that there is **`inventoryAggregate`**, which reads one attribute across *every* object in a scope and hands Pascal the lot.
+`inventory` asks about one named object. `inventoryAggregate` asks about all of them: "is anything she carries a suppressor?" or "what is the best `toolVersion` among the gadgets in her hand?" Its key is written `<scope>.<field>`.
 
-Its key is written `<scope>.<field>`. The scope says whose objects:
+The scope says whose objects are counted. Each scope includes the one above it:
 
-| Scope | The objects counted |
+| Scope | Objects counted |
 |---|---|
 | `equipped` | everything equipped in this chat |
 | `owned` | everything in their own vault, equipped or not |
-| `reachable` | everything they can see at all — their own, the group's, the project's, Quilltap General |
+| `reachable` | everything they can see: their own, the group's, the project's, and Quilltap General |
 
-Each scope includes the one above it. Archetypes, archived objects and kits are never counted (a kit's members speak for it), and an instance carries its archetype's `metadata` as though it were its own.
+Archetypes (templates for objects), archived objects and kits are never counted. An instance carries its archetype's `metadata` as though it were its own.
 
-The field says what is read off each object:
+The field says what is read from each object:
 
-| Field | What Pascal compares |
+| Field | What is compared |
 |---|---|
 | `count` | how many objects there are |
 | `names` | a list of their names |
-| `titles` | a list of their titles (or names, where they have no title) |
-| `metadata.<key>` | a list of their values for that `metadata` key — an object whose value is itself a list contributes each entry |
-| `metadata.<key>.min`, `.max`, `.sum` | a number, folded from the numeric values among them |
-| `metadata.<key>.count` | how many of them carry a number there |
+| `titles` | a list of their titles (or names, where there is no title) |
+| `metadata.<key>` | a list of their values for that metadata key; a value that is itself a list contributes each entry |
+| `metadata.<key>.min`, `.max`, `.sum` | a number folded from the numeric values |
+| `metadata.<key>.count` | how many of them have a number there |
 
-A list is compared **entry by entry**, by the same rule a list on a character's sheet follows: `eq` when any entry matches, `neq` when none does, `contains` and `ncontains` likewise, and no ordering. So the three questions above are:
+Lists are compared entry by entry, by the same rules as a list on a fact sheet, and cannot be ordered. For example:
 
 ```json
 { "inventoryAggregate": { "equipped.metadata.toolAbilities": { "contains": "suppress" } } }
@@ -232,80 +242,70 @@ A list is compared **entry by entry**, by the same rule a list on a character's 
 { "inventoryAggregate": { "equipped.metadata.toolVersion.max": { "gte": 4 } } }
 ```
 
-The first matches an equipped object whose `toolAbilities` is `"suppress, amplify"` *or* `["suppress", "amplify"]` — each entry is searched on its own, so a word cannot straddle two of them. The second is exact, and so does *not* match an *ansible resonator mk2*, nor an *Ansible Resonator*: case counts here, as it does on `metadata`. The third holds when the largest numeric `toolVersion` among the equipped objects is 4 or better.
+The first matches an equipped object whose `toolAbilities` is `"suppress, amplify"` or `["suppress", "amplify"]`. Each entry is searched separately, so a word cannot straddle two entries. The second is an exact match, so it does not match "ansible resonator mk2" or "Ansible Resonator". The third holds when the largest numeric `toolVersion` among equipped objects is 4 or more.
 
-The folds want numbers. When nothing in scope carries a number under that key, `.min`, `.max` and `.sum` are simply *absent*, and every test against them declines — `{ "gte": 0 }` and `{ "lt": 0 }` alike. `.count` is always there, and reads `0`. To order a list you must fold it first; `{ "equipped.names": { "gt": 1 } }` is a question without an answer, and the Workbench says so.
+If nothing in scope has a number under that key, `.min`, `.max` and `.sum` are absent, and every test against them fails to match, including `{ "gte": 0 }` and `{ "lt": 0 }`. `.count` is always present and reads `0`. To order a list you must fold it first: `{ "equipped.names": { "gt": 1 } }` has no answer, and the Workbench says so.
 
-One small consequence of the spelling: a metadata key whose own name ends in `.min`, `.max`, `.sum` or `.count` is read as that fold, not as a list. If your objects keep a key called `stats.max`, ask for `stats.max.max` and be done with it.
+A metadata key whose own name ends in `.min`, `.max`, `.sum` or `.count` is read as that fold. If your objects keep a key called `stats.max`, ask for `stats.max.max`.
 
-The key is always literal — it names a scope and a field, never an object — though the value compared against may be a `{ "$param": … }` in an outcome, as anywhere else. And, as with its siblings, **a run nobody made has no inventory to take stock of**: every `inventoryAggregate` test declines. With a real bag, an empty scope is merely a fact: `equipped.count` reads `0`, `equipped.names` is an empty list.
+The key is always literal (it names a scope and a field, never an object), but the value you compare against can be a `{ "$param": … }` reference. As with the other inventory tests, a run nobody made has no inventory, so every `inventoryAggregate` test fails to match. With a real character, an empty scope is a fact: `equipped.count` reads `0`, and `equipped.names` is an empty list.
 
-A roll, a comparison or a parameter's default may also draw a value *out* of an object's metadata, with a `$inventory` reference — the `$state` reference's twin, fallback and all:
+### Reading a value out of an object: `$inventory`
+
+A roll, a comparison or a parameter default can take a value from an object's metadata with a `$inventory` reference:
 
 ```json
 { "roll": { "$inventory": "sword.metadata.damage", "fallback": "1d4" } }
 ```
 
-The object comes first, then `.metadata.`, then the key. As the whole `roll`, the fallback must be dice: a sword whose metadata reads `"damage": "2d6"` rolls 2d6, and a character with no such sword — or a sword with no such key — rolls 1d4. Anywhere else the fallback's type types the reference, exactly as `$state`'s does. A `$inventory` reference may not appear in a gate.
+Write the object, then `.metadata.`, then the key. As the whole `roll`, the fallback must be dice. A sword whose metadata says `"damage": "2d6"` rolls 2d6. A character with no such sword, or a sword with no such key, rolls 1d4. Elsewhere, the fallback's type is the reference's type, as with `$state`. A `$inventory` reference cannot be used in a gate (see "Who may use a tool").
 
-#### Asking how far along something is — `progress`
+## Timed progress: `progress`
 
-A character may be carrying **[progressions](character-progressions.md)**: named
-spans of time with a beginning and an ending — a recharging cannon, a
-gestation, a fuse. `progress` asks after one, keyed `"<identifier>.<field>"`:
+A character can carry progressions, which are named spans of time with a start and an end, such as a recharging cannon, a pregnancy or a burning fuse. See [Character Progressions](character-progressions.md). A `progress` test asks about one, keyed `"<identifier>.<field>"`:
 
 ```json
 { "when": { "progress": { "cannon.complete": { "eq": true } } },
   "message": "The coils are full. The gun speaks.", "state": "success" }
 ```
 
-Every field is worked out fresh from the clock at the moment of the roll —
-nothing is stored and nothing can go stale:
+Every field is worked out from the clock at the moment of the roll. Nothing is stored and nothing can go stale.
 
 | Field | What it holds |
 |---|---|
 | `complete`, `started` | true or false |
-| `state` | `pending`, `active`, or `complete` |
-| `percent` | a number, and **not** capped at 100 — a fortnight overdue reads well past it, which is a fact a table may reasonably branch on |
-| `elapsedMs`, `remainingMs` | milliseconds; `remainingMs` goes *negative* once the ending is past |
-| `startTime`, `endTime` | milliseconds since the epoch, so they order and add like any other number |
-| `elapsed`, `remaining` | the phrased spans — *2 minutes, 10 seconds* |
+| `state` | `pending`, `active` or `complete` |
+| `percent` | a number, not limited to 0 to 100; a progression a fortnight overdue reads well past 100, and one that has not started reads below 0 |
+| `elapsedMs`, `remainingMs` | milliseconds; `remainingMs` goes negative once the end is past |
+| `startTime`, `endTime` | milliseconds since the epoch, so they compare and add like any number |
+| `elapsed`, `remaining` | the same spans written as text, such as "2 minutes, 10 seconds" |
 | `name` | the progression's display name |
 | `quantity` | the current amount, when the progression fills one |
 | `public` | true when others may know of it (the default), false when private |
 
-The comparisons are the same eight, ANDed the same way, and `{ "$param": … }`
-operands work here too. And the fail-soft rule is exactly the metadata rule,
-for exactly the metadata reason: **a character who carries no such
-progression simply does not match.** A tool file is written long before it
-meets a character, and cannot know which of them keep a cannon. A table
-branching on `cannon.complete` must still deal sensibly to the person who has
-never owned a gun, and your catch-all is where you say what that means. A
-field name that doesn't exist declines the same way.
+The comparisons are the same eight, ANDed the same way, and `{ "$param": … }` operands work. As with metadata, a character who carries no such progression does not match, and neither does a field name that does not exist. Your final `true` row decides what that means.
 
-The one thing `progress` will *not* do is let the model set a due date. There
-is no tool for it, and there is no `progress` subject on the `state` tool.
-Only you and Pascal's own server-side writes touch a progression.
+Neither `run_custom` nor the `state` tool lets a model set a progression's due date. Progressions change when you edit them, or when a tool's own `progress.` effect writes to them on the server.
 
-#### Drawing on persistent state — `$state`
+## Persistent state: `$state`
 
-A table may also consult the chat's **persistent state** — the same JSON ledger the `state` tool keeps, and the same four-tier cascade (chat → project → group → general) described in *[Chat State](chat-state.md)*, resolved from the rolling character's own vantage. Wherever a `{ "$param": "…" }` may go — a roll bound, a comparator operand, or a parameter's default — a `$state` reference may go instead:
+A table can read the chat's persistent state, the JSON ledger that the `state` tool keeps. It uses the same four-level lookup (chat, then project, then group, then general), resolved from the rolling character's point of view. See [Chat State](chat-state.md). Wherever a `{ "$param": "…" }` reference can go (a roll bound, a comparison operand or a parameter default), a `$state` reference can go instead:
 
 ```json
 { "$state": "weather.wind", "fallback": 0 }
 ```
 
-The **`fallback` is required**, and it earns its keep twice over. It fixes the reference's *type* when the file loads — a number in a roll field, a string for a `contains` needle — so the same load-time checks that catch a mistyped `$param` catch a mistyped `$state`. And it guarantees the reference can never fail at run time: should the path be absent, or hold a value of the wrong sort, the fallback stands in. A roll is therefore always dealable, whatever state does or does not hold.
+The `fallback` is required. It sets the reference's type when the file loads (a number in a roll field, a string for a `contains` needle), so a mistyped reference is caught at load. It also guarantees the reference cannot fail at run time: if the path is missing or holds the wrong kind of value, the fallback is used instead.
 
-The path is read with the same dot-and-bracket notation the `state` tool uses — `player.health`, `inventory[0].name`. (One quiet limitation, shared with the `state` tool: a key containing spaces or literal dots cannot be reached by a path, so name your state keys plainly.)
+Paths use the same dot-and-bracket notation as the `state` tool, for example `player.health` or `inventory[0].name`. A key that contains spaces or literal dots cannot be reached by a path, so give your state keys plain names.
 
-You may also render state straight into a message with `{{state.path}}`, exactly as you would `{{metadata.key}}` — and it observes the same courtesy: a path that is absent, or holds a list or an object rather than a plain value, leaves the placeholder standing in the sentence rather than swallowing it.
+You can also put state in a message with `{{state.path}}`. If the path is missing, or holds a list or an object instead of a single value, the placeholder is left as written.
 
-In **Pascal's Workbench**, the proving bench carries a **Mock state** field beside the fact sheet: type a JSON object there to stand in for the cascade while you dry-run or audit a `$state`-using table. Leave it empty and every reference simply takes its fallback — which is, after all, what a run does when there is nothing to draw on.
+In the Workbench, the proving bench has a **Mock state** field beside the fact sheet. Type a JSON object there to stand in for the state while you test. Leave it empty and every reference takes its fallback.
 
-#### Asking an oracle
+## Using an oracle: `llm`
 
-Chance settles a great many questions, but not all of them are chance's to settle. *Does the forged invitation pass inspection?* is partly a roll and partly a judgment — and for judgment, a tool may keep an oracle. Add an `llm` block beside your `roll`:
+Some questions are partly judgment, such as "does the forged invitation pass inspection?". For those, a tool can consult an oracle, which is a language model asked one question. Add an `llm` block beside `roll`:
 
 ```json
 "llm": {
@@ -314,13 +314,42 @@ Chance settles a great many questions, but not all of them are chance's to settl
 }
 ```
 
-With that in place, every run pauses after the roll and puts the rendered `prompt` to your instance's **cheap utility model** — the same modest engine that titles your chats and files your memories, chosen in your cheap-model settings. The prompt takes every placeholder a message does — `{{value}}`, `{{roll}}`, `{{dice}}`, `{{params.…}}`, `{{metadata.…}}`, `{{state.…}}` — everything except `{{llm}}` itself, the oracle being in no position to quote an answer it has not yet given. Ask for the shape of answer your table means to test: a bare word, a number, a sentence.
+Every run then pauses after the roll and sends the filled-in `prompt` to your instance's cheap utility model, the same small model that titles chats and files memories. You choose it in your cheap-model settings. If you have not marked one, Quilltap uses your first connection profile. In a chat the Concierge has flagged for the uncensored route, the consult goes to the uncensored profile instead. The prompt accepts every placeholder a message does except `{{llm}}` itself. Ask for the shape of answer your table will test: a single word, a number, or a sentence.
 
-#### When the table, not the oracle, decides
+Each consult is one extra model call per run. On a paid provider that costs money, usually a small amount, but more if you raise `maxOutput` and the model uses the room.
 
-The doorman above is a *judgment*: the model's answer is the verdict, and the table merely reads it back. There is another, quite different, use for the same block — a **narrator**, where the roll and the table settle what happened and the model merely dresses it in prose. A scanner reports "entanglement confirmed" or "not found", and the *number* has already said which.
+Characters playing in the scene are told only that the tool consults an oracle. They never see the prompt.
 
-For a narrator, do **not** write a prompt that says *"if {{roll}} is at least {{params.layers}}, report success; otherwise report failure"*. That asks a modest model to redo arithmetic the engine finished before the prompt was even written, in the middle of a creative task, with the winning and the losing report both in front of it — and a modest model will sometimes pick the wrong one, in lovely prose, with the right numbers printed beneath. Let the table decide, and *tell* the model what it decided. Give each outcome a `brief`:
+### Testing the oracle's answer
+
+The answer, plus whether the oracle answered at all, can be tested with the `llm` subject:
+
+```json
+{ "when": { "llm": { "ok": false } },  "message": "{{llm}}",                       "state": "failure" },
+{ "when": { "llm": { "eq": "YES" } },  "message": "The rope lifts. \"{{llm}},\" says the doorman.", "state": "success" },
+{ "when": true,                        "message": "The doorman is unmoved.",       "state": "partial" }
+```
+
+The comparisons are forgiving, as an oracle needs:
+
+- `eq` and `neq` ignore case and surrounding spaces and forgive a trailing full stop. A model that says `yes.` still matches `YES`.
+- `contains` and `ncontains` search for a piece of the answer, also ignoring case. `{ "llm": { "contains": "west door" } }` matches "You will find the West Door unbarred".
+- `gt`, `gte`, `lt` and `lte` work when the answer reads as a number. Ask the oracle to rate the attempt from 1 to 10 and band the table on the rating. If the answer is not a number, those rows simply do not match.
+- `{ "ok": true }` holds only when the consult produced an answer, and `{ "ok": false }` only when it did not.
+
+### When the oracle does not answer
+
+If the provider is down, you have no connection profile at all, the call takes longer than 60 seconds or the answer is empty, the run does not fail and no error appears in the chat. The answer becomes your `errorMessage`, word for word, with `ok` set to false, and the table continues as normal. The technical reason is kept in the roll record and the logs. Decide what silence means for each tool that uses an oracle: put an `ok: false` row near the top, or rely on the final catch-all row.
+
+### Answer length
+
+By default the answer is cut to 8,000 characters. To change that, set `maxOutput` in the block, from 1 up to 100,000. The token budget for the call scales with it. Your `errorMessage` is never cut.
+
+### A narrator: let the table decide, then have the model describe it
+
+The doorman is a judgment: the model's answer is the verdict. There is a second use, a narrator, where the roll and table decide what happened and the model only writes it up. A scanner reports "entanglement confirmed" or "not found", and the number has already settled which.
+
+For a narrator, do not write a prompt such as "if {{roll}} is at least {{params.layers}}, report success, otherwise failure". That asks a small model to redo arithmetic the engine already finished, and it will sometimes pick the wrong report. Let the table decide and tell the model the result. Give each outcome a `brief`:
 
 ```json
 "llm": {
@@ -337,63 +366,49 @@ For a narrator, do **not** write a prompt that says *"if {{roll}} is at least {{
 ]
 ```
 
-The table is dealt **first**, the winning row's `brief` is rendered, and only then is the oracle consulted — so the prompt can quote:
+In this arrangement the table is dealt first, the winning row's `brief` is filled in, and only then is the oracle asked. The prompt can quote these:
 
-| | |
+| Placeholder | Meaning |
 |---|---|
-| `{{outcome.brief}}` | the winning row's `brief`, with its own placeholders already filled in |
+| `{{outcome.brief}}` | the winning row's `brief`, with its own placeholders filled in |
 | `{{outcome.state}}` | the winning row's state: `success`, `partial`, `failure` or `info` |
 | `{{outcome.index}}` | the winning row's position, counting from 0 (the number the roll record keeps) |
 
-The same three placeholders may be quoted in the outcome messages, the chip label and the effects, where the table has plainly already been dealt. A few rules keep the order honest:
+The same three placeholders also work in outcome messages, the chip label and effects, where the table has already been dealt. A few rules apply:
 
-- **If any outcome tests `llm`** (the answer, or its `ok`), the table needs the oracle first, so the oracle cannot read the verdict. The old order holds, and a prompt that quotes `{{outcome.…}}` is refused when the file loads. Pick one: the oracle judges, or the table does.
-- A `brief` is written before the oracle speaks, so it may not quote `{{llm}}` or `{{outcome.…}}` either. It needs an `llm` block to be read at all.
-- A row without a `brief` is not an error, but if the prompt reads `{{outcome.brief}}` and that row wins, the placeholder reaches the model as written. The Workbench warns about every such row, and its audit names any that actually fired.
-- For wording you must have *exactly*, skip the model: write the conclusion into the row's `message` after `{{llm}}`.
+- If any outcome tests `llm` (the answer or its `ok`), the oracle has to be asked first, so it cannot see the verdict. A prompt that quotes `{{outcome.…}}` is then refused when the file loads. Choose one: either the oracle judges or the table does.
+- A `brief` is written before the oracle speaks, so it cannot quote `{{llm}}` or `{{outcome.…}}`. A `brief` is only used if the tool has an `llm` block.
+- A row without a `brief` is allowed. If the prompt reads `{{outcome.brief}}` and that row wins, the placeholder reaches the model as written. The Workbench warns about every such row, and its audit names any that actually fired.
+- For wording you need exactly, skip the model and write the conclusion into the row's `message` after `{{llm}}`.
 
-What comes back is a pair — *did the oracle answer*, and *what did it say* — and the outcome table may ask about both under the `llm` subject:
+## Message placeholders
 
-```json
-{ "when": { "llm": { "ok": false } },  "message": "{{llm}}",                       "state": "failure" },
-{ "when": { "llm": { "eq": "YES" } },  "message": "The rope lifts. \"{{llm}},\" says the doorman.", "state": "success" },
-{ "when": true,                        "message": "The doorman is unmoved.",       "state": "partial" }
-```
+These can be placed in a `message`:
 
-The comparisons are forgiving in exactly the ways an oracle requires. `eq` and `neq` compare the answer trimmed and without regard to case, and forgive a trailing full stop — you asked for `YES`, and a model that says `yes.` has still said yes. `contains` and `ncontains` are the natural fit for an oracle allowed whole sentences: `{ "llm": { "contains": "west door" } }` matches *"You will find the West Door unbarred"* without demanding the sentence verbatim, the search being every bit as indifferent to case as `eq` is here. The ordering four (`gt`, `gte`, `lt`, `lte`) apply when the answer reads as a number — ask the oracle to *rate the attempt from 1 to 10* and band the table on the rating — and when the answer is not a number they simply decline the row, fail-soft, exactly as a metadata test declines for a character without the key. And `ok` is the one extra: `{ "ok": true }` holds only when the consult produced an answer, `{ "ok": false }` only when it did not.
-
-**When the oracle is silent** — the provider is down, no cheap model is configured, the call times out, the answer comes back empty — the run does **not** fail, and no error bubble interrupts the scene. Instead the answer *becomes your `errorMessage`*, word for word, with `ok` set false, and the table deals with it like anything else. The technical reason is kept for the roll record and the logs; the fiction only ever hears what you wrote. Every table that keeps an oracle should decide what silence means — an `ok: false` row near the top, or simply trust in the catch-all, which as ever answers for everything.
-
-A word on length: by default the answer is kept to eight thousand characters. If your oracle is the laconic sort — a verdict, a rating — or the opposite — a consult whose answer *is* the deliverable, a generated document at full length — set `maxOutput` in the block (`"maxOutput": 50000`, up to one hundred thousand) and the answer is trimmed to *that* instead, with the call's token budget scaled to match. Your `errorMessage` is never subject to it; those are your words, kept whole.
-
-Two practicalities. First, the consult costs one cheap-model call per run — real money on a metered provider, though of the smallest denomination, and rather more of it if you set a generous `maxOutput` and the oracle uses the room. Second, the models *playing* in your scene are told only that the tool consults an oracle; the prompt itself is never shown to them, and `revealOdds: false` hides the branching along with everything else. Quilltap insists, and refuses to load a tool that ends any other way. The reason is that a table with a gap in it is a table that will one day produce a roll matching nothing at all, at the worst possible moment, in front of everybody. Requiring a catch-all at the end makes that impossible rather than merely unlikely. For the same reason, a `true` anywhere *except* the end is refused too — everything below it could never be reached, which is never what anyone meant.
-
-`state` is one of `success`, `partial`, `failure`, or `info`. It tints Pascal's announcement accordingly — the bar above the outcome carries the same coloured edge and the same coloured mark beside Pascal's name, so a reader scrolling past a long scene can tell how a roll went without stopping to read it. The four states wear the same colours here as they do on the outcome rows in Pascal's Workbench and in the proving bench's preview. You never write any styling yourself.
-
-### Putting things in the message
-
-These may be dropped into a `message`:
-
-| | |
+| Placeholder | Meaning |
 |---|---|
 | `{{value}}` | the final number, after the transformation |
 | `{{roll}}` | the raw number, before it |
-| `{{dice}}` | the dice breakdown, e.g. `3d6+2: [4, 2, 6] + 2 = 14` (empty if you're not rolling dice) |
+| `{{dice}}` | the dice breakdown, such as `3d6+2: [4, 2, 6] + 2 = 14` (empty if you are not rolling dice) |
 | `{{character}}` | the name of the character who rolled |
-| `{{params.bonus}}` | a parameter, as it was actually used — after defaulting and clamping |
+| `{{params.bonus}}` | a parameter as used, after defaulting and clamping |
 | `{{metadata.faction}}` | a key from the roller's fact sheet |
-| `{{state.weather.wind}}` | a path into persistent state (the four-tier cascade) |
-| `{{progress.cannon.percent}}` | a field of one of the roller's timed progressions |
-| `{{inventory.sword.title}}` | an object the roller carries or can reach: `.title` (its title, or its name when it has none), `.name`, `.description`, `.state`, or `.metadata.<key>` |
+| `{{state.weather.wind}}` | a path into persistent state |
+| `{{progress.cannon.percent}}` | a field of one of the roller's progressions |
+| `{{inventory.sword.title}}` | an object the roller carries or can reach: `.title` (or its name when there is no title), `.name`, `.description`, `.state`, or `.metadata.<key>` |
 | `{{now}}` | the moment the run began, in milliseconds since the epoch |
-| `{{llm}}` | what the oracle answered — or, after a failed consult, your `errorMessage`, word for word |
-| `{{outcome.state}}`, `{{outcome.index}}`, `{{outcome.brief}}` | the winning row's state, 0-based position and [`brief`](#when-the-table-not-the-oracle-decides) |
+| `{{llm}}` | the oracle's answer, or after a failed consult, your `errorMessage` |
+| `{{outcome.state}}`, `{{outcome.index}}`, `{{outcome.brief}}` | the winning row's state, position and `brief` |
 
-Anything else in braces is left exactly as you typed it — as is an `{{inventory.…}}` naming an object the roller cannot reach (its `.state` alone still says `absent`), a `{{metadata.…}}` naming a key the roller hasn't got, or one holding a list or an object, or a `{{progress.…}}` naming a progression they aren't carrying, or a `{{character}}` on a roll that nobody in particular made (you, from the run dialog, as no one).
+Anything else in double braces is left exactly as typed. So is a placeholder that cannot be filled in: an `{{inventory.…}}` for an object the roller cannot reach (its `.state` still says `absent`), a `{{metadata.…}}` for a key the character does not have or one that holds a list or object, a `{{progress.…}}` for a progression they do not carry, and a `{{character}}` on a roll nobody in particular made. The visible placeholder tells you which key is missing. If a message depends on `{{metadata.faction}}`, gate its row on `faction` and let the catch-all cover characters without one.
 
-`{{character}}` is the roller and nobody else: the character who reached for the tool, who said the trigger phrase, or in whose name you ran it. It goes wherever a message's placeholders go — the chip label, the oracle's prompt, an effect's expression, and a wardrobe item's name, so `"{{character}}'s armour"` dresses each roller in their own.
+`{{character}}` is the roller and nobody else: the character who called the tool, who said the trigger phrase, or in whose name you ran it. It works in the chip label, the oracle prompt, an effect's expression and a wardrobe item name, so `"{{character}}'s armour"` dresses each roller in their own.
 
-`{{now}}` is fixed for the whole run: two effects that both quote it agree to the millisecond, which is what makes `{{now}} + 600000` a sound way to say "ten minutes hence" without the format needing a date grammar of its own. The placeholder stands there in the sentence looking conspicuous, which is the point: it tells you exactly which key is missing, where an empty space would merely leave you puzzled. If a message leans on `{{metadata.faction}}`, gate its row on `faction` and let the catch-all speak for the factionless.
+`{{now}}` is fixed for the whole run, so two effects that both use it agree to the millisecond. That is what makes `{{now}} + 600000` a reliable way to say "ten minutes from now".
+
+### Two more examples
+
+A tool that reports a random reading:
 
 ```json
 {
@@ -411,7 +426,7 @@ Anything else in braces is left exactly as you typed it — as is an `{{inventor
 }
 ```
 
-And a tool that rolls honest dice:
+A tool that rolls honest dice:
 
 ```json
 {
@@ -426,19 +441,19 @@ And a tool that rolls honest dice:
 }
 ```
 
-## Naming each run — `chipLabel`
+## Naming each run: `chipLabel`
 
-The Salon labels every outcome with the tool that produced it — the chip above the bubble reads *Force the Lock*, and so does the bold heading of Pascal's announcement. For most tools that is exactly right. But a tool that does many *different* things per run — a dispatcher, a generator, a drawer of many things — wants each run named for what it did, not merely for the machinery that did it.
+The Salon labels every outcome with the tool that produced it. The chip above the message shows the tool's title, and so does the bold heading of Pascal's announcement. A tool that does many different things per run, such as a dispatcher or a generator, may want each run named for what it did.
 
-Give it a `chipLabel`: a small template, rendered *after* the outcome is chosen, with every placeholder a message takes:
+Give it a `chipLabel`, a template filled in after the outcome is chosen, which accepts every placeholder a message does:
 
 ```json
 { "chipLabel": "Agent lambda — {{params.label}}" }
 ```
 
-One string then labels both the chip and the announcement heading, so the transcript and the chip can never disagree. Leave it out (or let it render blank) and the title labels the chip, as it always has.
+One string labels both the chip and the announcement heading, so they cannot disagree. If you leave it out, or it renders blank, the title is used.
 
-Your characters never see the template — like `title`, it is display furniture, not vocabulary. If you want the *model* to name the run, do it the honest way: declare a string parameter whose `description` invites a short label, then quote it —
+Characters never see the template; like `title`, it is display text. To let the model name the run, declare a string parameter whose description asks for a short label, then quote it:
 
 ```json
 {
@@ -449,54 +464,77 @@ Your characters never see the template — like `title`, it is display furniture
 }
 ```
 
-## Words that pull the lever — `triggers`
+## Trigger phrases
 
-A dice roll typed into a chat is thrown at once, without anybody reaching for a tool. A custom tool has, until now, lacked that reflex: it waited for a character to call it or for you to open the dialog. Yet a great many tools are *about* something that gets said. *"I draw my sword"* could roll for initiative; *"Abracadabra"* could set the transformation going; *"Let us see what the oracle says"* could, with a certain inevitability, consult the oracle. You know the words. Now you may tell Pascal to listen for them:
+A dice roll typed into a chat is thrown at once. Custom tools can do the same when a certain phrase is said. "I draw my sword" could roll initiative, "Abracadabra" could start a transformation, and "Let us see what the oracle says" could consult the oracle. Add a list of phrases to listen for:
 
 ```json
 { "triggers": ["abracadabra", "open sesame"] }
 ```
 
-Up to eight phrases per tool, each between three and eighty characters. When a message in the chat contains one, Pascal runs the tool on the spot and announces the outcome exactly as he would for any other run.
+A tool can have up to eight phrases, each three to eighty characters long. When a message in the chat contains one, Pascal runs the tool and announces the outcome as he would for any other run.
 
-**What counts as a match.** The plainest rule there is: the phrase appears in the message, in any mixture of capitals. No wildcards, no word boundaries, no cleverness. `"fire"` will go off at *"warm by the fireplace"* as readily as at *"Fire!"* — if you want precision, write a longer phrase. A phrase must not begin or end with a space, and two phrases of one tool may not differ only in their capitals.
+**This is off by default.** Turn on **Auto-Run Custom Tools on Trigger Phrases** under Settings, in **Games & Tools**, in the **Automation** card. It does nothing while the **Custom Tools** setting is off. Models are never shown the phrases; `run_custom` remains a character's own way to call a tool.
 
-**Who can set one off.** Everyone who speaks: you, a character you are playing, and every character the models are playing, autonomous rooms included. The tool runs *as the speaker* — their fact sheet, their groups, their version of the tool if it is defined differently for different characters — so a tool gated away from a character cannot be triggered by them, either. When you speak as nobody in particular, the tool rolls as nobody: every metadata test declines, and effects that need a character are skipped.
+### What counts as a match
 
-**What Pascal never listens to.** His own announcements, Carina's answers, and the remarks of the rest of the staff — the Host, the Lantern, Aurora, Prospero and the Post Office. A [Carina](carina.md) question line (`@Name: …`) is set aside too: it is addressed to the reference desk, not spoken in the scene. A regenerated reply fires nothing, just as dice in a swipe are not re-thrown.
+A phrase matches when it appears anywhere in the message, in any mixture of capitals. There are no wildcards and no word boundaries. `"fire"` fires on "warm by the fireplace" as readily as on "Fire!". Use a longer phrase if you need precision. A phrase cannot begin or end with a space, and two phrases of one tool cannot differ only in capitals.
 
-**How it rolls.** Every parameter at its default — there is nobody to fill in a form. Visibility follows the tool's own `defaultVisibility`: a whispering tool whispers to whoever spoke the words. The announcement lands *after* the message that caused it (dice, by long habit, land before yours; Pascal is more of a respecter of sequence).
+### Who can set one off
 
-**In a storyteller turn.** A character speaking in [Storyteller Mode](storyteller-mode.md) is held to the tier of the bid you chose, and so are its trigger phrases: a phrase in its reply sets off only a tool whose effect the tier allows. A tool with side effects (a *write*) needs an *Act* bid; a tool without them (a *read*) needs at least *Lookup*. A phrase that names a tool above the tier is simply not heard — nothing is run and nothing is posted. Your own remarks, and every turn outside storyteller mode, are unaffected.
+Everyone who speaks can set one off: you, a character you play, and every character a model plays, including in autonomous rooms. The tool runs as the speaker, using their fact sheet, their groups and their version of the tool if it is defined differently per character. A tool that is gated away from a character cannot be triggered by that character either. When you speak as nobody in particular, the tool rolls as nobody: every metadata test fails to match, and effects that need a character are skipped.
 
-**At most four tools per message.** Should one sentence happen to contain the phrases of six tools, the first four to appear are dealt and the rest are noted in the logs, not run — a sentence should not be able to spend six oracle consultations on your account.
+### What is never listened to
 
-**A word on echoes.** Pascal never hears himself, but a character who *repeats* Pascal's announcement in their own reply will say whatever words it contains — and if those include the tool's own trigger, the tool goes off again on that reply, and possibly again on the next. The Workbench warns you when an outcome message, the chip label or an oracle prompt quotes one of the tool's own phrases. Heed it.
+Pascal never listens to his own announcements, to answers from Carina, or to remarks from the rest of the staff (the Host, the Lantern, Aurora, Prospero and the Post Office). A Carina question line (`@Name: …`) is also ignored, because it is addressed to the reference desk and not spoken in the scene. See [Carina](carina.md). A regenerated reply fires nothing, just as dice in a regenerated reply are not rolled again.
 
-**It must be switched on.** All of this sleeps until you turn on **Auto-Run Custom Tools on Trigger Phrases** under Settings → Games & Tools → Automation. It is off by default — being overheard is a surprise the first time — and it does nothing at all while Custom Tools itself is switched off. The phrases are never shown to any model; `run_custom` remains a character's own way to reach for the tool.
+### How a triggered run behaves
 
-## Recording consequences — side effects
+- Every parameter takes its default, since nobody is there to fill in a form.
+- Visibility follows the tool's `defaultVisibility`. A tool set to whisper whispers to whoever said the words.
+- The announcement lands after the message that caused it.
+- A tool runs once per message, however many of its phrases appear. At most four tools run per message. If a sentence contains the phrases of six tools, the first four to appear run and the rest are noted in the logs.
+- In [Storyteller Mode](storyteller-mode.md), a character's trigger phrases are held to the tier of the bid you chose. A tool with side effects (a write) needs an Act bid. A tool without them (a read) needs at least Lookup. A phrase above the allowed tier is not heard: nothing runs and nothing is posted. Your own messages, and every turn outside storyteller mode, are unaffected.
 
-A roll can now leave a mark. A tool may carry an `effects` array — up to sixteen entries, applied in order after the table has dealt — each writing one value into the story's **persistent state** or onto the rolling character's own **fact sheet**, or else changing what that character **has on** (see *[Dressing and undressing](#dressing-and-undressing)* below). The third failed lockpick really can break the pick, and nobody has to *ask* the model to record it — the write happens on the server, as part of the roll, entirely beyond a model's power to fudge:
+### Echoes
+
+Pascal never hears himself, but a character who repeats Pascal's announcement in its own reply says whatever words the announcement contains. If those include the tool's own trigger phrase, the tool runs again on that reply, and possibly on the next. The Workbench warns you when an outcome message, the chip label or an oracle prompt quotes one of the tool's own phrases. Take the warning seriously.
+
+## Side effects: `effects`
+
+A roll can leave a mark. A tool can have an `effects` array of up to 16 entries, applied in order after the table has been dealt. Each effect writes one value into the story's persistent state, or onto the rolling character's fact sheet, or it changes what that character is wearing, carrying or has written in the Log. Because the write happens on the server as part of the roll, a model cannot skip it or fudge it. For example, every failed lockpick can be counted, and a bad enough failure can break the pick, without anyone asking the model to record it:
 
 ```json
 "effects": [
   { "when": { "outcome": { "eq": "failure" } }, "target": "state.lockpicking.failures",
     "value": "{{state.lockpicking.failures}} + 1" },
-  { "when": { "outcome": { "eq": "failure" } , "gte": 3 }, "target": "metadata.lockpick",
+  { "when": { "outcome": { "eq": "failure" }, "lt": 0.1 }, "target": "metadata.lockpick",
     "value": "'broken pick'" }
 ]
 ```
 
-Each effect has three parts:
+Every effect's `when` is decided from the roll itself, before any effect writes anything, so one effect cannot change what a later effect's `when` sees. The counter in the first effect must already exist (set it once with the `state` tool; see [Chat State](chat-state.md)). If `state.lockpicking.failures` is missing, the placeholder has no value, so that effect is skipped.
 
-- **`when`** — optional; omit it and the effect fires on every run. It takes everything an outcome's `when` takes, plus one subject only an effect can ask about: `outcome`, the winning row's state — `{ "outcome": { "eq": "failure" } }` fires only on a failure, `{ "neq": "success" }` on anything short of one.
-- **`target`** — where to write. `state.<path>` reaches into the persistent-state cascade, and the write lands **at the tier where the key already lives** — a counter kept in project state stays in project state — defaulting to the chat (the most local ledger) for a key found nowhere. `metadata.<key>` writes onto the rolling character's `metadata.json`; the part after `metadata.` is taken whole, dots and all. `progress.<id>.<field>` adjusts one of their timed [progressions](character-progressions.md), described just below. Keys beginning with an underscore are yours alone, and no tool may write them — see *[Chat State](chat-state.md)*.
+A value-writing effect has three parts.
+
+- **`when`** is optional. If you omit it, the effect fires on every run. It accepts everything an outcome's `when` does, plus one subject only effects can use: `outcome`, the winning row's state. `{ "outcome": { "eq": "failure" } }` fires only on a failure, and `{ "neq": "success" }` fires on anything short of a success.
+- **`target`** says where to write. `state.<path>` writes into persistent state, at the level where the key already lives (a counter kept in project state stays in project state), and defaults to the chat for a key found nowhere. `metadata.<key>` writes onto the rolling character's `metadata.json`; everything after `metadata.` is taken as the key, dots included. `progress.<id>.<field>` adjusts one of their progressions. Keys beginning with an underscore are reserved, and no tool can write them. See [Chat State](chat-state.md).
+- **`value`** is what to write. A JSON number or `true`/`false` is stored as it is. A JSON string is always an expression: a small closed arithmetic with `+`, `-`, `*`, `/`, parentheses, quoted text and the same `{{…}}` placeholders a message takes, such as `"{{value}} * 2"` or `"'rolled ' + {{dice}}"`. Adding a number to text joins them as text. An expression can be up to 500 characters, 64 tokens (numbers, operators, quoted pieces and placeholders) and 8 levels of parentheses.
+
+**Quote literal text inside the expression.** This is the most common mistake:
+
+```json
+{ "target": "metadata.lockpick", "value": "'broken pick'" }     ✓
+{ "target": "metadata.lockpick", "value": "broken pick" }       ✗ refused when the file loads
+```
+
+The unquoted form is two words where the grammar expects an expression, so the file is refused when it loads.
+
+Effects fail softly. An expression that cannot be evaluated at run time (a division by zero, or a `{{metadata.key}}` the roller does not have) skips that one effect and does not cancel the roll. A run with no character attached skips `metadata.` writes, including an unattributed roll from the composer. Everything that was written, with its previous value, is kept in the roll's permanent record. The oracle's answer can be written with `"value": "{{llm}}"`, but it is never treated as a number. Route numeric judgments through the outcome table instead.
 
 ### Adjusting a progression
 
-`progress.<identifier>.<field>` is how a tool re-arms a countdown. The classic
-case is a gun that has just been fired:
+`progress.<identifier>.<field>` lets a tool re-arm a countdown. For a cannon that has just fired:
 
 ```json
 "effects": [
@@ -507,64 +545,22 @@ case is a gun that has just been fired:
 ]
 ```
 
-Pair that with the `availableWhen` gate above and the whole cycle looks after
-itself: the tool vanishes from the roster the instant it fires, and returns
-ten minutes later.
+Combined with an `availableWhen` gate (see "Who may use a tool"), the tool disappears from the list the moment it fires and comes back ten minutes later.
 
-The fields you may write are `name`, `description`, `startTime`, `endTime`,
-`timeIncrement`, `percentageReport`, `reportFrequency`, `onComplete`,
-`reportTemplate`, `public`, `quantity.total`, `quantity.unit`, `quantity.precision` —
-and the pseudo-field **`remove`**, where writing `true` deletes the
-progression outright. Anything else (`percent`, say, which is worked out
-rather than kept) is refused when the file loads, with the list of what you
-may write instead.
+The fields you may write are `name`, `description`, `startTime`, `endTime`, `timeIncrement`, `percentageReport`, `reportFrequency`, `onComplete`, `reportTemplate`, `public`, `quantity.total`, `quantity.unit` and `quantity.precision`. The extra field `remove`, set to `true`, deletes the progression. Any other field, such as `percent` (which is calculated, not stored), is refused when the file loads, with the list of fields you can write.
 
-Four conveniences worth knowing:
+- **Times take either form.** A number is read as milliseconds since the epoch, which is what `{{now}} + 600000` produces. A string is read as an ISO date and time. Both are stored as ISO.
+- **Writing to an identifier nobody created makes it.** The new progression is named for its identifier, starts now, ends an hour later, and is described in a unit chosen from how long the span turns out to be. A tool can therefore start a countdown no human wrote in advance.
+- **Effects see each other.** They apply in file order against one working copy, so writing `endTime` before `startTime` is fine.
+- **The character is told at once.** Every progression a run touches is marked as freshly changed, so the character's next turn reports it regardless of its normal reporting cadence.
 
-- **Times take either form.** A number is read as milliseconds since the epoch
-  — which is what `{{now}} + 600000` evaluates to — and a string is read as an
-  ISO instant. Both are filed as ISO, so the vault stays legible.
-- **Writing to an identifier nobody authored creates it**, sensibly furnished:
-  named for its identifier, beginning now, ending an hour hence, and *spoken
-  in* a unit inferred from however long the span turns out to be. A tool may
-  therefore start a countdown no human wrote in advance.
-- **Effects see each other.** They apply in file order against one working
-  copy, so writing `endTime` before `startTime` is perfectly sound.
-- **The character is told at once.** Every progression a run touches is
-  stamped as freshly changed, so the next turn reports it whatever its cadence
-  says — a re-armed cannon does not wait an hour to be mentioned.
+If the writes leave a progression in a state the format cannot accept, such as an end before its start, the writes to that progression are dropped and its previous state is restored. The roll still stands and Pascal still announces it.
 
-And should the writes leave a progression the format cannot accept — an ending
-that now falls before its beginning — *that progression's* writes are dropped
-and its previous state restored. The roll still stands and Pascal still
-announces; a mistyped countdown has never been worth sinking a hand that was
-already dealt.
-
-One door is deliberately barred: **`metadata.progressions` is refused when the
-file loads.** An effect's value is always a single plain value, so writing to
-the reserved key that way would replace every progression the character has
-with a lone string — around the validation, around the restoration above, and
-quietly enough that nobody would notice until a report went missing. Write
-`progress.<id>.<field>` instead, which is the door with the locks on it.
-(`metadata.progressions.cannon` is refused too, for a nearby reason: metadata
-keys are taken whole, so that would file a key *named* `progressions.cannon`
-and leave the cannon entirely alone.)
-- **`value`** — what to write. A JSON number or `true`/`false` is stored as it stands. A JSON **string is always an expression**: a little closed arithmetic of `+ − × ÷`, parentheses, quoted text, and the same `{{…}}` references a message takes — `"{{value}} * 2"`, `"'rolled ' + {{dice}}"`.
-
-**The one trap, stated in bold so you meet it here and not in a rejection badge: literal prose must be quoted *inside* the expression.**
-
-```json
-{ "target": "metadata.lockpick", "value": "'broken pick'" }     ✓
-{ "target": "metadata.lockpick", "value": "broken pick" }       ✗ refused when the file loads
-```
-
-The bare form is two words where the grammar expects an expression, and the file is refused on the spot — loudly, when the file loads, never silently mid-scene.
-
-A few civilities, all in the fail-soft family you know from `metadata`: an expression that cannot be evaluated at run time (a division by zero, a `{{metadata.key}}` the roller hasn't got) skips *that one effect* and never sinks the roll; a run with no character attached skips the `metadata.` writes (a run nobody made writes to nobody's sheet — which includes an unattributed roll of your own from the composer); and everything that *was* written rides in the roll's permanent record, previous value and all. The oracle's answer may be written too — `"value": "{{llm}}"` files the consult's text — but it is never treated as a number; route numeric judgments through the outcome table instead.
+Writing to `metadata.progressions` is refused when the file loads. An effect value is always a single plain value, so such a write would replace every progression the character has with one string. `metadata.progressions.cannon` is refused as well, because metadata keys are taken whole and that would create a key literally named `progressions.cannon` and leave the cannon alone. Use `progress.<id>.<field>` instead.
 
 ### Dressing and undressing
 
-An effect need not write a value at all. Give it a `wardrobe` key in place of `target` and `value` — never both — and it changes the rolling character's outfit instead: the dress tears and comes off, the Cloak of Night is drawn from the chest and donned, the beast-form sweeps the slots clean. It all happens on the server, through precisely the same valet's hands the `wardrobe_wear` and `wardrobe_take_off` tools use, and so it cannot be forgotten, fudged, or applied to the wrong garment by an over-excited model.
+An effect can change the rolling character's outfit. Give it a `wardrobe` key instead of `target` and `value`. You cannot give both. The change goes through the same code as the `wardrobe_wear` and `wardrobe_take_off` tools, so a model cannot forget it or apply it to the wrong garment. See [Wardrobe](wardrobe.md).
 
 ```json
 "effects": [
@@ -576,27 +572,25 @@ An effect need not write a value at all. Give it a `wardrobe` key in place of `t
 ]
 ```
 
-Three actions, each fussy about its own particulars:
+There are three actions:
 
-- **`wear`** puts the listed `items` on, in order. An optional **`mode`** means exactly what it means to `wardrobe_wear`: `wear` (the default — honour each item's own *replace* setting), `replace` (a decisive swap), or `add_to_slot` (tuck it into one named `slot`, which that mode then requires and no other mode accepts).
-- **`take_off`** takes the listed `items` off, leaving every other layer where it lies. Name a `slot` to take an item out of that slot alone; leave it off and the item comes off everywhere it covers. `mode` has no business here.
-- **`clear_slot`** empties one `slot` — `top`, `bottom`, `footwear`, `accessories` or `hair` — and takes neither `items` nor `mode`.
+- **`wear`** puts the listed `items` on, in order. The optional `mode` means what it does for `wardrobe_wear`: `wear` (the default, which follows each item's own replace setting), `replace` (a decisive swap), or `add_to_slot` (add the item to one named `slot`; that mode requires `slot` and no other mode accepts it).
+- **`take_off`** takes the listed `items` off and leaves every other layer in place. Name a `slot` to take an item out of that slot only. Without one, the item comes off everywhere it covers. `mode` is not allowed here.
+- **`clear_slot`** empties one `slot`, which is `top`, `bottom`, `footwear`, `accessories` or `hair`. It takes neither `items` nor `mode`.
 
-A file that puts a field where its action has no use for it is refused when it loads, with the reason beside the offending line.
+A file that sets a field its action does not use is refused when it loads, with the reason beside the line.
 
-**Items are named by title or id.** Each is looked up the way a character's own wardrobe tools look things up — the id first, then the title, without regard to case — across everything the rolling character may wear: their own wardrobe, their groups', the project's, and Quilltap General. An item is a *template*, not an expression: the `{{…}}` placeholders a message takes are filled in before the lookup, so `"{{params.garment}}"` lets the person rolling choose the garment, and `"{{metadata.favouriteHat}}"` lets the character's own fact sheet choose it. There is no arithmetic and no quoting trap here — the words you write are the words looked up. In [Pascal's Workbench](pascals-workbench.md) the **Choose…** picker fills these in for you, and shows what each name reaches.
+Items are named by title or id, and found the way a character's own wardrobe tools find them: id first, then title, without regard to case, among everything the rolling character may wear (their own wardrobe, their groups', the project's and Quilltap General). An item is a template, not an expression: placeholders are filled in before the lookup, so `"{{params.garment}}"` lets the person rolling choose, and `"{{metadata.favouriteHat}}"` lets the character's sheet choose. There is no arithmetic and no quoting rule here. In the Workbench, the **Choose…** picker fills these in and shows what each name reaches.
 
-**Outfits wear and come off whole.** A composite outfit goes on like any garment, and comes off the same way: everything of it the character has on is taken off, whichever slots its pieces landed in.
+- **Outfits go on and come off whole.** A composite outfit goes on like any garment, and when removed, every piece of it the character has on comes off, whichever slots they landed in.
+- **Only the rolling character is affected.** A wardrobe effect dresses whoever the tool was run as. A tool one character runs cannot undress another, and a run nobody made dresses nobody.
+- **A missing garment does not stop the rest.** An item that cannot be found, has been archived (for wearing; an archived garment can still be taken off), or does not cover the `add_to_slot` slot is skipped, and the rest of the list continues.
 
-**The rolling character, and nobody else.** A wardrobe effect dresses whoever the tool was run *as* — the same person a `metadata.` write lands on. A tool one character runs cannot undress another, and a run nobody made (your own unattributed roll from the composer) dresses nobody at all.
+Afterward Aurora announces the new outfit in the usual way, once per turn, even if a character's own `wardrobe_wear` call and a tool's wardrobe effect both landed in the same reply. The character's per-chat portrait is redrawn if the chat is set to do that. The roll's record notes what went on, what came off, and the outfit before and after.
 
-**One missing garment never spoils the evening.** An item that cannot be found, has been archived (for wearing — an archived garment may still be taken *off*), or does not cover the `add_to_slot` slot is skipped quietly, and the rest of the list goes on. The roll has happened; Pascal announces it regardless.
+### A tool that only dresses someone
 
-Afterwards [Aurora](wardrobe.md#auroras-wardrobe-announcements) announces the new ensemble in the usual way — once per turn, even when a character's own `wardrobe_wear` call and a tool's wardrobe effect both landed in the same reply — and the character's per-chat portrait is redrawn if the chat has asked for that. The roll's permanent record notes what went on, what came off, and the outfit before and after.
-
-#### A tool that simply dresses someone
-
-There is no rule that a tool must be a gamble. A tool with one possible roll and one outcome is a button — and a button that dresses a character is a very handsome thing to have in the composer:
+A tool can also simply be a button that dresses a character. This one has one possible roll and one outcome:
 
 ```json
 {
@@ -613,13 +607,13 @@ There is no rule that a tool must be a gamble. A tool with one possible roll and
 }
 ```
 
-Run it from the composer **as** a character and on it goes; a character may equally run it themselves. A `take_off` twin makes the matching button for the end of the evening.
+Run it from the composer as a character and the regalia goes on. A character can also run it. A matching `take_off` tool makes the opposite button.
 
-Your characters are told a tool records side effects and *where* it writes (the targets are vocabulary, like a parameter's name) — never the values or the conditions, and under `revealOdds: false` not even the targets. A wardrobe effect is described the same way — *wears Cloak of Night, Boots*, *takes off {{params.garment}}*, *clears hair* — naming what may be worn, never which roll wears it. The run dialog names them too, under **What this tool can quote**. And on the Workbench, the proving bench shows every would-be write as a dry run — `→ state.lockpicking.failures = 3 (would write)` — while applying, as ever, nothing at all. A wardrobe effect shows as `→ wardrobe: wear “Cloak of Night” (would attempt)` — *attempt*, because the bench has no character in the chair and so cannot know whether the garment is in anyone's wardrobe.
+Characters are told that a tool records side effects and where it writes (the targets are part of its vocabulary), but never the values or the conditions. Under `revealOdds: false` they are not told even the targets. A wardrobe effect is described in similar terms, for example "wears Cloak of Night, Boots", naming what may be worn but not which roll wears it. The run dialog lists them under **What this tool can quote**. On the Workbench's proving bench, every would-be write appears as a dry run, such as `→ state.lockpicking.failures = 3 (would write)`, and nothing is applied. A wardrobe effect appears as `→ wardrobe: wear “Cloak of Night” (would attempt)`. It says "attempt" because the bench has no character and cannot know whether anyone owns the garment.
 
 ### Equipping, setting down and picking up
 
-An effect may change what the rolling character *carries*, too. Give it an `inventory` key in place of `target` and `value` (or `wardrobe` — one of the three, never two):
+An effect can change what the rolling character carries. Give it an `inventory` key instead of `target`/`value` (an effect has exactly one of `target`/`value`, `wardrobe`, `inventory` or `log`):
 
 ```json
 "effects": [
@@ -630,17 +624,17 @@ An effect may change what the rolling character *carries*, too. Give it an `inve
 ]
 ```
 
-- **`equip`** takes up the listed objects, or kits.
-- **`unequip`** sets them down; a kit sets down every member it holds.
-- **`pick_up`** names **archetypes**, and makes an instance of each in the rolling character's own vault, equipping it unless you add `"equip": false`. (`equip` means nothing to the other two actions, and a file that says it there is refused.)
+- **`equip`** takes up the listed objects or kits.
+- **`unequip`** sets them down. A kit sets down every member it holds.
+- **`pick_up`** names archetypes and creates an instance of each in the rolling character's own vault, equipped unless you add `"equip": false`. The `equip` field means nothing for the other two actions, and a file that sets it there is refused.
 
-The objects are named, and found, exactly as the characters' own `inventory_*` tools find them — by id, then title, then name — and each is a template, so `"{{params.loot}}"` lets the roller choose. It all goes through the same machinery as the Carrying now pane, so the limits hold: should picking up a magic bow put one bow too many in the character's hands, *that* gesture is skipped whole — no bow is made — and the roll's other effects, and Pascal's announcement, carry on regardless. An object that cannot be found is skipped quietly. The character's own `inventory_*` calls and a tool's inventory effects in one reply all make **one** line from Pascal at the end of it.
+Objects are found the way a character's own `inventory_*` tools find them: by id, then title, then name. Each is a template, so `"{{params.loot}}"` lets the roller choose. The effect goes through the same machinery as the **Carrying now** pane, so the same limits apply. If picking up a magic bow would put one bow too many in the character's hands, that action is skipped entirely and no bow is made, while the roll's other effects and Pascal's announcement carry on. An object that cannot be found is skipped. A character's own `inventory_*` calls and a tool's inventory effects in one reply produce one summary line from Pascal at the end of the reply.
 
-The roll's permanent record notes each object taken up, set down or picked up, and what the character carried before and after. A run nobody made carries nothing.
+The roll's record notes each object picked up, set down or taken up, and what the character carried before and after. A run nobody made carries nothing.
 
-### Writing to the log
+### Writing to the Log
 
-An effect may also write a line to [the Log](the-log.md), the instance-wide book that every character can search. Give it a `log` key in place of `target` and `value` (or `wardrobe`, or `inventory`: one of the four, never two):
+An effect can write a line to [the Log](the-log.md), the instance-wide book every character can search. Give it a `log` key instead of `target`/`value`:
 
 ```json
 "effects": [
@@ -649,34 +643,34 @@ An effect may also write a line to [the Log](the-log.md), the instance-wide book
 ]
 ```
 
-The value is a **template**, like an outcome's message: plain prose with `{{value}}`, `{{roll}}`, `{{dice}}`, `{{character}}`, `{{params.x}}`, `{{metadata.key}}`, `{{state.path}}`, `{{llm}}` and the rest, and no inner quoting. It may run to 1,000 characters. Log effects are applied after all the others, and the line is recorded against the chat and the rolling character. A line that renders empty is skipped. Your characters are told only that the tool *writes to the log*, never what it writes.
+The value is a template like an outcome message: plain prose with placeholders such as `{{value}}`, `{{roll}}`, `{{dice}}`, `{{character}}`, `{{params.x}}`, `{{metadata.key}}`, `{{state.path}}` and `{{llm}}`, and no inner quoting. It can be up to 1,000 characters. Log effects are applied after all the others, and the line is recorded against the chat and the rolling character. A line that renders empty is skipped. Characters are told only that the tool writes to the log, never what it writes.
 
-## Which tool wins: the matter of tiers
+## Which version of a tool is used
 
-The same tool name may reasonably exist in several stores, and Quilltap resolves the question by proximity. Nearest to the character wins:
+The same tool name can exist in several stores. Quilltap uses the one nearest the character:
 
-**their own vault → a group store → a project store → Quilltap General**
+**their own vault, then a group store, then a project store, then Quilltap General**
 
-So an `unlock` in a character's own vault quietly supersedes the project's `unlock`, for that character only. This is how one gives a locksmith better odds than everybody else without anybody else noticing.
+An `unlock` in a character's own vault replaces the project's `unlock` for that character only. This is how you give a locksmith better odds than everyone else.
 
-**A character's vault is a private pocket, not a communal sideboard.** The tools in a character's own `Tools/` folder are dealt to that character and to nobody else — sharing a room with the locksmith does not put her picks in anybody else's hand, nor does her `disabled` tombstone switch off anybody else's tool. (The group tier is likewise the roller's own: a character is dealt the stores of the groups *they* belong to, never a companion's.) A tool meant for the whole table belongs in a group, project or General store.
+**A character's vault is private.** Tools in a character's own `Tools` folder are available to that character only. A shared room does not give other characters those tools, and a `disabled` entry in a character's vault does not switch off anybody else's tool. The group level works the same way: a character gets the stores of the groups they belong to, never a companion's. A tool meant for the whole table belongs in a group, project or General store.
 
-To switch off an inherited tool rather than replace it, define it nearer and mark it `"disabled": true`:
+To switch off an inherited tool instead of replacing it, define it nearer and mark it `"disabled": true`:
 
 ```json
 { "name": "unlock", "description": "Not for this one.", "disabled": true,
   "outcomes": [{ "when": true, "message": "-", "state": "info" }] }
 ```
 
-The name is then suppressed at that tier and every tier beyond it.
+The name is then suppressed at that level and every level beyond it.
 
-If two stores at the *same* distance both define a name, seniority settles it, exactly as it does for garments and inventory: among a character's groups, the group they joined *first* is dealt; within a project, its own official store outranks the stores merely linked to it. Quilltap notes the collision all the same, for it is a tie you did not intend to write and is worth tidying up. (Before Quilltap 4.12 the tie went to whichever store had the alphabetically smaller internal id — a coin-toss in all but name — so a character in two groups may now be dealt the other group's version.)
+If two stores at the same distance both define a name, seniority decides. Among a character's groups, the group they joined first is used. Within a project, its own official store outranks stores merely linked to it. Quilltap still notes the collision, since you probably did not intend it and should tidy it up.
 
-## Who may reach for it at all
+## Who may use a tool
 
-A tier decides *which* `unlock` a character gets. Sometimes the question is prior to that: whether this character has any business being offered the tool in the first place. An automaton with a programming port may reprogram things; the parlourmaid, whatever her other gifts, may not, and she should not be handed the option and left to discover it politely refuses her.
+A level decides which `unlock` a character gets. Sometimes the earlier question is whether the character should be offered the tool at all. A robot with a programming port can reprogram things, and a parlourmaid cannot, so she should not be offered the option and then refused.
 
-Two optional keys settle it, and only one of them may appear in a file:
+Two optional keys settle it. A file may have only one of them:
 
 ```json
 {
@@ -687,28 +681,36 @@ Two optional keys settle it, and only one of them may appear in a file:
 }
 ```
 
-- **`availableWhen`** — offer this tool *only* to a character whose fact sheet passes every test in it.
-- **`withheldWhen`** — the mirror: keep it *from* a character whose sheet passes every test in it.
+- **`availableWhen`** offers the tool only to a character whose sheet passes every test in it.
+- **`withheldWhen`** keeps the tool from a character whose sheet passes every test in it.
 
-The tests are written exactly as an outcome's `metadata` clause is, and several of them AND together. What is different is *when* they are asked: before the deal, before there is a roll or a parameter or an oracle's answer to speak of. That is why the subjects can only ever be `metadata`, `progress`, `inventory`, `inventoryCount` and `inventoryAggregate` — a character's fact sheet, the timed spans derived from it, and what they carry in this chat are what they bring into the room — and why the values compared against must be plain literals rather than `{ "$param": … }`, `{ "$state": … }` or `{ "$inventory": … }` references. There is nothing yet for those to refer to. For the same reason an `inventory` key in a gate must name its object literally: a gate is asked before anyone has supplied a parameter, so `{{params.weapon}}` there would never mean anything but itself, and the loader refuses it.
+The tests are written like an outcome's `metadata` clause, and several tests are ANDed. The difference is when they are asked: before the roll, before any parameters, before any oracle answer. So a gate can use only `metadata`, `progress`, `inventory`, `inventoryCount` and `inventoryAggregate`, and the values it compares against must be plain literals, not `$param`, `$state` or `$inventory` references. For the same reason an `inventory` key in a gate must name its object literally. `{{params.weapon}}` there would never mean anything, and the file is refused.
 
-`inventory` in a gate is the sword-swinger's arrangement:
+An inventory gate looks like this:
 
 ```json
 { "availableWhen": { "inventory": { "sword": { "eq": "equipped" } } } }
 ```
 
-A character with a sword in hand is offered `swing_sword`; one without is not — and, since a gate with nothing to read declines, neither is a roll made as nobody from the composer.
+A character with a sword in hand is offered `swing_sword`, and one without is not. A roll made as nobody from the composer is not offered it either, because a gate with nothing to read does not pass.
 
-The Salon keeps up with the gate as the scene moves. Hand her the sword — from the Inventory dialog, by a character's own tool call, or by a Pascal effect — and `swing_sword` turns up in the wand's list and the `/` commands at once; take it away and it bows out just as promptly. There is no need to close the conversation and open it again.
+The Salon keeps up with the gate as the scene changes. Give her the sword (from the Inventory dialog, by a character's own tool call, or by a Pascal effect) and `swing_sword` appears in the list and the `/` commands at once. Take it away and it disappears just as promptly. You do not need to reopen the chat.
 
-`inventoryAggregate` in a gate asks after the whole bag at once — offer `jam_signal` to anyone with *something* equipped that can suppress:
+An aggregate gate checks the whole bag. This offers `jam_signal` to anyone with something equipped that can suppress:
 
 ```json
 { "availableWhen": { "inventoryAggregate": { "equipped.metadata.toolAbilities": { "contains": "suppress" } } } }
 ```
 
-**A gate may say "or", too.** Write either clause as a list of such objects, and it holds when *any one of them* does — the same rule, and the same one level of it, as an outcome's `when`:
+A progress gate can run a recharging weapon on its own. While the coils fill, `fire_cannon` is not offered at all, and once they are full it is:
+
+```json
+{ "availableWhen": { "progress": { "cannon.complete": { "eq": true } } } }
+```
+
+### OR in a gate
+
+Write either clause as a list of objects, and it holds when any one of them does. This is the same rule, with the same single level, as an outcome's `when`:
 
 ```json
 { "availableWhen": [
@@ -717,165 +719,200 @@ The Salon keeps up with the gate as the scene moves. Hand her the sword — from
 ] }
 ```
 
-The automaton with a port is offered `reprogram`; so is the parlourmaid who has had the foresight to equip an ansible resonator. The fail-soft table below holds line by line: a character the gate can learn nothing about passes no line, so an `availableWhen` stays shut and a `withheldWhen` stays unsatisfied.
+The robot with a port is offered `reprogram`, and so is the parlourmaid who has equipped an ansible resonator.
 
-`progress` in a gate is the whole recharging-weapon arrangement in one line:
+### A withheld tool is absent
 
-```json
-{ "availableWhen": { "progress": { "cannon.complete": { "eq": true } } } }
-```
+A withheld tool is not greyed out; it is not there. The model is never told it exists, the composer's run dialog does not list it, and `run_custom` will not run it even if the model asks for it by name. A tool that is withheld from your character but offered to another still appears in your own dialog, labeled with the character it would run as. See "Rolling a tool yourself" below.
 
-While the coils are filling, `fire_cannon` is not on the roster at all. The
-moment they are full, it is. Nobody had to remember to enable anything.
-
-**A withheld tool is not merely greyed out. It is not there.** The model is never told it exists, the composer's run dialog does not list it, and `run_custom` will not run it if the model asks for it by name. (The gate is asked of each character severally, so a tool withheld from *your* character but offered to another still appears in your own dialog — labelled with the character it would run as. See *Whose fact sheet* below.) There is nothing to be tempted by, which is the humane arrangement: a tool a character can see and cannot use is an invitation to spend a turn being refused.
-
-**A key the character lacks never matches** — the same fail-soft rule the outcome table follows. Read through the gate, this cuts opposite ways for the two clauses, which is precisely why both exist:
+A key the character lacks never matches, which is the same rule the outcome table follows. Read through a gate, this works in opposite directions for the two clauses:
 
 | The character's sheet | `availableWhen` | `withheldWhen` |
 | --- | --- | --- |
 | passes the test | offered | withheld |
 | fails the test | withheld | offered |
 | has no such key at all | withheld | offered |
-| has no sheet whatever | withheld | offered |
+| has no sheet at all | withheld | offered |
 
-So `availableWhen` is the cautious key — a stranger with no fact sheet gets nothing — and `withheldWhen` is the permissive one, which excludes only those you have positively identified.
+So `availableWhen` is the cautious key, since a stranger with no fact sheet gets nothing. `withheldWhen` is the permissive one, since it excludes only characters you have positively identified.
 
-**A gated-out tool does not claim its name**, and this is quietly the most useful thing about the arrangement. Should a character's own vault hold a clever `unlock` gated to picklock-carrying characters, and Quilltap General hold a plain one gated to nobody, then the picklock carries the clever version and everyone else falls through to the plain one — same name, same call, different contrivance. Contrast `disabled`, which suppresses a name outright at its tier and beyond. (You may combine them, and it reads as it says: a `disabled` definition with a `withheldWhen` is a tombstone that only tombstones for the characters it names.)
+### A gated-out tool does not claim its name
 
-You need not write any of this by hand. Pascal's Workbench puts it at the top of the recipe as **Who may reach for it** — *Anyone*, *Only show if…*, or *Do not show if…* — with an **AND / OR** toggle between its tests, and its proving bench will tell you whether the fact sheet on the bench would have been dealt the tool at all, and by which line.
+Suppose a character's own vault holds a clever `unlock` gated to characters who carry a picklock, and Quilltap General holds a plain `unlock` gated to nobody. The picklock carrier gets the clever one, and everyone else falls through to the plain one: same name, same call, different tool. `disabled` is different, because it suppresses a name outright at its level and beyond. You can combine them. A `disabled` definition with a `withheldWhen` only suppresses the name for the characters the gate names.
+
+You do not have to write any of this by hand. The Workbench puts it at the top of the recipe as **Who may reach for it**, with the options **Anyone**, **Only show if…** and **Do not show if…**, and an **AND / OR** toggle between tests. Its proving bench says whether the fact sheet on the bench would have been offered the tool at all, and by which line.
 
 ## Rolling in secret
 
-Some rolls should not be public knowledge. Set `"defaultVisibility": "whisper"` and Pascal will whisper the outcome to the character who rolled, and to nobody else — the other characters' contexts simply do not contain it. A character may also whisper a single roll by asking privately, and you may tick **Roll privately** in the run dialog, which hides the outcome from every character at once.
+Set `"defaultVisibility": "whisper"` and Pascal whispers the outcome to the character who rolled, and to nobody else. The other characters' contexts do not contain it. A character can also whisper a single roll by asking privately. You can tick **Roll privately** in the run dialog, which hides the outcome from every character at once. The default is `"public"`.
 
-**You always see it.** Whoever the whisper is for, it renders for you. This establishment has one proprietor, and there is nothing to be gained by keeping you in the dark about your own dice.
+You always see whisper results, whoever they are for.
 
-## Letting the character say it — `announceAsCharacter`
+## Letting the character announce it: `announceAsCharacter`
 
-Pascal announces every outcome by default, under his own name and his own face. Set `"announceAsCharacter": true` and he stands aside: the character who rolled delivers the outcome instead, their portrait and name on the bubble, and the other characters hear it as that character's line. It suits a tool whose result is something the roller *does* — suiting up, drawing a blade, reciting the incantation — and pairs naturally with `{{character}}` in the message.
+By default Pascal announces every outcome under his own name. Set `"announceAsCharacter": true` and the character who rolled delivers the outcome instead, with their own portrait and name on the message, and the other characters hear it as that character's line. This suits an outcome that is something the roller does, such as suiting up, drawing a blade or reciting an incantation, and it pairs well with `{{character}}` in the message.
 
-Nothing else changes. The outcome is still a genuine roll that Pascal keeps the books on — the chip, the coloured edge for success or failure, and the full record of the deal are all there — and a whispered tool still whispers. Should nobody in particular have rolled (you, from the run dialog, as no one), there is no character to speak, and Pascal announces it as usual.
+Nothing else changes. It is still a real roll that Pascal records. The chip, the colored edge for success or failure, and the full record are all there, and a whispered tool still whispers. If nobody in particular rolled (you, from the run dialog, as no one), there is no character to speak, and Pascal announces it as usual.
 
-## Taking a Hand in the Deal — `intervention`
+## Stepping in on a roll: `intervention`
 
-There are evenings when the proprietor would rather like a word with the wheel before it stops. Mark a tool **intervenable** and Pascal will deal each run exactly as usual — parameters, roll, oracle, outcome, consequences and all — and then *hold it*, cards face down, while a dialog opens for you alone. Nothing is announced and nothing is changed until you say so.
+Sometimes you want to adjust a roll before the result is announced. Mark a tool intervenable and Pascal deals each run as usual (parameters, roll, oracle, outcome, effects), then holds it and opens a dialog for you alone. Nothing is announced and nothing is changed until you decide.
 
 ```json
 "intervention": { "enabled": true }
 ```
 
-On the Workbench this is the **Let me take a hand in each roll** tick, off for every new tool.
+In the Workbench this is the **Let me take a hand in each roll** tick. It is off for every new tool.
 
-**What the dialog lets you touch.** Every part of the run that could differ between two deals of the same tool: the parameters the character passed, the raw roll (or each die), the value after its modifiers, the oracle's prompt and its answer, which outcome row wins, the message, the verdict, each consequence (left to its own condition, forced on, or switched off — and what it writes, edited), whether the result is whispered, who announces it, its title and its chip label. Change an early thing and every later thing you have not pinned is reckoned again: nudge a parameter and the same stroke of luck is applied to the new range, so a draw in the top tenth stays in the top tenth. The oracle is never consulted again of its own accord — an upstream change merely marks its answer *out of date*, with a **Re-ask** button should you want a fresh one. A preview of the bubble, as it will be announced, sits at the foot.
+### What you can change
 
-**Knowing the bounds of the table.** Beneath the roll and the value, Pascal notes what the deal *could* have produced, given the parameters as they now stand: *the table draws 0 up to (not including) 10*, or *3d6+2 can come to 5 to 20, each die 1 to 6*, and *after the modifiers, it comes to 5 to 45*. Nudge a parameter that moves a bound and the note moves with it. You may still pin a figure beyond them — it is your house — but Pascal will mention, without fuss, that the number is one no honest deal could have dealt.
+You can change any part of the run that could differ between two rolls of the same tool: the parameters the character passed, the raw roll (or each die), the value after modifiers, the oracle's prompt and answer, which outcome row wins, the message, the state, each effect (leave it to its own condition, force it on, or switch it off, and edit what it writes), whether the result is whispered, who announces it, and its title and chip label.
 
-**Three ways out.** **Deal it** announces the run as you have arranged it. **As rolled** lets the original stand untouched. **Set the table aside** — with a moment's confirmation — vetoes the run entirely: no announcement, no consequences, nothing in the transcript at all.
+Change an early item and every later item you have not pinned is recalculated. If you nudge a parameter, the same stroke of luck is applied to the new range, so a draw in the top tenth stays in the top tenth. The oracle is never asked again on its own. A change upstream only marks its answer out of date, and a **Re-ask** button lets you ask again. A preview of the message as it will appear is at the bottom.
 
-**The character is never told.** It sees only the final run, in the same words it would have had if the dice had simply fallen that way. A vetoed call is answered, to an ordinary character, with nothing more than *the tool did not run*; only a character who already knows the house's arrangements — one granted system transparency, or a seat you are playing yourself — hears that the table is closed for the moment. Every change is for that one run; nothing is written back to the file.
+Under the roll and value, the dialog notes what the roll could have produced with the parameters as they now stand, for example "the table draws 0 up to (not including) 10", "3d6+2 can come to 5 to 20, each die 1 to 6", or "after the modifiers, it comes to 5 to 45". The note updates as you change parameters. You may still enter a figure outside these bounds, but the dialog tells you that no honest roll could have produced it.
 
-**You are not quite so discreet with yourself.** A roll you adjusted wears a small hand beside its chip. Hover over it for the particulars — *roll 0.12 → 0.81; outcome row 2 → 1* — which are for your eyes and never reach any model.
+### Three ways to finish
 
-**Choosing what to show.** Once the tool is intervenable, every part is shown unless you hide it. On the Workbench each field grows a little hand toggle; in the file, a parameter or a consequence carries `"intervene": false` on itself, and the parts of a run that are not objects in the file are hidden in the block:
+- **Deal it** announces the run as you have arranged it.
+- **As rolled** lets the original result stand unchanged.
+- **Set the table aside** (after a confirmation) vetoes the run. Nothing is announced, no effects apply, and nothing appears in the transcript.
+
+### What the character sees
+
+The character is never told. It sees only the final run, in the same words it would have had if the dice had simply fallen that way. A vetoed call is answered, for an ordinary character, with only "the tool did not run". A character granted system transparency, or a seat you are playing yourself, is told that the table is closed for the moment. Every change applies to that one run only. Nothing is written back to the file. A roll you adjusted shows a small hand icon beside its chip. Hover over it to see what changed, such as "roll 0.12 → 0.81; outcome row 2 → 1". That detail is for you only and never reaches any model.
+
+### Choosing which fields appear
+
+Once a tool is intervenable, every part is shown unless you hide it. In the Workbench, each field has a small hand toggle. In the file, a parameter or an effect can carry `"intervene": false`, and the parts of a run that are not objects in the file are hidden in the block:
 
 ```json
 "intervention": { "enabled": true, "fields": { "roll": false, "llmPrompt": false } }
 ```
 
-The keys are `roll`, `value`, `llmPrompt`, `llmAnswer`, `outcome`, `message`, `state`, `chipLabel`, `title`, `visibility` and `announcer`. A hidden field is not merely left out of the dialog; the house refuses any attempt to change it. One courtesy survives the hiding of the oracle: since its prompt may quote the very things you change — the winning row's `brief`, a parameter — the dialog keeps a small **The oracle** section with a **Re-ask** button, and tells you plainly when your adjustments have left its answer replying to a question nobody is asking any longer. A Re-ask poses the prompt exactly as the run now renders it; it never lets you rewrite a prompt the author hid. Switching the tool's intervention off keeps your choices for when you switch it back on.
+The keys are `roll`, `value`, `llmPrompt`, `llmAnswer`, `outcome`, `message`, `state`, `chipLabel`, `title`, `visibility` and `announcer`. A hidden field is left out of the dialog and also cannot be changed. One exception: since the oracle's prompt may quote things you change (the winning row's `brief` or a parameter), the dialog keeps a small **The oracle** section with a **Re-ask** button, and tells you when your changes have left its answer replying to a question that is no longer being asked. Re-ask uses the prompt exactly as the run now renders it, and never lets you rewrite a prompt the author hid. Switching intervention off in the file keeps your choices for when you switch it on again.
 
-**When it holds, and when it does not.** A run reached by a character's `run_custom`, or by a trigger phrase, is held. Your own runs from the gutter dialog are not — you set those figures yourself. Neither are runs in autonomous rooms, where nobody is watching.
+### When a run is held
 
-**A held roll waits for you indefinitely.** There is no timeout; the turn stands quietly open until you answer, so leave a chat unattended with care. Reload the page or open a second tab and the dialog simply reappears; several held rolls are shown one at a time, oldest first. Pressing **Stop** while a roll is held sets it aside. To let every roll go ahead as dealt without editing a single file, untick **Hold intervenable rolls for me** under Settings → Games & Tools → Automation.
+A run is held when a character's `run_custom` call or a trigger phrase starts it. Your own runs from the composer's dialog are not held, because you set those figures yourself. Runs in autonomous rooms are not held either, since nobody is watching.
 
-**The same honest caveat as for the odds.** The `intervention` block hides nothing from a character who can read the store the file lives in: it is an ordinary document. A character with read access may learn that a tool is intervenable, though never what you did with any particular roll.
+A held roll waits for you indefinitely. There is no timeout, so the turn stays open until you answer. Be careful about leaving a chat unattended. If you reload the page or open a second tab, the dialog reappears. Several held rolls are shown one at a time, oldest first. Pressing **Stop** sets a held roll aside.
 
-## On keeping the odds to yourself
+To let every roll go ahead without editing files, turn off **Hold intervenable rolls for me** under Settings, in **Games & Tools**, in the **Automation** card. It is on by default.
 
-Set `"revealOdds": false` and a character is told only the tool's name, its description, and its parameters. The roll spec and the outcome table are withheld — they know they may attempt the lock; they do not know what it takes.
+The `intervention` block does not hide anything from a character who can read the store the file lives in, because the file is an ordinary document. Such a character can learn that a tool is intervenable, but never what you did with a particular roll.
 
-**Fact sheets are never enumerated to anybody, whatever `revealOdds` says.** A character is told, in general terms, that a table may consult their metadata; they are never handed a list of their keys, nor anyone else's, nor the values. Those belong to each character severally, and printing them into every participant's tool listing would be a poor way to keep a secret. Do note the other half of this, though: when `revealOdds` is left at its default of `true`, that table's `when` clauses are shown — *including* its metadata clauses. A character reading `your hasAnsibleAccess = true → success` has learned what the lock wants, if not whether they have it. If the condition itself is the secret, set `revealOdds: false`.
+## Keeping the odds secret: `revealOdds`
 
-**One honest caveat, which you should read before relying on this.** `revealOdds` hides the odds from the *tool listing*. It does not make the file secret. A `.tool.json` is an ordinary document in an ordinary store, and a character with read access to that store can simply open it and read the odds for themselves, as they could any other document.
+Set `"revealOdds": false` and a character is told only the tool's name, its description and its parameters. The roll definition and the outcome table are withheld. The character knows it can attempt the lock but not what it takes. The default is `true`.
 
-If the odds must genuinely be secret, put the file in a store the character cannot read. Quilltap's per-document and per-store permissions already do this properly; `revealOdds` is a courtesy, not a lock.
+Fact sheets are never listed to anyone, whatever `revealOdds` says. A character is told in general terms that a table may consult its metadata. It is never given a list of keys, its own or anyone else's, nor any values. With `revealOdds` left at `true`, however, the table's `when` clauses are shown, including metadata clauses. A character reading "your hasAnsibleAccess = true → success" learns what the lock wants, though not whether it has it. If the condition itself is a secret, set `revealOdds` to `false`.
 
-## Rolling one yourself
+`revealOdds` hides the odds from the tool listing only. It does not make the file secret. A `.tool.json` file is an ordinary document in an ordinary store, and a character with read access to that store can open it and read the odds. If the odds must be secret, put the file in a store the character cannot read. Quilltap's per-document and per-store permissions do that properly, and `revealOdds` is not a lock.
 
-When a scene has any custom tools, a button appears in the composer's left-hand gutter. It opens a proper dialog — one you may dismiss with Escape, with the backdrop, or with **Cancel**, and which does not close itself the moment your attention wanders.
+## Rolling a tool yourself
 
-It arrives in two acts. First the table: every tool available to this scene, with its description and the file it came from, and a search box once there are more than a handful. Choose one and the dialog's contents give way to that tool's own form — its parameters laid out with their descriptions and their declared bounds, a **Roll privately** tick, and a Run button. **Choose another tool** takes you back to the table, as often as you like.
+When a scene has any custom tools, a button appears in the composer's left-hand gutter. It opens a dialog titled **Pascal's Table**. You can close it with Escape, by clicking the backdrop, or with **Cancel**. It does not close by itself.
 
-It remembers. Close the dialog and reopen it, and you are back on the tool you last used, with the figures you last set still in their boxes. This is deliberate: the same roll is usually wanted twice, and re-typing it is a tax on the second one.
+The dialog has two stages. First is a list of every tool available to this scene, with its description and the file it came from, and a search box once there are more than a handful. Choose a tool and the dialog changes its title to **Run** and the tool's title, and shows that tool's form: its parameters with their descriptions and declared bounds, a **Roll privately** tick, and a button labeled **Run** followed by the tool's title. **Choose another tool** takes you back to the list.
 
-The composer offers a shorter road. Type `/pascal` at the start of a word to open the same dialog, or `/` and a tool's name — `/unlock` — to land straight upon that tool's form with your remembered figures waiting. A tool that declares no parameters at all is rolled the moment you choose it, with its definition's own preference for public or private. To whisper a roll that would otherwise be public, use the dialog. See [Slash Commands](chat-settings-composer.md).
+The dialog remembers your last tool and the figures you set. If you close it and reopen it, you are back on the same tool with the same values.
 
-### Presets — hands set aside for later
+There are shortcuts in the composer. Type `/pascal` at the start of a word to open the dialog, or `/` and a tool's name, such as `/unlock`, to go straight to that tool's form with your remembered values. A tool with no parameters is run the moment you choose it, using its own definition's default for public or private. To whisper a roll that would otherwise be public, use the dialog. See [Slash Commands](chat-settings-composer.md).
 
-Memory of the last hand is all very well, but some tools are run the same three ways for a season at a stretch, and for those the dialog offers **presets**. Beneath a tool's parameters — provided it has any — you will find a modest row of conveniences: a dropdown of hands set aside earlier, a box for naming a new one, **Save preset**, **Reset to defaults**, and beneath them a **Save into** selector naming the store the next one will be filed in.
+### Presets
 
-**Save preset** files the figures currently in the boxes under the name you give, as a small JSON document named `Tools/{tool}.{preset}.settings.json`, sitting companionably beside the tool definitions themselves. Where it goes is the business of **Save into**, which offers every store on the running character's walk — their vault, their groups' stores, the project's store, and Quilltap General — and starts, unless you say otherwise, on the character's own vault. File a hand in a group or project store and everyone who sits at that table may deal it; file it in the vault and it is the character's alone, travelling with them wherever the vault goes. It is an ordinary file either way — you may read it, edit it, or discard it from [The Scriptorium](scriptorium.md) like any other. Saving under a name already taken *in the same store* quietly replaces the earlier hand, which is usually what you meant.
+If you run a tool with the same few sets of figures often, use presets. Under a tool's parameters (if it has any) are a dropdown of saved presets, a box for naming a new one, **Save preset**, **Reset to defaults**, and a **Save into** selector naming the store the next preset will be saved in.
 
-The dropdown looks for presets precisely where Pascal looks for the tool itself, by the rules in [Which tool wins](#which-tool-wins-the-matter-of-tiers): the character's vault first, then their groups' stores, then the project's, then Quilltap General. Each entry names the store it came from. Should two stores both hold a preset of one name, the nearer one is dealt and the farther one waits politely behind it — so a personal `aggressive` in the vault outranks the table's shared `aggressive` without disturbing a comma of it, and hovering over the entry tells you whom it outranks. A character with no vault to speak of still sees the shared presets, and the nearest shared store takes the vault's place as the default for saving.
+**Save preset** saves the current figures under the name you give, as a small JSON file named `Tools/{tool}.{preset}.settings.json`, next to the tool definitions. **Save into** offers every store on the running character's list: their vault, their groups' stores, the project's store and Quilltap General. It starts on the character's own vault unless you change it. A preset saved in a group or project store is available to everyone at that table. A preset saved in the vault belongs to that character and travels with the vault. It is an ordinary file, so you can read, edit or delete it in [The Scriptorium](scriptorium.md). Saving under a name already used in the same store replaces the earlier preset.
 
-The name itself is kept respectable by force: lowercase letters, digits, hyphens, and underscores, and nothing else — no spaces, no dots, and certainly no directory separators. The box simply declines to accept anything the filename could not carry.
+The dropdown looks for presets in the same order as tools: the character's vault, then their groups' stores, then the project's, then Quilltap General. Each entry names its store. If two stores hold a preset with the same name, the nearer one is used, so a personal `aggressive` in the vault outranks the shared `aggressive` without changing it. Hover over the entry to see which one it outranks. A character with no vault still sees the shared presets, and the nearest shared store becomes the default place to save.
 
-Choosing a preset from the dropdown deals it back into the form. The binding is deliberately loose: each entry in the file lands in the parameter of the same name, entries naming no current parameter are ignored without comment, and parameters the file does not mention keep whatever they held. A preset saved against an older draft of a tool therefore ages gracefully rather than refusing to load. **Reset to defaults** returns every box to what the definition itself prescribes, as though you had opened the tool for the first time.
+A preset name can contain only lowercase letters, digits, hyphens and underscores, must start with a letter or digit, and can be up to 64 characters. The box does not accept anything else.
 
-### What a tool can quote
+Choosing a preset puts its values back into the form. Each entry in the file goes into the parameter of the same name. Entries that name no current parameter are ignored, and parameters the file does not mention keep their current values, so a preset saved against an older version of a tool still loads. **Reset to defaults** returns every box to the values in the tool's definition.
 
-At the foot of the dialog is **What this tool can quote** — the placeholders *this particular tool* actually uses when Pascal writes the outcome.
+### What this tool can quote
 
-The emphasis is on *actually*. Nothing is listed because the format allows it: a tool that rolls dice but never writes `{{dice}}` is not offered `{{dice}}`, and a parameter you are filling in appears here only if some message or prompt quotes it back. What you get is one entry for each of `{{value}}`, `{{roll}}`, `{{dice}}`, and `{{llm}}` the tool genuinely writes, one per parameter it genuinely quotes, and — the useful part — one for every metadata key and state path the definition genuinely reads, named. The Inventory has sentences of its own: which objects the tool reads the inventory for, which aggregates it takes stock of (`equipped.names` and the like), and which objects it may equip, unequip or pick up for the running character. If a table branches on `hasAnsibleAccess`, the dialog says so, and you need not go opening files to find out what the thing wants to know about your character. A tool that quotes nothing gets no panel at all.
+At the bottom of the dialog is **What this tool can quote**. It lists the placeholders this particular tool actually uses when Pascal writes the outcome. Nothing is listed just because the format allows it. A tool that rolls dice but never writes `{{dice}}` is not offered `{{dice}}`, and a parameter appears only if some message or prompt quotes it. You get one entry for each of `{{value}}`, `{{roll}}`, `{{dice}}` and `{{llm}}` that the tool really writes, one for each parameter it really quotes, and one for every metadata key and state path the tool really reads. The Inventory has its own lines: which objects the tool reads the inventory for, which aggregates it takes stock of (such as `equipped.names`), and which objects it can equip, unequip or pick up for the running character. If a table branches on `hasAnsibleAccess`, the dialog says so, and you do not need to open the file to find out what it wants to know about your character. A tool that quotes nothing gets no panel.
 
-**These are the author's to place, not yours to type.** The placeholders belong to the tool's own outcome messages and oracle prompt, which are written on Pascal's Workbench. What you type into the form above is sent exactly as written — braces and all — so `{{metadata.rank}}` in a parameter box is the literal text `{{metadata.rank}}`, not a substitution waiting to happen.
+These placeholders belong to the tool's own outcome messages and oracle prompt, which are written in the Workbench. What you type into the form is sent exactly as written, braces included. `{{metadata.rank}}` in a parameter box is the literal text `{{metadata.rank}}` and is not replaced.
 
-The wrench beside any tool opens it on the Workbench, should reading the file settle the question faster than reading about it.
+The wrench beside any tool opens it in the Workbench.
 
-Rolling this way posts one thing: the outcome, exactly as it would have appeared had a character rolled it themselves. Pascal is a croupier and not a raconteur — he lays out the result and says nothing else about it.
+### What a manual roll posts
 
-**Which means nothing records that it was you.** Should you nudge a parameter before rolling, that is between you and the wheel: the transcript does not note that the operator reached for the tool, nor what figures you chose, and no character can read what you did to arrange the odds. They see what befell. This seems to us the correct division of information.
+Rolling this way posts only the outcome, exactly as it would have appeared if a character had rolled it. Nothing records that it was you. If you adjust a parameter before rolling, that is not noted in the transcript, and no character can read what you did. They see only what happened.
 
-Should a tool be defined differently for different characters — or kept in one character's vault, so that only they hold it at all — you'll see each variant listed with the character's name beside it, and running it rolls that character's version — fact sheet and all, so a metadata-gated table deals to that character exactly as it would have done had they reached for it themselves.
+### Whose fact sheet applies
 
-**Whose fact sheet, when the tool is everyone's.** A tool is listed *once* when it resolves to the same file for everyone at the table — and metadata lives on the character, not in the file, so a metadata-gated tool that everyone shares is listed exactly that way. Running it still rolls as *somebody*, and that somebody is you: the character you are playing in this scene, or the one you are presently typing as when you are playing several. Your sheet is the one the table tests, and your character's groups are the ones a `$state` reference resolves through.
+If a tool is defined differently for different characters, or lives in one character's vault so that only they have it, each version is listed with the character's name beside it. Running it rolls that character's version, with that character's fact sheet, as though they had called it themselves.
 
-**And when it cannot be you, the row says so.** Two cases: a room in which you are playing nobody at all, and a tool whose gate your own character did not pass. Neither leaves anything to run as except another participant, so rather than borrow their sheet in silence the listing puts their name beside the tool — *as Friday* — exactly as it does for a tool defined differently per character. The pick is still not yours to make, but you can see it before you commit to it; where it matters, have that character reach for the tool in the fiction instead of reaching for it yourself from the gutter.
+If a tool resolves to the same file for everyone, it is listed once. Running it still rolls as somebody, and that somebody is you: the character you are playing in this scene, or the one you are typing as when you play several. Your sheet is tested, and your character's groups are used to resolve `$state` references.
 
-## Letting a character write one — `edit_custom_tool`
+When it cannot be you, the row says so. This happens in a room where you are playing nobody, and for a tool whose gate your own character did not pass. The listing then shows another participant's name beside the tool, such as "as Friday", the same way as for a tool defined differently per character. You cannot choose a different character there, but you can see whose roll it will be before you commit. If it matters, have that character call the tool in the story instead.
 
-A character may draw up a tool of its own, or mend one, through **`edit_custom_tool`**. It is offered wherever Custom Tools is switched on, whether or not the scene has any tools yet — which is precisely when somebody needs to write the first one.
+## Letting a character write a tool: `edit_custom_tool`
 
-The character names a store (`self` for its own vault) and a file. The file may be given whole (`unlock.tool.json`) or by its name alone (`unlock`), and it always lives directly inside that store's top-level `Tools/` folder. A subfolder, or any other folder, is politely declined.
+A character can draw up a tool of its own, or fix one, with the `edit_custom_tool` tool. It is available wherever Custom Tools is on, even if the scene has no tools yet, which is when the first one needs writing.
 
-**Every save is checked before a byte is written.** The definition is held to the very same standard the table holds it to when it loads, and a tool that would land under *Would not read* is not saved at all; the character is told what is amiss and may try again. A second file in the same store claiming the same `name` is refused on the same grounds. A tool that passes is saved like any other document — the Librarian announces it, and the store's own permissions apply.
+The character names a store (`self` for its own vault) and a file. The file can be written in full (`unlock.tool.json`) or by name alone (`unlock`), and it always goes directly inside that store's top-level `Tools` folder. A subfolder, or any other folder, is declined.
 
-**Called with no content, it writes nothing.** It reads the file as it stands and says whether it would load. That is the check to make after a definition has been edited by other means — a `doc_str_replace` here, a hand edit there — when one would rather hear about a stray comma now than at the moment of rolling.
+Every save is checked first. The definition must pass the same checks as a file loading, and a tool that would appear under **Would not read** is not saved at all. The character is told what is wrong and can try again. A second file in the same store with the same `name` is refused as well. A tool that passes is saved like any other document: the Librarian (the author of document-editing notices) announces it, and the store's own permissions apply.
 
-**And for the character starting from a blank page, it will hand over the rulebook.** Called with `action: "schema"`, it touches no store at all and returns the whole definition format — the very JSON Schema the table judges every file against, every field and every comparison described — along with two worked specimens that between them exercise each feature the format has. A character asked to invent a tool from nothing need not guess at the shape of one; it may read the house rules first, write its definition, and save it in the ordinary way.
+Called with no content, it writes nothing. It reads the file as it stands and reports whether it would load. Use that after editing a definition by other means, such as a `doc_str_replace` or a hand edit, when you want to hear about a stray comma now and not when someone rolls.
 
-You may switch it off like any other tool, under **Pascal's Custom Tools** in the chat's tool settings, alongside `run_custom` itself.
+Called with `action: "schema"`, it touches no store and returns the whole definition format: the JSON Schema every file is checked against, with every field and comparison described, plus two worked examples that between them use every feature of the format. A character asked to invent a tool from nothing can read the rules first, write its definition, and save it.
 
-## When something is wrong with a file
+You can switch it off like any other tool, under **Pascal's Custom Tools** in the chat's tool settings, alongside `run_custom`.
 
-A tool that cannot be loaded is simply left out of the roster, and appears under **Would not read** at the foot of the run dialog's table, with a badge explaining why (click it to open the file on the Workbench in repair mode). It is never half-loaded and never guessed at. Common causes: the JSON doesn't parse; the last outcome isn't `true`; a `$param` names a parameter that doesn't exist, or one that isn't a number; an outcome asks after a parameter you never declared, or asks whether a string is greater than a number; the dice notation has a typo; two files in the same store claim the same name.
+## If a tool does not work
 
-Misspelled keys are refused too, rather than ignored. A `when` containing `gt3` is not a `when` with an eccentric extra key in it; it is a comparison you meant to make and didn't, and had Quilltap shrugged and loaded the file, that outcome would have sat in your table for months looking like a branch that simply never comes up.
+A tool that cannot be loaded is left out of the list. It appears under **Would not read** at the bottom of the run dialog's list, with a badge giving the reason. Click the badge to open the file in the Workbench in repair mode. A tool is never half-loaded or guessed at.
 
-If a roll fails while it's actually running — a bound that ended up above its own ceiling, say — **Prospero** reports it, not Pascal. Pascal announces outcomes, and only outcomes. A roll that didn't happen doesn't get one.
+Common causes of a tool not loading:
+
+- The JSON does not parse (a missing comma or quote).
+- The last outcome is not `"when": true`, or a `true` row appears before the end.
+- A `$param` names a parameter that does not exist, or one that is not a number.
+- An outcome asks about a parameter you never declared, or asks whether a string is greater than a number.
+- The dice notation has a typo.
+- Two files in the same store use the same `name`.
+- An effect `value` string has unquoted text.
+- A `when` has a misspelled key such as `gt3`. Misspelled keys are refused, not ignored.
+
+If a roll fails while it is running (a bound ended up above its own ceiling, for example), Prospero (Quilltap's tool and agent system) reports the error, not Pascal. Pascal announces outcomes only, and a roll that did not happen has no outcome.
+
+Other common problems:
+
+- **The tool does not appear for a character.** Check the `Tools` folder is directly in a store that character can reach, and check for an `availableWhen` or `withheldWhen` gate, a `disabled` tombstone nearer the character, and a missing fact-sheet key (a missing key counts as not matching). Also check that Custom Tools is on.
+- **A character used the tool but the result was not what the model wanted.** That is by design. The result is the roll's result.
+- **A trigger phrase does nothing.** Turn on **Auto-Run Custom Tools on Trigger Phrases**, make sure Custom Tools is on, and check that the phrase is in a message from you or a character (not from Pascal, Carina or other staff), and that it is not on a `Carina` question line. In Storyteller Mode, check the bid tier.
+- **A tool is the wrong version for a character.** Check the nearest store: the character's own vault wins over groups, projects and General.
+- **A roll is stuck waiting.** An intervenable tool is holding it for you. Look for the dialog, or turn off **Hold intervenable rolls for me**.
 
 ## Limits
 
-Sixty-four tools per scene, eight parameters and thirty-two outcomes per tool, eight trigger phrases per tool (three to eighty characters each) and four triggered tools per message, a thousand characters per message, five hundred per description, eighty per title. An oracle's prompt runs to four thousand characters and its error line to a thousand; its answer is trimmed to eight thousand before anything tests or prints it, unless the tool's own `maxOutput` says otherwise — anywhere from one character to a hundred thousand, with the call's token budget following along. If a scene somehow exceeds the roster limit, the surplus is dropped and said so out loud — never silently.
+- 64 tools per scene. If a scene somehow exceeds this, the extra tools are dropped and Quilltap says so.
+- 8 parameters and 32 outcomes per tool.
+- 16 effects per tool.
+- 8 trigger phrases per tool, each 3 to 80 characters, and 4 triggered tools per message.
+- 1,000 characters per message, 500 per description, 80 per title, 160 per `chipLabel`.
+- Up to 8 tests in a `when` or gate list written as "or".
+- Up to 8 items in one wardrobe or inventory effect, each up to 200 characters. A log line is up to 1,000 characters.
+- An effect expression is up to 500 characters, 64 tokens and 8 levels of parentheses.
+- Tool names and parameter names: lowercase, start with a letter, 1 to 64 characters. Preset names: 1 to 64 characters.
+- An oracle prompt can be 4,000 characters, and its error line 1,000. Its answer is cut to 8,000 characters unless `maxOutput` says otherwise (1 to 100,000).
+- Dice: 2 to 1,000 sides, up to 100 dice.
 
-## Turning it off
+## Turning custom tools off
 
-The **Custom Tools** card in the Games & Tools group of Settings governs the whole arrangement. Switched off, neither `run_custom` nor `edit_custom_tool` is offered to any model, the gutter button goes away, and no trigger phrase is listened for. Your files stay exactly where they are.
+To find it, open **Settings** and go to the **Games & Tools** group. The **Custom Tools** card there controls the whole feature. It is on by default. Turn it off and neither `run_custom` nor `edit_custom_tool` is offered to any model, the button in the composer's gutter goes away, and no trigger phrase is listened for. Your files stay where they are.
 
-Trigger phrases have a switch of their own besides — **Auto-Run Custom Tools on Trigger Phrases**, under Settings → Games & Tools → Automation, off unless you turn it on.
+Two related switches are in the **Automation** card of the same group:
 
-Held rolls have one too — **Hold intervenable rolls for me**, beside it, on unless you turn it off. Off, every intervenable tool simply deals as rolled and no dialog opens. See [Taking a Hand in the Deal](custom-tools.md#taking-a-hand-in-the-deal--intervention).
+- **Auto-Run Custom Tools on Trigger Phrases** is off unless you turn it on.
+- **Hold intervenable rolls for me** is on unless you turn it off. When it is off, every intervenable tool deals as rolled and no dialog opens.
 
 ## In-Chat Navigation
 
@@ -883,8 +920,13 @@ Characters with help tools enabled can navigate directly to this setting:
 
 `help_navigate(url: "/settings?section=custom-tools")`
 
-## Related Settings
+## Related Pages
 
-- **[Pascal's Workbench](pascals-workbench.md)** — the visual editor, library, and proving bench at `/custom-tools`.
-- **Settings → Games & Tools → Automation** — auto-detection of dice rolls (`2d6`, `3d6+2`) written plainly in a message.
-- **The Scriptorium** — the document stores your `Tools/` folders live in.
+- [Pascal's Workbench](pascals-workbench.md) — the visual editor, library and proving bench at `/custom-tools`.
+- [Chat State](chat-state.md) — the persistent state that `$state` and `state.` effects use.
+- [Inventory](inventory.md) — the objects that `inventory` tests and effects work on.
+- [Character Progressions](character-progressions.md) — the timed spans that `progress` tests and effects use.
+- [Wardrobe](wardrobe.md) — the outfits that wardrobe effects change.
+- [The Log](the-log.md) — where log effects write.
+- [Random Number Generation](rng-tool.md) — automatic dice detection under Settings, Games & Tools, Automation.
+- [The Scriptorium](scriptorium.md) — the document stores your `Tools` folders live in.

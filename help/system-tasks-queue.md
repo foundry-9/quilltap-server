@@ -6,433 +6,155 @@ url: /settings?section=tasks-queue
 
 > **[Open this page in Quilltap](/settings?section=tasks-queue)**
 
-The Tasks Queue shows all background jobs running in your Quilltap system. These include memory extraction, imports, exports, and other long-running operations.
+Quilltap does a lot of its work in the background so that the chat stays responsive. Making memories from a conversation, writing a chat title, building a story background, and indexing documents for search are all background tasks. The **Tasks Queue** card shows what is waiting and what is running, and lets you pause, delete or throttle that work.
 
-## Understanding the Tasks Queue
+You do not need to watch the queue for Quilltap to work. Open it when something seems slow, when a title or image never arrived, or when you want to confirm that a large job has finished.
 
-**What are background tasks:**
+## Open the Tasks Queue
 
-- Operations that run in the background without blocking the UI
-- Memory extraction from chat messages
-- Import and export operations
-- File processing
-- System analysis jobs
-- Anything that takes significant time
+1. Choose **Settings** on the rail.
+2. Open the **Data & Maintenance** group.
+3. Open the **Tasks Queue** card.
 
-**Why they run in background:**
+If any background task has failed, a chip on the Settings page says so and takes you to this card.
 
-- Allows you to keep using Quilltap while tasks run
-- Prevents UI freezing
-- Processes data efficiently
+## What the card shows
 
-## Viewing the Tasks Queue
+At the top of the card are three totals and a row of counts:
 
-**Go to the Data & Maintenance group of Settings** (`/settings?section=tasks-queue`) and expand the **Tasks Queue** card.
+- **Active Jobs**: how many tasks are running, waiting, paused, or failed and due for another try.
+- **Est. Tokens**: a rough estimate of how many tokens (the units of text a model reads and writes) the listed tasks will use. Tasks that do not call a language model, such as indexing or image generation, count as zero.
+- **Completed**: how many tasks have finished and are still on record.
+- A line of counts: **processing**, **pending**, **failed**, and, when there are any, **paused** and **dead**.
 
-The Tasks Queue displays:
+Below that, **Queue Items** lists each active task with its name (for example Memory Extraction, Title Update or Story Background), a station badge, the character it concerns if any, how many attempts it has used out of its maximum, when it is scheduled, and a rough token estimate. A task that has an error shows the error in red.
 
-**Active Jobs:**
+The list shows only tasks that are running, pending, paused, or failed with attempts left. Finished tasks are counted in the **Completed** total but are not listed. A task that has failed all its attempts is **dead**: it is counted but not listed, and it is removed from the record after 30 days. Completed tasks are removed after 7 days.
 
-- Jobs currently running
-- Current progress (percentage or count)
-- Estimated time remaining
-- Resource usage (memory, CPU)
+The list scrolls inside the card. The card keeps itself current without a refresh; see "How the card stays current" below.
 
-**Queued Jobs:**
+## Task statuses
 
-- Jobs waiting to run, listed in the order they will be taken up
-- The station each belongs to (see [The Order of Service](#the-order-of-service))
+| Status | Meaning |
+|---|---|
+| Processing | The task is running now. |
+| Pending | The task is waiting for a free slot. |
+| Failed | The task hit an error and will be tried again after a delay, until it runs out of attempts. |
+| Paused | You paused it. It will not run until you resume it. |
+| Dead | The task failed on every attempt. It is counted but no longer listed. |
 
-**Completed Jobs:**
+Most tasks get three attempts. A few tasks that would cause duplicate work if repeated get only one.
 
-- Recent completed jobs
-- Success/failure status
-- Completion time
+## Set how many tasks run at once
 
-**Failed Jobs:**
+The **Simultaneous Labours** slider at the top of the card sets how many background tasks may run at the same moment, across every kind of task.
 
-- Jobs that encountered errors
-- Error messages
-- Retry options
+- The range is 1 to 32. The default is 4.
+- Drag the slider and release. The new limit takes effect within a moment, with no restart, and is remembered across restarts.
+- Lower it to 1 if your model provider rejects parallel requests or your computer struggles. Raise it if you have a fast local model or a provider that handles many requests at once.
+- A task that has already started is never pushed out to make room for a more important one. If every slot is busy when a chat needs a title, the title waits for the first slot to free up.
 
-## Setting How Many Tasks Run at Once
+## The order tasks run in
 
-At the top of the Tasks Queue card sits the **Simultaneous Labours** dial — a single lever governing how many background errands the engine may undertake at the same moment, across *every* sort of task (memory extraction, imports, image conjuring, autonomous turns, and the rest).
-
-- The factory setting is **four**, a figure that suits most households handsomely.
-- A stouter machine — a generous local model, or a cloud provider that tolerates a flurry of simultaneous requests — may be permitted up to **two-and-thirty**.
-- Slide it down to **one** when you would rather the works proceed in stately single file, sparing a modest backend from being overrun.
-
-Drag the slider and release; the new allowance takes hold within a breath or two — no restart required — and persists across restarts. Bear in mind that the dial counts errands of every rank alike, and that no errand, once begun, is turned out of its place for a grander one: should every hand be occupied when your chat wants a title, the title is taken up the moment the first hand falls free, and not before.
-
-## The Order of Service
-
-The household does not attend to its errands in the order they were handed in. Each task is assigned to one of four stations, and a free hand always goes first to the highest station with anything waiting; within a station, the oldest errand is served first. Every task in the queue wears its station as a small badge beside its name (hover over it for the particulars), and the list itself is arranged in the order the work will be taken up.
+Quilltap does not run tasks in the order they were queued. Each task belongs to one of four stations, and a free slot always goes to the highest station that has anything waiting. Within a station, the oldest task goes first. Each task shows its station as a small badge; hover over the badge for a description. The list is sorted in the order the work will be taken up.
 
 | Station | What waits there |
 |---|---|
-| **Front of House** | Titles, scenery and portraits, scene-keeping, summaries and the Concierge's inspections: whatever the room is waiting to see. Attended to first. |
-| **The Card Catalogue** | The filing of conversations in the Scriptorium and the indexing of your document stores, that the stacks may be searched. Brisk work, done second. |
-| **The Parlour** | The autonomous rooms' own turns, and the memories made of a turn just played. These wait upon the two above. |
-| **The Cellar** | Rebuilds, tidying, the daily upkeep of the Commonplace Book and other long labours, taken up only when nothing else is asking. |
+| **Front of House** | Titles, story backgrounds and portraits, scene tracking, summaries and Concierge checks: whatever the chat is waiting to show you. Runs first. |
+| **The Card Catalogue** | Rendering conversations and indexing document stores so they can be searched. Runs second. |
+| **The Parlour** | Autonomous rooms' own turns, and the memories made from a turn just played. Runs after the two above. |
+| **The Cellar** | Rebuilds, tidying, the daily upkeep of the Commonplace Book (a character's long-term memory), and other long jobs. Runs only when nothing else is waiting. |
 
-Three consequences follow, and it is as well to know them in advance.
+You cannot move a task to a different station. Three results follow:
 
-- **A new chat's title and backdrop no longer queue behind the memory-making.** Ten memory errands may be waiting, and the title will still be the next thing begun.
-- **The Cellar is patient to a fault.** A regeneration of a long chat's memories, or the nightly maintenance, proceeds only while the stations above it stand empty. On a house kept perpetually busy (as many autonomous rooms running as there are hands, say) the Cellar's work may wait a very long while indeed; you will know it by a **Mem** or **Emb** chip that declines to fall. The remedy is more hands on the Simultaneous Labours dial, or a quieter hour.
-- **A first survey of a large document store holds up the Parlour** until its indexing is done, the Card Catalogue ranking above it.
+- A new chat's title and backdrop are not stuck behind a long list of memory tasks.
+- Cellar work waits as long as the stations above it are busy. On a busy instance, such as one running as many autonomous rooms as there are slots, a memory rebuild can wait a long time. The toolbar chips **Mem** or **Emb** stay lit during the wait. Raise **Simultaneous Labours** or try again at a quieter time.
+- The first indexing of a large document store holds up the Parlour until it is done, because the Card Catalogue ranks higher.
 
-There are no levers here to pull. The stations are fixed, and a task cannot be promoted by hand.
+## Pause, resume and delete a task
 
-## Task Types
+Each row has small icon buttons.
 
-**Memory Extraction**
+- **Pause** (pause icon): appears on pending and failed tasks. A paused task stays in the list and does not run. You cannot pause a task that is already running.
+- **Resume** (play icon): appears on paused tasks and puts them back in line.
+- **View Details** (eye icon): opens the **Job Details** dialog with the status, station, attempts, schedule, last error, and the job's parameters.
+- **Delete** (trash icon): removes the task. Quilltap asks you to confirm, because a deleted task cannot be restored. You cannot delete a task while it is running.
 
-- Processes chat messages to extract important memories
-- Triggered manually or during import
-- Shows progress (e.g., "Processing 50/200 messages")
+Deleting a task discards the work it would have done. For example, deleting a memory task means that batch of messages does not produce memories unless you regenerate them later. See [Memory Maintenance](memory-maintenance.md) and [Memory Regeneration](memory-regenerate.md).
 
-**Import Operations**
+Some avatar-refresh tasks are held until a chat's next turn. Those show **Waiting for the next turn** instead of a time. This is normal.
 
-- Running import from export file
-- Shows how many items have been imported
-- Progress includes character, chat, and memory counts
+## Start Queue and Stop Queue
 
-**Export Operations**
+The row of buttons under the slider has **Refresh**, **Start Queue** and **Stop Queue**, plus a status light reading **Queue Running** or **Queue Stopped**.
 
-- Creating export files
-- Shows progress of data collection
-- Completes with download link
+- **Stop Queue** shuts down the background worker. Tasks that are mid-run are interrupted, and nothing new starts. It is greyed out while the queue is stopped or when there are no active tasks.
+- **Start Queue** starts the worker again. It is greyed out while the queue is running or when there are no active tasks.
+- Quilltap also starts the worker on its own when something new is queued, so you rarely need these buttons. Use **Start Queue** if the status light says **Queue Stopped** and tasks are piling up.
 
-**Analysis Jobs**
+## When a task times out
 
-- System analysis and optimization
-- Memory cleanup
-- Database maintenance
+Several small background jobs work by sending a short question to your cheap LLM (the inexpensive model you chose for housekeeping work) and waiting for the answer. These include memory extraction, scene tracking, chat titles, summaries and story backgrounds.
 
-**Backup/Restore**
+If no answer arrives within the time limit:
 
-- Full system backup creation
-- Restore from backup operations
-- Shows percentage complete
+1. Quilltap opens a fresh connection and asks again right away. Usually this works and you never notice.
+2. If the second try also times out, the task is marked **Failed** with an error such as `Cheap LLM task "scene-state-tracking" timed out`. It is then retried after a delay. If it uses up all its attempts, it becomes dead.
 
-## Monitoring Tasks
+A model that answers with a refusal, an unreadable reply, or an authentication error is not treated this way. Those would fail the same way on every retry, so the task finishes quietly instead of retrying.
 
-### Task Details
+Memory extraction handles a turn as a single unit. If one character's pass times out, the whole turn is run again, so you do not get duplicate memories.
 
-Click on a task to see more information:
+Several failed tasks of this kind in a row mean your cheap LLM provider is not keeping up. Check the connection profile you use for it; see [Connection Profiles](connection-profiles.md).
 
-- **Task ID** - Unique identifier
-- **Type** - What kind of job it is
-- **Status** - Running, queued, completed, failed
-- **Progress** - Percentage or items processed
-- **Started At** - When task began
-- **Estimated Time** - How long until completion
-- **Resources** - Memory and CPU usage
+## How the card stays current
 
-### Task Status
+Quilltap keeps a live connection between the server and every open window. When a task is added, started, finished or removed, the card updates at once.
 
-**Running (Blue/Active)**
+**Fallback polling (5s)** is a checkbox in the card's button row. If the live connection drops, for example after a server restart, a network interruption or a closed laptop lid, this setting makes the card ask the server for fresh numbers every five seconds until the connection returns. With it off, the card simply waits for the connection. Either way, the numbers are correct once the connection is back. If a readout looks stuck, reload the page.
 
-- Task is currently processing
-- Progress continues in real time
-- Can usually be paused
+Relative times such as "4m ago" update together once a minute, on the minute. They do not depend on the live connection.
 
-**Queued (Gray)**
+## The activity chips in the toolbar
 
-- Task waiting to run
-- Will start when resources available
-- Can be reordered or cancelled
+A small group of chips in the page toolbar, visible on every screen, shows how much background work is in progress without opening Settings. Each chip carries a count. Hover over a chip for a description.
 
-**Completed (Green)**
-
-- Task finished successfully
-- Results available
-- Can be viewed or downloaded
-
-**Failed (Red)**
-
-- Task encountered error
-- Error details shown
-- May be retryable
-
-**Paused (Yellow)**
-
-- Task temporarily stopped
-- Can be resumed
-- Progress saved
-
-### A Task That Never Heard Back
-
-Several of Quilltap's quieter offices — memory extraction, the scene-state tracker, chat titling, the running summary, story backgrounds — do their work by putting a short question to your cheap LLM and waiting a fixed interval for a reply. If no reply arrives inside that interval, the question is abandoned.
-
-There was a time when such a task simply shrugged and reported itself **Completed**, on the reasoning that nothing had gone *wrong* exactly. The reasoning was poor. No memory was formed, no scene was tracked, nothing was queued to try again, and the ledger showed a tidy green line where a hole in the record ought to have been. Ninety-nine scene-state passes came back complete over twelve that had never happened, and the operator had not a single indication of it.
-
-A pass that runs out of time now says so.
-
-- **It tries again first, at once.** A fresh connection is opened and the question put a second time. Most of the time this is the end of the matter and you will never know it happened.
-- **If the second attempt also runs out, the task is marked Failed**, with the office named in the error — *Cheap LLM task "scene-state-tracking" timed out* — and re-queued on the usual backing-off schedule. Should it exhaust its attempts it goes Dead, still carrying the reason.
-- **A model that merely declines is not treated this way.** A refusal, an unreadable answer, or a rejected key would arrive identically on every retry, and re-queuing them would spend the schedule learning nothing. Those still finish quietly, as before.
-
-The intervals themselves have been widened considerably — they were, it turns out, set inside the range of perfectly healthy work — so a Failed task of this kind now means something. Several in a row means your cheap-LLM provider is not keeping up, and is worth a look at the **Connection Profiles** page rather than a shrug.
-
-One note on memory extraction in particular: a turn is extracted as a single piece of work. If one character's pass runs out of time, the whole turn is re-run rather than patched, which is why you will not find duplicate memories after a retry.
-
-## Controlling Tasks
-
-### Pause a Task
-
-**To pause a running task:**
-
-1. Find the task in the queue
-2. Click the **Pause** button
-3. Task pauses and can be resumed later
-4. Progress is saved
-
-**Why pause tasks:**
-
-- Free up system resources
-- Temporarily stop a task
-- Pause during peak usage times
-
-### Resume a Task
-
-**To resume a paused task:**
-
-1. Find the paused task in the queue
-2. Click the **Resume** button
-3. Task continues from where it paused
-4. Progress resumes
-
-### Cancel a Task
-
-**To cancel a task:**
-
-1. Find the task in the queue
-2. Click the **Cancel** or **Delete** button
-3. Confirm cancellation
-4. Task is removed from queue
-
-**What happens when cancelled:**
-
-- For running tasks: Processing stops
-- For queued tasks: Removed from queue
-- Any partial results are discarded
-- Task won't resume
-
-**When to cancel:**
-
-- Task is taking too long
-- Task appears stuck
-- You changed your mind about the operation
-- High priority task needs to run
-
-### Retry a Failed Task
-
-**To retry a failed task:**
-
-1. Find the failed task (marked in red)
-2. Click **Retry** button
-3. Task is re-queued to run again
-4. May have different result this time
-
-**When to retry:**
-
-- Temporary network failure
-- Resource temporarily unavailable
-- After system configuration change
-
-## Understanding Task Resources
-
-**The Tasks Queue shows:**
-
-**Memory Usage**
-
-- RAM being used by the task
-- If too high, system may slow down
-- Excessive memory may indicate problem
-
-**CPU Usage**
-
-- Processing power being used
-- 0-100% scale
-- High usage = resource intensive task
-
-**Estimated Time**
-
-- Based on current speed and remaining work
-- May be inaccurate for first tasks
-- Updates as task progresses
-
-## Managing System Load
-
-**When system is overloaded:**
-
-- Pause non-critical tasks
-- Cancel low-priority tasks
-- Let high-priority tasks complete
-- Restart system if needed
-
-**Which tasks give way to which** is settled by [The Order of Service](#the-order-of-service): what a chat is waiting to see comes first, and rebuilds and tidying come last.
-
-**To reduce system load:**
-
-1. Check Tasks Queue
-2. Pause background music or other apps
-3. Cancel non-urgent tasks
-4. Give system time to catch up
-
-## Common Task Scenarios
-
-**Import taking too long:**
-
-- Large imports take time (normal)
-- Don't cancel unless stuck
-- Check if system resources are available
-- Consider splitting large imports
-
-**Memory extraction seems slow:**
-
-- Processing hundreds of messages takes time
-- Rate depends on provider and system
-- Can pause to free up resources
-- Won't affect chat functionality
-
-**Multiple tasks running:**
-
-- System queues tasks and processes them
-- Tasks run serially or in parallel depending on resources
-- Restarting can help clear stuck tasks
-
-**Task disappeared:**
-
-- May have completed and been archived
-- Check "Completed Jobs" section
-- Some tasks clear after finishing
-
-## Troubleshooting
-
-**Task is stuck**
-
-- Check if system has resources available
-- Try pausing and resuming
-- Cancel task and retry
-- Restart system if necessary
-
-**Task failed with error**
-
-- Read error message carefully
-- Common causes: network issues, insufficient space, permissions
-- Retry task if error was temporary
-- Contact support if error persists
-
-**Can't see my tasks**
-
-- Refresh the page
-- Task may have completed and been cleared
-- Check completed/failed sections
-- Very old tasks may be archived
-
-**Tasks queue won't process**
-
-- Ensure background processor is running
-- Check system health
-- Try restarting
-- Contact support if queue remains stuck
-
-## The live wire
-
-The Tasks Queue does not sit there going stale until you prod it. Quilltap keeps
-a slender private line open between the engine room and every window you have
-open — a speaking-tube, if you like — and the moment a task is entered, taken
-up, finished, or abandoned, word travels up it at once. The list you are looking
-at redraws itself within the same breath. Nothing is *sent* along the tube but
-the news that something has changed; the page then asks for the particulars
-through the ordinary channels, so what you read is always the genuine article
-and never a rumour.
-
-The same wire serves the chips in the toolbar, the autonomous-room badges, the
-progress readouts on the housekeeping levers, and the little status lamps beside
-a conversation being filed in the Scriptorium.
-
-**Fallback polling (5s).** Beneath the queue controls sits a switch by that
-name. It governs what happens when the wire is *down* — a server restarted
-beneath you, a network hiccup, a laptop lid closed and reopened. With it on, the
-page falls back to the old arrangement and asks for fresh figures every five
-seconds until the line is restored; with it off, the page waits quietly for the
-line to come back. Either way you lose nothing: the instant the wire is
-reconnected, every readout re-asks for the truth, so a spell of silence costs
-you a little delay and never a wrong number.
-
-There is nothing to configure beyond that switch, and nothing to restart. If you
-ever find a readout that seems becalmed, reloading the page is the whole of the
-remedy.
-
-### Clocks, not wires
-
-A phrase like *"4m ago"* goes out of date for an entirely different reason: not
-because anything happened at the engine, but because the clock on your wall
-moved. Those readings now advance on their own, all together, on the stroke of
-each minute — in the queue, on the conversation cards, wherever they appear —
-and a card that says *Today* becomes *Yesterday* at midnight without being
-asked. No line to the server is involved, and none is wanted.
-
-## The chips on the mantelpiece
-
-You need not open Settings to know whether the household is busy. A small row of
-chips sits in the page toolbar, wherever you happen to be — **Mem**, **Emb**,
-**Sum**, **Dgr**, **Img** — each bearing a count of the work of that kind
-presently in hand.
-
-| Chip | What it watches |
+| Chip | What it counts |
 |---|---|
-| **Mem** | the Commonplace Book — memories being formed, regenerated, or tidied away |
-| **Emb** | embeddings being minted, whether for the index or to answer a search you just typed |
-| **Sum** | summaries, titles, scene-state, conversation rendering — the quiet work after a turn |
-| **Dgr** | the Concierge, weighing content for danger |
-| **Img** | images, end to end: reading one with a vision model, deciding what a picture should contain, crafting the prompt, waiting on the provider, and landing the result |
+| **Mem** | Memory work: extracting, regenerating, consolidating and tidying memories. |
+| **Emb** | Embedding work: indexing and refitting, and the lookups made to answer a search. An embedding is a list of numbers that lets Quilltap search by meaning. |
+| **Sum** | Summaries, titles, scene tracking and rendering conversations: the quiet work after a turn. |
+| **Dgr** | The Concierge checking content (see [The Concierge](the-concierge.md)). |
+| **Img** | Images from start to finish: reading an image with a vision model, deciding what a picture should show, writing the prompt, waiting for the provider, and saving the result. |
 
-A chip counts the *whole errand*, not merely its queued portion. An image
-requested by a character lights **Img** from the first moment its prompt is
-being considered until the picture has landed (or failed) — and if the Concierge
-is consulted along the way, **Dgr** ticks up inside that span and back down
-again, quite as it should. Two things of the same kind at once read as `2`.
+A chip counts the whole job, not only its queued part. An image a character requests lights **Img** from the moment its prompt is being worked out until the picture is saved or has failed. If the Concierge is consulted on the way, **Dgr** also ticks up and back down. Two items of one kind at once show as 2.
 
-Work that begins and ends between two glances would otherwise pass unnoticed, so
-a chip gives a brief double-blink to mark that something went through. A chip at
-rest is dimmed; it is never merely stale — the chips ride the same live wire
-described above, and light the instant work starts rather than at the next
-glance.
+A chip at rest is dimmed. If work starts and finishes between two updates, the chip gives a brief double-blink so you know something went through.
 
-Not everything appears here. Pure housekeeping the Estate performs on its own
-account is left off, and autonomous rooms keep their own [row of
-badges](autonomous-rooms.md) rather than crowding these.
+Some work is not counted here: routine housekeeping Quilltap does on its own, and autonomous rooms, which have their own badges. See [Autonomous Rooms](autonomous-rooms.md).
 
-## Best Practices
+## Common questions
 
-**Monitor Important Tasks:**
+**A task has been pending for a long time.**
+Check the station badge. Tasks in The Cellar wait until the stations above them are empty. Also check **Simultaneous Labours**: if it is 1 and a long task is running, everything else waits. Finally, check that the status light reads **Queue Running**.
 
-- Check queue when importing large data
-- Watch memory extraction after import
-- Verify critical operations complete
+**A title, summary or story background never appeared.**
+Look for a failed task of that kind. Open **View Details** and read the last error. A timeout or a rejected key usually points at your cheap LLM or image provider. Fix the connection profile; the task retries on its own while it has attempts left.
 
-**Avoid Overloading:**
+**A task is marked Failed but nothing seems to be happening.**
+Failed tasks retry after a delay that grows with each attempt. The **scheduled** time on the row shows when the next try is due. A task that has used all its attempts becomes dead and leaves the list.
 
-- Don't queue too many tasks at once
-- Let imports complete before starting others
-- Monitor system resources
+**I cannot find a task I know I ran.**
+Finished tasks are not listed. They count toward **Completed** for seven days.
 
-**Use Pause Strategically:**
+**Pause is missing on a task.**
+Only pending and failed tasks can be paused. A running task cannot be paused or deleted. Wait for it to finish.
 
-- Pause non-critical tasks during peak times
-- Resume when less busy
-- Keeps important work flowing
+**The queue says Queue Stopped.**
+Choose **Start Queue**. If it stops again right away, check the Almanack and the logs; see [The Almanack](the-almanack.md).
 
-**Regular Cleanup:**
-
-- Clear very old completed tasks
-- Archive results
-- Remove failed tasks after retrying
+**Importing or regenerating is taking very long.**
+Large imports and memory rebuilds are slow by nature, and they run in The Cellar, behind everything else. Leave them running unless a task shows a repeated error.
 
 ## In-Chat Navigation
 
@@ -440,8 +162,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=tasks-queue")`
 
-## Related Topics
+## Related Pages
 
-- [System Tools](system-tools.md) - Overview of all system tools
-- [Import & Export Data](system-import-export.md) - Importing and exporting
-- [Backup & Restore](system-backup-restore.md) - Backup operations
+- [System Tools](system-tools.md) — overview of the Data & Maintenance group
+- [Import & Export Data](system-import-export.md) — large imports run as background tasks
+- [Backup & Restore](system-backup-restore.md) — backup and restore operations
+- [Memory Maintenance](memory-maintenance.md) — the memory upkeep that runs in The Cellar
+- [The Almanack](the-almanack.md) — a system report with background-job counts and recent errors

@@ -6,501 +6,194 @@ url: /salon/:id
 
 > **[Open this page in Quilltap](/salon)**
 
-Message actions are the tools available for managing individual messages in your chats. They let you edit, regenerate, delete, and otherwise modify messages to shape your conversations.
+Every message in a chat has a row of small icons under it. You use them to copy, edit, delete, regenerate and re-attribute messages, and to save the images attached to them. This page explains each action, what it changes, and what happens to the memories a message may have produced.
 
-## Overview of Message Actions
+Some background for newcomers. An AI model only "knows" what is in the conversation it is sent each turn, so editing or deleting a message changes what the model sees from then on. Quilltap also writes memories from your conversations (the Commonplace Book is the character's long-term memory), so edits and deletions can affect those too.
 
-Every message in a chat has actions you can perform. The available actions depend on:
+## The icon row
 
-- **Message Type** — Your messages vs. character messages
-- **Chat Type** — Single-character vs. multi-character
-- **Message State** — Normal, edited, part of a swipe group
+The icons sit under each message, next to the time the message was sent. If your settings show token counts, a token badge sits there too. Rest the pointer on an icon, or tab to it with the keyboard, to see its name. Press **Esc** to dismiss the name.
 
-## Accessing Message Actions
+Which icons you see depends on the message:
 
-### Hover Actions
+| Icon | Name | Appears on |
+|---|---|---|
+| Copy | **Copy message** | Every message |
+| Bookmark | **Save image to a photo album** | Messages with an attached image |
+| Code / eye | **View source** / **View rendered** | Every message |
+| Pencil | **Edit message** | Every message |
+| Trash | **Delete message** | Every message |
+| Refresh | **Regenerate response** | Character messages |
+| Shield | **Try uncensored** | Character messages (not on a Locked chat) |
+| Swap | **Re-attribute to a different participant** | Chats with another participant to move the message to |
+| Chip | **View LLM request/response logs** | Character messages that have logs |
+| Send | **Resend this message** | Your last message, when no reply has followed it |
+| Arrows with a count such as 2/3 | **Previous response** / **Next response** | Character messages that have more than one version |
+| Chevron up | **Collapse this message** | Messages posted by Quilltap's staff (the Host, the Librarian and others) |
 
-Most message actions appear when you hover over a message:
+**View source** shows the raw text of the message, including its Markdown, instead of the formatted version. It changes only what you see.
 
-1. Move your mouse over a message
-2. Action buttons appear (usually in the corner)
-3. Click the desired action
-4. Or click the **more options** menu (three dots) for additional actions
+While a message is being regenerated, its icons are greyed out and cannot be pressed.
 
-### Naming the Icons
+## Edit a message
 
-The row of small icons beneath a message keeps its own counsel until asked. Rest the pointer on any one of them and a label appears above it after a moment's pause, naming the deed it proposes to do — *Copy message*, *Regenerate response*, *View source*, and the rest. The label is drawn by Quilltap itself rather than borrowed from the operating system, so it behaves the same in a browser tab as it does in the desktop shell: it waits patiently, it does not scurry off at the smallest twitch of the hand, and it never truncates a long remark mid-sentence.
+You can edit any message in the chat: your own, a character's, and the system messages posted by the Host, the Librarian and the other staff senders.
 
-Tab to an icon instead of pointing at it and the same label appears; press **Esc** and it withdraws.
+1. Click the **pencil** icon under the message.
+2. Change the text in the box that opens. Any notices described below appear above it.
+3. Click **Save**, or **Cancel** to discard your changes. **Save** is unavailable while the box is empty.
 
-### Context Menu
+When you save:
 
-Right-click a message for a context menu with all available actions.
+- The new text replaces the old text. No copy of the old text is kept. If you want to keep alternatives, use swipes (see below).
+- The time, speaker and other details stay the same.
+- Every later request to the model uses the edited text.
+- If a staff message carried a separate, plainer version for the models, that version is dropped and the models read exactly what you wrote.
 
-### Touch Devices
+### The notice about models that have read the message
 
-On touch devices:
+When the editor opens, Quilltap checks whether any model has already been sent this message. If one has, a yellow notice reading "This line has already been put before a model since it landed" says so and counts how many later model calls have read it. If request logging is off, it counts the character messages written after yours instead.
 
-1. Long-press the message
-2. Action menu appears
-3. Tap the desired action
+Your edit changes what future calls see. It does not change replies that were already written in answer to the old words. If a character's reply depended on a typo, edit or regenerate that reply as well.
 
-## Actions for Your Messages
+### The notice about memories
 
-### Edit Any Line
+If memories were drawn from the old text, a second notice ("The Commonplace Book holds N memories drawn from…") gives their count and offers a box labeled **Regenerate them on save** (**Regenerate it on save** when there is one memory). It is ticked by default. When ticked, Quilltap retires the old memories and draws fresh ones from the edited text in the background. A message tells you how many were retired. Untick the box to keep the old memories as they are.
 
-Every line in the transcript wears a **pencil** — your own remarks, a character's speeches, and the Staff's announcements alike. Nothing that appears in the conversation is beyond correction.
+Which memories are counted depends on the message:
 
-1. Hover over the line
-2. Click **Edit** (pencil icon)
-3. The text becomes editable, and any notices about what the edit disturbs appear above it (see below)
-4. Make your changes
-5. Click **Save** to confirm or **Cancel** to discard
+- For an ordinary message, yours or a character's, it counts the memories of the whole turn: from your message to the last reply before your next one. Quilltap reads and remembers a turn as one piece, so regenerating re-reads the whole turn.
+- For a Carina answer, it counts the answering character's memories of that exchange.
+- For an established fact, it counts the memories each character was given of it.
+- Other staff messages are never turned into memories, so they have none.
 
-**What happens:**
-- The edited text replaces the original; there is no second copy kept (a swipe is the tool for keeping alternatives)
-- Timestamp, speaker and metadata are preserved
-- Every later model call reads the edited version — it becomes the truth of the record
-- A Staff announcement that carried a separate, plainer version for the models loses it: the models read precisely what you wrote
+If no connection profile is available to draw new memories with, the notice says so and the old memories stay as written.
 
-**"A model has already read this line."** The instant the editor opens, Quilltap consults its ledgers. If any model has been handed this line since it landed — a character answering it, the Commonplace Book reading the turn, a summary being folded, a title being considered — a yellow notice says so, and how many times. Your edit changes what every *future* call sees; it cannot unsay what was already said in answer to the old words. A character's reply that rested on your typo will go on resting on it until you regenerate or edit the reply as well. (When request logging is off, the notice counts the character lines written after yours instead, which is nearly always the same answer.)
+## Delete a message
 
-**"The Commonplace Book holds memories drawn from this."** If the old text has already furnished memories, a second notice gives the count, with a box — ticked by default — to **regenerate them on save**: the old memories are retired and fresh ones are drawn from the edited text in the background. Leave it unticked to keep the old memories as they stand. Which memories count depends on the line:
+1. Click the **trash** icon under the message.
+2. Confirm that you want to delete it.
+3. If the message produced memories, you may be asked what to do with them (see the next section).
 
-- An ordinary line of conversation — yours or a character's — counts the memories of **the whole turn** it belongs to (from your remark to the last reply before your next one), because the Commonplace Book reads and remembers a turn as one piece. Regenerating re-reads that turn.
-- A Carina answer counts the answerer's memories of that exchange.
-- An established fact counts the memories each character was given of it.
-- Other Staff announcements are never read for memories, so they have none.
+Deletion is permanent and cannot be undone. Deleting a character message deletes every swipe in its group, because you cannot delete a single swipe on its own. Replies that followed it stay in the chat, so the conversation may read oddly around the gap. Editing is usually better than deleting when you only want to change what was said.
 
-If no connection profile is at hand to draw fresh memories with, the notice says so and the old ones are left alone rather than discarded for nothing.
+### What happens to the memories
 
-**Use cases:**
-- Fix typos or errors — yours or a character's
-- Clarify what you meant, or add a forgotten detail
-- Adjust a character's voice, trim an overlong speech, or strike unwanted content
-- Correct a Staff announcement that got a detail wrong
+When the message you delete has memories attached, Quilltap uses your **Memory Cascade** settings. With the default setting, it asks you each time and shows these choices:
 
-### Delete Your Message
+- **Delete memories too** removes the memories along with the message.
+- **Keep memories** leaves the memories in place without a link to a source message.
+- **Delete and regenerate** removes the old memories and extracts new ones from the conversation as it now stands.
 
-Remove your message from the conversation:
+Tick **Remember this choice** to make your pick the new default. You can change it later in the **Memory Cascade** card. Click **Delete Message** to go ahead or **Cancel** to keep the message.
 
-1. Hover over your message
-2. Click **Delete** (trash icon)
-3. Confirm the deletion
+To change the defaults, open **Settings**, go to the **Context & Memory** group and open the **Memory Cascade** card. It has two menus. **When deleting a message:** (default **Ask every time**) offers **Ask every time**, **Always delete memories**, **Always keep memories** and **Delete and regenerate**. **When regenerating a response (swipe):** (default **Always delete memories**) offers the same choices except **Ask every time**, since a swipe never asks.
 
-**What happens:**
-- Message is permanently removed
-- Any response that followed may become orphaned
-- Cannot be undone
+## Resend your message
 
-**Memory handling:**
-If your message triggered memory extraction:
+**Resend** is available on your last message when no reply has followed it, or when the reply is blank because generation failed. This lets you recover from a failed turn.
 
-- You may be asked about associated memories
-- Choose to delete memories with the message or keep them
-- See [Memory Cascade](#memory-cascade-on-deletion) for details
+1. Click the **send** icon under your message.
+2. Quilltap removes any blank reply and your original message, and places the text back in the composer (the box you type in).
+3. Change the text if you like and send it again.
 
-### Resend Your Message
+## Regenerate a character message (swipes)
 
-Send the same message again:
+A swipe is an alternative version of a character's reply. Use one when the reply does not suit the character, you want to see a different approach, or the quality was poor. Each swipe is a new call to the model, so it uses tokens and may cost money on a paid provider.
 
-1. Hover over your message
-2. Click **Resend** (arrow icon)
-3. Message is copied to input field
-4. Optionally modify before sending
-5. Press Enter to send
+1. Click the **refresh** icon under the character's message.
+2. Wait while the new version is written. It appears word by word.
+3. Use the arrow icons to move between versions. A counter such as 2/3 shows your position.
 
-**What happens:**
-- Original message remains
-- You can edit before resending
-- Useful for trying different phrasings
+Details:
 
-**Special behavior:**
-- If there's a blank/failed response after the original, it may be removed
-- Helps recover from failed generations
+- The same character writes the new version, with their full personality, memories and the scene's context. In a multi-character chat the new version is still attributed to that character.
+- The original is kept, one swipe away. There is no limit on the number of swipes.
+- Only the version currently shown is used as context for later replies.
+- The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed. With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced.
+- If the provider returns nothing at all, for example because a content filter blocked it, no blank swipe is saved. The original stays as it was, and you are told the reply was empty.
 
-## Actions for Character Messages
+### What you see during a regeneration
 
-### Generate Swipe (Regenerate)
+- The old message dims and shows a plate reading **Regenerating...**
+- The new text streams in. The plate disappears as soon as there is text. Models that cannot stream deliver the whole reply at once, and the plate stays until it arrives.
+- A notice above the composer shows the stage, such as gathering memories and context, sending to the model, and then regenerating the reply.
+- The composer is shut and the message's icons are greyed out until the new version is saved. This prevents a message typed on top of a turn in flight, or a second regeneration of the same message.
+- If the character's model shows its thinking, that appears live too. See [Thinking Display](thinking-display.md).
 
-Get an alternative response:
+If the regeneration fails, because the provider refuses or stops responding, you get a notice, the old message is restored, and the composer opens again.
 
-1. Hover over the character's message
-2. Click **Regenerate** or **Swipe** (refresh icon)
-3. Character generates a new response
-4. New response appears, original is saved
+### Try uncensored
 
-**Swipe navigation:**
-- Arrow buttons appear to navigate between versions
-- All alternatives are kept
-- Switch freely between swipes
-- Current swipe position shown (e.g., "2 of 3")
+The shield icon, **Try uncensored**, regenerates the message exactly as the refresh icon does, but the Concierge sends it to the chat's uncensored provider instead of the character's usual one. Use it when the provider refused or softened a reply. The chat's moderation setting is not changed. The icon does not appear on a **Locked** chat. See [The Concierge](the-concierge.md).
 
-**What happens:**
-- The same character regenerates — in a multi-character scene the new version is spoken and attributed by the very character whose message you regenerated, with their full persona, memory, and the scene's context
-- The newest version is shown in place; the original is kept one swipe away in the same group
-- **What the Commonplace Book makes of it.** Under the usual setting (*When regenerating a response (swipe): Always delete memories*, or *Delete and regenerate*), the notes the character took from the line you replaced are torn out, and the exchange is read afresh with the new version standing in its place, so the character remembers what was *now* said rather than nothing at all. The Book always reads the newest version of a line; swiping back to an older one shows it to you but does not restore the notes it once inspired. Choose *Always keep memories* and the old notes stay where they are, with none taken from the new line
-- Should the provider return nothing at all — a content filter, a reply made entirely of reasoning, an understudy with nothing to say — no blank swipe is filed, the original line stays as it was (memories included), and the regeneration reports the empty reply
-- Token usage counts for each generation
+## Re-attribute a message
 
-#### Try Uncensored
+Re-attributing changes which character a message belongs to. Use it when the wrong character answered, or the reply suits someone else better.
 
-Beside the refresh icon, on a character's line, sits a small **shield** labelled *Try uncensored*. It re-rolls the line exactly as the refresh icon does — a new swipe, narrated as it arrives — except that the Concierge hands it to the uncensored desk rather than the character's usual provider. It is the remedy for a line the provider declined politely, or softened past usefulness. The chat's own posture is not changed. The shield is absent on a **Locked** chat. See [The Concierge](the-concierge.md).
+1. Click the **swap** icon under the message.
+2. In the **Re-attribute Message** window, pick another participant.
+3. Confirm.
 
-#### Watching a Regeneration Happen
+The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. The icon appears only when the chat has another participant to choose.
 
-A re-roll no longer asks you to take it on faith. From the moment you press the
-refresh icon until the new line is filed, the Salon reports itself in three
-places at once:
+To move many messages at once, use **Bulk Replace** (see below).
 
-- **The line being replaced dims**, greys, and wears a small plate reading
-  *Regenerating…* — a plain statement that what you are looking at is on its way
-  out and not to be trusted.
-- **The new line arrives in its place, word by word**, the instant the character
-  begins to speak. The plate withdraws the moment there is prose to read, so
-  there is never a blank gap between the old line and the new one. (A model that
-  declines to stream simply delivers the whole passage at once; the plate holds
-  until it does.)
-- **A notice above the composer** carries the stage of the business —
-  *Regenerating — gathering Riya's memories and context…*, then *…sending to
-  Riya…*, then *Regenerating Riya's reply…* — exactly as it does when a line is
-  spoken for the first time.
+## Save an image to a photo album
 
-While all this is going on the composer is **shut** and the message's own row of
-icons is **greyed out**. Neither is an oversight: a remark typed on top of a
-turn in flight, or a second re-roll pressed on a line already mid-replacement,
-is precisely the sort of accident that produces a transcript nobody can account
-for afterwards. Both open again the instant the new line is in the record.
+When a message has an image attached, the **bookmark** icon opens a window for keeping it.
 
-When the regeneration finishes, the version you just watched arrive is the
-version left on display — the swipe counter advances to it, and the line it
-replaced remains one swipe to the left.
+1. Pick the album. Your own persona's album is at the top and already chosen. Below it are the other characters in the chat, the project's album if it has one, each linked document store, and **Quilltap General** at the bottom.
+2. Add a caption if you like. If you leave it blank, the original generation notes are used.
+3. Click **Save**.
 
-If the character's model shows its thinking (see
-[Chat Settings](chat-settings.md), under Composer & Display), that too appears live while the re-roll runs.
+The image is linked into the album's `photos/` folder and indexed for search. Saving the same image to the same album twice is refused, with a note saying when it was first kept. Saving it to a different album works and does not duplicate the file on disk.
 
-Should the whole business fail — a provider that refuses, or one that accepts
-the request and then falls silent — you are told so in a notice, the old line is
-restored untouched, and the composer opens again.
+Many pictures in a chat are not attached to any message, such as story backgrounds and character portraits. Open **Gallery** in the sidebar's **Organize** drawer to reach those. See [Chat Gallery](chat-gallery.md).
 
-**Use cases:**
-- Response doesn't fit the character
-- Want to see different approaches
-- Response quality was poor
-- Looking for the perfect reaction
+## Actions that affect the whole chat
 
-### Navigate Swipes
+These are buttons in the chat sidebar, on the right of the Salon. Open the **Organize** drawer for **Export** and **Export Markdown**, and the **Edit Content** drawer for **Replace** and **Bulk Replace**.
 
-When a message has multiple versions:
+### Replace (search and replace)
 
-1. Look for arrow buttons on the message
-2. Click **left arrow** for previous swipe
-3. Click **right arrow** for next swipe
-4. Counter shows current position
+1. Open the **Edit Content** drawer and click **Replace**.
+2. In **Select Scope**, choose **Current Chat** or **All Chats for Character**.
+3. Enter the text to **Find** and the text to **Replace with**. Two checkboxes, **Include chat messages** and **Include memories**, choose what is searched.
+4. Review the **Preview**, then confirm with **Replace All**.
 
-**Tip:** All swipes are permanent — switching doesn't delete other versions.
+Use it to fix a repeated misspelling or change a name across the chat. When memories are included, Quilltap re-reads each changed memory so it is recalled with the new wording. If the embedding provider is unavailable at that moment, that memory is left unchanged and named in the list of errors.
 
-### Edit Character Message
+### Bulk Replace (bulk re-attribution)
 
-A character's line is edited exactly as your own is — see [Edit Any Line](#edit-any-line), including the notices about models that have already read it and memories it furnished.
+1. Open the **Edit Content** drawer and click **Bulk Replace**. The **Bulk Character Replace** window opens.
+2. Choose **Re-attribute from:** and **Re-attribute to:**.
+3. Under **Which messages?**, choose **AI responses only**, **User messages only** or **All messages**. The **Re-attribute from:** menu also offers **Unassigned (You)** for your own messages.
+4. Confirm.
 
-### Delete Character Message
+Memories linked to the changed messages are deleted, and a message tells you how many.
 
-Remove a character's message:
+### Export
 
-1. Hover over the message
-2. Click **Delete** (trash icon)
-3. Confirm deletion
+In the **Organize** drawer, **Export** downloads the chat as a SillyTavern-format `.jsonl` file named after the first character in the chat. It needs at least one character in the chat. **Export Markdown** downloads a readable transcript as a `.md` file. Neither is a full Quilltap backup. See [Chats](chats.md) for more on exporting and importing.
 
-**What happens:**
-- Message permanently removed
-- All swipes in the group are deleted
-- Conversation continues from remaining messages
+## If something goes wrong
 
-**Memory cascade:**
-- May prompt about associated memories
-- See [Memory Cascade](#memory-cascade-on-deletion) for details
+**I cannot edit a message.** Its icons are greyed out while it is being regenerated, so wait for that to finish. A collapsed staff announcement must be expanded first by clicking it. A pending Courier hand-off is answered by pasting, not editing (see [The Courier](the-courier.md)).
 
-### Save Image to a Photo Album
+**Regenerating gives almost the same reply.** The model's temperature may be low (temperature controls how varied a model's wording is). Raise it in the connection profile (see [Connection Profiles](connection-profiles.md)), or edit your previous message to give the character more direction.
 
-When a message has an image pinned beneath it — whether the Lantern just lit a new backdrop, Aurora unveiled a fresh portrait, a character offered an attached snapshot, or you yourself uploaded one — the toolbar gains a small bookmark. Press it, and a dialog presents itself:
+**I do not see swipe arrows.** The message has only one version. Regenerate it once to create a second.
 
-1. **Pick the album.** Your own persona's photo album sits at the top, already chosen for you. Beneath it you'll find each other character in the chat, the project's own album (if the project keeps one), every linked document store, and the universal "Quilltap General" cabinet at the foot of the list.
-2. **Add a caption, if you fancy.** A short remembrance — what you wanted to keep this image *for*. Left blank, the original generation notes stand in for you.
-3. **Press Save.** The image is hard-linked into the chosen album's `photos/` folder, indexed for search, and quietly retired from the perils of garbage collection.
+**I do not see the re-attribute icon.** The chat has no other participant to move the message to, or the message is not from a character.
 
-The same image saved twice into the same album is politely refused — you'll see a small note explaining when it was first kept. Save it to a different album and you'll have two records, both pointing at the same underlying bytes (Quilltap does not waste storage on duplication).
+**I do not see Resend.** A reply has already followed your message. Resend works only on your last message while it has no reply.
 
-This is the operator-facing twin of the characters' own `keep_image` tool; everything an LLM can preserve, you can now preserve too.
+**A character still acts on something I edited out.** Replies written before your edit are unchanged. Edit or regenerate those replies, and regenerate the memories in the editor notice.
 
-The same dialog has a second door. The ribbon's bookmark can only reach an image pinned beneath a message, and a great many of a conversation's pictures — a backdrop the Lantern painted quietly, a character's standing portrait — are pinned beneath nothing at all. The **Gallery** in the sidebar's Organize drawer lays out every picture in the conversation and offers this same album picker on each of them. See [The Chat Gallery](chat-gallery.md).
+**I cannot find a keyboard shortcut, a right-click menu, a Clear Chat button or a Regenerate button by the composer.** Quilltap has none of these for messages. Use the icon row under each message. To remove a whole chat, delete it from the chat list.
 
-### Reattribute Message (Multi-Character)
-
-Change which character "said" a message:
-
-1. Hover over the message
-2. Click **Reattribute** or find in more options
-3. Select a different character from the list
-4. Confirm the change
-
-**What happens:**
-- Message now appears from the selected character
-- Avatar and name update
-- Context for future messages reflects the change
-
-**Use cases:**
-- AI responded as wrong character
-- Response fits another character better
-- Correcting turn order mistakes
-- Reorganizing a scene
-
-**Requirements:**
-- Only available in multi-character chats
-- Target character must be in the chat
-
-## Swipe Groups
-
-### What Are Swipe Groups?
-
-A swipe group is a collection of alternative responses for the same prompt:
-
-- **Original Response** — First generated response
-- **Swipes** — Alternative versions created via regenerate
-- **All Preserved** — Every version is kept
-
-### Managing Swipes
-
-**Adding swipes:**
-- Click Regenerate to add another option
-- No limit on number of swipes
-
-**Viewing swipes:**
-- Use arrows to navigate
-- Position indicator shows current/total
-
-**Deleting swipes:**
-- Deleting the message deletes ALL swipes
-- Cannot delete individual swipes from a group
-
-### Swipe Best Practices
-
-- **Generate multiple** — Compare options before continuing
-- **Don't settle** — If none are right, edit or generate more
-- **Use for variety** — See different character interpretations
-- **Save good ones** — The current swipe is what's used for context
-
-## Memory Cascade on Deletion
-
-When deleting messages that have associated memories:
-
-### What Triggers Memory Cascade
-
-- Messages that were processed for memory extraction
-- Important facts or information in the message
-- Character knowledge derived from the message
-
-### Options Presented
-
-When deleting such messages, you may see:
-
-1. **Delete memories too** — Remove the memories with the message
-2. **Keep memories** — Preserve the memories even though message is gone
-3. **Ask every time** — Get prompted for each deletion (default)
-
-### Configuring Behavior
-
-Set your default preference in Settings:
-
-1. Go to **Settings** > **Context & Memory**
-2. Find **Memory Cascade** settings
-3. Choose default behavior for deletions
-
-## Bulk Actions
-
-### Search and Replace
-
-Find and replace text across all messages:
-
-1. Open chat action menu (three dots in header)
-2. Select **Search and Replace**
-3. Enter text to find
-4. Enter replacement text
-5. Preview changes
-6. Apply to selected or all messages
-
-**Use cases:**
-- Correct repeated spelling errors
-- Update character names
-- Fix terminology across conversation
-
-When memories are included, each altered memory is re-read by the Commonplace Book on the spot, so that a memory of "Lauren" is thereafter recalled as Lauren and not as the "Laura" it once was. Should the embedding provider be indisposed at that moment, the memory in question is left precisely as it was and named in the list of errors, rather than wearing new words over an old understanding.
-
-### Bulk Character Replace
-
-Reassign messages between characters:
-
-1. Open chat action menu
-2. Select **Bulk Character Replace** or similar
-3. Choose source character
-4. Choose destination character
-5. Preview and confirm
-
-**Use cases:**
-- Swap which character said what
-- Combine messages from removed character
-- Correct systematic attribution errors
-
-## Chat-Level Message Tools
-
-These operate on the chat as a whole:
-
-### Export Chat
-
-Save the conversation:
-
-1. Open chat action menu
-2. Select **Export**
-3. Choose format
-4. File downloads
-
-Includes all messages, swipes, and metadata.
-
-### Clear Chat
-
-Remove all messages (if available):
-
-1. Open chat action menu
-2. Select **Clear** or **Clear Messages**
-3. Confirm action
-4. All messages removed, chat remains
-
-**Warning:** This is permanent and removes all content.
-
-### Regenerate Last Response
-
-Quick action to regenerate the most recent character message:
-
-1. Look for regenerate button near input area
-2. Or use keyboard shortcut if configured
-3. Last character message regenerates
-
-Faster than finding the message and clicking regenerate.
-
-## Keyboard Shortcuts
-
-Common message action shortcuts (may vary by configuration):
-
-- **Ctrl/Cmd + E** — Edit selected message
-- **Delete** — Delete selected message (with confirmation)
-- **R** — Regenerate last response
-- **Left/Right Arrows** — Navigate swipes (when focused on a swipe group)
-
-Check Settings for your configured shortcuts.
-
-## Message Action Tips
-
-### For Roleplay Quality
-
-- **Regenerate freely** — Don't settle for mediocre responses
-- **Edit for polish** — Fine-tune good responses
-- **Reattribute carefully** — Ensure character voices match
-- **Delete sparingly** — Holes in context can confuse the AI
-
-### For Conversation Flow
-
-- **Use swipes** — Explore different directions
-- **Edit over delete** — Preserve context when possible
-- **Resend with tweaks** — Try different approaches to your message
-- **Check swipe history** — Good alternatives might be in earlier swipes
-
-### For Cost Management
-
-- **Regenerate strategically** — Each swipe uses tokens
-- **Edit instead of regenerate** — Minor fixes don't need new generation
-- **Delete rather than regenerate repeatedly** — Start fresh if nothing works
-
-### For Context Management
-
-- **Edited messages become "truth"** — AI sees edited version from then on, but replies already written to the old version are unchanged
-- **Regenerate memories after a meaningful edit** — otherwise the Commonplace Book remembers the old words
-- **Deleted messages create gaps** — Subsequent messages may not make sense
-- **Swipe selection matters** — Only current swipe is in context
-
-## Troubleshooting
-
-### Can't edit message
-
-**Causes:**
-- Message is currently being regenerated (its icons are greyed out)
-- A collapsed announcement chip — expand it first to reach its icons
-- A pending Courier hand-off, which is answered by pasting, not editing
-- UI issue
-
-**Solutions:**
-- Wait for the regeneration to finish
-- Click the chip to expand the announcement, then use its pencil
-- Refresh the page
-
-### Regenerate produces same response
-
-**Causes:**
-- Temperature set too low
-- Very specific prompt
-- Limited valid responses
-
-**Solutions:**
-- Adjust temperature in connection profile
-- Modify the prompt slightly
-- Edit your preceding message to give more direction
-
-### Swipe arrows not appearing
-
-**Causes:**
-- Only one version exists
-- UI not updated
-- Single-swipe message
-
-**Solutions:**
-- Generate a swipe first
-- Refresh the page
-- Check if message has alternatives
-
-### Reattribute option missing
-
-**Causes:**
-- Single-character chat
-- Only one character in chat
-- Message type doesn't support reattribution
-
-**Solutions:**
-- Only works in multi-character chats
-- Add another character to enable
-- Check message is from a character (not system)
-
-### Deleted message won't go away
-
-**Causes:**
-- Confirmation dialog waiting
-- Network issue
-- UI not refreshed
-
-**Solutions:**
-- Complete the confirmation
-- Check network and try again
-- Refresh the page
-
-### Edit not saving
-
-**Causes:**
-- Network issue
-- Validation error
-- Concurrent edit
-
-**Solutions:**
-- Check network connection
-- Try simpler edit
-- Refresh and try again
+**Deleting a message left the story confused.** Later messages may refer to what you deleted. Edit the surrounding messages, or use **Replace** to fix names and terms.
 
 ## In-Chat Navigation
 
@@ -512,6 +205,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 - [Chats Overview](chats.md) — Basic chat functionality
 - [Multi-Character Chats](chat-multi-character.md) — Group conversations
-- [Turn Manager](chat-turn-manager.md) — Turn-based chat flow
-- [Chat Sidebar](chat-participants.md) — Managing participants and per-chat settings
+- [Chat Sidebar](chat-participants.md) — The drawers that hold the whole-chat actions
 - [Chat Settings](chat-settings.md) — Memory and other settings
+- [Chat Gallery](chat-gallery.md) — Every image in a chat
+- [The Concierge](the-concierge.md) — Refusals and the uncensored provider

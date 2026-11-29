@@ -6,495 +6,228 @@ url: /settings?section=appearance
 
 > **[Open this page in Quilltap](/settings?section=appearance)**
 
-Themes control the overall look and feel of Quilltap, including colors, fonts, and visual styling. You can switch between the built-in default theme, the themes that ship with Quilltap, and custom themes installed as `.qtap-theme` bundles, and customize your preferred color mode (light, dark, or system).
+A theme sets how Quilltap looks: its colors, fonts, spacing, and in some themes its icons and page backgrounds. You can switch between the built-in Default theme, the themes that ship with Quilltap, themes you install from a file or a registry, and themes you make yourself. Separately, you choose a color mode: light, dark, or follow your computer.
 
-## What Are Themes?
+This page covers choosing, previewing, installing, exporting and removing themes, and what a theme file contains. To build a theme of your own, see [Calliope's Atelier](theme-editor.md) and [Making a Theme](making-a-theme.md). For the quick switcher on the rail, see [Theme Quick-Switcher](theme-quick-switcher.md).
 
-A theme is a complete visual design for Quilltap that includes:
+## Where to manage themes
 
-- **Color scheme** — Primary, secondary, accent, and background colors for light and dark modes
-- **Typography** — Font families used for headings and body text
-- **Component styles** — Visual appearance of buttons, cards, inputs, and other UI elements
-- **Icon overrides** — Custom glyphs replacing any of the application's standard icons (`.qtap-theme` bundles only)
-- **Dark mode support** — Some themes provide separate styling for light and dark modes
+Open **Settings** and go to the **Appearance** group. The page has these parts:
 
-Quilltap comes with a built-in default theme and a small wardrobe of bundled themes, and can be extended with custom themes uploaded as `.qtap-theme` bundles.
+- **Color Mode** has three buttons: **Light**, **Dark** and **System**.
+- **Theme** shows a card for each theme, plus the **Design a theme** and **Install Theme** buttons.
+- **Garments Left at the Door** appears only when a theme was found that cannot be used (see below).
+- **Browse Themes** is a collapsed section for finding themes in registries.
 
-## Available Themes
+Settings → Appearance also holds other cards, such as Calliope and Avatar Settings. They are covered in [Appearance Settings](appearance-settings.md).
 
-### Default Theme
+## Choose a theme
 
-Quilltap includes a carefully designed default theme featuring:
+1. Open **Settings** and go to the **Appearance** group.
+2. In the **Theme** section, click a theme card.
 
-- A clean, professional color palette
-- Excellent readability in both light and dark modes
-- Consistent component styling
-- Optimized for creative work and long writing sessions
+The change applies at once. The active card shows an **Active** badge. Each card shows the theme's name, a short description, a source badge (**Built-in** for Default, **Bundle** for every other theme, including the ones that ship with Quilltap), a **Light** badge, and a **Dark** badge if the theme has a dark mode.
 
-The default theme is always available and serves as a fallback if no other theme is selected.
+A faster way is **Studio** on the rail, then **Theme…**. See [Theme Quick-Switcher](theme-quick-switcher.md).
 
-### Themes Tailored for an Earlier Quilltap
+Your choice is saved by Quilltap, so it is still in force the next time you open it.
 
-The present establishment wears one cut of theme only: the `.qtap-theme` bundle of the current format (its `theme.json` says `"formatVersion": 2`). Two older garments are no longer admitted:
+## Choose a color mode
 
-- **A version 1 bundle** — one installed under an earlier Quilltap, whose manifest carried its colours inline or declared `"formatVersion": 1`.
-- **A theme supplied by a plugin** — the plugin itself still loads and goes on doing whatever else it does; only its theme is turned away.
+Color mode decides whether the theme's light or dark colors are used.
 
-Neither is registered, and neither is deleted on your behalf. Instead each is listed on the Appearance card under **Garments Left at the Door**, with its name, the version or plugin it came from, a word of explanation, and a button to this page. A version 1 bundle also wears an **Uninstall** button, should you care to clear it from the cloakroom; a plugin's theme departs when you remove the plugin from the Plugins card.
+- **Light**: bright background, dark text. Suits a well-lit room.
+- **Dark**: dark background, light text. Suits low light, and many people prefer it all the time.
+- **System**: follows your computer's setting and switches when your computer does. The button shows the mode currently in effect, for example "System (dark)". This is the usual choice.
 
-**If your chosen theme was one of these**, Quilltap returns quietly to the Default theme and says so once, in a notice at the corner of the screen. Pick another theme from the shelf whenever you please; your colour mode is untouched.
+The same three choices are at the bottom of the Theme picker on the rail.
 
-**To wear such a theme again**, it must be remade in the current format — its author is the best person for the job. To start one of your own, open [Calliope's Atelier](theme-editor.md) (**Settings → Appearance → Design a theme**) and begin a new draft, or copy any theme you have.
+A theme can say it has no dark mode. Then the card shows only a **Light** badge, and the preview window offers only light. Even so, if your color mode resolves to dark, Quilltap shows the theme's dark values where it has them and the Default's dark values where it does not, so the interface stays readable.
 
-### Theme Bundles (.qtap-theme)
+## Preview a theme
 
-Theme bundles are a simpler way to distribute and install themes. A `.qtap-theme` file is a zip archive containing:
+Every theme card has a **Preview** button. It opens a full-page window so you can judge a theme before you apply it. The window shows:
 
-- **theme.json** — The theme manifest: name, version, author and which files the bundle holds
-- **tokens.json** — The design tokens: colours, fonts, spacing and the like, for light and dark
-- **CSS files** — Optional style overrides
-- **Font files** — Custom fonts (.woff2, .ttf, etc.)
-- **Image assets** — Preview images and other assets
+- a banner in the theme's own background color, with lettering that adjusts for contrast;
+- a **Light** / **Dark** switch (only **Light** for a theme with no dark mode);
+- a sampler of headings, buttons, inputs, badges and a card in the theme's colors and fonts;
+- a gallery of the theme's images, including any page backgrounds, or a note that it has none;
+- a sheet of the theme's custom icons, each shown four ways (normal, muted, hovered, and on a colored button), or a note that it replaces none.
 
-Theme bundles require no build tools, npm packages, or JavaScript code -- they are purely declarative, containing only static assets and configuration.
+At the top you can choose **Apply**, **Export**, or, for a theme you installed that is not in use, **Uninstall**. Close the window with the **×**, the Escape key, or a click outside it. Nothing changes until you press **Apply**.
 
-#### Installing a Theme Bundle
+## Install a theme from a file
 
-1. Click **Settings** on the rail
-2. Go to the **Appearance** tab
-3. Click the **Install Theme** button
-4. Select a `.qtap-theme` file from your computer
-5. The theme appears in your theme list immediately
+Themes are shared as `.qtap-theme` files. A `.qtap-theme` file is a zip archive of plain data: no program code is run. It holds:
 
-A bundle's manifest may name its styles, tokens, preview image, fonts and icons only by relative paths that stay inside the bundle. A registry that publishes a signing key has its index and signed bundles verified, and an install whose signature does not check out is refused. Installing a theme by URL, like importing an image by URL, fetches only from public http(s) addresses and within sensible size limits. A bundle tailored for an earlier Quilltap is turned away at the door, with the same explanation the Appearance card gives, before anything is written; a registry theme that declares itself of an earlier format is simply not offered.
+- `theme.json`, the name, version, author and list of files;
+- `tokens.json`, the design values (colors, fonts, spacing) for light and dark;
+- optional style rules, fonts, images and icons.
 
-#### Uninstalling a Theme Bundle
+To install one:
 
-Bundle themes can be uninstalled from the Appearance settings:
+1. Open **Settings** and go to the **Appearance** group.
+2. In the **Theme** section, click **Install Theme**.
+3. Choose the `.qtap-theme` file.
 
-1. Find the bundle theme in your theme list (marked with a "Bundle" badge)
-2. Click its **Preview** button to open the preview window
-3. Click the trash icon to uninstall
-4. The theme is removed from your system
+A message tells you whether it installed. The new theme appears in the list at once.
 
-Note: The built-in default theme cannot be uninstalled. A bundle made for an earlier Quilltap is uninstalled from the **Garments Left at the Door** list instead.
+Quilltap checks every bundle before it installs anything. A bundle is refused, with the reason shown, if it is too large (50 MB in total, 10 MB for any one file, 200 files), contains files outside its own folder or symbolic links, or is not in the current format.
 
-#### Exporting a Theme
+## Install a theme from a registry
 
-Any bundle theme on the shelf can be exported as a `.qtap-theme` bundle, exactly as it was installed (the built-in default, having no bundle of its own, cannot):
+A registry is a web-hosted list of themes you can browse and install.
 
-1. Find the theme in your theme list
-2. Click its **Preview** button to open the preview window
-3. Click the download/export icon
-4. Save the `.qtap-theme` file to your computer
-5. Share it with others or use it as a starting point for a new theme
+1. Open **Settings** and go to the **Appearance** group.
+2. Expand **Browse Themes** and wait for the list to load. **Refresh** reloads the registries.
+3. Search by name, description, tag or author.
+4. Click **Install** on a theme. Themes you already have show **Installed**. Themes marked **Incompatible** cannot be installed on this version of Quilltap.
 
-## Color Modes
+A **Verified** badge means the theme's signature matched the registry's public key. A bundle whose signature fails the check is refused.
 
-In addition to choosing a theme, you can select your preferred **color mode**:
+To add another registry, use **Add Source**: give it a name and a web address, and optionally a public key for signature checking. Each source in the list has a remove button. You can also manage registries from the command line (see below).
 
-### Light Mode
+## Uninstall a theme
 
-- Bright background with dark text
-- Better for well-lit environments
-- Reduces eye strain in daylight
-- Use when you prefer a clean, bright interface
+1. Click **Preview** on the theme's card.
+2. Click **Uninstall**.
 
-### Dark Mode
+You cannot uninstall the theme that is currently active, the built-in Default, or a theme supplied by a plugin. Switch to another theme first.
 
-- Dark background with light text
-- Better for low-light environments
-- Reduces blue light exposure
-- Use when you prefer a darker interface for evening work
+## Export a theme
 
-### System Mode
+To share a theme or keep a copy:
 
-- Automatically matches your operating system preference
-- Switches when your OS switches between light and dark
-- No manual switching needed
-- Recommended for most users
+1. Click **Preview** on the theme's card.
+2. Click **Export**.
+3. Save the `.qtap-theme` file.
 
-## Changing Your Theme
+This works for any theme installed from a bundle, and gives you the bundle as installed. The built-in Default has no bundle, so there is nothing to export for it: its **Export** button is shown, but pressing it gives an error. To export a theme you are building, use **Export theme** or **Export draft** in the Atelier instead (see [Calliope's Atelier](theme-editor.md)).
 
-### Quick Theme Switcher
+## Themes made for an earlier Quilltap
 
-The theme picker is always at hand, and needs no enabling:
+Quilltap accepts only the current theme format (`"formatVersion": 2` in `theme.json`). Two kinds of theme are no longer accepted:
 
-1. Open **Studio** and choose **Theme…**
-2. See all available themes with colour previews
-3. Select a theme from the list
-4. Your theme changes instantly
-5. Below the themes, choose light, dark or system colour mode
+- a bundle in the old version 1 format;
+- a theme supplied by a plugin. The plugin itself still works; only its theme is turned away.
 
-### Through Settings
+These are not deleted. They are listed under **Garments Left at the Door** on the Appearance page, with the theme's name, where it came from, and a short explanation. A version 1 bundle also has an **Uninstall** button there. A plugin's theme goes away when you remove the plugin on the Plugins card.
 
-You can also change themes in the Appearance settings:
+If the theme you were wearing was one of these, Quilltap switches to Default and shows a notice once. Your color mode is not affected. To use such a theme again, it has to be remade in the current format, ideally by its author. You can also start a fresh draft in the Atelier, copying any theme you have.
 
-1. Click **Settings** on the rail
-2. Go to the **Appearance** tab
-3. In the **Theme Selection** section, choose your preferred theme
-4. See a preview of the selected theme
-5. Changes apply immediately
+## What a theme sets
 
-### Theme Picker Features
+A theme only needs to state what it changes. Anything it leaves out keeps the Default value. Themes can set:
 
-- **Color previews** — See the theme's primary colors before switching
-- **Font preview** — Theme names display in the theme's heading font
-- **Current theme indicator** — The active theme shows a checkmark
-- **Color mode options** — Quick access to light/dark/system modes
-- **Instant switching** — Changes apply immediately
-- **Mobile friendly** — Works on all screen sizes
+- **Colors** for light and dark: background, text, primary and secondary colors, accent, muted tones, the destructive (danger) color, and success, warning and info colors.
+- **Fonts** for headings, body text and code. A theme's fonts load automatically when you select it; until they load, a fallback font is used.
+- **Shape and spacing**: corner radii, shadows, padding, and a Density setting (compact or comfortable).
+- **Component styles** for buttons, cards, chat bubbles and so on, plus optional style rules of the author's own.
+- **Icons** and **page backgrounds** (below).
 
-## Understanding Your Theme
+The bundled themes are held to the WCAG 2.2 AA legibility standard in each mode: ordinary text has at least a 4.5 to 1 contrast ratio against its background, and focus outlines at least 3 to 1. Themes you make are only checked as a warning; see [Calliope's Atelier](theme-editor.md).
 
-### Color Scheme
+## Custom icons
 
-Each theme includes colors for:
+A theme can replace any of Quilltap's icons with its own artwork. To see the full list of icon names, open the **Icons** section in the Atelier. The bundled Madman's Box theme replaces every icon and is a good example.
 
-- **Background** — The main background color for pages and components
-- **Foreground** — Text and primary content color
-- **Primary** — Accent color for important UI elements, buttons, links, and the filled portion of sliders
-- **Secondary** — Additional accent color for supporting elements
-- **Accent** — Highlight color for special elements
-- **Muted** — Subtle colors for borders, dividers, and less important content
-- **Destructive** — Warning/danger color for actions like delete
-- **Success, Warning, Info** — Semantic colors for feedback messages
-
-### Light and Dark Mode Support
-
-Themes provide colors for both modes:
-
-- **Light mode colors** — Optimized for bright backgrounds
-- **Dark mode colors** — Optimized for dark backgrounds
-
-When you switch your color mode, the same theme's colors for that mode apply automatically.
-
-### Legibility under every lamp
-
-Every bundled theme is held to the same standard of legibility (WCAG 2.2 AA) in
-each of its modes: ordinary text stands at least 4.5 times brighter (or darker)
-than whatever it sits upon, and a focus ring at least three times. Where a theme
-paints a row in its **Accent** colour on hover — a settings toggle, a storyteller
-mode, a dialog's close cross — the words upon it change to the accent's own
-partner colour, so a gilded Art Deco or Great Estate highlight never swallows
-the label it is meant to flatter. Secondary text inside a notice (a warning, an
-error, a bit of good news) takes the notice's own colour, and any link within it
-is underlined rather than left to be told apart by hue alone.
-
-The little coloured labels that festoon the place — a character's badge, a tag,
-a memory, a "related" or "manual" marker, the success and warning pills in the
-Scriptorium — are inked a shade deeper in light mode (and a shade brighter in
-dark) than they once were, so each reads at that same 4.5 against its card.
-A switch that stands **off** now wears a fine outline round its track, rather
-than fading into the card like a ghost at a séance, and the theme cards on this
-very page pick a dark or a light hand for their lettering by which of the two
-actually stands out, not by guesswork.
-
-Should the window be drawn very narrow, or the text enlarged to twice its size,
-the formatting toolbar and the buttons along a character's header fold onto a
-second line rather than slipping off the edge.
-
-### Typography
-
-Themes specify:
-
-- **Heading font** — For titles and section headers
-- **Body font** — For regular text and content
-- **Monospace font** — For code and technical text
-
-Custom fonts are loaded automatically when you select a theme.
-
-## Managing Themes in Settings
-
-### Appearance Settings
-
-The **Appearance** group in Settings gives you full control:
-
-- **Theme Selection** — Choose from the default, the bundled themes and any you have installed
-- **Garments Left at the Door** — Themes made for an earlier Quilltap, with an explanation and, for bundles, an Uninstall button
-- **Theme Preview** — See how each theme looks
-- **Color Mode** — Light, Dark, or System preference
-- **Theme picker** — Always available as Studio → Theme…
-
-### Theme Details
-
-For each theme, you can see:
-
-- **Theme name** — The display name of the theme
-- **Description** — What makes this theme unique
-- **Color preview** — Sample colors in the theme's palette
-- **Dark mode support** — Whether the theme supports dark mode
-- **Active indicator** — Shows which theme is currently active
-
-### Previewing a Theme
-
-Every theme on the shelf wears a small **Preview** button, and pressing it throws open a full-page viewing window — a proper showroom rather than a keyhole. Within, you will find:
-
-- **A banner in the theme's own livery** — the theme's background color, with the lettering automatically set to whichever shade (ivory or ink) reads most legibly against it. No more squinting at pale text on a brilliant ground.
-- **A Light / Dark switch** — flip between the two to see how the theme comports itself in either light. (Themes that keep no evening wardrobe show only the Light setting.)
-- **A live sampler** — genuine headings, buttons, inputs, badges, and a card, all dressed in the theme's colors and fonts, so you may judge the cut before committing.
-- **A gallery of the theme's bundled images** — any preview image and the backdrops it hangs in Quilltap's principal halls, arranged alphabetically over a faint checkerboard so transparent artwork reads clearly. A theme that bundles no imagery simply says so.
-- **A sheet of the theme's re-cut icons** — should the theme replace any of Quilltap's standard glyphs, each appears here in four guises (ordinary, muted, hovered, and set upon a colored button), with its name printed beneath in plain type for easy copying. A theme that leaves the icons alone says as much.
-
-From the banner you may **Apply** the theme outright, **Export** it as a `.qtap-theme` bundle, or — for bundle themes not presently in use — **Uninstall** it. Close the window by the **×**, the Escape key, or a click upon the surrounding gloom; nothing is committed until you press **Apply**.
-
-## Color Modes Explained
-
-### System Mode (Recommended)
-
-- **What it does** — Follows your computer's light/dark preference
-- **When to use** — Most of the time; best for automatic consistency
-- **How it works** — Quilltap detects your OS preference and switches automatically
-- **Mobile** — Most phones default to light mode during day, dark at night
-
-### Light Mode
-
-- **When to use** — During daytime or in well-lit environments
-- **Advantages** — Bright, clear interface; reduced eye strain in daylight
-- **Note** — May cause glare on dark screens or in dim lighting
-
-### Dark Mode
-
-- **When to use** — At night or in low-light environments
-- **Advantages** — Reduced blue light; comfortable for evening use
-- **Note** — Some users prefer it all the time for comfort
-
-## Custom Themes
-
-### Installing Theme Bundles
-
-The simplest way to install a custom theme:
-
-1. Obtain a `.qtap-theme` file
-2. Open **Settings** > **Appearance**
-3. Click **Install Theme** and select the file
-4. The theme is instantly available
-
-### Creating Your Own Theme
-
-The way in is [Calliope's Atelier](theme-editor.md) (**Settings → Appearance → Design a theme**): start from a blank canvas or a copy of any theme you have, choose its colours while the whole of Quilltap wears the result, ask Calliope herself for a hand, and install it with a press of a button. [Making a Theme](making-a-theme.md) walks the whole road, one step at a time. Should you prefer a text editor for some of the work, the same blank theme can be had at the command line:
-
-```bash
-npx quilltap themes create "My Theme"
-```
-
-This writes a directory, `./my-theme/`, holding `theme.json` (the particulars of the thing) and `tokens.json` (its palette, its type and its proportions) — precisely the pair a new draft in the Atelier begins with, and no build tools, npm packages or TypeScript anywhere about it. Both files name their published schema, so any editor of modern habits will complete and correct each field as you type; a `styles.css`, for the flourishes no token covers, may be added and named in `theme.json` as `stylesPath`. Check your work with `npx quilltap themes validate ./my-theme`, zip the directory's contents as `my-theme.qtap-theme`, and either install it or open it in the Atelier with **Open a theme file** to carry on there.
-
-A theme states only what it changes; everything it leaves unsaid keeps the house default. Your stylesheet is written without the theme's name — Quilltap confines every rule to your theme when it loads it — and it should address the hooks the house publishes for the purpose rather than whatever happens to be lying about in the markup, for the latter is apt to be moved without notice. The validator will point out, by file and line, any rule that has strayed. The full authoring guide, the catalogue of tokens and the catalogue of hooks are kept in the developer documentation as `THEME_DEVELOPMENT.md`, `THEME_TOKENS.md` and `THEME_HOOKS.md`.
-
-### Custom Icons
-
-Beyond the customary palette and typography, `.qtap-theme` bundles may declare their own icon artwork — replacing any of the application's eighty standard glyphs with designs of the author's own devising. When the theme is active, the substitution is instantaneous and entirely silent: no reload, no ceremony, simply a different glyph appearing in the expected place.
-
-For a demonstration of the form taken to its logical conclusion, activate the bundled **Madman's Box** theme: every last glyph in the house has been re-cut to its specifications — brass clockwork, sharp corners, and not a rounded cap in sight.
-
-#### Declaring Icon Overrides
-
-In your `theme.json`, add an `icons` record mapping each icon's name to a bundle-relative asset path:
+In `theme.json`, an `icons` record maps an icon name to a file inside the bundle:
 
 ```json
 {
   "icons": {
     "brand":    "icons/brand.webp",
     "settings": "icons/settings.svg",
-    "wardrobe": "icons/wardrobe.svg",
     "help":     "icons/help.svg"
   }
 }
 ```
 
-Names must correspond to entries in Quilltap's canonical icon list — the complete catalogue appears in the Atelier's **Icons** section, searchable by name, and in the developer documentation's `ICON_INVENTORY.md`. Icons not declared in the map are left at their defaults; the entire list need not be addressed, only those whose default glyph the theme wishes to improve upon.
+Icons not listed keep the Quilltap default. The file type decides how the icon is drawn:
 
-#### Two Modes of Replacement
+- **`.svg`** is drawn in the color of the surrounding text, so it follows hover, muted and disabled colors like a normal icon. Draw it in one color.
+- **`.webp`** is shown exactly as made, in its own colors.
 
-The file format governs how the replacement is rendered:
+Only `.svg` and `.webp` are accepted, an unknown icon name is an error, and paths must stay inside the bundle. The `brand` icon follows the same rule: an SVG logo takes the surrounding color, a WebP logo keeps its own.
 
-- **`.svg` files** are painted in *mask mode*: the glyph is tinted by the surrounding text colour (`currentColor`). Ideal for clean monochrome line drawings that should harmonise with the theme's foreground, active, or muted states — the icon responds to hover and disabled colouring exactly as a stock glyph would. Passing splendidly in polite society, one might say.
-- **`.webp` files** (and other non-SVG formats) are displayed in *image mode*: the artwork is shown exactly as authored, colours unchanged by the interface. Well-suited to icons that carry their own palette — a brass-inlaid quill, a hand-lettered monogram, or an illustration that must retain its specific hue regardless of what the surrounding typography is doing.
+## Page backgrounds
 
-The `brand` icon obeys the same rule as the rest of the company: an `.svg` brand mark is tinted along with everything else, while a `.webp` brand mark keeps its own colours. Should your masthead insist upon arriving in full regalia — gilt, enamel, and all — supply it as `.webp`; supply it as `.svg` and it will dress to match the room.
-
-#### Validating Icon Overrides
-
-The `npx quilltap themes validate` command checks the `icons` block as part of its inspection — it confirms that every name is one of Quilltap's own icons, that every asset ends in `.svg` or `.webp`, and that every path stays politely inside the bundle. A name the house does not recognise is an error, not a shrug, so a misspelt glyph is caught before it can sulk unseen.
-
-### Page Backgrounds
-
-Each of Quilltap's principal halls keeps a faint backdrop behind its furniture — Aurora has its portrait gallery, the Salon its parlour, the Scriptorium its stacks, and so on, with the Settings page changing its scene to suit whichever group is presently in hand. Like the icons, these backdrops are yours to redress. A theme may hang its own painting in any of these rooms, or strip the walls bare entirely, and the swap is as silent and immediate as the rest.
-
-#### Declaring Background Overrides
-
-In your `theme.json`, add a `subsystems` record. Each key names a Quilltap subsystem; each value supplies a `backgroundImage` pointing at a bundle-relative asset:
+Each main area of Quilltap (a subsystem) can show a faint background picture. A theme can replace these or turn them off. In `theme.json`, add a `subsystems` record. Each key is a subsystem id: `foundry`, `aurora`, `forge`, `salon`, `commonplace-book` (note the hyphen), `prospero`, `concierge`, `calliope`, `lantern`, `pascal`, `saquel`, `brahma` or `scriptorium`. Each value points at an image inside the bundle:
 
 ```json
 {
   "subsystems": {
-    "aurora":           { "backgroundImage": "textures/aurora-bg.webp" },
-    "prospero":         { "backgroundImage": "textures/prospero-bg.webp" },
-    "salon":            { "backgroundImage": "textures/salon-bg.webp" },
-    "commonplace-book": { "backgroundImage": "textures/commonplace-book-bg.webp" },
-    "scriptorium":      { "backgroundImage": "textures/scriptorium-bg.webp" },
-    "lantern":          { "backgroundImage": "textures/lantern-bg.webp" }
+    "aurora": { "backgroundImage": "textures/aurora-bg.webp" },
+    "salon":  { "backgroundImage": "none" }
   }
 }
 ```
 
-The subsystem keys are Quilltap's own — `aurora` (Characters), `prospero` (Projects), `salon` (Chats), `commonplace-book` (Files; note the hyphen), `scriptorium` (Document Stores), and `lantern` (Photos), among others. Only the rooms you name are re-papered; any subsystem left unmentioned keeps the house default, so a theme need address only those backdrops it wishes to improve upon.
+The value `"none"` removes the background for that area completely. A subsystem you do not mention keeps the default. The path must be inside the bundle: a path starting with `/` or an `http(s)://` address is refused. The image is drawn at low opacity behind the page, so a soft, quiet image works best. In the Atelier, the **Subsystems and details** section sets these without editing files.
 
-Paths are bundle-relative (`textures/…`) and resolve to the theme's own assets exactly as icon paths do; a theme may not send out for its pictures, so a rooted `/path` or an `http(s)://` address is refused. The art is painted at a polite low opacity behind the page's contents, so a sympathetic, unhurried image serves best.
+## Make your own theme
 
-#### Suppressing a Background
+Use the Atelier: open **Studio** and choose **The Atelier**, or click **Design a theme** on the Appearance page. See [Making a Theme](making-a-theme.md) for a guided walk-through.
 
-To leave a particular room's walls bare — no backdrop at all — set the value to the sentinel `"none"`:
-
-```json
-"subsystems": {
-  "salon": { "backgroundImage": "none" }
-}
-```
-
-Quilltap then renders that page with no story background whatsoever, rather than falling through to the stock image.
-
-For a worked example, activate the bundled **Madman's Box** theme, which dresses its principal halls in walnut and brass to match the rest of its furnishings.
-
-### Managing Themes via CLI
-
-The `quilltap themes` CLI provides commands for managing theme bundles from the terminal:
+If you prefer a text editor, this command writes a blank theme folder:
 
 ```bash
-# List all installed themes
-npx quilltap themes list
+npx quilltap themes create "My Theme"
+```
 
-# Validate a .qtap-theme file (or a bundle directory) before installing
-npx quilltap themes validate my-theme.qtap-theme
-npx quilltap themes validate ./my-theme
+It creates `./my-theme/` containing `theme.json` and `tokens.json`, the same pair a new Atelier draft starts with. Both name a published schema, so most editors will complete and check the fields. An optional `styles.css` can hold rules no token covers; name it as `stylesPath` in `theme.json`. Write your rules against the documented hooks, without naming your theme: Quilltap confines each rule to your theme when it loads it.
 
-# Install a .qtap-theme bundle
-npx quilltap themes install my-theme.qtap-theme
+To check your work, run `npx quilltap themes validate ./my-theme`. Then zip the folder's contents as `my-theme.qtap-theme` and either install it or open it in the Atelier with **Open a theme file**. The developer documentation files `THEME_DEVELOPMENT.md`, `THEME_TOKENS.md` and `THEME_HOOKS.md` list every token and hook.
 
-# Install from a URL
-npx quilltap themes install https://example.com/my-theme.qtap-theme
+## Manage themes from the command line
 
-# Uninstall a bundle theme
+```bash
+npx quilltap themes list                         # installed themes
+npx quilltap themes validate my-theme.qtap-theme # or a folder; installs nothing
+npx quilltap themes install my-theme.qtap-theme  # or an https:// address
 npx quilltap themes uninstall my-theme
-
-# Export any theme as a .qtap-theme file
 npx quilltap themes export earl-grey --output ./my-export.qtap-theme
-
-# Write a blank theme bundle to ./sunset/
-npx quilltap themes create sunset
+npx quilltap themes create sunset                # writes ./sunset/
 ```
 
-The `validate` command runs the very inspection the application itself performs — structure, file types, size limits, the manifest, every token and value, and the stylesheet — without installing anything. It reports, with file and line, whatever an install would refuse and whatever merely deserves a raised eyebrow. A bundle made for an earlier Quilltap is turned away here as it would be at the door. Use it before distributing your work.
+`validate` runs the same checks the app runs on install and reports each problem with its file and line. A bundle in the old format is refused here too. Installing from an address fetches only from public http(s) addresses and within size limits.
 
-### Theme Registries
-
-Theme registries are remote indexes of themes that you can browse, search, and install from. Think of them as curated theme catalogs.
-
-#### Browsing Themes in the UI
-
-1. Open **Settings** > **Appearance**
-2. Scroll down to the **Browse Themes** section
-3. Search for themes by name, tag, or description
-4. Click **Install** on any theme to download and install it
-5. Verified themes show a checkmark badge (signature verified against the registry's public key)
-
-#### Managing Registries via CLI
+### Registries from the command line
 
 ```bash
-# List configured registries
 npx quilltap themes registry list
-
-# Add a registry source
 npx quilltap themes registry add https://example.com/registry.json --name "My Registry"
-
-# Add a registry with signature verification
 npx quilltap themes registry add https://example.com/registry.json --key ed25519:BASE64KEY
-
-# Remove a registry
 npx quilltap themes registry remove "My Registry"
-
-# Refresh all registry indexes
 npx quilltap themes registry refresh
-
-# Search for themes across registries
 npx quilltap themes search "dark modern"
-
-# Check for theme updates
-npx quilltap themes update
-
-# Update a specific theme
-npx quilltap themes update my-theme
+npx quilltap themes update                       # check all; add a name for one theme
 ```
 
-#### For Registry Operators
-
-If you host your own theme registry, the CLI provides tools for signing:
+People who host a registry can sign it:
 
 ```bash
-# Generate an Ed25519 keypair
 npx quilltap themes registry keygen --output ./keys
-
-# Sign a registry directory
 npx quilltap themes registry sign ./my-registry --key ed25519:PRIVATE_KEY
 ```
 
-Registry indexes are JSON files listing available themes with download URLs, SHA-256 hashes, and optional Ed25519 signatures for integrity verification.
+A registry index is a JSON file listing themes with download addresses, SHA-256 hashes and optional signatures.
 
-## Tips for Theme Selection
+## If something goes wrong
 
-1. **Try different themes** — Spend time with each to find your favorite
-2. **Consider color mode** — Choose light for daytime, dark for evening, system for automatic
-3. **Test readability** — Make sure text is easy to read in your preferred theme
-4. **Match your workflow** — Some themes may feel better for different types of work
-5. **Use the theme picker** — Open **Studio** and choose **Theme…** when you like switching themes frequently
-6. **Adjust sidebar width** — Combined with theme changes, this can transform your interface
+**A theme is not in the list.** Look under **Garments Left at the Door**: themes in the old format and plugin themes are listed there. If you just installed a file, read the message under the **Theme** heading; a failed install gives the reason.
 
-## Theme Persistence
+**My theme went back to Default.** The theme can no longer be loaded: it was uninstalled, or it is in the old format. Quilltap tells you once and keeps using Default until you choose another.
 
-Your theme choices are saved automatically:
+**Installing failed.** The message gives the reason. The usual ones are a file over the size limits, a bundle in the old format, or a bundle with a bad manifest. Run `npx quilltap themes validate` on it for the exact line.
 
-- **Theme preference** — Your selected theme is remembered
-- **Color mode preference** — Light/dark/system choice is saved
-- **Quick-switcher setting** — Whether it's enabled is remembered
-- **Cross-device** — Preferences sync across devices when logged in
+**The colors look wrong.** Check the color mode: in **System** mode the result depends on your computer's setting. Then check that the theme you meant is the **Active** one.
 
-Every time you log in, Quilltap remembers your theme selections.
+**The fonts look different.** A theme's fonts take a moment to load. If they fail to load, a fallback font is used. Reload the page.
 
-## Troubleshooting Themes
+**My choice does not stick.** Quilltap shows an error message if it could not save your preference. Check that Quilltap is still running and try again.
 
-### Theme Not Appearing
-
-- Look under **Garments Left at the Door** on the Appearance card: a theme made for an earlier Quilltap, or supplied by a plugin, is listed there rather than on the shelf
-- If it was a bundle you installed, try installing it again; a failed install says why
-- Try refreshing the browser
-
-### My Theme Changed Back to the Default
-
-- The theme you had chosen can no longer be worn — it was made for an earlier Quilltap, or it has been uninstalled
-- Quilltap says so once, then wears the Default theme until you choose another
-- See [Themes Tailored for an Earlier Quilltap](#themes-tailored-for-an-earlier-quilltap) above
-
-### Colors Look Wrong
-
-- Check your color mode (light/dark/system)
-- Verify you've selected the theme you want
-- Try switching to system mode
-- Check if a browser extension is interfering
-
-### Fonts Look Different
-
-- Custom fonts take a moment to load
-- If fonts don't appear, the fallback font is used
-- Refresh if needed
-- Check your browser's font rendering settings
-
-### Theme Doesn't Save
-
-- Check your internet connection
-- Verify you're logged in
-- Try switching themes again
-- Check the browser console for errors
+**Uninstall is missing.** It appears only for installed themes that are not active. Switch to a different theme first.
 
 ## In-Chat Navigation
 
@@ -502,4 +235,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=appearance")`
 
-Themes are a powerful way to personalize Quilltap and make it work for your creative style and environment!
+## Related Pages
+
+- [Calliope's Atelier](theme-editor.md) — the theme editor, section by section
+- [Making a Theme](making-a-theme.md) — a guided walk-through from blank draft to installed theme
+- [Theme Quick-Switcher](theme-quick-switcher.md) — change themes from the rail
+- [Appearance Settings](appearance-settings.md) — the other appearance controls

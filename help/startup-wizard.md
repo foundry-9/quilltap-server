@@ -6,566 +6,186 @@ url: /setup
 
 > **[Open this page in Quilltap](/)**
 
-Welcome to Quilltap! This guide walks you through everything you need to get started, from setting up your first AI connection to having your first conversation with a character.
+Quilltap is an AI workspace for writers, worldbuilders and roleplayers. You create characters, talk with them in chats, and keep projects and files alongside them. The characters are played by an AI model that runs on a service you connect, so before your first chat you need to tell Quilltap which service to use. This page walks you through the whole first-run process, from the first screen to your first conversation. You do not need to find anything: Quilltap opens the first-run screens by itself the first time you start it.
 
-## Before You Begin
+## What You Will Do
 
-### What You'll Set Up
+The first time you open Quilltap it takes you through these steps in order:
 
-When you first launch Quilltap, you'll be guided through a few quick setup steps:
+1. **Encryption key.** Quilltap creates a key that protects your stored data and your API keys. You can add an optional passphrase.
+2. **Your profile.** You enter your name and choose a role, so characters know who they are talking to.
+3. **The AI Stack Setup Wizard.** You choose an AI provider, enter its API key, and pick a model. You can also set up memory search and image generation here. Only chat is required.
+4. **Your first chat.** You pick a character and start talking.
 
-1. **Encryption Setup** — Quilltap generates an encryption key to protect your data (automatic)
-2. **Your Profile** — Tell Quilltap your name and pick an archetype so characters know who they're talking to
-3. **Connection Profile** — How Quilltap talks to an AI service
-4. **Embedding Profile** — How Quilltap searches your memories (optional but recommended)
-5. **Cheap LLM** — A cost-saving option for background tasks (optional)
-6. **Your First Chat** — Starting a conversation with a character
+Allow about ten minutes if you already have an API key, longer if you still need to create an account with a provider.
 
-### First Run: Encryption, Profile, and Provider Setup
+## Words You Will Meet
 
-On your very first launch, Quilltap will walk you through three initial steps:
+Quilltap uses a few terms that are common in AI tools. Here they are in plain words.
 
-1. **Encryption Setup** (`/setup`) — An encryption key is generated automatically to protect your API keys and sensitive data. You can optionally protect it with a passphrase.
+- **LLM (large language model), or "model."** The AI program that writes the replies. GPT, Claude, Gemini, Llama and Mistral are families of models, and each family has several versions, such as a large one and a small one. Models differ in quality, speed and price.
+- **Provider.** The company or program that runs a model for you. OpenAI, Anthropic, Google and OpenRouter are providers. Ollama is a provider that runs models on your own computer.
+- **API key.** A long secret string that proves to a provider that requests come from your account. The provider bills your account for what Quilltap uses. Treat a key like a password: anyone who has it can spend your money.
+- **Connection profile.** A saved setup in Quilltap that says "use this model from this provider, with this key." Characters chat through a connection profile, so a chat cannot start until at least one exists. The setup wizard creates your first one. You can make more later, for example one for a cheap model and one for a stronger model.
+- **Token.** The unit providers use to measure text and to charge you. A token is roughly four characters of English, or about three quarters of a word.
+- **Embedding.** A way of turning text into numbers so a program can find text with a similar meaning. Quilltap uses embeddings to find the right memories for a character during a chat. An embedding profile says which service computes them.
+- **Cheap LLM.** A smaller, cheaper model that Quilltap uses for background chores such as chat titles, summaries and memory extraction, so your main model is used only for conversation.
 
-   If the page cannot learn from the server whether a key is already in place — the server still waking, or briefly out of reach — it says so and offers a **Retry** button rather than spinning on indefinitely.
+How they fit together: you sign up with a **provider**, the provider gives you an **API key**, and the key lets Quilltap use that provider's **models**. A **connection profile** records which model and key a chat should use.
 
-   Do copy the key down when it is shown to you; the establishment displays it precisely once and is far too discreet to repeat itself. The moment you submit the form, Quilltap re-forges every one of its ledgers in encrypted form — the main database, the conversation logs, and the document-store index alike — and reopens them before it tells you all is well. Should it ever fail to reopen the doors on the first attempt, it will say so plainly and ask you to stop and start Quilltap once. Your key is safe and your data untouched in that event; a restart is the whole of the remedy.
+## What It Costs
 
-2. **Profile Setup** (`/setup/profile`) — You'll enter your name and choose an archetype that describes how you interact with your characters.
+Quilltap is free. The AI services are not, except Ollama.
 
-3. **AI Stack Setup Wizard** (`/setup/providers`) — A guided wizard walks you through selecting providers, entering API keys, choosing models, and configuring embeddings and images. See [AI Stack Setup Wizard](setup-wizard.md) for full details.
+- **Cloud providers charge per token.** They bill your account for the text Quilltap sends (your message plus the conversation so far, the character's description and any memories it adds) and for the text the model writes back. A short reply from a small model costs a fraction of a cent. A long reply from a large model costs more. Prices differ a great deal between models, so check the provider's pricing page before you choose.
+- **Long conversations cost more per message.** Each reply sends the earlier conversation again, so the cost of a message grows as the chat gets longer.
+- **Background work also costs a little.** Titles, summaries and memory extraction use the cheap model (see Step 4), and memory search may use an embedding service. These calls are small.
+- **Pictures cost extra.** Image generation, if you set it up, is billed per picture by the image provider.
+- **Ollama costs nothing per message**, because the model runs on your own computer.
 
-After completing the wizard, you can re-run it anytime from the **Setup Wizard** card in the **Connections** group of Settings (`/settings?section=setup-wizard`).
+To watch your spending, open **Settings**, go to the **Composer & Display** group and open the **Token Display** card. Its checkboxes (all off at first) show token counts and an estimated cost on each message and a running total for the chat. The figures are estimates. See [Background Models and Chat Services](chat-settings-ai-services.md). Your provider's website also shows your balance and usage, and most let you set a monthly spending limit. Setting one is a good idea at the start.
 
-**Profile Setup** — You'll enter your name and choose an archetype:
-   - **The Proprietor** — Direct and professional, focused on getting things done
-   - **The Resident** — Curious and sociable, here to connect with characters
-   - **The Author** — Imaginative and expressive, approaching characters as a storyteller
+## Step 1: The Encryption Key
 
-   This creates a user-controlled character that represents you in conversations, and the name you give is also the one the home page greets you by. Characters will greet you by name and know a bit about your style. You can change your name, avatar, and details anytime from Aurora.
+The first screen is titled **Welcome to Quilltap**. Quilltap generates an encryption key to protect the data it stores, including your API keys. You do not have to do anything except choose whether to add a passphrase. (Quilltap's screens call this key the "encryption pepper". It is the same thing.)
 
-### Understanding the Basics
+- **Passphrase (optional).** If you type one, you must also type it again in **Confirm passphrase**, and it must be at least 8 characters. Quilltap then asks for the passphrase on its unlock screen every time it starts. If you leave the field empty, Quilltap starts without asking.
+- Click **Set Up with Passphrase** or **Set Up without Passphrase**.
 
-If you're new to AI chat applications, here are some terms you'll encounter:
+Quilltap then shows the key on a **Setup Complete** screen, with a **Copy** button. **Save the key somewhere safe**, such as a password manager. It is shown only once. If you ever need to recover your data without a passphrase, you will need to supply it as the `ENCRYPTION_MASTER_PEPPER` environment variable. Click **Continue to Quilltap** when you have saved it.
 
-**LLM (Large Language Model)**
-The AI "brain" that powers conversations. Examples include GPT-4, Claude, Llama, and Mistral. Different models have different capabilities, speeds, and costs.
+If you start Quilltap with that environment variable already set, the first screen is **Secure Your Encryption Key** instead. It offers **Store Key File**, which saves the key in an encrypted file so Quilltap can start without the variable in future (with an optional passphrase), and **Skip for Now**.
 
-**API Key**
-A secret password that lets Quilltap access an AI service on your behalf. You get this from the AI provider (like OpenAI or Anthropic). Keep it private — anyone with your key can use your account.
+Quilltap re-encrypts its databases when you submit the form. If the databases do not reopen on the first try, the screen asks you to stop and restart Quilltap once and offers **Continue Anyway**. Your key and data are safe in that case. Restarting is the fix.
 
-**Provider**
-The company or service that runs the AI. Examples: OpenAI (makes GPT-4), Anthropic (makes Claude), or Ollama (runs AI locally on your computer).
+If you set a passphrase, you will see an unlock screen each time Quilltap starts, and nothing works until you enter it. If you forget the passphrase, the key from the **Setup Complete** screen is the way back in, and with neither your data cannot be recovered. You can change or remove the passphrase later: open **Settings**, go to the **Security** group and open the **Encryption Passphrase** card. See [Database Protection](database-protection.md).
 
-**Tokens**
-How AI services measure usage. Roughly, 1 token ≈ 4 characters of text. Most providers charge based on tokens used.
+## Step 2: Your Profile
 
-**Embeddings**
-A way to convert text into numbers so the AI can search and compare meanings. Used for finding relevant memories during conversations.
+The **Set Up Your Profile** screen asks two questions.
 
----
+1. **What should we call you?** Enter your name. Characters greet you by it, and the home page uses it in its greeting.
+2. **How would you describe your role?** Choose one. The choice gives characters a short description of you. **The Resident** is selected by default.
+   - **The Proprietor** is the owner of the workspace, focused on getting things done. Direct and practical.
+   - **The Resident** is a regular who is here to talk with the characters. Curious and sociable.
+   - **The Author** is a creative mind who shapes worlds. Imaginative and expressive, with a storyteller's eye.
 
-## Step 1: Choose Your AI Provider
+Click **Continue**. Quilltap creates a character that you control, and it becomes the default conversation partner of the characters that are already installed. You can change your name, avatar and description at any time from Aurora (the characters area).
 
-You have several options for connecting to AI services:
+## Step 3: Connect an AI Provider
 
-### Option A: Ollama (Free, Local, Private)
+The next screen is the AI Stack Setup Wizard. It is the quickest way to connect a provider, so use it rather than setting things up by hand. The wizard has six steps: Providers, API Keys, Models, Embeddings, Images and Confirm. [AI Stack Setup Wizard](setup-wizard.md) describes each one.
 
-**Best for:** Privacy-focused users, those with capable computers, avoiding API costs
+Before you start, decide on a provider and get an API key from it. The next two sections help you choose and show how to get a key. Then:
 
-Ollama runs AI models directly on your computer. No internet required after setup, no per-message costs, and your data never leaves your machine.
+1. On **Providers**, click the card of the provider you chose. It shows a check mark. Click **Next**.
+2. On **API Keys**, paste your key and click **Validate**. Quilltap sends a tiny test request. When it says "Connection validated successfully", click **Next**. (Ollama needs an address instead of a key.)
+3. On **Models**, choose a **Primary Chat Model**. This is the model your characters will talk through. If you are unsure, pick a mid-priced model from the provider's list, because the largest models cost the most. Leave **Background Model (Cheap LLM)** on **Auto (Recommended)**. Click **Next**.
+4. On **Embeddings** and **Images**, you can click **Skip**. Both are optional.
+5. On **Confirm**, click **Test All** to make sure the model answers (this sends one short message, which costs a negligible amount). Then click **Save & Complete** and **Continue to Quilltap**.
 
-**Requirements:**
-- A reasonably powerful computer (8GB+ RAM recommended)
-- Ollama installed on your system
-- Storage space for AI models (2-8GB per model)
+The wizard saves your first connection profile, named like "Anthropic - model-name", and makes it your default.
 
-**Pros:**
-- Completely free after setup
-- Total privacy — data stays on your computer
-- Works offline
-- No usage limits
+## Choosing a Provider
 
-**Cons:**
-- Requires technical setup
-- Quality depends on your hardware
-- Local models may be less capable than cloud options
+You only need one provider that can chat. Here are the common choices.
 
-**Get Ollama:** [https://ollama.com](https://ollama.com)
+| Provider | Good for | Cost |
+|---|---|---|
+| **OpenRouter** | One key that reaches models from many companies. A good first choice because you can try several models without making several accounts. | Pay as you go. Some models are free. |
+| **Anthropic** (Claude) | Long conversations, creative writing and roleplay. | Pay as you go. |
+| **OpenAI** (GPT) | Reliable general use. Also offers image generation and embeddings. | Pay as you go. |
+| **Google Gemini** | Chat, image generation and web search from one account. | Pay as you go. |
+| **Ollama** | Running models on your own computer. No key, no per-message cost, and nothing leaves your machine. Needs a reasonably powerful computer. | Free. |
 
----
+Quilltap also supports Grok (xAI), DeepSeek, Z.AI (GLM), NanoGPT, and any server that speaks the OpenAI format (choose **OpenAI-Compatible** and enter the server's address). For advice on which models suit which kind of writing, see [Provider Recommendations](provider-recommendations.md).
 
-### Option B: OpenRouter (Recommended for Beginners)
+## Getting an API Key
 
-**Best for:** Trying multiple AI models, flexibility, pay-as-you-go
+Each provider creates keys on its own website, and those pages change from time to time. In general:
 
-OpenRouter is a service that gives you access to many different AI models through a single API key. It's like a gateway to GPT-4, Claude, Llama, Mistral, and many others.
+1. Create an account on the provider's site (for example openrouter.ai, console.anthropic.com or platform.openai.com).
+2. Add a payment method or buy credits. Most providers will not answer requests until you have a balance. Starting with $5 to $10 is plenty for trying things out.
+3. Find the **API keys** page in your account and create a new key. Name it "Quilltap" so you can recognize it later.
+4. Copy the key at once. Most providers show it only one time.
 
-**Pros:**
-- One API key for many models
-- Pay only for what you use
-- Easy to switch between models
-- Some free models available
-- Good documentation
+Keep the key private and do not paste it anywhere except Quilltap. Chat usage is billed to your account by the provider, not by Quilltap.
 
-**Cons:**
-- Requires payment for most models
-- Data sent to cloud services
+## Using Ollama Instead
 
-**Get an OpenRouter API Key:**
+Ollama runs models on your own computer, so it needs no key.
 
-1. Go to [https://openrouter.ai](https://openrouter.ai)
-2. Click **Sign Up** and create an account
-3. After signing in, go to **Keys** in your dashboard
-4. Click **Create Key**
-5. Give your key a name (like "Quilltap")
-6. Copy the key — it starts with `sk-or-`
-7. **Important:** Save this key somewhere safe. You won't be able to see it again!
+1. Install Ollama from ollama.com.
+2. Open a terminal and download a model, for example `ollama pull llama3.2`. Models are several gigabytes each.
+3. Make sure Ollama is running. It usually starts by itself. If it does not, run `ollama serve`. It listens at `http://localhost:11434`.
+4. In the wizard, choose **Ollama**. The default address is already filled in. Click **Validate**.
 
-**Add credits:**
-1. Go to **Credits** in your OpenRouter dashboard
-2. Add funds (start with $5-10 to try things out)
-3. Your balance is shown in the dashboard
+If you run Quilltap in Docker and Ollama on the host machine, you can still enter `http://localhost:11434`. Inside Docker, Quilltap rewrites a `localhost` address so that it reaches the host machine. Ollama must be running on the host.
 
----
+## Step 4: Memory Search and the Background Model
 
-### Option C: OpenAI (GPT-4, GPT-4o)
+Two choices in the wizard are worth understanding, because they control cost and memory.
 
-**Best for:** High-quality responses, established AI capabilities
+**Background model (cheap LLM).** On the models step, the wizard offers **Auto (Recommended)**, which uses the cheapest suitable model from your main provider, or **Manual**, where you pick a provider and model yourself. The default is fine for almost everyone. With Ollama there is little cost difference, because everything is local.
 
-OpenAI created ChatGPT and offers some of the most capable AI models available.
+**Embeddings (memory search).** Characters remember past conversations through the Commonplace Book (a character's long-term memory). To find the right memory at the right moment, Quilltap needs an embedding profile. You do not have to do anything: on first run Quilltap creates a profile named **Built-in TF-IDF** and makes it the default. It is free, needs no key and matches by shared words rather than by meaning.
 
-**Pros:**
-- High-quality responses
-- Well-tested, reliable
-- Good at following instructions
-- Supports images and other features
+In the wizard you can leave this step alone (**Skip**, or choose **Built-in (TF-IDF)**, which changes nothing and keeps that profile). Or you can pick a model from a provider that offers embeddings, such as OpenAI, OpenRouter, NanoGPT or Ollama. The wizard then creates an embedding profile for it and makes it the default. A real embedding model finds memories by meaning, so it is more precise, and it costs a small amount per memory. See [Embedding Profiles](embedding-profiles.md).
 
-**Cons:**
-- Can be expensive for heavy use
-- No free tier for API usage
+## Step 5: Start Your First Chat
 
-**Get an OpenAI API Key:**
+When the wizard finishes, click **Continue to Quilltap**. You arrive on the home page (see [Homepage](homepage.md)). Quilltap ships with two help characters, Lorian and Riya, who can answer questions about Quilltap itself. You can also make your own. A chat with a character is held in the Salon, Quilltap's chat screen.
 
-1. Go to [https://platform.openai.com](https://platform.openai.com)
-2. Sign up or log in
-3. Go to **API Keys** in the left sidebar
-4. Click **Create new secret key**
-5. Give it a name (like "Quilltap")
-6. Copy the key — it starts with `sk-`
-7. **Important:** Save this key immediately. You can't see it again!
+To start a chat:
 
-**Add credits:**
-1. Go to **Billing** in your OpenAI dashboard
-2. Add a payment method
-3. Add credits to your account
+1. On the home page, click a character's portrait in **The Company**, or click **Start a Chat** at the top.
+2. A dialog opens, titled **Start Chat** (with the character's name if you clicked a portrait). If you used **Start a Chat**, choose a character first.
+3. Check the **Connection Profile** field. It should show the profile the wizard made. If it says **Select a profile**, choose one.
+4. Click **Start Chat**.
+5. Type a message in the box at the bottom and press **Enter**.
+6. Wait for the reply. It appears as it is written. Each reply is a paid call to your provider (see "What It Costs").
 
----
+To make a character of your own, open **Characters** on the left rail and create one with a name and a description of who they are. [Creating Characters](character-creation.md) explains the fields. [Chats Overview](chats.md) covers what you can do in a conversation.
 
-### Option D: Anthropic (Claude)
+## If Something Goes Wrong
 
-**Best for:** Long conversations, nuanced responses, safety-focused AI
+### The wizard says my key was not accepted
 
-Anthropic makes Claude, known for thoughtful responses and handling long conversations well.
+Check that you copied the whole key with no extra spaces, that you chose the matching provider, and that your provider account has credits or a payment method. If you use an OpenAI-compatible server, check the address you entered. The provider only says it "did not accept" the key, so these checks are the way to narrow it down.
 
-**Pros:**
-- Excellent at roleplay and creative writing
-- Handles very long conversations
-- Good at following complex instructions
-- Strong safety features
+### The first screen shows Retry
 
-**Cons:**
-- Can be expensive
-- Sometimes overly cautious
+Quilltap could not find out whether its encryption key is ready. The server may still be starting. Wait a few seconds and click **Retry**.
 
-**Get an Anthropic API Key:**
+### The Start Chat dialog says "No connection profiles available"
 
-1. Go to [https://console.anthropic.com](https://console.anthropic.com)
-2. Sign up or log in
-3. Go to **API Keys**
-4. Click **Create Key**
-5. Give it a name (like "Quilltap")
-6. Copy the key — it starts with `sk-ant-`
-7. **Important:** Save this key immediately!
+Quilltap has no way to reach a model yet. Click **Add an AI provider** in that message, or run the wizard again from **Settings** under **Connections** (the **AI Stack Setup Wizard** card). You can also open the **Providers** card and add a connection profile by hand. Mark it as the default so new characters use it.
 
-**Add credits:**
-1. Go to **Plans & Billing** in your Anthropic console
-2. Add a payment method
-3. Purchase credits
+### I get "rate limit" or "insufficient credits" errors
 
----
+A rate limit means you sent requests too quickly. Wait a minute and try again. Insufficient credits means the provider account is out of balance. Add funds on the provider's site.
 
-### Option E: Other OpenAI-Compatible Providers
+### Ollama will not connect
 
-Many services offer APIs compatible with OpenAI's format. These include:
+Make sure Ollama is running, that it is on port 11434, and that you pulled at least one model. Open `http://localhost:11434` in a browser. If it answers, Ollama is up.
 
-- **Together AI** — [https://together.ai](https://together.ai)
-- **Groq** — [https://groq.com](https://groq.com) (very fast)
-- **Fireworks AI** — [https://fireworks.ai](https://fireworks.ai)
-- **Local servers** — LM Studio, text-generation-webui, etc.
+### Replies are slow
 
-These work with Quilltap's "OpenAI" provider setting — you just need to specify the custom base URL.
+Large models take longer, and cloud models depend on your internet connection. Try a smaller or faster model. With Ollama, a smaller model such as `llama3.2:3b` helps.
 
----
+### The character does not remember earlier chats
 
-## Step 2: Add Your API Key to Quilltap
+Memory needs an embedding profile and a background model. Check the embedding profile in the **Providers** card and the background model in the **Cheap LLM Settings** card, both in **Settings** under **Connections**. A brand-new character has nothing to remember until a few messages have passed. Memory extraction happens in the background, so allow a moment. Failed background tasks appear in the **Tasks Queue** card under **Data & Maintenance**.
 
-Now that you have an API key (or Ollama installed), let's add it to Quilltap.
+## Where Things Live Afterward
 
-### For Cloud Providers (OpenRouter, OpenAI, Anthropic, etc.)
-
-1. **Open Settings**
-   - Click **Settings** (gear icon) on the rail
-   - Or go to: **Settings** (`/settings?group=connections`)
-
-2. **Add a New API Key**
-   - Click **Add API Key** or **+ New Key**
-   - Select your **Provider** from the dropdown:
-     - Choose **OpenRouter** for OpenRouter keys
-     - Choose **OpenAI** for OpenAI keys (or OpenAI-compatible services)
-     - Choose **Anthropic** for Anthropic/Claude keys
-     - Choose **Google** for Google AI keys
-   - Enter a **Label** (name) for this key, like "My OpenRouter Key"
-   - Paste your **API Key** in the key field
-
-3. **For Custom/Local Providers**
-   - If using a local OpenAI-compatible server (like LM Studio):
-     - Choose **OpenAI** as the provider
-     - You'll set the custom URL later in the connection profile
-
-4. **Save the Key**
-   - Click **Save** or **Add Key**
-   - Your key is now stored securely
-
-5. **Test the Key (Optional)**
-   - Click **Test** next to your saved key
-   - If successful, you'll see a confirmation
-   - If it fails, double-check that you copied the entire key
-
-### For Ollama (Local)
-
-Ollama doesn't require an API key, but you need Ollama running:
-
-1. **Install Ollama** from [ollama.com](https://ollama.com)
-
-2. **Download a Model**
-   - Open a terminal/command prompt
-   - Run: `ollama pull llama3.2` (or another model)
-   - Wait for the download to complete
-
-3. **Start Ollama**
-   - Ollama usually runs automatically after installation
-   - If not, run: `ollama serve`
-   - It runs on `http://localhost:11434` by default
-   - **Docker users:** No URL changes needed — add `11434` to `HOST_REDIRECT_PORTS` when running the container
-
-4. **No API Key Needed**
-   - Skip adding an API key
-   - You'll connect directly to Ollama in the next step
-
-> **Need more help?** See [API Keys Settings](api-keys-settings.md) for detailed information.
-
----
-
-## Step 3: Create a Connection Profile
-
-A connection profile tells Quilltap which AI to use and how to use it. This is where you choose your model and configure settings.
-
-1. **Open Connection Profiles**
-   - Go to: **Settings** (`/settings?group=connections`)
-
-2. **Create a New Profile**
-   - Click **Add Profile** or **+ New Profile**
-
-3. **Configure the Profile**
-
-   **Profile Name:**
-   - Give it a descriptive name like "GPT-4o" or "Claude Sonnet" or "Local Llama"
-   - This name appears when selecting which AI to use
-
-   **Provider:**
-   - Select the provider that matches your API key:
-     - **OpenRouter** — For OpenRouter keys
-     - **OpenAI** — For OpenAI keys or OpenAI-compatible services
-     - **Anthropic** — For Anthropic/Claude keys
-     - **Ollama** — For local Ollama
-     - **Google** — For Google AI keys
-
-   **API Key:**
-   - Select the API key you added in Step 2
-   - For Ollama, this field may not appear or can be left empty
-
-   **Model:**
-   - Choose which specific AI model to use
-   - The dropdown shows available models for your provider
-   - **Recommendations:**
-     - OpenRouter: `anthropic/claude-3.5-sonnet` or `openai/gpt-4o`
-     - OpenAI: `gpt-4o` or `gpt-4o-mini` (cheaper)
-     - Anthropic: a Sonnet for the conversation, or a Haiku when thrift matters (the dropdown lists only the models your key can presently reach)
-     - Ollama: `llama3.2` or `mistral`
-
-   **Base URL (for custom servers):**
-   - Usually leave this empty (uses default)
-   - For local OpenAI-compatible servers, enter your server URL
-   - Example: `http://localhost:1234/v1` for LM Studio
-
-4. **Save and Test**
-   - Click **Save** to create the profile
-   - Click **Test Connection** to verify it works
-   - You should see a success message
-
-5. **Set as Default (Optional)**
-   - If this is your main profile, click **Set as Default**
-   - New characters will use this profile automatically
-
-> **Need more help?** See [Connection Profiles](connection-profiles.md) for detailed configuration options.
-
----
-
-## Step 4: Set Up Embedding (For Memory Search)
-
-Embeddings help Quilltap find relevant memories during conversations. When a character needs to remember something, embeddings help find the right information.
-
-### Option A: Use Built-in TF-IDF (Recommended for Most Users)
-
-Quilltap includes a built-in embedding system that works without any external services. **This is set up automatically on first run.**
-
-**Check if it's working:**
-
-1. Go to: **Connections → Providers** in Settings (`/settings?section=embedding-profiles`)
-2. Look for a profile named "Built-in TF-IDF" or similar
-3. It should show as the default (star icon)
-
-**If no profile exists:**
-
-1. Click **Add Profile** or **+ New Profile**
-2. Select **BUILTIN** as the provider
-3. Name it "Built-in TF-IDF"
-4. Click **Save**
-5. Click **Set as Default**
-
-**Benefits of Built-in TF-IDF:**
-- No API key required
-- No additional cost
-- Works offline
-- Good enough for most use cases
-
----
-
-### Option B: Use External Embedding Provider
-
-For more sophisticated semantic search, you can use external embedding services. This is optional and adds cost.
-
-**Using OpenAI Embeddings:**
-
-1. Go to: **Connections → Providers** in Settings (`/settings?section=embedding-profiles`)
-2. Click **Add Profile**
-3. Select **OpenAI** as the provider
-4. Select your OpenAI API key
-5. Choose a model (e.g., `text-embedding-3-small`)
-6. Save and optionally set as default
-
-**Using OpenRouter Embeddings:**
-
-Not all OpenRouter models support embeddings. Check OpenRouter's documentation for embedding-capable models.
-
-> **Need more help?** See [Embedding Profiles](embedding-profiles.md) for detailed options.
-
----
-
-## Step 5: Set Up a Cheap LLM (For Background Tasks)
-
-Quilltap performs some tasks in the background, like:
-- Extracting memories from conversations
-- Generating chat titles
-- Describing images
-- Creating summaries
-
-These don't need your most powerful (expensive) model. Setting up a "cheap LLM" saves money by using a faster, less expensive model for these tasks.
-
-### Skip This Step If:
-- You're using Ollama (all local, no cost difference)
-- You don't mind using your main model for everything
-- You want the simplest setup
-
-### To Set Up a Cheap LLM:
-
-1. **Create a Second Connection Profile**
-   - Go to: **Settings** (`/settings?group=connections`)
-   - Create a new profile with a cheaper model:
-     - OpenAI: `gpt-4o-mini` is much cheaper than `gpt-4o`
-     - Anthropic: a Haiku is cheaper than a Sonnet
-     - OpenRouter: Look for models with lower per-token costs
-   - Name it something like "Cheap - GPT-4o-mini"
-
-2. **Configure Chat Settings**
-   - Go to: the **Cheap LLM Settings** card under **Connections** (`/settings?section=cheap-llm`)
-   - Find the **Cheap LLM** section
-   - Toggle **Enable Cheap LLM** on
-   - Select your cheaper profile from the dropdown
-
-3. **Done!**
-   - Background tasks now use the cheaper model
-   - Your main profile is reserved for actual conversations
-
-> **Need more help?** See [Chat Settings](chat-settings.md) for more options.
-
----
-
-## Step 6: Start Your First Chat
-
-You're ready to chat! Quilltap comes with a starter character, or you can create your own.
-
-### Chat with the Default Character
-
-1. **Go to Characters**
-   - Click **Characters** on the rail
-   - Or go to: [Characters](/aurora)
-
-2. **Find a Character**
-   - You should see at least one character (often named "Ben" or similar)
-   - Click on the character to view their profile
-
-3. **Start a Chat**
-   - Click the **Chat** button on the character card
-   - Or click **New Chat** from the character's profile page
-
-4. **Send Your First Message**
-   - Type a message in the input box at the bottom
-   - Press **Enter** or click **Send**
-   - Wait for the character to respond
-
-5. **Continue the Conversation**
-   - Keep chatting!
-   - The character will maintain their personality throughout
-
-### Create Your Own Character
-
-1. Go to: [Characters](/aurora)
-2. Click **Create Character** or **+ New Character**
-3. Fill in at least:
-   - **Name** — What to call the character
-   - **Description** — Who they are and their personality
-4. Click **Create**
-5. Start chatting with your new character!
-
-> **Need more help?** See [Creating Characters](character-creation.md) for a complete guide.
-
----
-
-## Troubleshooting Common Issues
-
-### "No connection profile configured"
-
-**Problem:** Character doesn't have a way to talk to an AI.
-
-**Solution:**
-1. Create a connection profile (Step 3 above)
-2. Set it as default, OR
-3. Go to the character's settings and assign a profile
-
----
-
-### "API key invalid" or "Authentication failed"
-
-**Problem:** Your API key isn't working.
-
-**Solutions:**
-- Double-check you copied the entire key (no missing characters)
-- Make sure you selected the correct provider
-- Verify the key hasn't been revoked or expired
-- Check that you have credits/balance with the provider
-- For OpenAI-compatible servers, verify the base URL is correct
-
----
-
-### "Rate limit exceeded"
-
-**Problem:** You've made too many requests too quickly.
-
-**Solutions:**
-- Wait a few minutes and try again
-- Check your provider's rate limits
-- Consider upgrading your plan for higher limits
-
----
-
-### "Insufficient credits" or "Payment required"
-
-**Problem:** Your account needs more funds.
-
-**Solution:**
-- Add credits to your provider account
-- Check your usage dashboard for spending
-
----
-
-### Ollama not connecting
-
-**Problem:** Quilltap can't reach your local Ollama.
-
-**Solutions:**
-- Make sure Ollama is running (`ollama serve`)
-- Check Ollama is on the default port (11434)
-- Try accessing `http://localhost:11434` in your browser
-- Restart Ollama if needed
-
-> **Docker users:** If you're running Quilltap in Docker and Ollama on your host machine, you don't need to change the URL. Add `11434` to the `HOST_REDIRECT_PORTS` environment variable when starting the container, and `http://localhost:11434` works transparently. See the **Deployment Guide** for details.
-
----
-
-### Character responses are slow
-
-**Possible causes:**
-- Large AI models take longer to respond
-- Your internet connection (for cloud providers)
-- Your computer's speed (for Ollama)
-
-**Solutions:**
-- Try a smaller/faster model
-- Check your internet connection
-- For Ollama, try a smaller model like `llama3.2:3b`
-
----
-
-### Memories not working
-
-**Problem:** Character doesn't remember past conversations.
-
-**Solutions:**
-- Check that an embedding profile is configured and set as default
-- Verify the cheap LLM is configured (for memory extraction)
-- Wait a moment — memory extraction happens in the background
-- Check the Tasks Queue in **Settings** (`/settings?section=tasks-queue`) for any errors
-
----
-
-## Next Steps
-
-Now that you're set up, explore more of Quilltap:
-
-- **[Characters](characters.md)** — Create and customize AI personalities
-- **[Chats Overview](chats.md)** — Learn about chat features
-- **[Multi-Character Chats](chat-multi-character.md)** — Have group conversations
-- **[Projects](projects.md)** — Organize your creative work
-- **[Files](files.md)** — Add documents for AI reference
-- **[Settings Overview](settings.md)** — Explore all configuration options
-
----
-
-## Quick Reference: Settings Locations
-
-| What You Need | Where to Find It |
-|---------------|------------------|
-| Add API Keys | **Settings** (`/settings?group=connections`) |
-| Create Connection Profiles | **Settings** (`/settings?group=connections`) |
-| Configure Embeddings | **Settings** (`/settings?section=embedding-profiles`) |
-| Set Up Cheap LLM | **Settings** (`/settings?section=cheap-llm`) |
-| Manage Characters | [Characters](/aurora) |
-| View Background Tasks | **Settings** (`/settings?section=tasks-queue`) |
-| Customize Appearance | **Settings** (`/settings?group=appearance`) |
-
----
+| To do this | Go to |
+|---|---|
+| Re-run the setup wizard | **Settings**, **Connections**, **AI Stack Setup Wizard** |
+| Add keys and profiles by hand | **Settings**, **Connections**, **Providers** |
+| Choose the background model | **Settings**, **Connections**, **Cheap LLM Settings** |
+| Change themes | **Settings**, **Appearance** |
+| See failed background tasks | **Settings**, **Data & Maintenance**, **Tasks Queue** |
 
 ## In-Chat Navigation
 
@@ -573,13 +193,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/setup")`
 
-## Getting Help
+## Related Pages
 
-If you run into issues:
-
-1. Check the help documentation for the specific feature
-2. Look at the **Settings** page (`/settings?section=tasks-queue`) for error messages in the Tasks Queue
-3. Review your API provider's status page for outages
-4. For Quilltap-specific issues, check the project's GitHub
-
-Welcome to Quilltap — enjoy creating and chatting with your characters!
+- [AI Stack Setup Wizard](setup-wizard.md) — Each wizard step in detail
+- [API Keys Settings](api-keys-settings.md) — Adding, testing and removing keys by hand
+- [Connection Profiles](connection-profiles.md) — Models, temperature and other profile options
+- [Embedding Profiles](embedding-profiles.md) — Memory search setup
+- [Provider Recommendations](provider-recommendations.md) — Which models suit which uses
+- [Creating Characters](character-creation.md) — Making your own characters
+- [Homepage](homepage.md) — What the home page shows
+- [Settings](settings.md) — The Settings page and its groups

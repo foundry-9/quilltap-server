@@ -6,445 +6,122 @@ url: /settings?section=plugins
 
 > **[Open this page in Quilltap](/settings?section=plugins)**
 
-Plugins extend Quilltap's functionality by adding new features, themes, and capabilities. The Plugins card (in the Data & Maintenance group of Settings) is where you manage installed plugins, install new ones, and check for updates.
+A plugin is an add-on package that gives Quilltap a new ability. Most of what Quilltap talks to is a plugin: each AI provider (OpenAI, Anthropic, Ollama and the rest), the built-in embeddings, the web search backend, the curl tool and the default system prompts are all bundled plugins. The **Plugins** card is where you see what is installed, turn plugins on and off, change their settings, upgrade them, and find new ones on npm (the public package registry for JavaScript software).
 
-## Understanding Plugins
+Most people never need to touch this card. Come here if a provider you expect is missing, if a Settings notice says a plugin needs attention, or if you want to add something new.
 
-Plugins are packages of code that add functionality to Quilltap, such as:
+## Open the Plugins card
 
-- **Themes** — Customize the look and feel
-- **Tools** — Add new capabilities to AI chats (search tools, calculations, etc.)
-- **Providers** — Support for additional LLM services or storage backends
-- **Storage backends** — Cloud storage support
-- **Utilities** — Various utility features
+1. Open **Settings** and choose the **Data & Maintenance** group.
+2. Open the **Plugins** card.
 
-Plugins can be:
+The top of the card shows counts: **Total Plugins**, **Enabled**, **Upgrades**, **Disabled** and **Errors**. Below them are three views: **Installed**, **Upgrades** and **Browse npm**.
 
-- **Bundled** — Included with Quilltap by default
-- **From NPM** — Installed from the Node Package Manager registry
-- **From Git** — Installed from a Git repository
-- **Manual** — Installed by manually copying files
+## What plugins can add
 
-## Accessing Plugins
+A plugin lists what it provides as capability badges on its card. The common ones are:
 
-1. Click **Settings** (gear icon) on the rail
-2. Click the **Plugins** tab
-3. You'll see three sub-tabs: **Installed**, **Upgrades**, **Browse**
+- **LLM_PROVIDER**, **IMAGE_PROVIDER** and **EMBEDDING_PROVIDER**: a service that supplies chat models, images or embeddings. These are the providers you see on the **Providers** card.
+- **TOOL_PROVIDER**: a tool that a model can call during a chat. The curl tool (which fetches web pages and API responses) and the MCP Server Connector (which connects to Model Context Protocol servers) are examples.
+- **SEARCH_PROVIDER**: a web search backend for the search tool. Serper is bundled.
+- **MODERATION_PROVIDER**: content screening, used by the Concierge's pre-screening.
+- **SYSTEM_PROMPT**: ready-made system prompts for characters. The Default System Prompts plugin is bundled.
+- **THEME**: an older way of supplying a look for Quilltap. Themes are now normally installed as theme bundles on the Appearance page. See [Themes](themes.md).
 
-## Viewing Plugin Status
+## The Installed view
 
-At the top of the Plugins page, you see **Plugin Stats:**
+This view lists every plugin Quilltap found, sorted by name. Each card shows:
 
-- **Total** — Total number of plugins configured
-- **Enabled** — Plugins currently active
-- **Disabled** — Plugins installed but inactive
-- **Errors** — Plugins with configuration problems
+- The plugin's title and package name.
+- Badges for its version, its source and its state (**Enabled** or **Disabled**).
+- Its capability badges.
+- An on/off switch.
+- A **Settings** button, if the plugin has options.
+- An **Uninstall** button, if the plugin can be removed.
 
-## The Installed Tab
+The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), **Git** or **Manual** (files placed in the plugins folder).
 
-View and manage all currently installed plugins.
+### Turn a plugin on or off
 
-### Understanding the Plugin List
+1. Click the switch on the plugin's card.
+2. A message confirms "Plugin enabled successfully" or "Plugin disabled successfully".
 
-For each installed plugin, you see:
+The change takes effect right away, though some features need a page refresh. Turning a plugin off does not delete it. In the current version, the switch is not saved across restarts: when Quilltap restarts, each plugin goes back to its default state, which is on for all the bundled ones.
 
-- **Plugin Name & Title** — What the plugin does
-- **Source Badge** — Where it came from (Bundled, NPM, Git, Manual, Installed)
-- **Version** — Current version number
-- **Description** — What the plugin does
-- **Author** — Who created it
-- **Capabilities** — What features it adds (Themes, Tools, Providers, Storage, etc.)
-- **Status** — Enabled/disabled toggle switch
-- **Actions** — Configure, view details, or enable/disable
+To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DISABLED` environment variable to a comma-separated list of plugin names (`SITE_PLUGINS_ENABLED` can list the ones to allow).
 
-### Enabling/Disabling Plugins
+### Change a plugin's settings
 
-**To enable a plugin:**
+1. Click **Settings** on the plugin's card. The button appears only for plugins that have options.
+2. Change the fields in the window titled "<plugin name> Settings".
+3. Click **Save**. A message confirms "Configuration saved successfully".
 
-1. Find it in the Installed list
-2. Toggle the switch to **ON** (blue)
-3. Plugin activates immediately
-4. Features from plugin become available in Quilltap
+Fields that hold secrets, such as the MCP connector's server list (which can contain tokens), are left out of exports and backups. Enter them again on a new instance.
 
-**To disable a plugin:**
+The curl tool is an example worth knowing about. Its **Allowed URL Patterns** setting is a list, one pattern per line, such as `api.github.com` or `*.example.com`. If it is empty, the tool blocks every request. A pattern without a port allows only the default port for its scheme, and redirects are followed only to allowed addresses that are not private. See [Tools Settings](tools-settings.md).
 
-1. Find it in the Installed list
-2. Toggle the switch to **OFF** (gray)
-3. Plugin deactivates immediately
-4. Features from plugin are no longer available
-5. Disabling doesn't uninstall the plugin — it can be re-enabled
+### Uninstall a plugin
 
-**When to disable:**
+1. Click **Uninstall** on the plugin's card.
+2. The button reads "Removing..." while it works, and a message confirms when it is done.
 
-- Testing different configurations
-- Troubleshooting problems
-- Temporarily using different version
-- Reducing performance impact
+The button appears only for plugins installed from npm (the **NPM** and **Installed** badges). Bundled plugins cannot be uninstalled, and plugins labelled **Git** or **Manual** have no **Uninstall** button either, because Quilltap did not put their files there. You can turn any of them off.
 
-### Configuring Plugins
+## The Upgrades view
 
-Some plugins have custom settings:
+Quilltap checks npm for newer versions of the plugins you installed from npm, when the card loads. The tab title shows the number of upgrades available.
 
-1. Find the plugin in the Installed list
-2. Click **Configure** button (if available)
-3. A configuration modal appears
-4. Adjust settings for the plugin
-5. Click **Save** to apply changes
+1. Open the **Upgrades** view. Click **Check for Updates** to check again. The time of the last check is shown.
+2. Each upgrade shows the current and new version, a short description, and links to the **Repository**, the **Changelog** and **npm**.
+3. A badge says **Update** for a routine upgrade, or **Breaking** for a new major version that may change how the plugin behaves.
+4. Click **Upgrade**. A routine upgrade starts immediately. A breaking upgrade first shows a warning window with a link to the changelog, and you click **Upgrade Anyway** to continue.
 
-Plugin authors may mark a config field `secret: true`; such fields are left out of exports and backups, and must be entered afresh on a new instance. The curl plugin's allowlist patterns match the parts of a URL (a `*` in a host matches within that host only, and a pattern without a port allows only the scheme's default port), and redirects are followed only to allowlisted public addresses.
+An empty list reads "All Plugins Up to Date". Bundled plugins are upgraded together with Quilltap itself, so they do not appear here. Read the changelog before a breaking upgrade, and take a backup first if the plugin matters to you. See [Backup & Restore](system-backup-restore.md).
 
-**Common plugin settings:**
+## The Browse npm view
 
-- Themes can configure colors and styles
-- Tools can have enable/disable toggles
-- Providers can have API credentials
-- Storage backends can have path/URL configuration
+1. Open **Browse npm**.
+2. Type a word such as `theme` or `openai` and click **Search**. Leaving the box empty and clicking **Search** lists the Quilltap plugins on npm.
+3. Each result shows its name, description, version, author, update date and keywords.
+4. Click **Install**. The plugin downloads and installs, and Quilltap switches to the **Installed** view.
 
-### Viewing Plugin Details
+All Quilltap plugins have names that start with `qtap-plugin-`. Results already installed show **Installed** instead of the button.
 
-To see more information about a plugin:
+There is no confirmation window before an install, so read the description and check the author first. A plugin is code that runs inside Quilltap, so install only plugins from sources you trust.
 
-1. Click on the plugin name or expand button
-2. Full details appear:
-   - Complete description
-   - Author information
-   - Version history (sometimes)
-   - Capabilities list
-   - Installation date
-   - Installed from (location/source)
-
-## The Upgrades Tab
-
-Check for available plugin updates and upgrade to newer versions.
-
-### Finding Available Upgrades
-
-1. Click the **Upgrades** tab
-2. See list of installed plugins with newer versions available
-3. Each shows:
-   - Current version
-   - Available version
-   - Release notes (if available)
-   - Update button
-
-**Empty list?** All plugins are up to date.
-
-### Upgrading a Plugin
+### After you install
 
-1. Find the plugin in the Upgrades list
-2. Review the new version information
-3. Click **Upgrade** button
-4. Confirm upgrade in dialog
-5. Quilltap downloads and installs new version
-6. Plugin remains enabled with new version
-7. See success message when complete
+Chat model, web search and moderation provider plugins are loaded as soon as they are installed. Other kinds of plugin may need a restart of Quilltap before they are active (the card carries a note saying so), and a restart is never wrong. After installing, check the **Installed** view, turn it on if it is off (some plugins start off), and open **Settings** if it has options. Then use the new feature where it belongs, for example create a profile on the **Providers** card for a new provider plugin.
 
-**What upgrades include:**
+On a hosted Quilltap, plugins that supply authentication or database backends are installed for the whole site and restart the server automatically.
 
-- Bug fixes
-- New features
-- Performance improvements
-- Security patches
-- Compatibility updates
+## Where plugin files live
 
-### When to Upgrade
+Plugins installed from npm are stored in the `plugins/npm` folder inside your Quilltap data directory, so they survive upgrades of Quilltap. Bundled plugins ship inside the application. If you place a plugin's files into the plugins folder by hand, it shows up as **Manual**.
 
-- **Recommended** — Safe to upgrade when available
-- **Test first** — On development system if critical plugin
-- **Read release notes** — Important changes may be mentioned
-- **Back up** — If worried, backup system before upgrading
+To write your own plugin, see the developer documents on plugin manifests and initialization in the Quilltap repository (`docs/developer`), and use the bundled plugins as examples.
 
-## The Browse Tab
+## If something goes wrong
 
-Install new plugins from the NPM registry.
+**A provider I expect is missing from the Providers card or the key form.** Its plugin may be off or missing. Open the **Installed** view and check that the provider's plugin is on. If you restarted recently, check again, because the switch may have reset.
 
-### Browsing Available Plugins
+**Settings shows "N plugins need attention", or the Errors count is above 0.** A plugin failed to load, usually because of a bad file, a missing dependency or an incompatible Quilltap version. Try upgrading it, or uninstall it and reinstall. Check the Quilltap logs for the error.
 
-1. Click the **Browse** tab
-2. See list of available plugins from NPM
-3. Search using keywords or scroll through list
-4. Each plugin shows:
-   - Name
-   - Description
-   - Author
-   - Version
-   - Keywords/tags
-   - Quality score (popularity rating)
-   - Last updated date
+**I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
-### Searching for Plugins
+**Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. Try again, or restart and retry.
 
-1. Use the **Search** field at the top
-2. Enter keywords (e.g., "theme", "weather tool", "storage")
-3. Results filter to matching plugins
-4. Click a plugin to see details
+**My plugin was on and is now off.** The on/off switch is not saved across restarts in the current version. Turn it on again.
 
-**Search tips:**
+**A tool plugin is on but the model does not use it.** Tools are also controlled per chat and per project. See [Tools Usage](tools-usage.md).
 
-- Be specific (e.g., "cloud storage" instead of "storage")
-- Use single keywords (system will find variations)
-- Look at quality score — higher is more reliable
-- Check "last updated" — actively maintained is better
+**The curl tool blocks every request.** **Allowed URL Patterns** is empty. Add the sites you want to allow in the plugin's **Settings**.
 
-### Viewing Plugin Details
-
-1. Click on a plugin to expand details
-2. See:
-   - Full description
-   - All capabilities
-   - Author and contact info
-   - Installation instructions
-   - Ratings/reviews (if available)
-   - Repository link (if available)
-
-### Installing a Plugin
-
-1. Find the plugin you want in Browse tab
-2. Click **Install** button
-3. A confirmation dialog appears
-4. Review what you're installing
-5. Click **Confirm Install**
-6. Quilltap downloads and installs plugin
-7. You see success message
-8. Plugin appears in Installed tab (may be disabled by default)
-
-**After installing:**
-
-1. Go to Installed tab
-2. Find the newly installed plugin
-3. Enable it by toggling the switch
-4. Configure if needed (click Configure)
-5. Restart chat or refresh UI if needed for features to appear
-
-### Uninstalling Plugins
-
-Most plugins can be uninstalled:
-
-1. Go to Installed tab
-2. Find the plugin
-3. Click **Uninstall** button (if available)
-4. Confirm uninstall
-5. Plugin is removed from system
-
-**Some bundled plugins can't be uninstalled** — they're part of core Quilltap. You can only disable them.
-
-## Understanding Plugin Capabilities
-
-### Theme Plugins
-
-**What they do:** Customize Quilltap's appearance
-
-**Installation:** Install plugin → Go to the Appearance group in Settings → Select theme
-
-**Examples:** Dark mode variants, custom color schemes, light themes
-
-### Tool Plugins
-
-**What they do:** Add new capabilities to AI chats
-
-**Examples:**
-
-- Web search tools
-- Calculator tools
-- Image analysis tools
-- Custom integrations
-
-**Usage:** Enable plugin → Use in chat (AI can use tools)
-
-### Search Provider Plugins
-
-**What they do:** Add web search backends for the Search Web tool
-
-**Examples:**
-
-- Serper (bundled) — Google search via serper.dev
-- Custom web search integrations
-
-**Installation:** Install → Add API key in Settings → Connections → Providers → API Keys → Enable web search in connection profile
-
-### Provider Plugins
-
-**What they do:** Add support for new LLM or service providers
-
-**Examples:**
-
-- Support for new LLM services
-- Alternative embedding services
-- Custom language model wrappers
-
-**Installation:** Install → Create a profile using the new provider under Settings → Connections → Providers
-
-## Managing Multiple Plugins
-
-### Best Practices
-
-- **Keep updated** — Regularly check Upgrades tab
-- **Disable if unused** — Reduce resource usage
-- **Test before enabling** — Enable one at a time to isolate issues
-- **Configure properly** — Some need setup before use
-- **Review capabilities** — Know what each enabled plugin does
-
-### Performance Considerations
-
-- Each enabled plugin uses some resources
-- Disable plugins you're not using
-- Heavy plugins (like theme rendering) may impact performance
-- Monitor system if many plugins are enabled
-
-### Conflicts
-
-Some plugins may conflict with each other:
-
-- Two theme plugins won't conflict (only one active)
-- Two tool plugins usually work together
-- Provider conflicts rare (use whichever you prefer)
-- Disable one if conflicts occur
-
-## Troubleshooting Plugins
-
-### Plugin not showing in browse
-
-**Reasons:**
-
-- Plugin name contains typo in search
-- Plugin is not published to NPM
-- Plugin doesn't exist yet
-
-**Solutions:**
-
-- Try different search terms
-- Check NPM website directly
-- Contact plugin author
-
-### Plugin won't install
-
-**Error messages:**
-
-- "Installation failed" — Network or package issue
-- "Invalid plugin" — Plugin package is corrupted
-- "Already installed" — Version already exists
-
-**Solutions:**
-
-- Try installing again
-- Check internet connection
-- Try different version
-- Restart Quilltap and try again
-
-### Plugin installs but doesn't work
-
-**Causes:**
-
-- Plugin not enabled
-- Plugin needs configuration
-- Incompatible Quilltap version
-- Missing dependencies
-
-**Solutions:**
-
-- Check plugin is enabled (toggle switch ON)
-- Check configuration is complete
-- Check plugin requirements
-- Try upgrading plugin to newer version
-- Restart Quilltap
-
-### New features don't appear after enabling
-
-**Causes:**
-
-- Plugin needs restart
-- UI needs refresh
-- Plugin requires specific configuration
-
-**Solutions:**
-
-- Refresh page (Ctrl+R or Cmd+R)
-- Restart Quilltap
-- Go to the relevant Settings group (usually Connections) to configure the plugin
-- Check plugin documentation
-
-### Plugin version conflicts
-
-**Problem:** Installed plugin version seems old
-
-**Solutions:**
-
-- Check Upgrades tab for available updates
-- Click Upgrade to get latest version
-- If stuck, disable and reinstall plugin
-
-### Error in plugin configuration
-
-**Causes:**
-
-- Invalid credentials or settings
-- Missing required configuration
-- Plugin not properly initialized
-
-**Solutions:**
-
-- Review plugin documentation
-- Check configuration settings
-- Try resetting plugin to defaults
-- Disable and re-enable plugin
-
-## Common Plugin Workflows
-
-### Adding a New Theme
-
-1. Go to Plugins tab → Browse
-2. Search "theme"
-3. Find theme you like
-4. Click Install
-5. Confirm installation
-6. Go to the **Appearance** group in Settings (`/settings?group=appearance`)
-7. Select new theme
-
-### Setting Up Image Generation
-
-1. Get API key from provider (DALL-E, Stable Diffusion, etc.)
-2. Go to the **Connections** group in Settings (`/settings?group=connections`) → Providers → API Keys
-3. Add API key for image service
-4. Go to the **Connections** group again → Providers → Image Profiles (switch to *By kind* if you like to see them together)
-5. Create image profile
-6. Now ready to generate images in chats
-
-### Installing a Tool
-
-1. Go to Plugins tab → Browse
-2. Search for tool (e.g., "web search")
-3. Find tool you want
-4. Install it
-5. Go to Installed tab
-6. Enable tool by toggling switch
-7. In chat, use tool (AI will use when appropriate)
-
-## Advanced: Manual Plugin Installation
-
-For local development or plugins not on NPM:
-
-1. Have plugin files ready (usually downloaded from Git)
-2. Place in Quilltap plugins directory
-3. Go to Plugins tab
-4. Might appear under "Manual" source
-5. Enable and configure as normal
-
-**Location varies by installation:**
-
-- Docker: Inside container
-- Self-hosted: Check documentation
-- Managed instance: Usually not supported
-
-## Related Settings
-
-- [Appearance Settings](appearance-settings.md) — Theme plugins install here
-- [API Keys](api-keys-settings.md) — Credentials for plugins that need them
-- [Tools Usage](tools-usage.md) — Enable/disable tools per chat
-- [Connection Profiles](connection-profiles.md) — If plugin adds new providers
+**A new provider shows no models.** Add its API key first (see [API Keys](api-keys-settings.md)), then create a connection profile.
 
 ## In-Chat Settings Access
 
-Characters with help tools enabled can read your system-level settings during a conversation using the `help_settings` tool with `category: "system"`. This returns your LLM logging configuration and timezone settings. For a broader picture of what is configured across all categories, the `help_settings` tool with `category: "overview"` provides a high-level summary. Ask a help-tools-enabled character something like "What are my system settings?" and it will have a look.
+Characters with help tools enabled can read your system-level settings with the `help_settings` tool and `category: "system"`, which includes LLM logging and timezone settings. The `help_settings` tool with `category: "overview"` gives a broader summary. Ask something like "What are my system settings?"
 
 ## In-Chat Navigation
 
@@ -452,20 +129,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=plugins")`
 
-## Plugin Resources
+## Related Pages
 
-### Finding Plugins
-
-- **NPM Registry** — npm.js.com (search for "quilltap-")
-- **GitHub** — Search GitHub for quilltap plugins
-- **Documentation** — Quilltap docs site has plugin directory
-- **Community** — Ask in community forums
-
-### Creating Plugins
-
-For developers interested in creating plugins:
-
-- **Plugin Manifest Documentation**
-- **Plugin Initialization Documentation**
-- Review existing bundled plugins for examples
-- Join developer community for support
+- [API Keys](api-keys-settings.md) — keys for providers and search plugins
+- [Connection Profiles](connection-profiles.md) — profiles for provider plugins
+- [Themes](themes.md) — themes are installed separately from plugins
+- [Tools Usage](tools-usage.md) — turn tools on or off per chat
+- [Tools Settings](tools-settings.md) — tool options, including web search and curl
+- [System Tools](system-tools.md) — the rest of the Data & Maintenance group

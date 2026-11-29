@@ -4,206 +4,173 @@ url: /salon/:id
 
 # Chat State
 
-Chat State provides persistent JSON storage for games, inventory tracking, session data, and any other information that should persist across messages in a conversation.
+> **[Open this page in Quilltap](/salon)**
 
-## What is Chat State?
+Chat State is a block of saved data (written as JSON, a plain-text format of named values) that stays the same from message to message. Both you and the AI characters can read and change it. Use it to keep track of things a conversation would otherwise forget or get wrong: a game score, an inventory, a character's health, the current chapter, or house rules for a whole project.
 
-State is a JSON object that stores key-value pairs. Unlike regular messages which flow through the conversation, state persists and can be updated by both you and the AI character. This makes it perfect for:
+State is separate from the chat messages. Messages scroll away and get summarized. State stays exactly as it was last saved.
 
-- **Games**: Track scores, turns, game boards, and player status
-- **Inventory Systems**: Manage items, equipment, and resources
-- **Character Stats**: Track health, experience, attributes, and skills
-- **Session Data**: Remember preferences, settings, and context
-- **Writing Projects**: Store outlines, character sheets, and world details
+## How state is organized
 
-## How to View and Edit State
+State has four levels, called tiers. Each tier is its own block of JSON:
 
-### In Chats
+| Tier | Shared by | Typical use |
+|---|---|---|
+| **Chat** | Just that one conversation | Scores, current scene, session notes |
+| **Project** | Every chat in a project | World settings shared by a story |
+| **Group** | Characters in a group | A company's shared ledger |
+| **General** | Every chat in your Quilltap instance | Era, currency, tone, house defaults |
 
-1. Open any chat conversation
-2. On the right, open the **Chat Sidebar** and expand the **Organize** drawer
-3. Press **State…**
-4. The State Editor modal opens showing the current state
+When a chat reads state, Quilltap merges the tiers. If the same top-level key appears in more than one tier, the narrower tier wins: **chat** over **project** over **group** over **general**. You can set a default at a wide tier and override it for a single chat.
 
-### In Projects
+The merge is by top-level key. If the chat and the project both have a key called `player`, the chat's whole `player` object is used. It is not blended field by field with the project's.
 
-1. Open a project from the Projects page
-2. Expand the **Project Settings** card
-3. Click **View/Edit** next to "Project State"
+### When several groups apply
 
-### In Groups
+The group tier joins the merged view only when exactly one group applies to the chat. If characters in the chat belong to different groups, Quilltap does not guess which group's state you mean. It leaves the group tier out of the merged view, and the State Editor says so. You can still edit each group's state from the group's own page, and a character can name the group when it uses the state tool.
 
-1. Open a group from Aurora's Groups page
-2. Press the **Group State** button beside **Save Changes**
-3. The State Editor modal opens on that group's own ledger
+## Opening the State Editor
 
-### General (instance-wide)
+The same editor opens for every tier. The button is in a different place for each.
 
-1. Repair to **Settings → Games & Tools → General State**
-2. Expand the **General State** card (it keeps company with Pascal's custom tools)
-3. Press **Edit General State**
+### Chat state
 
-General State is the foundation the whole establishment stands upon — every chat consults it unless a nearer tier has already spoken.
+1. Open the chat.
+2. In the **Chat Sidebar** on the right, expand the **Organize** drawer.
+3. Press **State…**.
 
-## State Editor Features
+The chat's editor also shows a note listing any keys inherited from the project, group or general tiers.
 
-- **View Mode**: By default, state is shown read-only with syntax highlighting
-- **Edit Mode**: Click the **Edit** button to modify the JSON
-- **Validation**: Invalid JSON is highlighted with an error message
-- **Save**: Click **Save** to persist your changes
-- **Reset**: Use **Reset State** to clear all state data (with confirmation)
+### Project state
 
-## How AI Uses State
+1. Open **Library** and choose **Projects**, then open the project.
+2. Expand the **Project Settings** card.
+3. Press **View/Edit** next to **Project State**.
 
-When the state tool is enabled, AI characters can read and write any tier. Without a named
-`context`, a fetch returns the merged cascade and a set/delete lands on the **chat** tier.
-To reach a particular tier, the character names it: `context: "project"`, `context: "group"`,
-or `context: "general"`. For a group, when the character belongs to more than one, it also
-supplies a `group` (the group's name or id); belonging to exactly one group, it may omit that.
-As ever, keys beginning with an underscore are yours alone and the AI may not touch them, at any tier.
+### Group state
 
-### Fetch State
-Read current values to understand context:
+1. Open **Characters** (Aurora) and find the **Groups** section. Click **Edit** on the group's card.
+2. On the **Edit Group** page, press **Group State**, next to **Save Changes**.
+
+### General state
+
+1. Open **Settings** and go to the **Games & Tools** group.
+2. Find the **General State** card. It is an advanced card, so it may be hidden until you show advanced settings.
+3. Press **Edit General State**.
+
+## Using the State Editor
+
+- The editor opens in read-only view. The JSON shows in a text box.
+- Press **Edit** to change it. Type or paste JSON.
+- If the JSON is invalid, an error message appears under the box and **Save** is disabled until you fix it. The top level must be an object, written `{ ... }`. A list or a bare value passes the check, but **Save** then refuses with "State must be a JSON object".
+- Press **Save** to store your changes. Press **Cancel** to discard them.
+- Press **Reset State** to empty the tier. Quilltap asks you to press **Confirm Reset**. Resetting removes everything in that tier, and it cannot be undone. **Reset State** appears only when the tier has some data.
+
+State is saved immediately when you press **Save**. You do not need to reload the chat.
+
+## How characters use state
+
+Characters use state through a tool called **State Manager** (its internal name is `state`). A tool is something a model can choose to call, like a function. The State Manager can do three things:
+
+- **fetch** reads a value, or everything.
+- **set** writes a value.
+- **delete** removes a value.
+
+Each use appears in the chat as a tool message. Reading or writing state costs nothing by itself, but a character only does it as part of a reply, which is a paid model call.
+
+The tool has to be available in the chat for a character to use it. You can check this in the chat's **Chat** drawer under **Tools…**.
+
+By default, a fetch with no tier named returns the merged view. A set or delete with no tier named changes the **chat** tier. A character can aim at a particular tier by naming it: `chat`, `project`, `group` or `general`. For the group tier, Quilltap uses the groups the responding character belongs to. If that character belongs to more than one group, it also has to say which group it means (by name or ID). The `project` tier works only in a chat that belongs to a project, and the tool reports an error otherwise.
+
+### Examples of what happens
+
 ```
-AI fetches "player.health" → 85
-AI: "You're looking a bit weary. Want to rest and recover some health?"
+You: "I pick up the golden key."
+The character sets "inventory.goldenKey" to true
+The character: "You pocket the golden key. It might come in handy."
 ```
 
-### Set State
-Update values based on actions:
 ```
-User: "I pick up the golden key"
-AI sets "inventory.goldenKey" → true
-AI: "You carefully pocket the golden key. It might come in handy later."
+The character fetches "player.health" and gets 85
+The character: "You look weary. Want to rest?"
 ```
 
-### Delete State
-Remove values when they're no longer relevant:
-```
-User: "I use the healing potion"
-AI deletes "inventory.healingPotion"
-AI sets "player.health" → 100
-AI: "The potion's warmth spreads through you as your wounds close."
-```
+### Keys the AI cannot change
 
-### Custom Tools May Write It Too
+A top-level key that starts with an underscore (`_`) belongs to you alone. A character cannot change or delete it, even if you ask, at any tier. This covers a path that begins with such a key, such as `_notes.draft`. Use this for private notes or settings you want to protect, such as `_notes`.
 
-Pascal's custom tools are no longer read-only guests at this ledger. A tool may declare
-**side effects** — writes applied on the server as part of the roll itself, quite beyond
-any model's power to fudge — and a state effect lands **at the tier where the key already
-lives** (a project counter stays a project counter), defaulting to the chat for a fresh key.
-Every write is recorded with the roll, previous value and all. See
-*[Custom Tools](custom-tools.md)* for the recipe. Underscore-prefixed keys remain yours
-alone: no tool may write them, any more than the state tool may.
+### Custom tools
 
-## The Cascade — Four Tiers
+A custom tool (see [Custom Tools](custom-tools.md)) can write to state as a side effect of a roll or action. The write goes to the tier where that key already exists, and to the chat tier if the key is new. Underscore keys are protected from custom tools too.
 
-State no longer flows from a mere two springs but from four, each nearer tier
-overriding the more distant when their keys collide:
+## Paths
 
-**chat → project → group → general** — the chat wins.
+Where a path is needed, state uses dot notation and square brackets:
 
-1. **Chat State**: particular to a single conversation. Chat wins every dispute.
-2. **Project State**: shared by every chat under the project's roof.
-3. **Group State**: shared by every character enrolled in the group.
-4. **General State**: instance-wide bedrock, visible to every chat in the house.
+- `player.health` is the `health` value inside `player`.
+- `inventory[0]` is the first item of the `inventory` list.
+- `inventory[0].name` is the `name` of that first item.
 
-When you fetch without naming a tier, Quilltap serves the **merged view**: the four
-layers stacked, top-level keys resolved with the chat's word taken as final, then the
-project's, then the group's, and only then the general default.
-
-This lets you:
-- Lay down house-wide defaults (an era, a currency, a tone) at the **general** tier
-- Set a company's shared ledger at the **group** tier
-- Keep a project's world settings at the **project** tier
-- Override any of it, key by key, in a single **chat**
-
-### A Word on Groups
-
-The group tier merges into the general view only when **exactly one** group applies to
-the table. Should two or more characters bring different groups to the same chat, Quilltap
-declines to guess which ledger is meant: the group tier is quietly set aside from the merged
-view, and the State Editor posts a note to that effect. To read or write a particular group's
-state in that case, edit it from its own **Group State** page, or — for the AI — name the group
-explicitly (see below).
-
-## The Underscore Convention
-
-Keys starting with underscore (`_`) are treated as user-only:
-
-- `_notes`: Your private notes the AI won't modify
-- `_settings`: Personal preferences
-- `_metadata`: Information you want to preserve
-
-The AI will not modify or delete underscore-prefixed keys, even if asked.
+An empty path means the whole state object.
 
 ## Examples
 
-### Yahtzee Game
+A game:
+
 ```json
 {
   "currentPlayer": "Alice",
   "round": 3,
-  "scores": {
-    "Alice": 145,
-    "Bob": 132
-  },
+  "scores": { "Alice": 145, "Bob": 132 },
   "dice": [3, 3, 3, 5, 6],
   "rollsRemaining": 2
 }
 ```
 
-### RPG Inventory
+A role-playing inventory:
+
 ```json
 {
-  "player": {
-    "name": "Elara",
-    "health": 85,
-    "maxHealth": 100,
-    "gold": 250
-  },
+  "player": { "name": "Elara", "health": 85, "maxHealth": 100, "gold": 250 },
   "inventory": [
     { "name": "Iron Sword", "damage": 15 },
-    { "name": "Health Potion", "healing": 25 },
-    { "name": "Mysterious Map", "description": "Shows the way to..." }
+    { "name": "Health Potion", "healing": 25 }
   ],
-  "quests": {
-    "findTheLostAmulet": { "status": "active", "progress": 2 }
-  }
+  "quests": { "findTheLostAmulet": { "status": "active", "progress": 2 } }
 }
 ```
 
-### Writing Session
+A writing session:
+
 ```json
 {
   "currentChapter": 3,
   "wordCount": 12450,
-  "characters": ["Maya", "The Professor", "Agent X"],
-  "plotPoints": {
-    "introduced": ["the artifact", "the conspiracy"],
-    "resolved": ["Maya's backstory"]
-  },
-  "_notes": "Remember to add more tension in chapter 4"
+  "plotPoints": { "introduced": ["the artifact"], "resolved": ["Maya's backstory"] },
+  "_notes": "Add more tension in chapter 4"
 }
 ```
 
 ## Tips
 
-1. **Start Simple**: Begin with basic key-value pairs, add complexity as needed
-2. **Use Clear Names**: `player.health` is better than `ph`
-3. **Group Related Data**: Use nested objects to organize related values
-4. **Let AI Lead**: For games, let the AI manage state updates naturally
-5. **Use Projects**: For multi-chat games or stories, use project state for shared data
-6. **Protect Important Data**: Prefix critical keys with underscore if you don't want them changed
+1. Start with a few simple keys and add structure as you need it.
+2. Use clear names. `player.health` is easier for a model to use than `ph`.
+3. Group related values in nested objects.
+4. For games, let the character update state as events happen, and fix mistakes in the editor.
+5. For a story that spans several chats, put the shared facts in project state.
+6. Keep anything you want to protect under an underscore key.
 
-## Path Syntax
+## Common questions
 
-The state tool supports dot notation and array indexing:
+**The character does not update state.** The State Manager tool may be turned off for the chat or the project. Open the chat's **Chat** drawer, press **Tools…**, and check it. Smaller models also forget to use tools. Remind the character, or edit the state yourself.
 
-- `player.health` - Access nested property
-- `inventory[0]` - Access first array item
-- `inventory[0].name` - Access property of array item
-- `scores.Alice` - Access property with string key
+**I saved and the chat shows something else.** The merged view uses the narrower tier first. If the same key exists in the chat tier, it hides the project, group and general values. Check the chat's own state.
+
+**Save is greyed out.** The JSON is invalid. Look for a missing comma, a missing quote or a trailing comma. If Save works but a message says "State must be a JSON object", the top level is a list or a plain value. Wrap it in `{ ... }`.
+
+**Why is there no project state in my chat?** A chat that does not belong to a project has no project tier.
+
+**Did Reset State delete my chat?** No. It only empties the state of that one tier. Messages, memories and other settings are not touched.
 
 ## In-Chat Navigation
 
@@ -211,8 +178,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/salon/:id")`
 
-## Related Features
+## Related Pages
 
-- [Tools](tools.md) - Access the State button and other tools
-- [Projects](projects.md) - Organize related chats with shared state
-- [Tools](tools.md) - Other AI capabilities available in chats
+- [Tools](tools.md) — Tools available in chats
+- [Projects](projects.md) — Organize related chats and share project state
+- [Custom Tools](custom-tools.md) — Tools that can write to state
+- [Chats](chats.md) — The Salon and its sidebar

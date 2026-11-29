@@ -2,91 +2,87 @@
 url: /salon/:id
 ---
 
-# Shared Vaults — Letting Characters Peek at Each Other's Dossiers
+# Shared Character Vaults
 
 > **[Open this page in Quilltap](/salon)**
 
-Every character in Quilltap carries a private vault — a character document store where the dossier, notebooks, and assorted keepsakes are filed away. By default that vault is a closed drawer, opened only by the character it belongs to (and by any project that has explicitly linked the store in for wider perusal). The **Shared Vaults** toggle, new to the Salon, cracks that drawer open just a little — strictly for reading, never for writing — so that the other characters sitting at the same table may consult each other's papers.
+Every character has a private vault: a document store that holds the character's own files, such as its description, personality and notes. Normally only that character can read its vault with the `doc_*` tools (the tools characters use to read and write documents). The **Shared Vaults** switch lets the characters in one chat read each other's vaults. Sharing is read-only: no character can change another character's files.
 
-## What the Toggle Does
+Use it when characters should know each other's established details without you retelling them. It applies to one chat at a time and is off by default.
 
-When Shared Vaults is **on** for a multi-character chat:
+## Turn it on or off
 
-- **Every present participant** — that is, any character with status *active* or *silent* — becomes a legal reading destination for the `doc_*` tool family.
-- Friday, chatting alongside Amy, may now reach into Amy's vault with `doc_read_file`, `doc_list_files`, `doc_grep`, `doc_read_frontmatter`, `doc_read_heading`, `doc_read_blob`, and `doc_list_blobs` exactly as though the vault were her own.
-- The access is **read-only.** Any attempt by Friday to rewrite, rename, delete, or otherwise molest Amy's papers is turned away at the door with a polite but firm *"Amy's vault is read-only in this chat."*
-- The **results** of those vault reads are posted publicly: every character at the table sees what was read, and the contents enter each character's LLM context on subsequent turns.
+1. Open the chat in the Salon.
+2. Open the chat sidebar (the panel at the side of the chat; if it is collapsed, use its expand button).
+3. Expand the **Visibility** section.
+4. Switch **Shared Vaults** on or off.
 
-When Shared Vaults is **off** — which is, by genteel default, how every chat starts — the previous arrangement holds: each character may only consult her own vault plus anything linked into the active project. In addition, the **results** of those vault reads are whispered to the calling character only (with the operator copied in, so you still see what's happening). Peer characters' LLM contexts never receive the body of the lookup. A character reaching into her own vault for a private memo will not have that memo silently broadcast to whoever else is in the chat.
+A message confirms the change: "Shared vault reads enabled" when it is on, and "Shared vault reads disabled" when it is off. The setting is saved with the chat and stays after a reload. Another chat is not affected.
 
-## Always-Private Tools
+The switch only matters in a chat with more than one character, because a lone character has no one to share with.
 
-Two tools are treated as inherently per-character and **always whisper their results** regardless of the Shared Vaults setting:
+## What changes when it is on
 
-- **`search`** — the unified search across memories, past conversations, documents, and knowledge. Memories and conversation history are character-scoped by their very nature, so a `search` result could always reveal another character's private recollection; the whisper closes that channel unconditionally.
-- **`read_conversation`** — renders a transcript of a chat. The caller must already participate in the chat being read, but other characters in the *current* chat have no business overhearing that transcript on its way through.
+- **Each present character can read the vaults of the others.** "Present" means a participant whose status is active or silent. The tools `doc_read_file`, `doc_list_files`, `doc_grep`, `doc_read_frontmatter`, `doc_read_heading`, `doc_read_blob`, `doc_list_blobs` and `doc_open_document` can all reach a peer's vault, as they would the character's own.
+- **Writing is still refused.** If a character tries to edit, rename, move or delete a file in a peer's vault, the tool replies that the other character's vault is read-only in this chat and that sharing permits reads only.
+- **Read results become public.** Every character in the chat can see what was read, and the contents enter each character's context on later turns.
 
-If a character wants to share what she found, she can quote it back in her own narration; what we prevent is the silent, byte-for-byte injection of one character's lookup into another character's prompt.
+## What changes when it is off
 
-## Where to Find It
+Each character reads only its own vault plus the stores linked to the chat's project (and its groups' stores and Quilltap General, as usual). The results of these reads are private: only the character that made the call, and you, see them. Other characters never receive the contents. A character that looks up a private note in its own vault does not broadcast it to the room.
 
-The toggle lives in the chat header, just to the left of the familiar **All Whispers** switch. It is only rendered in multi-character chats, because in a solo chat there are no peers for any vault to share with.
+## Two tools are always private
 
-- Flip it **on** to share. A toast announces, *"Shared vault reads enabled — characters may peek at each other's dossiers."*
-- Flip it **off** to lock up again. *"Shared vault reads disabled — each character is once more a closed book."*
+The tools `search` and `read_conversation` keep their results private in every chat, whether Shared Vaults is on or not. Memories and conversation histories belong to a single character, so a result could expose another character's private recollection. A character can still quote what it found in its own reply. See [The Scriptorium: Conversations and Search](scriptorium.md).
 
-The setting is per-chat and persists across reloads. A chat may have the door open while its neighbour keeps hers shut.
+## A character must have System Transparency on
 
-## When to Use It
+Shared Vaults only helps characters that have **System transparency** switched on. A character with it off cannot read any peer's vault, even when Shared Vaults is on, and its own vault's core files stay locked. This is a per-character setting in the **Trust & perception** card of the **Abilities** section of the character's page. If characters seem unable to read each other's files, check this first. See [System Transparency](character-system-transparency.md).
 
-Consider turning Shared Vaults on when:
+## When to use it
 
-- **You'd like characters to react to one another's established traits.** If Amy's `personality.md` says she flinches at loud noises, Friday — with Shared Vaults on — can consult that file and react accordingly when a thunderclap strikes, instead of having to be told.
-- **You're running a scene where in-world knowledge is shared.** Roommates, colleagues, co-conspirators: characters who would plausibly already know one another's tendencies benefit from being able to read (say) each other's `background.md`.
-- **You're testing consistency across characters** and want each one to be able to compare notes on whatever is filed under the others' names.
+Turn it on when:
 
-Consider leaving it off when:
+- Characters should react to each other's known traits. If one character's `personality.md` says she flinches at loud noises, another can read that and respond when a thunderclap hits.
+- Characters would naturally know each other's background, such as roommates, colleagues or partners.
+- You are testing that several characters stay consistent with each other's files.
 
-- **Secrecy is part of the scene.** A chat meant to surface what one character *doesn't* know about another loses its point if every vault is an open book.
-- **You haven't yet vetted the other characters' vaults** for contents you'd rather not have a stranger thumbing through. The toggle is a blunt instrument — it opens *all* present participants' vaults at once, not a selected subset.
+Leave it off when:
 
-## One Reserved Key in the Fact Sheet
+- A secret is part of the scene, such as a story about what one character does not know about another.
+- You have not checked the characters' vaults for anything you would not want others to read. The switch opens all present characters' vaults at once. You cannot pick which ones.
 
-Every vault carries a `metadata.json` — the character's **fact sheet** — and
-until recently every key in it was yours, freeform, and never checked. That
-remains true of all but one. The key `progressions` now holds the character's
-timed spans (a gestation, a recharging weapon, a fuse) and *is* validated for
-shape; see **[Progressions](character-progressions.md)** for what belongs in
-it and the editor that spares you writing it by hand.
+## The fact sheet
 
-Two things follow that are worth knowing when vaults are shared. The file is
-an ordinary vault document, so a peer with reading access can see what a
-character is carrying — which is entirely the point of sharing, but is worth a
-thought before you share a vault holding a condition somebody was meant to
-keep quiet. And a character with **system transparency** may edit
-`metadata.json` in their *own* vault through the `doc_*` tools, progressions
-included. Shared Vaults does not widen that: a peer's fact sheet stays
-read-only like every other file of theirs.
+Each vault has a `metadata.json` file, the character's fact sheet. All of its keys are yours to define except `progressions`, which holds timed spans such as a pregnancy, a recharging weapon or a fuse. That key is checked for shape. See [Progressions](character-progressions.md).
 
-## Read-Only Is Meant Read-Only
+With Shared Vaults on, a peer can read this file, so it can see what a character is carrying. Think twice before sharing a vault that holds a condition someone is meant to keep quiet. A character with System transparency can edit `metadata.json` in its own vault, but Shared Vaults never widens that. A peer's fact sheet is read-only like all its other files.
 
-The boundary is enforced in two coordinated places:
+## Documents can opt out
 
-- **Reads** flow through an expanded accessible-mount-points set when the toggle is on, which is why peer vaults become reachable at all.
-- **Writes** — including file edits, deletes, renames, folder operations, and blob writes — continue to see only the acting character's own vault plus any project-linked stores. If a write addresses a mount point that belongs to a peer participant, the operation is rejected up front with a clear message naming the owner, so the model does not waste a turn on a doomed attempt.
+A Markdown file with `character_read: false` in its frontmatter is hidden from every character, including peers who could otherwise read the vault. See [The Scriptorium: Document Stores](mount-points.md).
 
-This means you may use Shared Vaults as freely as you like without worrying that one character's clumsy edit will scribble in another character's book.
+## If something goes wrong
 
-## Related Pages
+**A character says it cannot find the other character's file.** Check that Shared Vaults is on for this chat, that the other character is active or silent, that the reading character has **System transparency** on, and that the file is not marked `character_read: false`.
 
-- [Multi-Character Chats](chat-multi-character.md) — How characters share a chat in the first place
-- [Document Editing Tools](document-editing-tools.md) — Details of the `doc_*` tool family
-- [Mount Points](mount-points.md) — How vaults and document stores are configured
-- [Progressions](character-progressions.md) — The one reserved key in `metadata.json`
-- [Chats Overview](chats.md) — General chat settings and state
+**A character tried to edit another's file and failed.** This is intended. Sharing is read-only. Edit the file yourself, or let the owner's character edit it in a chat where it is the acting character.
+
+**The other characters saw something I wanted private.** Public results happen only while Shared Vaults is on. Turn the switch off before the sensitive lookup. A result that has already been posted stays in that chat.
+
+**I do not see the switch.** It is in the **Visibility** section of the chat sidebar. Open the sidebar and expand that section.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [Multi-Character Chats](chat-multi-character.md) — how characters share a chat
+- [System Transparency](character-system-transparency.md) — the per-character switch that gates vault access
+- [Document Editing Tools](document-editing-tools.md) — the `doc_*` tools
+- [The Scriptorium: Document Stores](mount-points.md) — how vaults and stores are configured
+- [Progressions](character-progressions.md) — the reserved key in `metadata.json`
+- [Chats Overview](chats.md) — general chat settings and state

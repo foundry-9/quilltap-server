@@ -8,40 +8,71 @@ tags: [wardrobe, images, image generation, settings, concierge]
 
 > **[Open this page in Quilltap](/settings?section=wardrobe-images)**
 
-Every garment and outfit in the Wardrobe may sit for its portrait (see [Portraits of the Garments](wardrobe.md#portraits-of-the-garments)). The **Wardrobe Images** card on the **Images** tab of Settings decides who holds the brush.
+Every garment and outfit in the Wardrobe can have a picture (see [The Wardrobe](wardrobe.md)). The **Wardrobe Images** card controls which image model draws those pictures, and whether characters can order pictures themselves. To find it, open the **Settings** page, choose the **Images** group, and look for the **Wardrobe Images** card. You need at least one image profile first. An image profile is a saved connection to an image-generation model (see [Image Generation Profiles](image-generation-profiles.md)).
 
-## Choosing the Wardrobe Artist
+## The two settings
 
-The card holds a switch and a picker.
+The card has two controls:
+
+- **Portraits from the Wardrobe Tools** (a checkbox, off by default). Whether characters may order pictures when they create or change garments.
+- **Wardrobe Artist** (a dropdown). Which image profile draws garment pictures.
+
+## Wardrobe Artist
+
+The **Wardrobe Artist** dropdown chooses the image profile that draws garments when you click **Generate** in an item's editor or **Generate image** on an item's **⋮** menu, and for pictures that characters order (below).
+
+- **The default image profile.** This is the first choice, and the initial setting. It means the profile you have marked as your default image profile does the drawing. The dropdown shows its name.
+- **Any other profile.** The profile you pick becomes the wardrobe artist. A profile with "(uncensored)" after its name is one that has **Uncensored-compatible** ticked in its settings.
+
+If you have no image profiles, the card tells you to create one under Image Profiles before any garment can have a picture.
+
+This setting is separate from the image profile used for [story backgrounds](story-backgrounds.md). A profile that is good for wide landscapes is not necessarily good for drawing a waistcoat.
+
+You can override the artist for a single picture without changing this setting. In an item's editor, click the small arrow next to **Generate** (its tooltip reads "Choose another image profile, just this once"), pick a profile under **Image model**, and click **Generate with this**. The profile set here is marked "designated" in that list.
+
+## Making or adding a picture yourself
+
+Open an item's editor (from the item's **⋮** menu, choose **Edit**) and find the **Picture** section.
+
+1. Click **Generate** to draw a picture with the Wardrobe Artist. This calls a paid image model. A spinner shows while it works.
+2. Or click **Upload** to use your own picture. It must be a JPEG, PNG, WebP or GIF file of 10 MB or less.
+3. Earlier pictures appear under **History**. Click one to view it full size. Hover over it (or tab to it) to show **Make current** and **Delete**. Deleting asks first, because a deleted picture cannot be restored.
+
+Garments belong to no one in particular, so a generated picture is a catalogue shot: the item on a dress form or laid flat. The caption under the picture says which profile drew it.
+
+## When an image provider refuses
+
+Some image providers refuse to draw certain garments, such as lingerie or revealing outfits. If that happens, [the Concierge](the-concierge.md) can retry the picture on its uncensored image profile. This works only if the Concierge is on duty and an uncensored image profile is set under **Moderation** in Settings (**The Uncensored Desk**). When it happens, the item's editor tells you the picture was drawn at the uncensored desk. If nobody will take the job, the editor says so and you can try another profile.
+
+For this reason, it helps to pick a Wardrobe Artist whose provider is less likely to refuse.
 
 ## Portraits from the Wardrobe Tools
 
-When characters are permitted to make and amend their own garments (`wardrobe_create` and `wardrobe_update` --- see [The Wardrobe](wardrobe.md#tools-for-characters)), they may also send the result round to the artist. Whether they may is entirely your affair: the **Portraits from the Wardrobe Tools** switch is off until you tick it, because every sitting is a paid commission nobody clicked for.
+Characters that are allowed to create and edit their own garments (`wardrobe_create` and `wardrobe_update`, see [The Wardrobe](wardrobe.md)) can also ask for a picture of the result. Whether a picture is actually drawn is up to you. This checkbox is off by default, because every picture is a paid request to an image model and nobody clicked for it.
 
-With the switch **on**:
+With the checkbox **on**:
 
-- A garment a character runs up with `wardrobe_create` is drawn as a matter of course, unless the character expressly declines.
-- An amendment through `wardrobe_update` that changes how the item looks --- its name, its Portrait Cue, its coverage, or an outfit's components --- has it drawn afresh. A change of description or appropriateness alone does not; the character may still ask for a new sitting outright.
-- The drawing is done in the background (the **Img** chip lights while it works), by the Wardrobe Artist below, with the Concierge standing by exactly as for a picture you commission yourself. The character is told it is under way and carries on with the scene.
+- A garment made with `wardrobe_create` is drawn automatically, unless the character explicitly declines.
+- A change made with `wardrobe_update` that affects how the item looks (its title, its Portrait Cue, the slots it covers, or an outfit's components) redraws it. Changing only the description or the appropriateness note does not redraw it, though the character can ask for a new picture directly.
+- The picture is made as a background job, so the scene does not wait. The character is told it is under way and carries on. When the picture is ready, it shows up on the item. The Concierge's rules for the chat apply to it in the usual way.
 
-With the switch **off**, nothing is drawn, and a character who asks is told, politely, that the house does not permit it.
+With the checkbox **off**, nothing is drawn. A character that asks is told that the operator has not allowed it, and no money is spent. Pictures you request yourself from an item's editor are not affected by this checkbox.
 
-## Choosing the Wardrobe Artist
+## How characters see the pictures
 
-The **Wardrobe Artist** picker chooses which image profile draws the garments when you press **Generate** in an item's editor, or **Generate image** on its ⋮ menu.
+`wardrobe_list` and `wardrobe_read` show an **image file id** next to any item that has a picture. A character can give that id to `describe_image` to learn what the picture shows. This is usually immediate, because the prompt that drew it is on file. A character can also give the id to `keep_image` to file it in their own album, from which `attach_image` can show it to the room.
 
-- **The default image profile** (the first choice) means exactly that: whichever profile you have starred as your default image profile does the drawing.
-- **Any other profile** becomes the designated wardrobe artist. Profiles marked *(uncensored)* are the ones ticked "Uncensored-compatible".
+## If something goes wrong
 
-Some image providers take a dim view of a garment shown on its own --- the odd corset has been known to cause a fainting fit at the more respectable studios --- so it is worth naming a desk that will not balk. Should the chosen artist refuse anyway, the Concierge carries the commission to his uncensored desk (set on **The Concierge** tab), provided he is on duty and such a desk is named; the item's editor then notes that the picture was rerouted. If no one will take the commission, the editor says so and lets you try another profile.
+**Generate is greyed out.** You have no image profiles. Create one in [Image Generation Profiles](image-generation-profiles.md).
 
-This choice is deliberately separate from the Lantern's backdrop desk under **Story Backgrounds**: a profile chosen for sweeping landscapes is not necessarily the one you want painting waistcoats.
+**A picture was not drawn after a character made a garment.** Check that **Portraits from the Wardrobe Tools** is ticked, and that the character has permission to create outfits. Also check that an image profile exists. The character's tool result says why nothing was drawn.
 
-The editor's **▾** beside **Generate** overrides the artist for a single sitting without changing this setting.
+**The picture was refused.** The editor shows which provider refused. Choose a different profile for this one picture, or set a different **Wardrobe Artist**. If the Concierge has an uncensored image profile and is on duty, it will try that one automatically.
 
-## How Characters See the Pictures
+**I was charged for pictures I did not ask for.** Characters can only order pictures when **Portraits from the Wardrobe Tools** is on. Turn it off to stop that. Each picture is billed by the image provider.
 
-`wardrobe_list` and `wardrobe_read` show, beside any item that has a picture, its **image file id**. A character hands that id to `describe_image` to learn what the picture shows --- usually instantly, since the prompt that drew it is on file --- or to `keep_image` to file it in their own album, whence `attach_image` can hold it up to the room.
+**The wrong artist drew a picture.** The setting is **The default image profile** unless you pick one. If the default profile changed, the artist changed with it. Pick a specific profile to stop that.
 
 ## In-Chat Navigation
 
@@ -49,9 +80,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=wardrobe-images")`
 
-## Related Topics
+## Related Pages
 
-- [The Wardrobe](wardrobe.md) --- items, outfits, and their portraits
-- [Image Generation Profiles](image-generation-profiles.md)
-- [The Concierge](the-concierge.md) --- the uncensored desk
-- [Story Backgrounds](story-backgrounds.md)
+- [The Wardrobe](wardrobe.md) — items, outfits and their pictures
+- [Image Generation Profiles](image-generation-profiles.md) — setting up the image models
+- [The Concierge](the-concierge.md) — the uncensored desk
+- [Story Backgrounds](story-backgrounds.md) — the separate image profile for backgrounds
