@@ -82,8 +82,6 @@ To catch this, at every start Quilltap checks the tables behind the document sto
 
 ## If something goes wrong
 
-**It says "Migrations in source: 0", or lists everything as retired.** The tool reads the list of migrations from the `migrations/scripts` folder of the Quilltap source code. It finds that folder when you run the command from a source checkout of Quilltap. A copy installed from npm does not contain it, so the tool has nothing to compare with and the source count and pending list are not meaningful. In that case, check the server log instead.
-
 **"Error opening database".** The tool could not open the main database. Check the instance name or path. If the instance has a passphrase, supply it as above. If the instance lives in a cloud-synced folder, see the file-verify page.
 
 **Pending migrations remain after a start.** Open the log with `quilltap logs --stream error` and look for "Migration failed". A migration may also be listed only because its own check decided there was nothing to do.

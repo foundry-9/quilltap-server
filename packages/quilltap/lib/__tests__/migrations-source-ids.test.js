@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { extractMigrationId } = require('../migrations-commands');
+const { extractMigrationId, extractMigrationsFromSource, loadMigrationList } = require('../migrations-source');
 
 describe('extractMigrationId', () => {
   it('reads a string-literal id', () => {
@@ -50,5 +50,19 @@ describe('every migration script yields an id', () => {
       (f) => !extractMigrationId(fs.readFileSync(path.join(scriptsDir, f), 'utf8'))
     );
     expect(missing).toEqual([]);
+  });
+});
+
+describe('the migration list an npm-installed CLI reads (issue #362)', () => {
+  const scriptsDir = path.join(__dirname, '..', '..', '..', '..', 'migrations', 'scripts');
+
+  it('ships a generated list that matches the source', () => {
+    expect(require('../migrations.generated.js')).toEqual(extractMigrationsFromSource(scriptsDir));
+  });
+
+  it('falls back to the generated list when there is no source folder', () => {
+    const list = loadMigrationList(path.join(__dirname, 'no-such-folder'));
+    expect(list).toBe(require('../migrations.generated.js'));
+    expect(list.length).toBeGreaterThan(100);
   });
 });

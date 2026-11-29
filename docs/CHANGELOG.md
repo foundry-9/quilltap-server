@@ -4,6 +4,15 @@
 
 ### 4.15-dev
 
+#### `quilltap migrations` works in an npm-installed CLI
+
+The command read the migration list from the repository's `migrations/scripts/` folder, which the npm package does not ship. An installed CLI reported 0 migrations in source, listed every applied migration as retired, and said nothing was pending.
+
+- The CLI now ships a generated list, `packages/quilltap/lib/migrations.generated.js`, and reads it when there is no source folder. A source checkout still reads the scripts live.
+- `npm run build:cli-migrations` (`scripts/build-cli-migrations.mjs`) writes the file. `npm run lint` runs it with `--check` and fails while the file is stale, so adding a migration means re-running it.
+- The parser moved from `migrations-commands.js` to `packages/quilltap/lib/migrations-source.js`.
+- Fixes #362. Docs: `docs/developer/CLI.md`, `rules/data-and-jobs.md`, the `commit` command, `help/cli-migrations.md`. Test: `migrations-source-ids.test.js`.
+
 #### `quilltap logs --tail 0` prints the whole file
 
 The flag was parsed with `|| 100`, so the documented `0` (whole file) became 100 lines. `0` is now kept. A value that is not a non-negative integer still falls back to 100. Fixes #361. Changed: `packages/quilltap/lib/logs-commands.js`, `help/cli-logs.md`. Test: `logs-tail-flag.test.js`.

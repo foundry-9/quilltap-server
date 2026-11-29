@@ -36,6 +36,8 @@ Every migration in `migrations/scripts/` (listed in `index.ts`) must satisfy two
 
 The commit skill enforces both rules and will block a non-compliant migration.
 
+After adding, removing or renaming a migration, run `npm run build:cli-migrations`. It regenerates the list the npm-installed CLI reads (`packages/quilltap/lib/migrations.generated.js`); `npm run lint` fails while that file is stale.
+
 A migration whose `shouldRun` answers false is **baselined** (settled without running) on a fresh database or when it predates the database's birth release (`migrations/lib/baseline.ts`). If your `false` means "not yet — waiting on a later startup task" rather than "nothing to do", set `skipMeansNotYet: true`. See [migrations/README.md](../../../migrations/README.md#baseline-skipped-migrations-that-can-never-have-work).
 
 ## Message search and compressed text columns
