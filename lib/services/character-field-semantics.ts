@@ -37,6 +37,7 @@ import {
   type CharacterVaultFilePath,
 } from '@/lib/characters/vault/paths';
 import { kindPolicy, type CharacterKind, type GeneratorDirectionKey } from '@/lib/characters/kind';
+import type { VaultManagedFile } from '@/lib/characters/vault/core-guard';
 
 export const FIELD_SEMANTICS_PREAMBLE = `Quilltap distinguishes four character fields by *vantage point*, plus a fifth foundational field (manifesto) that is not a vantage point. Use these definitions to label which field each pattern belongs to — they are not interchangeable.
 
@@ -290,3 +291,36 @@ export const CORE_VAULT_FILE_SUMMARIES: Readonly<Record<CharacterVaultFilePath, 
   [CHARACTER_PHYSICAL_PROMPTS_JSON_PATH]:
     'Image-generation prompts for your appearance as JSON: headAndShoulders, short, medium, long, complete, plus a `humanoid` flag (false when you have no head, shoulders or body to draw). Terse noun phrases, no clothing.',
 };
+
+/**
+ * What a scenario file is for, addressed to the character who owns it. Scene
+ * text with no grammatical person: the referent is the world
+ * (prompt-person-consistency §2.1; the client hint is `field-hints.ts`).
+ */
+export const SCENARIO_FILE_SUMMARY =
+  'A scenario: the setting and circumstances a conversation may be started from — the stage, never the actor. Present tense and scene-focused: where it is, when, who is present, what is under way. It is not your thoughts, not instructions to you, and not a record of what happened; it must not change who you are. The `# ` heading is its title. Keep the frontmatter (its `id:` line above all) as it is.';
+
+/** What a `Prompts/*.md` file is for: {@link PROMPT_SEMANTICS} without its list bullet. */
+const PROMPT_FILE_SUMMARY = `${PROMPT_SEMANTICS.replace(/^- /, '')} Keep the frontmatter (its \`id:\` line above all) as it is.`;
+
+const CORE_VAULT_FILE_SUMMARY_BY_KEY: ReadonlyMap<string, string> = new Map(
+  Object.entries(CORE_VAULT_FILE_SUMMARIES).map(([file, summary]) => [file.toLowerCase(), summary]),
+);
+
+/**
+ * The field text for one managed file of a character's own vault, or null when
+ * the file is not one Quilltap reads back (a stray root-level file). The doc
+ * tools append it to a read or a write of the file
+ * (`managedFieldNoteFor`, `lib/tools/handlers/doc-edit/shared.ts`); the same
+ * summaries feed `self_inventory`'s `vault.coreFiles`. Never a third copy.
+ */
+export function managedFieldGuidance(file: VaultManagedFile): string | null {
+  switch (file.kind) {
+    case 'root-file':
+      return CORE_VAULT_FILE_SUMMARY_BY_KEY.get(file.rootFile) ?? null;
+    case 'prompt':
+      return PROMPT_FILE_SUMMARY;
+    case 'scenario':
+      return SCENARIO_FILE_SUMMARY;
+  }
+}

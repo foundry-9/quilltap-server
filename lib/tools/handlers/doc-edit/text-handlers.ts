@@ -60,6 +60,7 @@ import {
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
+  managedFieldNoteFor,
   getCharacterBlockedReadPaths,
   publishedMountPoint,
 } from './shared';
@@ -221,7 +222,7 @@ export async function handleReadFile(
   return {
     success: true,
     result,
-    formattedText,
+    formattedText: formattedText + (await managedFieldNoteFor(resolved, context, 'read')),
   };
 }
 
@@ -334,7 +335,7 @@ export async function handleWriteFile(
   return {
     success: true,
     result,
-    formattedText: `File written: ${input.path} (${contentToWrite.length} bytes, mtime: ${mtime})`,
+    formattedText: `File written: ${input.path} (${contentToWrite.length} bytes, mtime: ${mtime})` + (await managedFieldNoteFor(resolved, context, 'write')),
   };
 }
 
@@ -456,7 +457,7 @@ export async function handleStrReplace(
   return {
     success: true,
     result,
-    formattedText: `Replaced text at line ${lineNumber} in ${input.path} (mtime: ${mtime}).${typographyNote} Note: your previous read of this file is now stale — re-read before making further edits.`,
+    formattedText: `Replaced text at line ${lineNumber} in ${input.path} (mtime: ${mtime}).${typographyNote} Note: your previous read of this file is now stale — re-read before making further edits.` + (await managedFieldNoteFor(resolved, context, 'write')),
   };
 }
 
@@ -575,7 +576,7 @@ export async function handleInsertText(
   return {
     success: true,
     result,
-    formattedText: `Inserted text at ${description} (line ${lineNumber}) in ${input.path} (mtime: ${mtime}). Note: your previous read of this file is now stale.`,
+    formattedText: `Inserted text at ${description} (line ${lineNumber}) in ${input.path} (mtime: ${mtime}). Note: your previous read of this file is now stale.` + (await managedFieldNoteFor(resolved, context, 'write')),
   };
 }
 

@@ -126,7 +126,7 @@ const mockMoveDatabaseFolder = moveDatabaseFolder as jest.Mock
 
 const mockRepos = {
   chats: { findById: jest.fn().mockResolvedValue(null) },
-  characters: { findById: jest.fn().mockResolvedValue(null) },
+  characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
   projects: { findById: jest.fn().mockResolvedValue(null) },
   docMountPoints: { findByName: jest.fn().mockResolvedValue([]) },
   chatDocuments: {

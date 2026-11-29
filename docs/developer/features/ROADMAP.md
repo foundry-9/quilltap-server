@@ -42,7 +42,7 @@ This document tracks planned features and improvements for Quilltap.
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories
 - [x] Roleplay character latitude — a fixed section for every roleplay character (invent within what is established, be played as written, carry their own troubles), a kind-aware recall rule, the same latitude for a roleplay Carina answerer, and a never-invent rule for Brahma (design: [roleplay-character-latitude.md](complete/roleplay-character-latitude.md)) — implemented 4.14-dev; live V4test eval done 2026-11-18; complete 2026-11-29
-- [ ] Guarding in-chat writes to managed fields: confirm and close character writes to project and group `instructions.md`, add field-aware notes to doc-tool writes on a character's core files, `Prompts/` and `Scenarios/`, and decide how moves and deletes of core files are handled (design: [vault-4-15-managed-field-write-guidance.md](vault-4-15-managed-field-write-guidance.md)) — proposed, rewritten 2026-11-29
+- [x] Guarding in-chat writes to managed fields: a character reading or writing her own core files, `Prompts/` or `Scenarios/` through the doc tools is handed that field's rules; another character's core files are read-only to her; a project's or group's `instructions.md` and other settings files are the operator's alone (design: [vault-4-15-managed-field-write-guidance.md](complete/vault-4-15-managed-field-write-guidance.md)) — implemented 4.15-dev; complete 2026-11-29 (not checked live)
 
 ### External Integrations
 

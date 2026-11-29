@@ -4,6 +4,20 @@
 
 ### 4.15-dev
 
+#### Characters get field guidance on their own core files; others' core files are read-only
+
+A character who reads or changes one of her own managed files through the doc tools is now told what belongs in that file. Before, a character with system transparency could rewrite `manifesto.md` in third person, or put inner motive in `identity.md`, and every later turn read it back that way.
+
+- The note is appended to the tool result of `doc_read_file`, `doc_read_heading`, `doc_read_frontmatter`, `doc_write_file`, `doc_str_replace`, `doc_insert_text`, `doc_update_frontmatter` and `doc_update_heading`. It covers the character's own root-level core files, `Prompts/*.md` and `Scenarios/*.md`. It is never written into the file, it does not block the write, and the operator does not see it.
+- The text is the same one-line summaries `self_inventory` lists under `vault.coreFiles` (`CORE_VAULT_FILE_SUMMARIES`), `PROMPT_SEMANTICS` for a prompt, and a new `SCENARIO_FILE_SUMMARY` for a scenario. `managedFieldGuidance` in `character-field-semantics.ts` is the one lookup.
+- A character can no longer write another character's core files. Create, edit, move, delete, folder operations and blob writes are refused on another character's root-level files, core folders (`Prompts`, `Wardrobe`, `Outfits`, `Inventory`, `Atlas`, `Mail`, `images`) and `Scenarios/`. Reads are unchanged. With Shared Vaults on, a peer's vault was already read-only; this also covers a vault that is linked to the project or to a group.
+- A character can no longer write a project's or group's `instructions.md`, `description.md`, `properties.json` or `state.json` (the files in its official store that the record is read from). Before, any character on the project's roster could rewrite the standing instructions that go into every character's prompt. Reads are unchanged. The operator's own editors and Document Mode are not affected.
+- A character may still rewrite, move or delete her own scenarios and, with system transparency, her own core files. Moves and deletes were already announced in the chat by the Librarian.
+- New: `classifyVaultManagedFile`, `isPeerVaultClosedToWrites` (`lib/characters/vault/core-guard.ts`); `managedFieldNoteFor`, `assertPeerVaultCoreClosedToWrites`, `assertNotOwnerOverlayFile` (`lib/tools/handlers/doc-edit/shared.ts`). The two gates run inside `assertCharacterMayWrite`.
+- New tests: `doc-edit-managed-field-gates.test.ts`.
+- Docs: `rules/characters.md` (new "Managed files and the doc tools"), `help/files-with-ai.md`, `help/chat-participants.md`, the spec's status and §7, `ROADMAP.md`. The spec moved to `features/complete/`.
+- Not checked in a running instance. The spec's live check on V4test is still open.
+
 #### Background jobs run in priority lanes
 
 Background jobs now run in four priority lanes. Titles, scene state, summaries, danger checks and images run before memory work; rebuilds and maintenance run last. Before, a chat's title and story background waited behind every queued memory job.

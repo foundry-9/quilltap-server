@@ -26,6 +26,8 @@ import {
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
   assertOwnVaultFileOpen,
+  assertPeerVaultCoreClosedToWrites,
+  assertNotOwnerOverlayFile,
   ownVaultEntryFilter,
   assertWriteDoesNotTargetPeerVault,
   assertCharacterMayWrite,
@@ -160,6 +162,15 @@ export async function handleWriteBlob(
   const finalPath = normaliseBlobRelativePath(target.path, transcoded.storedMimeType);
   const refusal = ownVaultBlobRefusal(mp, finalPath, context);
   if (refusal) return refusal;
+  // Another character's core, and a project's or group's settings files, take
+  // no blob either (the same gates a document write passes).
+  try {
+    const writeTarget = { mountPointId: mp.id, relativePath: finalPath };
+    await assertPeerVaultCoreClosedToWrites(writeTarget, context);
+    await assertNotOwnerOverlayFile(writeTarget, context);
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
 
   const repos = getRepositories();
   const stored = await repos.docMountBlobs.create({

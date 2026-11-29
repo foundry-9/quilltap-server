@@ -58,6 +58,7 @@ import {
   assertCharacterMayRead,
   assertCharacterMayWrite,
   assertFolderHasNoWriteProtectedDescendants,
+  assertPeerVaultCoreClosedToWrites,
   publishedMountPoint,
 } from './shared';
 
@@ -408,6 +409,8 @@ export async function handleCreateFolder(
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
   const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
+  // No folder is made inside another character's core.
+  await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
 
   // Database-backed mounts: create explicit folder rows
   if (resolved.mountType === 'database' && resolved.mountPointId) {
@@ -475,6 +478,7 @@ export async function handleDeleteFolder(
   const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
   // A character may not delete a folder that holds a protected document.
   await assertFolderHasNoWriteProtectedDescendants(resolved, context);
+  await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
 
   // Database-backed mount: delete explicit folder rows
   if (resolved.mountType === 'database' && resolved.mountPointId) {
@@ -580,6 +584,9 @@ export async function handleMoveFolder(
   // Moving a folder relocates everything under it — a character may not move a
   // folder that holds a protected document.
   await assertFolderHasNoWriteProtectedDescendants(resolvedSource, context);
+  // Neither end of a folder move may lie in another character's core.
+  await assertPeerVaultCoreClosedToWrites(resolvedSource, context, 'folder');
+  await assertPeerVaultCoreClosedToWrites(resolvedDest, context, 'folder');
 
   // Database-backed mount: route move through the database-store module
   if (resolvedSource.mountType === 'database' && resolvedSource.mountPointId) {

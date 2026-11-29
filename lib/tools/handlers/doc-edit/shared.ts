@@ -19,10 +19,18 @@ import {
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
+  classifyVaultManagedFile,
   isOwnVaultCorePath,
   isOwnVaultEntryHidden,
+  isPeerVaultClosedToWrites,
   ownVaultCoreRefusal,
+  ownVaultPathSegments,
+  peerVaultCoreRefusal,
 } from '@/lib/characters/vault/core-guard';
+import { managedFieldGuidance } from '@/lib/services/character-field-semantics';
+import { resolveSelfVaultMountPointId } from '@/lib/doc-edit/path-resolver';
+import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
+import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 
 // The server-side qtap:// URI producers live in their own converters-free
 // module; re-export them here so the doc-edit handlers keep importing from
@@ -290,6 +298,131 @@ export function ownVaultEntryFilter(
   return (relativePath, kind) => isOwnVaultEntryHidden(relativePath, kind);
 }
 
+// ============================================================================
+// Managed-file gates and guidance
+//
+// Three questions about a write that lands on a file Quilltap reads back as
+// part of a record, each answered here and nowhere else:
+//   - another character's core            → refused (assertPeerVaultCoreClosedToWrites)
+//   - a project's or group's overlay file → refused (assertNotOwnerOverlayFile)
+//   - the acting character's own field    → allowed, with the field's rules
+//                                           appended to the tool result
+//                                           (managedFieldNoteFor)
+// The operator (operatorOverride) is never restricted and never lectured.
+// ============================================================================
+
+/** What a gate needs to know about where a write lands. */
+type WriteTarget = { mountPointId?: string; relativePath: string };
+
+/**
+ * Refuse a write (create, edit, move, delete) into the core of ANOTHER
+ * character's vault, or into her `Scenarios/`. Cross-character sharing already
+ * keeps a present peer's vault read-only by leaving it out of the write pool;
+ * this holds the same line when a vault comes into reach any other way (linked
+ * to the project, a group store, an id typed by hand). No-op for the operator,
+ * for a call with no acting character, and for the character's own vault.
+ */
+export async function assertPeerVaultCoreClosedToWrites(
+  target: WriteTarget,
+  context: DocEditToolContext,
+  operation: 'file' | 'folder' = 'file'
+): Promise<void> {
+  if (context.operatorOverride === true) return;
+  if (!context.characterId || !target.mountPointId) return;
+  if (!isPeerVaultClosedToWrites(target.relativePath, operation)) return;
+  const owner = await getRepositories().characters.findByStorePointerRaw(target.mountPointId);
+  if (!owner || owner.id === context.characterId) return;
+  logger.info('Refused write to another character\'s core vault files', {
+    characterId: context.characterId,
+    ownerCharacterId: owner.id,
+    mountPointId: target.mountPointId,
+    relativePath: target.relativePath,
+    operation,
+  });
+  throw new PathResolutionError(peerVaultCoreRefusal(owner.name, target.relativePath), 'ACCESS_DENIED');
+}
+
+const OWNER_OVERLAY_FILE_KEYS = new Set<string>(
+  [...PROJECT_SINGLE_FILE_OVERLAY_PATHS, ...GROUP_SINGLE_FILE_OVERLAY_PATHS].map((p) => p.toLowerCase())
+);
+
+/**
+ * Refuse a write to one of the files a project's or group's record is read
+ * from (`instructions.md`, `description.md`, `properties.json`, `state.json`
+ * at the root of its official store). Those are the operator's: the standing
+ * instructions in every in-scope character's prompt are built from them.
+ * Reads stay open. Applies to every caller but the operator.
+ */
+export async function assertNotOwnerOverlayFile(
+  target: WriteTarget,
+  context: DocEditToolContext
+): Promise<void> {
+  if (context.operatorOverride === true) return;
+  if (!target.mountPointId) return;
+  const segments = ownVaultPathSegments(target.relativePath);
+  if (segments.length !== 1 || !OWNER_OVERLAY_FILE_KEYS.has(segments[0].toLowerCase())) return;
+  const repos = getRepositories();
+  const project = await repos.projects.findByStorePointerRaw(target.mountPointId);
+  const group = project ? null : await repos.groups.findByStorePointerRaw(target.mountPointId);
+  const owner = project
+    ? { kind: 'project', name: project.name, editor: 'the project\'s own page' }
+    : group
+      ? { kind: 'group', name: group.name, editor: 'the group\'s own page' }
+      : null;
+  if (!owner) return;
+  logger.info('Refused character write to a project/group overlay file', {
+    characterId: context.characterId,
+    ownerKind: owner.kind,
+    mountPointId: target.mountPointId,
+    relativePath: target.relativePath,
+  });
+  throw new PathResolutionError(
+    `"${target.relativePath}" holds the ${owner.kind} "${owner.name}"'s own settings and standing instructions, ` +
+      `which only the operator may change (on ${owner.editor}). You may read it; nothing was changed, and retrying will not help. ` +
+      `If it ought to change, say so to the operator.`,
+    'ACCESS_DENIED'
+  );
+}
+
+/**
+ * The field-aware note for a read or a write of one of the acting character's
+ * OWN managed files (a root-level core file, `Prompts/*.md`, `Scenarios/*.md`),
+ * or '' when there is none. Appended to the tool result, never written into
+ * the file (it would round-trip into the field). Advisory: it blocks nothing.
+ * The text is `managedFieldGuidance` — the same summaries `self_inventory`
+ * lists under `vault.coreFiles`.
+ */
+export async function managedFieldNoteFor(
+  resolved: WriteTarget,
+  context: DocEditToolContext,
+  action: 'read' | 'write'
+): Promise<string> {
+  if (!context.characterId || !resolved.mountPointId) return '';
+  const file = classifyVaultManagedFile(resolved.relativePath);
+  if (!file) return '';
+  const guidance = managedFieldGuidance(file);
+  if (!guidance) return '';
+  const ownVaultId = await resolveSelfVaultMountPointId(context.characterId);
+  if (!ownVaultId || ownVaultId !== resolved.mountPointId) return '';
+  logger.debug('Appending managed-field guidance to a doc-tool result', {
+    characterId: context.characterId,
+    relativePath: resolved.relativePath,
+    kind: file.kind,
+    action,
+  });
+  const what =
+    file.kind === 'prompt'
+      ? 'one of your own system prompts'
+      : file.kind === 'scenario'
+        ? 'one of your own scenarios'
+        : 'one of the files that define you';
+  const close =
+    action === 'write'
+      ? 'The change is live from your next turn. If what you just wrote does not fit this, correct it now.'
+      : 'If you change it, keep to this; a change is live from your next turn.';
+  return `\n\n[About this file] ${resolved.relativePath} is ${what}, and Quilltap reads it back as part of you. What belongs in it: ${guidance} ${close}`;
+}
+
 /**
  * Throw a not-found-style PathResolutionError when the acting character may not
  * read the resolved document (`character_read:false`). No-op for the operator,
@@ -334,6 +467,10 @@ export async function assertCharacterMayWrite(
   // Before the "new file" early return: creating a root-level file in her own
   // vault is as closed as editing one.
   assertOwnVaultFileOpen(resolved, context);
+  // Likewise: another character's core, and a project's or group's own
+  // settings files, are closed whether or not the file exists yet.
+  await assertPeerVaultCoreClosedToWrites(resolved, context);
+  await assertNotOwnerOverlayFile(resolved, context);
   if (!resolved.mountPointId) return;
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(

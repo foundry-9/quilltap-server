@@ -92,7 +92,7 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => {
-  const characters = { findById: jest.fn() };
+  const characters = { findById: jest.fn(), findByStorePointerRaw: jest.fn().mockResolvedValue(null) };
   const chats = { findById: jest.fn() };
   // doc_delete_blob deletes only a file that carries blob bytes and no document.
   const docMountBlobs = {

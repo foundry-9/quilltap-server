@@ -125,6 +125,7 @@ function mockWorld() {
     characters: {
       findById: jest.fn().mockResolvedValue({ id: ACTING, name: 'Friday', systemTransparency: true, characterDocumentMountPointId: null }),
       findByIdRaw: jest.fn().mockResolvedValue({ id: ACTING, characterDocumentMountPointId: null }),
+      findByStorePointerRaw: jest.fn().mockResolvedValue(null),
     },
     groupCharacterMembers: { findByCharacterId: jest.fn().mockResolvedValue([]) },
     groups: { findByIdRaw: jest.fn().mockResolvedValue(null) },

@@ -46,6 +46,16 @@ The AI's access depends on which document stores are linked to the chat's contex
 - When the chat's "Shared Vaults" toggle is on, characters can read each other's vaults
 - Writes are always scoped to the acting character's own vault
 
+### What a Character May Alter, and What She May Not
+
+A character's vault holds two sorts of paper: her notes, and the documents that *are* her — the manifesto, the identity, the personality, the prompts, the scenarios. Quilltap reads the latter back into her at every turn, and so treats them with rather more ceremony.
+
+- **Her own defining papers.** A character granted System Transparency may read and amend her own core files; any character may read and rewrite her own `Scenarios/`. Whenever she opens or alters one of these, the tool hands her a short note saying what that particular file is for and in whose voice it is written — the manifesto addressed to her as "you," the identity written of her from outside, and so forth. The note rides along with the tool's reply; it is never written into the file itself, and it forbids nothing. Should she write her manifesto as though describing a stranger, she will at least have been told better.
+- **Another character's defining papers.** These she may read, where the vault is within her reach, and never write. Core files, prompts, wardrobe, scenarios and the rest of a colleague's person are closed to every pen but the owner's and yours, whether Shared Vaults is on or off, and however the vault came to be within reach.
+- **A project's or a group's own papers.** The `instructions.md`, `description.md`, `properties.json` and `state.json` at the top of a project's or group's own store are yours alone to change, from the project's or the group's own page. Characters may read them and no more. The standing instructions every member of the company hears are drawn from these files, and it would not do to have the company rewriting its own orders.
+
+Every such change a character does make to her own papers is announced in the chat by the Librarian, with the alteration shown, so nothing is amended behind your back.
+
 ### Requesting File Access
 
 **In your chat:**
@@ -156,6 +166,7 @@ AI: "Three hits — two in magic-system.md and one in
 **Writes are failing:**
 
 - Confirm the target is the acting character's own vault or a project-linked store (peer vaults are read-only even when shared)
+- A character who reports that a file "belongs to" another character, or holds a project's or group's "own settings," has met a deliberate wall and not a fault: those files are read-only to her (see **What a Character May Alter, and What She May Not**, above). Make the change yourself, or have the owner make it
 
 ## In-Chat Navigation
 
