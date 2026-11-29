@@ -23,7 +23,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { parseHrefToIntent } from '@/lib/navigation/route-to-intent'
 import type { NavActionId, NavItem, NavItemId } from '@/lib/navigation/registry'
-import { chatProjectIdQuery } from '@/lib/hooks/use-character-wardrobe-items'
+import { queryKeys } from '@/lib/query/keys'
+import { apiFetch } from '@/lib/query/fetcher'
 import type { useWorkspaceOptional } from '@/components/providers/workspace-provider'
 import type { useHelpChatOptional } from '@/components/providers/help-chat-provider'
 import type { useBrahmaConsoleOptional } from '@/components/providers/brahma-console-provider'
@@ -67,6 +68,22 @@ const SALON_CHAT_PATH_RE = /^\/salon\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 
 function salonChatIdOf(pathname: string | null): string | null {
   return pathname?.match(SALON_CHAT_PATH_RE)?.[1] ?? null
+}
+
+/**
+ * The one read of the project a chat belongs to, for the Atlas button: it
+ * opens on the chat's project. `fetchQuery` against its own key, so a repeat
+ * click reuses the answer.
+ */
+function chatProjectIdQuery(chatId: string) {
+  return {
+    queryKey: queryKeys.chats.project(chatId),
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const data = await apiFetch<{ chat?: { projectId?: string | null } }>(`/api/v1/chats/${chatId}`, { signal })
+      return data?.chat?.projectId ?? null
+    },
+    staleTime: Infinity,
+  }
 }
 
 interface SalonParticipantLite {

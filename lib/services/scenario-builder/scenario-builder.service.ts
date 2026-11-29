@@ -31,6 +31,7 @@ import {
 import type { StreamController } from '@/lib/services/chat-message/tool-execution.service'
 import {
   buildOneShotToolInstructions,
+  encodeAgentResultEvent,
   runOneShotToolLoop,
 } from '@/lib/services/agent-loop/one-shot-loop'
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
@@ -41,7 +42,6 @@ import {
   buildScenarioBuilderUserMessage,
   type ScenarioBuilderMode,
 } from '@/lib/scenario-builder/system-prompt'
-import { legacyFrameEncoder } from '@/lib/chat/stream-frames'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
 
 const logger = createServiceLogger('ScenarioBuilder')
@@ -89,8 +89,8 @@ export async function isScenarioWebAvailable(
 }
 
 /**
- * Run the builder, streaming tool events to `controller` and ending with a
- * `done` event carrying the scene, or an `error` event in the Host's voice.
+ * Run the builder, streaming tool events to `controller` and ending with an
+ * `agentResult` frame carrying the scene, or an `error` frame in the Host's voice.
  * Never throws; an abort ends quietly (the client is gone).
  */
 export async function runScenarioBuilder(
@@ -99,8 +99,8 @@ export async function runScenarioBuilder(
   signal?: AbortSignal,
 ): Promise<void> {
   const { repos, userId, connectionProfile, apiKey, input } = opts
-  // This route's client reads the pre-4.12 untagged-bag SSE shape.
-  const encoder = legacyFrameEncoder()
+  // Frames (`lib/chat/stream-frames.ts`), ending in `agentResult` or `error`.
+  const encoder = new TextEncoder()
 
   // Tools need a chat id only for scoping; nothing reads or writes a chat row
   // with a synthetic one (the read-only slate posts no Librarian notices).
@@ -240,19 +240,7 @@ export async function runScenarioBuilder(
       toolsExecuted: result.toolsExecuted,
       usage: result.usage,
     })
-    controller.enqueue(
-      encoder.encode(
-        `data: ${JSON.stringify({
-          done: true,
-          scenario,
-          provider: connectionProfile.provider,
-          modelName: connectionProfile.modelName,
-          usage: result.usage,
-          toolsExecuted: result.toolsExecuted,
-          webAvailable,
-        })}\n\n`,
-      ),
-    )
+    controller.enqueue(encodeAgentResultEvent(encoder, { scenario, webAvailable }, connectionProfile, result))
   } catch (error) {
     if (signal?.aborted) {
       logger.debug('Scenario Builder run aborted by the client (during a throw)', { chatId })

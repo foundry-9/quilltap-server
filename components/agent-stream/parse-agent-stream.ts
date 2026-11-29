@@ -1,19 +1,26 @@
 /**
- * Agent SSE stream parsing — shared by every client that watches a tool-using
- * agent loop stream (the Brahma Console, the Scenario Builder).
+ * Agent SSE stream reading — shared by every client that watches a tool-using
+ * agent stream (the help chat, the Brahma console and Calliope, the Scenario
+ * Builder, Atlas lore, the wardrobe designer).
  *
- * Pure functions, no React: `parseAgentSseLine` turns one `data:` line into an
- * event object, `splitSseBuffer` handles partial lines across reads,
- * `readAgentSse` drives both over a response body, and
- * `applyAgentStreamEvent` folds the tool-call events (`toolsDetected` →
- * pending entries, `toolResult` → settled by batch + index) into an immutable
- * tool-call state. Hooks keep the rest (content, reasoning, done, error) since
- * what those mean differs per surface.
+ * Those streams are stream frames (`lib/chat/stream-frames.ts`). Pure
+ * functions, no React: `splitSseBuffer` handles partial lines across reads,
+ * `readFrameStream` reads a response body and hands each `data:` line's frame
+ * (through `parseFrame`) to the caller, and `applyToolCallFrame` folds the
+ * tool-call frames (`toolsDetected` → pending entries, `toolResult` → settled
+ * by batch + index) into an immutable tool-call state. Hooks keep the rest
+ * (content, reasoning, done, agentResult, error) since what those mean
+ * differs per surface.
+ *
+ * `parseAgentSseLine` is the untyped line parser for the small protocols that
+ * are not frames (the character optimizer, the AI character wizard).
  */
 
+import { parseFrame, type StreamFrame } from '@/lib/chat/stream-frames'
+
 /**
- * A tool call observed live on the stream. Built from a `toolsDetected` event
- * (name + arguments) and completed by the matching `toolResult` event.
+ * A tool call observed live on the stream. Built from a `toolsDetected` frame
+ * (name + arguments) and completed by the matching `toolResult` frame.
  */
 export interface AgentStreamToolCall {
   name: string
@@ -23,7 +30,7 @@ export interface AgentStreamToolCall {
   success?: boolean
   /** Human-readable error text on failure. */
   error?: string
-  /** True until the matching toolResult event fills this in. */
+  /** True until the matching toolResult frame fills this in. */
   pending: boolean
 }
 
@@ -39,10 +46,13 @@ export interface AgentToolCallState {
 
 export const EMPTY_AGENT_TOOL_CALL_STATE: AgentToolCallState = { toolCalls: [], batchBase: 0 }
 
-/** A parsed SSE event: whatever JSON object the server sent. */
+/** A parsed SSE event of a non-frame protocol: whatever JSON object the server sent. */
 export type AgentStreamEvent = Record<string, unknown>
 
-/** Parse one SSE line. Returns null for comments, blank lines, and bad JSON. */
+/**
+ * Parse one SSE line of a non-frame protocol (the character optimizer, the AI
+ * character wizard). Returns null for comments, blank lines, and bad JSON.
+ */
 export function parseAgentSseLine(line: string): AgentStreamEvent | null {
   if (!line.startsWith('data: ')) return null
   const jsonStr = line.slice(6).trim()
@@ -68,60 +78,49 @@ export function splitSseBuffer(buffer: string, chunk: string): { lines: string[]
 }
 
 /**
- * Fold one event into the tool-call state. Returns the SAME object when the
- * event carries nothing tool-related, so callers can skip a re-render.
+ * Fold one frame into the tool-call state. Returns the SAME object for a frame
+ * that is not `toolsDetected` or `toolResult`, so callers can skip a re-render.
  */
-export function applyAgentStreamEvent(
-  state: AgentToolCallState,
-  event: AgentStreamEvent,
-): AgentToolCallState {
-  let next = state
-
-  if (typeof event.toolsDetected === 'number') {
-    const names: unknown[] = Array.isArray(event.toolNames) ? event.toolNames : []
-    const argsArr: unknown[] = Array.isArray(event.toolArguments) ? event.toolArguments : []
-    const added: AgentStreamToolCall[] = []
-    for (let i = 0; i < event.toolsDetected; i++) {
-      const a = argsArr[i]
-      added.push({
-        name: typeof names[i] === 'string' ? (names[i] as string) : 'unknown',
-        arguments: a && typeof a === 'object' ? (a as Record<string, unknown>) : {},
+export function applyToolCallFrame(state: AgentToolCallState, frame: StreamFrame): AgentToolCallState {
+  switch (frame.kind) {
+    case 'toolsDetected': {
+      const added: AgentStreamToolCall[] = frame.names.map((name, i) => ({
+        name,
+        arguments: frame.arguments[i] ?? {},
         pending: true,
-      })
+      }))
+      return { toolCalls: [...state.toolCalls, ...added], batchBase: state.toolCalls.length }
     }
-    next = { toolCalls: [...next.toolCalls, ...added], batchBase: next.toolCalls.length }
-  }
-
-  if (event.toolResult && typeof event.toolResult === 'object') {
-    const tr = event.toolResult as { index?: number; success?: boolean; result?: unknown; error?: unknown }
-    const gi = next.batchBase + (typeof tr.index === 'number' ? tr.index : 0)
-    const entry = next.toolCalls[gi]
-    if (entry) {
-      const toolCalls = [...next.toolCalls]
+    case 'toolResult': {
+      const gi = state.batchBase + (frame.index ?? 0)
+      const entry = state.toolCalls[gi]
+      if (!entry) return state
+      const toolCalls = [...state.toolCalls]
       toolCalls[gi] = {
         ...entry,
-        result: tr.result,
-        success: tr.success,
-        error: typeof tr.error === 'string' ? tr.error : undefined,
+        result: frame.result,
+        success: frame.success,
+        error: frame.error,
         pending: false,
       }
-      next = { ...next, toolCalls }
+      return { ...state, toolCalls }
     }
+    default:
+      return state
   }
-
-  return next
 }
 
 /**
- * Read an SSE response body to its end, handing each parsed event to
- * `onEvent` in order. `onEvent` returns true to stop reading (a terminal
- * `error` or `done` the surface treats as the end). Resolves `'stopped'` when
- * it did, `'ended'` when the stream closed. Throws when the response has no
- * body; an aborted request rejects with the fetch's `AbortError`.
+ * Read a frame stream to its end, handing each frame to `onFrame` in order
+ * (keep-alive comments, blank lines and unrecognised payloads are skipped —
+ * `parseFrame`). `onFrame` returns true to stop reading (a terminal frame the
+ * surface treats as the end). Resolves `'stopped'` when it did, `'ended'` when
+ * the stream closed. Throws when the response has no body; an aborted request
+ * rejects with the fetch's `AbortError`.
  */
-export async function readAgentSse(
+export async function readFrameStream(
   res: Response,
-  onEvent: (event: AgentStreamEvent) => boolean | void,
+  onFrame: (frame: StreamFrame) => boolean | void,
 ): Promise<'ended' | 'stopped'> {
   const reader = res.body?.getReader()
   if (!reader) throw new Error('No response body')
@@ -134,8 +133,9 @@ export async function readAgentSse(
     const split = splitSseBuffer(buffer, decoder.decode(value, { stream: true }))
     buffer = split.rest
     for (const line of split.lines) {
-      const event = parseAgentSseLine(line)
-      if (event && onEvent(event) === true) return 'stopped'
+      if (!line.startsWith('data: ')) continue
+      const frame = parseFrame(line.slice(6))
+      if (frame && onFrame(frame) === true) return 'stopped'
     }
   }
 }

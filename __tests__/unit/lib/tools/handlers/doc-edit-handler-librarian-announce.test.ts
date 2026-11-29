@@ -97,7 +97,6 @@ jest.mock('@/lib/repositories/factory', () => {
   // doc_delete_blob deletes only a file that carries blob bytes and no document.
   const docMountBlobs = {
     create: jest.fn(),
-    deleteByMountPointAndPath: jest.fn(),
     findByMountPointAndPath: jest.fn(async (_mp: string, relativePath: string) => ({ fileId: 'f-blob', relativePath })),
   };
   const docMountDocuments = { findByFileId: jest.fn().mockResolvedValue(null) };
@@ -137,7 +136,7 @@ jest.mock('fs/promises', () => ({
 
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
 import { resolveDocEditPath, readFileWithMtime, findUniqueMatch, resolveMountPointRef, getAccessibleMountPoints } from '@/lib/doc-edit';
-import { databaseDocumentExists } from '@/lib/mount-index/database-store';
+import { databaseDocumentExists, deleteDatabaseDocument } from '@/lib/mount-index/database-store';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   postLibrarianWriteAnnouncement,
@@ -165,7 +164,8 @@ const repos = getRepositories();
 const charsFindById = repos.characters.findById as jest.Mock;
 const chatsFindById = repos.chats.findById as jest.Mock;
 const blobCreate = repos.docMountBlobs.create as jest.Mock;
-const blobDelete = repos.docMountBlobs.deleteByMountPointAndPath as jest.Mock;
+// doc_delete_blob deletes through the document core, which lands here.
+const blobDelete = deleteDatabaseDocument as jest.Mock;
 
 const context = { chatId: 'chat-1', userId: 'user-1', projectId: 'project-1', characterId: 'char-1' };
 

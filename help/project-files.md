@@ -17,7 +17,7 @@ Project files are:
 - **Searchable** — AI can find relevant files using semantic search
 - **Referenced** — AI can read and quote from your documents
 
-Unlike general files (which are available everywhere), project files are scoped to their project, helping focus the AI on relevant materials.
+Unlike the general shelves on the [Files](files.md) page, which belong to no project at all, project files are scoped to their project, helping focus the AI on relevant materials.
 
 ## The Project's Own Papers
 
@@ -173,9 +173,9 @@ To permanently delete a file:
 
 ### Moving Files Between Projects
 
-1. Find the file in the file browser
-2. Click **Move**
-3. Select new project (or "No Project" for general files)
+1. Open the project's store in the [Scriptorium](mount-points.md#browsing-a-store) and find the file
+2. Open its ⋮ menu and choose **Move to…** (or **Copy to…** to leave one behind)
+3. Pick the other project's store — or **Quilltap Uploads**, for the general shelves on the [Files](files.md) page — and a folder within it
 4. Confirm the move
 
 ## How AI Uses Project Files

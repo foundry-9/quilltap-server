@@ -1,5 +1,5 @@
 /**
- * Shared types for file browser components
+ * Shared types for the file preview components
  */
 
 export interface FileInfo {
@@ -15,7 +15,6 @@ export interface FileInfo {
   projectId?: string | null
   linkedTo?: string[]
   isPlainText?: boolean
-  fileStatus?: string
   createdAt: string
   updatedAt: string
   /**
@@ -26,24 +25,6 @@ export interface FileInfo {
    */
   mountPointId?: string
   relativePath?: string
-}
-
-export interface FolderInfo {
-  path: string
-  name: string
-  fileCount: number
-  /** Database folder ID (if from DB, undefined if derived from file paths) */
-  id?: string
-  /** Whether this folder exists in the database */
-  isDbFolder?: boolean
-}
-
-export type SortField = 'name' | 'type' | 'size' | 'date'
-export type SortDirection = 'asc' | 'desc'
-
-export interface SortState {
-  field: SortField
-  direction: SortDirection
 }
 
 /**
@@ -68,36 +49,4 @@ export function getFileTypeLabel(mimeType: string): string {
   if (mimeType.includes('typescript')) return 'TypeScript'
   if (mimeType.startsWith('text/')) return 'Text'
   return 'File'
-}
-
-/**
- * Sort files by given field and direction
- */
-export function sortFiles(files: FileInfo[], sort: SortState): FileInfo[] {
-  const sorted = [...files]
-
-  sorted.sort((a, b) => {
-    let comparison = 0
-
-    switch (sort.field) {
-      case 'name':
-        comparison = (a.originalFilename || a.filename || '').localeCompare(
-          b.originalFilename || b.filename || ''
-        )
-        break
-      case 'type':
-        comparison = a.mimeType.localeCompare(b.mimeType)
-        break
-      case 'size':
-        comparison = a.size - b.size
-        break
-      case 'date':
-        comparison = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-        break
-    }
-
-    return sort.direction === 'asc' ? comparison : -comparison
-  })
-
-  return sorted
 }

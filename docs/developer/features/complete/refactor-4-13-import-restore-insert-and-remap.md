@@ -1,6 +1,6 @@
 # Refactor 4.13 — One insert policy and one id-remap table for restore and import
 
-**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #188, #190, #193 and #195 by construction, and closes the remap gaps listed in §4.2.
+**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #188, #190, #193 and #195 by construction, and closes the remap gaps listed in §4.2.
 
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 

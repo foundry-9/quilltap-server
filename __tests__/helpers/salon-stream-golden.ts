@@ -3,9 +3,11 @@
  *
  * `__tests__/fixtures/salon-stream/*.legacy.json` were recorded from the
  * pre-4.12 encoders — the untagged-bag wire shape — before the stream became a
- * tagged union. `fromLegacyBag` is the one-time translator from that shape to
- * a `StreamFrame`; the golden tests replay the translated streams through the
- * client and assert `toLegacyBag` reproduces every recorded bag exactly.
+ * tagged union. `fromLegacyBag` is the translator from that shape to a
+ * `StreamFrame`; the golden tests replay the translated streams through the
+ * client hooks, and the stream-frame tests round-trip every translated frame
+ * through `encodeFrame` and `parseFrame`. Nothing on the wire speaks the bag
+ * any more; the recordings are kept as the behaviour the frames must match.
  */
 
 import * as fs from 'fs'

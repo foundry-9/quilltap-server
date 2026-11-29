@@ -1518,6 +1518,8 @@ A folder's identity is `(userId, projectId, path)`, and the UNIQUE index enforce
 
 The index arrived in 4.9.0 (migration `collapse-duplicate-folders-v1`, which first collapses each group down to its oldest row and repoints any `parentFolderId` naming a discarded one). Before it, every writer hand-rolled `findByPath` → `create`, which is neither atomic across concurrent background jobs nor able to tell a failed read from an absent folder, and the machine-written paths (`/character-avatars/`, `/story-backgrounds/`) accumulated a row per generated image — bug 114. **All folder creation for a path that may already exist now goes through `FoldersRepository.ensureByPath`**, which resolves a constraint violation to the winning row. `folders.parentFolderId` is the only column in this database that references `folders.id`; `files` locates its folder by `folderPath` + `projectId`, not by id.
 
+**No request path reads this table any longer.** The `/api/v1/files/folders` routes went with the legacy file browser (refactor 4.12 browser family, phase 5); the Files page browses the Quilltap Uploads store, whose folders are `doc_mount_folders` rows. The table is kept, not dropped: the `files/` watcher and the story-background job still write it through `ensureByPath`, and backup, restore, export, import and "delete all data" still carry it.
+
 ### help_docs
 
 Stores help documentation synced from the `help/` directory on disk. Unlike the old pre-built MessagePack bundle, help docs are now stored in the database and embedded at runtime using the user's chosen embedding profile, allowing the embedding model to be swapped system-wide. Introduced in v2.15.0 (migration: `create-help-docs-table-v1`).
@@ -2090,9 +2092,9 @@ CREATE TABLE sqlite_stat4(tbl, idx, neq, nlt, ndlt, sample);
 
 ## Mount Index Database Schema (`quilltap-mount-index.db`)
 
-This database uses the same encryption mechanism as the main database — the same pepper, unwrapped from the same `quilltap.dbkey`. Foreign keys are **enabled** (unlike the LLM logs DB).
+This database uses the same encryption mechanism as the main database — the same pepper, unwrapped from the same `quilltap.dbkey`. Foreign-key enforcement is switched **on** for the read-write connection (unlike the LLM logs DB), but that only matters where a table declares one.
 
-Tables are auto-created on first access by their respective repositories via `CREATE TABLE IF NOT EXISTS`.
+Tables are auto-created on first access by their respective repositories via `CREATE TABLE IF NOT EXISTS`. **Most of them carry no foreign keys.** Tables backed by a Zod schema (`doc_mount_points`, `doc_mount_folders`, `doc_mount_files`, `doc_mount_file_links`, `doc_mount_chunks`, `doc_mount_documents`, `project_doc_mount_links`, `group_doc_mount_links`) are minted by the schema translator (`generateDDL`, `lib/database/schema-translator.ts`), which emits no `REFERENCES` clause; the `REFERENCES … ON DELETE CASCADE` shown in the blocks below exists only on tables the pre-4.5 `add-doc-mount-file-links` migration built. `doc_mount_blobs` has no Zod schema and its repository creates it with its `fileId` foreign key. Nothing may rely on a cascade: a link and everything hanging from it leave through `removeLinkTx` / `removeLinksTx` (`doc-mount-file-links.repository.ts`), which delete chunks, payload and content rows explicitly (#189).
 
 ### doc_mount_points
 
@@ -2218,11 +2220,11 @@ CREATE INDEX IF NOT EXISTS "idx_doc_mount_file_links_linkGroupId"
 
 One row per visible location of a file (i.e. the hard link). Multiple link rows may point at the same `doc_mount_files` row, meaning the same bytes appear at multiple `(mountPointId, relativePath)` tuples. Per-consumer extraction state (conversion lifecycle, extracted text, chunk count) lives here so two consumers hard-linking the same content can re-extract or re-caption independently.
 
-**`linkGroupId` is what makes a hard link a hard link — a shared `fileId` is not.** Content rows are addressed by sha256, so two *unrelated* documents with byte-identical content (an empty file, a boilerplate header) land on one `doc_mount_files` row by coincidence; in the field a single row was shared by 36 character vaults. A write must fork those apart, and it does: `linkDocumentContent` / `linkBlobContent` find-or-create a content row for the new sha and repoint the written link at it. Links carrying the same non-null `linkGroupId` were instead linked *deliberately* (`docs link` → `linkFile` → `bindLinkGroup`), and for those the same write fans the new `fileId` out to every group member (`fanOutGroupFileId`), giving POSIX write-through: edit either path, both change. `docs copy` deliberately does **not** bind a group — a copy shares a deduped content row until the first write and then goes its own way. Per-link metadata (`description`, `extractedText`) is never fanned out; only the bytes are shared. Chunks are keyed by `linkId`, so `reindexLinkGroupSiblings` (`lib/mount-index/link-groups.ts`) rebuilds each sibling's chunk set on the parent process after the write commits. `deleteWithGC` NULLs the group once a single member is left — a group of one is not a link.
+**`linkGroupId` is what makes a hard link a hard link — a shared `fileId` is not.** Content rows are addressed by sha256, so two *unrelated* documents with byte-identical content (an empty file, a boilerplate header) land on one `doc_mount_files` row by coincidence; in the field a single row was shared by 36 character vaults. A write must fork those apart, and it does: `linkDocumentContent` / `linkBlobContent` find-or-create a content row for the new sha and repoint the written link at it. Links carrying the same non-null `linkGroupId` were instead linked *deliberately* (`docs link` → `linkFile` → `bindLinkGroup`), and for those the same write fans the new `fileId` out to every group member (`fanOutGroupFileId`), giving POSIX write-through: edit either path, both change. `docs copy` deliberately does **not** bind a group — a copy shares a deduped content row until the first write and then goes its own way. Per-link metadata (`description`, `extractedText`) is never fanned out; only the bytes are shared. Chunks are keyed by `linkId`, so `reindexLinkGroupSiblings` (`lib/mount-index/link-groups.ts`) rebuilds each sibling's chunk set on the parent process after the write commits. `removeLinkTx` (behind `deleteWithGC` and every other link delete) NULLs the group once a single member is left — a group of one is not a link.
 
-Whenever a write repoints a link, the content row it abandoned is collected if nothing else references it (`gcOrphanedFileRow`, shared with `deleteWithGC`). The payload rows in `doc_mount_documents` / `doc_mount_blobs` are deleted explicitly rather than left to `ON DELETE CASCADE`, because that FK only exists on databases whose tables came from `add-doc-mount-file-links-v1` — tables generated from the Zod schema carry no foreign keys at all. Before this landed the abandoned rows were never collected on the write path, and the `add-doc-mount-link-groups-v1` migration sweeps up the backlog.
+Whenever a write repoints a link, the content row it abandoned is collected if nothing else references it (`gcOrphanedFileRow`, shared with `removeLinkTx`). The payload rows in `doc_mount_documents` / `doc_mount_blobs` are deleted explicitly rather than left to `ON DELETE CASCADE`, because that FK only exists on databases whose tables came from `add-doc-mount-file-links-v1` — tables generated from the Zod schema carry no foreign keys at all. Before this landed the abandoned rows were never collected on the write path, and the `add-doc-mount-link-groups-v1` migration sweeps up the backlog.
 
-The UNIQUE index on `(mountPointId, relativePath COLLATE NOCASE)` enforces "one file per location" **case-insensitively** — `Notes.md` and `notes.md` are the same location, matching the `LOWER()`-based path lookups. Upserts are case-preserving: a database-store write addressed in a different casing updates the existing row and keeps its stored `relativePath`/`fileName`; filesystem-scan writes (`linkFilesystemFile`) instead adopt the on-disk casing, since disk is the source of truth there. `ensureLinkNocaseUniqueIndex` (`lib/database/repositories/mount-index-case-repair.ts`) runs on every table init — effectively every startup — as a double-check against out-of-band edits: it scans for case-colliding rows unconditionally (the newer is renamed `stem (N).ext`) and recreates the index unless a genuine `UNIQUE … NOCASE` definition is already present under that name; the legacy case-sensitive `idx_doc_mount_file_links_mp_path` is dropped on the way. Same ASCII-only NOCASE caveat as the folders index: non-ASCII case-variants are caught by the JS scan at startup and by the write chokepoints, not by the index. Deleting a link via `DocMountFileLinksRepository.deleteWithGC` cascades to chunks (FK), and if it was the last link for its file the file row and its payload get dropped. `sweepOrphanedFiles()` is the defense-in-depth GC for writers that bypass the helper.
+The UNIQUE index on `(mountPointId, relativePath COLLATE NOCASE)` enforces "one file per location" **case-insensitively** — `Notes.md` and `notes.md` are the same location, matching the path lookups, which all compare through `pathEquals` (`lib/database/repositories/doc-mount-link-projection.ts`: `relativePath = ? COLLATE NOCASE`, the only form this index can serve). The joined link + file row those lookups return is one projection, `LINK_FILE_COLUMNS` with `mapLinkFileRow`, in the same file. Upserts are case-preserving: a database-store write addressed in a different casing updates the existing row and keeps its stored `relativePath`/`fileName`; filesystem-scan writes (`linkFilesystemFile`) instead adopt the on-disk casing, since disk is the source of truth there. `ensureLinkNocaseUniqueIndex` (`lib/database/repositories/mount-index-case-repair.ts`) runs on every table init — effectively every startup — as a double-check against out-of-band edits: it scans for case-colliding rows unconditionally (the newer is renamed `stem (N).ext`) and recreates the index unless a genuine `UNIQUE … NOCASE` definition is already present under that name; the legacy case-sensitive `idx_doc_mount_file_links_mp_path` is dropped on the way. Same ASCII-only NOCASE caveat as the folders index: non-ASCII case-variants are caught by the JS scan at startup and by the write chokepoints, not by the index. Every link delete goes through `removeLinkTx` / `removeLinksTx` (`deleteWithGC` runs one in a transaction; the store cascade's `emptyStore` / `deleteStoreCascade` the bulk form): the link's chunks are deleted explicitly, a hard-link group left with one member is dissolved, and if it was the last link for its file the file row and its payload go through `gcOrphanedFileRow`. A grep-test (`__tests__/unit/lib/mount-index/delete-path-chokepoint.test.ts`) keeps raw `DELETE FROM doc_mount_*` to the links repository, the cascade and the orphan reaper. `sweepOrphanedFiles()` is the defense-in-depth GC for content rows no link references, through the same collector.
 
 **`lastModified` and `createdAt` are per-location and may be caller-supplied.** `LinkDocumentInput` / `LinkBlobInput` take optional `lastModified` (honoured on INSERT and UPDATE) and `createdAt` (INSERT only); `setLinkTimestamps(linkId, …)` moves them without touching bytes. Every ordinary writer omits both and gets `now` — the one caller that supplies them is the document-store sync (`lib/mount-index/sync/`), which must be able to make a link carry the mtime of the file on disk, or the two sides never stop copying to each other. `updatedAt` is the row's own audit column and always moves to `now`; it is not the file's mtime. `descriptionUpdatedAt` is the caption's clock, and the sync uses it as the `<file>.description.md` sidecar's mtime.
 
@@ -2234,22 +2236,26 @@ The three `allow*` columns are the per-document policy, derived from a markdown 
 
 ### doc_mount_chunks
 
+What the schema translator emits on a fresh install (no foreign keys):
+
 ```sql
-CREATE TABLE IF NOT EXISTS "doc_mount_chunks" (
-  "id" TEXT PRIMARY KEY,
-  "linkId" TEXT NOT NULL REFERENCES "doc_mount_file_links"("id") ON DELETE CASCADE,
-  "mountPointId" TEXT NOT NULL REFERENCES "doc_mount_points"("id"),
-  "chunkIndex" INTEGER NOT NULL,
+CREATE TABLE "doc_mount_chunks" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "linkId" TEXT NOT NULL,               -- doc_mount_file_links.id; no FK
+  "mountPointId" TEXT NOT NULL,         -- doc_mount_points.id, denormalized; no FK
+  "chunkIndex" REAL NOT NULL,
   "content" TEXT NOT NULL,
-  "tokenCount" INTEGER NOT NULL,
+  "tokenCount" REAL NOT NULL,
   "headingContext" TEXT,
-  "embedding" BLOB,
+  "embedding" TEXT,                     -- declared TEXT, holds a BLOB (registered blob column)
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL
 );
 ```
 
-Chunks are keyed by **linkId**, not by fileId — every hard link to a file maintains its own chunk + embedding set so consumers can re-extract independently. **The foreign keys above are present only on tables the pre-4.5 `add-doc-mount-file-links` migration built; tables created by the schema translator carry none (#189).** Nothing may rely on the cascade: a link delete drops its chunks explicitly (`deleteWithGC`, `clearMountLinks`), and `reapOrphanedStoreChildren` collects chunks whose link is gone. The `embedding` column stores quantized vectors (see "Embedding BLOB format" in the main-DB section; same codec as `conversation_chunks.embedding`). `mountPointId` is denormalized off the link row for fast per-mount queries.
+An instance whose table the pre-4.5 `add-doc-mount-file-links` migration built has `FOREIGN KEY ("linkId") REFERENCES "doc_mount_file_links" ("id") ON DELETE CASCADE` instead; nothing depends on which shape a database has.
+
+Chunks are keyed by **linkId**, not by fileId — every hard link to a file maintains its own chunk + embedding set so consumers can re-extract independently. **No cascade collects them (#189).** A link delete drops its chunks explicitly (`removeLinkTx` / `removeLinksTx`), emptying a store also drops any chunk still filed under its `mountPointId`, and `reapOrphanedStoreChildren` collects, at boot and in the daily sweep, chunks whose link is gone. That matters because semantic search (`findAllWithEmbeddingsByMountPointIds`) selects chunks by `mountPointId` with no join to the links, so a stranded chunk keeps answering. The `embedding` column stores quantized vectors (see "Embedding BLOB format" in the main-DB section; same codec as `conversation_chunks.embedding`). `mountPointId` is denormalized off the link row for fast per-mount queries.
 
 ### project_doc_mount_links
 
@@ -2330,7 +2336,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_doc_mount_documents_fileId"
   ON "doc_mount_documents" ("fileId");
 ```
 
-Text content for database-backed files. Content-addressable: one document row per `doc_mount_files` row (UNIQUE on `fileId`). Per-link metadata (relativePath, fileName, folderId, lastModified) lives on `doc_mount_file_links` — multiple hard links may reference the same document. Cascade off `doc_mount_files` reaps the document when the last link goes away. `contentSha256` mirrors `doc_mount_files.sha256` for sanity.
+Text content for database-backed files. Content-addressable: one document row per `doc_mount_files` row (UNIQUE on `fileId`). Per-link metadata (relativePath, fileName, folderId, lastModified) lives on `doc_mount_file_links` — multiple hard links may reference the same document. When the last link goes away `gcOrphanedFileRow` deletes the document explicitly (the generated table has no foreign key to cascade from). `contentSha256` mirrors `doc_mount_files.sha256` for sanity.
 
 ### doc_mount_blobs
 

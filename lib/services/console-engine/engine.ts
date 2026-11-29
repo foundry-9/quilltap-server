@@ -17,8 +17,8 @@
  *
  * The connection profile (model) is read from `chat.consoleConnectionProfileId`
  * each turn, so switching the model mid-conversation simply continues the same
- * chat with the new engine. Frames are written through `legacyFrameEncoder`:
- * the console clients read the pre-4.12 untagged-bag SSE shape.
+ * chat with the new engine. The stream is stream frames
+ * (`lib/chat/stream-frames.ts`), written through the Salon's encoders.
  *
  * @module lib/services/console-engine/engine
  */
@@ -62,7 +62,6 @@ import {
   extractSubmitFinalResponseFromText,
 } from '@/lib/services/chat-message/agent-mode-resolver.service'
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
-import { legacyFrameEncoder } from '@/lib/chat/stream-frames'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
@@ -108,8 +107,8 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
   userId: string,
   options: ConsoleSendOptions,
 ): Promise<ReadableStream<Uint8Array>> {
-  // The console clients read the pre-4.12 untagged-bag SSE shape.
-  const encoder = legacyFrameEncoder()
+  // Frames (`lib/chat/stream-frames.ts`) through the Salon's encoders.
+  const encoder = new TextEncoder()
 
   return new ReadableStream({
     async start(controller) {

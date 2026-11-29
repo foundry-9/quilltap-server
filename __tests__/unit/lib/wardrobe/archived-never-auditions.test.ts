@@ -13,7 +13,6 @@
  */
 
 import { applyOutfitSelections } from '@/lib/wardrobe/apply-outfit-selections'
-import { mergeWearablePool } from '@/lib/wardrobe/wearable-pool'
 import { buildWearablePool } from '@/lib/wardrobe/pool'
 import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types'
 import { chooseLLMOutfit } from '@/lib/memory/cheap-llm-tasks/outfit-selection'
@@ -230,26 +229,7 @@ describe('llm_choose candidate pool — archived garments never audition', () =>
 // Archived shadowing — dropped per tier BEFORE shadowing
 // ============================================================================
 
-describe('mergeWearablePool — archived shadowing', () => {
-  it('drops archived items after the tier merge', () => {
-    const pool = mergeWearablePool(
-      [item('shared-live', ['top'])],
-      [item('own-shelved', ['top'], { ...ARCHIVED })],
-    )
-    expect(pool.map((i) => i.id)).toEqual(['shared-live'])
-  })
-
-  it('lets a shared item resurface when the personal override of the SAME id is archived', () => {
-    // Deliberate: archiving your own copy is how you fall back to the house one.
-    const pool = mergeWearablePool(
-      [item('coat', ['top'], { title: 'House coat' })],
-      [item('coat', ['top'], { title: 'My coat', characterId: CHAR_ID, ...ARCHIVED })],
-    )
-    expect(pool.map((i) => i.title)).toEqual(['House coat'])
-  })
-})
-
-describe('buildWearablePool — the server pool applies the same rule', () => {
+describe('buildWearablePool — archived shadowing', () => {
   const origin = { scope: 'general' as const, id: null, name: 'Quilltap General' }
   const tag = (it: WardrobeItem) => ({ ...it, origin })
   const NO_MOUNTS = { groupMountPointIds: [], projectMountPointIds: [] }

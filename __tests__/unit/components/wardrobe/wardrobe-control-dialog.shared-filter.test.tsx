@@ -84,9 +84,14 @@ function routeFetch(): void {
       return jsonResponse({ profiles: [] })
     }
     if (url.includes('/wardrobe')) {
-      // The General tier is `/api/v1/wardrobe`; everything else here is one of
-      // Alice's own tiers.
-      const isGeneral = new URL(url, 'http://x').pathname === '/api/v1/wardrobe'
+      const { pathname, searchParams } = new URL(url, 'http://x')
+      // Alice's character view is one read of the server's merged pool: her
+      // own garment and the General archetype above it.
+      if (searchParams.get('shared') === 'true') {
+        return jsonResponse({ wardrobeItems: [OWN_ITEM, SHARED_ITEM] })
+      }
+      // The General tier is `/api/v1/wardrobe`; anything else is her vault.
+      const isGeneral = pathname === '/api/v1/wardrobe'
       return jsonResponse({ wardrobeItems: isGeneral ? [SHARED_ITEM] : [OWN_ITEM] })
     }
     return jsonResponse({})

@@ -6,7 +6,7 @@
  *
  * A builder run is ephemeral: no chat row, no messages. It runs in the parent
  * process inside this route and streams tool events, reasoning, and a terminal
- * `done` (carrying the scene) or `error`. Closing the request aborts the loop.
+ * `agentResult` (carrying the scene) or `error`. Closing the request aborts the loop.
  *
  * Design of record: docs/developer/features/complete/scenario-builder.md
  */

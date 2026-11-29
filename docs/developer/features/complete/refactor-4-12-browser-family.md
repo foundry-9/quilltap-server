@@ -1,8 +1,8 @@
 # Refactor 4.12 — The browser family, finished: the remaining Wardrobe / Inventory pairs and the last legacy browser
 
-> **Reopened 2026-11-29.** The rest of the 4.12 set is retired in [complete/refactor-4-12.md](complete/refactor-4-12.md), but this spec's Phases 4–5 still matter. Both are still in the code: the Wardrobe still merges its four tier queries in the browser (`lib/hooks/use-character-wardrobe-items.ts`) instead of on the server (§4.3), and `FileBrowser` still backs `/files` and the attachment picker. [Refactor 4.14](complete/refactor-4-14-front-end.md) also lists the retirement as still open.
+> **Complete (2026-11-29).** Phases 4 and 5 are built; see [§8, as built](#8-phases-45-as-built-2026-11-29). The whole [4.12 set](refactor-4-12.md) is now closed.
 
-**Status:** Phases 1–3 done (2026-11-03). Phases 4 and 5 are unblocked: the tier walk (spec 4) settled the project tier, and specs 7 and 2 are done. Proposed 2026-11-02. Part of the [4.12 refactor set](complete/refactor-4-12.md). Sequel to the six-phase [folder browser](complete/folder-browser.md), whose own "left for later" list this picks up. The server-side tier resolver (`location.ts` ×3) is the [tier-walk spec](complete/refactor-4-12-tier-walk.md)'s family A and is not repeated here.
+**Status:** Complete. Phases 1–3 done 2026-11-03; Phases 4–5 done 2026-11-29. Proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md). Sequel to the six-phase [folder browser](folder-browser.md), whose own "left for later" list this picks up. The server-side tier resolver (`location.ts` ×3) is the [tier-walk spec](refactor-4-12-tier-walk.md)'s family A and is not repeated here.
 
 ## 1. The problem
 
@@ -83,8 +83,8 @@ Not a refactor of the browser family so much as the end of the `files` table as 
 
 **Prerequisites.** Two other 4.12 specs land first. Both are done: spec 7 (#138) and spec 2 (#140).
 
-- [Spec 7, one watcher core](complete/refactor-4-12-native-watcher-core.md) (**done**). Before it, the `files/` watcher had no polling fallback: when a recursive `fs.watch` was refused it logged a warning and stayed off, leaving the manual *Sync* button as the only recovery. It now inherits the fallback, which is what lets decision 4 drop the button.
-- [Spec 2, one document core](complete/refactor-4-12-document-core.md) (**done**). The editor and `doc_read_file` read an uploaded blob through two different readers. Once `/files` is a store browser, opening an upload goes through that path, so the divergence should be settled first.
+- [Spec 7, one watcher core](refactor-4-12-native-watcher-core.md) (**done**). Before it, the `files/` watcher had no polling fallback: when a recursive `fs.watch` was refused it logged a warning and stayed off, leaving the manual *Sync* button as the only recovery. It now inherits the fallback, which is what lets decision 4 drop the button.
+- [Spec 2, one document core](refactor-4-12-document-core.md) (**done**). The editor and `doc_read_file` read an uploaded blob through two different readers. Once `/files` is a store browser, opening an upload goes through that path, so the divergence should be settled first.
 
 **Decisions.**
 
@@ -118,3 +118,25 @@ The existing suites: `wardrobe-route-factory.test.ts` (1,329 lines), `inventory/
 1. ~~Proceed with §4.3 (server-side wardrobe merge) now or hold it.~~ **Answered (2026-11-03): hold until the tier-walk spec's project-tier decision.** That decision has since landed (#141).
 2. ~~The four `FileBrowser` questions in §4.4.~~ **Answered (2026-11-03): the proposals as written in §4.4.**
 3. ~~Whether the Wardrobe's provisioning-on-GET is a bug to file or an intended convenience.~~ Filed as #135 and fixed by the tier walk (#141); Phase 3's shared read probe keeps the rule (no GET passes `ensure`).
+
+## 8. Phases 4–5 as built (2026-11-29)
+
+### Phase 4: the Wardrobe's character view is merged on the server
+
+- **Endpoint.** `GET /api/v1/characters/[id]/wardrobe?shared=true[&projectId=…|&chatId=…][&includeArchived=true]`, through the route factory, returns `{ mountPointId, projectId, wardrobeItems }`. It is `loadWearablePool`: without `includeArchived`, `pool.wearable()` (archived items leave each tier before shadowing); with it, `pool.byId` (the per-tier lists shadowed as they stand, archived ones flagged). An explicit `projectId` wins over `chatId`; the project tier is every linked store, official first. A read: no `ensure`.
+- **Pool.** `LoadWearablePoolOptions` gained `ownOrigin` and `projectOrigin`, so merged items carry a usable origin; `resolveOperatorProjectTier` (`lib/wardrobe/pool.ts`) resolves the tier the operator looks through. The project roster is not applied, as before: this is the operator's view.
+- **Client.** `useCharacterWardrobeItems` is one query (`queryKeys.wardrobe.pool`, under `wardrobe.lists`), same result shape. `useWardrobeTier` stays for single-container views and takes a plain container. Aurora's Appearance card counts from the merged read. Removed: the client `mergeWearableTiers` / `mergeWardrobeTiers` call sites, `lib/wardrobe/wearable-pool.ts`, the hook's chat→project lookup, `WardrobeTier` / `wardrobeTierKey` / `wardrobeTierUrl`, and `?scope=group` (its last caller was the Appearance card).
+- **What a user sees change.** A project with several linked stores now shows garments from all of them in a character's view, under the one Project row. Moving or copying one from that view works (the transfer probes every linked store). Editing one in place still needs its own store: the project's container view lists the official store only, as a group's does.
+
+### Phase 5: `FileBrowser` retired
+
+- **The survey was settled by reading, not by counting.** The legacy browser could create a folder, promote a file to a project, delete, sync and clean up orphans. It had no way to move a general file into a hand-made folder (`[id]?action=move` had no client caller), it never showed `files.description`, and the `migrate-remaining-general-to-uploads-v1` sweep had already cleared `folderPath` on the rows it moved. So a hand-made project-less folder could only be empty, and there was nothing for a migration to carry. No migration was written. The `folders` table and the `files` columns are untouched; `/files` no longer reads them.
+- **`/files`** is `UploadsStoreBrowser` (`components/document-browser/`): `DocumentStoreBrowser` on the Quilltap Uploads store. The store is found by `isUploadsStore` on the `GET /api/v1/mount-points` list (`useUploadsStoreId`), not by name.
+- **The picker's General step** is the same store in pick mode, attached with `attach-mount-file` like every other source, so a general attachment now gets a Librarian announcement. The Uploads store does appear in the store list, so it is shown once: as the General card, and left out of Document Stores. `onFileLinked` and `chats/[id]/files?action=link` are gone.
+- **Promote** is the browser's **Move to…** / **Copy to…** into the project's store. Nothing new was built.
+- **Sync and thumbnail pre-generation** are dropped. Store image rows and tiles render from the raw byte route (`buildMountFileRawUrl`); no pre-generation pass exists or is needed.
+- **Orphans became stray files.** `lib/files/stray-files.ts` is the one place that says what a stray is (a `files` row marked `orphaned`, or one an earlier clean-up set aside in `/orphans/`, whose bytes are still loose in `files/`) and what settling does: referenced strays kept, copies of tracked files deleted, unique ones filed into the Uploads store under `recovered/` or deleted. `GET /api/v1/mount-points?action=stray-files` and `POST …?action=settle-stray-files` serve `app/files/StrayFilesNotice.tsx`, which shows only when there are strays. This is the "Scriptorium-side unreferenced files action" of decision 1.
+- **Deleted, client:** `FileBrowser`, `FileBrowserGrid`, `FileBrowserList`, `MoveToProjectModal`, `OrphanCleanupModal`, `FolderManagement/`, `FolderPicker` and its test; the sort and folder types in `components/files/types.ts`. `FileThumbnail`, `FileDeleteConfirmation`, `FilePreview/`, `useProjectFileUpload` and `mountBlobUrl` stay: the project Files card and the document viewer use them.
+- **Deleted, server:** `files/folders/route.ts`; `?action=cleanup-orphans`, `?action=sync`, `?action=generate-thumbnails`; `files/[id]?action=move` and `?action=promote` (the item route has no `POST` now); `chats/[id]/files?action=link`; `FoldersRepository.findAllInProject` / `findDescendants` / `updatePathPrefix` / `hasChildren`; `getParentPath`, `getFolderName` and `listFolders` in `lib/files/folder-utils.ts`. `GET /api/v1/files`, `?action=upload`, the item `GET` / `DELETE` and the proxy route stay.
+- **The `folders` table** is still written by the `files/` watcher, the story-background job and import, and carried by backup, restore and export, so it stays. DDL.md records that no request path reads it.
+- **Help.** `files.md`, `file-organization.md`, `file-uploads.md` and `file-search-preview.md` were rewritten for the store view; `files-with-ai.md` and `project-files.md` were corrected.

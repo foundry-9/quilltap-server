@@ -4,11 +4,12 @@
  * useAgentStreamRun
  *
  * Drives one run of a one-shot agent surface (the Scenario Builder, the
- * Atlas's lore draft): POSTs a body to `url`, folds the SSE stream (tool
- * calls, reasoning, the terminal `done` or `error`) into state, and exposes
- * `stop()`, which aborts the fetch — the server sees the closed request and
- * ends the loop. `readDone` picks the result out of the `done` event, or
- * returns null when the event does not carry one.
+ * Atlas's lore draft, the wardrobe designer): POSTs a body to `url`, folds the
+ * frame stream (tool calls, reasoning, the terminal `agentResult` or `error`)
+ * into state, and exposes `stop()`, which aborts the fetch — the server sees
+ * the closed request and ends the loop. `readDone` picks the surface's result
+ * out of the `agentResult` frame, or returns null when the frame does not
+ * carry a readable one.
  *
  * Nothing is cached: a run is a stream, not a query, so TanStack stays out of it.
  *
@@ -16,11 +17,11 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AgentResultFrame } from '@/lib/chat/stream-frames'
 import {
-  applyAgentStreamEvent,
+  applyToolCallFrame,
   EMPTY_AGENT_TOOL_CALL_STATE,
-  readAgentSse,
-  type AgentStreamEvent,
+  readFrameStream,
   type AgentStreamToolCall,
   type AgentToolCallState,
 } from './parse-agent-stream'
@@ -32,15 +33,15 @@ export interface AgentStreamRunState<T> {
   toolCalls: AgentStreamToolCall[]
   /** Cumulative reasoning for the current turn — DISPLAY ONLY. */
   reasoning: string
-  /** The finished result, once `done` arrives. */
+  /** The finished result, once `agentResult` arrives. */
   result: T | null
   error: string | null
 }
 
 export interface AgentStreamRunOptions<T> {
   url: string
-  /** The result a `done` event carries, or null when it carries none. */
-  readDone: (event: AgentStreamEvent) => T | null
+  /** The result an `agentResult` frame carries, or null when it carries none. */
+  readDone: (frame: AgentResultFrame) => T | null
   /** The surface's words for its failures. */
   messages: {
     cannotBegin: (status: number) => string
@@ -94,33 +95,34 @@ export function useAgentStreamRun<TInput, T>({ url, readDone, messages }: AgentS
 
       let outcome: T | null = null
       let finished = false
-      await readAgentSse(res, (event) => {
-        const nextToolState = applyAgentStreamEvent(toolStateRef.current, event)
+      await readFrameStream(res, (frame) => {
+        const nextToolState = applyToolCallFrame(toolStateRef.current, frame)
         if (nextToolState !== toolStateRef.current) {
           toolStateRef.current = nextToolState
           setState((prev) => ({ ...prev, toolCalls: nextToolState.toolCalls }))
         }
 
-        // Cumulative per turn — replace, not append.
-        if (typeof event.reasoning === 'string') {
-          const reasoning = event.reasoning
-          setState((prev) => ({ ...prev, reasoning }))
-        }
-
-        if (event.error) {
-          fail(String(event.error))
-          finished = true
-          return true
-        }
-
-        if (event.done) {
-          const result = pick(event)
-          if (result !== null) {
+        switch (frame.kind) {
+          case 'reasoning': {
+            // Cumulative per turn — replace, not append.
+            const reasoning = frame.text
+            setState((prev) => ({ ...prev, reasoning }))
+            return
+          }
+          case 'error':
+            fail(frame.message)
+            finished = true
+            return true
+          case 'agentResult': {
+            const result = pick(frame)
+            if (result === null) return
             setState((prev) => ({ ...prev, phase: 'done', result, error: null }))
             outcome = result
             finished = true
             return true
           }
+          default:
+            return
         }
       })
       if (finished) return outcome

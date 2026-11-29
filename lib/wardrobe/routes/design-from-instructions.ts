@@ -6,7 +6,7 @@
  *
  * A design run is ephemeral: no chat row, no messages, nothing created. It
  * runs in the parent process inside the route and streams tool events,
- * reasoning and a terminal `done` (carrying the proposal) or `error`. Closing
+ * reasoning and a terminal `agentResult` (carrying the proposal) or `error`. Closing
  * the request aborts the loop. The operator creates the pieces through the
  * ordinary wardrobe creates, from the wizard's review pane.
  *

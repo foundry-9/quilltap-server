@@ -18,6 +18,7 @@ import type {
 } from '@/lib/export/types';
 import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts, getPreserveIdsCreateOptions } from './types';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
+import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -85,8 +86,9 @@ export async function importDocumentStores(
           // still links is shared and must survive (#191). Folders were left
           // standing pre-fix, so an identical re-import kept stale husks and
           // logged UNIQUE warnings (Bug 11 fix 1).
-          await globalRepos.docMountFileLinks.deleteByMountPointId(existing.id);
+          const emptied = emptyStore(existing.id);
           await globalRepos.docMountFolders.deleteByMountPointId(existing.id);
+          moduleLogger.debug('Emptied store before overwrite import', { mountPointId: existing.id, ...emptied });
           // The archive's name, unless another store now holds it (the
           // namespace is shared; this store's own current name never counts
           // against it).

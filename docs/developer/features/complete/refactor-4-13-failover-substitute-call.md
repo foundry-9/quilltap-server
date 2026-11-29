@@ -1,6 +1,6 @@
 # Refactor 4.13 — One substitute call in provider failover
 
-**Status:** Implemented (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #181 and #182 by construction and closes three further defects traced in the audit (§4.2).
+**Status:** Implemented (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #181 and #182 by construction and closes three further defects traced in the audit (§4.2).
 
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 

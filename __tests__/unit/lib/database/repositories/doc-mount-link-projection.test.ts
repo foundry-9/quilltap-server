@@ -1,0 +1,146 @@
+/**
+ * @jest-environment node
+ *
+ * The mount index's one joined link + file projection and its one
+ * path-equality fragment (Refactor 4.13).
+ *
+ *   - Every path lookup in the family is `pathEquals` — `COLLATE NOCASE` — and
+ *     the query planner answers it from the unique
+ *     `(mountPointId, relativePath COLLATE NOCASE)` index. Checked with
+ *     `EXPLAIN QUERY PLAN` (not the driver's `explain()`, which the Electron
+ *     shell's driver may lack).
+ *   - The link, files and blobs/documents repositories return the same joined
+ *     row for one link, booleans and the group id included (Bug 15 was a
+ *     column missing from one hand-written copy).
+ *   - No doc-mount repository spells path equality another way.
+ */
+
+import fs from 'fs';
+import path from 'path';
+import { createHash } from 'crypto';
+
+// Load the real binding by ABSOLUTE root path (see TESTING_GUIDE.md).
+const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
+
+import { logger } from '@/lib/logger';
+import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
+import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
+import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
+import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
+import { LINK_NOCASE_INDEX } from '@/lib/database/repositories/mount-index-case-repair';
+import {
+  LINK_FILE_COLUMNS,
+  LINK_FILE_FROM,
+  pathEquals,
+} from '@/lib/database/repositories/doc-mount-link-projection';
+
+const sha = (s: string) => createHash('sha256').update(s, 'utf-8').digest('hex');
+
+let db: any;
+let links: DocMountFileLinksRepository;
+
+beforeEach(async () => {
+  jest.spyOn(logger, 'warn').mockImplementation(() => {});
+  jest.spyOn(logger, 'debug').mockImplementation(() => {});
+
+  db = new Database(':memory:');
+  (globalThis as Record<string, unknown>).__quilltapMountIndexDatabase = db;
+  (globalThis as Record<string, unknown>).__quilltapMountIndexDegraded = false;
+
+  links = new DocMountFileLinksRepository();
+  await new DocMountFilesRepository().findBySha256('seed');
+  await new DocMountFoldersRepository().findByMountPointId('seed');
+  await new DocMountDocumentsRepository().findByFileId('seed');
+  await new DocMountBlobsRepository().findByFileId('seed');
+  await links.findByMountPointId('seed');
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  try { db.close(); } catch { /* ignore */ }
+  (globalThis as Record<string, unknown>).__quilltapMountIndexDatabase = undefined;
+});
+
+function plan(sql: string, ...params: unknown[]): string {
+  return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>)
+    .map(r => r.detail)
+    .join('\n');
+}
+
+describe('pathEquals', () => {
+  it('is the COLLATE NOCASE form', () => {
+    expect(pathEquals('l.relativePath')).toBe('l.relativePath = ? COLLATE NOCASE');
+  });
+
+  it.each([
+    ['the joined lookup', `SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`],
+    ['the upsert probe', `SELECT id FROM doc_mount_file_links WHERE mountPointId = ? AND ${pathEquals('relativePath')}`],
+    ['the blob view', `SELECT b.id FROM doc_mount_file_links l JOIN doc_mount_blobs b ON b.fileId = l.fileId WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`],
+    ['the document view', `SELECT d.id FROM doc_mount_file_links l JOIN doc_mount_documents d ON d.fileId = l.fileId JOIN doc_mount_files f ON f.id = l.fileId WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`],
+  ])('%s is served by the NOCASE unique index on both columns', (_name, sql) => {
+    const detail = plan(sql, 'mp', 'Notes/a.md');
+    expect(detail).toContain(LINK_NOCASE_INDEX);
+    expect(detail).toMatch(/mountPointId=\? AND relativePath=\?/);
+  });
+
+  it('the LOWER() spelling it replaced cannot seek on the path', () => {
+    const detail = plan(
+      'SELECT id FROM doc_mount_file_links WHERE mountPointId = ? AND LOWER(relativePath) = LOWER(?)',
+      'mp', 'Notes/a.md',
+    );
+    expect(detail).not.toMatch(/relativePath=\?/);
+  });
+});
+
+describe('one joined row', () => {
+  it('the link and files repositories answer the same row for one path', async () => {
+    const content = '---\ncharacter_write: "false"\n---\n# Locked';
+    const { link } = await links.linkDocumentContent({
+      mountPointId: 'mp-1',
+      relativePath: 'Notes/Locked.md',
+      fileName: 'Locked.md',
+      folderId: null,
+      fileType: 'markdown',
+      content,
+      contentSha256: sha(content),
+      plainTextLength: content.length,
+      fileSizeBytes: Buffer.byteLength(content),
+    });
+
+    const viaLinks = await links.findByMountPointAndPath('mp-1', 'notes/locked.md');
+    const viaFiles = await new DocMountFilesRepository().findByMountPointAndPath('mp-1', 'NOTES/LOCKED.MD');
+
+    expect(viaLinks).toEqual(viaFiles);
+    expect(viaLinks).toMatchObject({
+      id: link.id,
+      allowCharacterWrite: false,
+      allowEmbed: true,
+      linkGroupId: null,
+      fileType: 'markdown',
+      source: 'database',
+    });
+    const [browser] = await links.listForBrowser('mp-1');
+    const { extractedText: _text, ...withoutText } = viaLinks!;
+    expect(browser).toEqual({ ...withoutText, linkCount: 1 });
+  });
+});
+
+describe('one spelling of path equality', () => {
+  const REPOS = [
+    'doc-mount-file-links.repository.ts',
+    'doc-mount-files.repository.ts',
+    'doc-mount-blobs.repository.ts',
+    'doc-mount-documents.repository.ts',
+  ].map(f => path.join(process.cwd(), 'lib', 'database', 'repositories', f));
+
+  it('no doc-mount repository compares paths with LOWER() = LOWER() or a bare COLLATE NOCASE', () => {
+    const offenders: string[] = [];
+    for (const file of REPOS) {
+      const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+      if (/LOWER\([^)]*\)\s*=\s*LOWER\(/i.test(text)) offenders.push(`${path.basename(file)}: LOWER() = LOWER()`);
+      if (/COLLATE NOCASE/i.test(text)) offenders.push(`${path.basename(file)}: COLLATE NOCASE outside pathEquals`);
+    }
+    expect(offenders).toEqual([]);
+  });
+});

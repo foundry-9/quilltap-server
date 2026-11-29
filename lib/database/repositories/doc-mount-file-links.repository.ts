@@ -10,10 +10,12 @@
  * with content fields (sha256, fileSizeBytes, fileType, source); the
  * find* methods here return DocMountFileLinkWithContent for that reason.
  *
- * Cleanup: deleteWithGC removes a link, cascades to its chunks (FK), and
- * deletes the underlying file row if no other link references it. Content
- * byte-stores (doc_mount_documents / doc_mount_blobs) cascade off
- * doc_mount_files.
+ * Cleanup: `removeLinkTx` / `removeLinksTx` are the one way a link and
+ * everything hanging from it leave the index — chunks, a hard-link group of
+ * one, and the content row with its document/blob payload once no link is
+ * left. All explicit: no foreign-key cascade is assumed. `deleteWithGC` runs
+ * one in a transaction; the store cascade empties a store through
+ * `removeMountLinksTx`.
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
@@ -37,8 +39,15 @@ import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { ensureLinkNocaseUniqueIndex, ensureLinkGroupColumn } from './mount-index-case-repair';
 import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
 import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
+import { tableExists } from '../backends/sqlite/introspection';
 import {
-  clearMountLinks,
+  LINK_FILE_COLUMNS,
+  LINK_FILE_COLUMNS_WITHOUT_TEXT,
+  LINK_FILE_FROM,
+  mapLinkFileRow,
+  pathEquals,
+} from './doc-mount-link-projection';
+import {
   gcOrphanedFileRow,
   reapOrphanedStoreChildren,
   type OrphanedStoreChildrenSwept,
@@ -61,6 +70,166 @@ export interface GroupSibling {
   relativePath: string;
 }
 
+/** Ids bound per `IN (...)` statement. */
+const ID_BATCH = 500;
+
+/**
+ * Delete every chunk row belonging to `linkIds`; returns how many went.
+ *
+ * Tolerates a mount index whose `doc_mount_chunks` table has not been created
+ * yet: this repository's tables are minted lazily on first use, so a store
+ * written to before anything has ever chunked has no such table, and a
+ * missing table means there are no stale chunks to retire anyway. Anything
+ * else is a real failure and rolls the enclosing write back.
+ */
+function dropChunksForLinks(db: SyncDb, linkIds: string[]): number {
+  let dropped = 0;
+  // Batched so a whole store's links stay under SQLite's bound-parameter cap.
+  for (let i = 0; i < linkIds.length; i += ID_BATCH) {
+    const batch = linkIds.slice(i, i + ID_BATCH);
+    const placeholders = batch.map(() => '?').join(', ');
+    try {
+      dropped += db.prepare(`DELETE FROM doc_mount_chunks WHERE linkId IN (${placeholders})`).run(...batch).changes;
+    } catch (err) {
+      if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      return dropped;
+    }
+  }
+  return dropped;
+}
+
+/** What {@link removeLinksTx} removed for one link. */
+export interface RemovedLink {
+  linkId: string;
+  fileId: string;
+  mountPointId: string;
+  /** True when this was its content row's last link and the row was collected. */
+  fileCollected: boolean;
+}
+
+/** Rows removed by {@link removeLinksTx}, per table, beside the per-link list. */
+export interface RemovedLinksCounts {
+  chunks: number;
+  links: number;
+  files: number;
+  documents: number;
+  blobs: number;
+}
+
+/**
+ * Remove links and everything that hangs from them; the shared body of
+ * {@link removeLinkTx}, {@link removeLinksTx} and {@link removeMountLinksTx}.
+ */
+function removeLinksWithCounts(
+  db: SyncDb,
+  linkIds: string[],
+): { removed: RemovedLink[]; counts: RemovedLinksCounts } {
+  const counts: RemovedLinksCounts = { chunks: 0, links: 0, files: 0, documents: 0, blobs: 0 };
+  if (linkIds.length === 0) return { removed: [], counts };
+  const select = db.prepare(
+    'SELECT id, fileId, mountPointId, linkGroupId FROM doc_mount_file_links WHERE id = ?'
+  );
+  const rows: Array<{ id: string; fileId: string; mountPointId: string; linkGroupId: string | null }> = [];
+  for (const id of new Set(linkIds)) {
+    const row = select.get(id) as (typeof rows)[number] | undefined;
+    if (row) rows.push(row);
+  }
+  if (rows.length === 0) return { removed: [], counts };
+
+  // Chunks first, explicitly: tables the schema translator built carry no
+  // foreign keys, so nothing cascades (#189).
+  counts.chunks = dropChunksForLinks(db, rows.map(r => r.id));
+  const deleteLink = db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?');
+  for (const row of rows) counts.links += deleteLink.run(row.id).changes;
+
+  // A group of one is not a hard link any more: the survivor is left an
+  // ordinary independent file, or it keeps a dangling group id that a future
+  // link could accidentally join.
+  const now = new Date().toISOString();
+  for (const groupId of new Set(rows.map(r => r.linkGroupId).filter((g): g is string => !!g))) {
+    const survivors = db.prepare(
+      'SELECT id FROM doc_mount_file_links WHERE linkGroupId = ?'
+    ).all(groupId) as { id: string }[];
+    if (survivors.length <= 1) {
+      db.prepare(
+        'UPDATE doc_mount_file_links SET linkGroupId = NULL, updatedAt = ? WHERE linkGroupId = ?'
+      ).run(now, groupId);
+    }
+  }
+
+  // Content rows are ref-counted once every link is gone, so two links of one
+  // file removed together collect it once; content another store still links
+  // is left alone (#191).
+  const collected = new Set<string>();
+  for (const fileId of new Set(rows.map(r => r.fileId))) {
+    const gc = gcOrphanedFileRow(db, fileId);
+    if (!gc) continue;
+    collected.add(fileId);
+    counts.files += gc.files;
+    counts.documents += gc.documents;
+    counts.blobs += gc.blobs;
+  }
+
+  // A content row shared by several removed links is reported on the last.
+  const removed = rows.map((r, i) => ({
+    linkId: r.id,
+    fileId: r.fileId,
+    mountPointId: r.mountPointId,
+    fileCollected: collected.has(r.fileId) && !rows.slice(i + 1).some(later => later.fileId === r.fileId),
+  }));
+  logger.debug('Removed doc-mount links', { ...counts, mountPointIds: Array.from(new Set(rows.map(r => r.mountPointId))) });
+  return { removed, counts };
+}
+
+/**
+ * Remove one link and everything that hangs from it: the one way a file
+ * leaves a store. Deletes the link's chunks, the link, dissolves a hard-link
+ * group left with one member, and collects the content row with its
+ * document/blob payload when no link is left (`gcOrphanedFileRow`).
+ *
+ * Synchronous; runs inside the caller's `db.transaction(...)`. Invalidating
+ * the mount-chunk cache (and any delete event) is the caller's, after the
+ * transaction commits. Returns null when no such link exists.
+ */
+export function removeLinkTx(
+  db: SyncDb,
+  linkId: string,
+): { fileId: string; fileCollected: boolean; mountPointId: string } | null {
+  const [removed] = removeLinksWithCounts(db, [linkId]).removed;
+  return removed
+    ? { fileId: removed.fileId, fileCollected: removed.fileCollected, mountPointId: removed.mountPointId }
+    : null;
+}
+
+/**
+ * Bulk form of {@link removeLinkTx} for store-level deletes. Ids naming no
+ * link are skipped. Synchronous, inside the caller's transaction; the caller
+ * invalidates each returned mount afterwards.
+ */
+export function removeLinksTx(db: SyncDb, linkIds: string[]): RemovedLink[] {
+  return removeLinksWithCounts(db, linkIds).removed;
+}
+
+/**
+ * Empty a store: every link the mount holds goes through
+ * {@link removeLinksTx}, and so does any chunk still filed under the mount
+ * whose link is already gone (a chunk's denormalised `mountPointId` can
+ * outlive its link). Tolerates absent tables. Synchronous; the store
+ * cascade's `emptyStore` and `deleteStoreCascade` run it in a transaction.
+ */
+export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLinksCounts {
+  const hasLinks = tableExists(db, 'doc_mount_file_links');
+  const linkIds = hasLinks
+    ? (db.prepare('SELECT id FROM doc_mount_file_links WHERE mountPointId = ?').all(mountPointId) as { id: string }[])
+        .map(r => r.id)
+    : [];
+  const { counts } = removeLinksWithCounts(db, linkIds);
+  if (tableExists(db, 'doc_mount_chunks')) {
+    counts.chunks += db.prepare('DELETE FROM doc_mount_chunks WHERE mountPointId = ?').run(mountPointId).changes;
+  }
+  return counts;
+}
+
 /**
  * Fan a content repoint out to the rest of a deliberate hard-link group.
  *
@@ -81,25 +250,6 @@ export interface GroupSibling {
  *
  * @returns the siblings that were repointed (excluding `excludeLinkId`)
  */
-/**
- * Delete every chunk row belonging to `linkIds`.
- *
- * Tolerates a mount index whose `doc_mount_chunks` table has not been created
- * yet: this repository's tables are minted lazily on first use, so a store
- * written to before anything has ever chunked has no such table, and a
- * missing table means there are no stale chunks to retire anyway. Anything
- * else is a real failure and rolls the enclosing write back.
- */
-function dropChunksForLinks(db: SyncDb, linkIds: string[]): void {
-  if (linkIds.length === 0) return;
-  const placeholders = linkIds.map(() => '?').join(', ');
-  try {
-    db.prepare(`DELETE FROM doc_mount_chunks WHERE linkId IN (${placeholders})`).run(...linkIds);
-  } catch (err) {
-    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
-  }
-}
-
 function fanOutGroupFileId(
   db: SyncDb,
   groupId: string | null,
@@ -192,7 +342,7 @@ function ensureLinkFolderId(
   // Exact match wins; the NOCASE fallback rides the case-insensitive unique
   // index on (mountPointId, parentId, name)-equivalent paths.
   const findStmt = db.prepare(
-    `SELECT id, path FROM doc_mount_folders WHERE mountPointId = ? AND path = ? COLLATE NOCASE
+    `SELECT id, path FROM doc_mount_folders WHERE mountPointId = ? AND ${pathEquals('path')}
      ORDER BY (path = ?) DESC LIMIT 1`
   );
   const insertStmt = db.prepare(
@@ -232,17 +382,6 @@ function ensureLinkFolderId(
 
 export type FileType = DocMountFile['fileType'];
 export type FileSource = DocMountFile['source'];
-
-/**
- * Coerce a SQLite `allow*` policy column (stored 0/1, occasionally absent on a
- * pre-migration row) into a boolean. Absent/unknown → permissive (true), which
- * matches both the SQL default and the frontmatter default.
- */
-function coerceAllow(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'boolean') return value;
-  return value !== 0;
-}
 
 /** The three per-document policy flags, in their positive-sense column form. */
 export interface LinkPolicyFlags {
@@ -370,11 +509,6 @@ interface LinkFilesystemFileInput {
   allowCharacterWrite?: boolean;
 }
 
-// Raw SQLite row shape for the joined SELECT (link.* + file content fields).
-// Strings/numbers — booleans aren't part of this row, so no coercion needed
-// beyond the JSON-decoded columns the SQLiteCollection helper handles for us.
-type JoinedRow = DocMountFileLink & Pick<DocMountFile, 'sha256' | 'fileSizeBytes' | 'fileType' | 'source'>;
-
 /**
  * A link row matched by {@link DocMountFileLinksRepository.searchByNameOrPath}.
  * Deliberately narrow — the global search only needs identity, location and a
@@ -421,7 +555,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
 
     // Case-insensitive (mountPointId, relativePath) uniqueness: one file
     // per location, where `Notes.md` and `notes.md` are the same location
-    // (all path lookups already compare via LOWER()). Runs a repair scan
+    // (all path lookups compare through `pathEquals`). Runs a repair scan
     // every init (catching out-of-band edits, and swapping out the legacy
     // case-sensitive index on older databases) before guaranteeing the
     // NOCASE index.
@@ -486,7 +620,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * Overwrite the three per-document policy columns for a link. Source of
    * truth is the document's markdown frontmatter, re-derived at index time;
    * callers (reindex / scanner) pass the freshly-parsed {@link LinkPolicyFlags}.
-   * Stored as 0/1; the rest of the code sees booleans (see {@link coerceAllow}).
+   * Stored as 0/1; the rest of the code sees booleans (see `coerceAllow`).
    */
   async updatePolicyFlags(linkId: string, policy: LinkPolicyFlags): Promise<void> {
     await this.withRawDb(
@@ -528,8 +662,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
 
   /**
    * Fetch a single link row for a (mountPointId, relativePath) with content
-   * fields joined in. relativePath comparison is case-insensitive to match
-   * legacy behavior on the old doc_mount_files lookup.
+   * fields joined in. relativePath comparison is the store's NOCASE rule
+   * (`pathEquals`), served by the unique NOCASE index.
    */
   async findByMountPointAndPath(
     mountPointId: string,
@@ -538,7 +672,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.safeQuery(
       async () => {
         const rows = await this.queryJoined(
-          'WHERE l.mountPointId = ? AND LOWER(l.relativePath) = LOWER(?)',
+          `WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`,
           [mountPointId, relativePath]
         );
         return rows[0] ?? null;
@@ -763,52 +897,16 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       [],
       (db) => {
         const rows = db.prepare(`
-          SELECT
-            l.id, l.fileId, l.mountPointId, l.relativePath, l.fileName,
-            l.folderId, l.originalFileName, l.originalMimeType,
-            l.description, l.descriptionUpdatedAt,
-            l.conversionStatus, l.conversionError, l.plainTextLength,
-            l.extractedTextSha256, l.extractionStatus, l.extractionError,
-            l.chunkCount, l.allowEmbed, l.allowCharacterRead, l.allowCharacterWrite,
-            l.linkGroupId, l.lastModified, l.createdAt, l.updatedAt,
-            f.sha256, f.fileSizeBytes, f.fileType, f.source,
+          SELECT ${LINK_FILE_COLUMNS_WITHOUT_TEXT},
             (SELECT COUNT(*) FROM doc_mount_file_links s WHERE s.fileId = l.fileId) AS linkCount
-          FROM doc_mount_file_links l
-          JOIN doc_mount_files f ON f.id = l.fileId
+          ${LINK_FILE_FROM}
           WHERE l.mountPointId = ?
-        `).all(mountPointId) as Array<Omit<JoinedRow, 'extractedText'> & { linkCount: number }>;
+        `).all(mountPointId) as Array<Record<string, unknown>>;
         logger.debug('Listed file links for browser', { mountPointId, count: rows.length });
-        return rows.map((row) => ({
-          id: row.id,
-          fileId: row.fileId,
-          mountPointId: row.mountPointId,
-          relativePath: row.relativePath,
-          fileName: row.fileName,
-          folderId: row.folderId ?? null,
-          originalFileName: row.originalFileName ?? null,
-          originalMimeType: row.originalMimeType ?? null,
-          description: row.description ?? '',
-          descriptionUpdatedAt: row.descriptionUpdatedAt ?? null,
-          conversionStatus: row.conversionStatus,
-          conversionError: row.conversionError ?? null,
-          plainTextLength: row.plainTextLength ?? null,
-          extractedTextSha256: row.extractedTextSha256 ?? null,
-          extractionStatus: row.extractionStatus,
-          extractionError: row.extractionError ?? null,
-          chunkCount: row.chunkCount ?? 0,
-          allowEmbed: coerceAllow(row.allowEmbed),
-          allowCharacterRead: coerceAllow(row.allowCharacterRead),
-          allowCharacterWrite: coerceAllow(row.allowCharacterWrite),
-          linkGroupId: row.linkGroupId ?? null,
-          lastModified: row.lastModified,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-          sha256: row.sha256,
-          fileSizeBytes: row.fileSizeBytes,
-          fileType: row.fileType,
-          source: row.source,
-          linkCount: Number(row.linkCount) || 1,
-        }));
+        return rows.map((row): DocMountBrowserEntry => {
+          const { extractedText: _extractedText, ...entry } = mapLinkFileRow(row);
+          return { ...entry, linkGroupId: entry.linkGroupId ?? null, linkCount: Number(row.linkCount) || 1 };
+        });
       },
       'Error listing file links for browser',
       { mountPointId },
@@ -907,9 +1005,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   // ============================================================================
 
   /**
-   * Delete a link and its chunks. If the link was the last reference to its
-   * file, also deletes the file row and its document/blob payload
-   * (`gcOrphanedFileRow`). Nothing here relies on a foreign-key cascade.
+   * Delete a link and everything hanging from it ({@link removeLinkTx}: its
+   * chunks, a group of one, the content row when this was its last link) in
+   * one transaction, then drop the mount's cached chunks. Nothing here relies
+   * on a foreign-key cascade.
    *
    * Returns the fileId of the deleted link (so callers can react), and a
    * boolean indicating whether the underlying file was garbage-collected.
@@ -918,72 +1017,16 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.withRawDb(
       { fileId: null, fileGC: false },
       async (db) => {
-        const link = db.prepare(
-          'SELECT fileId, mountPointId, linkGroupId FROM doc_mount_file_links WHERE id = ?'
-        ).get(linkId) as
-          { fileId: string; mountPointId: string; linkGroupId: string | null } | undefined;
-
-        if (!link) {
+        const removed = db.transaction(() => removeLinkTx(db, linkId))();
+        if (!removed) {
+          logger.debug('deleteWithGC: no such link', { linkId });
           return { fileId: null, fileGC: false };
         }
-
-        const tx = db.transaction(() => {
-          // Chunks are deleted explicitly (#189): the ON DELETE CASCADE this
-          // used to rely on exists only on tables the pre-4.5 migration
-          // built, so on schema-translator tables a deleted document's chunks
-          // and embeddings kept answering semantic search.
-          dropChunksForLinks(db, [linkId]);
-          db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?').run(linkId);
-
-          // A group of one is not a hard link any more — unlinking the last
-          // sibling must leave an ordinary independent file behind, or the
-          // survivor would keep a dangling group id that a future link could
-          // accidentally join.
-          if (link.linkGroupId) {
-            const survivors = db.prepare(
-              'SELECT id FROM doc_mount_file_links WHERE linkGroupId = ?'
-            ).all(link.linkGroupId) as { id: string }[];
-            if (survivors.length <= 1) {
-              db.prepare(
-                'UPDATE doc_mount_file_links SET linkGroupId = NULL, updatedAt = ? WHERE linkGroupId = ?'
-              ).run(new Date().toISOString(), link.linkGroupId);
-            }
-          }
-
-          // Last link gone — drop the file row and its payload. Shared with
-          // the write path and the store cascade so all collect content the
-          // same way.
-          return gcOrphanedFileRow(db, link.fileId) !== null;
-        });
-
-        const fileGC = tx();
-        invalidateMountPoint(link.mountPointId);
-        return { fileId: link.fileId, fileGC };
+        invalidateMountPoint(removed.mountPointId);
+        return { fileId: removed.fileId, fileGC: removed.fileCollected };
       },
       'Error deleting file link with GC',
       { linkId }
-    );
-  }
-
-  /**
-   * Bulk delete every link for a mount point with its chunks, running GC
-   * against the underlying file rows (see `clearMountLinks`). Returns count of
-   * links deleted and count of files garbage-collected.
-   */
-  async deleteByMountPointId(mountPointId: string): Promise<{ linksDeleted: number; filesGC: number }> {
-    return this.withRawDb(
-      { linksDeleted: 0, filesGC: 0 },
-      async (db) => {
-        // Chunks, links, and only the content rows no other store still
-        // links (#191) — never "every file this mount links", since content
-        // is shared across stores by design.
-        const cleared = db.transaction(() => clearMountLinks(db, mountPointId))();
-        invalidateMountPoint(mountPointId);
-        logger.debug('[DocMountFileLinks] Cleared mount point links', { mountPointId, ...cleared });
-        return { linksDeleted: cleared.links, filesGC: cleared.files };
-      },
-      'Error deleting file links by mount point ID',
-      { mountPointId }
     );
   }
 
@@ -1116,7 +1159,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // (`lib/mount-index/store-path-fold.ts`), never `toLowerCase()` (#224).
       const existingLink = db.prepare(
         `SELECT id, fileId, linkGroupId FROM doc_mount_file_links
-         WHERE mountPointId = ? AND relativePath = ? COLLATE NOCASE`
+         WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
       ).get(input.mountPointId, canonicalRel) as
         { id: string; fileId: string; linkGroupId: string | null } | undefined;
 
@@ -1287,7 +1330,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // (NOCASE); the JS twin of this rule is `foldStorePath` (#224).
       const existingLink = db.prepare(
         `SELECT id, fileId, linkGroupId FROM doc_mount_file_links
-         WHERE mountPointId = ? AND relativePath = ? COLLATE NOCASE`
+         WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
       ).get(input.mountPointId, canonicalRel) as
         { id: string; fileId: string; linkGroupId: string | null } | undefined;
 
@@ -1464,7 +1507,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // writers, the update below ADOPTS the scanned casing — the filesystem
       // is the source of truth for these rows.
       const existingLink = db.prepare(
-        `SELECT id FROM doc_mount_file_links WHERE mountPointId = ? AND relativePath = ? COLLATE NOCASE`
+        `SELECT id FROM doc_mount_file_links WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
       ).get(input.mountPointId, input.relativePath) as { id: string } | undefined;
 
       let linkId: string;
@@ -1536,14 +1579,22 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.withRawDb(
       0,
       async (db) => {
-        const res = db.prepare(
-          `DELETE FROM doc_mount_files
+        // Each orphan goes through the one collector, so its document/blob
+        // payload leaves with it (a bare row delete stranded the payload on
+        // tables that carry no foreign key).
+        const orphans = (db.prepare(
+          `SELECT id FROM doc_mount_files
            WHERE id NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)`
-        ).run();
-        if (res.changes > 0) {
-          logger.info('Swept orphaned doc_mount_files rows', { count: res.changes });
+        ).all() as { id: string }[]).map(r => r.id);
+        const swept = db.transaction(() =>
+          orphans.reduce((n, fileId) => n + (gcOrphanedFileRow(db, fileId)?.files ?? 0), 0)
+        )();
+        if (swept > 0) {
+          logger.info('Swept orphaned doc_mount_files rows', { count: swept });
+        } else {
+          logger.debug('Swept orphaned doc_mount_files rows (none found)');
         }
-        return res.changes;
+        return swept;
       },
       'Error sweeping orphaned files',
       {}
@@ -1593,59 +1644,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.withRawDb(
       [],
       (db) => {
-        const sql = `
-          SELECT
-            l.id, l.fileId, l.mountPointId, l.relativePath, l.fileName,
-            l.folderId, l.originalFileName, l.originalMimeType,
-            l.description, l.descriptionUpdatedAt,
-            l.conversionStatus, l.conversionError, l.plainTextLength,
-            l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
-            l.chunkCount, l.allowEmbed, l.allowCharacterRead, l.allowCharacterWrite,
-            l.linkGroupId,
-            l.lastModified, l.createdAt, l.updatedAt,
-            f.sha256, f.fileSizeBytes, f.fileType, f.source
-          FROM doc_mount_file_links l
-          JOIN doc_mount_files f ON f.id = l.fileId
-          ${whereClause}
-        `;
-
-        const rows = db.prepare(sql).all(...params) as JoinedRow[];
-        return rows.map(row => ({
-          id: row.id,
-          fileId: row.fileId,
-          mountPointId: row.mountPointId,
-          relativePath: row.relativePath,
-          fileName: row.fileName,
-          folderId: row.folderId ?? null,
-          originalFileName: row.originalFileName ?? null,
-          originalMimeType: row.originalMimeType ?? null,
-          description: row.description ?? '',
-          descriptionUpdatedAt: row.descriptionUpdatedAt ?? null,
-          conversionStatus: row.conversionStatus,
-          conversionError: row.conversionError ?? null,
-          plainTextLength: row.plainTextLength ?? null,
-          extractedText: row.extractedText ?? null,
-          extractedTextSha256: row.extractedTextSha256 ?? null,
-          extractionStatus: row.extractionStatus,
-          extractionError: row.extractionError ?? null,
-          chunkCount: row.chunkCount ?? 0,
-          // SQLite stores these as 0/1; coerce to booleans (mirrors `enabled`).
-          // Absent (pre-migration drift before the align guard runs) → permissive.
-          allowEmbed: coerceAllow(row.allowEmbed),
-          allowCharacterRead: coerceAllow(row.allowCharacterRead),
-          allowCharacterWrite: coerceAllow(row.allowCharacterWrite),
-          // Hard-link group id. Without this in the projection, every joined read
-          // reported linkGroupId: undefined and reindexLinkGroupSiblings dead-ended
-          // its early-out, so hard-linked siblings served stale chunks (Bug 15).
-          linkGroupId: row.linkGroupId ?? null,
-          lastModified: row.lastModified,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-          sha256: row.sha256,
-          fileSizeBytes: row.fileSizeBytes,
-          fileType: row.fileType,
-          source: row.source,
-        }));
+        const sql = `SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} ${whereClause}`;
+        const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
+        return rows.map(mapLinkFileRow);
       },
       'Error querying joined file links',
       { whereClause },

@@ -56,9 +56,9 @@ export function useWardrobeContainerItems(
   const isGeneral = container?.scope === 'general'
   const includeArchived = opts?.includeArchived === true
 
-  const own = useWardrobeTier(active ? { container } : null, { includeArchived })
+  const own = useWardrobeTier(active ? container : null, { includeArchived })
   const general = useWardrobeTier(
-    { container: GENERAL_CONTAINER },
+    GENERAL_CONTAINER,
     { includeArchived: true, enabled: active && !isGeneral },
   )
 

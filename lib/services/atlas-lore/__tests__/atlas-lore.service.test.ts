@@ -20,6 +20,8 @@ jest.mock('@/lib/services/chat-message/streaming.service', () => ({
 jest.mock('@/lib/services/agent-loop/one-shot-loop', () => ({
   buildOneShotToolInstructions: jest.fn(() => 'TOOL_INSTRUCTIONS'),
   runOneShotToolLoop: jest.fn(),
+  // The real terminal-frame encoder: these tests read the frame it writes.
+  encodeAgentResultEvent: jest.requireActual('@/lib/services/agent-loop/one-shot-loop').encodeAgentResultEvent,
 }))
 jest.mock('@/lib/services/brahma-console/turn-budget', () => ({
   resolveBrahmaMaxAgentTurns: jest.fn(async () => 12),
@@ -144,23 +146,25 @@ describe('runAtlasLoreDraft — the slate and the context', () => {
     await runAtlasLoreDraft(baseOptions({ target: { scope: 'project', id: 'p-1' } }), controller)
     const loopArgs = jest.mocked(runOneShotToolLoop).mock.calls[0][0]
     expect(loopArgs.userMessage).toContain('Filed in: a project')
-    expect(decodeFrames(controller).at(-1)).toMatchObject({ done: true })
+    expect(decodeFrames(controller).at(-1)).toMatchObject({ kind: 'agentResult' })
   })
 })
 
 describe('runAtlasLoreDraft — outcomes', () => {
-  test('success enqueues done with the parsed draft', async () => {
+  test('success enqueues an agentResult frame with the parsed draft', async () => {
     const controller = makeController()
     await runAtlasLoreDraft(baseOptions(), controller)
     const done = decodeFrames(controller).at(-1)
     expect(done).toMatchObject({
-      done: true,
-      structured: true,
-      draft: {
-        name: 'The Convertible',
-        aliases: ['the roadster'],
-        graphicPrompt: 'A cream 1930s roadster with chrome running boards.',
-        knowledge: 'It belongs to Aunt Agatha.',
+      kind: 'agentResult',
+      result: {
+        structured: true,
+        draft: {
+          name: 'The Convertible',
+          aliases: ['the roadster'],
+          graphicPrompt: 'A cream 1930s roadster with chrome running boards.',
+          knowledge: 'It belongs to Aunt Agatha.',
+        },
       },
     })
   })

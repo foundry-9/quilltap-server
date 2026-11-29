@@ -1,6 +1,6 @@
 # Refactor 4.13 — The job queue's dedupe rule and the query translator's quiet failures
 
-**Status:** Done (2026-11-11). Phase 6 was filed rather than fixed here; its issues (#204–#207) were then fixed in e774417e0. See [§9](#9-outcome). Originally proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #192, #194 and #196, and closes the defects traced in §4.2.
+**Status:** Done (2026-11-11). Phase 6 was filed rather than fixed here; its issues (#204–#207) were then fixed in e774417e0. See [§9](#9-outcome). Originally proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #192, #194 and #196, and closes the defects traced in §4.2.
 
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 
@@ -16,7 +16,7 @@ Two pieces of the data backend share a habit: a rule exists, most call sites fol
 |---|---|---|
 | `$regex` (`:235-257`) | `.*` → `%`, every other `.` → `_`, then `LIKE ?` with no `ESCAPE` | An escaped user string (`Mr\. Darcy \(the elder\)`) becomes a `LIKE` pattern with literal backslashes: no rows. `%` and `_` in a query are live wildcards. Memory search, search-and-replace, recall's keyword fallback and admission's neighbour search all go through it (#192). `chats-search.ops.ts:103-106` documents the flaw and works around it for messages only. |
 | `$eq: null` (`:148-151`) | `= ?` bound to NULL | Matches nothing. `LLMLogsRepository.findStandalone` can never return a row (#196). |
-| sort (`translateSort`, `:407-420`) | `"${field}" ${dir}` with no check | A field name that is not a column is a string literal to SQLite, so the result is silently unsorted. Field names are not validated at all (see the [index](../refactor-4-13.md) on what is held back from tracked files). |
+| sort (`translateSort`, `:407-420`) | `"${field}" ${dir}` with no check | A field name that is not a column is a string literal to SQLite, so the result is silently unsorted. Field names are not validated at all (see the [index](refactor-4-13.md) on what is held back from tracked files). |
 
 Around it, the sweep counted about 40 `as any` casts in `lib/database/repositories/` that exist to push `{ $set, sort }` objects and mutated filters past the types: `background-jobs.repository.ts` (about 20), `chats-messages.ops.ts` (9), `chats-search.ops.ts`, `chats.repository.ts`, `chats-tokens.ops.ts`, `memories.repository.ts:258-267`. The casts are why the compiler did not catch any of the above.
 

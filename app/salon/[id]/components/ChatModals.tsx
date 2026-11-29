@@ -250,18 +250,6 @@ export function ChatModals({
         isOpen={libraryFilePickerOpen}
         onClose={closeLibraryFilePicker}
         chatId={chatId}
-        onFileLinked={(file) => {
-          setAttachedFiles((prev: any[]) => [
-            ...prev,
-            {
-              id: file.id,
-              filename: file.filename,
-              filepath: file.filepath,
-              mimeType: file.mimeType,
-              url: file.url,
-            },
-          ])
-        }}
         onMountFileAttached={() => {
           // The Librarian announcement is already in the transcript;
           // refetch so it appears (with its attached document) in the UI.

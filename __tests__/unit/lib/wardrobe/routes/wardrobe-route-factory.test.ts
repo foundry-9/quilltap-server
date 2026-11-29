@@ -20,6 +20,11 @@
  *     lists as empty, and its instructions read as null.
  *   - **`?action=duplicate` copies through `createItem`**, titled by
  *     `nextCopyTitle`, in the original's folder.
+ *   - **The character's `?shared=true` is the wearable pool**, merged on the
+ *     server: character > group > project > General, archived items dropped
+ *     per tier before shadowing (or the full lists shadowed under
+ *     `?includeArchived`), the project tier every linked store official
+ *     first, `origin` and `wear` on every item, nothing provisioned.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -76,8 +81,16 @@ jest.mock('@/lib/instance-settings', () => ({ getGeneralMountPointId: jest.fn() 
 jest.mock('@/lib/mount-index/ensure-owner-store', () => ({ ensureOwnerOfficialStore: jest.fn() }));
 jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn() }));
 jest.mock('@/lib/mount-index/general-wardrobe', () => ({ readGeneralWardrobe: jest.fn() }));
-jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({ resolveGroupMountsForCharacter: jest.fn() }));
-jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }));
+jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
+  resolveGroupMountsForCharacter: jest.fn(),
+  resolveProjectMountPointIds: jest.fn(),
+}));
+// The real pool, with its loader a mock: the create path asserts on the call,
+// and the merged read (`?shared=true`) runs the actual loader.
+jest.mock('@/lib/wardrobe/pool', () => ({
+  ...jest.requireActual('@/lib/wardrobe/pool'),
+  loadWearablePool: jest.fn(),
+}));
 
 jest.mock('@/lib/wardrobe/wardrobe-instructions', () => ({
   readWardrobeInstructionsFile: jest.fn(),
@@ -119,7 +132,10 @@ import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { readGeneralWardrobe } from '@/lib/mount-index/general-wardrobe';
-import { resolveGroupMountsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
+import {
+  resolveGroupMountsForCharacter,
+  resolveProjectMountPointIds,
+} from '@/lib/mount-index/tiered-mount-pool';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
 import {
   readWardrobeInstructionsFile,
@@ -143,6 +159,7 @@ const mockEnsureStore = jest.mocked(ensureOwnerOfficialStore);
 const mockEnsureFolder = jest.mocked(ensureFolderPath);
 const mockReadGeneral = jest.mocked(readGeneralWardrobe);
 const mockGroupMounts = jest.mocked(resolveGroupMountsForCharacter);
+const mockProjectMounts = jest.mocked(resolveProjectMountPointIds);
 const mockLoadPool = jest.mocked(loadWearablePool);
 const mockReadInstructions = jest.mocked(readWardrobeInstructionsFile);
 const mockWriteInstructions = jest.mocked(writeWardrobeInstructionsFile);
@@ -177,6 +194,7 @@ let findSummaries: jest.Mock;
 let findHistory: jest.Mock;
 let findChatById: jest.Mock;
 let readSharedTiers: jest.Mock;
+let findByCharacterId: jest.Mock;
 
 function wardrobeItem(overrides: Record<string, unknown> = {}) {
   return {
@@ -246,7 +264,7 @@ function ctx(userId = 'user-1') {
       characters: { findByIdRaw },
       chats: { removeEquippedItemFromAllChats, findById: findChatById },
       wardrobeWear: { deleteByItemIds, findSummaries, findHistory },
-      wardrobe: { readSharedTiers },
+      wardrobe: { readSharedTiers, findByCharacterId },
     },
   } as never;
 }
@@ -262,6 +280,7 @@ beforeEach(() => {
   findHistory = jest.fn().mockResolvedValue({ ...NEVER_WORN, wearers: [] });
   findChatById = jest.fn().mockResolvedValue(null);
   readSharedTiers = jest.fn().mockResolvedValue([]);
+  findByCharacterId = jest.fn().mockResolvedValue([]);
 
   mockGeneralMount.mockResolvedValue('general-mount' as never);
   mockEnsureStore.mockImplementation(async (kind: string) =>
@@ -270,6 +289,7 @@ beforeEach(() => {
   mockEnsureFolder.mockResolvedValue(undefined as never);
   mockReadGeneral.mockResolvedValue([] as never);
   mockGroupMounts.mockResolvedValue([] as never);
+  mockProjectMounts.mockResolvedValue([]);
   mockLoadPool.mockResolvedValue({ byId: new Map() } as never);
   mockResolveMount.mockResolvedValue({ mountPointId: 'vault-1', scope: 'character', characterId: CHAR_ID });
 
@@ -436,32 +456,153 @@ describe('collection GET — listing', () => {
   );
 });
 
-describe('character collection GET ?scope=group', () => {
-  it("answers the group tier of the character's pool, each item tagged with its group", async () => {
+describe('character collection GET ?shared=true — the merged pool', () => {
+  const ARCHIVED = '2026-02-02T00:00:00.000Z';
+  const pick = (body: { wardrobeItems: Array<Record<string, unknown>> }) =>
+    Object.fromEntries(body.wardrobeItems.map((i) => [i.id as string, i]));
+
+  /** Items per shared mount, as `readSharedTiers` would read them. */
+  function serveMounts(byMount: Record<string, Array<Record<string, unknown>>>) {
+    readSharedTiers.mockImplementation(
+      async (mounts: string[], _inc: boolean, originOf: (mp: string) => unknown) =>
+        mounts.flatMap((mp) => (byMount[mp] ?? []).map((i) => ({ ...wardrobeItem(i), origin: originOf(mp) }))),
+    );
+  }
+
+  beforeEach(() => {
+    mockLoadPool.mockImplementation(jest.requireActual('@/lib/wardrobe/pool').loadWearablePool);
     mockGroupMounts.mockResolvedValue([
       { group: { id: 'group-1', name: 'The Drones Club' }, mountPointIds: ['gmount-1'] },
-      { group: { id: 'group-2', name: 'The Junior Ganymede' }, mountPointIds: ['gmount-2'] },
     ] as never);
-    readSharedTiers.mockImplementation(async (mounts: string[], _inc: boolean, originOf: (mp: string) => unknown) =>
-      mounts.map((mp, i) => ({ ...wardrobeItem({ id: `g-${i}` }), origin: originOf(mp) })),
-    );
+    // The project tier: the official store first, then every linked store.
+    mockProjectMounts.mockImplementation(async (projectId) => (projectId === PROJECT.id ? ['mount-1', 'linked-1'] : []));
+  });
+
+  it('ranks character > group > project > General, each item tagged with its tier and its wear', async () => {
+    findByCharacterId.mockResolvedValue([wardrobeItem({ id: 'coat', title: 'My coat' })]);
+    serveMounts({
+      'gmount-1': [{ id: 'coat', title: 'Club coat' }, { id: 'livery', title: 'Club livery' }],
+      'mount-1': [{ id: 'livery', title: 'Estate livery' }, { id: 'apron', title: 'Estate apron' }],
+      'general-mount': [{ id: 'apron', title: 'House apron' }, { id: 'hat', title: 'Hat' }],
+    });
 
     const res = await collection('character').GET(
-      req('https://x.test/?scope=group&includeArchived=true'),
+      req(`https://x.test/?shared=true&projectId=${PROJECT.id}`),
       ctx(),
       { id: CHAR_ID },
     );
 
-    expect(mockGroupMounts).toHaveBeenCalledWith(CHAR_ID);
-    // Read weakest-first so the first group (membership order) shadows the second.
-    expect(readSharedTiers).toHaveBeenCalledWith(['gmount-2', 'gmount-1'], true, expect.any(Function));
-    expect(mockReadItems).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.wardrobeItems.map((i: { origin: unknown }) => i.origin)).toEqual([
-      { scope: 'group', id: 'group-2', name: 'The Junior Ganymede' },
-      GROUP_ORIGIN,
-    ]);
-    expect(body.wardrobeItems[0].wear).toEqual(NEVER_WORN);
+    expect(body.mountPointId).toBe('vault-1');
+    expect(body.projectId).toBe(PROJECT.id);
+    const byId = pick(body);
+    expect(Object.keys(byId).sort()).toEqual(['apron', 'coat', 'hat', 'livery']);
+    expect(byId.coat).toMatchObject({ title: 'My coat', characterId: CHAR_ID, origin: CHARACTER_ORIGIN });
+    expect(byId.livery).toMatchObject({ title: 'Club livery', origin: GROUP_ORIGIN });
+    expect(byId.apron).toMatchObject({ title: 'Estate apron', origin: PROJECT_ORIGIN });
+    expect(byId.hat).toMatchObject({ title: 'Hat', origin: GENERAL_ORIGIN });
+    for (const i of body.wardrobeItems) expect(i.wear).toEqual(NEVER_WORN);
+    // One ledger read for the whole merged list.
+    expect(findSummaries).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops archived items from each tier before shadowing, so a live shared copy surfaces', async () => {
+    findByCharacterId.mockResolvedValue([wardrobeItem({ id: 'coat', title: 'My old coat', archivedAt: ARCHIVED })]);
+    serveMounts({ 'general-mount': [{ id: 'coat', title: 'House coat' }] });
+
+    const body = await (
+      await collection('character').GET(req('https://x.test/?shared=true'), ctx(), { id: CHAR_ID })
+    ).json();
+
+    expect(body.wardrobeItems).toHaveLength(1);
+    expect(body.wardrobeItems[0]).toMatchObject({ title: 'House coat', origin: GENERAL_ORIGIN, archivedAt: null });
+  });
+
+  it('with ?includeArchived, shadows the full per-tier lists as they stand, archived ones flagged', async () => {
+    findByCharacterId.mockResolvedValue([wardrobeItem({ id: 'coat', title: 'My old coat', archivedAt: ARCHIVED })]);
+    serveMounts({ 'general-mount': [{ id: 'coat', title: 'House coat' }, { id: 'hat', title: 'Hat', archivedAt: ARCHIVED }] });
+
+    const body = await (
+      await collection('character').GET(req('https://x.test/?shared=true&includeArchived=true'), ctx(), { id: CHAR_ID })
+    ).json();
+
+    const byId = pick(body);
+    expect(Object.keys(byId).sort()).toEqual(['coat', 'hat']);
+    expect(byId.coat).toMatchObject({ title: 'My old coat', archivedAt: ARCHIVED, origin: CHARACTER_ORIGIN });
+    expect(byId.hat).toMatchObject({ archivedAt: ARCHIVED, origin: GENERAL_ORIGIN });
+  });
+
+  it('reads every store linked to the project, the official store first', async () => {
+    serveMounts({
+      'mount-1': [{ id: 'shawl', title: 'Official shawl' }],
+      'linked-1': [{ id: 'shawl', title: 'Linked shawl' }, { id: 'cape', title: 'Linked cape' }],
+    });
+
+    const body = await (
+      await collection('character').GET(req(`https://x.test/?shared=true&projectId=${PROJECT.id}`), ctx(), { id: CHAR_ID })
+    ).json();
+
+    expect(mockProjectMounts).toHaveBeenCalledWith(PROJECT.id);
+    const projectReads = readSharedTiers.mock.calls.map((c) => c[0][0]).filter((mp) => mp === 'mount-1' || mp === 'linked-1');
+    expect(projectReads).toEqual(['mount-1', 'linked-1']);
+    const byId = pick(body);
+    expect(byId.shawl).toMatchObject({ title: 'Official shawl', origin: PROJECT_ORIGIN });
+    expect(byId.cape).toMatchObject({ title: 'Linked cape', origin: PROJECT_ORIGIN });
+  });
+
+  it("resolves the project tier from ?chatId, and an explicit ?projectId wins over it", async () => {
+    findChatById.mockResolvedValue({ id: 'chat-1', projectId: PROJECT.id });
+    serveMounts({ 'mount-1': [{ id: 'apron', title: 'Estate apron' }] });
+
+    const fromChat = await (
+      await collection('character').GET(req('https://x.test/?shared=true&chatId=chat-1'), ctx(), { id: CHAR_ID })
+    ).json();
+    expect(findChatById).toHaveBeenCalledWith('chat-1');
+    expect(fromChat.projectId).toBe(PROJECT.id);
+    expect(pick(fromChat).apron).toMatchObject({ origin: PROJECT_ORIGIN });
+
+    findChatById.mockClear();
+    const explicit = await (
+      await collection('character').GET(req('https://x.test/?shared=true&projectId=proj-2&chatId=chat-1'), ctx(), { id: CHAR_ID })
+    ).json();
+    expect(findChatById).not.toHaveBeenCalled();
+    expect(explicit.projectId).toBe('proj-2');
+    expect(explicit.wardrobeItems).toEqual([]);
+  });
+
+  it('without a project, reads no project store; and it provisions nothing', async () => {
+    serveMounts({ 'general-mount': [{ id: 'hat', title: 'Hat' }] });
+
+    const body = await (
+      await collection('character').GET(req('https://x.test/?shared=true'), ctx(), { id: CHAR_ID })
+    ).json();
+
+    expect(body.projectId).toBeNull();
+    expect(mockProjectMounts).not.toHaveBeenCalled();
+    expect(pick(body).hat).toMatchObject({ origin: GENERAL_ORIGIN });
+    expect(mockEnsureStore).not.toHaveBeenCalled();
+    expect(mockEnsureFolder).not.toHaveBeenCalled();
+    // The pool reads the vault through its owner, not the location's folder read.
+    expect(mockReadItems).not.toHaveBeenCalled();
+  });
+
+  it("404s for another user's character, reading no tier", async () => {
+    const res = await collection('character').GET(req('https://x.test/?shared=true'), ctx('user-2'), { id: CHAR_ID });
+
+    expect(res.status).toBe(404);
+    expect(mockLoadPool).not.toHaveBeenCalled();
+    expect(readSharedTiers).not.toHaveBeenCalled();
+  });
+
+  it('is a character-tier read only: a project collection ignores ?shared', async () => {
+    const res = await collection('project').GET(req('https://x.test/?shared=true'), ctx(), { id: PROJECT.id });
+
+    await expect(res.json()).resolves.toEqual({
+      mountPointId: 'mount-1',
+      wardrobeItems: [{ ...wardrobeItem(), origin: PROJECT_ORIGIN, wear: NEVER_WORN }],
+    });
+    expect(mockLoadPool).not.toHaveBeenCalled();
   });
 });
 

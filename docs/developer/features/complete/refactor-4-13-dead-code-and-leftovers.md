@@ -1,6 +1,6 @@
 # Refactor 4.13 — Dead code knip cannot see, legacy shims, and the last raw token colours
 
-**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Outcome in [§8](#8-outcome). Part of the [4.13 refactor set](../refactor-4-13.md). Behaviour-neutral throughout; a good warm-up. Fixes #179 and #180 in passing (both are one-line fixes with no better home).
+**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Outcome in [§8](#8-outcome). Part of the [4.13 refactor set](refactor-4-13.md). Behaviour-neutral throughout; a good warm-up. Fixes #179 and #180 in passing (both are one-line fixes with no better home).
 
 Every "unused" claim below was checked by whole-word `rg` across tracked files, but not for symbols reached through string-built dynamic imports, registries or plugins. **Re-check each one immediately before deleting it** and leave anything with a live reference.
 

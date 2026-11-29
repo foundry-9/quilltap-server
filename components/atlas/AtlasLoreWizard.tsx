@@ -29,7 +29,8 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { atlasTierKey } from '@/lib/hooks/use-atlas'
 import { GENERAL_ATLAS_CONTAINER, atlasActionUrl, type AtlasContainer } from '@/lib/atlas/container'
-import type { AgentStreamEvent, AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
+import type { AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
+import type { AgentResultFrame } from '@/lib/chat/stream-frames'
 import { AgentRunProgress } from '@/components/agent-stream/AgentRunProgress'
 import { pickToolProfileId } from '@/components/agent-stream/pick-tool-profile'
 import { useAgentStreamRun } from '@/components/agent-stream/useAgentStreamRun'
@@ -57,8 +58,8 @@ interface DoneResult {
   structured: boolean
 }
 
-const readDone = (event: AgentStreamEvent): DoneResult | null => {
-  const draft = event.draft as AtlasLoreDraft | undefined
+const readDone = ({ result }: AgentResultFrame): DoneResult | null => {
+  const draft = result.draft as AtlasLoreDraft | undefined
   if (!draft || typeof draft !== 'object' || typeof draft.name !== 'string') return null
   return {
     draft: {
@@ -67,7 +68,7 @@ const readDone = (event: AgentStreamEvent): DoneResult | null => {
       graphicPrompt: typeof draft.graphicPrompt === 'string' ? draft.graphicPrompt : null,
       knowledge: typeof draft.knowledge === 'string' ? draft.knowledge : null,
     },
-    structured: event.structured !== false,
+    structured: result.structured !== false,
   }
 }
 

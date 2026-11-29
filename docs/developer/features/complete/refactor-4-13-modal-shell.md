@@ -1,6 +1,6 @@
 # Refactor 4.13 — One modal shell
 
-**Status:** Implemented (2026-11-11) on `claude/ecstatic-thompson-8r7d62`; as built in §8. Browser-verified; **complete** 2026-11-29. Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #171 and closes the class behind bugs 40, 99 and 229.
+**Status:** Implemented (2026-11-11) on `claude/ecstatic-thompson-8r7d62`; as built in §8. Browser-verified; **complete** 2026-11-29. Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #171 and closes the class behind bugs 40, 99 and 229.
 
 Counts and line numbers are the audit's and will drift. Re-run the greps in §4 before starting and correct them here.
 
@@ -31,7 +31,7 @@ Every dialog in the app is `BaseModal` or a named variant of it. The shell owns 
 
 - The two startup gates in `components/startup/*` (outside the workspace, before providers exist).
 - Popovers, menus and typeaheads. They are not dialogs.
-- Lightboxes: `components/chat/ImageModal.tsx` and `images/image-detail/ImageDetailModal.tsx` should fold into `images/FullScreenImageViewer.tsx`, but that is a different shell; listed in the [index](../refactor-4-13.md) as a small follow-up.
+- Lightboxes: `components/chat/ImageModal.tsx` and `images/image-detail/ImageDetailModal.tsx` should fold into `images/FullScreenImageViewer.tsx`, but that is a different shell; listed in the [index](refactor-4-13.md) as a small follow-up.
 - Restyling. A dialog looks the same after it moves.
 
 ## 4. Known state

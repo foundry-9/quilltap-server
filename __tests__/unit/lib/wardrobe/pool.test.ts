@@ -52,6 +52,7 @@ const {
   createSharedTierLoader,
   loadCastPools,
   loadWearablePool,
+  resolveOperatorProjectTier,
   resolveProjectTierForChat,
 } = require('@/lib/wardrobe/pool') as typeof import('@/lib/wardrobe/pool');
 const { WardrobeRepository } = require('@/lib/database/repositories/wardrobe.repository');
@@ -381,6 +382,68 @@ describe('loadWearablePool — project tier', () => {
   it('an explicit (even empty) project tier skips the chat lookup', async () => {
     await load([], { chatId: 'chat-1' });
     expect(repos.chats.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveOperatorProjectTier — the browser\'s project tier', () => {
+  it('an explicit project wins: its stores in order, tagged with the project', async () => {
+    repos.projects.findById = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
+    mockProjectMounts.mockResolvedValue(['mp-official', 'mp-linked']);
+
+    const tier = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1', chatId: 'chat-1' });
+
+    expect(tier).toEqual({
+      projectId: 'proj-1',
+      mountPointIds: ['mp-official', 'mp-linked'],
+      origin: { scope: 'project', id: 'proj-1', name: 'Blandings' },
+    });
+    expect(repos.chats.findById).not.toHaveBeenCalled();
+  });
+
+  it("otherwise the chat's project, with no roster gate (the operator is looking)", async () => {
+    repos.projects.findById = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
+    repos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1' });
+    mockRoster.mockResolvedValue(undefined);
+    mockProjectMounts.mockResolvedValue(['mp-1']);
+
+    const tier = await resolveOperatorProjectTier(repos as never, { chatId: 'chat-1' });
+
+    expect(tier.projectId).toBe('proj-1');
+    expect(tier.mountPointIds).toEqual(['mp-1']);
+    expect(mockRoster).not.toHaveBeenCalled();
+  });
+
+  it('no project, or a failed lookup, is no project tier', async () => {
+    expect(await resolveOperatorProjectTier(repos as never, {})).toEqual({
+      projectId: null,
+      mountPointIds: [],
+      origin: undefined,
+    });
+    repos.chats.findById.mockRejectedValue(new Error('locked'));
+    expect((await resolveOperatorProjectTier(repos as never, { chatId: 'chat-1' })).mountPointIds).toEqual([]);
+  });
+
+  it('a failed name lookup still answers the tier, named "Project"', async () => {
+    repos.projects.findById = jest.fn().mockRejectedValue(new Error('locked'));
+    mockProjectMounts.mockResolvedValue(['mp-1']);
+
+    const tier = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1' });
+
+    expect(tier.origin).toEqual({ scope: 'project', id: 'proj-1', name: 'Project' });
+  });
+});
+
+describe('loadWearablePool — origins', () => {
+  it('tags the own and project tiers with the origins the caller passes', async () => {
+    serveOwn([item('coat', 'character', { characterId: CHAR_ID })]);
+    serveMounts({ 'mp-1': [item('apron', 'project')] });
+    const ownOrigin: WardrobeOrigin = { scope: 'character', id: CHAR_ID, name: 'Emsworth' };
+    const projectOrigin: WardrobeOrigin = { scope: 'project', id: 'proj-1', name: 'Blandings' };
+
+    const pool = await load(['mp-1'], { ownOrigin, projectOrigin });
+
+    expect(pool.get('coat')?.origin).toEqual(ownOrigin);
+    expect(pool.get('apron')?.origin).toEqual(projectOrigin);
   });
 });
 

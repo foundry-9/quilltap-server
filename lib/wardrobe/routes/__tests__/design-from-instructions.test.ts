@@ -33,6 +33,7 @@ jest.mock('@/lib/wardrobe/location', () => ({
 }))
 
 import { handleWardrobeDesign, handleWardrobeDesignDefaults } from '../design-from-instructions'
+import { parseFrame } from '@/lib/chat/stream-frames'
 import {
   resolveWardrobeDesignReach,
   runWardrobeInstructionDesign,
@@ -173,11 +174,11 @@ describe('POST design-from-instructions — refusals', () => {
 describe('POST design-from-instructions — the stream', () => {
   it('runs the design against the resolved location and streams what it enqueues', async () => {
     jest.mocked(runWardrobeInstructionDesign).mockImplementationOnce(async (_opts, controller) => {
-      controller.enqueue(new TextEncoder().encode('data: {"done":true}\n\n'))
+      controller.enqueue(new TextEncoder().encode('data: {"kind":"agentResult","result":{}}\n\n'))
     })
     const res = await handleWardrobeDesign(req(body({ searchWeb: false })), ctx())
     expect(res.headers.get('Content-Type')).toBe('text/event-stream')
-    expect(await drain(res.body)).toBe('data: {"done":true}\n\n')
+    expect(await drain(res.body)).toBe('data: {"kind":"agentResult","result":{}}\n\n')
 
     const [opts] = jest.mocked(runWardrobeInstructionDesign).mock.calls[0]
     expect(opts.location).toBe(LOCATION)
@@ -202,6 +203,13 @@ describe('POST design-from-instructions — the stream', () => {
   it('turns a throw from the run into an error frame and closes the stream', async () => {
     jest.mocked(runWardrobeInstructionDesign).mockRejectedValueOnce(new Error('boom'))
     const res = await handleWardrobeDesign(req(body()), ctx())
-    expect(await drain(res.body)).toContain('Aurora could not finish the design.')
+    const text = await drain(res.body)
+    expect(text.startsWith('data: ')).toBe(true)
+    expect(parseFrame(text.slice('data: '.length))).toEqual({
+      kind: 'error',
+      message: 'Aurora could not finish the design.',
+      errorType: 'agent_run_failed',
+      details: 'boom',
+    })
   })
 })

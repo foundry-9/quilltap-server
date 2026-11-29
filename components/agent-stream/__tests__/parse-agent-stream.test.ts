@@ -1,11 +1,13 @@
 /**
- * Pure-function tests for the shared agent SSE parser (`parse-agent-stream.ts`),
- * used by both the Brahma Console streaming hook and the Scenario Builder's
- * `useScenarioBuilderRun`.
+ * Pure-function tests for the shared agent SSE reader (`parse-agent-stream.ts`):
+ * the line parser the non-frame protocols use, the buffer split, and the
+ * tool-call fold over stream frames that the help chat, the Brahma console
+ * and `useAgentStreamRun` share.
  */
 
+import type { StreamFrame } from '@/lib/chat/stream-frames'
 import {
-  applyAgentStreamEvent,
+  applyToolCallFrame,
   EMPTY_AGENT_TOOL_CALL_STATE,
   parseAgentSseLine,
   splitSseBuffer,
@@ -68,23 +70,33 @@ describe('splitSseBuffer', () => {
   })
 })
 
-describe('applyAgentStreamEvent', () => {
+describe('applyToolCallFrame', () => {
+  const detected = (names: string[], args: Record<string, unknown>[]): StreamFrame => ({
+    kind: 'toolsDetected',
+    names,
+    arguments: args,
+  })
+  const settled = (
+    index: number | undefined,
+    success: boolean,
+    extra: { result?: unknown; error?: string } = {},
+  ): StreamFrame => ({ kind: 'toolResult', index, name: 'tool', success, ...extra })
+
   it('starts from EMPTY_AGENT_TOOL_CALL_STATE with no tool calls', () => {
     expect(EMPTY_AGENT_TOOL_CALL_STATE).toEqual({ toolCalls: [], batchBase: 0 })
   })
 
-  it('returns the same state object when the event carries nothing tool-related', () => {
+  it('returns the same state object for a frame that is not a tool frame', () => {
     const state = EMPTY_AGENT_TOOL_CALL_STATE
-    const next = applyAgentStreamEvent(state, { reasoning: 'thinking…' })
-    expect(next).toBe(state)
+    expect(applyToolCallFrame(state, { kind: 'reasoning', text: 'thinking…' })).toBe(state)
+    expect(applyToolCallFrame(state, { kind: 'agentResult', result: { scenario: 'x' } })).toBe(state)
   })
 
   it('adds pending entries for a toolsDetected batch', () => {
-    const next = applyAgentStreamEvent(EMPTY_AGENT_TOOL_CALL_STATE, {
-      toolsDetected: 2,
-      toolNames: ['search_web', 'curl'],
-      toolArguments: [{ query: 'Gare du Nord' }, { url: 'https://example.com' }],
-    })
+    const next = applyToolCallFrame(
+      EMPTY_AGENT_TOOL_CALL_STATE,
+      detected(['search_web', 'curl'], [{ query: 'Gare du Nord' }, { url: 'https://example.com' }]),
+    )
 
     expect(next.toolCalls).toEqual([
       { name: 'search_web', arguments: { query: 'Gare du Nord' }, pending: true },
@@ -93,26 +105,14 @@ describe('applyAgentStreamEvent', () => {
     expect(next.batchBase).toBe(0)
   })
 
-  it('falls back to "unknown" name and {} arguments for a malformed entry', () => {
-    const next = applyAgentStreamEvent(EMPTY_AGENT_TOOL_CALL_STATE, {
-      toolsDetected: 1,
-      toolNames: [42],
-      toolArguments: ['not an object'],
-    })
-
-    expect(next.toolCalls).toEqual([{ name: 'unknown', arguments: {}, pending: true }])
+  it('gives a call with no arguments entry an empty object', () => {
+    const next = applyToolCallFrame(EMPTY_AGENT_TOOL_CALL_STATE, detected(['help_search'], []))
+    expect(next.toolCalls).toEqual([{ name: 'help_search', arguments: {}, pending: true }])
   })
 
   it('settles a pending call by index on a matching toolResult', () => {
-    let state = applyAgentStreamEvent(EMPTY_AGENT_TOOL_CALL_STATE, {
-      toolsDetected: 1,
-      toolNames: ['search'],
-      toolArguments: [{ query: 'inn' }],
-    })
-
-    state = applyAgentStreamEvent(state, {
-      toolResult: { index: 0, success: true, result: { hits: 3 } },
-    })
+    let state = applyToolCallFrame(EMPTY_AGENT_TOOL_CALL_STATE, detected(['search'], [{ query: 'inn' }]))
+    state = applyToolCallFrame(state, settled(0, true, { result: { hits: 3 } }))
 
     expect(state.toolCalls).toEqual([
       {
@@ -126,49 +126,41 @@ describe('applyAgentStreamEvent', () => {
     ])
   })
 
-  it('records a string error on a failed toolResult', () => {
-    let state = applyAgentStreamEvent(EMPTY_AGENT_TOOL_CALL_STATE, {
-      toolsDetected: 1,
-      toolNames: ['curl'],
-      toolArguments: [{ url: 'https://example.com' }],
-    })
+  it('reads a toolResult with no index as the first of its batch', () => {
+    let state = applyToolCallFrame(EMPTY_AGENT_TOOL_CALL_STATE, detected(['search'], [{}]))
+    state = applyToolCallFrame(state, settled(undefined, true))
+    expect(state.toolCalls[0]).toMatchObject({ pending: false, success: true })
+  })
 
-    state = applyAgentStreamEvent(state, {
-      toolResult: { index: 0, success: false, error: 'timed out' },
-    })
-
+  it('records the error on a failed toolResult', () => {
+    let state = applyToolCallFrame(EMPTY_AGENT_TOOL_CALL_STATE, detected(['curl'], [{ url: 'https://example.com' }]))
+    state = applyToolCallFrame(state, settled(0, false, { error: 'timed out' }))
     expect(state.toolCalls[0]).toMatchObject({ success: false, error: 'timed out', pending: false })
   })
 
   it('ignores a toolResult with no matching pending entry', () => {
     const state: AgentToolCallState = { toolCalls: [], batchBase: 0 }
-    const next = applyAgentStreamEvent(state, { toolResult: { index: 5, success: true } })
-    expect(next).toBe(state)
+    expect(applyToolCallFrame(state, settled(5, true))).toBe(state)
   })
 
   it('batches tool-call indices across two detection batches from separate agent turns', () => {
     // Turn 1: two tools detected, both settle.
-    let state = applyAgentStreamEvent(EMPTY_AGENT_TOOL_CALL_STATE, {
-      toolsDetected: 2,
-      toolNames: ['search', 'doc_read_file'],
-      toolArguments: [{ query: 'lore' }, { path: 'Knowledge/history.md' }],
-    })
+    let state = applyToolCallFrame(
+      EMPTY_AGENT_TOOL_CALL_STATE,
+      detected(['search', 'doc_read_file'], [{ query: 'lore' }, { path: 'Knowledge/history.md' }]),
+    )
     expect(state.batchBase).toBe(0)
 
-    state = applyAgentStreamEvent(state, { toolResult: { index: 0, success: true } })
-    state = applyAgentStreamEvent(state, { toolResult: { index: 1, success: true } })
+    state = applyToolCallFrame(state, settled(0, true))
+    state = applyToolCallFrame(state, settled(1, true))
 
     // Turn 2: a fresh batch of one tool call. Its toolResult index is relative
     // to THIS batch, so batchBase must have advanced to 2.
-    state = applyAgentStreamEvent(state, {
-      toolsDetected: 1,
-      toolNames: ['curl'],
-      toolArguments: [{ url: 'https://example.com' }],
-    })
+    state = applyToolCallFrame(state, detected(['curl'], [{ url: 'https://example.com' }]))
     expect(state.batchBase).toBe(2)
     expect(state.toolCalls).toHaveLength(3)
 
-    state = applyAgentStreamEvent(state, { toolResult: { index: 0, success: false, error: 'blocked' } })
+    state = applyToolCallFrame(state, settled(0, false, { error: 'blocked' }))
 
     expect(state.toolCalls[2]).toMatchObject({ name: 'curl', success: false, error: 'blocked', pending: false })
     // The earlier two entries from batch 1 are untouched by batch 2's index 0.
