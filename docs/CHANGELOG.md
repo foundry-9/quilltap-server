@@ -4,6 +4,14 @@
 
 ### 4.15-dev
 
+#### Composer typeaheads: glued backslash, keyboard navigation, sticky Escape
+
+- The `\` symbol trigger now opens when glued to the preceding character (`0\degc`, `x\to`), within a run and across a run boundary. New `TriggerConfig.openerContext: 'anything-but-opener'` (Unicode profile only; a doubled `\\` still never opens), checked by `openerContextAllows` in `lib/char-insert/trigger.ts` and by `$isGluedToPreviousRun` when given the profile's config. Emoji `:`, `@` and `/` keep the word-start rule (times, URLs, email addresses). Corpus vectors updated.
+- The math-span bail now reads the text through the opener, so `$\ph` still counts as math now that a `\` glued to `$` can match.
+- `GuardedTypeaheadMenuPlugin` adds keys shared by all four menus (emoji, Unicode, `@`, `/`): Ctrl+N / Ctrl+P move the highlight; Space picks the highlighted row once the user has moved it with the arrows or Ctrl+N/P; Escape dismisses the trigger for good (`useTypeaheadDismissal`), so further typing does not reopen it and the emoji closing-`:` and Unicode trailing-space commits stand down for that trigger. Moving off the trigger clears the dismissal.
+- The highlighted row is now drawn in `--color-primary` / `--color-primary-foreground` instead of the same `bg-muted` wash as hover, and the menu scrolls to keep it in view.
+- Documented in `help/chat-settings-composer.md`.
+
 #### Tooling: remove-old-dev-tags handles bugfix prereleases
 
 - `/remove-old-dev-tags` takes a label, `dev` (default) or `bugfix`, and cleans `X.Y.Z-<label>.N` tags, releases and Docker images for that label; `all` still removes every one.

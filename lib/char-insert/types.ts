@@ -113,6 +113,19 @@ export interface TriggerConfig {
    * letter puts the two syntaxes in disjoint space. Emoji omits it.
    */
   queryStartPattern?: RegExp;
+  /**
+   * What may sit immediately before the opener.
+   *
+   * - `'word-start'` (the default): run start, whitespace, or an opening bracket
+   *   or quote. This is what stops `http://`, `10:30` and `a@b.com`.
+   * - `'anything-but-opener'`: any character except the opener itself, so `0\deg`
+   *   opens on the backslash. Only the Unicode profile uses it — its query must
+   *   start with a letter, so markdown escapes stay out, and a symbol is very
+   *   often glued to a number or word (`0℃`, `x→y`). A doubled opener
+   *   (`\\to`, an escaped backslash) still
+   *   never opens.
+   */
+  openerContext?: 'word-start' | 'anything-but-opener';
   /** Menu stays shut below this many query characters. */
   minQueryLength: number;
   /** Beyond this the match is abandoned — pasted text must not hold a menu open. */

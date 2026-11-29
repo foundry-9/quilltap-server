@@ -28,8 +28,18 @@
     },
     {
       "text": "x\\to",
+      "expect": { "start": 1, "end": 4, "query": "to", "closed": false },
+      "invariant": "A backslash glued to a letter still opens: symbols are often written against a word (`x→y`). The letter-first query rule is what keeps markdown escapes out, not the character before the opener."
+    },
+    {
+      "text": "0\\deg",
+      "expect": { "start": 1, "end": 5, "query": "deg", "closed": false },
+      "invariant": "A backslash glued to a digit opens, so `0℃` can be typed without a space to delete afterward."
+    },
+    {
+      "text": "\\\\to",
       "expect": null,
-      "invariant": "A backslash glued to a letter is somebody else's construct — a Windows path, an escaped literal — not a trigger."
+      "invariant": "A doubled backslash is an escaped backslash in markdown; the second one never opens."
     },
     {
       "text": "\\",
@@ -78,8 +88,8 @@
     },
     {
       "text": "\\to\\phi",
-      "expect": null,
-      "invariant": "Two backslashes running: the second opens no word, so nothing fires rather than guessing which one the writer meant."
+      "expect": { "start": 3, "end": 7, "query": "phi", "closed": false },
+      "invariant": "Only the NEAREST backslash is a candidate: an uncommitted `\\to` is literal text, and the `\\phi` glued to it opens on its own."
     },
     {
       "text": "a \\to",

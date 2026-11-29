@@ -69,7 +69,7 @@ When running inside the desktop application, Quilltap also discreetly feeds the 
 
 ### Emoji Shortcuts
 
-Also lodged in the **Composer** card, and quite the most cheerful amenity we have yet installed: type a colon followed by **at least two letters** — `:smi`, `:rock`, `:tada` — and a small brass-cornered menu unfurls beside the caret, offering every emoji whose name or keyword answers to what you have typed. Arrow keys to browse, Enter or a click to insert, Escape to dismiss without the slightest fuss. Should you happen to know the shortcode outright, type it entire and close it with a second colon — `:smile:` — and the character is set at once, the menu never having been troubled at all.
+Also lodged in the **Composer** card, and quite the most cheerful amenity we have yet installed: type a colon followed by **at least two letters** — `:smi`, `:rock`, `:tada` — and a small brass-cornered menu unfurls beside the caret, offering every emoji whose name or keyword answers to what you have typed. Arrow keys to browse, Enter or a click to insert, Escape to dismiss without the slightest fuss (the full set of keys is under [Steering the Menus by Keyboard](#steering-the-menus-by-keyboard)). Should you happen to know the shortcode outright, type it entire and close it with a second colon — `:smile:` — and the character is set at once, the menu never having been troubled at all.
 
 Two letters is the minimum, and deliberately so. A single letter would summon half the catalogue; and `:)` — that ancient and honourable glyph — must be permitted to remain exactly what it is. By the same reasoning the menu declines to appear after `http://`, inside `10:30`, in `C:\Users`, or anywhere a colon is merely doing punctuation's ordinary work. It also holds its peace inside code fences and `inline code`, where an uninvited pictograph would be a positive menace.
 
@@ -113,6 +113,8 @@ You may also describe what you are after in plain words: `\right arrow`, `\greek
 
 Two ways to commit, precisely as with emoji: pick from the menu with Enter or a click, or — knowing the name outright — type it entire and follow it with a **space**. `\to ` becomes `→ `, space and all, the menu never having been troubled. Should the name mean nothing to us, your text is left exactly as you wrote it and the menu withdraws; we do not guess.
 
+**The backslash needs no elbow room.** Unlike the colon, it answers even when pressed hard against the word or figure before it: `0\degc` summons the degree signs with the nought still in place, `x\to y` gives `x→ y`, and there is no stray space to go back and pluck out afterward. A doubled backslash (`\\to`) is an escaped backslash in Markdown, and is left alone. Should the menu open on something that was never meant for it — a file path such as `C:\Users`, say — press **Escape**: the menu withdraws, your text stays precisely as typed, and neither further letters nor the space bar will rouse it again for that backslash.
+
 **Your mathematics is safe.** Quilltap renders LaTeX, and `$$\phi$$` is a formula, not a request. The backslash therefore holds its peace inside any formula you have opened — `$$…`, `$…`, `\(…`, `\[…` — so a formula being typed is never quietly mangled into a character. A dollar sign followed by a figure is understood to be money and not mathematics, so `costs $5 and \to ` behaves perfectly normally. As with the colon, nothing whatever fires inside code fences or `inline code`.
 
 The backslash and the markdown escape do not collide, and cannot: an escape is a backslash followed by *punctuation* — `\*`, `\_`, `\[` — while a symbol name must begin with a *letter*. The two occupy entirely separate quarters of the house.
@@ -138,6 +140,16 @@ There is a **button** in the formatting toolbar as well (the small `Ω`), which 
 
 - Your prose is thick with backslashes — file paths, regular expressions, LaTeX you intend to keep verbatim — and you would rather the menu never stirred
 - As with emoji, the toolbar's `Ω` button is **not** governed by this toggle. The switch restrains the *automatic* backslash; a button pressed on purpose is never a surprise.
+
+### Steering the Menus by Keyboard
+
+The colon's emoji menu, the backslash's symbol menu, the `@` character register and the `/` command menu all answer to the same keys, so one set of habits serves the lot. The row you are on is filled with the theme's primary colour, so there is never any doubt which one a keystroke will choose.
+
+- **↑ / ↓** — move up and down the list.
+- **Ctrl+N / Ctrl+P** — the same, for fingers raised on the line keys of Emacs and the Mac's own text fields.
+- **Enter** or **Tab** — insert the highlighted row.
+- **Space** — also inserts the highlighted row, *once you have moved the highlight yourself*. Until you do, a space means what it always has (it ends the query, or commits an exact symbol name such as `\to `), so a menu that merely happened to open never swallows your next word.
+- **Escape** — dismiss the menu and leave every character you typed exactly where it stands. The menu stays away for that trigger even as you keep typing; start a fresh one and it returns.
 
 ### Impersonated Lines in the Character's Own Words
 
@@ -172,7 +184,7 @@ The full account — what the character is told, what they are not, and the hone
 
 ## Slash Commands
 
-A speaking-tube from the composer to the tool room. Type a **slash at the start of a word** — `/` — and a menu unfurls beneath the caret listing everything the composer can do on your behalf. Keep typing and the list narrows: `/atta` finds *Attach file*, `/wear` finds every contrivance with *wear* anywhere among its words. Arrow keys to browse, Enter, Tab or a click to choose, Escape to dismiss and leave your slash exactly where you put it.
+A speaking-tube from the composer to the tool room. Type a **slash at the start of a word** — `/` — and a menu unfurls beneath the caret listing everything the composer can do on your behalf. Keep typing and the list narrows: `/atta` finds *Attach file*, `/wear` finds every contrivance with *wear* anywhere among its words. Arrow keys (or Ctrl+N / Ctrl+P) to browse, Enter, Tab or a click to choose — or Space, once you have moved the highlight — and Escape to dismiss and leave your slash exactly where you put it.
 
 **What is on the menu.** The composer's own errands, first of all:
 

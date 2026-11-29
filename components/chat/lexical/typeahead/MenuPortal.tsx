@@ -7,7 +7,7 @@
  * `LexicalTypeaheadMenuPlugin` positions for us, and owns the ARIA wiring that
  * makes a menu driven from a contenteditable legible to a screen reader.
  * Surface classes come from `qt-typeahead-*`; dismissal and keyboard handling
- * belong to the Lexical menu, not here.
+ * belong to the Lexical menu and `GuardedTypeaheadMenuPlugin`, not here.
  *
  * @module components/chat/lexical/typeahead/MenuPortal
  */
@@ -87,6 +87,14 @@ export function MenuPortal({
     const overflowsRight = anchorRect.left + menu.offsetWidth > window.innerWidth
     menu.setAttribute('data-align', overflowsRight ? 'right' : 'left')
   })
+
+  // Keep the keyboard row in view: a long mention list scrolls, and the plugin's
+  // own scroll-into-view needs option refs this renderer does not hand it.
+  useEffect(() => {
+    if (!activeId) return
+    const row = menuRef.current?.ownerDocument.getElementById(activeId)
+    row?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeId])
 
   useEffect(() => {
     if (!activeDescendantTarget) return

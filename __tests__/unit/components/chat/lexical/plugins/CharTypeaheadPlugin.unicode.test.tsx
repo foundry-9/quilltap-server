@@ -259,17 +259,38 @@ describe('CharTypeaheadPlugin — unicode profile', () => {
       expect(readText(editor)).toBe(text)
     })
 
-    it('does not commit when the backslash is glued to a preceding bold run', async () => {
+    it('does not commit on a doubled (escaped) backslash', async () => {
       const editor = mount()
       await warmIndex(editor)
 
-      // The anchor text node starts at `\`, so a naive offset-0 check would read
-      // it as the start of the block. It is not — `bold` precedes it.
-      seedAfterBoldRun(editor, 'bold', '\\to')
+      seedParagraph(editor, 'literal \\\\to')
       const { defaultPrevented } = pressKey(editor, ' ')
 
       expect(defaultPrevented).toBe(false)
-      expect(readText(editor)).toBe('bold\\to')
+      expect(readText(editor)).toBe('literal \\\\to')
+    })
+  })
+
+  describe('a backslash glued to the text before it', () => {
+    it('commits against a word', async () => {
+      const editor = mount()
+      await warmIndex(editor)
+
+      seedParagraph(editor, 'x\\to')
+      pressKey(editor, ' ')
+
+      expect(readText(editor)).toBe(`x${ARROW} `)
+    })
+
+    it('commits across a run boundary, the same rule as within one', async () => {
+      const editor = mount()
+      await warmIndex(editor)
+
+      // The anchor text node starts at `\`; `bold` precedes it in another run.
+      seedAfterBoldRun(editor, 'bold', '\\to')
+      pressKey(editor, ' ')
+
+      expect(readText(editor)).toBe(`bold${ARROW} `)
     })
   })
 

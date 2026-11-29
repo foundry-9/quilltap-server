@@ -1468,12 +1468,22 @@
    * marked here rather than by :focus — see the aria-activedescendant wiring in
    * MenuPortal.
    */
-  .qt-typeahead-option-active {
+  .qt-typeahead-option:hover {
     @apply bg-muted;
   }
 
-  .qt-typeahead-option:hover {
-    @apply bg-muted;
+  /* After :hover so the keyboard row stays unmistakable even under the
+     pointer — a faint wash the same as hover could not be told apart from it.
+     Primary on primary-foreground is a contrast pair every theme is held to. */
+  .qt-typeahead-option-active,
+  .qt-typeahead-option-active:hover {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  .qt-typeahead-option-active .qt-typeahead-option-detail {
+    color: inherit;
+    opacity: 0.85;
   }
 
   .qt-typeahead-option-glyph {
