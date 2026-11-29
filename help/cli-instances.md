@@ -68,7 +68,7 @@ Prints the name, path, whether a passphrase is stored (never the passphrase itse
 quilltap instances remove <name>
 ```
 
-Takes the name off the list. The aliases are `rm` and `delete`. Despite the word "delete", it does not touch the instance folder or any of your data.
+Takes the name off the list. The aliases are `rm` and `delete`. Despite the word "delete", it does not touch the instance folder or any of your data. If the instance was the default, the default is cleared and the command says so.
 
 ### Rename an instance
 
@@ -157,8 +157,6 @@ Saved character archives are not covered. Archive bundles are encrypted with the
 **"Refusing to read ... permissions".** Someone made `instances.json` readable by other users. Run the `chmod 600` command shown in the message.
 
 **A command used the wrong instance.** Check `quilltap instances list` for a default marked `*`, and for a `QUILLTAP_DATA_DIR` setting in your shell (which overrides the default). Add `--instance <name>` to be explicit.
-
-**The default instance seems to be ignored after a removal.** Removing an instance does not clear the default setting if that instance was the default. Commands then quietly use the standard location instead. Run `quilltap instances default --clear` or choose a new default.
 
 **"Passphrase does not unlock this instance's .dbkey".** You typed the wrong passphrase, or the instance was changed since you last saved it. Try again, or use `restore-key` if you have the pepper.
 

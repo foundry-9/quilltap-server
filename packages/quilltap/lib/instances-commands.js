@@ -223,8 +223,12 @@ function cmdRemove(args) {
     console.error('Usage: quilltap instances remove <name>');
     process.exit(1);
   }
+  const defaultBefore = getDefaultInstance();
   const key = removeInstance(name);
   console.log(`Removed instance "${key}".`);
+  if (defaultBefore === key) {
+    console.log('It was the default instance; the default is now cleared.');
+  }
 }
 
 async function cmdSetPassphrase(args) {

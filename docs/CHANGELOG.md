@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### `quilltap instances remove` clears the default when it removes the default instance
+
+Removing the default instance left `defaultInstance` pointing at the removed name. `instances default` kept printing it, and flagless commands fell through to the platform default without a warning. `removeInstance` now clears the default, and the command prints a line saying so. Fixes #360. Changed: `packages/quilltap/lib/instances.js`, `packages/quilltap/lib/instances-commands.js`, `help/cli-instances.md`. Test: `instances-default-json.test.js`.
+
 #### `quilltap file-verify` detects evicted files on macOS only
 
 The command applied the macOS allocated-blocks test on every platform. On Linux a sparse or compressed file could be reported as evicted and read to "download" it. Detection now returns false off macOS, as the server's startup check does, and the command prints a note saying so. `--all` still reads every top-level file. The JSON summary gains `detectionSupported`. Fixes #359. Changed: `packages/quilltap/lib/file-verify-commands.js`, `help/cli-file-verify.md`. Test: `file-verify-platform.test.js`.
