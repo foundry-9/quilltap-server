@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Autonomous room list: a room that is out of budget shows "Start", not "Resume"
+
+In the Scheduled Autonomous Rooms card, a `budgetExhausted` room's first button was labeled "Resume" but sent `start`, which begins a new run with counters reset. The label now reads "Start". "Resume" is shown only for a paused room. The list filter is unchanged: rooms with no schedule still drop off the list once stopped, errored or out of budget. Fixes #356. Changed: `components/tools/autonomous-rooms-card.tsx`, `help/autonomous-rooms.md`.
+
 #### Image prompts are written most-important-first, in positive and concrete terms
 
 The two models that write image prompts (for `generate_image` pictures and for story backgrounds) follow a new shared set of rules.

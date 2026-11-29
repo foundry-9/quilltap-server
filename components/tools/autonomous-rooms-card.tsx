@@ -161,7 +161,7 @@ export function AutonomousRoomsCard() {
                   onClick={() => action(room.id, isRunning ? 'pause' : state === 'paused' ? 'resume' : 'start')}
                   disabled={busyChatId === room.id || (!isRunning && !canStart)}
                 >
-                  {isRunning ? 'Pause' : (state === 'paused' || state === 'budgetExhausted' ? 'Resume' : 'Start')}
+                  {isRunning ? 'Pause' : state === 'paused' ? 'Resume' : 'Start'}
                 </button>
                 <button
                   className="qt-button-secondary text-xs px-2 py-1"

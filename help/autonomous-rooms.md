@@ -137,7 +137,7 @@ Green means running. Grey-blue means idle or paused. Hover over a badge for the 
 
 ### The management list
 
-Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, and turns and tokens used, plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused or out of budget (this starts a new run if the old one cannot continue), and **Start** otherwise. It is greyed out for a room in the **error** state.
+Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Autonomous Rooms** card. It lists your rooms with their state, last run, next run, and turns and tokens used, plus **Pause**, **Resume**, **Start**, **Stop** and **Edit** buttons. The first button reads **Pause** while the room runs, **Resume** when it is paused, and **Start** otherwise (a room that is out of budget gets **Start**, which begins a new run). It is greyed out for a room in the **error** state.
 
 Scheduled rooms always appear. Rooms with no schedule appear only while idle, running or paused. Once such a room is stopped, out of budget or in error it drops off this list and the toolbar, and Quilltap has no other screen with a start button for it. If you want a room you can restart whenever you like, give it a schedule (even one that rarely fires), or leave it paused rather than stopping it.
 
@@ -187,7 +187,7 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 
 **The room did not start.** Check that it has at least two LLM-controlled characters and that each has a connection profile. A scheduled room waits for its first scheduled time; click **Start** to run it now.
 
-**The room stopped by itself.** Look at the state in the management list. **budgetExhausted** means a limit was reached; click **Resume** to begin a new run, after raising the limit with **Edit** if you want it to go further. **paused** after a restart or failure means click **Resume**. **error** means a turn failed (for example, a provider error, or no character was able to speak); the message under the room's name gives the reason. Fix the cause. A scheduled room tries again at its next scheduled time.
+**The room stopped by itself.** Look at the state in the management list. **budgetExhausted** means a limit was reached; click **Start** to begin a new run, after raising the limit with **Edit** if you want it to go further. **paused** after a restart or failure means click **Resume**. **error** means a turn failed (for example, a provider error, or no character was able to speak); the message under the room's name gives the reason. Fix the cause. A scheduled room tries again at its next scheduled time.
 
 **All my rooms paused at once.** The daily token budget was reached. It counts all your model use that day, not only the rooms. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
 
