@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### CLI docs state the real data-dir precedence
+
+With no `--instance` or `--data-dir`, the CLI uses `QUILLTAP_DATA_DIR` before the registered default instance. That order is intended (an Ariel terminal sets the variable). The code comment in `db-helpers.js`, the `quilltap instances` help text and the CLI README said the default came first; they now give the real order: `--data-dir` > `--instance` > `QUILLTAP_DATA_DIR` > registered default > platform default. No behavior change. Fixes #358. Changed: `packages/quilltap/lib/db-helpers.js`, `packages/quilltap/lib/instances-commands.js`, `packages/quilltap/README.md`, `help/cli-instances.md`.
+
 #### Avatar mode "Group Chats Only" works
 
 "Group Chats Only" hid avatars in every chat, the same as "Never Show Avatars". The Salon now shows avatars under that mode when the chat has two or more AI-controlled characters present, and hides them otherwise. New helper `isGroupChat` in `lib/chat/turn-manager/utils.ts`. Fixes #357. Changed: `app/salon/[id]/SalonView.tsx`, `app/salon/[id]/hooks/useParticipants.ts`, `components/settings/chat-settings/types.ts`, `help/chat-settings.md`, `help/appearance-settings.md`.

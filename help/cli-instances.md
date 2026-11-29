@@ -108,7 +108,7 @@ For the `quilltap` commands that read or change an instance (`db`, `docs`, `memo
 4. The registered default instance
 5. The standard location for your operating system
 
-Note that if `QUILLTAP_DATA_DIR` is set in your shell, the registered default is not used. The built-in help text lists the default before the variable, but the program checks the variable first.
+Note that if `QUILLTAP_DATA_DIR` is set in your shell, the registered default is not used.
 
 You cannot give both `--data-dir` and `--instance` in one command. The tool stops with "Specify either --instance or --data-dir, not both."
 

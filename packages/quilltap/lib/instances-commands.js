@@ -54,8 +54,8 @@ will also accept --instance <name>:
   quilltap docs --instance Lebanon list
 
 Default Instance:
-  When no --instance or --data-dir is specified, the CLI uses the registered
-  default (if one is set), then QUILLTAP_DATA_DIR (if set), then the OS platform
+  When no --instance or --data-dir is specified, the CLI uses QUILLTAP_DATA_DIR
+  (if set), then the registered default (if one is set), then the OS platform
   default. Marked with * in list output.
 
   quilltap instances default Friday          # set Friday as the default

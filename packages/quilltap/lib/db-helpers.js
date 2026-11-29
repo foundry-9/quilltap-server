@@ -31,8 +31,9 @@ function resolveDataDir(overrideDir) {
 // Precedence order (highest to lowest):
 //   1. --data-dir (explicit override)
 //   2. --instance (explicit instance)
-//   3. registered default instance
-//   4. QUILLTAP_DATA_DIR env var
+//   3. QUILLTAP_DATA_DIR env var (an Ariel terminal sets it, so a bare
+//      `quilltap` there addresses the instance the terminal belongs to)
+//   4. registered default instance
 //   5. OS platform default
 //
 // Returns `usedPlatformDefault: true` only when falling back to the true
