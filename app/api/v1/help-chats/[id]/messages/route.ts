@@ -20,7 +20,6 @@ const logger = createServiceLogger('HelpChatMessagesRoute');
 
 const sendMessageSchema = z.object({
   content: z.string().min(1, 'Message content is required'),
-  fileIds: z.array(z.string().uuid()).optional(),
 });
 
 // ============================================================================
@@ -71,7 +70,6 @@ async function handleSendMessage(
 
   const stream = await handleHelpChatMessage(repos, id, user.id, {
     content: parsed.content,
-    fileIds: parsed.fileIds,
   });
 
   return new NextResponse(stream, {

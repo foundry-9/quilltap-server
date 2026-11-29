@@ -243,7 +243,7 @@ export function HelpChatDialog() {
         buildParticipantMaps(data.chat.participants)
       }
 
-      sendMessage(question, undefined, chatId)
+      sendMessage(question, chatId)
     } catch (error) {
       console.error('Failed to create help chat:', error)
       fail('Could not start the conversation. Please try again.')

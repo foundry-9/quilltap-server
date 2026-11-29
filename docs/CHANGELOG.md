@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Help chats no longer accept an unused `fileIds`
+
+`POST /api/v1/help-chats/[id]/messages` accepted `fileIds`, and the Help streaming hook could send them, but the help-chat service never read them and the Help dialog has no way to attach a file. The field is removed from the route schema, `HelpChatSendOptions` and `useHelpChatStreaming`. The Help dialog stays text-only, as `help/help-chat.md` says. The Brahma Console and Calliope composers keep their attachments. Fixes #367. Changed: `app/api/v1/help-chats/[id]/messages/route.ts`, `lib/services/help-chat/types.ts`, `components/help-chat/hooks/useHelpChatStreaming.ts`, `components/help-chat/HelpChatDialog.tsx`, `docs/developer/API.md`.
+
 #### Chat Export fallback file name is `chat_export.jsonl`
 
 The chat Export action passed `chat_export.qtap` as the fallback download name, used when the server's `Content-Disposition` name is not (the Electron shell, the anchor fallback). The file is a SillyTavern JSONL transcript, so the fallback is now `chat_export.jsonl`. The server-supplied name is unchanged. Fixes #366. Changed: `components/chat/ChatSidebar.tsx`.

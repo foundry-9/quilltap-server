@@ -100,7 +100,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
   const onMessageCompleteRef = useRef(onMessageComplete)
   useEffect(() => { onMessageCompleteRef.current = onMessageComplete }, [onMessageComplete])
 
-  const sendMessage = useCallback(async (content: string, fileIds?: string[], overrideChatId?: string) => {
+  const sendMessage = useCallback(async (content: string, overrideChatId?: string) => {
     const effectiveChatId = overrideChatId || chatId
     if (!effectiveChatId) return
 
@@ -123,7 +123,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
       const res = await fetch(`/api/v1/help-chats/${effectiveChatId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, fileIds }),
+        body: JSON.stringify({ content }),
         signal: abortController.signal,
       })
 

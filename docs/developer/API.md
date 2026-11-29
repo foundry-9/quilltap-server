@@ -7959,8 +7959,7 @@ Send a message to a help chat and receive a streaming response.
 
 ```json
 {
-  "content": "How do I configure a connection profile?",
-  "fileIds": ["file-uuid"]
+  "content": "How do I configure a connection profile?"
 }
 ```
 
