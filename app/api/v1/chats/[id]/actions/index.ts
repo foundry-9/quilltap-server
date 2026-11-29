@@ -25,6 +25,7 @@ export { handleQueueMemories, handleReextractMemories, handleExtractMemoriesDryR
 export { handleRecallReplay } from './recall-replay';
 export { handleRng } from './rng';
 export { handleRunTool } from './run-tool';
+export { handleRunToolChoices } from './run-tool-choices';
 export { handleGetState, handleSetState, handleResetState } from './state';
 export { handleToggleAgentMode } from './agent-mode';
 export { handleGetStoryBackground, handleRegenerateBackground } from './story-background';
@@ -32,7 +33,7 @@ export { handleReclassifyDanger } from './danger-classification';
 export { handleGetOutfit, handleGetOutfitSummary, handleEquipSlot, handleGetWardrobeHistory, handleWardrobeRollback } from './outfit';
 export { handleGetAbsentMentions } from './absent-mentions';
 export { handleGetAtlasMentions } from './atlas-mentions';
-export { handleGetInventory, handleInventoryEquip, handleInventoryResetDefaults } from './inventory';
+export { handleGetInventory, handleInventoryEquip, handleInventoryGive, handleInventoryResetDefaults } from './inventory';
 export { handleToggleAvatarGeneration } from './toggle-avatar-generation';
 export { handleRegenerateAvatar } from './regenerate-avatar';
 export { handleRenderConversation } from './render-conversation';

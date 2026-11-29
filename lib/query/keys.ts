@@ -295,6 +295,13 @@ export const queryKeys = {
     byChat: (chatId: string) => ['tools', 'chat', chatId] as const,
     /** The same tools with their availability for one chat, no schemas (`?chatId=…`) — the tool settings dialog. */
     availability: (chatId: string) => ['tools', 'availability', chatId] as const,
+    /**
+     * The choices Run Tool offers for one tool's parameters, as one character
+     * would run it in one chat (`?action=run-tool-choices`). `deps` is the
+     * values of the fields some list depends on (the store a file list is for).
+     */
+    choices: (chatId: string, toolId: string, characterId: string | null, deps: string) =>
+      ['tools', 'choices', chatId, toolId, characterId, deps] as const,
   },
   customTools: {
     all: ['custom-tools'] as const,

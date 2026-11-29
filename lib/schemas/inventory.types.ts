@@ -277,6 +277,13 @@ export const chatInventoryEquipSchema = z.object({
   ids: z.array(UUIDSchema).min(1).max(INVENTORY_KIT_MAX_MEMBERS),
 });
 
+/** `POST /api/v1/chats/[id]?action=inventory-give` body: one of the giver's own objects, to another seated character. */
+export const chatInventoryGiveSchema = z.object({
+  characterId: z.string().min(1),
+  itemId: UUIDSchema,
+  toCharacterId: z.string().min(1),
+});
+
 /** `POST /api/v1/chats/[id]?action=inventory-reset-defaults` body. */
 export const chatInventoryResetSchema = z.object({
   characterId: z.string().min(1),

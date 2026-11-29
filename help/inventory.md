@@ -108,6 +108,12 @@ What a character carries is **per chat**, just as their outfit is. Opening the I
 
 Each row in the list beside it has an **Equip** button too. Archetypes and archived items cannot be carried.
 
+### Handing something to someone else
+
+When more than one character is seated in the chat, each of a character's *own* items gains **Give to…** in its `⋮` menu. Choose it and the menu turns over to show everyone else at the table; choose a name, and the thing changes hands. It leaves the giver's vault for the receiver's, keeping its identity; the giver stops carrying it in every chat; the receiver decides for themselves whether to take it up. Pascal remarks upon the transaction in the chat — *Vivienne hands the lantern to Marcus* — so the scene knows it happened. **Back**, or the left arrow key, returns to the menu proper without anything having been given.
+
+This is precisely the hand-over a character performs with `inventory_give` (below), merely performed by you on their behalf. The same rules hold: only an item from the character's own vault may be given — not one borrowed from a shared shelf, not a kit (give its contents one by one), not an archetype and not an archived item — and an archived character can receive nothing. Should the hand-over be refused, nothing whatever has changed.
+
 Whatever a character carries is also worn on their sleeve, so to speak: a row of glyphs sits under their name and title beside each of their messages in the Salon — the item's SVG, else its emoji, else a two-letter monogram — and hovering one reveals its full name and description.
 
 Every equip or unequip posts a short line from Pascal in the chat — *"Vivienne takes up Excalibur and a signet ring."* — and, if the character's avatar is drawn per chat, redraws it with the new burden in hand.
@@ -151,7 +157,7 @@ An inventory is a folder tree, under exactly the rules the Wardrobe follows: up 
 
 ## Moving and copying between shelves
 
-Every `⋮` menu on the shelf, an item's or a folder's, answers to the keyboard as well as the mouse: the arrow keys walk its entries, **Home** and **End** leap to either end, and **Escape** shuts it again without closing anything else.
+Every `⋮` menu on the shelf, an item's or a folder's, answers to the keyboard as well as the mouse: the arrow keys walk its entries, **Home** and **End** leap to either end, and **Escape** shuts it again without closing anything else An entry that leads to a further list (**Give to…**) opens it with a press or the right arrow key, and the left arrow key returns.
 
 
 From an item's `⋮` menu, **Move to another inventory…** and **Copy to another inventory…** send it to any other shelf, keeping its folder path. Moving keeps the item's identity, so every chat that carries it still does; copying makes a new item, and is refused when the item cannot be copied. An instance moved elsewhere still follows its archetype.

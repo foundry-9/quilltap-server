@@ -2494,7 +2494,7 @@ Every GENERATED image file linked to a wardrobe item in the character's wearable
 
 ### Inventory (Pascal the Croupier)
 
-One `.json` file per object under a tier's `Inventory/` folder; four tiers, one route factory (`lib/inventory/routes/inventory-route-factory.ts`), whose preamble (config, per-tier labels, resolver, read probe, `?action=folders`, folder writes, error mapping) is shared with the wardrobe's in `lib/mount-index/item-folder-routes.ts`. Item 404s name the tier: `Inventory object`, `Group inventory object`, `Project inventory object`, `General inventory object`. Every object on the wire is **resolved**: an instance carries its archetype's fields where it does not override them, plus `overriddenFields`, `parentMissing`, `parentName` and `origin`. Refusals answer `409` (or `400`) with `details.code`: `ARCHETYPE_IN_USE` (with `dependents` and `holders`), `ARCHIVED_DEPENDENTS` (with `characters`), `NOT_COPYABLE`, `CAP_EXCEEDED` (with `itemId`, `itemName`, `cap`), `INVALID_PARENT`, `KIT_NESTING`, `KIT_STRANDED` (with `itemId`, `kits`: a move that would leave kits naming an object they can no longer reach), `NOT_EQUIPPABLE`, `INVALID_SHAPE` (400), `NOT_A_PARTICIPANT` (400), `INVALID_SVG` (400). A write to an archived character's vault is `409`.
+One `.json` file per object under a tier's `Inventory/` folder; four tiers, one route factory (`lib/inventory/routes/inventory-route-factory.ts`), whose preamble (config, per-tier labels, resolver, read probe, `?action=folders`, folder writes, error mapping) is shared with the wardrobe's in `lib/mount-index/item-folder-routes.ts`. Item 404s name the tier: `Inventory object`, `Group inventory object`, `Project inventory object`, `General inventory object`. Every object on the wire is **resolved**: an instance carries its archetype's fields where it does not override them, plus `overriddenFields`, `parentMissing`, `parentName` and `origin`. Refusals answer `409` (or `400`) with `details.code`: `ARCHETYPE_IN_USE` (with `dependents` and `holders`), `ARCHIVED_DEPENDENTS` (with `characters`), `NOT_COPYABLE`, `CAP_EXCEEDED` (with `itemId`, `itemName`, `cap`), `INVALID_PARENT`, `KIT_NESTING`, `KIT_STRANDED` (with `itemId`, `kits`: a move that would leave kits naming an object they can no longer reach), `NOT_EQUIPPABLE`, `NOT_GIVABLE` (a hand-over that cannot happen), `INVALID_SHAPE` (400), `NOT_A_PARTICIPANT` (400), `INVALID_SVG` (400). A write to an archived character's vault is `409`.
 
 #### Collection — `/api/v1/characters/[id]/inventory`, `/api/v1/groups/[id]/inventory`, `/api/v1/projects/[id]/inventory`, `/api/v1/inventory` (Quilltap General)
 
@@ -2530,6 +2530,7 @@ The wardrobe item images route's shape — the same `createItemImagesRoute` (`li
 - `GET /api/v1/chats/[id]?action=inventory` — `{ inventory: { [characterId]: { equipped: ResolvedInventoryItem[], kits: { [kitId]: 'all' | 'some' | 'none' } } }, projectId }` for every seated character.
 - `POST /api/v1/chats/[id]?action=inventory-equip` / `inventory-unequip` — `{ characterId, ids }` (objects or kits). Equip answers `{ equipped, created, skipped, alreadyEquipped }`; unequip `{ unequipped, notEquipped }`. One Pascal line per call.
 - `POST /api/v1/chats/[id]?action=inventory-reset-defaults` — `{ characterId }`: clear the character's entry and re-apply the equipped-by-default set. Answers `{ equipped }`.
+- `POST /api/v1/chats/[id]?action=inventory-give` — `{ characterId, itemId, toCharacterId }`: hand one of a seated character's own objects to another seated character. The same give the `inventory_give` tool makes (`giveInventoryItem`, `lib/inventory/give.ts`): the file moves to the receiver's vault with its id, the giver stops carrying it in every chat, and Pascal posts one line. Answers `{ item, recipient: { id, name } }`. Refusals answer `409` with `details.code: 'NOT_GIVABLE'` (not the giver's own, a kit, the giver themselves, an archived or unseated receiver) or `KIT_STRANDED`; an unseated giver is `400 NOT_A_PARTICIPANT`.
 
 
 ---
@@ -3481,6 +3482,14 @@ Execute an arbitrary tool and add the result as a message.
   "characterId": "char-uuid"
 }
 ```
+
+#### `GET /api/v1/chats/[id]?action=run-tool-choices&tool=…&characterId=…&args=…`
+
+The choices the Run Tool dialog offers for a built-in tool's parameters, resolved for the character the tool would run as (the one named when they are an active character of the chat, otherwise the first active one — the rule `run-tool` itself applies). Read-only; nothing is provisioned.
+
+`tool` is required. `args` is optional: a JSON object of the form's current values, read only for the fields some list depends on (a file list depends on the store chosen).
+
+**Response**: `200 OK` — `{ fields: { [fieldPath]: { options: [{ value, label, detail?, group?, thumbnail?, fill? }], allowCustom, emptyNote?, truncated?, dependsOn? } } }`. A field path is a top-level parameter name, or `name[].field` for a field of each row of an array-of-objects parameter. `fill` carries other arguments a choice fills in when picked (a memory's current text for `edit_memory`). A tool with no listed fields — a plugin's, for one — answers `{ fields: {} }`; a list that cannot be read is left out, and its field stays a text box. Which fields are listed is `TOOL_FORM_FIELDS` (`lib/tools/operator-form/fields.ts`); the lists are built by `resolveToolFormChoices` (`resolve.ts`).
 
 #### `POST /api/v1/chats/[id]?action=rng`
 

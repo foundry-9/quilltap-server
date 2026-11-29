@@ -4,6 +4,18 @@
 
 ### 4.15-dev
 
+#### Run Tool: pick from lists instead of typing; Give to… in the Inventory dialog
+
+- The Run Tool dialog now offers a list wherever a built-in tool's parameter has a known set of values, resolved for the character the tool runs as: the other characters in the chat, the character's own objects (per tool: givable, equippable, carried, archetypes), reachable wardrobe items and worn items, outfit history, mailbox letters, recent memories, reachable document stores and files, open documents, chat and album images, state paths, custom tools, conversations, terminal sessions, and `help_navigate` pages. `inventory_give` is now two dropdowns.
+- Which fields are listed is one table, `TOOL_FORM_FIELDS` (`lib/tools/operator-form/fields.ts`); `resolveToolFormChoices` (`resolve.ts`) builds the lists from the same readers the tools use (`loadInventoryContext` + `resolveInventoryRef`, `loadWearablePool`, the `doc_list_files` handler). A test holds every field path to the tool's input schema. Served by the new `GET /api/v1/chats/[id]?action=run-tool-choices`. A list that cannot be read is dropped and the field stays a text box.
+- An inventory object is sent by its title or name when that resolves to exactly that object, otherwise by id, so the tool-run row in the transcript reads `inventory_give(ref: pocket watch, to: Sam Halvorsen)`.
+- Choosing a memory for `edit_memory` fills the rest of the form with the memory's current values.
+- `JsonSchemaForm` rewritten over a pure model (`components/chat/run-tool/schema-model.ts`): optional fields no longer need a checkbox ticked (empty is not sent; an optional boolean is Yes / No / not set); arrays of strings are chips; arrays of objects (`wardrobe_wear` operations) are rows with their own fields; objects with declared properties are nested groups; `anyOf` is read as well as `oneOf` (the `rng` `type` field was a plain text box); a required nullable field sends `null` and a required list with no minimum sends `[]`. JSON textareas remain only for objects and arrays with no declared shape. Long parameter descriptions are clamped with a "more" toggle; terse parameter names get plain labels with the real name beside them.
+- Changing "Run as character" refetches the lists and clears values picked from the previous character's lists.
+- The Inventory dialog opened from a chat adds **Give to…** to the `⋮` menu of a character's own objects, with a submenu of the other seated characters. New `POST /api/v1/chats/[id]?action=inventory-give`. The give itself moved out of the `inventory_give` tool handler into `giveInventoryItem` (`lib/inventory/give.ts`), which both callers use; new refusal code `NOT_GIVABLE`.
+- `ItemActionMenu` entries may carry `children`: a submenu drilled into in place (Back, or the left arrow, returns; the right arrow opens).
+- Documented in `help/run-tool.md` and `help/inventory.md`; API reference updated.
+
 #### Composer typeaheads: glued backslash, keyboard navigation, sticky Escape
 
 - The `\` symbol trigger now opens when glued to the preceding character (`0\degc`, `x\to`), within a run and across a run boundary. New `TriggerConfig.openerContext: 'anything-but-opener'` (Unicode profile only; a doubled `\\` still never opens), checked by `openerContextAllows` in `lib/char-insert/trigger.ts` and by `$isGluedToPreviousRun` when given the profile's config. Emoji `:`, `@` and `/` keep the word-start rule (times, URLs, email addresses). Corpus vectors updated.

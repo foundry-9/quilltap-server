@@ -20,6 +20,7 @@
  * @module lib/hooks/use-inventory
  */
 
+import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { apiFetch } from '@/lib/query/fetcher'
@@ -224,6 +225,7 @@ function chatInventoryQuery(chatId: string | null) {
 }
 
 const NOTHING_CARRIED: ResolvedInventoryItem[] = []
+const NO_CAST_INVENTORY: Record<string, CarriedEntry> = {}
 
 /**
  * What one character carries in a chat, read-only — the Salon's avatar column
@@ -256,7 +258,8 @@ export function useChatInventory(chatId: string | null) {
       ]),
   })
   const run = mutation.mutateAsync
-  const inventory = query.data?.inventory ?? {}
+  const inventory = query.data?.inventory ?? NO_CAST_INVENTORY
+  const seatedCharacterIds = useMemo(() => Object.keys(inventory), [inventory])
   return {
     inventory,
     /** The chat's project, for the project tier of a character's pool. */
@@ -268,5 +271,10 @@ export function useChatInventory(chatId: string | null) {
     equip: (characterId: string, ids: string[]) => run({ action: 'inventory-equip', body: { characterId, ids } }),
     unequip: (characterId: string, ids: string[]) => run({ action: 'inventory-unequip', body: { characterId, ids } }),
     resetToDefaults: (characterId: string) => run({ action: 'inventory-reset-defaults', body: { characterId } }),
+    /** Hand one of a character's own objects to another seated character (the `inventory_give` tool's give). */
+    give: (characterId: string, itemId: string, toCharacterId: string) =>
+      run({ action: 'inventory-give', body: { characterId, itemId, toCharacterId } }),
+    /** The characters seated in the chat. */
+    seatedCharacterIds,
   }
 }

@@ -19,6 +19,7 @@ export type InventoryRefusalCode =
   | 'NOT_EQUIPPABLE'
   | 'INVALID_SHAPE'
   | 'NOT_A_PARTICIPANT'
+  | 'NOT_GIVABLE'
   | 'OFF_ROSTER'
   | 'TITLE_SHADOW'
   | 'TITLE_CHECK_UNAVAILABLE';

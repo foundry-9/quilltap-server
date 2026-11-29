@@ -3,6 +3,9 @@
  *
  * Handles user-initiated tool execution from the Run Tool modal
  * POST /api/v1/chats/[id]?action=run-tool
+ *
+ * (The choices that modal offers for a tool's parameters are
+ * `run-tool-choices.ts`, which shares `resolveRunCharacter` with this file.)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -37,6 +40,20 @@ const runToolRequestSchema = z.object({
 });
 
 /**
+ * The character a run is attributed to: the one asked for when they are an
+ * active character of the chat, otherwise the first active one. The form's
+ * choices and the run itself must agree on this.
+ */
+export function resolveRunCharacter<P extends { type?: string | null; isActive?: boolean | null; characterId?: string | null }>(
+  participants: readonly P[],
+  characterId: string | undefined,
+): P | undefined {
+  return characterId
+    ? participants.find((p) => p.type === 'CHARACTER' && p.isActive && p.characterId === characterId)
+    : participants.find((p) => p.type === 'CHARACTER' && p.isActive);
+}
+
+/**
  * Execute an arbitrary tool and add result as a message to the chat
  */
 export async function handleRunTool(
@@ -65,13 +82,7 @@ export async function handleRunTool(
 
   // Find the active character participant for context
   // If a characterId was provided, match that specific character; otherwise fall back to first active
-  const characterParticipant = validated.characterId
-    ? chat.participants.find(
-        p => p.type === 'CHARACTER' && p.isActive && p.characterId === validated.characterId
-      )
-    : chat.participants.find(
-        p => p.type === 'CHARACTER' && p.isActive
-      );
+  const characterParticipant = resolveRunCharacter(chat.participants, validated.characterId);
 
   const executionContext: ToolExecutionContext = {
     chatId,

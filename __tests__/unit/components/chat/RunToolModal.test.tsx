@@ -659,6 +659,60 @@ describe('RunToolModal', () => {
       expect(screen.getByText('Run Tool: Wear Wardrobe Items')).toBeInTheDocument()
     })
   })
+  describe('choices for a built-in tool\'s fields', () => {
+    const giveTool = () =>
+      createMockTool({
+        id: 'inventory_give',
+        name: 'Give Object',
+        category: 'inventory',
+        parameters: {
+          type: 'object',
+          properties: { ref: { type: 'string' }, to: { type: 'string' } },
+          required: ['ref', 'to'],
+        },
+      })
+
+    it('asks the house what the fields may be, for the character the tool runs as', async () => {
+      mockFetchTools([giveTool()])
+      await act(async () => {
+        renderWithQuery(<RunToolModal {...baseProps} />)
+      })
+
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ fields: { ref: { options: [], allowCustom: false } } }),
+      } as Response)
+      await act(async () => {
+        fireEvent.click(screen.getByText('Give Object'))
+      })
+
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          '/api/v1/chats/chat-123?action=run-tool-choices&tool=inventory_give&characterId=char-abc',
+          expect.objectContaining({ signal: expect.anything() }),
+        ),
+      )
+    })
+
+    it('asks nothing for a tool with no listed fields, or a plugin\'s', async () => {
+      mockFetchTools([
+        createMockToolWithParams({ id: 'help_search', name: 'Help Search' }),
+        createMockToolWithParams({ id: 'inventory_give', name: 'Plugin Give', source: 'plugin', parameters: giveTool().parameters }),
+      ])
+      await act(async () => {
+        renderWithQuery(<RunToolModal {...baseProps} />)
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByText('Help Search'))
+      })
+      fireEvent.click(screen.getByText('Back'))
+      await act(async () => {
+        fireEvent.click(screen.getByText('Plugin Give'))
+      })
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('run-tool-choices'))).toEqual([])
+    })
+  })
+
   describe('roster change while open (#291)', () => {
     it('keeps the chosen tool and form values when the first active character changes', async () => {
       mockFetchTools([createMockToolWithParams()])
