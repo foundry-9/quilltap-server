@@ -6,7 +6,7 @@
  *
  * A draft run is ephemeral: no chat row, no messages, nothing filed. It runs
  * in the parent process inside the route and streams tool events, reasoning
- * and a terminal `done` (carrying the draft) or `error`. Closing the request
+ * and a terminal `agentResult` (carrying the draft) or `error`. Closing the request
  * aborts the loop. The operator files the draft through the ordinary create.
  *
  * Server-only.

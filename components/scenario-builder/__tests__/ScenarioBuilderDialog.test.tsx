@@ -247,7 +247,7 @@ describe('ScenarioBuilderDialog — web-search warning', () => {
 describe('ScenarioBuilderDialog — running a build', () => {
   it('POSTs to the build endpoint with mode, location, time, profile, and cast ids', async () => {
     const router = installFetchRouter({
-      buildFrames: [[{ done: true, scenario: 'Rain on the cobbles.' }]],
+      buildFrames: [[{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }]],
     })
     renderDialog()
     fillInputs()
@@ -268,9 +268,9 @@ describe('ScenarioBuilderDialog — running a build', () => {
     installFetchRouter({
       buildFrames: [
         [
-          { toolsDetected: 1, toolNames: ['search'], toolArguments: [{ query: 'inn' }] },
-          { toolResult: { index: 0, success: true } },
-          { done: true, scenario: 'Rain on the cobbles.' },
+          { kind: 'toolsDetected', names: ['search'], arguments: [{ query: 'inn' }] },
+          { kind: 'toolResult', index: 0, name: 'search', success: true },
+          { kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } },
         ],
       ],
     })
@@ -283,7 +283,7 @@ describe('ScenarioBuilderDialog — running a build', () => {
   })
 
   it('"Use this scene" calls onUse with the draft and closes the dialog', async () => {
-    installFetchRouter({ buildFrames: [[{ done: true, scenario: 'Rain on the cobbles.' }]] })
+    installFetchRouter({ buildFrames: [[{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }]] })
     const { onUse, onClose } = renderDialog()
     fillInputs()
     fireEvent.click(screen.getByRole('button', { name: 'Set the scene' }))
@@ -298,8 +298,8 @@ describe('ScenarioBuilderDialog — running a build', () => {
   it('Revise re-POSTs with priorDraft and revision', async () => {
     const router = installFetchRouter({
       buildFrames: [
-        [{ done: true, scenario: 'Rain on the cobbles.' }],
-        [{ done: true, scenario: 'Rain on the cobbles, two hours later.' }],
+        [{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }],
+        [{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles, two hours later.' } }],
       ],
     })
     renderDialog()
@@ -322,7 +322,7 @@ describe('ScenarioBuilderDialog — running a build', () => {
 
   it('a failed revise keeps the draft visible, shows the error, and leaves Use enabled', async () => {
     installFetchRouter({
-      buildFrames: [[{ done: true, scenario: 'Rain on the cobbles.' }], [{ error: 'boom' }]],
+      buildFrames: [[{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }], [{ kind: 'error', message: 'boom', errorType: 'x', details: '' }]],
     })
     renderDialog()
     fillInputs()
@@ -340,7 +340,7 @@ describe('ScenarioBuilderDialog — running a build', () => {
 
 describe('ScenarioBuilderDialog — saving', () => {
   async function runToReview(scenario = 'Rain on the cobbles.') {
-    installFetchRouter({ buildFrames: [[{ done: true, scenario }]] })
+    installFetchRouter({ buildFrames: [[{ kind: 'agentResult', result: { scenario } }]] })
     fillInputs()
     fireEvent.click(screen.getByRole('button', { name: 'Set the scene' }))
     await waitFor(() => expect(screen.getByLabelText('The scene')).toBeInTheDocument())
@@ -476,7 +476,7 @@ describe('ScenarioBuilderDialog — launched from a scenarios shelf', () => {
 
   it('sends the named group ids and defaults to in-world', async () => {
     const router = installFetchRouter()
-    router.buildFrames.push([{ done: true, scenario: 'Rain on the cobbles.' }])
+    router.buildFrames.push([{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }])
     renderShelf()
     fillInputs()
     fireEvent.click(screen.getByRole('button', { name: 'Set the scene' }))
@@ -487,7 +487,7 @@ describe('ScenarioBuilderDialog — launched from a scenarios shelf', () => {
 
   it('offers no "Use this scene"; Save is the primary action', async () => {
     const router = installFetchRouter()
-    router.buildFrames.push([{ done: true, scenario: 'Rain on the cobbles.' }])
+    router.buildFrames.push([{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }])
     renderShelf()
     fillInputs()
     fireEvent.click(screen.getByRole('button', { name: 'Set the scene' }))
@@ -500,7 +500,7 @@ describe('ScenarioBuilderDialog — launched from a scenarios shelf', () => {
 
   it('Save lists every home, preselects the shelf, and files it there', async () => {
     const router = installFetchRouter()
-    router.buildFrames.push([{ done: true, scenario: 'Rain on the cobbles.' }])
+    router.buildFrames.push([{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }])
     const { onSaved } = renderShelf()
     fillInputs()
     fireEvent.click(screen.getByRole('button', { name: 'Set the scene' }))
@@ -524,7 +524,7 @@ describe('ScenarioBuilderDialog — launched from a scenarios shelf', () => {
 
   it('saving to another project posts to that project', async () => {
     const router = installFetchRouter()
-    router.buildFrames.push([{ done: true, scenario: 'Rain on the cobbles.' }])
+    router.buildFrames.push([{ kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }])
     const { onSaved } = renderShelf({ groupIds: undefined, defaultSaveTarget: 'general' })
     fillInputs()
     fireEvent.click(screen.getByRole('button', { name: 'Set the scene' }))

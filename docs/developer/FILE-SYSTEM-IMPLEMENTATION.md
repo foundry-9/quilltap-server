@@ -234,13 +234,11 @@ File operations are exposed through versioned REST API routes:
 ### File Proxy Access
 - **GET `/api/v1/files/proxy/[...key]`** - Serve file by storage key with access control
 
-### Folder Management
-- **GET `/api/v1/files/folders`** - List project folders
-- **POST `/api/v1/files/folders`** - Create folder
-- **DELETE `/api/v1/files/folders`** - Delete folder
+### Stray Files
+- **GET `/api/v1/mount-points?action=stray-files`** - Count files found loose in the `files/` directory (rows marked `orphaned`, in no store). Changes nothing.
+- **POST `/api/v1/mount-points?action=settle-stray-files`** - Body `{ mode: 'file' | 'discard' }`. Referenced strays are kept; strays whose SHA-256 matches a tracked file are deleted; unique ones are filed into the Quilltap Uploads store under `recovered/` or deleted. The rules are `lib/files/stray-files.ts`.
 
-### Orphaned File Cleanup
-- **POST `/api/v1/files?action=cleanup-orphans`** - Detect and clean up orphaned files (untracked files without database records). Supports dry-run mode (`dryRun: true`) to preview results before acting. Actions: `move` relocates unique orphans to `/orphans/` folder, `delete` removes all orphans permanently. De-duplication via SHA-256 hash automatically removes orphans whose content matches an existing tracked file.
+The legacy `/api/v1/files/folders` routes, `?action=cleanup-orphans`, `?action=sync`, `?action=generate-thumbnails` and the per-file `?action=move` / `?action=promote` were removed with the legacy file browser (refactor 4.12 browser family, phase 5).
 
 ### File Permissions
 - **GET `/api/v1/files/write-permissions`** - Check folder write access
@@ -377,18 +375,15 @@ Message attachments tracked via:
 - `linkedTo` array with `entityType: 'message'`
 - File deletion cascade options
 
-### Orphaned File Cleanup UI
+### Stray Files UI
 
-The file browser includes a user-facing orphaned file cleanup feature:
+The Files page (`/files`) is the Scriptorium's folder browser on the Quilltap Uploads store (`UploadsStoreBrowser`). When the stray-files survey finds any, `app/files/StrayFilesNotice.tsx` shows a notice above the browser with two choices:
 
-- **Toolbar button**: A broom icon with an amber count badge appears when untracked files are detected
-- **Cleanup modal**: Presents a dry-run analysis with two options:
-  - **Relocate to /orphans/**: Moves unique orphans to a dedicated folder; duplicates of tracked files are removed
-  - **Delete All**: Permanently removes all untracked files
-- **De-duplication**: Both modes use SHA-256 content hashing to automatically remove orphans that are copies of existing tracked files
-- **Character protection**: The cleanup system excludes character gallery images and avatar files from orphan detection, preventing accidental deletion of character-linked assets
+- **File them**: unique strays are written into the Uploads store under `recovered/`; copies of tracked files are removed
+- **Discard them**: every stray is deleted, after a confirmation that says how many exist nowhere else
+- **Protection**: a stray that a character's avatar or override uses, or that has `linkedTo` entries (or the same bytes as one), is never removed
 
-**Implementation**: `app/api/v1/files/actions/cleanup-orphans.ts` handles the API action; the file browser UI at `components/files/` triggers cleanup via the action dispatch pattern.
+**Implementation**: `lib/files/stray-files.ts` (`surveyStrayFiles`, `settleStrayFiles`), reached through the two mount-points collection actions above.
 
 ## Future Enhancements
 

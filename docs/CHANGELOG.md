@@ -4,6 +4,52 @@
 
 ### 4.15-dev
 
+#### Refactor 4.12 and 4.13 closed: the last four specs
+
+The four refactor specs still open are done and moved to `docs/developer/features/complete/`: the 4.13 mount-index delete path, the 4.13 index, the 4.12 Salon stream frames (Phase 3) and the 4.12 browser family (Phases 4–5). `ROADMAP.md`, the 4.12 index and the documentation command's list are updated.
+
+**Files page and attachment picker (browser family, Phase 5)**
+
+- `/files` is now the Scriptorium's folder browser on the Quilltap Uploads store (`UploadsStoreBrowser`). It shows the store's real folders (`chat/`, `images/`, `photos/`, `diagnostics/`, `restored/`, `imported/`, …) with the same list and Pictures views, search, viewer, upload, and Move / Copy / Hard link menus as every other store.
+- The attachment picker's General source browses the same store and attaches with `attach-mount-file`, so a general attachment now gets a Librarian announcement like any store file. The Uploads store is listed once, as General.
+- "Move to project" is replaced by the browser's Move to… / Copy to… into the project's store.
+- The Sync button and thumbnail pre-generation are gone. The `files/` watcher has had a polling fallback since 4.12, and store images render from the byte route.
+- Orphan cleanup is replaced by stray files. A file found loose in the instance's `files/` directory shows a notice on the Files page with two choices: file the strays into the Uploads store under `recovered/`, or discard them. Copies of tracked files are removed either way; a file a character's avatar or a message still uses is never removed. Rules: `lib/files/stray-files.ts`. New `GET /api/v1/mount-points?action=stray-files` and `POST /api/v1/mount-points?action=settle-stray-files`.
+- `GET /api/v1/mount-points` marks the Uploads store with `isUploadsStore`.
+- Legacy hand-made folders with no project are no longer shown. The old browser had no way to put a file in one, so they held nothing; the `folders` table is unchanged.
+- Removed: `FileBrowser`, `FileBrowserGrid`, `FileBrowserList`, `MoveToProjectModal`, `OrphanCleanupModal`, `CreateFolderModal`, `FolderPicker`; `/api/v1/files/folders`; `POST /api/v1/files?action=cleanup-orphans`, `?action=sync`, `?action=generate-thumbnails`; `POST /api/v1/files/[id]?action=move` and `?action=promote`; `POST /api/v1/chats/[id]/files?action=link`; four `FoldersRepository` methods and three folder-path helpers that only those routes used.
+- Help rewritten for the store view: `files.md`, `file-organization.md`, `file-uploads.md`, `file-search-preview.md`; `files-with-ai.md` and `project-files.md` corrected.
+
+**Wardrobe character view merged on the server (browser family, Phase 4)**
+
+- A character's wardrobe view is one request, `GET /api/v1/characters/[id]/wardrobe?shared=true` (with `projectId` or `chatId`, and `includeArchived`), answered by `loadWearablePool`. The browser shows exactly what the character can wear.
+- A project with several linked stores now shows garments from every store in the character view, official store first. Before, only the official store was shown.
+- The client-side tier merge is removed, with `lib/wardrobe/wearable-pool.ts` and the hook's chat-to-project lookup.
+- Removed `GET /api/v1/characters/[id]/wardrobe?scope=group`; use `?shared=true`.
+- Aurora's Appearance card counts garments from the merged pool, so a shadowed garment is counted once.
+
+**Stream frames everywhere (Salon stream frames, Phase 3)**
+
+- The help chat, the Brahma console, Calliope's assistant, the Scenario Builder, Atlas lore and the wardrobe designer now stream tagged `StreamFrame`s. `legacyFrameEncoder` and `toLegacyBag` are removed.
+- New `agentResult` frame ends a one-shot agent run (`result` holds the surface's payload, plus `provider`, `modelName`, `usage`, `toolsExecuted`). It replaces the hand-built `{ done: true, … }` objects.
+- `streamAgentRun`'s last-resort failure is an `error` frame.
+- Agent clients read through `readFrameStream` and `applyToolCallFrame` (replacing `readAgentSse` / `applyAgentStreamEvent`).
+- Fixed: the help chat did not record which character was streaming at the start of a multi-character turn.
+- The stream-frame grep-test covers the agent services and forbids the legacy encoder.
+
+**One delete path in the mount-index repositories (4.13 spec 3; #189, #191)**
+
+- Every way a file leaves a document store goes through `removeLinkTx` / `removeLinksTx` / `removeMountLinksTx` (`doc-mount-file-links.repository.ts`): the link's chunks are deleted explicitly, a hard-link group left with one member is dissolved, and the content row is collected only when no link is left.
+- `doc_delete_blob` and `DELETE /api/v1/mount-points/[id]/blobs/<path>` delete through the document core's `deleteDocument`. A deleted blob no longer leaves chunks that semantic search can find, the mount's chunk cache is invalidated, and the path match ignores case.
+- `doc_delete_blob` refuses a path that holds a document and names the document tools. From a background job it no longer reports "Blob not found" for a delete that then commits.
+- A `.qtap` overwrite import and database-to-filesystem conversion empty a store through `emptyStore` (`lib/mount-index/delete-store-cascade.ts`).
+- `sweepOrphanedFiles` now deletes an orphaned file row's document and blob payload with it.
+- The joined link + file row is one projection (`LINK_FILE_COLUMNS`, `mapLinkFileRow`); every path comparison uses `pathEquals` (`COLLATE NOCASE`), which the unique path index can serve.
+- Removed `docMountBlobs.deleteByMountPointAndPath`, `delete` and `deleteByFileId`, the four `deleteByMountPointId` methods, and `clearMountLinks`.
+- `quilltap maintenance run`: the orphaned mount-index file sweep now deletes each orphan's document and blob rows with it, in one transaction. Before, it deleted only the `doc_mount_files` row, which left the content behind on databases without foreign keys. (The CLI version is bumped by the next commit on `main`.)
+- New grep-test: `DELETE FROM doc_mount_*` is allowed only in the links repository, the store cascade and the orphan reaper.
+- `DDL.md` describes the mount-index tables as fresh installs create them (no foreign key on `doc_mount_chunks`) and notes that no request path reads the legacy `folders` table.
+
 #### Docs: spec for background-job priority lanes
 
 - Added `docs/developer/features/jobs-4-15-priority-lanes.md`, a spec for ranking every background job type into four lanes (foreground, indexing, conversation, backfill) from one table, so titles, scene state and images run before memory work and rebuilds run last. Not implemented. Added to `ROADMAP.md`.

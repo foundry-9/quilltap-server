@@ -2,8 +2,9 @@
  * Two doc_* handler guards:
  *
  *  - `doc_delete_blob` deletes only a blob: a path whose file is a document
- *    (or carries no blob bytes) is refused, and the per-document write policy
- *    is honoured as it is by the other doc write tools.
+ *    (or carries no blob bytes) is refused, the per-document write policy is
+ *    honoured as it is by the other doc write tools, and the delete goes
+ *    through the document core's one link delete (`deleteWithGC`).
  *  - `doc_open_document` refuses a URI that names no file (`qtap://general`);
  *    a new blank document is asked for only by omitting both `uri` and `path`.
  *
@@ -50,18 +51,18 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
 const STORE = { id: 'mp-1', name: 'Lore' };
 const ctx = { userId: 'u1', chatId: 'chat-1', characterId: 'c1', projectId: 'p1' };
 
-let blobs: { findByMountPointAndPath: jest.Mock; deleteByMountPointAndPath: jest.Mock };
+let blobs: { findByMountPointAndPath: jest.Mock };
 let documents: { findByFileId: jest.Mock };
-let links: { findByMountPointAndPath: jest.Mock };
+let links: { findByMountPointAndPath: jest.Mock; deleteWithGC: jest.Mock };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  blobs = {
-    findByMountPointAndPath: jest.fn().mockResolvedValue(null),
-    deleteByMountPointAndPath: jest.fn().mockResolvedValue(true),
-  };
+  blobs = { findByMountPointAndPath: jest.fn().mockResolvedValue(null) };
   documents = { findByFileId: jest.fn().mockResolvedValue(null) };
-  links = { findByMountPointAndPath: jest.fn().mockResolvedValue(null) };
+  links = {
+    findByMountPointAndPath: jest.fn().mockResolvedValue(null),
+    deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f', fileGC: true }),
+  };
   jest.mocked(getRepositories).mockReturnValue({
     docMountBlobs: blobs,
     docMountDocuments: documents,
@@ -78,7 +79,8 @@ describe('doc_delete_blob', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/Not a blob: .*doc_delete_file/);
-    expect(blobs.deleteByMountPointAndPath).not.toHaveBeenCalled();
+    expect(result.error).not.toMatch(/is a document/);
+    expect(links.deleteWithGC).not.toHaveBeenCalled();
     expect(postLibrarianDeleteAnnouncement).not.toHaveBeenCalled();
   });
 
@@ -88,8 +90,8 @@ describe('doc_delete_blob', () => {
 
     const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'Notes/b.md' }, ctx);
 
-    expect(result.error).toMatch(/Not a blob/);
-    expect(blobs.deleteByMountPointAndPath).not.toHaveBeenCalled();
+    expect(result.error).toMatch(/Not a blob: Notes\/b\.md is a document; use the document tools/);
+    expect(links.deleteWithGC).not.toHaveBeenCalled();
   });
 
   it('honours character_write:false on a blob', async () => {
@@ -100,16 +102,32 @@ describe('doc_delete_blob', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/read-only to characters/);
-    expect(blobs.deleteByMountPointAndPath).not.toHaveBeenCalled();
+    expect(links.deleteWithGC).not.toHaveBeenCalled();
   });
 
-  it('deletes a blob by its stored path', async () => {
+  it('deletes a blob by its stored path, through the link delete', async () => {
     blobs.findByMountPointAndPath.mockResolvedValue({ fileId: 'f4', relativePath: 'images/Map.webp' });
+    links.findByMountPointAndPath.mockResolvedValue({ id: 'l4', fileId: 'f4', relativePath: 'images/Map.webp' });
 
     const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'images/map.webp' }, ctx);
 
     expect(result.success).toBe(true);
-    expect(blobs.deleteByMountPointAndPath).toHaveBeenCalledWith('mp-1', 'images/Map.webp');
+    expect(links.findByMountPointAndPath).toHaveBeenLastCalledWith('mp-1', 'images/Map.webp');
+    expect(links.deleteWithGC).toHaveBeenCalledWith('l4');
+    expect(postLibrarianDeleteAnnouncement).toHaveBeenCalled();
+  });
+
+  it('reports success in the job child, where the link delete is buffered', async () => {
+    // The child proxy buffers a write and hands back undefined; the delete
+    // commits in the parent, so it must not be reported as "Blob not found".
+    blobs.findByMountPointAndPath.mockResolvedValue({ fileId: 'f5', relativePath: 'images/x.webp' });
+    links.findByMountPointAndPath.mockResolvedValue({ id: 'l5', fileId: 'f5', relativePath: 'images/x.webp' });
+    links.deleteWithGC.mockResolvedValue(undefined);
+
+    const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'images/x.webp' }, ctx);
+
+    expect(result.success).toBe(true);
+    expect(links.deleteWithGC).toHaveBeenCalledWith('l5');
   });
 });
 

@@ -1,6 +1,6 @@
 # Refactor 4.13 — API inputs: schemas instead of hand validation, and the remaining standard departures
 
-**Status:** Implemented (2026-11-11) on `claude/laughing-dirac-nvol84`; decisions recorded in §7. Written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #165, #166, #167 and #168.
+**Status:** Implemented (2026-11-11) on `claude/laughing-dirac-nvol84`; decisions recorded in §7. Written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #165, #166, #167 and #168.
 
 Counts and line numbers are the audit's (a scripted sweep of all 158 `route.ts` files, 27.5k lines, and 108 handler modules) and will drift. Re-run the sweeps before starting.
 
@@ -51,7 +51,7 @@ Also: `GET /api/v1/models` reads `hasVision` / `hasStreaming`, echoes them under
 ## 3. Non-goals
 
 - The Wardrobe / Inventory / Atlas route factories and item-images routes: the 4.12 browser-family spec and the [item-family kernel](refactor-4-13-item-family-kernel.md) own them.
-- Origin / CSRF handling in `proxy.ts`: separate, see the [index](../refactor-4-13.md).
+- Origin / CSRF handling in `proxy.ts`: separate, see the [index](refactor-4-13.md).
 - URL changes that would break the CLI or the Electron shell without a redirect. Any path that moves keeps the old path answering for one release (decision 1).
 
 ## 4. Design

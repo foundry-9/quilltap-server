@@ -64,7 +64,7 @@ import {
 // The duplicate-call signature and the research guards are the streaming
 // console's too; one rule for both loops.
 import { normalizeToolCallSignature, researchGuardFor } from '@/lib/services/console-engine/loop-guard'
-import { legacyFrameEncoder } from '@/lib/chat/stream-frames'
+import { encodeFrame, type AgentResultPayload } from '@/lib/chat/stream-frames'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 
@@ -88,6 +88,26 @@ export interface OneShotUsage {
 export type OneShotLoopResult =
   | { ok: true; answer: string; toolsExecuted: number; usage: OneShotUsage }
   | { ok: false; detail: string }
+
+/**
+ * The `agentResult` frame that ends a successful one-shot run: the surface's
+ * own payload, the model that produced it, and what the loop spent.
+ */
+export function encodeAgentResultEvent(
+  encoder: TextEncoder,
+  result: AgentResultPayload,
+  connectionProfile: Pick<ConnectionProfile, 'provider' | 'modelName'>,
+  loop: { toolsExecuted: number; usage: OneShotUsage },
+): Uint8Array {
+  return encodeFrame(encoder, {
+    kind: 'agentResult',
+    result,
+    provider: connectionProfile.provider,
+    modelName: connectionProfile.modelName,
+    usage: loop.usage,
+    toolsExecuted: loop.toolsExecuted,
+  })
+}
 
 /**
  * Whether this profile + slate runs text-block (pseudo) tools rather than
@@ -200,9 +220,8 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
   ]
 
   const controller: StreamController = opts.controller ?? { enqueue: () => {} }
-  // The Scenario Builder's client (the one live caller) reads the pre-4.12
-  // untagged-bag SSE shape.
-  const encoder = legacyFrameEncoder()
+  // Tool events go out as stream frames (`lib/chat/stream-frames.ts`).
+  const encoder = new TextEncoder()
 
   let agentTurnCount = 0
   let fullResponse = ''

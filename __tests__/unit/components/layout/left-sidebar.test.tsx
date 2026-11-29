@@ -39,7 +39,6 @@ jest.mock('@/components/dashboard/nav-user-menu-quick-hide', () => ({
   NavUserMenuQuickHideContent: () => <p>Hide things</p>,
   QuickHideIcon: () => <span />,
 }))
-jest.mock('@/lib/hooks/use-character-wardrobe-items', () => ({ chatProjectIdQuery: jest.fn() }))
 
 const mockPathname = usePathname as jest.Mock
 const mockWorkspace = useWorkspaceOptional as jest.Mock

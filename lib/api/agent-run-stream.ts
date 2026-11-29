@@ -12,6 +12,7 @@
 
 import { NextResponse } from 'next/server'
 import type { StreamController } from '@/lib/services/chat-message/tool-execution.service'
+import { encodeFrame } from '@/lib/chat/stream-frames'
 
 interface AgentRunLogger {
   debug: (message: string, context?: Record<string, unknown>) => void
@@ -58,7 +59,12 @@ export function streamAgentRun(signal: AbortSignal, { label, failureMessage, log
         logger.error(`${label} stream failed`, {
           error: error instanceof Error ? error.message : String(error),
         })
-        safeController.enqueue(encoder.encode(`data: ${JSON.stringify({ error: failureMessage })}\n\n`))
+        safeController.enqueue(encodeFrame(encoder, {
+          kind: 'error',
+          message: failureMessage,
+          errorType: 'agent_run_failed',
+          details: error instanceof Error ? error.message : String(error),
+        }))
       } finally {
         signal.removeEventListener('abort', onAbort)
         if (!closed) {

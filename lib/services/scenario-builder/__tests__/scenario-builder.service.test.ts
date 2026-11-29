@@ -23,6 +23,8 @@ jest.mock('@/lib/services/chat-message/streaming.service', () => ({
 jest.mock('@/lib/services/agent-loop/one-shot-loop', () => ({
   buildOneShotToolInstructions: jest.fn(() => 'TOOL_INSTRUCTIONS'),
   runOneShotToolLoop: jest.fn(),
+  // The real terminal-frame encoder: these tests read the frame it writes.
+  encodeAgentResultEvent: jest.requireActual('@/lib/services/agent-loop/one-shot-loop').encodeAgentResultEvent,
 }))
 jest.mock('@/lib/tools/handlers/web-search-handler', () => ({
   isWebSearchConfigured: jest.fn(async () => false),
@@ -221,7 +223,7 @@ describe('runScenarioBuilder — tool context and loop invocation', () => {
 })
 
 describe('runScenarioBuilder — outcome events', () => {
-  test('successful loop result enqueues a done event carrying the scenario', async () => {
+  test('successful loop result enqueues an agentResult frame carrying the scenario', async () => {
     jest.mocked(runOneShotToolLoop).mockResolvedValue({
       ok: true,
       answer: '  A quiet square at dusk.  ',
@@ -237,8 +239,14 @@ describe('runScenarioBuilder — outcome events', () => {
     const text = new TextDecoder().decode(bytes)
     expect(text.startsWith('data: ')).toBe(true)
     const payload = JSON.parse(text.slice('data: '.length).trim())
-    expect(payload.done).toBe(true)
-    expect(payload.scenario).toBe('A quiet square at dusk.')
+    expect(payload).toEqual({
+      kind: 'agentResult',
+      result: { scenario: 'A quiet square at dusk.', webAvailable: false },
+      provider: expect.any(String),
+      modelName: expect.any(String),
+      usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
+      toolsExecuted: 2,
+    })
   })
 
   test('failed loop result with detail "empty response" enqueues an error event', async () => {

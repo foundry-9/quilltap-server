@@ -1,8 +1,6 @@
 # Refactor 4.13 — One delete path and one projection in the mount-index repositories
 
-**Status:** Proposed (2026-11-10), written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #189 and #191 by construction.
-
-> **Still open (checked 2026-11-29).** The two bugs were fixed by targeted changes. `deleteWithGC` now drops chunks explicitly (#189), `deleteByMountPointId` in the documents repository skips content linked from other stores (#191), and `doc_delete_blob` now calls `assertCharacterMayWrite`. The consolidation this spec proposes has not happened. `deleteByMountPointAndPath` (`doc-mount-blobs.repository.ts`), which `doc_delete_blob` calls, still matches the path with exact `=`, drops no chunks, does not dissolve a link group and does not invalidate the mount, so a blob deleted that way can leave chunks that still reach search. There is no `removeLinkTx`.
+**Status:** Done (2026-11-29); as built in [§9](#9-as-built-2026-11-29). Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #189 and #191 by construction.
 
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 
@@ -101,3 +99,21 @@ Every site in §1's table is rewritten as "resolve the link(s), call `removeLink
 
 1. Add the foreign keys to databases that lack them, as defence in depth (a table rebuild, which drops triggers and needs care), or rely on explicit deletes only (proposed)?
 2. `doc_delete_blob` on a path that holds a document: refuse with "that is a document, use the document tools" (proposed), or delete it subject to the write policy?
+
+**Answered (2026-11-29):** 1. Explicit deletes only; no foreign-key migration. 2. `doc_delete_blob` refuses a path that holds a document and names the document tools.
+
+## 9. As built (2026-11-29)
+
+The two bugs had been fixed by targeted changes before this ran, and the dead copy at `:910-955` was already gone. What this pass did:
+
+- **One door.** `removeLinkTx(db, linkId)`, `removeLinksTx(db, linkIds)` and `removeMountLinksTx(db, mountPointId)` in `doc-mount-file-links.repository.ts` share one body: delete the links' chunks explicitly, delete the links, dissolve any group left with one member, and run `gcOrphanedFileRow` once per affected file after the links are gone. `deleteWithGC` wraps `removeLinkTx` in a transaction and invalidates the mount.
+- **Callers.** `doc_delete_blob` and `DELETE /api/v1/mount-points/[id]/blobs/<path>` go through the document core's `deleteDocument` (so a blob delete now drops chunks, dissolves a group of one, invalidates the mount, emits the delete event and matches the path without regard to case). A `.qtap` overwrite import and database → filesystem conversion call `emptyStore` (`lib/mount-index/delete-store-cascade.ts`); `deleteStoreCascade` and the orphan reaper use `removeMountLinksTx`. `sweepOrphanedFiles` collects each orphan through `gcOrphanedFileRow` instead of a bare delete that left the payload behind.
+- **Removed.** `docMountBlobs.deleteByMountPointAndPath`, `delete` and `deleteByFileId`; `deleteByMountPointId` on the links, files, blobs and documents repositories; the reaper's `clearMountLinks`.
+- **`doc_delete_blob`.** Refuses any path that holds a document ("use the document tools"), keeps the `assertCharacterMayWrite` gate, and in the job child no longer reads a buffered write's `undefined` as "Blob not found".
+- **Projection and path equality.** `doc-mount-link-projection.ts` holds `LINK_FILE_COLUMNS` (and a without-text form for the browser listing), `mapLinkFileRow` and `pathEquals(column)` (`col = ? COLLATE NOCASE`). The blob + link and document + link views are different shapes, so each got one local constant rather than being forced into the link + file one. The files repository's joined rows now carry the policy flags and `linkGroupId`, which its old copy lacked.
+- **The reaper's chunks arm** (§5.2) was already in place and runs at boot and in the daily sweep; nothing changed there.
+- **Tests.** `doc-mount-remove-link.test.ts` (real SQLite from `generateDDL`: #189, #191, the blob path end to end; nine of its eleven cases failed before the change), `doc-mount-link-projection.test.ts` (`EXPLAIN QUERY PLAN` shows the path lookups seeking on the NOCASE index, and that the `LOWER()` form could not), and `__tests__/unit/lib/mount-index/delete-path-chokepoint.test.ts` (a `DELETE FROM doc_mount_` is allowed only in the links repository, the cascade and the reaper).
+- **§4.2.** The policy bypass did not reproduce (fixed earlier). The job-child "Blob not found" did, and is fixed. `findAllWithEmbeddingsByMountPointIds` still selects by `mountPointId` alone; it is safe now because every delete drops chunks by link and by mount.
+- **DDL.md** describes the mount-index tables as fresh installs create them, with no foreign key on `doc_mount_chunks`.
+- **The CLI's sweep.** `quilltap maintenance run` deleted orphaned `doc_mount_files` rows with a bare `DELETE`, leaving their payload on databases without foreign keys. `sweepOrphanedMountFiles` (`packages/quilltap/lib/maintenance-commands.js`) now deletes the document and blob rows first, in one transaction, mirroring `gcOrphanedFileRow`. The CLI cannot import the repositories, so it is a sanctioned raw delete; the grep-test does not scan `packages/`.
+- **Size.** About 625 production lines removed and 510 added (the projection module is 120 of them); the spec's estimate of 330 net assumed work that had already landed.

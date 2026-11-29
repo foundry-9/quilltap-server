@@ -1,16 +1,18 @@
 /**
- * The character wardrobe loader keeps the origin each endpoint attached.
+ * The character wardrobe loader is one read of the server's merge.
  *
- * The server tags every item with the wardrobe it was read from; the hook's
- * only job is not to lose that tag. De-duplication keeps the first (winning)
- * copy, so a personal garment that shadows a General archetype of the same id
- * must surface as `character`, not as `Shared · Quilltap General`.
+ * The server's pool (`?shared=true`) does the tier walk, the shadowing and the
+ * archived rule; the hook's job is to ask for the right project context,
+ * keep what came back as it came (each item's `origin` and `wear`), and say
+ * when it has looked. Nothing is merged in the browser, so a second tier
+ * request here would be a regression.
  */
 
 import { renderHook as rtlRenderHook, waitFor } from '@testing-library/react'
 import { createQueryWrapper } from '../../../helpers/renderWithQuery'
 
 import { useCharacterWardrobeItems } from '@/lib/hooks/use-character-wardrobe-items'
+import { queryKeys } from '@/lib/query/keys'
 
 /** Every hook here reads through TanStack Query; each render gets a fresh client. */
 const renderHook = ((callback: never, options?: object) =>
@@ -20,7 +22,8 @@ const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>
 
 const CHARACTER = { scope: 'character', id: 'char-1', name: 'Bertie' }
 const GENERAL = { scope: 'general', id: null, name: 'Quilltap General' }
-const SISTERS = { scope: 'group', id: 'G1', name: 'The Sisters' }
+const PROJECT = { scope: 'project', id: 'P1', name: 'Thornfield' }
+const WEAR = { wearCount: 2, firstWornAt: null, lastWornAt: null, lastWornChatId: null }
 
 function ok(body: unknown): Response {
   return { ok: true, status: 200, json: async () => body } as Response
@@ -34,6 +37,8 @@ function routeTo(table: Record<string, unknown>): void {
   })
 }
 
+const requested = () => mockFetch.mock.calls.map(([input]) => String(input))
+
 beforeEach(() => {
   mockFetch.mockReset()
   global.fetch = mockFetch
@@ -44,100 +49,84 @@ afterEach(() => {
   jest.restoreAllMocks()
 })
 
-it('keeps the winning copy’s origin through de-duplication', async () => {
+it('reads the merged pool once and keeps each item’s origin and wear as the server sent them', async () => {
   routeTo({
-    '/api/v1/characters/char-1/wardrobe': {
-      wardrobeItems: [{ id: 'coat', title: 'My coat', origin: CHARACTER }],
-    },
-    '/api/v1/characters/char-1/wardrobe?scope=group': {
-      wardrobeItems: [{ id: 'shawl', title: 'Shawl', origin: SISTERS }],
-    },
-    '/api/v1/wardrobe': {
+    '/api/v1/characters/char-1/wardrobe?shared=true': {
+      mountPointId: 'vault-1',
+      projectId: null,
       wardrobeItems: [
-        { id: 'coat', title: 'House coat', origin: GENERAL },
-        { id: 'hat', title: 'Hat', origin: GENERAL },
+        { id: 'coat', title: 'My coat', origin: CHARACTER, wear: WEAR },
+        { id: 'hat', title: 'Hat', origin: GENERAL, wear: WEAR },
       ],
     },
   })
 
   const { result } = renderHook(() => useCharacterWardrobeItems('char-1'))
 
+  expect(result.current.fetched).toBe(false)
   await waitFor(() => expect(result.current.fetched).toBe(true))
-  const byId = Object.fromEntries(result.current.items.map((i) => [i.id, i]))
-  expect(Object.keys(byId).sort()).toEqual(['coat', 'hat', 'shawl'])
-  expect(byId.coat.title).toBe('My coat')
-  expect(byId.coat.origin).toEqual(CHARACTER)
-  expect(byId.shawl.origin).toEqual(SISTERS)
-  expect(byId.hat.origin).toEqual(GENERAL)
+  expect(requested()).toEqual(['/api/v1/characters/char-1/wardrobe?shared=true'])
+  expect(result.current.items.map((i) => [i.id, i.origin])).toEqual([
+    ['coat', CHARACTER],
+    ['hat', GENERAL],
+  ])
+  expect(result.current.items[0].wear).toEqual(WEAR)
+  expect(result.current.projectId).toBeNull()
+  expect(result.current.loading).toBe(false)
 })
 
-describe('the merge rule (mergeWearableTiers)', () => {
-  it('drops an archived personal copy before shadowing, so the shared item stays visible', async () => {
-    routeTo({
-      '/api/v1/characters/char-1/wardrobe': {
-        wardrobeItems: [
-          { id: 'coat', title: 'My old coat', origin: CHARACTER, archivedAt: '2026-10-01T00:00:00.000Z' },
-        ],
-      },
-      '/api/v1/characters/char-1/wardrobe?scope=group': { wardrobeItems: [] },
-      '/api/v1/wardrobe': { wardrobeItems: [{ id: 'coat', title: 'House coat', origin: GENERAL }] },
-    })
-
-    const { result } = renderHook(() => useCharacterWardrobeItems('char-1'))
-
-    await waitFor(() => expect(result.current.fetched).toBe(true))
-    expect(result.current.items).toHaveLength(1)
-    expect(result.current.items[0].title).toBe('House coat')
-    expect(result.current.items[0].origin).toEqual(GENERAL)
+it('asks for archived items with includeArchived', async () => {
+  routeTo({
+    '/api/v1/characters/char-1/wardrobe?shared=true&includeArchived=true': {
+      wardrobeItems: [{ id: 'coat', title: 'My old coat', origin: CHARACTER, archivedAt: '2026-10-01T00:00:00.000Z' }],
+    },
   })
 
-  it('with includeArchived, shadows over the full per-tier lists', async () => {
-    routeTo({
-      '/api/v1/characters/char-1/wardrobe?includeArchived=true': {
-        wardrobeItems: [
-          { id: 'coat', title: 'My old coat', origin: CHARACTER, archivedAt: '2026-10-01T00:00:00.000Z' },
-        ],
-      },
-      '/api/v1/characters/char-1/wardrobe?scope=group&includeArchived=true': { wardrobeItems: [] },
-      '/api/v1/wardrobe?includeArchived=true': {
-        wardrobeItems: [{ id: 'coat', title: 'House coat', origin: GENERAL }],
-      },
-    })
+  const { result } = renderHook(() => useCharacterWardrobeItems('char-1', { includeArchived: true }))
 
-    const { result } = renderHook(() =>
-      useCharacterWardrobeItems('char-1', { includeArchived: true }),
-    )
+  await waitFor(() => expect(result.current.fetched).toBe(true))
+  expect(result.current.items.map((i) => i.title)).toEqual(['My old coat'])
+})
 
-    await waitFor(() => expect(result.current.fetched).toBe(true))
-    expect(result.current.items.map((i) => i.title)).toEqual(['My old coat'])
+it('hands the chat to the server and reports the project it resolved', async () => {
+  routeTo({
+    '/api/v1/characters/char-1/wardrobe?shared=true&chatId=chat-1': {
+      projectId: 'P1',
+      wardrobeItems: [{ id: 'apron', title: 'Apron', origin: PROJECT }],
+    },
   })
 
-  it('ranks group over project over General, and derives the project tier from the chat', async () => {
-    const PROJECT = { scope: 'project', id: 'P1', name: 'Thornfield' }
-    routeTo({
-      '/api/v1/chats/chat-1': { chat: { id: 'chat-1', projectId: 'P1' } },
-      '/api/v1/characters/char-1/wardrobe': { wardrobeItems: [] },
-      '/api/v1/characters/char-1/wardrobe?scope=group': {
-        wardrobeItems: [{ id: 'livery', title: 'Group livery', origin: SISTERS }],
-      },
-      '/api/v1/projects/P1/wardrobe': {
-        wardrobeItems: [
-          { id: 'livery', title: 'Project livery', origin: PROJECT },
-          { id: 'apron', title: 'Apron', origin: PROJECT },
-        ],
-      },
-      '/api/v1/wardrobe': {
-        wardrobeItems: [{ id: 'apron', title: 'General apron', origin: GENERAL }],
-      },
-    })
+  const { result } = renderHook(() => useCharacterWardrobeItems('char-1', { chatId: 'chat-1' }))
 
-    const { result } = renderHook(() => useCharacterWardrobeItems('char-1', { chatId: 'chat-1' }))
+  await waitFor(() => expect(result.current.fetched).toBe(true))
+  // No chat read of its own: the server resolves the chat's project.
+  expect(requested()).toEqual(['/api/v1/characters/char-1/wardrobe?shared=true&chatId=chat-1'])
+  expect(result.current.projectId).toBe('P1')
+  expect(result.current.items[0].origin).toEqual(PROJECT)
+})
 
-    await waitFor(() => expect(result.current.items).toHaveLength(2))
-    await waitFor(() => expect(result.current.fetched).toBe(true))
-    expect(result.current.projectId).toBe('P1')
-    const byId = Object.fromEntries(result.current.items.map((i) => [i.id, i]))
-    expect(byId.livery.title).toBe('Group livery')
-    expect(byId.apron.title).toBe('Apron')
+it('sends an explicit project instead of the chat', async () => {
+  routeTo({
+    '/api/v1/characters/char-1/wardrobe?shared=true&projectId=P1': { projectId: 'P1', wardrobeItems: [] },
   })
+
+  const { result } = renderHook(() =>
+    useCharacterWardrobeItems('char-1', { projectId: 'P1', chatId: 'chat-1' }),
+  )
+
+  await waitFor(() => expect(result.current.fetched).toBe(true))
+  expect(requested()).toEqual(['/api/v1/characters/char-1/wardrobe?shared=true&projectId=P1'])
+  expect(result.current.projectId).toBe('P1')
+})
+
+it('reads nothing without a character', () => {
+  const { result } = renderHook(() => useCharacterWardrobeItems(null, { projectId: 'P1' }))
+
+  expect(mockFetch).not.toHaveBeenCalled()
+  expect(result.current).toEqual({ items: [], loading: false, fetched: false, projectId: 'P1' })
+})
+
+it('keys the read under the wardrobe lists prefix, so mutations and the realtime topic refresh it', () => {
+  const key = queryKeys.wardrobe.pool('char-1', { projectId: null, chatId: null, includeArchived: false })
+  expect(key.slice(0, queryKeys.wardrobe.lists.length)).toEqual([...queryKeys.wardrobe.lists])
 })

@@ -71,7 +71,6 @@ describe('validation failures are 400 (#166)', () => {
   // Phase 4: the remaining hand-validated bodies, each now a schema.
   it.each([
     ['delete-file with no path', () => postMountPointAction(jsonRequest('http://localhost/api/v1/mount-points/mp-1?action=delete-file', 'POST', { path: '  ' }), params('mp-1'))],
-    ['chat file link with a numeric fileId', () => postChatFiles(jsonRequest('http://localhost/api/v1/chats/c1/files?action=link', 'POST', { fileId: 7 }), params('c1'))],
     ['chat attach-mount-file with no path', () => postChatFiles(jsonRequest('http://localhost/api/v1/chats/c1/files?action=attach-mount-file', 'POST', { mountPointId: 'mp-1' }), params('c1'))],
     ['plugin enable with a string', () => putPlugin(jsonRequest('http://localhost/api/v1/plugins/p', 'PUT', { enabled: 'yes' }), { params: Promise.resolve({ name: 'p' }) })],
     ['job with an unknown type', () => postJob(jsonRequest('http://localhost/api/v1/system/jobs', 'POST', { type: 'NOPE', payload: {} }))],

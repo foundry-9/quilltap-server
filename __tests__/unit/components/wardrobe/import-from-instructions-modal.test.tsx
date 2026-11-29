@@ -54,7 +54,7 @@ const PROPOSAL = {
   notes: 'Built round the blazer already on the rail.',
 }
 
-const done = (proposal: unknown = PROPOSAL) => ({ done: true, proposal, provider: 'anthropic', modelName: 'm' })
+const done = (proposal: unknown = PROPOSAL) => ({ kind: 'agentResult', result: { proposal }, provider: 'anthropic', modelName: 'm' })
 
 function sseBody(frames: Array<Record<string, unknown>>) {
   const encoder = new TextEncoder()
@@ -179,7 +179,7 @@ describe('ImportFromInstructionsModal — inputs', () => {
 
 describe('ImportFromInstructionsModal — the run and the review', () => {
   it('POSTs the instructions, toggles, target and profile, then shows the design', async () => {
-    const log = installFetch([[{ toolsDetected: 1, toolNames: ['search_web'], toolArguments: [{ query: 'business dress' }] }, done()]])
+    const log = installFetch([[{ kind: 'toolsDetected', names: ['search_web'], arguments: [{ query: 'business dress' }] }, done()]])
     renderModal()
     await waitFor(() => expect(screen.getByLabelText('Consult the wider web')).toBeChecked())
     await designOnce()
@@ -207,7 +207,7 @@ describe('ImportFromInstructionsModal — the run and the review', () => {
   })
 
   it('shows the error and keeps the instructions when the run fails', async () => {
-    installFetch([[{ error: 'Aurora came back empty-handed.' }]])
+    installFetch([[{ kind: 'error', message: 'Aurora came back empty-handed.', errorType: 'x', details: '' }]])
     renderModal()
     typeInstructions('a grey cloak')
     fireEvent.click(screen.getByRole('button', { name: 'Set Aurora to work' }))

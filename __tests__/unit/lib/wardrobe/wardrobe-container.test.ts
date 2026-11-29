@@ -19,6 +19,7 @@ import {
   wardrobeItemUrl,
   wardrobeReachLabel,
   withWardrobeArchivedParam,
+  characterWardrobePoolUrl,
 } from '@/lib/wardrobe/wardrobe-container'
 
 const CHAR = { scope: 'character' as const, id: 'char-1' }
@@ -116,5 +117,26 @@ describe('wardrobeReachLabel', () => {
 
   it('is null without an origin', () => {
     expect(wardrobeReachLabel(undefined)).toBeNull()
+  })
+})
+
+describe('characterWardrobePoolUrl', () => {
+  it('asks the character route for the merged pool', () => {
+    expect(characterWardrobePoolUrl('c1')).toBe('/api/v1/characters/c1/wardrobe?shared=true')
+  })
+
+  it('names the project tier by project, else by chat, never both', () => {
+    expect(characterWardrobePoolUrl('c1', { projectId: 'p1', chatId: 'chat-1' })).toBe(
+      '/api/v1/characters/c1/wardrobe?shared=true&projectId=p1'
+    )
+    expect(characterWardrobePoolUrl('c1', { chatId: 'chat-1' })).toBe(
+      '/api/v1/characters/c1/wardrobe?shared=true&chatId=chat-1'
+    )
+  })
+
+  it('honours the archived opt-in', () => {
+    expect(characterWardrobePoolUrl('c1', { includeArchived: true })).toBe(
+      '/api/v1/characters/c1/wardrobe?shared=true&includeArchived=true'
+    )
   })
 })

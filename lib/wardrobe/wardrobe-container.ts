@@ -129,40 +129,14 @@ export function containerForListedItem(
 }
 
 /**
- * One readable wardrobe tier: a container's own collection, or (with
- * `groups`) the merged group tier a character reaches, served by
- * `GET /api/v1/characters/[id]/wardrobe?scope=group`.
- */
-export interface WardrobeTier {
-  container: WardrobeContainer
-  /** Character scope only: read the character's group tier instead of their vault. */
-  groups?: boolean
-}
-
-/** Cache identity of a tier — the `tierKey` half of `queryKeys.wardrobe.list`. */
-export function wardrobeTierKey(tier: WardrobeTier): string {
-  return `${encodeWardrobeContainer(tier.container)}${tier.groups ? '|groups' : ''}`
-}
-
-/** Collection URL of a tier, honouring the archived opt-in. */
-export function wardrobeTierUrl(tier: WardrobeTier, opts?: { includeArchived?: boolean }): string {
-  if (!tier.groups) return wardrobeCollectionUrl(tier.container, opts)
-  return withWardrobeArchivedParam(
-    `${baseCollectionUrl(tier.container)}?scope=group`,
-    opts?.includeArchived === true,
-  )
-}
-
-/**
- * Merge tier lists into one pool, nearest first (character > group > project
- * > general); the first copy of an id wins.
+ * Merge tier lists into one pool, nearest first; the first copy of an id
+ * wins. A client-side join for a shared container's own list and its
+ * resolution pool (the container plus General archetypes); a character's
+ * merged view is the server's (`characterWardrobePoolUrl`), never this.
  *
- * Without `includeArchived` this is `mergeWearableTiers`
- * (`lib/wardrobe/wearable-pool.ts`): archived items leave EACH tier before the
- * shadowing, so an archived personal copy never hides a live shared item of
- * the same id. With it (a "Show archived" view, the editor's candidate list,
- * a composite's resolution pool), the full per-tier lists are shadowed as they
- * stand.
+ * Without `includeArchived`, archived items leave EACH tier before the
+ * shadowing, so an archived copy never hides a live item of the same id. With
+ * it, the full per-tier lists are shadowed as they stand.
  */
 export function mergeWardrobeTiers<T extends Pick<WardrobeItem, 'id' | 'archivedAt'>>(
   tiers: ReadonlyArray<readonly T[] | undefined>,
@@ -180,6 +154,26 @@ export function mergeWardrobeTiers<T extends Pick<WardrobeItem, 'id' | 'archived
     }
   }
   return out
+}
+
+/**
+ * A character's merged wardrobe — everything the character can reach, merged
+ * on the server by the wearable pool (own > group > project > General):
+ * `GET /api/v1/characters/[id]/wardrobe?shared=true`. `projectId` names the
+ * project tier directly; otherwise `chatId` lets the server resolve the
+ * chat's project. Honours the archived opt-in like every collection URL.
+ */
+export function characterWardrobePoolUrl(
+  characterId: string,
+  opts?: { projectId?: string | null; chatId?: string | null; includeArchived?: boolean },
+): string {
+  const params = new URLSearchParams({ shared: 'true' })
+  if (opts?.projectId) params.set('projectId', opts.projectId)
+  else if (opts?.chatId) params.set('chatId', opts.chatId)
+  return withWardrobeArchivedParam(
+    `${baseCollectionUrl({ scope: 'character', id: characterId })}?${params.toString()}`,
+    opts?.includeArchived === true,
+  )
 }
 
 /** Serialize a container for use as a `<select>` option value (`scope:id`). */

@@ -33,7 +33,7 @@ Settle each of the seven questions once, in code: one `lib/mount-index/reach.ts`
 
 - The read/shadow layers of the wardrobe and inventory pools (`readSharedTiers`, `loadPoolForLocation`'s "a shared tier sees itself plus General", the unread-mount tracking). Only their ~15 lines of tier gathering change.
 - `scenario-selection.ts:173-205` (a field-precedence chain, project before group, deliberately), `photo-albums.ts` (no group tier, a default save target), `aesthetic.ts` (two tiers), and the instance-wide listers (`listAllEnabledStores`, `everywhere.collectOwners`, `workbench.surveyAttachments`, the Almanack's mount ownership). They are not reach walks.
-- The client hook `useCharacterWardrobeItems`. Its project tier disagrees with the server (official store only vs all links); that is noted for the [browser-family spec](../refactor-4-12-browser-family.md), where the recommendation is to merge on the server as the Inventory already does.
+- The client hook `useCharacterWardrobeItems`. Its project tier disagrees with the server (official store only vs all links); that is noted for the [browser-family spec](refactor-4-12-browser-family.md), where the recommendation is to merge on the server as the Inventory already does.
 
 ## 4. Known state (verified 2026-11-02)
 

@@ -4,7 +4,7 @@
  * POST /api/v1/calliope/[id]/messages - Send a message, get an SSE stream
  * GET  /api/v1/calliope/[id]/messages - Load messages, with her proposals judged against the draft as it now is
  *
- * The stream is the console engine's (`legacyFrameEncoder`, as Brahma's).
+ * The stream is the console engine's stream frames, as Brahma's.
  */
 
 import { NextRequest, NextResponse } from 'next/server';

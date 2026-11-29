@@ -20,8 +20,7 @@ import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
-import { clearMountLinks } from '@/lib/mount-index/orphan-store-reaper';
-import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
+import { LINK_FILE_COLUMNS, LINK_FILE_FROM, mapLinkFileRow, pathEquals } from './doc-mount-link-projection';
 
 export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMountFile> {
   constructor() {
@@ -108,7 +107,7 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
       async (db) => {
         const rows = queryLinks(
           db,
-          'WHERE l.mountPointId = ? AND LOWER(l.relativePath) = LOWER(?)',
+          `WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`,
           [mountPointId, relativePath]
         );
         return rows[0] ?? null;
@@ -117,50 +116,17 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
       { mountPointId, relativePath }
     );
   }
-
-  /**
-   * Bulk delete every link for a mount point with its chunks, GC'ing content
-   * rows no other store links (`clearMountLinks`). Returns the count of links
-   * deleted.
-   */
-  async deleteByMountPointId(mountPointId: string): Promise<number> {
-    return this.withRawDb(
-      0,
-      async (db) => {
-        // Chunks, links, and only the content no other store links (#191).
-        const cleared = db.transaction(() => clearMountLinks(db, mountPointId))();
-        invalidateMountPoint(mountPointId);
-        return cleared.links;
-      },
-      'Error deleting files by mount point ID',
-      { mountPointId },
-      'rethrow'
-    );
-  }
 }
 
 /**
- * Shared helper: SELECT joined link + content rows. Identical projection to
- * DocMountFileLinksRepository.queryJoined but inlined here to keep the
- * facade independent of the link repo's class.
+ * SELECT joined link + content rows through the shared projection, so the
+ * facade answers exactly what the link repository answers.
  */
 function queryLinks(
   db: DatabaseType,
   whereClause: string,
   params: unknown[]
 ): DocMountFileLinkWithContent[] {
-  const sql = `
-    SELECT
-      l.id, l.fileId, l.mountPointId, l.relativePath, l.fileName,
-      l.folderId, l.originalFileName, l.originalMimeType,
-      l.description, l.descriptionUpdatedAt,
-      l.conversionStatus, l.conversionError, l.plainTextLength,
-      l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
-      l.chunkCount, l.lastModified, l.createdAt, l.updatedAt,
-      f.sha256, f.fileSizeBytes, f.fileType, f.source
-    FROM doc_mount_file_links l
-    JOIN doc_mount_files f ON f.id = l.fileId
-    ${whereClause}
-  `;
-  return db.prepare(sql).all(...params) as DocMountFileLinkWithContent[];
+  const sql = `SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} ${whereClause}`;
+  return (db.prepare(sql).all(...params) as Array<Record<string, unknown>>).map(mapLinkFileRow);
 }

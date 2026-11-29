@@ -1,6 +1,6 @@
 # Refactor 4.13 — Client server-state: the remaining hand-rolled reads and writes
 
-**Status:** Implemented (2026-11-11) on `claude/trusting-maxwell-ol20wu`, phases 1–5; outcome and what remains in §9. Browser-verified; **complete** 2026-11-29. Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #170 and #176 and closes the class behind several unfiled findings in §4.2.
+**Status:** Implemented (2026-11-11) on `claude/trusting-maxwell-ol20wu`, phases 1–5; outcome and what remains in §9. Browser-verified; **complete** 2026-11-29. Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #170 and #176 and closes the class behind several unfiled findings in §4.2.
 
 Counts and line numbers are the audit's and will drift. Re-measure before starting.
 

@@ -1,22 +1,21 @@
 /**
  * @jest-environment node
  *
- * The Salon stream-frame module: schema, encoder, parser, seat tags, and the
- * golden streams recorded from the pre-4.12 encoders.
+ * The stream-frame module: schema, encoder, parser, seat tags, and the golden
+ * streams recorded from the pre-4.12 encoders (translated to frames), plus the
+ * one-shot agent surfaces' `agentResult` frames.
  */
 
 import {
   StreamFrameSchema,
   doneLeavesNoReply,
   encodeFrame,
-  legacyFrameEncoder,
   parseFrame,
   seatedFrameEncoder,
   tagFrame,
-  toLegacyBag,
   type StreamFrame,
 } from '@/lib/chat/stream-frames'
-import { GOLDEN_STREAMS, loadFrameStream, loadLegacyStream } from '../../../helpers/salon-stream-golden'
+import { GOLDEN_STREAMS, loadFrameStream } from '../../../helpers/salon-stream-golden'
 
 jest.mock('@/lib/logger', () => ({
   logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
@@ -31,24 +30,32 @@ const payloadOf = (bytes: Uint8Array): string => {
   return text.slice(6, -2)
 }
 
-const allFrames: StreamFrame[] = GOLDEN_STREAMS.flatMap((name) => loadFrameStream(name))
+/** What the one-shot agent surfaces end with; no Salon recording carries one. */
+const agentResultFrames: StreamFrame[] = [
+  {
+    kind: 'agentResult',
+    result: { scenario: 'Rain on the cobbles.', webAvailable: false },
+    provider: 'ANTHROPIC',
+    modelName: 'claude-test',
+    usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+    toolsExecuted: 2,
+  },
+  {
+    kind: 'agentResult',
+    result: { draft: { name: 'The Gilded Lily', aliases: [] }, structured: true },
+  },
+]
 
-describe('golden streams', () => {
-  it('covers every frame kind', () => {
+const allFrames: StreamFrame[] = [
+  ...GOLDEN_STREAMS.flatMap((name) => loadFrameStream(name)),
+  ...agentResultFrames,
+]
+
+describe('frame coverage', () => {
+  it('the golden streams and the agent results cover every frame kind', () => {
     const kinds = new Set(allFrames.map((f) => f.kind))
     const declared = StreamFrameSchema.options.map((o) => o.shape.kind.value)
     expect([...kinds].sort()).toEqual([...declared].sort())
-  })
-
-  it.each(GOLDEN_STREAMS)('%s: toLegacyBag reproduces every recorded bag', (name) => {
-    const legacy = loadLegacyStream(name)
-    expect(loadFrameStream(name).map(toLegacyBag)).toEqual(legacy)
-  })
-
-  it.each(GOLDEN_STREAMS)('%s: a legacy encoder writes the recorded bytes', (name) => {
-    const encoder = legacyFrameEncoder()
-    const legacy = loadLegacyStream(name)
-    expect(loadFrameStream(name).map((f) => JSON.parse(payloadOf(encodeFrame(encoder, f))))).toEqual(legacy)
   })
 })
 
@@ -76,6 +83,12 @@ describe('parseFrame', () => {
   it('rejects a known kind with a missing field', () => {
     expect(parseFrame('{"kind":"handAnswered","participantId":"p","characterName":"Bo"}')).toBeNull()
   })
+
+  it('rejects an agentResult whose result is not an object', () => {
+    expect(parseFrame('{"kind":"agentResult","result":"A scene."}')).toBeNull()
+    expect(parseFrame('{"kind":"agentResult","result":["A scene."]}')).toBeNull()
+    expect(parseFrame('{"kind":"agentResult"}')).toBeNull()
+  })
 })
 
 describe('encodeFrame', () => {
@@ -91,15 +104,11 @@ describe('encodeFrame', () => {
     const tagged = tagFrame(frame, 'p-bo')
     expect(tagged.seat).toEqual({ participantId: 'p-bo', concurrent: true })
     expect(parseFrame(payloadOf(encodeFrame(encoder, frame)))).toEqual(tagged)
-    expect(JSON.parse(payloadOf(encodeFrame(legacyFrameEncoder(), tagged)))).toEqual(toLegacyBag(tagged))
   })
 
-  it('the legacy shape keeps a frame’s own participantId over its seat', () => {
-    const frame: StreamFrame = {
-      kind: 'turnStart', participantId: 'own', characterName: 'Ada', chainDepth: 0,
-      seat: { participantId: 'seat', concurrent: true },
-    }
-    expect(toLegacyBag(frame)).toMatchObject({ turnStart: true, participantId: 'own', concurrent: true })
+  it('a plain encoder writes the frame itself, untagged', () => {
+    const frame: StreamFrame = { kind: 'toolResult', index: 0, name: 'run_sql', success: true, result: [] }
+    expect(JSON.parse(payloadOf(encodeFrame(new TextEncoder(), frame)))).toEqual(frame)
   })
 })
 

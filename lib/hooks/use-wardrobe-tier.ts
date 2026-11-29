@@ -1,16 +1,15 @@
 'use client'
 
 /**
- * One wardrobe tier, read through TanStack Query.
+ * One wardrobe container's own collection, read through TanStack Query.
  *
- * Every wardrobe list on the client is built from this hook: a container's own
- * collection (a character's vault, Quilltap General, a project's store, a
- * group's store) or a character's merged group tier. The key is
- * `queryKeys.wardrobe.list(tierKey, { includeArchived })`, so every list sits
- * under `queryKeys.wardrobe.all` and one prefix invalidation after a mutation
- * reaches them all. Each item carries the `origin` (and `wear`) the server
- * attached; nothing is merged here — the merging hooks
- * (`useCharacterWardrobeItems`, `useWardrobeContainerItems`) compose tiers.
+ * A single-container read: a character's vault, Quilltap General, a project's
+ * store or a group's store, exactly as its `Wardrobe/` folder holds it. The
+ * key is `queryKeys.wardrobe.list(encodeWardrobeContainer(container), {
+ * includeArchived })`, so every list sits under `queryKeys.wardrobe.all` and
+ * one prefix invalidation after a mutation reaches them all. Each item carries
+ * the `origin` (and `wear`) the server attached; nothing is merged here. A
+ * character's merged view is the server's (`useCharacterWardrobeItems`).
  *
  * No polling: every write through a wardrobe location publishes the
  * `wardrobe` realtime topic, which refreshes these lists
@@ -25,10 +24,10 @@ import { useQuery } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { apiFetch } from '@/lib/query/fetcher'
 import {
-  wardrobeTierKey,
-  wardrobeTierUrl,
+  encodeWardrobeContainer,
+  wardrobeCollectionUrl,
+  type WardrobeContainer,
   type WardrobeItemWithOrigin,
-  type WardrobeTier,
 } from '@/lib/wardrobe/wardrobe-container'
 import type { WearAnnotated } from '@/lib/wardrobe/wear-display'
 
@@ -53,18 +52,18 @@ export interface UseWardrobeTierResult {
 }
 
 export function useWardrobeTier(
-  tier: WardrobeTier | null,
+  container: WardrobeContainer | null,
   opts?: UseWardrobeTierOptions,
 ): UseWardrobeTierResult {
   const includeArchived = opts?.includeArchived === true
-  const enabled = tier !== null && opts?.enabled !== false
-  const tierKey = tier ? wardrobeTierKey(tier) : 'none'
-  const url = tier ? wardrobeTierUrl(tier, { includeArchived }) : ''
+  const enabled = container !== null && opts?.enabled !== false
+  const containerKey = container ? encodeWardrobeContainer(container) : 'none'
+  const url = container ? wardrobeCollectionUrl(container, { includeArchived }) : ''
 
-  // `url` is a pure function of `tierKey` + `includeArchived`, both in the key.
-  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- url is left out: it is a pure function of tierKey and includeArchived, both in the key
+  // `url` is a pure function of `containerKey` + `includeArchived`, both in the key.
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- url is left out: it is a pure function of containerKey and includeArchived, both in the key
   const query = useQuery({
-    queryKey: queryKeys.wardrobe.list(tierKey, { includeArchived }),
+    queryKey: queryKeys.wardrobe.list(containerKey, { includeArchived }),
     queryFn: async ({ signal }) => {
       const data = await apiFetch<{ wardrobeItems?: TierItem[] }>(url, { signal })
       return data?.wardrobeItems ?? []
@@ -74,8 +73,8 @@ export function useWardrobeTier(
 
   const error = query.error
   useEffect(() => {
-    if (error) console.warn('[useWardrobeTier] Failed to load wardrobe tier', { tierKey, error })
-  }, [error, tierKey])
+    if (error) console.warn('[useWardrobeTier] Failed to load wardrobe tier', { containerKey, error })
+  }, [error, containerKey])
 
   return {
     items: query.data,

@@ -60,13 +60,14 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Refactor programmes
 
-- [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone (index: [refactor-4-12.md](complete/refactor-4-12.md)) — retired 2026-11-29, except the browser family and the stream frames' Phase 3 (below), which stay open
+- [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone (index: [refactor-4-12.md](complete/refactor-4-12.md)) — complete 2026-11-29
   - [x] one document core for the operator routes and the `doc_*` tools ([spec](complete/refactor-4-12-document-core.md))
   - [X] one image transport budget on the way to a provider ([spec](complete/refactor-4-12-image-transport-budget.md))
   - [x] one tier walk: reach, location and order settled once ([spec](complete/refactor-4-12-tier-walk.md))
-  - [ ] Salon stream frames as a tagged union ([spec](refactor-4-12-salon-stream-frames.md)) — reopened 2026-11-29: Phase 3 open
-  - [ ] the browser family finished, and the `FileBrowser` retirement decisions ([spec](refactor-4-12-browser-family.md)) — reopened 2026-11-29: Phases 4–5 still open
+  - [x] Salon stream frames as a tagged union ([spec](complete/refactor-4-12-salon-stream-frames.md)) — Phase 3 done 2026-11-29: the agent surfaces speak frames, the legacy bag is gone
+  - [x] the browser family finished, and `FileBrowser` retired ([spec](complete/refactor-4-12-browser-family.md)) — Phases 4–5 done 2026-11-29
   - [x] one recursive watcher core under both filesystem watchers ([spec](complete/refactor-4-12-native-watcher-core.md))
+- [x] Refactor 4.13 — eleven specs from the whole-tree audit (index: [refactor-4-13.md](complete/refactor-4-13.md)) — complete 2026-11-29 with the mount-index delete path ([spec](complete/refactor-4-13-mount-index-delete-path.md))
 - [ ] Background jobs in priority lanes — one table ranks every job type into four lanes (foreground, indexing, conversation, backfill) so titles, scene state and images run before memory work and rebuilds run last; the Tasks Queue card shows each task's lane ([spec](jobs-4-15-priority-lanes.md))
 - [x] Refactor — the character repository, the vault and Aurora's writes: one store-backed base; one declarative vault layout table; stable prompt and scenario ids; per-item sub-collection writes; derived strict API schemas; vault health and repair; the startup heal that could blank a vault (#148) ([spec](complete/refactor-character-repository-and-vault.md); projects and groups stay on their own engine — Phase 7's gate failed)
 - [x] Refactor — the Green Room, casting and the opening: `POST /api/v1/chats` returns after casting; dressing, packing, announcing and the greeting run as one stoppable, resumable opening narrated inside the Salon over the chat's own stream; the greeting is a real turn (the Salon's prompt, recall, fallback and finalizer, streamed live); one `seatArrival` for chat start, joins and merges, every arrival announced and drawn; server-side casting defaults and a query-backed, single-mount New Chat dialog ([spec](complete/refactor-green-room-and-opening.md)) — implemented and verified live 2026-11-09

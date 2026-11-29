@@ -19,6 +19,8 @@
  *   diagnostics/<safeFilename>    — capabilities-report exports
  *   restored/<safeFilename>       — backup-restore replay of project-less files
  *   imported/<safeFilename>       — `.qtap` file-library import of project-less files
+ *   recovered/<safeFilename>      — stray files found loose in `files/` and kept
+ *                                   (`lib/files/stray-files.ts`)
  *
  * Returns the same `mount-blob:{mountPointId}:{blobId}` shim the project,
  * character, and Lantern bridges use, so existing `FileStorageManager` read /
@@ -45,7 +47,8 @@ export type UserUploadsSubfolder =
   | 'restored'
   | 'imported'
   | 'uploads'
-  | 'photos';
+  | 'photos'
+  | 'recovered';
 
 /**
  * Look up the global Quilltap Uploads mount, if provisioned. Returns null

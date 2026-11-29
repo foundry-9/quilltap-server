@@ -26,11 +26,6 @@ jest.mock('@/lib/hooks/use-document-stores', () => ({
   useDocumentStoresQuery: () => ({ data: [], isLoading: false }),
 }))
 
-jest.mock('@/components/files/FileBrowser', () => ({
-  __esModule: true,
-  default: () => <div>file browser</div>,
-}))
-
 jest.mock('@/components/document-browser/DocumentStoreBrowser', () => ({
   DocumentStoreBrowser: () => <div>store browser</div>,
 }))
@@ -74,7 +69,7 @@ beforeEach(() => {
 async function openGallery(hidden: boolean) {
   renderWithQuery(
     <ImagesHiddenProvider hidden={hidden}>
-      <LibraryFilePickerModal isOpen onClose={jest.fn()} chatId="chat-1" onFileLinked={jest.fn()} />
+      <LibraryFilePickerModal isOpen onClose={jest.fn()} chatId="chat-1" />
     </ImagesHiddenProvider>
   )
   const dialog = await screen.findByRole('dialog')

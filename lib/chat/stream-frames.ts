@@ -1,6 +1,6 @@
 /**
  * Salon stream frames — the one definition of what a Salon turn's SSE stream
- * carries.
+ * (and every agent surface's that shares its helpers) carries.
  *
  * A Salon turn (send, continue, nudge, Storyteller run, swipe regeneration)
  * streams to the browser as Server-Sent Events. Each `data:` line is one
@@ -25,14 +25,15 @@
  * encoded — by an encoder made with `seatedFrameEncoder` — never by re-reading
  * bytes.
  *
- * The other SSE routes (help chat, the Brahma console, the Scenario Builder,
- * the one-shot tool loop) share some of the Salon's server helpers but keep
- * their older untagged-bag wire shape; they write through an encoder made with
- * `legacyFrameEncoder`, which `encodeFrame` renders with `toLegacyBag`.
+ * The agent surfaces outside the Salon speak frames too: the help chat, the
+ * console engine (the Brahma console and the Calliope assistant), and the
+ * one-shot tool loop with the runs built on it (the Scenario Builder, Atlas
+ * lore, the wardrobe designer). A one-shot run ends with an `agentResult`
+ * frame carrying the surface's own payload, or with an `error` frame.
  *
  * Client-safe: Zod and types only.
  *
- * Design of record: docs/developer/features/refactor-4-12-salon-stream-frames.md
+ * Design of record: docs/developer/features/complete/refactor-4-12-salon-stream-frames.md
  */
 
 import { z } from 'zod'
@@ -151,6 +152,12 @@ export const GreenRoomEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('done') }),
 ])
 export type GreenRoomEvent = z.infer<typeof GreenRoomEventSchema>
+
+/** A one-shot agent run's own result payload; typed by its surface, not re-validated. */
+export type AgentResultPayload = Record<string, unknown>
+const AgentResultPayloadSchema = z.custom<AgentResultPayload>(isObject, {
+  message: 'Expected an agent result object',
+})
 
 /** Every variant may carry a seat tag (concurrent Storyteller turns). */
 const seat = { seat: SeatTagSchema.optional() }
@@ -333,6 +340,22 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('swipeDone'), message: PostedMessageSchema, ...seat }),
   /** The Green Room narrating a chat's opening (D7 of the opening spec). */
   z.object({ kind: z.literal('greenRoom'), greenRoom: GreenRoomEventSchema, ...seat }),
+  /**
+   * A one-shot agent run finished (the Scenario Builder, Atlas lore, the
+   * wardrobe designer). `result` is the surface's own payload — e.g.
+   * `{ scenario, webAvailable }`, `{ draft, structured }`,
+   * `{ proposal, reach }` — which its client reads; `toolsExecuted` counts
+   * the tool calls the run made. Never sent on a Salon turn.
+   */
+  z.object({
+    kind: z.literal('agentResult'),
+    result: AgentResultPayloadSchema,
+    provider: z.string().optional(),
+    modelName: z.string().optional(),
+    usage: UsageSchema.optional(),
+    toolsExecuted: z.number().optional(),
+    ...seat,
+  }),
 ])
 
 export type StreamFrame = z.infer<typeof StreamFrameSchema>
@@ -347,6 +370,7 @@ export type PostedFrame = FrameOf<'posted'>
 export type ToolsDetectedFrame = FrameOf<'toolsDetected'>
 export type ToolResultFrame = FrameOf<'toolResult'>
 export type GreenRoomFrame = FrameOf<'greenRoom'>
+export type AgentResultFrame = FrameOf<'agentResult'>
 
 /** Exhaustiveness guard for `switch (frame.kind)` / `switch (outcome)`. */
 export function assertNever(value: never): never {
@@ -385,16 +409,10 @@ export function tagFrame<F extends StreamFrame>(frame: F, participantId: string)
 // Encoding
 // ---------------------------------------------------------------------------
 
-/** How an encoder renders frames, and which seat (if any) it tags them with. */
+/** Which seat (if any) an encoder tags its frames with. */
 interface EncoderProfile {
-  dialect?: WireDialect
   seat?: string
 }
-
-type WireDialect = 'frames' | 'legacy'
-
-/** What a plain `TextEncoder` renders. */
-const DEFAULT_DIALECT: WireDialect = 'frames'
 
 const ENCODER_PROFILES = new WeakMap<TextEncoder, EncoderProfile>()
 
@@ -409,23 +427,13 @@ export function seatedFrameEncoder(participantId: string): TextEncoder {
   return encoder
 }
 
-/**
- * An encoder that renders frames in the older untagged-bag shape, for the SSE
- * routes outside the Salon (help chat, the Brahma console, the Scenario
- * Builder) whose clients still read that shape. See `toLegacyBag`.
- */
-export function legacyFrameEncoder(): TextEncoder {
-  const encoder = new TextEncoder()
-  ENCODER_PROFILES.set(encoder, { dialect: 'legacy' })
-  return encoder
-}
-
 const validateFrames = process.env.NODE_ENV !== 'production'
 
 /**
- * The only producer of `data: …\n\n` bytes on the Salon turn path. Validates
- * against the schema in development and test (a malformed frame is a server
- * bug, logged and still sent); production skips the check.
+ * The only producer of `data: …\n\n` bytes on the Salon turn path and on the
+ * agent surfaces that share its helpers. Validates against the schema in
+ * development and test (a malformed frame is a server bug, logged and still
+ * sent); production skips the check.
  */
 export function encodeFrame(encoder: TextEncoder, frame: StreamFrame): Uint8Array {
   const profile = ENCODER_PROFILES.get(encoder)
@@ -439,8 +447,7 @@ export function encodeFrame(encoder: TextEncoder, frame: StreamFrame): Uint8Arra
       })
     }
   }
-  const payload = (profile?.dialect ?? DEFAULT_DIALECT) === 'legacy' ? toLegacyBag(tagged) : tagged
-  return encoder.encode(`data: ${JSON.stringify(payload)}\n\n`)
+  return encoder.encode(`data: ${JSON.stringify(tagged)}\n\n`)
 }
 
 // ---------------------------------------------------------------------------
@@ -450,7 +457,7 @@ export function encodeFrame(encoder: TextEncoder, frame: StreamFrame): Uint8Arra
 const reportedKinds = new Set<string>()
 
 /**
- * The client's only parser for a Salon stream's `data:` payload. Returns null
+ * The client's only parser for a frame stream's `data:` payload. Returns null
  * for blank keep-alive payloads, chunking artefacts and anything that is not a
  * known frame — an unknown or malformed kind is logged once and ignored rather
  * than crashing a stream mid-turn.
@@ -475,90 +482,4 @@ export function parseFrame(raw: string): StreamFrame | null {
     })
   }
   return null
-}
-
-// ---------------------------------------------------------------------------
-// The older wire shape
-// ---------------------------------------------------------------------------
-
-/**
- * Render a frame in the untagged-bag shape the Salon used before 4.12 — one
- * object whose flags (`done: true`, `turnStart: true`, …) said what it was.
- * The non-Salon SSE routes still speak it (`legacyFrameEncoder`).
- */
-export function toLegacyBag(frame: StreamFrame): Record<string, unknown> {
-  const bag = legacyBagOf(frame)
-  if (frame.seat) {
-    return { ...bag, participantId: bag.participantId ?? frame.seat.participantId, concurrent: true }
-  }
-  return bag
-}
-
-function legacyBagOf(frame: StreamFrame): Record<string, unknown> {
-  switch (frame.kind) {
-    case 'content': return { content: frame.text }
-    case 'reasoning': return { reasoning: frame.text }
-    case 'status': return { status: frame.status }
-    case 'fileProcessing': return { fileProcessing: frame.info }
-    case 'toolsDetected':
-      return { toolsDetected: frame.names.length, toolNames: frame.names, toolArguments: frame.arguments }
-    case 'toolResult': {
-      const { kind: _kind, seat: _seat, ...toolResult } = frame
-      return { toolResult }
-    }
-    case 'turnStart': {
-      const { kind: _kind, seat: _seat, ...rest } = frame
-      return { turnStart: true, ...rest }
-    }
-    case 'done': {
-      const { kind: _kind, seat: _seat, outcome, ...rest } = frame
-      return { done: true, ...rest, ...legacyOutcomeFlags(outcome) }
-    }
-    case 'turnComplete': {
-      const { kind: _kind, seat: _seat, ...rest } = frame
-      return { turnComplete: true, ...rest }
-    }
-    case 'chainComplete': {
-      const { kind: _kind, seat: _seat, ...rest } = frame
-      return { chainComplete: true, ...rest }
-    }
-    case 'error': {
-      const { kind: _kind, seat: _seat, message, ...rest } = frame
-      return { error: message, ...rest }
-    }
-    case 'pendingExternalTurn': {
-      const { kind: _kind, seat: _seat, ...rest } = frame
-      return { pendingExternalTurn: true, ...rest }
-    }
-    case 'posted': return { [frame.what]: frame.message }
-    case 'storytellerRound': return { storytellerRound: frame.round }
-    case 'storytellerBid': return { storytellerBid: { roundId: frame.roundId, bid: frame.bid } }
-    case 'roundOpen': return { roundOpen: true, roundId: frame.roundId }
-    case 'handAsked': {
-      const { kind: _kind, seat: _seat, ...rest } = frame
-      return { handAsked: true, ...rest }
-    }
-    case 'handAnswered': {
-      const { kind: _kind, seat: _seat, ...rest } = frame
-      return { handAnswered: true, ...rest }
-    }
-    case 'confirmationResult': {
-      const { kind: _kind, seat: _seat, ...confirmationResult } = frame
-      return { confirmationResult }
-    }
-    case 'swipeDone': return { done: true, message: frame.message }
-    case 'greenRoom': return { greenRoom: frame.greenRoom }
-    default: return assertNever(frame)
-  }
-}
-
-function legacyOutcomeFlags(outcome: DoneOutcome): Record<string, true> {
-  switch (outcome) {
-    case 'finished': return {}
-    case 'skipped': return { skipped: true }
-    case 'yielded': return { skipped: true, yielded: true }
-    case 'stopped': return { stopped: true }
-    case 'empty': return { emptyResponse: true }
-    default: return assertNever(outcome)
-  }
 }

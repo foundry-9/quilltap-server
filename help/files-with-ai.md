@@ -36,6 +36,11 @@ The AI's access depends on which document stores are linked to the chat's contex
 - Each character can have its own vault, readable and writable by that character in any chat it joins
 - Contains the character's prompts, scenarios, wardrobe, and personal notes
 
+**The General Shelves** — Files that belong to no project
+
+- The [Files](files.md) page holds what was filed outside of any project; a file there is put before the company by attaching it to the chat (**Attach file from library**, then **General**), whereupon the Librarian announces it with the document attached
+- A file the characters of a project ought to reach unprompted is better moved to that project's store, from its ⋮ menu
+
 **Peer Vaults (read-only, opt-in)** — In multi-character chats
 
 - When the chat's "Shared Vaults" toggle is on, characters can read each other's vaults
@@ -162,7 +167,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 - [The Scriptorium](scriptorium.md) — Document stores, how they work, how to link them
 - [Document Editing Tools](document-editing-tools.md) — Full `doc_*` tool reference
-- [File Management](files.md) — Browse and manage files
+- [Files](files.md) — The general shelves
 - [Uploading Files](file-uploads.md) — Add files to system
 - [Chats](chats.md) — Work with files in conversations
 - [Tools Usage](tools-usage.md) — How tools work in chats
