@@ -35,7 +35,7 @@ export function ImageDescriptionSettings({
   return (
     <SettingsCard
       title="Image Description Profiles"
-      subtitle="When you attach an image to a chat with a provider that doesn't support images (like Ollama, OpenRouter, etc.), this profile describes it in text."
+      subtitle="This profile describes, in text, every image you attach to a chat. A model that cannot see images reads the description in the picture's place, and it is kept with the file for search and the gallery, whatever the chat's own model can do."
     >
       <div className="space-y-4">
         <div>

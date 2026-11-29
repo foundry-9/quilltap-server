@@ -280,7 +280,7 @@ export function ProfileModal({
                 </select>
                 {filteredApiKeys.length === 0 && (
                   <p className="mt-1 qt-text-xs qt-text-secondary">
-                    No {form.formData.provider} API keys found. Add one in the API Keys tab first.
+                    No {form.formData.provider} API keys found. Add one on the Providers card, in the Connections group, first.
                   </p>
                 )}
               </div>

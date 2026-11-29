@@ -190,6 +190,7 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
         open={deleteStoreId !== null}
         onClose={() => setDeleteStoreId(null)}
         onConfirm={handleDelete}
+        isDatabaseBacked={stores.find((store) => store.id === deleteStoreId)?.mountType === 'database'}
       />
 
       <ConvertToDatabaseDialog

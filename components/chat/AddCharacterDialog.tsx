@@ -607,7 +607,7 @@ export default function AddCharacterDialog({
                   How did they join? <span className="qt-text-secondary font-normal">(optional)</span>
                 </label>
                 <p className="qt-text-xs mb-2">
-                  Included in the character&rsquo;s context to explain how they joined the conversation.
+                  The Host tells the newcomer how they came to join &mdash; but only one who arrives without the chat&rsquo;s history. Grant history access above and this note is set aside.
                 </p>
                 <MarkdownLexicalEditor
                   value={joinScenario}

@@ -47,7 +47,7 @@ This is a data wipe. It does not remove your instance or its folders, and it doe
 
 1. Go to **Settings** and open the **Security** group.
 2. Scroll to the **Advanced** divider and find the **Delete All Data** card.
-3. Click **Delete All Data**. A dialog opens and shows what will be deleted, with counts for characters, chats, projects, tags, files, memories, API keys and backups, and a total.
+3. Click **Delete All Data**. A dialog opens and shows what will be deleted, with counts for characters, chats, projects, tags, files, memories, API keys and backup files, and a total.
 4. If archived-character bundles exist, a checkbox offers to keep them. It is ticked by default.
 5. Click **Continue**. The button is disabled if there is nothing to delete.
 6. Type `DELETE` in the box. Typing is converted to capitals. The **Delete Everything** button stays disabled until the box reads `DELETE`.

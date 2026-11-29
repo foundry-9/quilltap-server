@@ -4,6 +4,22 @@
 
 ### 4.15-dev
 
+#### On-screen text corrected in ten places
+
+Text that described behavior Quilltap no longer has. Only the Delete Document Store dialog changes behavior (it now knows the store type); the rest is wording.
+
+- Aurora Abilities, System Transparency off: the character keeps the non-core part of their own vault (Scenarios, Knowledge, Tools, their own folders). Only other characters' vaults and their own root files and managed folders are closed. The text said no vault could be reached.
+- Add Character dialog, "How did they join?": the note is posted only for a character added without history access.
+- Connection Profiles empty state and the embedding profile form: keys are added on the Providers card in the Connections group, not an "API Keys" tab.
+- Project Model Behavior card: the Brahma Console card is under Settings, Games & Tools, not "Chat".
+- Image Description settings: the profile describes every image attached to a chat, whatever the chat's model supports, and the description is kept with the file.
+- Project Characters card, Allow Any Character: the roster also gates the project's Inventory shelf.
+- Story Backgrounds settings: the order is the chat's image profile, this setting, the project default, then the user default. A character's image profile is never consulted.
+- Delete Document Store dialog: for a database-backed store it now says the deletion destroys the only copy. Filesystem and Obsidian stores keep the old line about files on disk.
+- Delete All Data card: it deletes saved backup files. The physical database backups in `data/backups/` are kept, and the card says so. The summary row is labeled "Backup Files".
+- Help welcome card: "Getting Started with Quilltap" opens the `startup-wizard` page, which has that title, not `homepage`.
+- Fixes #375.
+
 #### Autonomous room spend cap is enforced
 
 A room's "Spend cap (USD)" was saved and shown but the run loop never checked it, so a room with only a spend cap ran without limit.

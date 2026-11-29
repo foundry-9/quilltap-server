@@ -51,9 +51,11 @@ export function AbilitiesSection() {
               </p>
               <p className="mt-2">
                 When off, {name} cannot use the <code>self_inventory</code> tool, cannot perceive announcements from
-                the Staff (the Lantern, Aurora, the Librarian, and so on), and cannot reach any character vault &mdash;
-                their own included &mdash; through the document tools. This overrides any chat- or project-level toggle
-                for those three things; turning it on lets those settings have their say.
+                the Staff (the Lantern, Aurora, the Librarian, and so on), and finds every other character&rsquo;s vault
+                closed to the document tools, along with the core of their own: its root-level files and its managed
+                folders (prompts, wardrobe, inventory and the like). The rest of their own vault &mdash; Scenarios,
+                Knowledge, Tools and any folder of their own making &mdash; stays open. This overrides any chat- or
+                project-level toggle for those three things; turning it on lets those settings have their say.
               </p>
             </>
           }
