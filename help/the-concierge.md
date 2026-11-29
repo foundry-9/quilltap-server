@@ -200,11 +200,12 @@ The Lantern's story backgrounds hold a courtesy of their own. By default the pro
 
 - the chat's own image profile is **uncensored** (ticked Uncensored-compatible, or named on the desk);
 - the chat is **Unmoderated** — sent straight to the desk's image profile when the Concierge is on duty and one is named, or otherwise to the chat's usual painter, candidly all the same;
-- you pressed **Try uncensored** on a refused backdrop.
+- you pressed **Try uncensored** on a refused backdrop;
+- an ordinary painter refused the draped version and the Concierge carried the backdrop to the uncensored desk (of which more below).
 
 Where the Concierge vets a character's appearance on the way in (a Moderated chat with the pre-screen on, bound for an ordinary painter), a backdrop gets the gentler treatment: he removes the frank wording but leaves the character as undressed as the story has them, and marks them for the sheet. It is only the `generate_image` tool, whose drafting has no drapery of its own to offer, that still receives a change of clothes.
 
-A refused backdrop in a Moderated chat is carried across the street like any other picture, but it is never *redrafted*: the concealed draft is what goes, merely painted by a less squeamish hand. A refusal buys a second painter, never a franker commission.
+A refused backdrop in a Moderated chat is carried across the street like any other picture, and it is *redrafted* on the way. The sheet was arranged to get past the first painter; the second has no such scruples, so the scene is drawn up afresh for him, plainly, from each character's appearance as the story has it. The image-prompt crafter named on the desk does the redrafting, or your ordinary cheap LLM when none is named; and should that scribe lay down his pen in silence, the desk's uncensored text profile (or, failing one, any connection profile ticked Uncensored-compatible) is handed it instead. Should the redraft come to nothing all the same, the draped original is sent instead — a discreet picture being preferable to none. The chat stays Moderated throughout: one refused backdrop changes one backdrop.
 
 A picture that comes back unexpectedly demure has almost always lost one of two things:
 

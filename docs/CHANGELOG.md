@@ -4,6 +4,20 @@
 
 ### 4.15-dev
 
+#### A refused story background is re-crafted candidly for the uncensored image profile
+
+When a Moderated chat's story background is refused and the Concierge reroutes it to an uncensored image profile, the prompt is now crafted again without the concealment guidance. Before, the understudy was sent the same concealed prompt (draped sheets, occlusion, cleaned appearances) that was written to get past the first provider.
+
+- The re-craft uses the candid prompt guidance (`uncensoredImageTarget: true`), the character appearances as they were before the Concierge's sanitizer ran, and the understudy's provider. It is written by the desk's image-prompt crafter, or by the cheap LLM when none is set.
+- It runs only when the first prompt was concealed. An Unmoderated chat, a chat whose own image profile is uncensored, and "Try uncensored" already craft candidly and are resent unchanged.
+- If that crafter returns nothing or fails, the re-craft is tried once more on the uncensored text understudy (`resolveUncensoredTextUnderstudy`: the desk's text profile, else any uncensored-compatible connection profile). Only an empty or failed response counts; a refusal written out as prose is not detected and would be sent as the prompt.
+- If no crafter produces a prompt, the concealed prompt is sent to the understudy as before.
+- The file's stored prompt and the Lantern's announcement record the prompt the answering provider was sent.
+- The chat's Concierge state does not change. Locked chats and an off-duty Concierge still do not reroute.
+- This reverses the rule from bug 133 and the phase 1 failover spec that a reroute never re-crafts the prompt.
+- Changed: `lib/background-jobs/handlers/story-background.ts`. Tests: `story-background-uncensored-target.test.ts`. Docs: `rules/concierge-and-images.md`, `help/the-concierge.md`, `help/story-backgrounds.md`.
+- Not checked in a running instance.
+
 #### Characters get field guidance on their own core files; others' core files are read-only
 
 A character who reads or changes one of her own managed files through the doc tools is now told what belongs in that file. Before, a character with system transparency could rewrite `manifesto.md` in third person, or put inner motive in `identity.md`, and every later turn read it back that way.
