@@ -53,6 +53,15 @@ function loadPrompts(): SystemPromptData[] {
   return prompts;
 }
 
+/**
+ * The plugin's version, read from the package.json beside this module so the
+ * runtime metadata cannot drift from the package and manifest versions.
+ */
+function loadVersion(): string {
+  const pkg = JSON.parse(readFileSync(join(dirname(__filename), 'package.json'), 'utf-8')) as { version: string };
+  return pkg.version;
+}
+
 // ============================================================================
 // PLUGIN EXPORT
 // ============================================================================
@@ -62,7 +71,7 @@ export const plugin: SystemPromptPlugin = createSystemPromptPlugin({
     pluginId: 'default-system-prompts',
     displayName: 'Default System Prompts',
     description: 'Built-in system prompt templates for various LLM models in companion and romantic categories',
-    version: '1.1.25',
+    version: loadVersion(),
   },
   prompts: loadPrompts(),
 });

@@ -24405,12 +24405,16 @@ function loadPrompts() {
   }
   return prompts;
 }
+function loadVersion() {
+  const pkg = JSON.parse((0, import_node_fs.readFileSync)((0, import_node_path.join)((0, import_node_path.dirname)(__filename), "package.json"), "utf-8"));
+  return pkg.version;
+}
 var plugin = createSystemPromptPlugin({
   metadata: {
     pluginId: "default-system-prompts",
     displayName: "Default System Prompts",
     description: "Built-in system prompt templates for various LLM models in companion and romantic categories",
-    version: "1.1.25"
+    version: loadVersion()
   },
   prompts: loadPrompts()
 });

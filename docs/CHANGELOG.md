@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Default System Prompts plugin reports its real version
+
+The plugin's runtime metadata hardcoded version 1.1.25 while `package.json` and `manifest.json` said 1.1.39. The metadata version is now read from the plugin's `package.json` at load, so it cannot drift. Plugin version 1.1.40. Fixes #370. Changed: `plugins/dist/qtap-plugin-default-system-prompts/`.
+
 #### The plugin on/off switch is saved
 
 The switch in Settings > Plugins only changed the in-memory plugin registry. After a restart every plugin went back to its manifest default.
