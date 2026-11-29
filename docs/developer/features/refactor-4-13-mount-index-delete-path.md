@@ -2,6 +2,8 @@
 
 **Status:** Proposed (2026-11-10), written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #189 and #191 by construction.
 
+> **Still open (checked 2026-11-29).** The two bugs were fixed by targeted changes. `deleteWithGC` now drops chunks explicitly (#189), `deleteByMountPointId` in the documents repository skips content linked from other stores (#191), and `doc_delete_blob` now calls `assertCharacterMayWrite`. The consolidation this spec proposes has not happened. `deleteByMountPointAndPath` (`doc-mount-blobs.repository.ts`), which `doc_delete_blob` calls, still matches the path with exact `=`, drops no chunks, does not dissolve a link group and does not invalidate the mount, so a blob deleted that way can leave chunks that still reach search. There is no `removeLinkTx`.
+
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 
 ## 1. The problem

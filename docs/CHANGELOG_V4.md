@@ -1372,7 +1372,7 @@ Some vision models reject a request that carries more than four images. A Salon 
 
 #### Prompt trust, part two: "the probation"
 
-Long-running companion characters kept the user's persona on probation. They tallied the persona's slips, attached terms to their own yes, corrected small things, told the user what they "really" meant, and never finished forgiving. Design: `docs/developer/features/prompt-trust-the-probation.md`.
+Long-running companion characters kept the user's persona on probation. They tallied the persona's slips, attached terms to their own yes, corrected small things, told the user what they "really" meant, and never finished forgiving. Design: `docs/developer/features/complete/prompt-trust-the-probation.md`.
 
 - Generators (`lib/services/character-field-semantics.ts`):
   - `COMPANION_TRUST_DISPOSITION` no longer says the character "remembers the times {{user}} was right as readily as the times they slipped." Models read that as an instruction to keep a ledger.

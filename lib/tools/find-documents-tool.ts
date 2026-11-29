@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tool definition for the research kit's `find_documents`
- * (docs/developer/features/research-kit.md §5.3). Finds files across every
+ * (docs/developer/features/complete/research-kit.md §5.3). Finds files across every
  * store in reach by what they say, what they are called, or both: one ranked
  * entry per distinct file, with up to three matching lines.
  *

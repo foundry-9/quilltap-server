@@ -2,7 +2,7 @@
  * Mechanism 7 of the probation spec: offenses were extracted at 0.85–0.95 and
  * the later forgiveness had no rule, so a character's book filled with hurts
  * and no resolutions. These tests lock the repair instructions into every body
- * that reads seat lines. See docs/developer/features/prompt-trust-the-probation.md §9.
+ * that reads seat lines. See docs/developer/features/complete/prompt-trust-the-probation.md §9.
  *
  * As with the consent regression beside it, this proves the instruction is
  * sent, not that a model obeys it — the live eval (§11.2) measures that.

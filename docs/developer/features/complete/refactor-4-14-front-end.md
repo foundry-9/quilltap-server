@@ -1,6 +1,6 @@
 # Refactor 4.14 — the front-end pass
 
-**Status:** Implemented 2026-11-27 on `bugfix`, against `HEAD` = 3d2a39482. `npx tsc`, `npm run lint` and `npm run test:unit` pass. Not yet checked in a browser (§6). This page is the record: what was built, what changed for a user, what was examined and left alone, and the bugs the audit filed. It follows the shape of the [4.13 set](refactor-4-13.md), but the work was done in one pass rather than spec by spec.
+**Status:** Implemented 2026-11-27 on `bugfix`, against `HEAD` = 3d2a39482. `npx tsc`, `npm run lint` and `npm run test:unit` pass. Checked in a browser (§6); **complete** 2026-11-29. This page is the record: what was built, what changed for a user, what was examined and left alone, and the bugs the audit filed. It follows the shape of the [4.13 set](../refactor-4-13.md), but the work was done in one pass rather than spec by spec.
 
 The brief: a full refactor of the client (`app/` outside `app/api`, `components/`, `hooks/`, `lib/hooks`, `lib/query`; about 186,000 lines) to the house standards — single source of truth, DRY, SRP, KISS, YAGNI, dead code, stubs, `qt-*` classes — with the bugs found on the way filed as issues rather than fixed.
 
@@ -78,7 +78,7 @@ So the next reader does not redo the survey.
 - **`getAvatarSrc` in `components/ui/Avatar.tsx` and `ProfileEditSection`**: a different precedence from `characterAvatarSrc`; reconciling them changes output.
 - **`components/` importing from `app/aurora/[id]/hooks/`** (`mergePhysicalDescription`, `useCharacter`): inverted; they could move to `lib/`.
 - **Decisions, not refactors:** the title order in the Inventory and the Wardrobe (#312); "container from dialog context" spelled three ways across the item dialogs; what "Re-extract memories" means (#242); the default connection profile in the four remaining dialogs (#246).
-- **`FileBrowser`'s retirement** ([browser-family](refactor-4-12-browser-family.md) phase 5) is still open, with a new fact: `app/prospero/[id]/components/FilesCard.tsx` and `components/document-browser/DocumentViewer.tsx` import `components/files/*`, and `useProjectFileUpload` still posts to `/api/v1/files?action=upload`, so the folder cannot be deleted wholesale.
+- **`FileBrowser`'s retirement** ([browser-family](../refactor-4-12-browser-family.md) phase 5) is still open, with a new fact: `app/prospero/[id]/components/FilesCard.tsx` and `components/document-browser/DocumentViewer.tsx` import `components/files/*`, and `useProjectFileUpload` still posts to `/api/v1/files?action=upload`, so the folder cannot be deleted wholesale.
 - **Refuted on verification:** scroll-to-message missing unrendered rows (the virtualizer's overscan keeps them mounted); a standalone document losing edits on tab close (the close guard and blur flush them); a `qtap://self/` address from Document Mode; a failed scan writing a status the server did not record; the optimizer stuck on progress; an unhandled rejection in the Storyteller board. Real but too narrow to file: the plugin name mismatch on uninstall; a cleared die field pinning a face.
 
 ## 6. Still owed

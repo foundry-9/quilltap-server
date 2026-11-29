@@ -1,6 +1,6 @@
 # The research kit: instance-wide lookup tools and research discipline
 
-Status: **implemented** 2026-11-18 in 4.14-dev, phases 1–6 (see §15, *As built*). First live evaluation on V4test 2026-11-19 (§16). No pre-kit baseline was run on V4test, and Friday-scale prompt sizes are untested.
+Status: **implemented** 2026-11-18 in 4.14-dev, phases 1–6 (see §15, *As built*); **complete** 2026-11-29. First live evaluation on V4test 2026-11-19 (§16). No pre-kit baseline was run on V4test, and Friday-scale prompt sizes are untested.
 
 Brahma and the three builders (Scenario Builder, New Entry from Lore, Import from Instructions) all answer the same kind of request: *find what this instance already knows, then answer or draft*. On a year-old instance they do it slowly and with a great deal of second-guessing, mostly on the cheaper models. This spec gives those surfaces tools shaped for looking everywhere, one shared set of research instructions written for the weakest model that will read them, and loop-side guards that end a search the prompt failed to end.
 

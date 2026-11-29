@@ -28,7 +28,7 @@ Read before changing how a chat is created, how a turn is run, what goes into a 
 
 ## Established facts
 
-**An established fact is recognised and framed only by `lib/chat/established-fact.ts`.** The frame is applied at read time and never stored, and no model-facing text names "Deus Ex Machina" (a test scans every exported string). Both kinds — a seat line (`isEstablishedFact` on a USER row, set only by `recordOperatorPost`) and a machine fact (a public Host row, `systemKind: 'established-fact'`, written by `postEstablishedFact`) — are framed in history by `frameEstablishedFacts`, bypass the history-access cut, and are repeated once by the trailing `buildEstablishedFactReminder`. A new transcript-from-raw-events path frames them through the same module. Design of record: [features/deus-ex-machina.md](../features/deus-ex-machina.md).
+**An established fact is recognised and framed only by `lib/chat/established-fact.ts`.** The frame is applied at read time and never stored, and no model-facing text names "Deus Ex Machina" (a test scans every exported string). Both kinds — a seat line (`isEstablishedFact` on a USER row, set only by `recordOperatorPost`) and a machine fact (a public Host row, `systemKind: 'established-fact'`, written by `postEstablishedFact`) — are framed in history by `frameEstablishedFacts`, bypass the history-access cut, and are repeated once by the trailing `buildEstablishedFactReminder`. A new transcript-from-raw-events path frames them through the same module. Design of record: [features/deus-ex-machina.md](../features/complete/deus-ex-machina.md).
 
 ## Character progressions: `lib/progressions/`
 

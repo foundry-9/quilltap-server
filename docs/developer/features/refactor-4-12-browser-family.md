@@ -1,6 +1,8 @@
 # Refactor 4.12 — The browser family, finished: the remaining Wardrobe / Inventory pairs and the last legacy browser
 
-**Status:** Phases 1–3 done (2026-11-03). Phases 4 and 5 are unblocked: the tier walk (spec 4) settled the project tier, and specs 7 and 2 are done. Proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md). Sequel to the six-phase [folder browser](complete/folder-browser.md), whose own "left for later" list this picks up. The server-side tier resolver (`location.ts` ×3) is the [tier-walk spec](complete/refactor-4-12-tier-walk.md)'s family A and is not repeated here.
+> **Reopened 2026-11-29.** The rest of the 4.12 set is retired in [complete/refactor-4-12.md](complete/refactor-4-12.md), but this spec's Phases 4–5 still matter. Both are still in the code: the Wardrobe still merges its four tier queries in the browser (`lib/hooks/use-character-wardrobe-items.ts`) instead of on the server (§4.3), and `FileBrowser` still backs `/files` and the attachment picker. [Refactor 4.14](complete/refactor-4-14-front-end.md) also lists the retirement as still open.
+
+**Status:** Phases 1–3 done (2026-11-03). Phases 4 and 5 are unblocked: the tier walk (spec 4) settled the project tier, and specs 7 and 2 are done. Proposed 2026-11-02. Part of the [4.12 refactor set](complete/refactor-4-12.md). Sequel to the six-phase [folder browser](complete/folder-browser.md), whose own "left for later" list this picks up. The server-side tier resolver (`location.ts` ×3) is the [tier-walk spec](complete/refactor-4-12-tier-walk.md)'s family A and is not repeated here.
 
 ## 1. The problem
 

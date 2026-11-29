@@ -23,7 +23,7 @@
  * Client-safe: no server imports.
  *
  * Design of record: docs/developer/features/complete/character-kind-and-roleplay-defaults.md
- * (the story section and the recall rule: docs/developer/features/roleplay-character-latitude.md)
+ * (the story section and the recall rule: docs/developer/features/complete/roleplay-character-latitude.md)
  */
 
 export const CHARACTER_KINDS = ['roleplay', 'assistant'] as const

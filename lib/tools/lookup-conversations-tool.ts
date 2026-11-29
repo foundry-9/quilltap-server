@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tool definition for the research kit's `lookup_conversations`
- * (docs/developer/features/research-kit.md §5.5). Finds conversations, not
+ * (docs/developer/features/complete/research-kit.md §5.5). Finds conversations, not
  * lines: by words in the title or summary, who took part and when — or one
  * conversation in full (its summary and an outline).
  *

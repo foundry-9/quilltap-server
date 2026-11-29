@@ -1,7 +1,7 @@
 /**
  * Stated particulars: what a story character told others as fact, and what a
  * Carina answerer answered, recorded as the telling so it can be told the
- * same way later (docs/developer/features/roleplay-character-latitude.md §13).
+ * same way later (docs/developer/features/complete/roleplay-character-latitude.md §13).
  *
  *  - Who is asked: every Carina answer; a roleplay character an LLM plays;
  *    never an assistant's ordinary turn or a human-played seat.

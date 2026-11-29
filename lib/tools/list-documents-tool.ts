@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tool definition for the research kit's `list_documents`
- * (docs/developer/features/research-kit.md §5.4). Shows what a store or
+ * (docs/developer/features/complete/research-kit.md §5.4). Shows what a store or
  * folder holds without flooding the context — big and picture folders are
  * one line each — or, with no `store`, the stores in reach.
  *

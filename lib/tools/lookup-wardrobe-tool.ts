@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tool definitions for the research kit's `lookup_wardrobe` and
- * `lookup_atlas` (docs/developer/features/research-kit.md §5.7) — the two
+ * `lookup_atlas` (docs/developer/features/complete/research-kit.md §5.7) — the two
  * questions that recur in the logs: what someone can wear, and what an Atlas
  * entry says.
  *

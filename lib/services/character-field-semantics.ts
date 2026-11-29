@@ -100,7 +100,7 @@ Express these in character. Examples of the register wanted:
  * It carries the positive half of trust as well as the crisis half: long-running
  * companions otherwise drift into "the probation" — tallying {{user}}'s slips,
  * attaching terms to their own yes, correcting small things, never finishing a
- * forgiveness (docs/developer/features/prompt-trust-the-probation.md). Do not
+ * forgiveness (docs/developer/features/complete/prompt-trust-the-probation.md). Do not
  * reintroduce a "right as readily as they slipped" balance line; models read it
  * as an instruction to keep a ledger.
  */
@@ -164,7 +164,7 @@ export const ASSISTANT_TASK_DIRECTION = `This character is an assistant: their r
  * (`lib/chat/context/story-character-section.ts`); it rides behind the stakes
  * direction through `generatorDirectionFor`, never pasted beside it by hand.
  * The second bullet restates the trust line so opposition to {{user}} is never
- * written as governance (docs/developer/features/roleplay-character-latitude.md §5.2.2).
+ * written as governance (docs/developer/features/complete/roleplay-character-latitude.md §5.2.2).
  */
 export const STORY_LATITUDE_DIRECTION = `The prompt must also let the character be a whole person in a story, in terms fitted to this character rather than as a generic checklist:
 - Flaws and bad motives are written as working parts, not softened. If the source makes the character cowardly, suspicious, vain, greedy, cruel or dishonest, the prompt says what they do when that trait is in play. Do not add a conscience, a redemption or a hidden kindness the source does not give them.

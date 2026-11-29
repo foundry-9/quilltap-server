@@ -1,6 +1,6 @@
 # Refactor 4.13 — One stream lifecycle in the Salon, then the SalonView split
 
-**Status:** Implemented (2026-11-11) on `claude/youthful-feynman-kmj4hc`; browser verification (§7) not yet done. Proposed 2026-11-10 against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #172 by construction and #173 on the way. This is the follow-up the 4.12 set deferred: "`useSSEStreaming` at 1,831 lines and `SalonView` at 2,343: splitting them is desirable, but the bag protocol is what prevents it." The [stream-frames spec](refactor-4-12-salon-stream-frames.md) is done, so the split is unblocked.
+**Status:** Implemented (2026-11-11) on `claude/youthful-feynman-kmj4hc`; browser-verified (§7); **complete** 2026-11-29. Proposed 2026-11-10 against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #172 by construction and #173 on the way. This is the follow-up the 4.12 set deferred: "`useSSEStreaming` at 1,831 lines and `SalonView` at 2,343: splitting them is desirable, but the bag protocol is what prevents it." The [stream-frames spec](../refactor-4-12-salon-stream-frames.md) is done, so the split is unblocked.
 
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 
@@ -85,7 +85,7 @@ The stream hook's return bag shapes most of SalonView, so this comes second.
 | `useMessageReveal` | search and reveal, `:1508-1653` | about 145 lines |
 | effects sorted by owner | the block of 13 effects at `:982-1350` | moves into the hooks that own each concern |
 
-Sidebar props: `components/providers/chat-context.tsx` exists but `ChatProvider` is never mounted, so `useChatContext()` always returns its empty fallback (see the [dead-code list](complete/refactor-4-13-dead-code-and-leftovers.md)). Either mount it in SalonView carrying a `ChatActions` value for the 13 pass-through props, or delete the provider and the hook. Decision 2 below.
+Sidebar props: `components/providers/chat-context.tsx` exists but `ChatProvider` is never mounted, so `useChatContext()` always returns its empty fallback (see the [dead-code list](refactor-4-13-dead-code-and-leftovers.md)). Either mount it in SalonView carrying a `ChatActions` value for the 13 pass-through props, or delete the provider and the hook. Decision 2 below.
 
 ## 6. Phases
 

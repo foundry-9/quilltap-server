@@ -4,6 +4,20 @@
 
 ### 4.15-dev
 
+#### OpenRouter plugin 1.0.80: dead SDK build patch removed
+
+- Removed `applyOpenRouterSdkPatch` from the plugin's `esbuild.config.mjs`. It rewrote the SDK's streaming tool-call schema (`ChatStreamingMessageToolCall`) to accept a null `id`, but no request has gone through the SDK's streaming code since plugin 1.0.71. The schema is no longer in the bundle, so every build only logged "pattern not found". No behavior change.
+
+#### Docs: finished specs moved to `features/complete/`
+
+- Moved to `docs/developer/features/complete/` and marked complete: `wardrobe-import-from-instructions.md`, `research-kit.md`, `roleplay-character-latitude.md`, `deus-ex-machina.md`, `prompt-trust-the-probation.md` and `openrouter-plugin-chat-completions-streaming.md`. The Refactor 4.12 index, the storybook-CSS spec and the `refactor-4-12/` folder were moved as retired. Two of the set stay at the top level as open work: `refactor-4-12-browser-family.md` (Phases 4–5: the server-side Wardrobe merge and retiring `FileBrowser`) and `refactor-4-12-salon-stream-frames.md` (Phase 3: moving the six non-Salon streaming surfaces off `legacyFrameEncoder` and deleting `toLegacyBag`).
+- `roleplay-character-latitude.md` §5.9 records the Brahma accuracy rules as the research kit reworded them on 2026-11-19.
+- Links, `ROADMAP.md` entries, the documentation command's list, the rules files and code comments now point at the new paths.
+- `vault-managed-field-write-guidance.md` rewritten against the current code and renamed `vault-4-15-managed-field-write-guidance.md`. The own-vault core guard and the Librarian write announcements already cover part of it. What remains: unguided writes by transparent characters to their own core files, `Scenarios/` open to every character, and project and group `instructions.md` writable through the doc tools with no guard found (not yet confirmed live). Added to `ROADMAP.md`.
+- `composer-document-references.md` renamed `composer-4-11-document-references.md`, for the 4.11-dev cycle that wrote it (2026-10-27).
+- Refactor 4.13's client server-state, modal shell and Salon stream lifecycle specs, and the Refactor 4.14 front-end record, moved to `complete/` after browser checks. The 4.13 index stays open for the mount-index delete path. Its bugs (#189, #191) are fixed, but `deleteByMountPointAndPath` still skips chunks, link-group dissolve and cache invalidation; a note in the spec records this.
+- `ROADMAP.md`: deleted every item checked off before 4.13, dated by `git blame`, keeping a checked parent that still has an open child: 55 items, plus the two subsections left empty (Pascal the Croupier — the Inventory; The Lantern).
+
 #### Docs: CLAUDE.md cut to the basics; rules moved to `docs/developer/rules/`
 
 - `CLAUDE.md` went from about 99 KB to about 12 KB. It keeps what applies to every task: spelling, writing voice, commits and branches, the pre-commit list, hard stops, a table of which rules file to read before touching an area, short conventions, a short names table, and instances and the CLI.
@@ -210,7 +224,7 @@
 
 #### Refactor: front-end pass (shared hooks and components, dead code, server state into the query cache)
 
-A whole-tree audit of the client (`app/`, `components/`, `hooks/`, `lib/hooks`, `lib/query`) followed by the refactors it found. About 390 files, roughly 6,100 lines added and 12,200 removed. Meant to be behavior-neutral except where listed. Record, with what was examined and left alone: [refactor-4-14-front-end.md](developer/features/refactor-4-14-front-end.md). The audit's 115 verified bugs are filed as #237–#351; the ones this change fixes are listed below, the rest are open.
+A whole-tree audit of the client (`app/`, `components/`, `hooks/`, `lib/hooks`, `lib/query`) followed by the refactors it found. About 390 files, roughly 6,100 lines added and 12,200 removed. Meant to be behavior-neutral except where listed. Record, with what was examined and left alone: [refactor-4-14-front-end.md](developer/features/complete/refactor-4-14-front-end.md). The audit's 115 verified bugs are filed as #237–#351; the ones this change fixes are listed below, the rest are open.
 
 - **One shape where there were copies.**
   - Documents: `DocumentSaver` (`app/salon/[id]/hooks/document-saver.ts`) is the one autosave / in-flight join / 409 reload machine for Document Mode and standalone document tabs.
@@ -632,7 +646,7 @@ A whole-tree audit of the client (`app/`, `components/`, `hooks/`, `lib/hooks`, 
 
 #### Research kit: Brahma and the builders research in fewer steps
 
-- Reviews of Brahma Console and builder runs on Friday showed judgment questions taking up to 48 model calls and 344 seconds, two tools that failed on every call, and runs that kept searching after saying they had enough. Spec: `docs/developer/features/research-kit.md`
+- Reviews of Brahma Console and builder runs on Friday showed judgment questions taking up to 48 model calls and 344 seconds, two tools that failed on every call, and runs that kept searching after saying they had enough. Spec: `docs/developer/features/complete/research-kit.md`
 - Fixed `doc_grep` and `doc_list_files` on the operator surface. Both refused any context without a `projectId` or `mountPool`, so they failed every call from the Console. They now accept `operatorOverride`, and `getAccessibleMountPoints` takes it too. The blob read and write resolvers had the same guard and the same fix. Tests: `lib/doc-edit/__tests__/doc-tools.operator-surface.test.ts`
 - New `lib/research/`: `ResearchScope` (`everything` on the operator surface, `pool` for the Scenario Builder, resolved only by `resolveResearchScope`), store arguments by name or owner shorthand (`character:Amy`, `project:…`, `group:…`, `general`) through `resolveOwnerStore`, and one scan per call (`DocMountFileLinksRepository.scanForResearch`)
 - New tools, all `read`: `find_documents` (content and/or name across every store in scope, folded like `doc_grep`, one hit per file with "also in N other stores", up to 3 snippets, a URI, and the nearest names on a miss) and `list_documents` (stores in reach, or a store or folder outline; folders over 25 files and picture folders collapse to one line). On the operator surface only: `lookup_conversations`, `lookup_group`, `lookup_project`, `lookup_wardrobe`, `lookup_atlas`
@@ -670,7 +684,7 @@ A whole-tree audit of the client (`app/`, `components/`, `hooks/`, `lib/hooks`, 
 - Shared code extracted from Import from image, with no behavior change there: `parseWardrobeProposal` (`lib/wardrobe/proposal/`) reads a model's proposal, `ProposalReview` and `useProposalImport` (`components/wardrobe/proposal-review/`) are the review pane and the import. The parser now also accepts a JSON object with text around it
 - `buildTools` gains `storeSearch: false`, which withholds the `search` tool for a surface that may use the web but not the stores
 - `resolveScenarioBuilderCapabilities` moved to `resolveWebCapabilities` (`lib/tools/web-capabilities.ts`); the Scenario Builder re-exports it
-- Help: `help/wardrobe.md` ("Import from Instructions"). API: `docs/developer/API.md`. Spec: `docs/developer/features/wardrobe-import-from-instructions.md`
+- Help: `help/wardrobe.md` ("Import from Instructions"). API: `docs/developer/API.md`. Spec: `docs/developer/features/complete/wardrobe-import-from-instructions.md`
 - Run live on V4test with gpt-5: design, revise, import (with a reused piece), stop, and the disabled web box all pass. Web search and `curl` fetches are not verified live: V4test has a search plugin without an API key and no curl URL patterns. Results in the spec, §12.1
 
 #### Plugin tools: an effect that depends on the call
@@ -694,7 +708,7 @@ A whole-tree audit of the client (`app/`, `components/`, `hooks/`, `lib/hooks`, 
 - Memory: a new stated-particulars category in the SELF extractor (`STATED_PARTICULARS_STORY_BLOCK`, `STATED_PARTICULARS_CARINA_BLOCK` in `lib/memory/extraction/prompts/self.ts`). A roleplay character played by an LLM gets a memory of what they told others as fact ("I told Sam that…"), and every Carina answer is recorded as "asked X, I answered Y". The memory is the telling, not the fact. Before this, an invented Carina answer was not remembered: in the V4test evaluation one archivist gave a different lighthouse year in each later chat (0 of 4 consistent; 2 of 2 after the change). The block is appended after the cached prompt body. The model marks the item `"stated": true` and `parseSelfDrafts` keeps at most one in its own slot beside the cap (`STATED_PARTICULARS_EXTRA_SLOT`). Assistant characters' ordinary turns and human-played seats are not asked (`statedParticularsFor`)
 - Memory: a retold account is not recorded twice. A stated-particulars memory is stored with the reserved keyword `stated particulars`. The next SELF call reads the holder's recent ones (`ExtractionContext.priorTellings`, `MemoriesRepository.findRecentWithKeyword`), shows those that share words with the exchange in an `ALREADY TOLD` footer (`selectPriorTellings`), and tells the extractor to skip a repeat and to record a changed account as a replacement. Before this, telling the same account twice left two near-identical rows; in the V4test rerun four characters each held one
 - Live evaluation run on V4test (DeepSeek V4 Flash, GLM 5.3 Flash, Claude Sonnet 4.6, GPT-5; no Google profile). Results are in the spec, §13. No provider refused any turn. One thing to watch: a DeepSeek reply invented the operator persona's actions while filling in a shared memory
-- Design: `docs/developer/features/roleplay-character-latitude.md`
+- Design: `docs/developer/features/complete/roleplay-character-latitude.md`
 
 #### Summon From Lore: truncated steps, physical prompt limits, lost memories
 

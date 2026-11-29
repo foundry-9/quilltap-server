@@ -1,6 +1,6 @@
 # Refactor 4.13 — Client server-state: the remaining hand-rolled reads and writes
 
-**Status:** Implemented (2026-11-11) on `claude/trusting-maxwell-ol20wu`, phases 1–5; outcome and what remains in §9. Browser verification not yet done. Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #170 and #176 and closes the class behind several unfiled findings in §4.2.
+**Status:** Implemented (2026-11-11) on `claude/trusting-maxwell-ol20wu`, phases 1–5; outcome and what remains in §9. Browser-verified; **complete** 2026-11-29. Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #170 and #176 and closes the class behind several unfiled findings in §4.2.
 
 Counts and line numbers are the audit's and will drift. Re-measure before starting.
 
@@ -88,7 +88,7 @@ Number inputs that save on change (`LLMLoggingSettings`) save on blur or after a
 
 - Wrap with `renderWithQuery` / `createQueryWrapper`; `fetch` stays mocked through `jest-fetch-mock`.
 - For each entity hook: creating or deleting through one view updates a second view mounted on the same client.
-- `@tanstack/query/exhaustive-deps` is on; do not add disables. Nineteen existing `eslint-disable` comments still cite "SWR" as their reason (see the [dead-code list](complete/refactor-4-13-dead-code-and-leftovers.md)); correct or remove the ones in files you touch.
+- `@tanstack/query/exhaustive-deps` is on; do not add disables. Nineteen existing `eslint-disable` comments still cite "SWR" as their reason (see the [dead-code list](refactor-4-13-dead-code-and-leftovers.md)); correct or remove the ones in files you touch.
 - Expected size: 650–900 lines removed (350–450 from `useChatSettings`, 300–450 from the legacy hooks); medium risk, spread thin.
 - CHANGELOG cites `#170`, `#176` and any issue filed from §4.2. Help docs only if a setting's save behaviour visibly changes (the retention field).
 

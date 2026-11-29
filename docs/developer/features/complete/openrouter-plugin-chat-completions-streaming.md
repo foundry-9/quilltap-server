@@ -1,6 +1,6 @@
 # OpenRouter plugin — one Chat Completions path, no `callModel()`
 
-**Status:** Phases 0–2 done 2026-11-05 (OpenRouter plugin 1.0.71), live-verified on V4test (§10). Phase 3 is deferred until Phase 1 has been live. Fixes [foundry-9/quilltap-server#145](https://github.com/foundry-9/quilltap-server/issues/145).
+**Status:** Phases 0–2 done 2026-11-05 (OpenRouter plugin 1.0.71), live-verified on V4test (§10). Phase 3 effectively landed 2026-11-07 in plugin 1.0.72 (`819fc9c82`): every send now uses `buildChatCompletionsBody`, and `chat.send()` is gone. The SDK is used only for `models.list` and the key check. The last Phase 3 item, deleting `applyOpenRouterSdkPatch` from `esbuild.config.mjs`, was done 2026-11-29 in plugin 1.0.80. **Complete** 2026-11-29. Fixes [foundry-9/quilltap-server#145](https://github.com/foundry-9/quilltap-server/issues/145).
 
 ## 1. The problem
 

@@ -1,6 +1,6 @@
 # Refactor 4.12 — The theme-storybook mirror is generated, not hand-written
 
-> **Retired 2026-11-16.** `@quilltap/theme-storybook` was removed by [Calliope Live, Spec K](complete/calliope-live-spec-k-convergence.md). The compiled `qt-components.css`, `generate:storybook-css` and the `check-storybook-css` gate are gone; the compile step lives on as `scripts/lib/qt-components-css.mjs`, which compiles `app/styles/qt-components/` in memory for Calliope's styled-by table (`npm run generate:theme-styled-by`). The rest of this document is history.
+> **Retired 2026-11-16.** `@quilltap/theme-storybook` was removed by [Calliope Live, Spec K](calliope-live-spec-k-convergence.md). The compiled `qt-components.css`, `generate:storybook-css` and the `check-storybook-css` gate are gone; the compile step lives on as `scripts/lib/qt-components-css.mjs`, which compiles `app/styles/qt-components/` in memory for Calliope's styled-by table (`npm run generate:theme-styled-by`). The rest of this document is history.
 
 **Status:** Phases 1 and 2 implemented (2026-11-02); Phase 3 not started. Decisions taken: the package publishes at release (a `publish-theme-storybook` job in `release.yml`), and storybook-only rules are dropped. Report: [refactor-4-12/storybook-css-diff.md](refactor-4-12/storybook-css-diff.md). Originally proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md). Touches `packages/theme-storybook`, so the publish rule in CLAUDE.md applies to the first shipping change.
 
@@ -95,7 +95,7 @@ The "port the whole family" and "mirror faithfully, including quirks" sentences 
 
 ## 6. Phases
 
-**Phase 1 — Generator and report (no package change).** Write the generator and the gate. Run the generator to a scratch path, not the package. Produce `docs/developer/features/refactor-4-12/storybook-css-diff.md`: a selector-level diff between the generated output and the hand copy (missing, orphaned, differing declarations). Hand the report to the human. Nothing published.
+**Phase 1 — Generator and report (no package change).** Write the generator and the gate. Run the generator to a scratch path, not the package. Produce `docs/developer/features/complete/refactor-4-12/storybook-css-diff.md`: a selector-level diff between the generated output and the hand copy (missing, orphaned, differing declarations). Hand the report to the human. Nothing published.
 
 **Phase 2 — Cutover.** Move the `@theme inline` block to `app/styles/theme-tokens.css`. Replace the mirror with the generated file. Fix `Tabs.tsx`. Add the gate to `npm run lint`. Bump theme-storybook's patch version; the human publishes; commit. Update CLAUDE.md, `packages/theme-storybook/README.md` (the file is generated; what it contains) and `docs/developer/THEMING.md` or wherever the mirror rule is repeated (grep `qt-components.css` in `docs/`).
 

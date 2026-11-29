@@ -12,7 +12,7 @@ the last phase. Read, before starting:
   should say about her" and the styled-by table
   ([calliope-live-spec-j-calliope.md](calliope-live-spec-j-calliope.md));
 - the design of the generated Storybook CSS
-  ([refactor-4-12-storybook-css-generated.md](../refactor-4-12-storybook-css-generated.md))
+  ([refactor-4-12-storybook-css-generated.md](refactor-4-12-storybook-css-generated.md))
   and its code: `scripts/lib/storybook-css.mjs`,
   `scripts/generate-storybook-css.mjs`, `scripts/check-storybook-css.mjs`;
 - `packages/theme-storybook/` and `packages/create-quilltap-theme/` as they

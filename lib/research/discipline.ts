@@ -15,7 +15,7 @@
  *
  * Model-facing, so plain English: the house voice does not apply.
  *
- * Design of record: docs/developer/features/research-kit.md
+ * Design of record: docs/developer/features/complete/research-kit.md
  *
  * @module lib/research/discipline
  */

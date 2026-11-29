@@ -1,6 +1,6 @@
 # Feature: Deus Ex Machina — established facts in the Salon
 
-**Status:** Implemented in 4.12-dev (2026-10-29). Live verification on V4test (§Verification) outstanding. Design agreed with the operator on 2026-10-30. See [As built](#as-built) for the few places the code differs from the text below.
+**Status:** Implemented in 4.12-dev (2026-10-29). **Complete** 2026-11-29. Design agreed with the operator on 2026-10-30. See [As built](#as-built) for the few places the code differs from the text below.
 
 The operator gains two ways to declare something **true** in a Salon chat:
 

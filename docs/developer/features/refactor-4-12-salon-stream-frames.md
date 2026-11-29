@@ -1,6 +1,8 @@
 # Refactor 4.12 — Salon stream frames as a tagged union
 
-**Status:** Phases 1 and 2 implemented (2026-11-03); Phase 3 (follow-ups) not started. Decisions taken: `posted` is one kind; validation is off in production. See §10 for where the build departs from the design. Originally proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md). No schema, API path or help change; the wire format of one SSE stream changes shape, and client and server ship together.
+> **Reopened 2026-11-29.** The rest of the 4.12 set is retired in [complete/refactor-4-12.md](complete/refactor-4-12.md). Phases 1–2 stand as built, and Phase 3 is open again: the help chat, the Brahma console, the Scenario Builder, the one-shot tool loop, Atlas lore and the wardrobe designer still write the old bag through `legacyFrameEncoder`. Each should move to `parseFrame`, and `toLegacyBag` goes with the last one. Newer surfaces kept adopting the legacy encoder, so the old format has been growing.
+
+**Status:** Phases 1 and 2 implemented (2026-11-03); Phase 3 (follow-ups) not started. Decisions taken: `posted` is one kind; validation is off in production. See §10 for where the build departs from the design. Originally proposed 2026-11-02. Part of the [4.12 refactor set](complete/refactor-4-12.md). No schema, API path or help change; the wire format of one SSE stream changes shape, and client and server ship together.
 
 ## 1. The problem
 

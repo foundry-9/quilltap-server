@@ -1,6 +1,6 @@
 # Refactor 4.12 — One tier walk: reach, location and order settled once
 
-**Status:** Done (2026-11-03), all five phases; §5.1 confirmed by the human as proposed. See §9 for what landed and where it departs from the plan. Proposed 2026-11-02. Part of the [4.12 refactor set](../refactor-4-12.md). The line savings are moderate (about 250–350 of roughly 1,200 tier-related lines); the reason to do it is that the sites disagree about what a character can reach, and two GET routes provision stores because of it.
+**Status:** Done (2026-11-03), all five phases; §5.1 confirmed by the human as proposed. See §9 for what landed and where it departs from the plan. Proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md). The line savings are moderate (about 250–350 of roughly 1,200 tier-related lines); the reason to do it is that the sites disagree about what a character can reach, and two GET routes provision stores because of it.
 
 ## 1. The problem
 

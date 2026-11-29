@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tool definitions for the research kit's `lookup_group` and
- * `lookup_project` (docs/developer/features/research-kit.md §5.6). One call
+ * `lookup_project` (docs/developer/features/complete/research-kit.md §5.6). One call
  * each answers "who is in this group / project, and what is in its store".
  *
  * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),

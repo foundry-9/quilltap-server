@@ -389,4 +389,4 @@ CLAUDE.md chokepoint entry; what follows is where the build departed from §3–
 
 ## Later: Import from instructions (4.14-dev)
 
-Aurora designs pieces and an outfit from a written brief; see [wardrobe-import-from-instructions.md](../wardrobe-import-from-instructions.md). It added the shared proposal parser (`lib/wardrobe/proposal/`) and the shared review pane and import routine (`components/wardrobe/proposal-review/`), which Import from Image now uses too.
+Aurora designs pieces and an outfit from a written brief; see [wardrobe-import-from-instructions.md](wardrobe-import-from-instructions.md). It added the shared proposal parser (`lib/wardrobe/proposal/`) and the shared review pane and import routine (`components/wardrobe/proposal-review/`), which Import from Image now uses too.

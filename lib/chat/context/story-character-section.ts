@@ -24,7 +24,7 @@
  * character is ("if you are afraid") — never an instruction to behave worse
  * than written.
  *
- * Design of record: docs/developer/features/roleplay-character-latitude.md
+ * Design of record: docs/developer/features/complete/roleplay-character-latitude.md
  */
 
 import { characterKindPolicy } from '@/lib/characters/kind'

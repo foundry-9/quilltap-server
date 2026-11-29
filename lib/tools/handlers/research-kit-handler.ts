@@ -1,5 +1,5 @@
 /**
- * Research kit tool handlers (docs/developer/features/research-kit.md §5).
+ * Research kit tool handlers (docs/developer/features/complete/research-kit.md §5).
  *
  * Thin callers of `lib/research/`: each validates its input against the
  * tool's Zod schema, resolves the scope from the tool context
