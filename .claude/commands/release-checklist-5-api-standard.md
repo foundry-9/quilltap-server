@@ -19,7 +19,7 @@ If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to wo
    find app/api -name 'route.ts' | grep -vE 'app/api/v1/|app/api/health|app/api/plugin-routes|app/api/themes/'
    ```
 2. For each **new or changed** route since the last release, confirm it:
-   - Lives under `/api/v1/` with the collection/item/system shape from CLAUDE.md.
+   - Lives under `/api/v1/` with the collection/item/system shape from [api-and-security.md](../../docs/developer/rules/api-and-security.md).
    - Uses `createContextHandler` / `withContext` from `@/lib/api/middleware`.
    - Uses `withActionDispatch` / `withCollectionActionDispatch` / `dispatchAction` for non-CRUD verbs via `?action=` rather than per-action route segments, and never reads `getActionParam` / `searchParams.get('action')` by hand — an unknown action must be a 400, never a fall-through to the default CRUD verb.
    - Uses response helpers from `@/lib/api/responses` (`successResponse`, `badRequest`, `notFound`, …).

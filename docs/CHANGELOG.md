@@ -4,6 +4,13 @@
 
 ### 4.15-dev
 
+#### Docs: CLAUDE.md cut to the basics; rules moved to `docs/developer/rules/`
+
+- `CLAUDE.md` went from about 99 KB to about 12 KB. It keeps what applies to every task: spelling, writing voice, commits and branches, the pre-commit list, hard stops, a table of which rules file to read before touching an area, short conventions, a short names table, and instances and the CLI.
+- The chokepoint list and the subsystem sections moved, text unchanged, into `docs/developer/rules/`, one file per area with a heading per rule: `memory.md`, `salon-turn.md`, `tools-and-consoles.md`, `characters.md`, `concierge-and-images.md`, `document-stores.md`, `item-families.md`, `api-and-security.md`, `data-and-jobs.md`, `frontend.md`, `themes.md`, `platform.md`, `workflow.md`. `README.md` there is the index.
+- The full feature-names table and the staff-sender avatar rules moved to `docs/developer/GLOSSARY.md`.
+- A new rule or chokepoint now goes in its area's file under `docs/developer/rules/`, not in `CLAUDE.md`. The documentation command, `DEVELOPMENT.md` and release checklists 4, 5, 8 and 15 point at the new files.
+
 #### Run Tool: pick from lists instead of typing; Give to… in the Inventory dialog
 
 - The Run Tool dialog now offers a list wherever a built-in tool's parameter has a known set of values, resolved for the character the tool runs as: the other characters in the chat, the character's own objects (per tool: givable, equippable, carried, archetypes), reachable wardrobe items and worn items, outfit history, mailbox letters, recent memories, reachable document stores and files, open documents, chat and album images, state paths, custom tools, conversations, terminal sessions, and `help_navigate` pages. `inventory_give` is now two dropdowns.
