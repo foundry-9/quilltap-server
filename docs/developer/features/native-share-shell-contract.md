@@ -1,6 +1,6 @@
 # Native share: the shell's contract
 
-Status: **built, not yet checked by hand** 2026-11-30 (quilltap-server 4.15-dev; quilltap-shell 4.2.8, uncommitted). Both sides type-check and the server side is unit-tested; the §8 hand checklist has not been walked. This page is for whoever builds the share capability in [quilltap-shell](https://github.com/foundry-9/quilltap-shell). It says what the shell must supply, what the page sends, and how the two behave together. Read it on its own; it does not depend on the server's code. File references to the shell are to quilltap-shell 4.2.7 (`486e2e8`).
+Status: **built, not yet checked by hand** 2026-11-30 (quilltap-server 4.15-dev; quilltap-shell 4.2.8, `1e3abfa`). Both sides type-check and the server side is unit-tested; the §8 hand checklist has not been walked. This page is for whoever builds the share capability in [quilltap-shell](https://github.com/foundry-9/quilltap-shell). It says what the shell must supply, what the page sends, and how the two behave together. Read it on its own; it does not depend on the server's code. File references to the shell are to quilltap-shell 4.2.7 (`486e2e8`).
 
 ---
 
@@ -181,15 +181,15 @@ Docker and remote modes need nothing extra. The shell downloads from the same or
 
 ## 8. Checklist for the shell's implementation
 
-- [ ] `preload.ts` exposes `share` on macOS only; the method calls `ipcRenderer.invoke('app:share', payload)`.
-- [ ] `app:share` answers only the main window, refuses an empty payload, more than 10 files and any file URL off the app's origin.
-- [ ] File URLs are fetched with the main window's `session.fetch` and streamed to disk.
-- [ ] Filenames are made safe; a missing one comes from `Content-Disposition`, then the URL.
-- [ ] Files land in `<temp>/quilltap-share/<uuid>/`; the folder is swept at start, at quit, and for entries over an hour old.
-- [ ] The menu opens at `anchor` (scaled by the zoom factor) or at the cursor.
-- [ ] The image context menu gains **Share…** on macOS, by the table in §5.
-- [ ] `NATIVE_SHARE` is in `SHELL_CAPABILITIES` on macOS only.
-- [ ] `CLAUDE.md`, `README.md` and `CHANGELOG.md` are updated; `npm run typecheck` passes.
+- [x] `preload.ts` exposes `share` on macOS only; the method calls `ipcRenderer.invoke('app:share', payload)`.
+- [x] `app:share` answers only the main window, refuses an empty payload, more than 10 files and any file URL off the app's origin.
+- [x] File URLs are fetched with the main window's `session.fetch` and streamed to disk.
+- [x] Filenames are made safe; a missing one comes from `Content-Disposition`, then the URL.
+- [x] Files land in `<temp>/quilltap-share/<uuid>/`; the folder is swept at start, at quit, and for entries over an hour old.
+- [x] The menu opens at `anchor` (scaled by the zoom factor) or at the cursor.
+- [x] The image context menu gains **Share…** on macOS, by the table in §5.
+- [x] `NATIVE_SHARE` is in `SHELL_CAPABILITIES` on macOS only.
+- [x] `CLAUDE.md`, `README.md` and `CHANGELOG.md` are updated; `npm run typecheck` passes.
 
 To check it by hand on macOS, with `npm run electron:dev` against a server that has Share:
 
