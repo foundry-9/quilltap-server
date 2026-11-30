@@ -281,6 +281,7 @@ export async function uploadChatFile(
         userId,
         projectId,
         linkedTo,
+        chatId,
         textDetection.isPlainText
       );
     }
@@ -329,6 +330,7 @@ export async function uploadChatFile(
     userId,
     projectId || undefined,
     linkedTo,
+    chatId,
     textDetection.isPlainText
   );
 }
@@ -340,6 +342,11 @@ export async function uploadChatFile(
  * caller has already run the bridge's transcode (bug 117). The hash is passed
  * in only so a bridge that disagrees can be caught below; the bridge's own
  * answer is what reaches the row.
+ *
+ * `chatId` is the chat the file was uploaded to. It rides down to the image
+ * auto-describe so that chat's Concierge state governs the uncensored vision
+ * fallback: without it a Locked or exempt chat was treated as Moderated and
+ * the image could be sent to the desk's vision profile (#381).
  */
 async function uploadFileToProject(
   buffer: Buffer,
@@ -350,6 +357,7 @@ async function uploadFileToProject(
   userId: string,
   projectId: string | undefined,
   linkedTo: string[],
+  chatId: string,
   isPlainText?: boolean
 ): Promise<ChatFileUploadResult> {
   const repos = getRepositories();
@@ -425,7 +433,12 @@ async function uploadFileToProject(
   // takes 5-15s; running it inline would block the upload response. Failures
   // are logged inside the orchestrator — the upload still succeeds.
   if (category === 'IMAGE') {
-    void autoDescribeChatImageAttachment({ fileEntryId: fileEntry.id, userId, repos })
+    logger.debug('Auto-describing chat image upload', {
+      module: 'chat-files-v2',
+      fileId: fileEntry.id,
+      chatId,
+    });
+    void autoDescribeChatImageAttachment({ fileEntryId: fileEntry.id, userId, chatId, repos })
       .catch(err => {
         logger.warn('Auto-describe failed for chat image upload', {
           module: 'chat-files-v2',

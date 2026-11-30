@@ -4,6 +4,12 @@
 
 ### 4.15-dev
 
+#### Chat image uploads respect the chat's Concierge state
+
+When an image was uploaded to a chat, the automatic description ran without the chat id, so the Concierge policy was resolved as if the chat were Moderated. With an uncensored vision profile set on the desk, a refused description could be retried on that profile even in a Locked chat, or a help or Console chat the Concierge does not cover, sending the image to a provider the user had excluded for that chat.
+
+`uploadChatFile` now passes the chat id down to `autoDescribeChatImageAttachment`, so a Locked or exempt chat has an empty desk and no uncensored fallback is tried. Moderated and Unmoderated chats behave as before. Fixes #381. Changed: `lib/chat-files-v2.ts`. Test: `chat-files-v2-stored-sha256.test.ts`.
+
 #### Uncensored Desk vision picker says "None", not "Auto-detect"
 
 The Vision profile picker's empty choice was labeled "Auto-detect (first uncensored-compatible vision profile)", but the vision fallback never picks a profile by itself: it runs only when one is named, by design, since it sends the image to another provider. The empty choice now reads "None (a refused description stays refused)" and the help line says a profile must be named. The text and image pickers do auto-detect and are unchanged. No behavior change. Fixes #380. Changed: `components/settings/concierge-settings/UncensoredDeskCard.tsx`, `help/the-concierge.md`, `help/chat-settings-ai-services.md`.
