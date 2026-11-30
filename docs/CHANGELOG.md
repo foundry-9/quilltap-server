@@ -4,6 +4,11 @@
 
 ### 4.15-dev
 
+#### Spec: researched consults and the `file` effect for custom tools
+
+- New proposed spec, `docs/developer/features/pascal-researched-consult.md` (not implemented). A custom tool's `llm` block may declare `research` with a `chat` or `instance` reach and be answered by a read-only research loop that sees the conversation and invents consistently with what the stores establish. A new `file` effect files an answer as a document in a store. A consult nothing reads is skipped.
+- Listed in `docs/developer/features/ROADMAP.md` and `.claude/commands/update-documentation.md`.
+
 #### Lint: document-reference menu ID registered as a marker
 
 - `qt-doc-reference-typeahead-listbox` (the document-reference menu's listbox `id`) added to `MARKERS` in `scripts/check-qt-classes.mjs`, matching the mention menu's entry, so `npm run lint` passes again
