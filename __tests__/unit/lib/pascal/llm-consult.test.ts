@@ -34,12 +34,19 @@ jest.mock('@/lib/services/dangerous-content/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(() => false),
 }))
 
+// The research loop is its own module with its own tests; here only the
+// dispatch to it is under test.
+jest.mock('@/lib/pascal/llm-research', () => ({
+  researchConsult: jest.fn(),
+}))
+
 import { buildCustomToolLlmInvoker, CONSULT_TIMEOUT_MS } from '@/lib/pascal/llm-consult'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
+import { researchConsult } from '@/lib/pascal/llm-research'
 
 const mockRepos = getRepositories as jest.Mock
 const mockGetCheap = getCheapLLMProvider as jest.Mock
@@ -48,6 +55,7 @@ const mockExecute = executeCheapLLMTask as jest.Mock
 const mockResolveConcierge = resolveConciergeSettings as jest.Mock
 const POLICY = { routeDirect: true, source: 'global' }
 const mockShouldUseUncensoredRoute = shouldUseUncensoredRoute as jest.Mock
+const mockResearch = researchConsult as jest.Mock
 
 type AnyRecord = Record<string, unknown>
 
@@ -279,5 +287,74 @@ describe('buildCustomToolLlmInvoker — the timeout', () => {
     await invoke('prompt')
 
     expect(jest.getTimerCount()).toBe(0)
+  })
+})
+
+describe('buildCustomToolLlmInvoker — dispatch by mode', () => {
+  const CONTEXT = {
+    userId: 'u1',
+    chatId: 'chat-1',
+    characterId: 'char-1',
+    callerParticipantId: 'seat-1',
+    invokedBy: 'llm' as const,
+    tool: { name: 'archive_query', title: 'The Archive' },
+  }
+
+  it('sends a consult with a research reach to the research loop, with the whole context', async () => {
+    mockResearch.mockResolvedValue({
+      ok: true,
+      output: 'Researched.',
+      provider: 'anthropic',
+      model: 'big',
+      research: { reach: 'instance', toolsExecuted: 3 },
+    })
+    const invoke = buildCustomToolLlmInvoker(CONTEXT)
+
+    await expect(invoke('Who signed it?', { maxOutputChars: 1500, research: 'instance' })).resolves.toEqual({
+      ok: true,
+      output: 'Researched.',
+      provider: 'anthropic',
+      model: 'big',
+      research: { reach: 'instance', toolsExecuted: 3 },
+    })
+    expect(mockResearch).toHaveBeenCalledWith(CONTEXT, 'Who signed it?', { maxOutputChars: 1500, research: 'instance' })
+    // The cheap utility model is never asked to run a tool loop.
+    expect(mockExecute).not.toHaveBeenCalled()
+  })
+
+  it('keeps a consult with no research on the plain path, with no framing of ours', async () => {
+    const invoke = buildCustomToolLlmInvoker(CONTEXT)
+
+    await invoke('Who signed it?', { maxOutputChars: 1500 })
+
+    expect(mockResearch).not.toHaveBeenCalled()
+    expect(mockExecute.mock.calls[0][1]).toEqual([{ role: 'user', content: 'Who signed it?' }])
+  })
+
+  it('contains a research loop that throws: the failure becomes a reason', async () => {
+    mockResearch.mockRejectedValue(new Error('the stores caught fire'))
+    const invoke = buildCustomToolLlmInvoker(CONTEXT)
+
+    await expect(invoke('Who signed it?', { maxOutputChars: 1500, research: 'chat' })).resolves.toEqual({
+      ok: false,
+      reason: 'the stores caught fire',
+    })
+  })
+
+  it('does not put the plain consult\u2019s 60-second clock on a research loop, which keeps its own', async () => {
+    jest.useFakeTimers()
+    try {
+      let finish: (value: unknown) => void = () => {}
+      mockResearch.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+      const invoke = buildCustomToolLlmInvoker(CONTEXT)
+      const pending = invoke('Who signed it?', { maxOutputChars: 1500, research: 'instance' })
+
+      await jest.advanceTimersByTimeAsync(CONSULT_TIMEOUT_MS + 5_000)
+      finish({ ok: true, output: 'Slow, but here.' })
+
+      await expect(pending).resolves.toEqual({ ok: true, output: 'Slow, but here.' })
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

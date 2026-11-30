@@ -31,7 +31,7 @@ import {
   type ResolvedEffect,
 } from '@/lib/pascal/custom-tools';
 import { parseDiceNotation } from '@/lib/pascal/dice-notation';
-import type { QtapCustomTool } from '@/lib/pascal/custom-tool.types';
+import { displayTitle, effectKindOf, type QtapCustomTool } from '@/lib/pascal/custom-tool.types';
 import { buildCustomToolLlmInvoker } from '@/lib/pascal/llm-consult';
 import { interventionEligibility } from '@/lib/pascal/intervention/eligibility';
 import {
@@ -69,13 +69,7 @@ const HANDLER = 'api.v1.chats.custom-tools.interventions';
 
 function effectView(definition: QtapCustomTool, effect: ResolvedEffect): InterventionEffectView {
   const authored = definition.effects?.[effect.index];
-  const kind: InterventionEffectView['kind'] = authored?.wardrobe
-    ? 'wardrobe'
-    : authored?.inventory
-      ? 'inventory'
-      : authored?.log !== undefined
-        ? 'log'
-        : 'write';
+  const kind: InterventionEffectView['kind'] = (authored ? effectKindOf(authored) : null) ?? 'write';
   const label =
     kind === 'write'
       ? (authored?.target ?? 'write')
@@ -83,12 +77,15 @@ function effectView(definition: QtapCustomTool, effect: ResolvedEffect): Interve
         ? `wardrobe ${authored?.wardrobe?.action ?? ''}`.trim()
         : kind === 'inventory'
           ? `inventory ${authored?.inventory?.action ?? ''}`.trim()
-          : 'log';
+          : kind === 'file'
+            ? `file → ${authored?.file?.store}: ${authored?.file?.folder}`
+            : 'log';
   const base = { index: effect.index, kind, label };
   if (!isApplicableEffect(effect)) return { ...base, fired: false, skipped: effect.skipped };
   if ('value' in effect) return { ...base, fired: true, value: effect.value };
   if ('wardrobe' in effect) return { ...base, fired: true, items: effect.wardrobe.items };
   if ('inventory' in effect) return { ...base, fired: true, items: effect.inventory.items };
+  if ('file' in effect) return { ...base, fired: true, title: effect.file.title, content: effect.file.content };
   return { ...base, fired: true, log: effect.log };
 }
 
@@ -112,6 +109,7 @@ function runView(definition: QtapCustomTool, run: CustomToolRunResult, presentat
     visibility: presentation.visibility,
     announcer: presentation.announcer,
     ...(run.llm ? { llm: { ok: run.llm.ok, output: run.llm.output, prompt: run.llm.prompt } } : {}),
+    ...(run.llmSkipped ? { llmSkipped: true } : {}),
     effects: (run.effects ?? []).map((effect) => effectView(definition, effect)),
   };
 }
@@ -279,10 +277,19 @@ export async function handleInterventionReask(
   try {
     const before = await recompute(pending, overrides);
     const prompt = before.promptNow ?? pending.definition.llm.prompt;
+    // Posed the way the run's own consult was: the same seat's view of the
+    // conversation, and the same character's reach, for a researched one.
     const consult = await poseLlmConsult(
       pending.definition,
       prompt,
-      buildCustomToolLlmInvoker({ userId: ctx.user.id, chatId: id }),
+      buildCustomToolLlmInvoker({
+        userId: ctx.user.id,
+        chatId: id,
+        characterId: pending.characterId,
+        callerParticipantId: pending.callerParticipantId,
+        invokedBy: pending.entrance,
+        tool: { name: pending.definition.name, title: displayTitle(pending.definition) },
+      }),
     );
     if (!addConsult(pending.id, consult)) return conflict('That run has already been settled');
     logger.debug('Custom tool hold re-asked', {
@@ -290,7 +297,8 @@ export async function handleInterventionReask(
       chatId: id,
       holdId: pending.id,
       ok: consult.ok,
-      reasks: pending.consults.length - 1,
+      research: pending.definition.llm.research ?? null,
+      reasks: Math.max(0, pending.consults.length - (pending.baseline.llm ? 1 : 0)),
     });
     const after = await recompute(pending, overrides);
     return successResponse({

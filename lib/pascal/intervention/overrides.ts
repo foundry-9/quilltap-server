@@ -36,6 +36,9 @@ export const EffectPinSchema = z.strictObject({
   value: LiteralSchema.optional(),
   items: z.array(z.string().max(400)).max(16).optional(),
   log: z.string().max(MAX_OVERRIDE_MESSAGE_LENGTH).optional(),
+  /** A filing's title and content, taken literally. A rendered title may quote the answer, so it gets the same room. */
+  title: z.string().max(MAX_OVERRIDE_MESSAGE_LENGTH).optional(),
+  content: z.string().max(MAX_OVERRIDE_MESSAGE_LENGTH).optional(),
 });
 
 export const InterventionOverridesSchema = z.strictObject({

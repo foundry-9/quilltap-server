@@ -53,12 +53,22 @@
     "round": true
   },
   "llm": {
-    "prompt": "A lockpicking attempt on {{params.label}} scored {{value}} against a ceiling of {{params.ceiling}} (raw draw {{roll}}). In one word, YES or NO: was it elegant? — Demonstrates the llm consult: this prompt is rendered with the same placeholders a message takes ({{llm}} excepted — the oracle cannot quote an answer it has not yet given) and posed to the instance's cheap utility model once per run, after the roll and before the outcome table.",
+    "research": "chat",
+    "prompt": "A lockpicking attempt on {{params.label}} scored {{value}} against a ceiling of {{params.ceiling}} (raw draw {{roll}}). In one word, YES or NO: was it elegant? — Demonstrates the llm consult: this prompt is rendered with the same placeholders a message takes ({{llm}} excepted — the oracle cannot quote an answer it has not yet given) and posed once per run, after the roll and before the outcome table. Also demonstrates `research`: with it, the answer is researched, read-only, by the Brahma inline model, which is shown the conversation the tool was run from. \"chat\" looks in the document stores the character who ran the tool can already read; \"instance\" looks across the whole instance, and whatever it finds may appear in the posted answer, so the reach is always stated. A researched consult can take minutes. DELETE the `research` line for the plain consult — one question to the instance's cheap utility model, with no context but this prompt — which is all a one-word verdict like this one needs.",
     "errorMessage": "The oracle of locks is not answering today. (Demonstrates errorMessage: the consult's output when the call fails — the author's words, never the provider's. The technical failure reason goes to the roll record and the logs, not the fiction.)"
   },
   "effects": [
     { "when": { "outcome": { "eq": "failure" } }, "wardrobe": { "action": "take_off", "items": ["{{params.gloves}}"] } },
-    { "when": { "outcome": { "eq": "failure" } }, "log": "{{character}} failed to force the lock on {{params.label}} (rolled {{value}})." }
+    { "when": { "outcome": { "eq": "failure" } }, "log": "{{character}} failed to force the lock on {{params.label}} (rolled {{value}})." },
+    {
+      "when": { "outcome": { "eq": "success" }, "llm": { "ok": true } },
+      "file": {
+        "store": "project",
+        "folder": "Locks Forced",
+        "title": "{{params.label}}",
+        "content": "{{character}} forced {{params.label}} at a score of {{value}}. The oracle on whether it was elegant: {{llm}}\n\n(Demonstrates the file effect: one document written into a store when the effect fires. `store` is project (the chat's project), character (the rolling character's vault) or general (Quilltap General); `folder` is written literally and takes no placeholders; `title` and `content` are templates like a log line. The engine names the file — date, cleaned title, four random characters — so a filing never overwrites anything. The condition asks for ok: true so a failed consult's errorMessage is never put on file. A filing that cannot land, such as project in a chat with no project, is skipped and the roll stands.)"
+      }
+    }
   ],
   "outcomes": [
     {

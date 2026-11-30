@@ -45,6 +45,7 @@ import type { AttachedFile } from './types'
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { countEstablishedFacts, frameEstablishedFacts, isEstablishedFact } from '@/lib/chat/established-fact';
 import { frameIncomingWhispers } from '@/lib/chat/context/whisper-privacy';
+import { chatIsOpaqueAnywhere } from '@/lib/chat/context/opaque-anywhere';
 import {
   buildTurnDocReferences,
   collectDocReferenceSources,
@@ -1096,18 +1097,11 @@ export async function buildMessageContext(
   // Doc-side gates on `character.systemTransparency` (self_inventory tool
   // availability, peer-vault visibility in doc_* handlers) remain per-character
   // and are unrelated to this swap.
-  const llmParticipants = chat.participants.filter(
-    p => p.controlledBy !== 'user' && p.status !== 'removed'
-  )
   let isOpaqueAnywhere: boolean
   if (isMultiCharacter && participantCharacters) {
-    isOpaqueAnywhere = llmParticipants.some(p => {
-      const c = participantCharacters.get(p.characterId)
-      // Unknown character record → treat as opaque (safer default — better to
-      // hide Staff names from one transparent companion than to leak them to
-      // an opaque one whose record didn't load).
-      return !c || c.systemTransparency !== true
-    })
+    // The rule itself — which seats count, and that an unknown character
+    // record reads as opaque — is `chatIsOpaqueAnywhere`'s.
+    isOpaqueAnywhere = chatIsOpaqueAnywhere(chat.participants, id => participantCharacters.get(id))
   } else {
     // Single-character mode: the only LLM-controlled non-user character is
     // `character` itself.

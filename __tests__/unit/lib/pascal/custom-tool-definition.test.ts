@@ -23,6 +23,10 @@ import {
   MAX_EFFECTS,
   KNOWN_TOP_LEVEL_KEYS,
   MAX_WHEN_GROUPS,
+  MAX_FILE_FOLDER_LENGTH,
+  effectKindOf,
+  fileFolderProblems,
+  isFileEffect,
 } from '@/lib/pascal/custom-tool.types'
 
 import mirror from '@/public/schemas/qtap-custom-tool.schema.json'
@@ -51,6 +55,7 @@ function withWhen(when: unknown, extra: Record<string, unknown> = {}) {
 const NUM_PARAM = { parameters: { scale: { type: 'number', default: 1 } } }
 const STR_PARAM = { parameters: { material: { type: 'string', default: 'brass' } } }
 const LLM_BLOCK = { llm: { prompt: 'Answer YES or NO: is {{value}} auspicious?', errorMessage: 'The wire went dead.' } }
+const FILE_EFFECT = { file: { store: 'project', folder: 'Archive Answers', title: 'A question', content: 'An answer.' } }
 
 /**
  * The rejection an author would actually read on the load-error badge — the
@@ -311,7 +316,7 @@ describe('effects — wardrobe gestures', () => {
     expect(
       rejection(withEffects([{ target: 'state.x', value: 1, wardrobe: { action: 'clear_slot', slot: 'hair' } }]))
     ).toMatch(/exactly one of/)
-    expect(rejection(withEffects([{}]))).toMatch(/needs target \+ value, wardrobe, inventory, or log/)
+    expect(rejection(withEffects([{}]))).toMatch(/needs target \+ value, wardrobe, inventory, log, or file/)
     expect(rejection(withEffects([{ target: 'state.x' }]))).toMatch(/needs both target and value/)
   })
 
@@ -789,6 +794,25 @@ describe('the JSON Schema mirror agrees with Zod', () => {
     ['an any-of effect condition', withEffects([{ when: [{ outcome: { eq: 'success' } }, { metadata: { lucky: { eq: true } } }], target: 'state.x', value: 1 }])],
     ['an empty any-of effect condition', withEffects([{ when: [], target: 'state.x', value: 1 }])],
     ['an effect condition with an inventoryAggregate', withEffects([{ when: { inventoryAggregate: { 'owned.count': { gte: 3 } } }, log: 'Encumbered' }])],
+    ['a researched consult on chat reach', { ...BASE, llm: { ...LLM_BLOCK.llm, research: 'chat' } }],
+    ['a researched consult on instance reach', { ...BASE, llm: { ...LLM_BLOCK.llm, research: 'instance' } }],
+    ['a research reach that does not exist', { ...BASE, llm: { ...LLM_BLOCK.llm, research: 'everywhere' } }],
+    ['a research flag that is not a reach', { ...BASE, llm: { ...LLM_BLOCK.llm, research: true } }],
+    ['a file effect', withEffects([FILE_EFFECT])],
+    ['a conditional file effect quoting the consult', withEffects([{ when: { llm: { ok: true } }, file: { ...FILE_EFFECT.file, content: '{{llm}}' } }], LLM_BLOCK)],
+    ['a file effect in a nested folder', withEffects([{ file: { ...FILE_EFFECT.file, folder: 'Records/Archive' } }])],
+    ['a file effect missing its folder', withEffects([{ file: { store: 'project', title: 'T', content: 'C' } }])],
+    ['a file effect with an unknown store', withEffects([{ file: { ...FILE_EFFECT.file, store: 'group' } }])],
+    ['a file effect with an unknown key', withEffects([{ file: { ...FILE_EFFECT.file, path: 'x.md' } }])],
+    ['a file effect with an empty title', withEffects([{ file: { ...FILE_EFFECT.file, title: '' } }])],
+    ['a file effect with an over-long content template', withEffects([{ file: { ...FILE_EFFECT.file, content: 'x'.repeat(1001) } }])],
+    ['a file effect with an over-long folder', withEffects([{ file: { ...FILE_EFFECT.file, folder: 'x'.repeat(201) } }])],
+    ['a file effect whose folder has a leading slash', withEffects([{ file: { ...FILE_EFFECT.file, folder: '/Archive' } }])],
+    ['a file effect whose folder has a trailing slash', withEffects([{ file: { ...FILE_EFFECT.file, folder: 'Archive/' } }])],
+    ['a file effect whose folder carries a placeholder', withEffects([{ file: { ...FILE_EFFECT.file, folder: 'Answers/{{params.x}}' } }])],
+    ['a file effect whose folder uses a backslash', withEffects([{ file: { ...FILE_EFFECT.file, folder: 'Archive\\Answers' } }])],
+    ['a file effect beside a log line', withEffects([{ ...FILE_EFFECT, log: 'Filed' }])],
+    ['a file effect beside a write', withEffects([{ ...FILE_EFFECT, target: 'state.x', value: 1 }])],
   ]
 
   it.each(corpus)('on %s', (_label, doc) => {
@@ -865,6 +889,28 @@ describe('the JSON Schema mirror agrees with Zod', () => {
     expect(accepts(caseDuplicate)).toBe(false)
     expect(validate(padded)).toBe(true)
     expect(accepts(padded)).toBe(false)
+  })
+
+  it('is deliberately weaker than Zod on a filing\u2019s folder segments', () => {
+    // The mirror's pattern covers the slash, backslash and placeholder rules;
+    // which segments a path is made of is the loader's (`fileFolderProblems`).
+    const dotDot = withEffects([{ file: { ...FILE_EFFECT.file, folder: 'Archive/../Elsewhere' } }])
+    const emptySegment = withEffects([{ file: { ...FILE_EFFECT.file, folder: 'Archive//Answers' } }])
+    const paddedSegment = withEffects([{ file: { ...FILE_EFFECT.file, folder: 'Archive / Answers' } }])
+    for (const doc of [dotDot, emptySegment, paddedSegment]) {
+      expect(validate(doc)).toBe(true)
+      expect(accepts(doc)).toBe(false)
+    }
+  })
+
+  it('is deliberately weaker than Zod on a filing\u2019s placeholders', () => {
+    // Undeclared parameters and a missing llm block are cross-item facts.
+    const ghostParam = withEffects([{ file: { ...FILE_EFFECT.file, title: '{{params.ghost}}' } }])
+    const orphanLlm = withEffects([{ file: { ...FILE_EFFECT.file, content: '{{llm}}' } }])
+    for (const doc of [ghostParam, orphanLlm]) {
+      expect(validate(doc)).toBe(true)
+      expect(accepts(doc)).toBe(false)
+    }
   })
 
   it('is deliberately weaker than Zod on effect cross-item rules', () => {
@@ -983,6 +1029,117 @@ describe('effects — log lines', () => {
     )
     expect(rejection(withEffects([{ log: 'Oracle: {{llm}}' }]))).toMatch(/declares no `llm` block/)
     expect(accepts(withEffects([{ log: 'Oracle: {{llm}}' }], LLM_BLOCK))).toBe(true)
+  })
+})
+
+describe('llm.research', () => {
+  it('is optional: a block without it is the plain consult', () => {
+    const parsed = QtapCustomToolSchema.parse({ ...BASE, ...LLM_BLOCK })
+    expect(parsed.llm?.research).toBeUndefined()
+  })
+
+  it('takes exactly the two reaches, and has no default', () => {
+    expect(accepts({ ...BASE, llm: { ...LLM_BLOCK.llm, research: 'chat' } })).toBe(true)
+    expect(accepts({ ...BASE, llm: { ...LLM_BLOCK.llm, research: 'instance' } })).toBe(true)
+    for (const bad of ['everywhere', 'project', '', true, null]) {
+      expect(accepts({ ...BASE, llm: { ...LLM_BLOCK.llm, research: bad } })).toBe(false)
+    }
+  })
+
+  it('leaves the run-order rule alone: a prompt quoting the verdict still cannot sit beside a row that tests the answer', () => {
+    const doc = withWhen(
+      { llm: { eq: 'YES' } },
+      { llm: { prompt: '{{outcome.brief}}', errorMessage: 'Static.', research: 'instance' } }
+    )
+    expect(rejection(doc)).toMatch(/cannot be dealt before the consult/)
+  })
+})
+
+describe('effects \u2014 filings', () => {
+  const issuesOf = (doc: unknown): string => {
+    const result = QtapCustomToolSchema.safeParse(doc)
+    return result.success ? '' : formatDefinitionIssues(result.error)
+  }
+  const filing = (over: Record<string, unknown> = {}) => ({ file: { ...FILE_EFFECT.file, ...over } })
+
+  it('accepts a filing into each store, with or without a condition', () => {
+    for (const store of ['project', 'character', 'general']) {
+      expect(accepts(withEffects([filing({ store })]))).toBe(true)
+    }
+    expect(accepts(withEffects([{ when: { outcome: { eq: 'success' } }, ...filing() }]))).toBe(true)
+  })
+
+  it('has no group store: a character can belong to several', () => {
+    expect(accepts(withEffects([filing({ store: 'group' })]))).toBe(false)
+  })
+
+  it('needs all four fields, and tolerates no others', () => {
+    for (const missing of ['store', 'folder', 'title', 'content']) {
+      const { [missing]: _dropped, ...rest } = FILE_EFFECT.file as Record<string, unknown>
+      expect(accepts(withEffects([{ file: rest }]))).toBe(false)
+    }
+    expect(accepts(withEffects([filing({ path: 'x.md' })]))).toBe(false)
+  })
+
+  it('counts a filing in the exactly-one-kind rule', () => {
+    expect(rejection(withEffects([{ ...filing(), log: 'x' }]))).toMatch(/exactly one of/)
+    expect(rejection(withEffects([{ ...filing(), target: 'state.x', value: 1 }]))).toMatch(/exactly one of/)
+    expect(rejection(withEffects([{ ...filing(), wardrobe: { action: 'clear_slot', slot: 'hair' } }]))).toMatch(
+      /exactly one of/
+    )
+  })
+
+  it('holds the folder to a literal, relative path', () => {
+    const cases: Array<[string, RegExp]> = [
+      ['/Archive', /leading or trailing slash/],
+      ['Archive/', /leading or trailing slash/],
+      ['Archive//Answers', /empty segment/],
+      ['Archive/../Elsewhere', /"\." or "\.\."/],
+      ['./Archive', /"\." or "\.\."/],
+      ['Answers/{{params.topic}}', /takes no placeholders/],
+      ['Archive\\Answers', /forward slashes/],
+      ['Archive / Answers', /leading or trailing spaces/],
+    ]
+    for (const [folder, reason] of cases) {
+      expect(issuesOf(withEffects([filing({ folder })]))).toMatch(reason)
+    }
+    expect(issuesOf(withEffects([filing({ folder: '..' })]))).toMatch(/effects\.0\.file\.folder/)
+    expect(accepts(withEffects([filing({ folder: 'Records/Archive Answers' })]))).toBe(true)
+  })
+
+  it('states the folder rules once, for the loader and the Workbench alike', () => {
+    expect(fileFolderProblems('Archive Answers')).toEqual([])
+    expect(fileFolderProblems('Records/Archive')).toEqual([])
+    expect(fileFolderProblems('../secrets')).not.toEqual([])
+  })
+
+  it('checks the placeholders of the title and the content as a log line\u2019s are checked', () => {
+    expect(issuesOf(withEffects([filing({ title: '{{params.ghost}}' })]))).toMatch(
+      /effects\.0\.file\.title.*undeclared parameter "ghost"/
+    )
+    expect(issuesOf(withEffects([filing({ content: '{{llm}}' })]))).toMatch(
+      /effects\.0\.file\.content.*declares no `llm` block/
+    )
+    expect(accepts(withEffects([filing({ content: '{{llm}}' })], LLM_BLOCK))).toBe(true)
+    expect(
+      accepts(withEffects([filing({ title: '{{params.query}}' })], { parameters: { query: { type: 'string', default: '' } } }))
+    ).toBe(true)
+  })
+
+  it('caps the title and content templates, and the folder', () => {
+    expect(accepts(withEffects([filing({ title: 'x'.repeat(1001) })]))).toBe(false)
+    expect(accepts(withEffects([filing({ content: 'x'.repeat(1001) })]))).toBe(false)
+    expect(accepts(withEffects([filing({ folder: 'x'.repeat(MAX_FILE_FOLDER_LENGTH + 1) })]))).toBe(false)
+    expect(accepts(withEffects([filing({ title: '', content: '' })]))).toBe(false)
+  })
+
+  it('names each kind through one reader', () => {
+    const tool = QtapCustomToolSchema.parse(
+      withEffects([filing(), { log: 'x' }, { target: 'state.n', value: 1 }, { wardrobe: { action: 'clear_slot', slot: 'hair' } }])
+    )
+    expect(tool.effects!.map(effectKindOf)).toEqual(['file', 'log', 'write', 'wardrobe'])
+    expect(isFileEffect(tool.effects![0])).toBe(true)
+    expect(isFileEffect(tool.effects![1])).toBe(false)
   })
 })
 

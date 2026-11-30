@@ -112,6 +112,9 @@ export const MAX_WARDROBE_EFFECT_ITEMS = 8;
 /** Cap on one wardrobe item reference (a title or id template), in characters. */
 export const MAX_WARDROBE_ITEM_REF_LENGTH = 200;
 
+/** Cap on a `file` effect's folder path, in characters. */
+export const MAX_FILE_FOLDER_LENGTH = 200;
+
 /** Cap on an LLM consult prompt, in characters (measured before templating). */
 export const MAX_LLM_PROMPT_LENGTH = 4000;
 
@@ -936,10 +939,77 @@ export const CustomToolInventoryGestureSchema = z.strictObject({
 
 export type CustomToolInventoryGesture = z.infer<typeof CustomToolInventoryGestureSchema>;
 
+/** Where a `file` effect puts its document. */
+export const FileEffectStoreSchema = z.enum(['project', 'character', 'general']);
+export type FileEffectStore = z.infer<typeof FileEffectStoreSchema>;
+
+/**
+ * A filing: one document written into a store when the effect fires. The
+ * author names the store, a literal folder inside it, and templates for the
+ * title and the content; the engine names the file
+ * (`lib/pascal/file-effects.ts`), so no path is ever built from text a
+ * character or a model supplied. The folder's rules are
+ * {@link fileFolderProblems}, checked in `validateEffects`.
+ */
+export const CustomToolFileEffectSchema = z.strictObject({
+  store: FileEffectStoreSchema.describe(
+    '"project" files into the chat\'s project, "character" into the rolling character\'s vault, "general" into Quilltap General.'
+  ),
+  folder: z
+    .string()
+    .min(1)
+    .max(MAX_FILE_FOLDER_LENGTH)
+    .describe(
+      'A folder path inside the store, written literally ("Archive Answers", "Records/Archive"). Relative, with no ' +
+        'leading or trailing slash, no "." or ".." segment, and no placeholders. Created when missing.'
+    ),
+  title: z
+    .string()
+    .min(1)
+    .max(MAX_MESSAGE_LENGTH)
+    .describe(
+      "The document's title: its heading, and (cleaned of punctuation) part of its file name. A template, like a " +
+        'log line: {{params.x}}, {{llm}}, {{character}}, {{outcome.state}} and the other placeholder families.'
+    ),
+  content: z
+    .string()
+    .min(1)
+    .max(MAX_MESSAGE_LENGTH)
+    .describe(
+      "The document's body, in Markdown. A template, like a log line — usually {{llm}}, which files the consult's answer."
+    ),
+});
+
+export type CustomToolFileGesture = z.infer<typeof CustomToolFileEffectSchema>;
+
+/**
+ * The rules of a `file` effect's folder — the one statement of them, read by
+ * load-time validation, the Workbench's draft check and the applier's own
+ * last look before it writes.
+ */
+export function fileFolderProblems(folder: string): string[] {
+  const problems: string[] = [];
+  if (folder.includes('{{')) problems.push('the folder is written literally and takes no placeholders');
+  if (folder.includes('\\')) problems.push('the folder uses forward slashes');
+  if (folder.startsWith('/') || folder.endsWith('/')) {
+    problems.push('the folder is a relative path with no leading or trailing slash');
+  }
+  const segments = folder.replace(/^\/+|\/+$/g, '').split('/');
+  if (segments.some((segment) => segment.trim() === '')) {
+    problems.push('the folder has an empty segment');
+  } else if (segments.some((segment) => segment !== segment.trim())) {
+    problems.push('a folder name has leading or trailing spaces');
+  }
+  if (segments.some((segment) => segment.trim() === '.' || segment.trim() === '..')) {
+    problems.push('the folder may not contain a "." or ".." segment');
+  }
+  return problems;
+}
+
 /**
  * One side effect, recorded after the table has dealt. Either a WRITE
  * (`target` + `value`), a WARDROBE GESTURE (`wardrobe`), an INVENTORY
- * GESTURE (`inventory`) or a LOG LINE (`log`) — exactly one. One strict object with a refine rather than a union, so a mistake
+ * GESTURE (`inventory`), a LOG LINE (`log`) or a FILING (`file`) — exactly one. One strict object with a refine rather than a union, so a mistake
  * produces one readable issue rather than a union's tree of them.
  *
  * `value` discrimination is the one ergonomic trap in the format: a JSON number
@@ -994,6 +1064,10 @@ export const CustomToolEffectSchema = z
           'message: plain prose, with {{value}}, {{roll}}, {{character}}, {{params.x}}, {{state.path}} and the other ' +
           'placeholder families substituted. Recorded against this chat and the rolling character.'
       ),
+    file: CustomToolFileEffectSchema.optional().describe(
+      'A document filed into a store instead of a write: a store, a folder, and templates for the title and the ' +
+        'content. One document per run; the engine names the file.'
+    ),
     intervene: z
       .boolean()
       .optional()
@@ -1007,15 +1081,16 @@ export const CustomToolEffectSchema = z
     const isWardrobe = effect.wardrobe !== undefined;
     const isInventory = effect.inventory !== undefined;
     const isLog = effect.log !== undefined;
-    const kinds = [isWrite, isWardrobe, isInventory, isLog].filter(Boolean).length;
+    const isFile = effect.file !== undefined;
+    const kinds = [isWrite, isWardrobe, isInventory, isLog, isFile].filter(Boolean).length;
     if (kinds > 1) {
       ctx.addIssue({
         code: 'custom',
         message:
-          'an effect is exactly one of a write (target + value), a wardrobe gesture, an inventory gesture, or a log line',
+          'an effect is exactly one of a write (target + value), a wardrobe gesture, an inventory gesture, a log line, or a filing',
       });
     } else if (kinds === 0) {
-      ctx.addIssue({ code: 'custom', message: 'an effect needs target + value, wardrobe, inventory, or log' });
+      ctx.addIssue({ code: 'custom', message: 'an effect needs target + value, wardrobe, inventory, log, or file' });
     } else if (isWrite && (effect.target === undefined || effect.value === undefined)) {
       ctx.addIssue({
         code: 'custom',
@@ -1039,12 +1114,16 @@ export type CustomToolInventoryEffect = CustomToolEffect & { inventory: CustomTo
 /** An effect that writes a line to the log. */
 export type CustomToolLogEffect = CustomToolEffect & { log: string };
 
+/** An effect that files a document into a store. */
+export type CustomToolFileEffect = CustomToolEffect & { file: CustomToolFileGesture };
+
 /** True for a write effect. Use this rather than re-testing keys. */
 export function isWriteEffect(effect: CustomToolEffect): effect is CustomToolWriteEffect {
   return (
     effect.wardrobe === undefined &&
     effect.inventory === undefined &&
     effect.log === undefined &&
+    effect.file === undefined &&
     effect.target !== undefined &&
     effect.value !== undefined
   );
@@ -1056,6 +1135,7 @@ export function isWardrobeEffect(effect: CustomToolEffect): effect is CustomTool
     effect.wardrobe !== undefined &&
     effect.inventory === undefined &&
     effect.log === undefined &&
+    effect.file === undefined &&
     effect.target === undefined &&
     effect.value === undefined
   );
@@ -1067,6 +1147,7 @@ export function isInventoryEffect(effect: CustomToolEffect): effect is CustomToo
     effect.inventory !== undefined &&
     effect.wardrobe === undefined &&
     effect.log === undefined &&
+    effect.file === undefined &&
     effect.target === undefined &&
     effect.value === undefined
   );
@@ -1078,9 +1159,39 @@ export function isLogEffect(effect: CustomToolEffect): effect is CustomToolLogEf
     effect.log !== undefined &&
     effect.wardrobe === undefined &&
     effect.inventory === undefined &&
+    effect.file === undefined &&
     effect.target === undefined &&
     effect.value === undefined
   );
+}
+
+/** True for a filing. Use this rather than re-testing keys. */
+export function isFileEffect(effect: CustomToolEffect): effect is CustomToolFileEffect {
+  return (
+    effect.file !== undefined &&
+    effect.log === undefined &&
+    effect.wardrobe === undefined &&
+    effect.inventory === undefined &&
+    effect.target === undefined &&
+    effect.value === undefined
+  );
+}
+
+/** The five kinds an effect can be. */
+export type CustomToolEffectKind = 'write' | 'wardrobe' | 'inventory' | 'log' | 'file';
+
+/**
+ * Which kind an authored effect is, or null for one the schema would reject
+ * (none, or more than one). Readers that label an effect ask here rather than
+ * testing keys in their own order.
+ */
+export function effectKindOf(effect: CustomToolEffect): CustomToolEffectKind | null {
+  if (isWardrobeEffect(effect)) return 'wardrobe';
+  if (isInventoryEffect(effect)) return 'inventory';
+  if (isLogEffect(effect)) return 'log';
+  if (isFileEffect(effect)) return 'file';
+  if (isWriteEffect(effect)) return 'write';
+  return null;
 }
 
 /**
@@ -1244,6 +1355,15 @@ export const VisibilitySchema = z.enum(['public', 'whisper']);
 export type Visibility = z.infer<typeof VisibilitySchema>;
 
 /**
+ * How far a researched consult may look. `chat`: the stores the seat that ran
+ * the tool can already read. `instance`: everything, as the operator's own
+ * surfaces do. There is deliberately no default — the author states the reach
+ * every time (`lib/pascal/llm-research.ts` maps it onto a research scope).
+ */
+export const LlmResearchReachSchema = z.enum(['chat', 'instance']);
+export type LlmResearchReach = z.infer<typeof LlmResearchReachSchema>;
+
+/**
  * The LLM consult block. When present, every run renders `prompt` (the same
  * placeholder families an outcome message takes, minus `{{llm}}` itself) and
  * poses it to the instance's cheap utility model AFTER the roll and BEFORE the
@@ -1259,6 +1379,11 @@ export type Visibility = z.infer<typeof VisibilitySchema>;
  * in messages (`{{llm}}`), so a failed consult is an outcome the table can deal
  * with rather than an error bubble: the run itself never fails because the
  * oracle went quiet.
+ *
+ * With `research`, the same consult is answered by a read-only research loop
+ * on a capable model instead (`lib/pascal/llm-research.ts`); everything
+ * downstream of the pair is unchanged. In table-first order a consult nothing
+ * will read is not run at all (`consultIsRead` in `./custom-tools`).
  */
 export const CustomToolLlmSchema = z.strictObject({
   prompt: z
@@ -1290,6 +1415,13 @@ export const CustomToolLlmSchema = z.strictObject({
         'high for a consult whose answer IS the deliverable. The token budget of the call scales with it. ' +
         'Applies to the model\'s answer only, never to errorMessage.'
     ),
+  research: LlmResearchReachSchema.optional().describe(
+    'Research mode. Absent: the plain consult — one question to the utility model, with no context but the prompt. ' +
+      '"chat": the answer is researched, read-only, in the document stores the character who ran the tool can ' +
+      'already read. "instance": it is researched across the whole instance — every store, conversation and ' +
+      'character — and whatever is found may appear in the posted answer. There is no default reach: say which. ' +
+      'A researched consult reads the conversation it was run from, runs on the Brahma inline model, and can take minutes.'
+  ),
 });
 
 export type CustomToolLlm = z.infer<typeof CustomToolLlmSchema>;
@@ -1433,7 +1565,8 @@ export const QtapCustomToolSchema = z
       .optional()
       .describe(
         'Side effects applied after the run: writes into tiered persistent state or the rolling character\'s metadata, ' +
-          'wardrobe gestures that change what the rolling character is wearing, or inventory gestures that change what they carry.'
+          'wardrobe gestures that change what the rolling character is wearing, inventory gestures that change what they ' +
+          'carry, lines for the log, or documents filed into a store.'
       ),
     outcomes: z
       .array(CustomToolOutcomeSchema)
@@ -1783,7 +1916,8 @@ function validateWhenSubjects(
 /**
  * A template's placeholders resolve as an outcome message's must: a
  * `{{params.x}}` names a declared parameter, a `{{llm}}` needs an `llm` block.
- * Used for inventory keys and references and for log lines.
+ * Used for inventory keys and references, for log lines, and for a filing's
+ * title and content.
  */
 function validateTemplatePlaceholders(
   declared: Record<string, CustomToolParameter>,
@@ -1839,6 +1973,16 @@ function validateEffects(
 
     if (effect.log !== undefined) {
       validateTemplatePlaceholders(declared, Boolean(tool.llm), effect.log, ctx, [...base, 'log']);
+      return;
+    }
+
+    if (effect.file !== undefined) {
+      for (const problem of fileFolderProblems(effect.file.folder)) {
+        ctx.addIssue({ code: 'custom', message: problem, path: [...base, 'file', 'folder'] });
+      }
+      for (const field of ['title', 'content'] as const) {
+        validateTemplatePlaceholders(declared, Boolean(tool.llm), effect.file[field], ctx, [...base, 'file', field]);
+      }
       return;
     }
 

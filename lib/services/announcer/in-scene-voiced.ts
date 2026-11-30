@@ -173,7 +173,7 @@ function buildTranscriptForSeat(
 
   // Whispers this seat is not party to, then the history the seat has access
   // to, then the stretches it was actually present for.
-  let shaped = filterWhisperMessages(played, participant.id)
+  let shaped: MessageWithParticipant[] = filterWhisperMessages(played, participant.id)
   shaped = filterMessagesByHistoryAccess(shaped, participant)
   if (!participant.hasHistoryAccess) {
     const windows = computePresenceWindowsForParticipant(all, participant)

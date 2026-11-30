@@ -95,6 +95,7 @@ describe('runOneShotToolLoop — ported scenarios', () => {
       answer: 'Tables: foo, bar.',
       toolsExecuted: 0,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      turns: 1,
     })
   })
 
@@ -184,7 +185,16 @@ describe('runOneShotToolLoop — ported scenarios', () => {
     if (result.ok) {
       expect(result.answer).toContain('2-turn budget')
       expect(result.answer).toContain('rows: 7')
+      // The answer is the loop's own account, not the model's: a surface that
+      // shows its answer as written (a researched consult) must be able to tell.
+      expect(result.salvaged).toBe(true)
     }
+  })
+
+  it('does not mark an answer the model wrote as salvaged', async () => {
+    const result = await runOneShotToolLoop(baseOpts())
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.salvaged).toBeUndefined()
   })
 
   it('names an output-token cut-off, not the budget, when an early turn comes back empty', async () => {
@@ -214,6 +224,7 @@ describe('runOneShotToolLoop — ported scenarios', () => {
       expect(result.answer).toContain('after 2 of 25 turns')
       expect(result.answer).not.toContain('25-turn budget')
       expect(result.answer).toContain('rows: 7')
+      expect(result.salvaged).toBe(true)
     }
   })
 })
@@ -340,6 +351,7 @@ describe('runOneShotToolLoop — onReasoning', () => {
       answer: 'Final answer.',
       toolsExecuted: 0,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      turns: 1,
     })
     expect(onReasoning.mock.calls.map((c) => c[0])).toEqual([
       'Thinking',
