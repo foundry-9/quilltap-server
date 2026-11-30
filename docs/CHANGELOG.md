@@ -4,6 +4,17 @@
 
 ### 4.15-dev
 
+#### Packages are no longer bumped or published for dependency updates
+
+plugin-utils 2.7.2 through 2.7.10 were nine releases in a row with no code change. Each was a manual `npm publish` followed by a bump of every plugin. The cause was the dependency-update routine: `npm update -S` rewrote each package's `package.json`, and any package whose `package.json` changed was bumped. No code changed; this is a change to the routines and rules only.
+
+- **Rule** (`docs/developer/rules/workflow.md`, "`packages/` changes"): a bump and a publish are for a change in what a package publishes — the `dist/` it builds, or the `package.json` fields a consumer acts on. A `devDependencies`, `scripts` or lockfile change is committed with no bump, no changelog entry and no publish. A dependency floor is raised only when the package's source needs the newer version, or for a new major.
+- **`/npm-update-deps`** runs plain `npm update`, with no `-S`, in `packages/plugin-types` and `packages/plugin-utils`. That moves their lockfiles and leaves `package.json` alone. It never bumps them. It type-checks and builds each one after updating; only a failure that needs a source fix leads to a bump and a publish.
+- `/npm-update-deps` no longer hand-bumps `packages/quilltap`; `scripts/update_version.sh` stamps it at commit, as it already did.
+- **Plugins are unchanged:** the root, the CLI and the plugins still use `npm update -S`, and a plugin whose `package.json` changes still gets a patch bump and a rebuild.
+- **Release checklist 10** leaves lockfiles out when it detects changed packages, does not count a dev-dependency-only `package.json` change, and no longer raises a caret range in one package because another package was published.
+- The `packages/` line in `CLAUDE.md` says the rule applies to what a package publishes.
+
 #### plugin-utils 3.0.0: the OpenAI-compatible base class has its own entry point
 
 Plugins that never call the OpenAI SDK were bundling all of it. `OpenAICompatibleProvider` is the only code in `@quilltap/plugin-utils` that imports a third-party package (`openai`), and it was re-exported from the package root and from `/providers`. A bundler keeps an import whose package is not marked side-effect free, so any plugin importing anything from those two entries (the logger, `getQuilltapUserAgent`, a request-budget helper) carried the whole SDK: 221 modules, about 970 KB, in 14 of the 15 bundled plugins, 8 of which do not use it.
