@@ -81,7 +81,6 @@ A character's own page also has an **LLM Logs** section in its history area that
 Open **Settings**, choose **Data & Maintenance**, and open the **LLM Logging** card. The heading inside the card reads **LLM Request Logging**.
 
 - **Enable Logging**. On by default. When it is off, nothing new is recorded and the Inspector button disappears.
-- **Verbose Mode**. Off by default, and greyed out while logging is off. Its on-screen description says it stores full message content and that, when it is off, only summaries are stored. That is not what happens: Quilltap always stores the full text of every message and reply, so this box makes no difference to what the Request and Response tabs show. You can leave it alone.
 - **Log Retention**. 30 days by default, and greyed out while logging is off. Logs older than this are deleted automatically. Enter 0 to keep logs forever, or any number up to 365 (higher numbers are set to 365). The value is saved when you leave the field or press Enter. An empty or non-numeric entry is ignored and the old value returns.
 
 The automatic cleanup of LLM logs runs only while logging is on and retention is above 0. The same cleanup also removes old lines from [the Log](the-log.md), the characters' shared book, using the same number of days. That part runs even when LLM logging is off, as long as retention is above 0.

@@ -66,7 +66,6 @@ export function emptyWireRecords(): WireRecordsInfo {
     totalEntries: 0,
     tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     loggingEnabled: true,
-    verboseMode: false,
     retentionDays: 30,
     exactProfileAttribution: false,
     byType: [],
@@ -84,12 +83,10 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   const globalRepos = getRepositories();
 
   let loggingEnabled = true;
-  let verboseMode = false;
   let retentionDays = 30;
   try {
     const chatSettings = await globalRepos.chatSettings.findByUserId(userId);
     loggingEnabled = chatSettings?.llmLoggingSettings?.enabled ?? true;
-    verboseMode = chatSettings?.llmLoggingSettings?.verboseMode ?? false;
     retentionDays = chatSettings?.llmLoggingSettings?.retentionDays ?? 30;
   } catch (error) {
     moduleLogger.debug('Failed to read LLM logging settings', { error: getErrorMessage(error) });
@@ -196,7 +193,6 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     totalEntries,
     tokenUsage,
     loggingEnabled,
-    verboseMode,
     retentionDays,
     exactProfileAttribution: exactAttribution,
     byType: byType.map(row => ({

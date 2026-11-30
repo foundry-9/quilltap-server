@@ -28,7 +28,6 @@ const logger = createServiceLogger('llm-logging');
 
 const DEFAULT_LOGGING_SETTINGS: LLMLoggingSettings = {
   enabled: true,
-  verboseMode: false,
   retentionDays: 30,
 };
 

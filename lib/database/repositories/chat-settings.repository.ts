@@ -76,7 +76,6 @@ export function defaultChatSettings(userId: string): Omit<ChatSettings, 'id' | '
     },
     llmLoggingSettings: {
       enabled: true,
-      verboseMode: false,
       retentionDays: 30,
     },
     autoDetectRng: true,

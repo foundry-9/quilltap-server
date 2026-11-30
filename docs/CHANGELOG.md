@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Removed the LLM Logging "Verbose Mode" checkbox
+
+The checkbox said that full message content is stored only when it is on. It was never read: logs always hold the full request and response text, which the log viewer and the debugging tools need. The checkbox, `llmLoggingSettings.verboseMode` and the Almanack's "Verbose mode" line are removed. Logging behavior is unchanged. The value is one key in a JSON column, so there is no migration; a stored or backed-up key is ignored. Fixes #379. Changed: `components/settings/chat-settings/LLMLoggingSettings.tsx`, `lib/schemas/settings.types.ts`, `lib/services/llm-logging.service.ts`, `lib/tools/almanack/`, `help/chat-settings-ai-services.md`, `help/system-llm-logs.md`.
+
 #### The instance default time zone can be set
 
 `ChatSettings.timezone` is read for chat timestamps, the memory calendar, the context builder and Markdown transcript exports, but nothing could set it: the settings route refused the key and no screen offered it.

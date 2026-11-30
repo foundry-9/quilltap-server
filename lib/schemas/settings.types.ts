@@ -542,8 +542,6 @@ export type TokenDisplaySettings = z.infer<typeof TokenDisplaySettingsSchema>;
 export const LLMLoggingSettingsSchema = z.object({
   /** Whether LLM request/response logging is enabled (default: true) */
   enabled: z.boolean().default(true),
-  /** Whether to store full messages in logs (default: false for storage efficiency) */
-  verboseMode: z.boolean().default(false),
   /** Number of days to retain logs, 0 = forever (default: 30) */
   retentionDays: z.number().min(0).max(365).default(30),
 });
@@ -887,7 +885,6 @@ export const ChatSettingsSchema = z.object({
   /** LLM logging settings for tracking API calls */
   llmLoggingSettings: LLMLoggingSettingsSchema.default({
     enabled: true,
-    verboseMode: false,
     retentionDays: 30,
   }),
   /** Auto-detect RNG patterns (dice rolls, coin flips) in user messages and execute them automatically (default: true) */
