@@ -4,6 +4,14 @@
 
 ### 4.15-dev
 
+#### Dependencies: npm update across root, packages and plugins; `tar` 8
+
+- Ran `npm update -S` in the root project, every package and every plugin. Notable bumps: `mermaid` 12.4.0, `openai` 7.65, `@openrouter/sdk` 1.5.147 (root and the openrouter plugin), `@anthropic-ai/sdk` 1.15 (anthropic plugin), `dompurify` 3.5.0, `@tanstack/react-query` / `react-query-devtools` / `eslint-plugin-query` 5.108.4, `@tanstack/react-virtual` 3.14.31, `@hpcc-js/wasm-graphviz` 1.32, `sharp` 0.35.6 (root and CLI), `postcss` 8.5.34, `ws` 8.23.1, `eslint` 10.16
+- `tar` raised from 7 to 8.0.4 in the root project and the CLI. Version 8 needs Node.js 22 or later (both already require 24) and has no dependencies. `extract()` no longer returns a writable stream, so the plugin installer (`lib/plugins/registry-client.ts`) passes the downloaded tarball as `input` instead of piping into it. The CLI's `extractTarGz` uses `x({ file })`, which is unchanged
+- `packages/quilltap/lib/theme-engine.generated.js` regenerated for the new `postcss`
+- The plugins now require `@quilltap/plugin-types` ^2.13.1 and `@quilltap/plugin-utils` ^2.7.9
+- plugin-utils 2.7.10 published (dependency-only); patch bumps to all 15 plugins (`package.json` and `manifest.json`), rebuilt
+
 #### Share for documents and pictures
 
 A document or a picture can be handed to the operating system's share menu (AirDrop, Mail, Messages and so on) instead of being downloaded first. Share appears only where it can work and is hidden everywhere else. No API route was added: Share uses the URLs Download already uses.

@@ -2,6 +2,14 @@
 
 All notable changes to @quilltap/plugin-utils will be documented in this file.
 
+## [2.7.10] - 2026-11-30
+
+Dependency update only; no code changes.
+
+### Changed
+
+- `@quilltap/plugin-types` dependency raised to `^2.13.1`.
+
 ## [2.7.9] - 2026-11-26
 
 Dependency update only; no code changes.

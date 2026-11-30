@@ -410,7 +410,7 @@ var init_sleep = __esm({
 var VERSION;
 var init_version = __esm({
   "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.14.0";
+    VERSION = "1.15.0";
   }
 });
 
@@ -12579,9 +12579,7 @@ var init_deprecated_models = __esm({
     DEPRECATED_MODELS = {
       "claude-mythos-preview": "June 30th, 2026",
       "claude-opus-4-5": "January 22nd, 2027",
-      "claude-opus-4-5-20251101": "January 22nd, 2027",
-      "claude-sonnet-4-5": "November 30th, 2026",
-      "claude-sonnet-4-5-20250929": "November 30th, 2026"
+      "claude-opus-4-5-20251101": "January 22nd, 2027"
     };
   }
 });
@@ -13845,6 +13843,7 @@ var init_api_keys = __esm({
        *
        * @throws {OrgAPIKeyLimitExceededError}
        * @throws {WorkspaceAPIKeyLimitExceededError}
+       * @throws {APIKeyRequesterUnconfirmedError}
        * @throws {SandboxEgressRestrictedError}
        *
        * @example
@@ -15892,6 +15891,7 @@ var init_users2 = __esm({
          * Remove a member from the organization.
          *
          * @throws {CannotRemoveLastMemberError}
+         * @throws {APIKeyRequesterUnconfirmedError}
          * @throws {SandboxEgressRestrictedError}
          * @throws {ConcurrentMembershipChangeError}
          *
@@ -19756,6 +19756,7 @@ var init_service_accounts = __esm({
          * still targets this service account, same as issuer archival; archive those rules
          * first or change their target to another service account.
          *
+         * @throws {APIKeyRequesterUnconfirmedError}
          * @throws {SandboxEgressRestrictedError}
          *
          * @example
@@ -21100,6 +21101,7 @@ var init_workspaces4 = __esm({
          * @throws {BetaStorageProfileStillRequiredError}
          * @throws {BetaStorageVerificationFailedError}
          * @throws {BetaTranscriptsStorageRequiredError}
+         * @throws {UserProfileClearedError}
          * @throws {UserProfileNotFoundError}
          * @throws {WorkspacePolicyViolationError}
          * @throws {SandboxEgressRestrictedError}
@@ -21203,7 +21205,7 @@ var init_workspaces4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs
-var BetaApprovalRequiredError, BetaHumanReviewNotAvailableError, BetaOrganizationNotEligibleError, BetaAuthorizationCheckUnavailableError, Organization;
+var BetaApprovalRequiredError, BetaHumanReviewNotAvailableError, BetaOrganizationNotEligibleError, BetaReportPageTooLargeError, BetaTooManyReportGroupsError, BetaAuthorizationCheckUnavailableError, Organization;
 var init_organization = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/organization.mjs"() {
     init_resource();
@@ -21269,6 +21271,18 @@ var init_organization = __esm({
       BetaOrganizationNotEligibleError2._errorName = "BetaOrganizationNotEligibleError";
       return BetaOrganizationNotEligibleError2;
     })();
+    BetaReportPageTooLargeError = /* @__PURE__ */ (() => {
+      class BetaReportPageTooLargeError2 extends BadRequestError {
+      }
+      BetaReportPageTooLargeError2._errorName = "BetaReportPageTooLargeError";
+      return BetaReportPageTooLargeError2;
+    })();
+    BetaTooManyReportGroupsError = /* @__PURE__ */ (() => {
+      class BetaTooManyReportGroupsError2 extends BadRequestError {
+      }
+      BetaTooManyReportGroupsError2._errorName = "BetaTooManyReportGroupsError";
+      return BetaTooManyReportGroupsError2;
+    })();
     BetaAuthorizationCheckUnavailableError = /* @__PURE__ */ (() => {
       class BetaAuthorizationCheckUnavailableError2 extends ServiceUnavailableError {
       }
@@ -21324,6 +21338,8 @@ var init_organization = __esm({
       Organization4.BetaApprovalRequiredError = BetaApprovalRequiredError;
       Organization4.BetaHumanReviewNotAvailableError = BetaHumanReviewNotAvailableError;
       Organization4.BetaOrganizationNotEligibleError = BetaOrganizationNotEligibleError;
+      Organization4.BetaReportPageTooLargeError = BetaReportPageTooLargeError;
+      Organization4.BetaTooManyReportGroupsError = BetaTooManyReportGroupsError;
       Organization4.BetaAuthorizationCheckUnavailableError = BetaAuthorizationCheckUnavailableError;
       Organization4.APIKeys = APIKeys;
       Organization4.ExternalKeys = ExternalKeys;
@@ -25737,6 +25753,8 @@ var init_beta3 = __esm({
       Beta3.BetaApprovalRequiredError = BetaApprovalRequiredError;
       Beta3.BetaHumanReviewNotAvailableError = BetaHumanReviewNotAvailableError;
       Beta3.BetaOrganizationNotEligibleError = BetaOrganizationNotEligibleError;
+      Beta3.BetaReportPageTooLargeError = BetaReportPageTooLargeError;
+      Beta3.BetaTooManyReportGroupsError = BetaTooManyReportGroupsError;
       Beta3.BetaAuthorizationCheckUnavailableError = BetaAuthorizationCheckUnavailableError;
       return Beta3;
     })();
@@ -27053,6 +27071,7 @@ var init_api_keys2 = __esm({
          *
          * @throws {OrgAPIKeyLimitExceededError}
          * @throws {WorkspaceAPIKeyLimitExceededError}
+         * @throws {APIKeyRequesterUnconfirmedError}
          * @throws {SandboxEgressRestrictedError}
          *
          * @example
@@ -27634,6 +27653,7 @@ var init_users3 = __esm({
          * Remove a member from the organization.
          *
          * @throws {CannotRemoveLastMemberError}
+         * @throws {APIKeyRequesterUnconfirmedError}
          * @throws {SandboxEgressRestrictedError}
          * @throws {ConcurrentMembershipChangeError}
          *
@@ -29282,6 +29302,7 @@ var init_service_accounts3 = __esm({
          * still targets this service account, same as issuer archival; archive those rules
          * first or change their target to another service account.
          *
+         * @throws {APIKeyRequesterUnconfirmedError}
          * @throws {SandboxEgressRestrictedError}
          *
          * @example
@@ -29937,7 +29958,7 @@ var init_service_accounts4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs
-var KeyProfileMismatchError, StorageProfileMismatchError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, StorageAttachedDuringArchiveError, WorkspaceCreatedIncompleteError, Workspaces7;
+var KeyProfileMismatchError, StorageProfileMismatchError, UserProfileClearedError, WorkspaceMemberLimitExceededError, WorkspacePolicyViolationError, StorageAttachedDuringArchiveError, WorkspaceCreatedIncompleteError, Workspaces7;
 var init_workspaces7 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/workspaces/workspaces.mjs"() {
     init_resource();
@@ -29962,6 +29983,12 @@ var init_workspaces7 = __esm({
       }
       StorageProfileMismatchError2._errorName = "StorageProfileMismatchError";
       return StorageProfileMismatchError2;
+    })();
+    UserProfileClearedError = /* @__PURE__ */ (() => {
+      class UserProfileClearedError2 extends BadRequestError {
+      }
+      UserProfileClearedError2._errorName = "UserProfileClearedError";
+      return UserProfileClearedError2;
     })();
     WorkspaceMemberLimitExceededError = /* @__PURE__ */ (() => {
       class WorkspaceMemberLimitExceededError2 extends BadRequestError {
@@ -30052,6 +30079,7 @@ var init_workspaces7 = __esm({
          * @throws {ExternalKeyValidationTimedOutError}
          * @throws {KeyProfileMismatchError}
          * @throws {StorageProfileMismatchError}
+         * @throws {UserProfileClearedError}
          * @throws {UserProfileNotFoundError}
          * @throws {WorkspacePolicyViolationError}
          * @throws {SandboxEgressRestrictedError}
@@ -30124,6 +30152,7 @@ var init_workspaces7 = __esm({
       }
       Workspaces8.KeyProfileMismatchError = KeyProfileMismatchError;
       Workspaces8.StorageProfileMismatchError = StorageProfileMismatchError;
+      Workspaces8.UserProfileClearedError = UserProfileClearedError;
       Workspaces8.WorkspaceMemberLimitExceededError = WorkspaceMemberLimitExceededError;
       Workspaces8.WorkspacePolicyViolationError = WorkspacePolicyViolationError;
       Workspaces8.StorageAttachedDuringArchiveError = StorageAttachedDuringArchiveError;
@@ -30137,7 +30166,7 @@ var init_workspaces7 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/organization.mjs
-var OrgMemberLimitExceededError, RBACRoleNotFoundError, ConcurrentMembershipChangeError, ChangeOutcomeUnknownError, Organization2;
+var OrgMemberLimitExceededError, APIKeyRequesterUnconfirmedError, RBACRoleNotFoundError, ConcurrentMembershipChangeError, ChangeOutcomeUnknownError, Organization2;
 var init_organization2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/organization.mjs"() {
     init_resource();
@@ -30174,6 +30203,12 @@ var init_organization2 = __esm({
       }
       OrgMemberLimitExceededError2._errorName = "OrgMemberLimitExceededError";
       return OrgMemberLimitExceededError2;
+    })();
+    APIKeyRequesterUnconfirmedError = /* @__PURE__ */ (() => {
+      class APIKeyRequesterUnconfirmedError2 extends PermissionDeniedError {
+      }
+      APIKeyRequesterUnconfirmedError2._errorName = "APIKeyRequesterUnconfirmedError";
+      return APIKeyRequesterUnconfirmedError2;
     })();
     RBACRoleNotFoundError = /* @__PURE__ */ (() => {
       class RBACRoleNotFoundError2 extends NotFoundError {
@@ -30231,6 +30266,7 @@ var init_organization2 = __esm({
         }
       }
       Organization4.OrgMemberLimitExceededError = OrgMemberLimitExceededError;
+      Organization4.APIKeyRequesterUnconfirmedError = APIKeyRequesterUnconfirmedError;
       Organization4.RBACRoleNotFoundError = RBACRoleNotFoundError;
       Organization4.ConcurrentMembershipChangeError = ConcurrentMembershipChangeError;
       Organization4.ChangeOutcomeUnknownError = ChangeOutcomeUnknownError;
@@ -30254,6 +30290,7 @@ var init_organization2 = __esm({
       Organization4.Workspaces = Workspaces7;
       Organization4.KeyProfileMismatchError = KeyProfileMismatchError;
       Organization4.StorageProfileMismatchError = StorageProfileMismatchError;
+      Organization4.UserProfileClearedError = UserProfileClearedError;
       Organization4.WorkspaceMemberLimitExceededError = WorkspaceMemberLimitExceededError;
       Organization4.WorkspacePolicyViolationError = WorkspacePolicyViolationError;
       Organization4.StorageAttachedDuringArchiveError = StorageAttachedDuringArchiveError;
@@ -30877,6 +30914,7 @@ var init_error_classes = __esm({
       ["400 rbac_group_order_limit_exceeded", BetaRBACGroupOrderLimitExceededError],
       ["400 rbac_group_owner_access_unconfirmed", RBACGroupOwnerAccessUnconfirmedError],
       ["400 region_not_supported", BetaRegionNotSupportedError],
+      ["400 report_page_too_large", BetaReportPageTooLargeError],
       ["400 request_body_encoding_invalid", RequestBodyEncodingInvalidError],
       ["400 request_body_encoding_unsupported", RequestBodyEncodingUnsupportedError],
       ["400 request_body_timeout", BetaRequestBodyTimeoutError],
@@ -30895,11 +30933,13 @@ var init_error_classes = __esm({
       ["400 thread_continue_in_flight", ThreadContinueInFlightError],
       ["400 thread_fingerprint_mismatch", ThreadFingerprintMismatchError],
       ["400 thread_unsupported_request", ThreadUnsupportedRequestError],
+      ["400 too_many_report_groups", BetaTooManyReportGroupsError],
       ["400 tool_name_conflict", ToolNameConflictError],
       ["400 tool_reference_unresolved", ToolReferenceUnresolvedError],
       ["400 transcripts_storage_required", BetaTranscriptsStorageRequiredError],
       ["400 unsupported_charset", BetaUnsupportedCharsetError],
       ["400 unsupported_region", BetaUnsupportedRegionError],
+      ["400 user_profile_cleared", UserProfileClearedError],
       ["400 user_profile_not_found", UserProfileNotFoundError],
       ["400 user_profile_required", UserProfileRequiredError],
       ["400 workspace_api_key_limit_exceeded", WorkspaceAPIKeyLimitExceededError],
@@ -30908,6 +30948,7 @@ var init_error_classes = __esm({
       ["400 workspace_policy_violation", WorkspacePolicyViolationError],
       ["402 linked_organization_billing_unavailable", LinkedOrganizationBillingUnavailableError],
       ["402 linked_organization_spend_limit_reached", LinkedOrganizationSpendLimitReachedError],
+      ["403 api_key_requester_unconfirmed", APIKeyRequesterUnconfirmedError],
       ["403 api_key_scope_missing", BetaAPIKeyScopeMissingError],
       ["403 cannot_sign_out_managed_member", BetaCannotSignOutManagedMemberError],
       ["403 cannot_sign_out_membership_admin", BetaCannotSignOutMembershipAdminError],
@@ -32985,6 +33026,7 @@ var init_client = __esm({
       Anthropic2.UserProfileNotBillableError = UserProfileNotBillableError;
       Anthropic2.Organization = Organization2;
       Anthropic2.OrgMemberLimitExceededError = OrgMemberLimitExceededError;
+      Anthropic2.APIKeyRequesterUnconfirmedError = APIKeyRequesterUnconfirmedError;
       Anthropic2.RBACRoleNotFoundError = RBACRoleNotFoundError;
       Anthropic2.ConcurrentMembershipChangeError = ConcurrentMembershipChangeError;
       Anthropic2.ChangeOutcomeUnknownError = ChangeOutcomeUnknownError;
