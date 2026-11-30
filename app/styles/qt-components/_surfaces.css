@@ -1454,6 +1454,23 @@
     right: 0;
   }
 
+  /* The `#` document menu: a row is a path and the store it lives in, both
+     long. The menu is wider, and the store name is what truncates — the path
+     is what the writer is choosing by. */
+  .qt-typeahead-menu-documents {
+    min-width: 18rem;
+    max-width: min(36rem, calc(100vw - 2rem));
+  }
+
+  .qt-typeahead-menu-documents .qt-typeahead-option-detail {
+    flex: 0 1 auto;
+    min-width: 4rem;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .qt-typeahead-option {
     @apply flex items-center gap-2;
     @apply px-2 py-1.5;

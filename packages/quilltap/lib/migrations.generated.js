@@ -913,6 +913,10 @@ module.exports = [
     "description": "Composer slash commands: composerSlashCommands toggle column on chat_settings"
   },
   {
+    "id": "add-composer-doc-references-field-v1",
+    "description": "Composer document references: composerDocReferences toggle column on chat_settings"
+  },
+  {
     "id": "add-chat-wardrobe-history-table-v1",
     "description": "add-chat-wardrobe-history-table-v1"
   },

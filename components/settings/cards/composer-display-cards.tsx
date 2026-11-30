@@ -11,6 +11,7 @@ import { ComposerSpellcheckSettings } from '@/components/settings/chat-settings/
 import { ComposerEmojiSettings } from '@/components/settings/chat-settings/ComposerEmojiSettings'
 import { ComposerUnicodeSettings } from '@/components/settings/chat-settings/ComposerUnicodeSettings'
 import { ComposerSlashCommandsSettings } from '@/components/settings/chat-settings/ComposerSlashCommandsSettings'
+import { ComposerDocReferencesSettings } from '@/components/settings/chat-settings/ComposerDocReferencesSettings'
 import { ImpersonationVoiceSettings } from '@/components/settings/chat-settings/ImpersonationVoiceSettings'
 import { AutoScrollSettings } from '@/components/settings/chat-settings/AutoScrollSettings'
 import { TextReplacementSettings } from '@/components/settings/chat-settings/TextReplacementSettings'
@@ -57,6 +58,16 @@ export function SlashCommandsCard() {
     <WithChatSettings>
       {({ settings, saving, handleComposerSlashCommandsChange }) => (
         <ComposerSlashCommandsSettings settings={settings} saving={saving} onChange={handleComposerSlashCommandsChange} />
+      )}
+    </WithChatSettings>
+  )
+}
+
+export function DocReferencesCard() {
+  return (
+    <WithChatSettings>
+      {({ settings, saving, handleComposerDocReferencesChange }) => (
+        <ComposerDocReferencesSettings settings={settings} saving={saving} onChange={handleComposerDocReferencesChange} />
       )}
     </WithChatSettings>
   )

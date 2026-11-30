@@ -45,6 +45,11 @@ import type { AttachedFile } from './types'
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { countEstablishedFacts, frameEstablishedFacts, isEstablishedFact } from '@/lib/chat/established-fact';
 import { frameIncomingWhispers } from '@/lib/chat/context/whisper-privacy';
+import {
+  buildTurnDocReferences,
+  collectDocReferenceSources,
+  type ResolvedDocReference,
+} from '@/lib/chat/context/doc-references-section';
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
 
@@ -68,7 +73,20 @@ export interface BuildMessageContextOptions {
   toolInstructions?: string
   /** The responding seat holds the `whisper` tool this turn (shapes the whisper-reply note). */
   whisperToolOffered?: boolean
+  /**
+   * The responding seat holds `doc_read_file` this turn. A `#` document
+   * reference is then a trailing note naming the address; without the tool
+   * (the default) the document is attached instead. See
+   * `lib/chat/context/doc-references-section.ts`.
+   */
+  docReadOffered?: boolean
   newUserMessage?: string
+  /**
+   * The operator's words on this send exactly as typed — `newUserMessage`
+   * without the attachment prefix, the established-fact frame or the whisper
+   * mark. Document references are read from this.
+   */
+  newUserContent?: string
   /** The user-controlled participant the human is "Speaking As" for this turn */
   activeUserParticipantId?: string | null
   isContinueMode: boolean
@@ -625,6 +643,76 @@ export async function rehydrateUserAttachments(args: {
 }
 
 /**
+ * Hand over the documents a `#` reference pointed at, for a seat that cannot
+ * open them itself: each is loaded through the file-attachment path
+ * (`loadChatFilesForLLM`, which reads a store file by its link id) and made
+ * ready the way an upload is (`prepareTurnAttachments`) — text inlined ahead of
+ * the message that pointed at it, an image tagged for the transport budget, a
+ * type the provider takes natively kept whole.
+ *
+ * Returns the text for the message being sent now, the text for each carrying
+ * message already in history (keyed by row id), and the raw attachments to
+ * anchor the usual way. Never throws: a document that cannot be loaded is
+ * logged and left out.
+ *
+ * Exported for unit testing.
+ */
+export async function attachDocReferences(args: {
+  toAttach: ReadonlyArray<{ messageId: string | null; reference: ResolvedDocReference }>
+  connectionProfile: ConnectionProfile
+  repos: ReturnType<typeof getRepositories>
+  userId: string
+  chatId: string
+}): Promise<{ newMessagePrefix: string; prefixByMessageId: Map<string, string>; attachmentsToKeep: unknown[] }> {
+  const prefixByMessageId = new Map<string, string>()
+  const attachmentsToKeep: unknown[] = []
+  let newMessagePrefix = ''
+
+  for (const { messageId, reference } of args.toAttach) {
+    try {
+      const loaded = await loadChatFilesForLLM([reference.linkId], { provider: args.connectionProfile.provider })
+      if (loaded.length === 0) {
+        logger.warn('[DocRefs] A referenced document could not be loaded for attachment; skipping it', {
+          chatId: args.chatId,
+          uri: reference.uri,
+          linkId: reference.linkId,
+        })
+        continue
+      }
+      const prepared = await prepareTurnAttachments(loaded, {
+        connectionProfile: args.connectionProfile,
+        repos: args.repos,
+        userId: args.userId,
+        chatId: args.chatId,
+        origin: messageId === null ? 'upload' : 'rehydrated',
+      })
+      attachmentsToKeep.push(...prepared.attachmentsToSend)
+      if (prepared.messageContentPrefix) {
+        if (messageId === null) newMessagePrefix += prepared.messageContentPrefix
+        else prefixByMessageId.set(messageId, (prefixByMessageId.get(messageId) ?? '') + prepared.messageContentPrefix)
+      }
+      logger.debug('[DocRefs] Attached a referenced document', {
+        chatId: args.chatId,
+        uri: reference.uri,
+        linkId: reference.linkId,
+        inlinedCharacters: prepared.messageContentPrefix.length,
+        rawAttachmentsKept: prepared.attachmentsToSend.length,
+        onNewUserMessage: messageId === null,
+      })
+    } catch (err) {
+      logger.warn('[DocRefs] Failed to attach a referenced document; skipping it', {
+        chatId: args.chatId,
+        uri: reference.uri,
+        linkId: reference.linkId,
+        error: getErrorMessage(err),
+      })
+    }
+  }
+
+  return { newMessagePrefix, prefixByMessageId, attachmentsToKeep }
+}
+
+/**
  * Render the content string for a single TOOL message in the outgoing context.
  *
  * A TOOL message's result body is elided once `verbatimTurns` ASSISTANT
@@ -1113,9 +1201,47 @@ export async function buildMessageContext(
       chatId: chat.id,
     })
 
-  const messagesForConversation = rehydratedContentByMessageId.size > 0
+  // Documents the operator pointed at with `#`, in the lines this seat has not
+  // answered yet. A seat that holds `doc_read_file` gets a trailing note
+  // naming each address; one that does not gets the document itself, loaded
+  // here — before `buildContext`, like the re-hydrated uploads above — so its
+  // text is budgeted with the message that carries it. Read from the rows
+  // before role normalization, where a Staff line is still told from the
+  // operator's. See lib/chat/context/doc-references-section.ts.
+  const docReferences = await buildTurnDocReferences({
+    sources: collectDocReferenceSources({
+      messages: messagesAfterWhisperFilter,
+      respondingParticipantId,
+      isMultiCharacter,
+      historyCutoff: attachmentHistoryCutoff,
+      newUserContent: options.newUserContent,
+    }),
+    docReadOffered: options.docReadOffered === true,
+    operatorName: userCharacter?.name || 'The User',
+    repos: options.repos ?? getRepositories(),
+    chatId: chat.id,
+    projectId: chat.projectId ?? null,
+    participantId: respondingParticipantId,
+  })
+  const docReferenceAttachments = docReferences.toAttach.length > 0
+    ? await attachDocReferences({
+        toAttach: docReferences.toAttach,
+        connectionProfile,
+        repos: options.repos ?? getRepositories(),
+        userId,
+        chatId: chat.id,
+      })
+    : null
+  const docReferencePrefixes = docReferenceAttachments?.prefixByMessageId ?? null
+  const newUserMessageWithDocuments = newUserMessage && docReferenceAttachments?.newMessagePrefix
+    ? docReferenceAttachments.newMessagePrefix + newUserMessage
+    : newUserMessage
+
+  const messagesForConversation = rehydratedContentByMessageId.size > 0 || (docReferencePrefixes?.size ?? 0) > 0
     ? filteredExistingMessages.map(m => {
-        const prefix = m.id ? rehydratedContentByMessageId.get(m.id) : undefined
+        const prefix = m.id
+          ? (rehydratedContentByMessageId.get(m.id) ?? '') + (docReferencePrefixes?.get(m.id) ?? '')
+          : ''
         return prefix ? { ...m, content: prefix + (m.content ?? '') } : m
       })
     : filteredExistingMessages
@@ -1182,7 +1308,7 @@ export async function buildMessageContext(
     userCharacter,
     chat,
     existingMessages: conversationMessages,
-    newUserMessage,
+    newUserMessage: newUserMessageWithDocuments,
     activeUserParticipantId,
     roleplayTemplate,
     embeddingProfileId: undefined, // always use default embedding profile
@@ -1233,6 +1359,8 @@ export async function buildMessageContext(
     // Storyteller: a bid's dry build, and the bid or plan section.
     purpose: options.purpose,
     storytellerSection: options.storytellerSection,
+    // Documents the operator pointed at, for a seat that can read them itself.
+    docReferencesSection: docReferences.section,
     // Swipe re-apply: deliver the informs the re-rolled line's generation saw.
     regenerationOfMessageIds: options.regenerationOfMessageIds,
     // The human's own turns, for the chained-turn scene note.
@@ -1274,7 +1402,11 @@ export async function buildMessageContext(
   //
   // `ASSISTANT_IMAGE_LOOKBACK` bounds how many messages are scanned.
   const ASSISTANT_IMAGE_LOOKBACK = 6
-  let mergedAttachmentsToSend: unknown[] = [...attachmentsToSend, ...rehydratedAttachmentsToKeep]
+  let mergedAttachmentsToSend: unknown[] = [
+    ...attachmentsToSend,
+    ...rehydratedAttachmentsToKeep,
+    ...(docReferenceAttachments?.attachmentsToKeep ?? []),
+  ]
   try {
     const recentAssistantImageFileIds = collectLanternImageFileIdsForCharacter(
       filteredExistingMessages,

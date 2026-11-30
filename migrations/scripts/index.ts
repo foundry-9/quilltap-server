@@ -463,6 +463,8 @@ import { addCustomToolTriggersFieldMigration } from './add-custom-tool-triggers-
 import { addCustomToolInterventionFieldMigration } from './add-custom-tool-intervention-field';
 // Composer slash commands: composerSlashCommands toggle column on chat_settings
 import { addComposerSlashCommandsFieldMigration } from './add-composer-slash-commands-field';
+// Composer document references: composerDocReferences toggle column on chat_settings
+import { addComposerDocReferencesFieldMigration } from './add-composer-doc-references-field';
 import { addChatWardrobeHistoryTableMigration } from './add-chat-wardrobe-history-table-v1';
 import { seedChatWardrobeHistoryMigration } from './seed-chat-wardrobe-history-v1';
 import { addChatWardrobeHistoryToolNameMigration } from './add-chat-wardrobe-history-tool-name-v1';
@@ -961,6 +963,8 @@ export const migrations: Migration[] = [
   addCustomToolInterventionFieldMigration,
   // Composer slash commands: composerSlashCommands toggle column on chat_settings
   addComposerSlashCommandsFieldMigration,
+  // Composer document references: composerDocReferences toggle column on chat_settings
+  addComposerDocReferencesFieldMigration,
   // Wardrobe outfit history: the table, then a one-time seed of entry 0 from current outfits
   addChatWardrobeHistoryTableMigration,
   // Wardrobe outfit history: actorToolName (the custom tool behind a Pascal change)
@@ -1467,6 +1471,8 @@ export {
   addCustomToolInterventionFieldMigration,
   // Composer slash commands: composerSlashCommands toggle column on chat_settings
   addComposerSlashCommandsFieldMigration,
+  // Composer document references: composerDocReferences toggle column on chat_settings
+  addComposerDocReferencesFieldMigration,
   // Wardrobe outfit history: the table, then a one-time seed of entry 0 from current outfits
   addChatWardrobeHistoryTableMigration,
   // Wardrobe outfit history: actorToolName (the custom tool behind a Pascal change)

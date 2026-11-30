@@ -438,6 +438,13 @@ export interface BuildContextOptions {
    * appended as the LAST trailing section. Ephemeral, never persisted.
    */
   storytellerSection?: string
+  /**
+   * The document-references note (`doc-references-section.ts`): the documents
+   * the operator pointed at with `#`, for a seat that holds the read tool.
+   * Built by the caller, which also knows the turn's tool slate; rides as a
+   * trailing section after the established facts. Empty-is-absent.
+   */
+  docReferencesSection?: string
 }
 
 /**
@@ -862,6 +869,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     inventory,
     inform: inform.content,
     establishedFacts,
+    docReferences: options.docReferencesSection,
     referentLedger: referents.referentLedger,
     closingEcho: referents.closingEcho,
     whisperReply,

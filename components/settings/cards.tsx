@@ -62,6 +62,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   'composition-mode': lazyCard(composer, (m) => m.CompositionModeCard),
   'composer-spellcheck': lazyCard(composer, (m) => m.ComposerCard),
   'composer-slash-commands': lazyCard(composer, (m) => m.SlashCommandsCard),
+  'composer-doc-references': lazyCard(composer, (m) => m.DocReferencesCard),
   'text-replacements': lazyCard(composer, (m) => m.TextReplacementCard),
   'smart-typography': lazyCard(composer, (m) => m.SmartTypographyCard),
   'auto-scroll': lazyCard(composer, (m) => m.AutoScrollCard),

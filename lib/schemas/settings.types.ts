@@ -914,6 +914,8 @@ export const ChatSettingsSchema = z.object({
   composerUnicode: z.boolean().default(true),
   /** Whether `/` at the start of a word opens the slash-command menu in the Salon composer (default: true). Document Mode never has it. The gutter buttons and the sidebar's Run Tool are NOT gated by this — an explicit button press is never a surprise. */
   composerSlashCommands: z.boolean().default(true),
+  /** Whether `#` followed by part of a file name opens the document menu in the Salon composer and the Document Mode rich editor (default: true). Only the typed trigger is gated: a reference already in the text still shows as a chip, and still reaches the model when sent. */
+  composerDocReferences: z.boolean().default(true),
   /** What happens to a line typed while impersonating a character — see `ImpersonationVoiceModeEnum` (default: 'off'). Replaced the 4.10-dev boolean `impersonationVoiceRewrite`. */
   impersonationVoiceMode: ImpersonationVoiceModeEnum.default('off'),
   /** Master switch for user-defined word-boundary text replacements in the Salon composer and Document Mode rich editor (default: true). Rule list lives in the text_replacement_rules table. */

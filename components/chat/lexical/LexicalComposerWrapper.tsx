@@ -46,6 +46,7 @@ import { PunctuationLintPlugin } from './plugins/PunctuationLintPlugin'
 import { CharTypeaheadPlugin } from './plugins/CharTypeaheadPlugin'
 import { MentionTypeaheadPlugin } from './plugins/MentionTypeaheadPlugin'
 import { SlashCommandPlugin } from './plugins/SlashCommandPlugin'
+import { DocReferenceTypeaheadPlugin } from './plugins/DocReferenceTypeaheadPlugin'
 import type { SlashCommandContext } from './slash-commands/context'
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
@@ -177,6 +178,8 @@ const ComposerPlugins = forwardRef<
       <CharTypeaheadPlugin profile={UNICODE_PROFILE} />
       <MentionTypeaheadPlugin priorityCharacterIds={mentionPriorityCharacterIds} />
       {slashCommands && <SlashCommandPlugin context={slashCommands} />}
+      {/* `#` and part of a file name: a chip pointing at a Scriptorium document. */}
+      <DocReferenceTypeaheadPlugin />
       {/* Above TextReplacementPlugin: `.` is a trigger for both, and smart
           typography must resolve `...` before text replacement claims the word
           boundary. Registration order is load-bearing — see the interaction

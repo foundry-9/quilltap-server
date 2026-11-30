@@ -420,6 +420,13 @@ export const queryKeys = {
     rendered: (id: string, path: string) => ['mount-points', 'store', id, 'rendered', path] as const,
     /** Files loose in the files directory, in no store (`GET …?action=stray-files`). */
     strayFiles: () => ['mount-points', 'stray-files'] as const,
+    /**
+     * Documents matching a typed fragment, by file name and path (`GET
+     * …?action=search-files`) — the composer's `#` menu. The term is the third
+     * element; the menu reads it back to tell a list for the same query from a
+     * stale one.
+     */
+    fileSearch: (term: string, limit: number) => ['mount-points', 'file-search', term, limit] as const,
   },
   tags: {
     all: ['tags'] as const,

@@ -545,7 +545,7 @@ Update chat settings.
 }
 ```
 
-Further accepted fields (each optional, same shapes as in the `GET` response): `tokenDisplaySettings`, `customTools`, `customToolTriggers` (boolean, default `false`: run a custom tool when anyone in a chat says one of its `triggers` phrases; ignored while `customTools` is off), `customToolIntervention` (boolean, default `true`: hold a custom tool marked intervenable for the operator before it is announced; `false` lets every run go ahead as rolled; ignored while `customTools` is off), `agentModeSettings`, `storyBackgroundsSettings`, `contextCompressionSettings`, `autoLockSettings`, `compositionModeDefault`, `composerSpellcheck`, `composerEmoji`, `composerUnicode`, `composerSlashCommands` (boolean, default `true`: the Salon composer's `/` command menu), `impersonationVoiceMode` (`'off'` / `'ask'` / `'always'`), `textReplacementsEnabled`, `autonomousRoomSettings`, `thinkingDisplay`, `autoScrollOnResponseComplete`, `answerConfirmationSettings`, `smartTypographySettings`.
+Further accepted fields (each optional, same shapes as in the `GET` response): `tokenDisplaySettings`, `customTools`, `customToolTriggers` (boolean, default `false`: run a custom tool when anyone in a chat says one of its `triggers` phrases; ignored while `customTools` is off), `customToolIntervention` (boolean, default `true`: hold a custom tool marked intervenable for the operator before it is announced; `false` lets every run go ahead as rolled; ignored while `customTools` is off), `agentModeSettings`, `storyBackgroundsSettings`, `contextCompressionSettings`, `autoLockSettings`, `compositionModeDefault`, `composerSpellcheck`, `composerEmoji`, `composerUnicode`, `composerSlashCommands` (boolean, default `true`: the Salon composer's `/` command menu), `composerDocReferences` (boolean, default `true`: the `#` document menu in the Salon composer and the Document Mode editor), `impersonationVoiceMode` (`'off'` / `'ask'` / `'always'`), `textReplacementsEnabled`, `autonomousRoomSettings`, `thinkingDisplay`, `autoScrollOnResponseComplete`, `answerConfirmationSettings`, `smartTypographySettings`.
 
 The body is validated by `ChatSettingsPutSchema` (`patchSchemaOf(ChatSettingsSchema)`, strict): every key optional and none defaulted, an unknown top-level key or a malformed value is a `400` with the Zod issues. `id`, `userId`, the timestamps and `defaultTimestampConfig` are not writable here. `timezone` (the instance default time zone) takes an IANA name the runtime accepts, or `null` to clear it; an unknown zone is a `400`. Each nested object is replaced whole and validated against its full sub-schema, so its own field defaults fill what the client left out and unknown nested keys are dropped; `null` is refused for a nested object. A `defaultRoleplayTemplateId` that names no template is a `400`. The retired Concierge settings — `dangerousContentSettings`, the top-level `uncensoredImageDescriptionProfileId`, and `cheapLLMSettings.imagePromptProfileId` — are rejected with `400` so a stale client fails loudly instead of writing a column nothing reads.
 
@@ -5640,6 +5640,50 @@ too. Nothing is changed. The rules are `lib/files/stray-files.ts`.
 `strayCount` is `duplicateCount + uniqueCount`. A *referenced* stray (a character's avatar or
 override, a row with `linkedTo` entries, or the same bytes as one) is not stray and is never removed.
 A *duplicate* has the same SHA-256 as a file already tracked. A *unique* one is held nowhere else.
+
+#### `GET /api/v1/mount-points?action=search-files`
+
+Find documents by file name or path. Backs the `#` document menu in the Salon composer and the
+Document Mode editor (`DocReferenceTypeaheadPlugin`). Matching is a case-insensitive substring of
+the file name or the relative path; nothing inside a document is searched (that is
+`?action=semantic-search`). The search is `lib/mount-index/document-file-search.ts`.
+
+**Query parameters**
+
+- `q` — required, at least one character after trimming.
+- `limit` — optional, `1`–`50`, default `20`.
+- `mountPointIds` — optional, comma-separated store ids; narrows the search to those stores.
+
+A missing `q` or an out-of-range `limit` is a `400`.
+
+Every enabled store is searched, character vaults included, except the vaults of archived
+characters (if those cannot be told apart, no character vault is searched). Documents marked
+`character_read: false` are listed: the menu is the operator's.
+
+**Response**: `200 OK`
+
+```json
+{
+  "results": [
+    {
+      "mountPointId": "0b9c4d1e-5a7f-4c2b-8e3d-1f2a3b4c5d6e",
+      "mountPointName": "Novel Drafts",
+      "fileId": "6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b",
+      "linkId": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "fileName": "01-opening.md",
+      "relativePath": "scenes/01-opening.md",
+      "uri": "qtap://Novel%20Drafts/scenes/01-opening.md"
+    }
+  ]
+}
+```
+
+Results are ordered by match strength, and `limit` is applied after the ordering: an exact file
+name, then a file-name prefix, then a file-name substring, then a path substring. Ties go to the
+shorter path, then alphabetically. `fileId` is the `doc_mount_files` row and `linkId` the
+`doc_mount_file_links` row. `uri` is the document's published address (`docStoreUriFor` rules: the
+store's name, or its UUID when the name is ambiguous or reserved); the composer writes it into the
+message as `#[relativePath](uri)`.
 
 #### `POST /api/v1/mount-points?action=settle-stray-files`
 

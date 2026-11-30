@@ -38,7 +38,7 @@ import { normalizeLinkBlobImage } from '@/lib/mount-index/normalize-blob-image';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { ensureLinkNocaseUniqueIndex, ensureLinkGroupColumn } from './mount-index-case-repair';
 import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
-import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
+import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
 import {
   LINK_FILE_COLUMNS,
@@ -523,6 +523,20 @@ export interface DocMountLinkTextMatch {
 }
 
 /**
+ * A link row matched by {@link DocMountFileLinksRepository.searchFilesRanked},
+ * with the tier it matched in: 0 an exact file name, 1 a file-name prefix,
+ * 2 a file-name substring, 3 a path substring.
+ */
+export interface DocMountLinkRankedMatch {
+  id: string;
+  fileId: string;
+  mountPointId: string;
+  relativePath: string;
+  fileName: string;
+  matchRank: 0 | 1 | 2 | 3;
+}
+
+/**
  * One link as the research kit's document scan sees it (`scanForResearch`):
  * its location, its content identity, and its text — the database document's
  * content, else the link's extracted text (an upload), else null (a
@@ -778,6 +792,65 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         return rows;
       },
       'Error searching file links by name or path',
+      { mountPointIdCount: mountPointIds.length, queryLength: query.length }
+    );
+  }
+
+  /**
+   * Rank link rows by how well their file name or relative path matches a
+   * typed fragment, across a set of mount points. Powers the composer's `#`
+   * document menu ({@link ../../mount-index/document-file-search}).
+   *
+   * Unlike {@link searchByNameOrPath} this is not scoped by file type (the
+   * operator may point at any file in a store) and it orders by match
+   * strength, not recency, with the limit applied after the ordering: an
+   * exact file name, then a file-name prefix, then a file-name substring,
+   * then a path substring. Ties go to the shorter path, then alphabetically.
+   * Matching is case-insensitive via `LOWER()`; `%`/`_` in the query match
+   * literally.
+   */
+  async searchFilesRanked(
+    query: string,
+    mountPointIds: string[],
+    limit: number
+  ): Promise<DocMountLinkRankedMatch[]> {
+    if (mountPointIds.length === 0 || query.length === 0) return [];
+    return this.withRawDb(
+      [],
+      async (db) => {
+        const placeholders = mountPointIds.map(() => '?').join(',');
+        const exact = query.toLowerCase();
+        const literal = escapeLikeLiteral(exact);
+        const prefix = `${literal}%`;
+        const contains = `%${literal}%`;
+
+        const rows = db.prepare(
+          `SELECT l.id, l.fileId, l.mountPointId, l.relativePath, l.fileName,
+                  CASE
+                    WHEN LOWER(l.fileName) = ? THEN 0
+                    WHEN LOWER(l.fileName) LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}' THEN 1
+                    WHEN LOWER(l.fileName) LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}' THEN 2
+                    ELSE 3
+                  END AS matchRank
+             FROM doc_mount_file_links l
+            WHERE l.mountPointId IN (${placeholders})
+              AND (LOWER(l.fileName) LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}'
+                OR LOWER(l.relativePath) LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}')
+            ORDER BY matchRank ASC, LENGTH(l.relativePath) ASC, LOWER(l.relativePath) ASC, l.id ASC
+            LIMIT ?`
+        ).all(
+          exact,
+          prefix,
+          contains,
+          ...mountPointIds,
+          contains,
+          contains,
+          limit
+        ) as DocMountLinkRankedMatch[];
+
+        return rows;
+      },
+      'Error ranking file links by name or path',
       { mountPointIdCount: mountPointIds.length, queryLength: query.length }
     );
   }

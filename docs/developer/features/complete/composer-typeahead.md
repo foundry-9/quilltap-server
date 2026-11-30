@@ -1,6 +1,6 @@
 # Composer Typeahead — Layer 2 Spec
 
-**Status:** Complete (closed 2026-10-27). Phase 1 shipped as the shared typeahead shell (built by [composer-emoji](composer-emoji.md), 2026-08-13). Phase 2 shipped in a simpler form: `@` inserts the plain name (`MentionTypeaheadPlugin`), with no chip and no `targetParticipantIds` addressing. Phase 3 (`#` document references) was never built and now has its own spec, [composer-4-11-document-references.md](../composer-4-11-document-references.md). Phase 4 was superseded by [composer-slash-commands.md](composer-slash-commands.md). The single `composerSuggestions` toggle was never built; each trigger has its own flag. Text below that was not built is kept as the historical design.
+**Status:** Complete (closed 2026-10-27). Phase 1 shipped as the shared typeahead shell (built by [composer-emoji](composer-emoji.md), 2026-08-13). Phase 2 shipped in a simpler form: `@` inserts the plain name (`MentionTypeaheadPlugin`), with no chip and no `targetParticipantIds` addressing. Phase 3 (`#` document references) was built later (4.15-dev) from its own spec, [composer-4-11-document-references.md](composer-4-11-document-references.md). Phase 4 was superseded by [composer-slash-commands.md](composer-slash-commands.md). The single `composerSuggestions` toggle was never built; each trigger has its own flag. Text below that was not built is kept as the historical design.
 **Scope:** quilltap-server (renderer + server); minor or no shell impact
 **Phase:** 2 of an open-ended series. Layer 1 (spellcheck) and Layer 1.5 (text replacements) are shipped.
 
@@ -290,7 +290,7 @@ if (validIds.length > 0 && (!targetParticipantIds || targetParticipantIds.length
 
 ## Phase 3 — `#` document references
 
-> **Moved to [composer-4-11-document-references.md](../composer-4-11-document-references.md)** (2026-10-27), revised for the current code: `qtap://` addresses instead of a `doc:` scheme, a trailing context section instead of a pushed whisper, a `?action=search-files` collection action instead of a `/search` route, and its own `composerDocReferences` toggle. The Phase 3 file entries in the file-touch summary below are struck for the same reason.
+> **Moved to [composer-4-11-document-references.md](composer-4-11-document-references.md)** (2026-10-27), revised for the current code: `qtap://` addresses instead of a `doc:` scheme, a trailing context section instead of a pushed whisper, a `?action=search-files` collection action instead of a `/search` route, and its own `composerDocReferences` toggle. The Phase 3 file entries in the file-touch summary below are struck for the same reason.
 
 ## Phase 4 — `/` slash commands
 

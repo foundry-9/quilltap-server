@@ -36,7 +36,8 @@ const TRAILING_SECTION_SEPARATOR = '\n\n---\n\n'
  * carrying (progressions, then the Inventory), what the operator says is so
  * (the inform block — after recall, so a memory that contradicts it comes
  * first — then the established facts posted since the seat last spoke, so
- * the operator's vouched words travel together), who the conversation is about (the referent ledger), the line being
+ * the operator's vouched words travel together), which documents the operator
+ * pointed at (the document references), who the conversation is about (the referent ledger), the line being
  * answered (the closing echo), the whisper-reply note when that line (or any
  * since the seat last spoke) was whispered to it, and the turn notes last. Empty-is-absent: an
  * empty section adds nothing, not even a separator.
@@ -50,6 +51,8 @@ export interface TrailingSections {
   inform: string | null
   /** Established facts since this seat last spoke (`established-fact-reminder.ts`); '' when none. */
   establishedFacts?: string
+  /** Documents the operator pointed at with `#`, for a seat that can read them itself (`doc-references-section.ts`); '' when none. */
+  docReferences?: string
   referentLedger: string
   closingEcho: string
   /** A whisper reached this seat since it last spoke (`whisper-privacy.ts`); '' otherwise. */
@@ -70,6 +73,7 @@ function orderedSections(s: TrailingSections): string[] {
     s.inventory,
     s.inform,
     s.establishedFacts,
+    s.docReferences,
     s.referentLedger,
     s.closingEcho,
     s.whisperReply,

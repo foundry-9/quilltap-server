@@ -87,6 +87,7 @@ export function defaultChatSettings(userId: string): Omit<ChatSettings, 'id' | '
     composerEmoji: true,
     composerUnicode: true,
     composerSlashCommands: true,
+    composerDocReferences: true,
     impersonationVoiceMode: 'off',
     textReplacementsEnabled: true,
     autoScrollOnResponseComplete: false,

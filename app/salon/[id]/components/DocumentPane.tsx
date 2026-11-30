@@ -33,6 +33,7 @@ import { FormattingCommandPlugin } from '@/components/chat/lexical/plugins/Forma
 import { SmartTypographyPlugin } from '@/components/chat/lexical/plugins/SmartTypographyPlugin'
 import { TextReplacementPlugin } from '@/components/chat/lexical/plugins/TextReplacementPlugin'
 import { CharTypeaheadPlugin } from '@/components/chat/lexical/plugins/CharTypeaheadPlugin'
+import { DocReferenceTypeaheadPlugin } from '@/components/chat/lexical/plugins/DocReferenceTypeaheadPlugin'
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
 import FormattingToolbar from '@/components/chat/FormattingToolbar'
@@ -275,6 +276,8 @@ function DocumentEditorPlugins({
           actually commits. One mount per dataset profile. */}
       <CharTypeaheadPlugin profile={EMOJI_PROFILE} />
       <CharTypeaheadPlugin profile={UNICODE_PROFILE} />
+      {/* `#` and part of a file name: a chip referring to another document. */}
+      <DocReferenceTypeaheadPlugin />
       {/* Above TextReplacementPlugin: `.` is a trigger for both, and smart
           typography must resolve `...` before text replacement claims the word
           boundary. Registration order is load-bearing — see the interaction

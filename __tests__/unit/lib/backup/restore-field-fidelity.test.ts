@@ -1048,6 +1048,8 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
     customToolTriggers: true,
     customToolIntervention: false,
     composerSlashCommands: false,
+    // Added in 4.15: the `#` document-reference menu toggle.
+    composerDocReferences: false,
   }
 
   it('carries every new 4.11 chats and chat_messages column through restore', async () => {

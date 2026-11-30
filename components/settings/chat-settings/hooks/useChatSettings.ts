@@ -85,6 +85,7 @@ interface UseChatSettingsReturn {
   handleComposerEmojiChange: (value: boolean) => Promise<void>
   handleComposerUnicodeChange: (value: boolean) => Promise<void>
   handleComposerSlashCommandsChange: (value: boolean) => Promise<void>
+  handleComposerDocReferencesChange: (value: boolean) => Promise<void>
   handleImpersonationVoiceModeChange: (value: ImpersonationVoiceMode) => Promise<void>
   handleAutoScrollOnResponseCompleteChange: (value: boolean) => Promise<void>
   handleTextReplacementsEnabledChange: (value: boolean) => Promise<void>
@@ -186,6 +187,7 @@ export function useChatSettings(): UseChatSettingsReturn {
       handleComposerEmojiChange: set('composerEmoji', 'Failed to update composer emoji setting'),
       handleComposerUnicodeChange: set('composerUnicode', 'Failed to update composer unicode setting'),
       handleComposerSlashCommandsChange: set('composerSlashCommands', 'Failed to update composer slash-commands setting'),
+      handleComposerDocReferencesChange: set('composerDocReferences', 'Failed to update composer document-references setting'),
       handleImpersonationVoiceModeChange: set('impersonationVoiceMode', 'Failed to update impersonated-line voice setting'),
       handleAutoScrollOnResponseCompleteChange: set('autoScrollOnResponseComplete', 'Failed to update auto-scroll setting'),
       handleTextReplacementsEnabledChange: set('textReplacementsEnabled', 'Failed to update text-replacements setting'),

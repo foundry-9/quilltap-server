@@ -6,7 +6,7 @@ url: /settings?section=composer-slash-commands
 
 > **[Open this page in Quilltap](/settings?section=composer-slash-commands)**
 
-The composer is the box at the bottom of a chat in the Salon (Quilltap's chat screen) where you type your messages. This page covers the settings that change how that box behaves: whether Enter sends or adds a new line, spellcheck, emoji and symbol shortcuts, slash commands, automatic text replacement, dashes and quotation marks, and whether the chat scrolls on its own.
+The composer is the box at the bottom of a chat in the Salon (Quilltap's chat screen) where you type your messages. This page covers the settings that change how that box behaves: whether Enter sends or adds a new line, spellcheck, emoji and symbol shortcuts, slash commands, document references, automatic text replacement, dashes and quotation marks, and whether the chat scrolls on its own.
 
 All of these settings are in the **Composer & Display** group of **Settings**. Click **Settings** at the bottom of the left rail, then choose **Composer & Display** in the list of groups. Each setting applies to every chat, and changes take effect straight away with no reload. For the other chat-wide settings, see [Chat Settings](chat-settings.md) and [Background Models and Chat Services](chat-settings-ai-services.md).
 
@@ -41,7 +41,7 @@ The menu stays closed in the places where a colon is just punctuation: after `ht
 
 The formatting toolbar also has an emoji button (a small smiley) that opens a searchable grid with a **Recently used** row of your last 24 choices. In the Salon the toolbar shows only in composition mode, so in chat mode the colon menu is the way to insert an emoji. Your recent choices are stored in this browser only. The button works even when the shortcut is off.
 
-The **Emoji shortcuts** checkbox is on by default. Turn it off if you often type colons in scripts, ratios or timestamps and the menu gets in the way. The colon menu, the emoji button and the symbol menu below also work in the other Markdown editors in Quilltap, such as character fields, system prompts, scenarios, memories, announcements and letters to the Post Office, and in Document Mode. The `/` command menu and the `@` character menu work only in the Salon composer. The emoji list is downloaded the first time you use it. If it cannot load, the menu stays closed and the picker says so.
+The **Emoji shortcuts** checkbox is on by default. Turn it off if you often type colons in scripts, ratios or timestamps and the menu gets in the way. The colon menu, the emoji button and the symbol menu below also work in the other Markdown editors in Quilltap, such as character fields, system prompts, scenarios, memories, announcements and letters to the Post Office, and in Document Mode. The `#` document menu works in the Salon composer and in Document Mode. The `/` command menu and the `@` character menu work only in the Salon composer. The emoji list is downloaded the first time you use it. If it cannot load, the menu stays closed and the picker says so.
 
 ## Symbol Shortcuts
 
@@ -59,7 +59,7 @@ The **Symbol shortcuts** checkbox is on by default. Turn it off if you type many
 
 ## Using the Shortcut Menus from the Keyboard
 
-The emoji menu, the symbol menu, the `@` character menu and the `/` command menu all use the same keys.
+The emoji menu, the symbol menu, the `@` character menu, the `/` command menu and the `#` document menu all use the same keys.
 
 - **Up and Down arrows**, or **Ctrl+N and Ctrl+P**: move the highlight.
 - **Enter** or **Tab**: insert the highlighted row.
@@ -92,6 +92,27 @@ A tool that needs nothing from you runs the moment you choose it, and the result
 Choosing a command removes the `/word` you typed. Ctrl+Z brings it back. The menu only opens when the slash starts a word (after a space, at the start of a line, or after an opening bracket or quotation mark), so `and/or`, `10/15`, web addresses, file paths and code are left alone. Commands take no arguments, and Document Mode has no slash commands.
 
 The **Slash Commands** card has one checkbox, **Slash commands**, on by default. Turn it off if your writing often starts words with a slash, such as `/me` emotes. The composer's buttons and the sidebar's Run Tool are not affected.
+
+## Document References
+
+A document reference points a character at a document in the Scriptorium (Quilltap's document stores), so you do not have to paste the text into your message or describe where the file is.
+
+1. In the Salon composer, type `#` followed by part of a file name or folder name, for example `#scen` or `#scenes/01`.
+2. A menu lists the matching documents, best match first, with the name of the store each one is in. Matching ignores upper and lower case. It looks at file names and paths only, not at the text inside a document. The menu shows up to 12 documents, so keep typing to narrow it.
+3. Choose one with the keys described above, or click it.
+
+The `#` and the letters you typed are replaced by a chip showing the document's path, followed by a space. The chip is one unit: Backspace removes all of it, and Ctrl+Z (Cmd+Z on a Mac) brings back what you typed. Click a chip to open its document. In the raw Markdown view, a chip is written as `#[path](qtap://Store/path)`, and that is also how it is stored in your message.
+
+When you send the message, each character who answers it is told about the document once:
+
+- A character who has the `doc_read_file` tool receives a short note giving the document's address. Nothing from the document is added to the message. The character opens the document when it needs it, which costs a tool call. If the character is not allowed to read that document, the tool refuses and the character can say so.
+- A character who does not have that tool receives the document's text with your message, in the same way as a file you attach. This is what happens in a chat that does not belong to a project, because characters get the document tools only in a project chat (see [Document Editing Tools](document-editing-tools.md)), and when the **Document Editing** tools are switched off for the chat. A long document adds its full length to the cost of that reply. A Markdown document whose front matter says `character_read: false` is not sent this way.
+
+A reference names a document by its store and path. If the document is deleted, moved or renamed afterwards, or its store is renamed, the chip is marked **Missing document** and the reference is skipped when you send. Your message still contains the path as text.
+
+The menu opens only when `#` starts a word and a letter, digit or other file-name character follows it directly. A Markdown heading (`# Title`), a `#` by itself, and a `#` inside a word such as `C#` are left alone. A space ends the search and closes the menu. Document references also work in Document Mode's editor, where a chip is a link from one document to another.
+
+The **Document References** card has one checkbox, **Document references**, on by default. Turn it off if you often start words with `#`, such as hashtags or issue numbers. Turning it off only stops the menu: references already in your text still appear as chips and still reach the character when you send.
 
 ## Auto-Scroll
 
@@ -156,6 +177,14 @@ With a roleplay template that leaves narration unmarked and puts dialogue in dou
 
 **The `/` menu opens when I only wanted a slash.** Press Escape, or turn off **Slash commands**.
 
+**The `#` menu opens when I only wanted a hash sign.** Press Escape, or turn off **Document references**. Escape keeps what you typed.
+
+**The `#` menu does not list my document.** Only file names and paths are searched, so type part of the name, not words from inside the document. The document's store must be enabled in the Scriptorium. The private stores of archived characters are not listed.
+
+**A chip says Missing document.** The document was deleted, moved or renamed after you made the reference, or its store was renamed. Remove the chip and make a new one with `#`.
+
+**The character did not read the document I pointed at.** A character with tools decides for itself when to open the document. Ask it directly to read the document. If it reports that it cannot find or open the file, the document is outside what that character is allowed to read. See [The Scriptorium](mount-points.md) for which stores a character can reach.
+
 **A replacement fired where I did not want it.** Press Ctrl+Z (Cmd+Z on a Mac) once, then switch the rule's **On** checkbox off or change its trigger.
 
 **Curly quotes show but my exported text has straight quotes.** This is expected. Curly quotes are display only, and exports and backups contain what you typed.
@@ -172,5 +201,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Background Models and Chat Services](chat-settings-ai-services.md) — The cheap model, image descriptions, memory, compression and logging
 - [Impersonation Voice](impersonation-voice.md) — Having a character restate your impersonated lines
 - [Run Tool](run-tool.md) — The tools you can run from the composer
+- [The Scriptorium](mount-points.md) — Document stores, and which documents a character can read
+- [Document Editing Tools](document-editing-tools.md) — The tools a character uses to open a document
 - [Taboo](taboo.md) — Phrases characters must avoid (separate from correcting your own typing)
 - [Appearance Settings](appearance-settings.md) — How the Salon looks

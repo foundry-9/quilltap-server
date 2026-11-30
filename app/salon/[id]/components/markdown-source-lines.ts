@@ -15,26 +15,14 @@
  */
 
 import { createEditor, $getRoot, type Klass, type LexicalNode } from 'lexical'
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { ListNode, ListItemNode } from '@lexical/list'
-import { LinkNode } from '@lexical/link'
-import { CodeNode, CodeHighlightNode } from '@lexical/code'
-import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
+import { COMPOSER_NODES } from '@/components/chat/lexical/nodes'
 import { $importComposerMarkdown } from '@/components/chat/lexical/plugins/MarkdownBridgePlugin'
 
-/** The nodes Document Mode's Markdown editor registers. */
-export const DOCUMENT_EDITOR_NODES: ReadonlyArray<Klass<LexicalNode>> = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  LinkNode,
-  CodeNode,
-  CodeHighlightNode,
-  TableNode,
-  TableCellNode,
-  TableRowNode,
-]
+/**
+ * The nodes Document Mode's Markdown editor registers: the shared rich-text
+ * set, so Markdown written in the composer parses here too.
+ */
+export const DOCUMENT_EDITOR_NODES: ReadonlyArray<Klass<LexicalNode>> = COMPOSER_NODES
 
 /** How many lines a frontmatter block (`---` … `---\n`) occupies; 0 for none. */
 export function frontmatterLineCount(rawBlock: string | null): number {

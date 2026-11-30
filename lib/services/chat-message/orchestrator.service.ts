@@ -104,6 +104,7 @@ import { frameNarrator } from '@/lib/chat/opening/narrator-frames'
 import { openBeforeSend } from './open-before-send'
 import { finalizeScriptedOpener } from './message-finalizer.service'
 import { processCharacterTemplates } from '@/lib/templates/processor'
+import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
 
 const logger = createServiceLogger('ChatMessageOrchestrator')
 
@@ -892,6 +893,12 @@ async function processMessage(
       } : null,
       toolInstructions: slate.toolInstructions,
       whisperToolOffered: slate.toolOffer.kind === 'offered' && slate.toolOffer.names.has('whisper'),
+      // A `#` document reference is a note to a seat that can open the
+      // document itself, and the document handed over to one that cannot.
+      docReadOffered: slate.toolOffer.kind === 'offered' && slate.toolOffer.names.has(DOC_REFERENCE_READ_TOOL),
+      // The operator's words as typed: references are read from these, never
+      // from an attached file's inlined text.
+      newUserContent: isContinueMode ? undefined : content,
       // An established fact reaches the model framed, exactly as the stored
       // row will read from history on every later turn.
       // A whisper to this character carries the private mark, as the stored

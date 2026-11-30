@@ -241,6 +241,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     help: 'chat-settings-composer',
   },
   {
+    id: 'composer-doc-references',
+    group: 'composer-display',
+    title: 'Document References',
+    description: 'Point a character at a Scriptorium document by typing # in the composer',
+    persona: 'salon',
+    keywords: ['document', 'reference', 'file', 'hash', '#', 'scriptorium', 'mention'],
+    help: 'chat-settings-composer',
+  },
+  {
     id: 'text-replacements',
     group: 'composer-display',
     title: 'Text Replacement',
