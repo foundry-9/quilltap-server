@@ -34,6 +34,7 @@ import {
   MAX_LLM_OUTPUT_CEILING,
   MAX_LLM_OUTPUT_LENGTH,
   QtapCustomToolSchema,
+  displayTitle,
   formatDefinitionIssues,
   type QtapCustomTool,
 } from '@/lib/pascal/custom-tool.types';
@@ -250,7 +251,15 @@ async function handlePreview(req: NextRequest, ctx: RequestContext): Promise<Nex
   let llmInvoke: LlmInvoker | undefined;
   const llmInput = body.llm;
   if (llmInput && 'live' in llmInput) {
-    llmInvoke = buildCustomToolLlmInvoker({ userId: ctx.user.id, chatId: null });
+    // The bench has no chat. A researched consult on `chat` reach takes its
+    // reach from the character in the chair, and fails soft without one.
+    llmInvoke = buildCustomToolLlmInvoker({
+      userId: ctx.user.id,
+      chatId: null,
+      characterId: benchCharacterId(body.metadata),
+      invokedBy: 'user',
+      tool: { name: definition.name, title: displayTitle(definition) },
+    });
   } else if (llmInput && 'output' in llmInput) {
     const output = llmInput.output;
     llmInvoke = async () => ({ ok: true, output, provider: 'bench', model: 'simulated' });

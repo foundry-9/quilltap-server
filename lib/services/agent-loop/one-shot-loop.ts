@@ -86,7 +86,21 @@ export interface OneShotUsage {
 }
 
 export type OneShotLoopResult =
-  | { ok: true; answer: string; toolsExecuted: number; usage: OneShotUsage }
+  | {
+      ok: true
+      answer: string
+      toolsExecuted: number
+      usage: OneShotUsage
+      /** Model calls made, the forced final turn included. */
+      turns: number
+      /**
+       * True when the model wrote no answer and `answer` is the salvage text
+       * (an explanation plus the last tool result). A surface whose answer is
+       * shown as written — a custom tool's researched consult, posted into a
+       * scene — treats that as a failure rather than as the piece.
+       */
+      salvaged?: true
+    }
   | { ok: false; detail: string }
 
 /**
@@ -437,6 +451,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
   fullResponse = extractSubmitFinalResponseFromText(fullResponse)
 
   let finalAnswer = fullResponse.trim()
+  let salvaged = false
 
   // Budget-exhaustion salvage (bug 47). The forced final turn runs no tools, so
   // a model that answers it with another native tool call instead of
@@ -454,6 +469,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
         ? `The model ran out of output tokens (the connection profile's maximum) before it wrote an answer, after ${agentTurnCount} of ${maxAgentTurns} turns. Raise the profile's max tokens, or choose another model.`
         : `The model stopped without writing an answer, after ${agentTurnCount} of ${maxAgentTurns} turns.`
     finalAnswer = `${why}\n\nHere is what I gathered before I stopped:\n\n${lastToolResultText}`
+    salvaged = true
     logger.warn(
       onBudget
         ? `${logLabel} exhausted its turn budget without a final response`
@@ -474,5 +490,5 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     answerLength: finalAnswer.length,
     guardsFired: researchGuard?.history ?? [],
   })
-  return { ok: true, answer: finalAnswer, toolsExecuted, usage }
+  return { ok: true, answer: finalAnswer, toolsExecuted, usage, turns: agentTurnCount, ...(salvaged ? { salvaged: true as const } : {}) }
 }

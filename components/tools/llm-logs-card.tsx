@@ -43,6 +43,7 @@ export default function LLMLogsCard() {
       'CHARACTER_WIZARD': 'Wizard',
       'IMAGE_DESCRIPTION': 'Image Desc',
       'CUSTOM_TOOL_CONSULT': 'Custom Tool',
+      'CUSTOM_TOOL_RESEARCH': 'Custom Tool Research',
       'VOICE_REWRITE': 'Voice Rewrite',
       'SCENARIO_BUILDER': 'Scenario Builder',
       'STORYTELLER_BID': 'Storyteller Bid',

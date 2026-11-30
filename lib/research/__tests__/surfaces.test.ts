@@ -1,6 +1,6 @@
 /**
- * Every research surface in research-kit.md §9 takes the kit, the shared
- * discipline and a research agent kind from one place, and none spells its
+ * Every research surface (research-kit.md §9, and a custom tool's researched
+ * consult) takes the kit, the shared discipline and a research agent kind from one place, and none spells its
  * own research instructions or offers `doc_grep` beside the kit.
  *
  * @jest-environment node
@@ -19,6 +19,8 @@ const SERVICES: Array<{ file: string; kit: RegExp; kinds: string[] }> = [
   { file: 'lib/services/atlas-lore/atlas-lore.service.ts', kit: /researchKit: (input\.searchStores \? )?'full'/, kinds: ["agentKind: 'drafting'"] },
   { file: 'lib/services/wardrobe-design/wardrobe-design.service.ts', kit: /researchKit: reach\.stores \? 'full'/, kinds: ["agentKind: 'drafting'"] },
   { file: 'lib/services/scenario-builder/scenario-builder.service.ts', kit: /researchKit: 'documents'/, kinds: ["agentKind: 'drafting'"] },
+  // A custom tool's researched consult: the full kit for the whole instance, documents for a chat's reach.
+  { file: 'lib/pascal/llm-research.ts', kit: /researchKit: instance \? 'full' : 'documents'/, kinds: ["agentKind: 'drafting'"] },
 ]
 
 /** The prompts that carry the discipline. */
@@ -27,6 +29,7 @@ const PROMPTS = [
   'lib/atlas/lore-draft/prompt.ts',
   'lib/wardrobe/instruction-design/prompt.ts',
   'lib/scenario-builder/system-prompt.ts',
+  'lib/pascal/research-prompt.ts',
 ]
 
 /** Research instructions the shared text replaced (§7.2); no surface may spell them again. */

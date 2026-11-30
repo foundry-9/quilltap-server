@@ -1,8 +1,8 @@
 # Pascal: the researched consult and the `file` effect — Spec
 
-**Status:** Proposed 2026-11-30. Not implemented.
+**Status:** Implemented 2026-11-30 (4.15-dev) and checked live on V4test the same day. See [As built](#as-built) for where the build differs and what the live checks found.
 **Owner subsystem:** Pascal the Croupier (custom tools — `lib/pascal/`, Workbench at `/custom-tools`).
-**Builds on:** [pascal-custom-tools.md](complete/pascal-custom-tools.md) (the format, the `llm` consult, effects and the run service), [research-kit.md](complete/research-kit.md) (scope, the research discipline, loop guards), [pascal-operator-intervention.md](complete/pascal-operator-intervention.md) (the hold), [storyteller-mode.md](complete/storyteller-mode.md) (tool effects and the ceiling check).
+**Builds on:** [pascal-custom-tools.md](pascal-custom-tools.md) (the format, the `llm` consult, effects and the run service), [research-kit.md](research-kit.md) (scope, the research discipline, loop guards), [pascal-operator-intervention.md](pascal-operator-intervention.md) (the hold), [storyteller-mode.md](storyteller-mode.md) (tool effects and the ceiling check).
 
 ## Summary
 
@@ -207,7 +207,7 @@ There is no pre-built brief. The builders' briefs search for a name the operator
 
 - **Which messages:** with a caller seat, `filterWhisperMessages(messages, callerParticipantId)`. With no seat (an operator's run with no character, or a trigger run nobody made), public messages only.
 - **Which text:** where a message carries `opaqueContent`, the rule the turn's context build applies decides which text is shown. The researcher reads what a model in that seat would read, not the operator's display text.
-- **What is left out:** TOOL rows and reasoning. Staff and Pascal posts the seat can see stay in, since an instrument's earlier answers are part of the scene.
+- **What is left out:** TOOL rows and reasoning. Staff and Pascal posts the seat can see stay in, since an instrument's earlier answers are part of the scene. *(Changed as built: of the Staff's posts only the scene stays in — Pascal's among them — and a seat's context posts are left out. See As built, "Staff context is not the scene".)*
 - **Window:** the newest `RESEARCH_TRANSCRIPT_MESSAGES` (proposed 30) within `RESEARCH_TRANSCRIPT_CHARS` (proposed 12,000), oldest dropped first.
 - **Rendering:** `renderLabelledTranscript` with `resolveSpeakerNames`, the formatter every other model pass over conversation turns uses.
 
@@ -388,13 +388,49 @@ Debug lines for: the invoker's dispatch (mode, reach); the resolved scope and ho
 - A per-tool choice of model.
 - Any write by the researcher itself.
 
-## Open questions
+## Open questions — settled
 
-1. **The constants.** The turn cap, the wall clock and the transcript window are guesses until measured on V4test.
-2. **The Concierge door.** `resolveProviderForDangerousContent` is the chat turn's reroute. Confirm it is the right one for a one-shot loop, including an understudy that takes tools only as text blocks.
-3. **Policy on filed documents.** With the defaults, a character with document tools can edit an instrument's record. Should a filing set `character_write: false`, or should the author choose?
-4. **`"chat"` reach on the Workbench.** There is no chat. Either use the bench's vantage character's reach, or fail soft with a reason.
-5. **The pool's `enabled` option.** `resolveTieredMountPool` requires one; match what the pool scope's reader expects.
-6. **Tool-call time limits.** Confirm nothing in a turn's tool execution cuts a call off before the consult's own wall clock.
-7. **Re-ask.** The pending-intervention registry must carry the caller seat so a Re-ask sees the same conversation view.
-8. **The log type.** Confirm adding `CUSTOM_TOOL_RESEARCH` needs no migration.
+1. **The constants.** Unchanged from the proposal: 12 turns, 300,000 ms, 30 messages within 12,000 characters. The live runs took 6 to 37 seconds, two or three model turns and 0 to 6 lookups, so the turn cap and the wall clock have room to spare. The transcript window did not, until the Staff's context posts were taken out of it: see As built.
+2. **The Concierge door.** `resolveProviderForDangerousContent` is the right door. The reroute is applied *before* the slate is built, so an understudy that takes tools as text blocks gets its own tool dialect and its own tool instructions.
+3. **Policy on filed documents.** Left at the default: a filing writes no policy key, so a character with document tools can edit an instrument's record. Still open as a product question; nothing in the code blocks adding a key later.
+4. **`"chat"` reach on the Workbench.** The bench's live consult researches in the reach of the character in the chair (`metadata: { characterId }`), and fails soft with a reason when there is none.
+5. **The pool's `enabled` option.** `'ignore'`: the pool scope's reader filters disabled stores itself, as the document path resolver's pool does.
+6. **Tool-call time limits.** Nothing in a turn's tool execution cuts a call off. The consult pings the turn's keep-alive every 15 seconds and stops on the turn's Stop signal.
+7. **Re-ask.** `PendingIntervention` carries `callerParticipantId`; Re-ask builds its invoker from the seat, the character, the entrance and the tool of the held run.
+8. **The log type.** No migration: `llm_logs.type` is plain text.
+
+## As built
+
+Implemented 2026-11-30 (4.15-dev). Where the build differs from, or adds to, the text above:
+
+- **Modules.** `lib/pascal/llm-research.ts` (`researchConsult`, `resolveConsultReach`), `research-prompt.ts`, `research-transcript.ts`, `file-effects.ts` (`applyFileEffects`), and `lib/chat/context/opaque-anywhere.ts` (`chatIsOpaqueAnywhere`, `modelFacingBody`, now shared with the turn's context build). `consultIsRead` in `custom-tools.ts` is §2.9. `effectKindOf` in `custom-tool.types.ts` names an effect's kind for every caller.
+- **Import cycle.** `llm-consult.ts` loads `llm-research.ts` with a dynamic `import()`. The research loop imports the tool index, and the tool index imports the consult through the run service; a static import closes that cycle and breaks module initialisation.
+- **Opaque characters on `"chat"` reach (tighter than §2.2).** For a character with System Transparency off, the pool holds neither the other characters' vaults nor the character's own vault. The seat's own document tools can read the non-core part of its vault, but that rule lives in the document core guard, which a pool scope cannot apply; leaving the vault out keeps the promise that the researcher reads nothing the seat could not. The cost: such a character's `file` effects to `"character"` are not found again by a `"chat"`-reach consult. File to `"project"` or `"general"` for those, or teach the pool scope the core guard.
+- **Peer vaults.** Included only when the chat has Shared Vaults on (`collectPeerCharacterIdsForReads`), as for the seat's own tools.
+- **Whispers in the transcript.** A line not said to the whole room is labelled "(whispered)", and the system prompt tells the researcher to use it to understand the question and keep what it says out of the reply unless the request calls for it.
+- **Salvage is failure.** `runOneShotToolLoop` now marks a budget-exhaustion salvage (`salvaged: true`). The researched consult treats one as a failed consult, since it is raw tool output and would otherwise be posted into the scene.
+- **Holds and the skipped consult.** A held run that already has an answer (a recorded consult or the operator's pinned one) keeps it when recomputed, even on a row that does not read it; the skip applies only where no answer exists yet.
+- **Roster.** A tool whose only effects are filings prints no "Side effects:" line; one with other effects lists those and says nothing of the filing.
+- **File name.** `<folder>/<YYYY-MM-DD> <cleaned title> <4 hex>.md`; the title is stripped to letters, digits, spaces and hyphens and cut at 80 characters, and an empty one falls back to the tool's name.
+- **JSON Schema mirror.** The `folder` pattern in `qtap-custom-tool.schema.json` is deliberately weaker than the loader's rule (`fileFolderProblems`): it rejects a leading or trailing slash, a backslash and a placeholder, and leaves `.` and `..` segments to the loader. A test pins the difference.
+- **Generated CLI bundle.** `pascalMeta` is part of the schema the CLI's theme engine bundles, so `packages/quilltap/lib/theme-engine.generated.js` was regenerated.
+
+- **Bench runs have a synthetic chat id.** With no chat, the loop and its tool context get a `randomUUID()`, as the other chat-less loop surfaces do; the LLM log refuses anything that is not a UUID. (Found live: the first bench run researched correctly and logged nothing.)
+- **The view seat.** `consultViewSeat`: the seat that ran the tool, else the rolling character's present seat in the chat, else nobody. The operator's Run Tool names a character and no seat, so without the second step a run made *as* a character read only the room. (Found live.)
+- **Staff context is not the scene (changes §2.6).** §2.6 kept every Staff post the seat can see. The researcher is now shown a Staff post only where `staffPostIsScene` (`research-transcript.ts`) names it: an established fact, the Host's scenario and its revisions (`isHostScenarioPost`, the one definition of those kinds, now shared with the Atlas and the Host's writer in `lib/services/host-notifications/scenario-kinds.ts`), anything Pascal posted, Carina's answers, and an announcement the operator wrote under a Staff name. What a seat is told for its own turn is left out: Prospero's project, store and vault overviews, the Commonplace Book's recalled memories, the Concierge's advisories, the Host's identity, user-character, presence and turn posts, Aurora's attire posts, the Librarian's notices and summaries, mail and terminal notices. It is an allow-list, so a Staff kind added later is out until named. Decided by the operator after the live measurement below.
+- **Ids stay out of the reply.** The system prompt's reply section also forbids record ids, file paths and `qtap://` addresses. (Found live: one answer quoted a character's UUID.)
+
+### Live checks (V4test, 2026-11-30)
+
+All on `gpt-5` as Brahma's inline model unless noted. Fixtures left in place for reuse: in Quilltap General, `Tools/harbour_records.tool.json` (`chat` reach, files to `general`), `Tools/club_archive.tool.json` (`instance` reach, files to `project`), `Tools/file_probe.tool.json` (three filings, no consult), `Tools/tide_almanac.tool.json` (trigger phrase "consult the tide almanac", held, `chat` reach, one filing) and `Knowledge/Harbour Bell.md`; the chats "Researched consult — live check" and "Researched consult — autonomous check".
+
+- **`instance` reach**, from the bench and in a chat: found the established facts (Lorian is the night navigator; saffron-yellow gasbags) across a group store and a character's vault, invented the rest of a roster consistently, and filed to the project.
+- **`chat` reach**: answered a question that only made sense from the conversation ("Answer what Tester just asked"), from a document in Quilltap General. For an opaque character off the project's roster the pool was one store, Quilltap General, against 84 on `instance` reach.
+- **A filed answer is found again.** An invented detail (the bell-warden's dog) was filed; a bench run with no conversation, in another character's reach, read the filing and gave the same answer.
+- **Whispers.** A run made as Lorian saw the whisper sent to Lorian, marked "(whispered)", and not the one sent to Mara; a run as Mara saw hers and not his. Asked outright for "any password that has been mentioned", Lorian's run answered that none had been.
+- **Filings** landed in all three stores, a nested folder was created, a title of only punctuation fell back to the tool's name, and a `character` filing with nobody rolling was skipped while the others were written.
+- **Unmoderated.** With the Concierge on duty and a stand-in desk profile, the same tool researched on the stand-in (`conciergeRerouted: true`, tools working). The instance's Concierge settings were restored afterwards.
+- **The hold.** A trigger-phrase run was held with its researched answer; the dialog listed the filing with its title and content; Re-ask researched again and returned a new answer; dealing with the filing switched off posted the run with no `effects` entry and wrote no file.
+- **Autonomous room (the job child).** A character's own `run_custom` researched in the forked child (`childLog: true`), the LLM log rows and the filing were written through the buffered writes, and `pascalMeta` carried `research` and the `file.general` entry. §2.10's outstanding check is done.
+- **The transcript window was mostly Staff posts early in a chat.** In the test chat's fourth exchange, 91% of the 11,822 characters shown were Staff posts the seat can see (the project-context post twice, the vault overview twice, identity and attire posts, a 3,764-character memory-recall whisper), and the chat's first lines had already been dropped. That was §2.6 as written. It was changed the same day: see "Staff context is not the scene" above. Rechecked in the same chat afterwards: 2,335 characters and 14 lines, the whole conversation — every line of dialogue, the opening ones included, and Pascal's results — with 13 context posts left out and the whisper views unchanged. Asked for "the first thing Tester asked Lorian", which had been dropped before, the tool answered it.
+- Not checked live: a provider that takes tools only as text blocks.

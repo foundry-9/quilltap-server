@@ -5,7 +5,7 @@
  * builder form and the outcome table: what a run writes back once the deal is
  * done.
  *
- * Each row is one of four kinds. A WRITE has a target and a value that is a
+ * Each row is one of five kinds. A WRITE has a target and a value that is a
  * literal number, a literal boolean, or an expression. A WARDROBE row changes
  * what the rolling character has on: an action (wear / take off / clear a
  * slot), a short list of item references (title or id, templated), and the
@@ -13,7 +13,10 @@
  * they carry: equip, unequip or pick up a short list of object references
  * (`InventoryEffectFields`). A LOG row writes one templated line (like an
  * outcome message) to the instance's log, recorded against this chat and the
- * rolling character, where log_grep and log_read find it. Switching kind
+ * rolling character, where log_grep and log_read find it. A FILE row files
+ * one document into a store — the chat's project, the rolling character's
+ * vault, or Quilltap General — under a literal folder, with a templated title
+ * and content (`FileEffectFields`). Switching kind
  * keeps the other halves on the draft until save, so nothing typed is lost.
  *
  * The When is the common shapes only: "Always" or "on a given outcome
@@ -75,6 +78,7 @@ import { archivedWearMessage } from '@/lib/wardrobe/wearable'
 import { isTemplatedWearableRef, resolveWearableRef } from '@/lib/wardrobe/wearable-ref'
 import { WardrobeVantageSelect, wardrobeVantageName } from './WardrobeVantageSelect'
 import { InventoryEffectFields } from './InventoryEffectFields'
+import { FileEffectFields } from './FileEffectFields'
 import {
   InventoryReferencePicker,
   type InventoryReferenceForm,
@@ -192,7 +196,7 @@ export function SideEffectsSection({
         <p className="text-xs qt-text-secondary">
           None declared. An effect lets a roll record its consequences — tick a counter in the story&rsquo;s
           state, note a fact on the rolling character&rsquo;s sheet, put a garment on them or take one off, hand
-          them an object or take one away —
+          them an object or take one away, file a document —
           applied server-side as part of the deal,
           beyond any model&rsquo;s power to fudge.
         </p>
@@ -219,6 +223,7 @@ export function SideEffectsSection({
                   <option value="wardrobe">Change the outfit</option>
                   <option value="inventory">Change the inventory</option>
                   <option value="log">Enter a log line</option>
+                  <option value="file">File a document</option>
                 </select>
               </label>
               <label className="flex items-center gap-2">
@@ -291,6 +296,17 @@ export function SideEffectsSection({
                   find it again.
                 </p>
               </div>
+            ) : effect.kind === 'file' ? (
+              <FileEffectFields
+                effectId={effect.id}
+                gesture={effect.file}
+                fieldHasErrors={(field) =>
+                  issuesAt(issues, 'error', (w) => w.section === 'effect' && w.id === effect.id && w.field === field)
+                    .length > 0
+                }
+                disabled={disabled}
+                onChange={(file) => updateEffect(effect.id, { file })}
+              />
             ) : effect.kind === 'inventory' ? (
               <InventoryEffectFields
                 gesture={effect.inventory}

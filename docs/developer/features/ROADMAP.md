@@ -7,7 +7,7 @@ This document tracks planned features and improvements for Quilltap.
 ### Game and State (Pascal the Croupier)
 
 - [ ] Document the new incarnation of the game and state system
-- [ ] Researched consults and the `file` effect — a custom tool's `llm` block may declare a reach (`chat` or `instance`) and be answered by a read-only research loop that sees the conversation and invents consistently with what the stores establish; a new effect files an answer as a document in a store (spec: [pascal-researched-consult.md](pascal-researched-consult.md))
+- [x] Researched consults and the `file` effect — a custom tool's `llm` block may declare a reach (`chat` or `instance`) and be answered by a read-only research loop that sees the conversation and invents consistently with what the stores establish; a new effect files an answer as a document in a store; a consult nothing reads is not run (design: [pascal-researched-consult.md](complete/pascal-researched-consult.md)) — implemented 4.15-dev
 
 ### Plugin architecture (The Foundry)
 

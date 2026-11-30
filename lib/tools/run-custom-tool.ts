@@ -284,7 +284,10 @@ export function buildRunCustomDescription(roster: DiscoveredCustomTool[]): strin
       // sees the targets via the vocabulary — the file is the user's own.)
       // Wardrobe gestures name their item references verbatim, placeholders
       // and all — what may be worn, not which outcome wears it.
-      lines.push(`    Side effects: ${describeEffects(definition.effects)}`);
+      // A filing is not named here: the roster says nothing about what a tool
+      // files or where, so a tool whose only effects are filings gets no line.
+      const described = describeEffects(definition.effects);
+      if (described) lines.push(`    Side effects: ${described}`);
     }
     // Which objects the tool consults — vocabulary, never the odds.
     const vocabulary = collectToolVocabulary(definition);

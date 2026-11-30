@@ -106,7 +106,15 @@ The oracle lets a tool ask a language model a question after the roll. Tick **Co
 - **When the oracle is silent**: your own line, used as the answer if the model fails to reply.
 - **Answer cap**: how many characters of the answer to keep. Blank means 8,000. The maximum is 100,000.
 
-The answer becomes `{{llm}}` in messages and a subject in the outcome table, along with a **Consult succeeded** test. Every run of an oracle tool makes one paid model call.
+The answer becomes `{{llm}}` in messages and a subject in the outcome table, along with a **Consult succeeded** test. A run of an oracle tool makes one paid model call, unless nothing in that run would use the answer, in which case the oracle is not asked.
+
+**Research** decides whether the oracle looks things up before it answers. It has three settings:
+
+- **No research** (the default): one question to your cheap utility model, which knows only what the question says.
+- **This chat's stores**: the oracle first searches the document stores that the character who ran the tool can already read, then answers.
+- **The whole instance**: the oracle searches everything in your instance, including every character's vault and your other conversations. The Workbench shows a warning when you choose this, because whatever the oracle finds can appear in its answer, and the answer is posted into the chat.
+
+A researched oracle also reads the recent conversation in the chat it is run from. It uses the engine chosen for `@Brahma` in the Salon instead of the cheap utility model, makes several model calls per run, and can take up to 5 minutes. [Custom Tools](custom-tools.md) explains what each setting can read.
 
 When the oracle is on, each outcome row gets an optional **brief**: a note saying what that row means. Your question can quote it as `{{outcome.brief}}`. Use this when the table decides the result and the oracle only narrates it. The Workbench warns you if a question asks the model to compare numbers itself, or if a row that the question reads a brief from has none. A question that quotes `{{outcome.…}}` while some row tests the oracle's answer is refused, because the table cannot be chosen before the question is answered.
 
@@ -118,6 +126,7 @@ Side effects are what a run does besides announcing a result. They apply in orde
 - **Change the outfit** wears, takes off, or clears a slot for the rolling character. You list up to 8 wardrobe items by title or id. A `{{params.garment}}` reference lets a parameter choose the item. **Mode** and **Slot** appear for actions that need them.
 - **Change the inventory** equips, unequips or picks up up to 8 objects for the rolling character. For pick up, you can tick **equip it at once**. Only archetypes can be picked up.
 - **Enter a log line** writes a line to [the Log](the-log.md), using the same placeholders as an outcome message.
+- **File a document** writes a Markdown document into a document store. Choose the **Store** (**The chat's project**, **The rolling character's vault** or **Quilltap General**), type the **Folder** exactly as it should be named (no placeholders; it is created if missing), and give a **Title** and **Content**, which use the same placeholders as a log line. Put `{{llm}}` in **Content** to file the oracle's answer. Quilltap names the file from the date and the title and never overwrites an existing file. This is how a researched oracle's answers are kept so that later runs agree with them.
 
 The **Choose…** button opens a picker over the wardrobe or Inventory, showing pictures, slots and who can reach each item. By default the picker writes an item's title. Use the **by title** / **by id** (or **by name** / **by id**) toggle on an item to pin an exact one. An item the character cannot find is skipped, and the remaining items still apply. See [Wardrobe](wardrobe.md) and [The Inventory](inventory.md).
 
@@ -147,9 +156,9 @@ The proving bench is the panel beside the form, shown while you are in Form mode
 - **The fact sheet**: tests on metadata and progress need a character's sheet. Pick a character (their real `metadata.json`) or type a JSON object by hand. With no sheet, every metadata test skips its row, exactly as it would for a roll nobody made. For a gated tool, the card also tells you whether this sheet would be offered the tool and which line of the gate passed. A hand-typed sheet is checked as you type, and a picked character's verdict arrives with your next roll. If your sheet has a `progressions` block, the card lists what each progression works out to right now.
 - **Mock state**: a JSON object standing in for the chat's saved state, for tools that read `$state` values. Without it, each such reference uses its fallback.
 - **Mock inventory**: pretend the rolling character carries certain objects. Each row has an object reference, a state (equipped, carried, reachable or absent), an optional count of equipped copies and optional metadata as a JSON object. Inventory conditions and gates read these rows. Metadata that is not a valid JSON object is marked in red and the bench will not roll until you fix it. The bench cannot tell whether an object really exists.
-- **The oracle**, shown only when the tool consults one: **Scripted answer** (you type what the oracle says), **Silence** (the consult fails and your error line is used) or **Ask it live** (one real, paid model call per roll, single rolls only).
+- **The oracle**, shown only when the tool consults one: **Scripted answer** (you type what the oracle says), **Silence** (the consult fails and your error line is used) or **Ask it live** (a real, paid consult per roll, single rolls only). For a researched oracle, a live consult runs the full research, but the bench has no conversation for it to read. With **This chat's stores**, the bench searches what the character chosen in the fact sheet can read, and the consult fails with your error line if no character is chosen. When a roll lands on an outcome that does not use the answer, the bench reports that the consult was not posed.
 - **The audit**: **Deal ten thousand hands** runs 10,000 draws with the current settings and shows what share each outcome row won. It never asks the oracle live, so it uses your scripted answer or silence. A row that never wins is flagged, but check why before assuming a bug: a row gated on metadata is expected to show nothing under an empty sheet.
-- **Side effects, dry**: under a test roll, every effect the run would have applied is listed, and none is applied. If a character is chosen in the fact sheet, wardrobe effects tell you what they would find, such as which garment would be worn or that an item is not in that character's reach.
+- **Side effects, dry**: under a test roll, every effect the run would have applied is listed, and none is applied. A document that would be filed is listed with its store, folder and title, and no file is written. If a character is chosen in the fact sheet, wardrobe effects tell you what they would find, such as which garment would be worn or that an item is not in that character's reach.
 - **The exact bytes**: the JSON that **Save** would write, updated as you edit. It is a good way to learn the file format.
 
 ## JSON mode and repair mode
@@ -184,7 +193,9 @@ The Workbench writes tidy JSON with default values left out. New files are saved
 
 **The bench says every metadata test failed.** You have not given it a fact sheet. Pick a character or type one.
 
-**A character cannot use a write tool in Storyteller Mode.** Write tools need an Act bid. See [Storyteller Mode](storyteller-mode.md).
+**A character cannot use a write tool in Storyteller Mode.** Write tools need an Act bid. A tool with any side effect, including **File a document**, is a write tool. See [Storyteller Mode](storyteller-mode.md).
+
+**A live researched consult on the bench returns my error line.** With **This chat's stores**, choose a character in the fact sheet first. Otherwise check that the engine for `@Brahma` has an API key and can use tools (Settings, **Games & Tools**, **Brahma Console**).
 
 ## In-Chat Navigation
 

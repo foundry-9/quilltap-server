@@ -1030,19 +1030,28 @@
             "llm": {
               "type": "object",
               "required": ["ok", "output", "prompt"],
-              "description": "The LLM consult, when the definition declared one: what was asked (prompt, fully rendered), whether it was answered (ok), and the output the table tested — the model's trimmed answer, or the author's errorMessage when the consult failed. `reason` is the technical failure cause, recorded for the operator and never spoken in the fiction. Absent on tools with no llm block.",
+              "description": "The LLM consult, when one ran: what was asked (prompt, the author's prompt fully rendered), whether it was answered (ok), and the output the table tested — the model's trimmed answer, or the author's errorMessage when the consult failed. `reason` is the technical failure cause, recorded for the operator and never spoken in the fiction. Absent on tools with no llm block, and on a run that posed no consult because nothing in it would have read the answer.",
               "properties": {
                 "ok": { "type": "boolean" },
                 "output": { "type": "string" },
                 "prompt": { "type": "string" },
                 "reason": { "type": "string" },
                 "provider": { "type": "string" },
-                "model": { "type": "string" }
+                "model": { "type": "string" },
+                "research": {
+                  "type": "object",
+                  "required": ["reach", "toolsExecuted"],
+                  "description": "Present when the answer was researched (the definition's llm.research) rather than asked plainly.",
+                  "properties": {
+                    "reach": { "type": "string", "enum": ["chat", "instance"], "description": "Where the research looked: the stores the character who ran the tool could read, or the whole instance." },
+                    "toolsExecuted": { "type": "number", "description": "How many tool calls the research made." }
+                  }
+                }
               }
             },
             "effects": {
               "type": "array",
-              "description": "The side effects this run applied — the audit of the definition's `effects` array. Each entry names the raw target ('state.encounter.count' / 'metadata.lockpick'), what the store held before (absent when nothing), what was written, and — state targets only — which tier the write landed in. A wardrobe change is targeted 'wardrobe.wear' / 'wardrobe.take_off' / 'wardrobe.clear_slot', with `previous` the character's equipped slots before it and `next` = { item?: { id, title }, slot?, slotsAffected, effect, slots }. An Inventory change is targeted 'inventory.equip' / 'inventory.unequip' / 'inventory.pick_up', with `previous` the character's equipped object ids before it and `next` = { item: { id, title }, created?, equipped }. Absent when the run declared or applied none.",
+              "description": "The side effects this run applied — the audit of the definition's `effects` array. Each entry names the raw target ('state.encounter.count' / 'metadata.lockpick'), what the store held before (absent when nothing), what was written, and — state targets only — which tier the write landed in. A wardrobe change is targeted 'wardrobe.wear' / 'wardrobe.take_off' / 'wardrobe.clear_slot', with `previous` the character's equipped slots before it and `next` = { item?: { id, title }, slot?, slotsAffected, effect, slots }. An Inventory change is targeted 'inventory.equip' / 'inventory.unequip' / 'inventory.pick_up', with `previous` the character's equipped object ids before it and `next` = { item: { id, title }, created?, equipped }. A log line is targeted 'log', with `next` = { id, message }. A filing is targeted 'file.project' / 'file.character' / 'file.general', with `next` the filed document's qtap:// address. Absent when the run declared or applied none.",
               "items": {
                 "type": "object",
                 "required": ["target", "next"],

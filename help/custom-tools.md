@@ -314,9 +314,11 @@ Some questions are partly judgment, such as "does the forged invitation pass ins
 }
 ```
 
-Every run then pauses after the roll and sends the filled-in `prompt` to your instance's cheap utility model, the same small model that titles chats and files memories. You choose it in your cheap-model settings. If you have not marked one, Quilltap uses your first connection profile. In a chat the Concierge has flagged for the uncensored route, the consult goes to the uncensored profile instead. The prompt accepts every placeholder a message does except `{{llm}}` itself. Ask for the shape of answer your table will test: a single word, a number, or a sentence.
+A run then pauses after the roll and sends the filled-in `prompt` to your instance's cheap utility model, the same small model that titles chats and files memories. You choose it in your cheap-model settings. If you have not marked one, Quilltap uses your first connection profile. In a chat the Concierge has flagged for the uncensored route, the consult goes to the uncensored profile instead. The prompt accepts every placeholder a message does except `{{llm}}` itself. Ask for the shape of answer your table will test: a single word, a number, or a sentence.
 
-Each consult is one extra model call per run. On a paid provider that costs money, usually a small amount, but more if you raise `maxOutput` and the model uses the room.
+Each consult is one extra model call per run. On a paid provider that costs money, usually a small amount, but more if you raise `maxOutput` and the model uses the room. A run whose result would not use the answer does not ask at all (see "When the oracle is not asked" below).
+
+The oracle described here is asked one question and knows nothing but your prompt. For an oracle that reads your stores before it answers, see "An oracle that looks things up" further down.
 
 Characters playing in the scene are told only that the tool consults an oracle. They never see the prompt.
 
@@ -344,6 +346,26 @@ If the provider is down, you have no connection profile at all, the call takes l
 ### Answer length
 
 By default the answer is cut to 8,000 characters. To change that, set `maxOutput` in the block, from 1 up to 100,000. The token budget for the call scales with it. Your `errorMessage` is never cut.
+
+### When the oracle is not asked
+
+Quilltap does not call the oracle when nothing would read its answer. This saves a model call, and it matters most for a researched oracle, which is slow and costs more.
+
+The rule depends on the outcome table:
+
+- If any outcome tests `llm`, the oracle is always asked, because the table needs the answer to choose a row.
+- Otherwise the table is dealt first, and the oracle is asked only if something will use the answer: the winning row's `message` contains `{{llm}}`, the `chipLabel` contains `{{llm}}`, or an effect that could still fire tests `llm` or uses `{{llm}}`.
+
+So a table can have a row that never calls a model:
+
+```json
+"outcomes": [
+  { "when": { "gt": 2 }, "message": "{{llm}}", "state": "success" },
+  { "when": true, "message": "ACCESS DENIED. The terminal locks for the night.", "state": "failure" }
+]
+```
+
+On a roll of 2 or less the second row wins, its message does not use the answer, and no model is called. The roll record for that run has no oracle entry.
 
 ### A narrator: let the table decide, then have the model describe it
 
@@ -380,6 +402,63 @@ The same three placeholders also work in outcome messages, the chip label and ef
 - A `brief` is written before the oracle speaks, so it cannot quote `{{llm}}` or `{{outcome.…}}`. A `brief` is only used if the tool has an `llm` block.
 - A row without a `brief` is allowed. If the prompt reads `{{outcome.brief}}` and that row wins, the placeholder reaches the model as written. The Workbench warns about every such row, and its audit names any that actually fired.
 - For wording you need exactly, skip the model and write the conclusion into the row's `message` after `{{llm}}`.
+
+## An oracle that looks things up: `research`
+
+The ordinary oracle knows only what your prompt tells it. That is enough for a verdict or a line of description. It is not enough for a tool that is supposed to know things about your story: an archive terminal, a ship's computer, a records clerk, an informant a character can ask anything.
+
+Add `research` to the `llm` block and the oracle researches before it answers. It reads the recent conversation to work out what is being asked, searches your document stores for what is already established, and then writes the reply your prompt describes. Where your stores have the facts, it uses them. Where they are silent, it invents details that fit.
+
+```json
+"llm": {
+  "research": "chat",
+  "prompt": "You are the Meridian Archive terminal. {{character}} typed: {{params.query}}\n\nReply as the terminal would, in under 200 words.",
+  "errorMessage": "The terminal hums, then shows only static.",
+  "maxOutput": 1500
+}
+```
+
+`research` is either `"chat"` or `"instance"`. This is called the reach, and there is no default: you must choose one. Leave `research` out for the ordinary oracle.
+
+Everything else about the oracle works as before: `{{llm}}`, the `llm` subject in a `when`, `errorMessage`, `maxOutput`, and the hold dialog.
+
+### What each reach can read
+
+**`"chat"`** reads only document stores that the character who ran the tool can already read with their own document tools:
+
+- the character's own vault;
+- the vaults of the other characters present, if the chat has **Shared Vaults** on;
+- the stores of the groups the character belongs to;
+- the project's stores, if the character is on the project's roster (see [Project Characters](project-characters.md));
+- Quilltap General.
+
+A Markdown file marked `character_read: false` is left out. For a character with System Transparency off, which is the default, no character vault is read, including their own. See [System Transparency](character-system-transparency.md).
+
+If nobody in particular ran the tool, for example you ran it yourself with no character chosen, the reach is that of the whole cast: the vaults and group stores of every character present, the project's stores and Quilltap General.
+
+**`"instance"`** reads everything: every document store and every character's vault, other conversations, characters, memories, groups and projects, and it can run read-only database queries. It ignores `character_read: false`.
+
+Choose `"instance"` with care. Anyone who can run the tool can ask it about anything in your instance, and the answer is posted into the chat where every character present reads it. A secret kept in another character's vault, or in a different story, can come out this way. Use `"chat"` unless the tool really needs more.
+
+### What the researcher is shown
+
+Besides your prompt, the researcher is given the title of the chat, the tool's name, who ran it, and the recent conversation: up to the last 30 messages, and no more than about 12,000 characters. This is how it can answer a question like "and who was her father?" that only makes sense in context.
+
+It sees the conversation as the character who ran the tool sees it. Whispers that character sent or received are included. Whispers between other people are not. If no character ran the tool, only public messages are included. Tool calls and model reasoning are never included.
+
+Of the Staff's posts, only the ones that are part of the scene are included: the Host's scene-setting and any change to it, established facts, Pascal's earlier results, answers to inline `@Name` questions, and announcements you wrote yourself. The Staff's background notes are left out: project and store information, recalled memories, identity and outfit notes, document notices and the like. They are not conversation, and they would use up the allowance.
+
+The researcher only reads. It cannot write to a store, change state, run another custom tool or search the web. To keep an answer, use a `file` effect (see "Filing a document" under Side effects).
+
+### Which model researches, and how long it takes
+
+A researched oracle does not use the cheap utility model. It uses the engine chosen for `@Brahma` in the Salon: the project's **Inline Brahma Engine** if it has one, then **Engine for @Brahma in the Salon** in Settings (**Games & Tools**, **Brahma Console** card), then your default connection profile. Pick a capable model that can use tools. See [The Brahma Console](brahma-console.md). In a chat set to Unmoderated, the Concierge sends the research to the uncensored profile, as it does for a reply.
+
+Research takes several steps, and each step is a model call. One run can make up to 12 model calls, or fewer if **Let the Console take up to N turns** is set lower. On a paid provider this costs noticeably more than an ordinary oracle.
+
+A researched run usually takes from several seconds to a couple of minutes. The limit is 5 minutes. The chat waits while it works, and the character's reply continues when the answer arrives. Pressing **Stop** ends the research.
+
+If research fails, runs out of time or steps, or comes back empty, the result is the same as for any oracle: the answer becomes your `errorMessage` and the run continues.
 
 ## Message placeholders
 
@@ -502,7 +581,7 @@ Pascal never hears himself, but a character who repeats Pascal's announcement in
 
 ## Side effects: `effects`
 
-A roll can leave a mark. A tool can have an `effects` array of up to 16 entries, applied in order after the table has been dealt. Each effect writes one value into the story's persistent state, or onto the rolling character's fact sheet, or it changes what that character is wearing, carrying or has written in the Log. Because the write happens on the server as part of the roll, a model cannot skip it or fudge it. For example, every failed lockpick can be counted, and a bad enough failure can break the pick, without anyone asking the model to record it:
+A roll can leave a mark. A tool can have an `effects` array of up to 16 entries, applied in order after the table has been dealt. Each effect writes one value into the story's persistent state, or onto the rolling character's fact sheet, or it changes what that character is wearing, carrying or has written in the Log, or it files a document into a store. Because the write happens on the server as part of the roll, a model cannot skip it or fudge it. For example, every failed lockpick can be counted, and a bad enough failure can break the pick, without anyone asking the model to record it:
 
 ```json
 "effects": [
@@ -645,6 +724,43 @@ An effect can write a line to [the Log](the-log.md), the instance-wide book ever
 
 The value is a template like an outcome message: plain prose with placeholders such as `{{value}}`, `{{roll}}`, `{{dice}}`, `{{character}}`, `{{params.x}}`, `{{metadata.key}}`, `{{state.path}}` and `{{llm}}`, and no inner quoting. It can be up to 1,000 characters. Log effects are applied after all the others, and the line is recorded against the chat and the rolling character. A line that renders empty is skipped. Characters are told only that the tool writes to the log, never what it writes.
 
+### Filing a document: `file`
+
+An effect can write a document into a document store. Give it a `file` key instead of `target`/`value`:
+
+```json
+"effects": [
+  { "when": { "outcome": { "eq": "success" }, "llm": { "ok": true } },
+    "file": { "store": "project", "folder": "Archive Answers",
+              "title": "{{params.query}}", "content": "{{llm}}" } }
+]
+```
+
+- **`store`** is where the document goes: `project` (the chat's project), `character` (the rolling character's vault) or `general` (Quilltap General).
+- **`folder`** is a folder inside that store, written out exactly, such as `Archive Answers` or `Records/Archive`. It cannot use placeholders, start or end with a slash, or contain `..`. Quilltap creates the folder if it is missing.
+- **`title`** and **`content`** are templates like a log line, each up to 1,000 characters before placeholders are filled in. `{{llm}}` in `content` files the oracle's answer, however long it is.
+
+Quilltap names the file itself: the date, the title with punctuation removed (up to 80 characters), and four random characters, for example `Archive Answers/2026-11-30 Who signed the charter 3fa9.md`. Because of the random part, a filing never overwrites an existing file, and two runs with the same title make two files.
+
+The document starts with a block of front matter that records where it came from (`source: custom-tool`, the tool, the chat, the character and the time), then the title as a heading, then the content. It is an ordinary document: characters who can reach the store can find and read it, and it is searched like any other.
+
+A filing is skipped, and the roll still stands, when `store` is `project` and the chat has no project, when `store` is `character` and no character ran the tool or the character is archived, or when the content comes out empty. The project's roster does not stop a filing. Filings are applied last, after log lines. Each one is listed in the roll's record with the address of the new file.
+
+A tool with a `file` effect counts as a tool that changes things, like any tool with effects. Characters are not told that a tool files anything, or where.
+
+### Keeping an oracle's answers consistent
+
+A researched oracle invents what your stores do not say. Asked the same question next week, it might invent something different. Filing its answers fixes that: the next run finds the filed answer and treats it as established fact.
+
+For this to work, the filed document must be somewhere the next run can read:
+
+- With `"research": "instance"`, any store works.
+- With `"research": "chat"`, file to `project` or `general`. A character on the project's roster finds project filings in every chat of that project. Do not rely on `character`: a character with System Transparency off cannot have their own vault read by a researched tool.
+
+Use a `when` such as `{ "llm": { "ok": true } }` so that a failed consult does not file your `errorMessage` as if it were an answer. You decide which runs become part of the record by which outcomes you attach the effect to.
+
+To remove an invention you do not want, delete its file from the store. The front matter's `tool` line tells you which tool filed it.
+
 ## Which version of a tool is used
 
 The same tool name can exist in several stores. Quilltap uses the one nearest the character:
@@ -768,6 +884,8 @@ In the Workbench this is the **Let me take a hand in each roll** tick. It is off
 
 You can change any part of the run that could differ between two rolls of the same tool: the parameters the character passed, the raw roll (or each die), the value after modifiers, the oracle's prompt and answer, which outcome row wins, the message, the state, each effect (leave it to its own condition, force it on, or switch it off, and edit what it writes), whether the result is whispered, who announces it, and its title and chip label.
 
+A document an effect would file is shown with its store, folder, title and content. You can edit the title and content, or switch the effect off to keep an invented answer off the record. If the run did not ask the oracle because nothing used the answer, the dialog says so, and **Re-ask** asks it.
+
 Change an early item and every later item you have not pinned is recalculated. If you nudge a parameter, the same stroke of luck is applied to the new range, so a draw in the top tenth stays in the top tenth. The oracle is never asked again on its own. A change upstream only marks its answer out of date, and a **Re-ask** button lets you ask again. A preview of the message as it will appear is at the bottom.
 
 Under the roll and value, the dialog notes what the roll could have produced with the parameters as they now stand, for example "the table draws 0 up to (not including) 10", "3d6+2 can come to 5 to 20, each die 1 to 6", or "after the modifiers, it comes to 5 to 45". The note updates as you change parameters. You may still enter a figure outside these bounds, but the dialog tells you that no honest roll could have produced it.
@@ -890,6 +1008,12 @@ Other common problems:
 - **A trigger phrase does nothing.** Turn on **Auto-Run Custom Tools on Trigger Phrases**, make sure Custom Tools is on, and check that the phrase is in a message from you or a character (not from Pascal, Carina or other staff), and that it is not on a `Carina` question line. In Storyteller Mode, check the bid tier.
 - **A tool is the wrong version for a character.** Check the nearest store: the character's own vault wins over groups, projects and General.
 - **A roll is stuck waiting.** An intervenable tool is holding it for you. Look for the dialog, or turn off **Hold intervenable rolls for me**.
+- **A researched tool always gives its error line.** The technical reason is kept in the roll's record and in the logs. Common causes: the engine for `@Brahma` has no API key or cannot use tools, the research passed the 5-minute limit, or it used all its steps without writing an answer. Try a more capable model, or a simpler prompt.
+- **A researched tool is slow or expensive.** Each run makes several model calls. Lower **Let the Console take up to N turns**, choose a faster engine for `@Brahma`, or keep `research` for the tools that need it.
+- **A researched tool does not know something that is in a store.** With `"research": "chat"`, check that the character who ran it can read that store (see "What each reach can read"). Remember that a character with System Transparency off has no vaults read.
+- **A researched tool gives a different answer each time.** It invents what your stores do not say. File its answers with a `file` effect so later runs find them.
+- **A filing did not appear.** A `project` filing needs the chat to be in a project, and a `character` filing needs a character to have run the tool. Check the effect's `when` as well: it may not have fired on that outcome. A filed document's name starts with the date, inside the folder you named.
+- **A character in Storyteller Mode cannot use a tool that files.** A tool with any effect needs an Act bid.
 
 ## Limits
 
@@ -903,6 +1027,8 @@ Other common problems:
 - An effect expression is up to 500 characters, 64 tokens and 8 levels of parentheses.
 - Tool names and parameter names: lowercase, start with a letter, 1 to 64 characters. Preset names: 1 to 64 characters.
 - An oracle prompt can be 4,000 characters, and its error line 1,000. Its answer is cut to 8,000 characters unless `maxOutput` says otherwise (1 to 100,000).
+- An ordinary oracle is given 60 seconds. A researched oracle is given 5 minutes and up to 12 model calls, and reads up to the last 30 messages of the chat (about 12,000 characters).
+- A filing's folder is up to 200 characters, and its title and content templates up to 1,000 each. The title part of the file name is cut to 80 characters.
 - Dice: 2 to 1,000 sides, up to 100 dice.
 
 ## Turning custom tools off
@@ -928,5 +1054,8 @@ Characters with help tools enabled can navigate directly to this setting:
 - [Character Progressions](character-progressions.md) — the timed spans that `progress` tests and effects use.
 - [Wardrobe](wardrobe.md) — the outfits that wardrobe effects change.
 - [The Log](the-log.md) — where log effects write.
+- [The Brahma Console](brahma-console.md) — where you choose the model a researched oracle uses.
+- [System Transparency](character-system-transparency.md) — why a character's vault may be left out of a `chat` reach.
+- [Project Characters](project-characters.md) — the roster that decides whether a character reaches a project's stores.
 - [Random Number Generation](rng-tool.md) — automatic dice detection under Settings, Games & Tools, Automation.
-- [The Scriptorium](scriptorium.md) — the document stores your `Tools` folders live in.
+- [The Scriptorium](scriptorium.md) — the document stores your `Tools` folders live in, which a researched oracle reads and a `file` effect writes to.

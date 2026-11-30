@@ -571,12 +571,16 @@ export const MessageEventSchema = z.object({
      */
     metadataTested: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
     /**
-     * The LLM consult, when the definition declared one: what was asked
-     * (`prompt`, fully rendered), whether it was answered (`ok`), and the
-     * `output` the table tested — the model's trimmed answer, or the author's
+     * The LLM consult, when one ran: what was asked (`prompt`, the author's
+     * prompt fully rendered), whether it was answered (`ok`), and the `output`
+     * the table tested — the model's trimmed answer, or the author's
      * `errorMessage` when the consult failed. `reason` is the technical
      * failure cause, recorded here for the operator and never spoken in the
-     * fiction. Absent on tools with no `llm` block.
+     * fiction. `research` is set when the answer was researched (the
+     * definition's `llm.research`): the reach it looked in and how many tool
+     * calls it made; the full request, with the conversation it read, is in
+     * the LLM log. Absent on tools with no `llm` block, and on a run that
+     * posed no consult because nothing in it would have read the answer.
      */
     llm: z.object({
       ok: z.boolean(),
@@ -585,6 +589,10 @@ export const MessageEventSchema = z.object({
       reason: z.string().optional(),
       provider: z.string().optional(),
       model: z.string().optional(),
+      research: z.object({
+        reach: z.enum(['chat', 'instance']),
+        toolsExecuted: z.number(),
+      }).optional(),
     }).optional(),
     /**
      * The side effects this run actually applied — the audit trail of the
@@ -599,7 +607,10 @@ export const MessageEventSchema = z.object({
      * effect records one entry per object that landed, targeted
      * "inventory.equip" / "inventory.unequip" / "inventory.pick_up": `previous`
      * is the equipped ids before, `next` is `{ item, created?, equipped }`
-     * (`InventoryEffectRecord`, lib/pascal/inventory-effects.ts). The Salon body
+     * (`InventoryEffectRecord`, lib/pascal/inventory-effects.ts). A log line is
+     * targeted "log" (`next` is the entry's `{ id, message }`), and a filing
+     * "file.project" / "file.character" / "file.general" (`next` is the filed
+     * document's published `qtap://` address). The Salon body
      * shows none of this; the bubble stays the author's message. Absent when
      * the run declared or applied no effects.
      */

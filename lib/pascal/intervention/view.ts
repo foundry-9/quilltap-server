@@ -10,6 +10,7 @@
 
 import type {
   CustomToolEffect,
+  CustomToolEffectKind,
   CustomToolParameter,
   InterventionFieldKey,
   OutcomeState,
@@ -21,8 +22,8 @@ import type { RunSpan } from '../custom-tools';
 /** One declared effect, as this run resolved it. */
 export interface InterventionEffectView {
   index: number;
-  kind: 'write' | 'wardrobe' | 'inventory' | 'log';
-  /** What the effect touches: a write's target, or the gesture's action. */
+  kind: CustomToolEffectKind;
+  /** What the effect touches: a write's target, the gesture's action, or a filing's store and folder. */
   label: string;
   /** Whether it fires in this run. */
   fired: boolean;
@@ -34,6 +35,10 @@ export interface InterventionEffectView {
   items?: string[];
   /** A log line, rendered. */
   log?: string;
+  /** A filing's title, rendered. */
+  title?: string;
+  /** A filing's content, rendered. */
+  content?: string;
 }
 
 /** A run, as the dialog shows it. */
@@ -59,6 +64,8 @@ export interface InterventionRunView {
   visibility: Visibility;
   announcer: 'pascal' | 'character';
   llm?: { ok: boolean; output: string; prompt: string };
+  /** The tool consults, but this run posed no consult: nothing in it reads the answer. */
+  llmSkipped?: boolean;
   effects: InterventionEffectView[];
 }
 

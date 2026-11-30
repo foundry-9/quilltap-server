@@ -12,6 +12,9 @@
  *
  * Order is load-bearing:
  *
+ *   0. The consult (when the definition declares one, and something in the run
+ *      will read its answer) is posed inside `executeCustomTool`, through the
+ *      invoker built here. A researched consult blocks the run while it reads.
  *   1. The state cascade is read ONCE, whole (the effect applier needs the
  *      per-tier objects). Fail-soft: every `$state` ref carries a fallback, so
  *      a run is always dealable; state effects then skip. Beside it, the
@@ -47,7 +50,8 @@ import {
   type DiscoveredCustomTool,
 } from '@/lib/pascal/custom-tools';
 import { applyCustomToolEffects, type AppliedEffect } from '@/lib/pascal/side-effects';
-import { buildCustomToolLlmInvoker } from '@/lib/pascal/llm-consult';
+import { buildCustomToolLlmInvoker, type CustomToolConsultContext } from '@/lib/pascal/llm-consult';
+import { displayTitle } from '@/lib/pascal/custom-tool.types';
 import { flattenProgressions } from '@/lib/progressions/engine';
 import { collectToolVocabulary } from '@/lib/pascal/tool-vocabulary';
 import { loadInventoryContext, type LoadedInventoryContext } from '@/lib/inventory/context';
@@ -175,9 +179,11 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
       now: nowMs,
       ...(characterName ? { character: characterName } : {}),
       state: cascade?.merged ?? {},
-      // Only built when the definition wants one; the invoker resolves the
-      // cheap-LLM selection fresh on each consult.
-      ...(entry.definition.llm ? { llmInvoke: buildCustomToolLlmInvoker({ userId, chatId }) } : {}),
+      // Only built when the definition wants one; the invoker resolves its
+      // model fresh on each consult. A researched consult reads the
+      // conversation as this seat sees it and, on `chat` reach, the stores
+      // this character can.
+      ...(entry.definition.llm ? { llmInvoke: buildCustomToolLlmInvoker(consultContextOf(params)) } : {}),
     });
   } catch (error) {
     if (error instanceof CustomToolRunError) {
@@ -233,6 +239,14 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
         metadataSnapshot: metadata,
         nowMs,
         inventory,
+        // The presentation title is the one the post wears, a hold's edit
+        // included, so the filed record and the announcement agree.
+        filing: {
+          toolTitle: presentation.title,
+          projectId: chat?.projectId ?? null,
+          chatTitle: chat?.title ?? null,
+          characterName,
+        },
         ...turnContainersOf(params),
       })
     : [];
@@ -366,6 +380,8 @@ async function holdForOperator(
       draw: result.draw,
       baseline: result,
       consults: result.llm ? [result.llm] : [],
+      // What a Re-ask needs to pose the consult the way the run did.
+      callerParticipantId: params.callerParticipantId,
     },
     { ...(signal ? { signal } : {}), ...(keepAlive ? { keepAlive } : {}) }
   );
@@ -407,6 +423,20 @@ async function holdForOperator(
       ...(answer.reasks > 0 ? { reasks: answer.reasks } : {}),
       ...(answer.run.staleAnswer ? { staleAnswer: true } : {}),
     },
+  };
+}
+
+/** What a consult needs to know about the run it belongs to. One shape for the run and a hold's Re-ask. */
+export function consultContextOf(
+  run: Pick<RunCustomToolParams, 'userId' | 'chatId' | 'characterId' | 'callerParticipantId' | 'invokedBy' | 'entry'>
+): CustomToolConsultContext {
+  return {
+    userId: run.userId,
+    chatId: run.chatId,
+    characterId: run.characterId,
+    callerParticipantId: run.callerParticipantId,
+    invokedBy: run.invokedBy,
+    tool: { name: run.entry.definition.name, title: displayTitle(run.entry.definition) },
   };
 }
 
