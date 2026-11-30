@@ -57,7 +57,7 @@ Each roll has these buttons:
 - **Keep in the photo album**: the bookmark button. It adds the picture to the album. If it is already there, the bookmark is filled in and the button does nothing.
 - **Download**: saves the picture.
 - **Delete**: the trash button, clicked twice. The tooltip says how many conversations are showing this picture. Any chat that was showing it stops pointing at it. If you had kept a copy in the album, that copy stays. The next time the character wears that outfit, Quilltap draws a new portrait.
-- **Enlarged view**: click the picture to see its generation prompt (the text sent to the image model), **Copy**, **Download** and **Save to my gallery**, which files it in your own **My Photos** collection instead of the character's album.
+- **Enlarged view**: click the picture to see its generation prompt (the text sent to the image model), **Copy**, **Download** and **Save to my gallery**, which files it in your own **My Photos** collection instead of the character's album. Where your system can share files, the enlarged view also has a Share button; see [Sharing a File or Picture](sharing.md).
 
 Rolls do not appear in the album unless you keep them. If an avatar roll delete is refused, the picture stays in the grid and an error is shown, so you are never told something was removed when it was not.
 

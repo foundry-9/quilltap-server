@@ -37,7 +37,7 @@ Chips across the top narrow the grid to one kind, with the count beside each. A 
 
 ## The enlarged view
 
-Click a thumbnail to open the picture full size. The toolbar has **Save to a photo album**, **Download**, and **Copy to clipboard**. The arrow keys move to the next or previous picture. **Escape** closes the view.
+Click a thumbnail to open the picture full size. The toolbar has **Save to a photo album**, **Download**, and **Copy to clipboard**. Where your system can share files, it also has a Share button; see [Sharing a File or Picture](sharing.md). The arrow keys move to the next or previous picture. **Escape** closes the view.
 
 Under the picture is a line saying what kind of picture it is, whose it is when that is known, when it was made, and whether it is the current one. When the picture is attached to a message, a **Jump to message** link takes you to that place in the transcript.
 

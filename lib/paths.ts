@@ -29,8 +29,11 @@
  *   string (e.g., "1.2.0"). Presence indicates the server was spawned by the
  *   Electron desktop shell.
  * - QUILLTAP_SHELL_CAPABILITIES: Comma-delimited string of capability flags
- *   advertised by the shell (e.g., "OPENS_FS_PATH,DOWNLOADS_FILE"). When not
- *   set, no shell capabilities are assumed.
+ *   advertised by the shell. Today's flags: SPELLCHECK_DICTIONARY,
+ *   NATIVE_NAV_MENU and, on macOS only, NATIVE_SHARE. When not set, no shell
+ *   capabilities are assumed. A remote-mode server never receives them, so
+ *   the page detects a bridge feature by its method on `window.quilltap`
+ *   (`types/quilltap-bridge.d.ts`), never by a flag.
  *
  * @module lib/paths
  */
@@ -123,8 +126,8 @@ export function getElectronShellVersion(): string | null {
  * Get the set of capability flags advertised by the Electron shell
  *
  * QUILLTAP_SHELL_CAPABILITIES is a comma-delimited string of uppercase flags
- * (e.g., "OPENS_FS_PATH,DOWNLOADS_FILE"). Returns an empty set when the
- * variable is unset or empty.
+ * (e.g., "SPELLCHECK_DICTIONARY,NATIVE_NAV_MENU,NATIVE_SHARE"). Returns an
+ * empty set when the variable is unset or empty.
  *
  * @returns Set of capability flag strings
  */

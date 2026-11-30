@@ -8,7 +8,8 @@
  *
  * The frame knows nothing about where a picture came from. Callers supply the
  * buttons (Save, Download, Copy, …) and the caption; the frame supplies
- * Close, Escape / arrow-key handling, body-scroll lock, and the swap to
+ * Close, Share (wherever `useShare` says the platform can), Escape /
+ * arrow-key handling, body-scroll lock, and the swap to
  * `DeletedImagePlaceholder` when the bytes fail to load.
  *
  * It renders through a portal to `document.body`: inside the tabbed workspace
@@ -19,6 +20,7 @@
 import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useImageNavigation } from '@/hooks/useImageNavigation'
+import { useShare } from '@/hooks/useShare'
 import DeletedImagePlaceholder from '@/components/images/DeletedImagePlaceholder'
 import { Icon, type IconName } from '@/components/ui/icon'
 
@@ -37,7 +39,7 @@ interface FullScreenImageViewerProps {
   alt: string
   /** Id handed to the missing-image placeholder's clean-up. */
   imageId: string
-  /** Filename shown by the missing-image placeholder. */
+  /** Filename shown by the missing-image placeholder, and the name the picture is shared under. */
   filename: string
   /**
    * How the missing-image placeholder's Remove clears the dangling reference.
@@ -46,7 +48,10 @@ interface FullScreenImageViewerProps {
    * knows its links and pointers (bug 194). The viewer closes after it.
    */
   onMissingCleanup?: () => Promise<void>
-  /** Buttons before Close, left to right. Hidden while the image is missing. */
+  /**
+   * Buttons before Share and Close, left to right. Hidden while the image is
+   * missing. Share is the frame's own; do not pass one.
+   */
   actions?: FullScreenImageAction[]
   onPrev?: () => void
   onNext?: () => void
@@ -87,6 +92,7 @@ export function FullScreenImageViewer({
   // Keyed by `src`, so walking to the next picture clears a previous miss.
   const [missingSrc, setMissingSrc] = useState<string | null>(null)
   const imageMissing = missingSrc === src
+  const share = useShare()
 
   useImageNavigation({
     isOpen,
@@ -136,6 +142,19 @@ export function FullScreenImageViewer({
               <Icon name={action.icon} className="w-6 h-6" />
             </button>
           ))}
+        {!imageMissing && share.canShareFile(filename) && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              void share.shareFile({ url: src, filename, title: alt }, e.currentTarget)
+            }}
+            className={ROUND_BUTTON}
+            title="Share…"
+            aria-label="Share"
+          >
+            <Icon name="share" className="w-6 h-6" />
+          </button>
+        )}
         <button onClick={stop(onClose)} className={ROUND_BUTTON} title="Close (Escape)" aria-label="Close">
           <Icon name="close" className="w-6 h-6" />
         </button>

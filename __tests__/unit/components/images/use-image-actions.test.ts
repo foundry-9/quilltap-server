@@ -7,6 +7,8 @@
  *   read the list it is given now.
  * - #260 — an album picture has no images-v2 FileEntry, so "Save to gallery"
  *   must post its `linkId`, and only a plain image posts `fileId`.
+ * - Share: offered only where the page can share, and sent the picture's own
+ *   URL, filename and type.
  */
 
 import { act, renderHook } from '@testing-library/react'
@@ -101,5 +103,36 @@ describe('useImageActions — #260 (save an album picture by its link)', () => {
     })
 
     expect(postedBody()).toEqual({ fileId: 'img-1' })
+  })
+})
+
+describe('useImageActions — share', () => {
+  afterEach(() => {
+    delete window.quilltap
+  })
+
+  it('offers no share where nothing can share', () => {
+    const { result } = renderHook(() => useImageActions(image, EMPTY))
+    expect(result.current.canShare).toBe(false)
+  })
+
+  it("hands the shell the picture's URL under its filename, anchored to the pressed button", async () => {
+    const share = jest.fn(async (_payload: QuilltapSharePayload) => ({ ok: true }))
+    window.quilltap = { share } as unknown as NonNullable<Window['quilltap']>
+    const button = document.createElement('button')
+    button.getBoundingClientRect = () => ({ left: 40, bottom: 72 }) as DOMRect
+
+    const { result } = renderHook(() => useImageActions(image, EMPTY))
+    expect(result.current.canShare).toBe(true)
+
+    await act(async () => {
+      await result.current.handleShare(button)
+    })
+
+    expect(share).toHaveBeenCalledWith({
+      title: 'conservatory.webp',
+      files: [{ filename: 'conservatory.webp', url: '/files/conservatory.webp' }],
+      anchor: { x: 40, y: 72 },
+    })
   })
 })

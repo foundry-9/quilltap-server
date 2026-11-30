@@ -15,6 +15,8 @@ import { useRef, useState, useCallback, useMemo, useEffect, useLayoutEffect } fr
 import { Icon } from '@/components/ui/icon'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
+import { useShare } from '@/hooks/useShare'
+import { mimeTypeForName } from '@/lib/folder-browser/preview-kind'
 import DocumentGutter, { type LinePosition } from './DocumentGutter'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
@@ -402,6 +404,13 @@ export default function DocumentPane({
   const [showSource, setShowSource] = useState(false)
   const [editTitle, setEditTitle] = useState(document.displayTitle)
   const { copied: uriCopied, copy: copyUri } = useCopyToClipboard(1200)
+  // Share hands over the text on screen, saved or not, under the file's own
+  // name. Everything this pane edits is text, whatever its extension says.
+  const share = useShare()
+  const shareFilename = document.filePath.split('/').pop() || document.displayTitle
+  const shareMimeType = mimeTypeForName(shareFilename) === 'application/octet-stream'
+    ? 'text/plain'
+    : mimeTypeForName(shareFilename)
   // Gutter state — populated by DocumentChangeTracker plugin
   const [changedLines, setChangedLines] = useState<Set<number>>(new Set())
   const [linePositions, setLinePositions] = useState<LinePosition[]>([])
@@ -690,6 +699,29 @@ export default function DocumentPane({
                 ? <Icon name="compress" className="w-4 h-4" />
                 : <Icon name="expand" className="w-4 h-4" />
               }
+            </button>
+          )}
+
+          {/* Share the text on screen — only where the shell or the browser can */}
+          {share.canShareFile(shareFilename, shareMimeType) && (
+            <button
+              type="button"
+              className="qt-doc-header-button"
+              onClick={(e) =>
+                void share.shareBlob(
+                  {
+                    blob: new Blob([document.content], { type: shareMimeType }),
+                    filename: shareFilename,
+                    mimeType: shareMimeType,
+                    title: document.displayTitle,
+                  },
+                  e.currentTarget,
+                )
+              }
+              title="Share…"
+              aria-label="Share document"
+            >
+              <Icon name="share" className="w-4 h-4" />
             </button>
           )}
 

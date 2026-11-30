@@ -48,7 +48,7 @@ The page uses the same file browser as every other document store.
 
 Every file and folder has a **⋮** menu.
 
-On a file it can offer **Open**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…**, **Download** and **Delete**. Files that are hard-linked also offer **Where else this appears…** and **Unlink from its twins**. **Edit description…** appears only for images, PDFs, Word documents and other binary files. A custom tool definition (a `.tool.json` file in the store's `tools/` folder) also offers **Open in Pascal's Workbench**.
+On a file it can offer **Open**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…**, **Download** and **Delete**. Where your system can share files, **Share…** appears after **Download**; see [Sharing a File or Picture](sharing.md). Files that are hard-linked also offer **Where else this appears…** and **Unlink from its twins**. **Edit description…** appears only for images, PDFs, Word documents and other binary files. A custom tool definition (a `.tool.json` file in the store's `tools/` folder) also offers **Open in Pascal's Workbench**.
 
 On a folder it offers **Rename**, **Move to…**, **Copy to…** and **Delete**.
 

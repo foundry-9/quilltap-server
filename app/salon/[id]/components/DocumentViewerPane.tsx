@@ -3,7 +3,7 @@
 /**
  * DocumentViewerPane — an open document Document Mode only views: an image,
  * a PDF, a `.docx`, any other store file that is not text. The header
- * matches the editor's (badge, title, close), a ribbon says it is read-only,
+ * matches the editor's (badge, title, download, share, close), a ribbon says it is read-only,
  * and the body is the Scriptorium's `DocumentViewer`, which reads the bytes
  * from the store itself. Nothing here writes, so nothing autosaves.
  *
@@ -11,7 +11,8 @@
  */
 
 import { Icon } from '@/components/ui/icon'
-import { DocumentViewer, downloadDocument } from '@/components/document-browser/DocumentViewer'
+import { DocumentViewer, documentShareRequest, downloadDocument } from '@/components/document-browser/DocumentViewer'
+import { useShare } from '@/hooks/useShare'
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions'
 
 interface DocumentViewerPaneProps {
@@ -21,6 +22,7 @@ interface DocumentViewerPaneProps {
 }
 
 export function DocumentViewerPane({ displayTitle, viewer, onCloseDocument }: DocumentViewerPaneProps) {
+  const share = useShare()
   const entry = {
     id: `${viewer.mountPointId}:${viewer.relativePath}`,
     mountPointId: viewer.mountPointId,
@@ -51,6 +53,17 @@ export function DocumentViewerPane({ displayTitle, viewer, onCloseDocument }: Do
           >
             <Icon name="download" className="w-4 h-4" />
           </button>
+          {share.canShareFile(entry.fileName, entry.originalMimeType) && (
+            <button
+              type="button"
+              className="qt-doc-header-button"
+              onClick={(e) => void share.shareFile(documentShareRequest(entry), e.currentTarget)}
+              title="Share…"
+              aria-label="Share document"
+            >
+              <Icon name="share" className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             className="qt-doc-header-button"

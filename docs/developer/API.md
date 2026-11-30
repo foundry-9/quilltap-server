@@ -6274,7 +6274,11 @@ Get data directory information.
   "sourceDescription": "Using macOS default location",
   "platform": "darwin",
   "isDocker": false,
-  "canOpen": true
+  "isElectronShell": true,
+  "shellVersion": "4.2.8",
+  "shellCapabilities": ["SPELLCHECK_DICTIONARY", "NATIVE_NAV_MENU", "NATIVE_SHARE"],
+  "canOpen": true,
+  "hostPath": "/Users/user/Library/Application Support/Quilltap"
 }
 ```
 
@@ -6284,7 +6288,11 @@ Get data directory information.
 | `source` | `"environment"` (from env var) or `"platform-default"` |
 | `platform` | `"darwin"`, `"linux"`, `"win32"` |
 | `isDocker` | Whether running in Docker container |
+| `isElectronShell` | Whether the Quilltap desktop shell spawned this server (`QUILLTAP_SHELL` is set) |
+| `shellVersion` | The shell's version, or `null` |
+| `shellCapabilities` | The flags the shell advertised in `QUILLTAP_SHELL_CAPABILITIES`: `SPELLCHECK_DICTIONARY`, `NATIVE_NAV_MENU`, and on macOS `NATIVE_SHARE`. Empty outside the shell **and in the shell's remote mode**, so the page detects a bridge feature by its method on `window.quilltap` (`types/quilltap-bridge.d.ts`), never by a flag |
 | `canOpen` | Whether "open" action is supported |
+| `hostPath` | The data directory as the host sees it (differs from `path` in Docker) |
 
 #### `POST /api/v1/system/data-dir?action=open`
 

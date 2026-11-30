@@ -5,6 +5,7 @@
  *
  * Provides action handlers for file operations:
  * - Download
+ * - Share
  * - Delete
  * - Future: Move, Rename, Associate with characters/projects
  */
@@ -13,6 +14,7 @@ import { useState, useCallback } from 'react'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import { triggerUrlDownload } from '@/lib/download-utils'
+import { useShare } from '@/hooks/useShare'
 import { FileInfo } from '../../types'
 import { buildMountBlobUrl, buildMountFileItemUrl } from '../../mountBlobUrl'
 
@@ -31,6 +33,10 @@ interface UseFileActionsOptions {
 interface UseFileActionsResult {
   /** Download the file */
   handleDownload: () => Promise<void>
+  /** Whether the file can go to the share sheet here; hide the control when false */
+  canShare: boolean
+  /** Share the file; `source` is the pressed control */
+  handleShare: (source?: Element | null) => Promise<void>
   /** Delete the file (with confirmation) */
   handleDelete: () => Promise<void>
   /** Move file (opens modal) */
@@ -66,13 +72,30 @@ export function useFileActions({
   const canMoveToProject = true
 
   const isMountBlob = !!file.mountPointId && !!file.relativePath
+  const share = useShare()
+
+  /** Where the file's bytes are served from, and the name they go by. */
+  const bytesOf = useCallback(() => {
+    const filename = file.originalFilename || file.filename || 'download'
+    const url = isMountBlob && file.mountPointId && file.relativePath
+      ? buildMountBlobUrl(file.mountPointId, file.relativePath)
+      : `/api/v1/files/${file.id}`
+    return { url, filename }
+  }, [file, isMountBlob])
+
+  const canShare = share.canShareFile(file.originalFilename || file.filename || 'download', file.mimeType)
+  const { shareFile } = share
+
+  const handleShare = useCallback(
+    async (source?: Element | null) => {
+      await shareFile({ ...bytesOf(), mimeType: file.mimeType }, source)
+    },
+    [shareFile, bytesOf, file.mimeType]
+  )
 
   const handleDownload = useCallback(async () => {
     try {
-      const filename = file.originalFilename || file.filename || 'download'
-      const url = isMountBlob && file.mountPointId && file.relativePath
-        ? buildMountBlobUrl(file.mountPointId, file.relativePath)
-        : `/api/v1/files/${file.id}`
+      const { url, filename } = bytesOf()
       await triggerUrlDownload(url, filename)
       showSuccessToast('Download started')
     } catch (error) {
@@ -80,7 +103,7 @@ export function useFileActions({
       console.error('[useFileActions] Download failed', { fileId: file.id, error: message })
       showErrorToast(message)
     }
-  }, [file, isMountBlob])
+  }, [file.id, bytesOf])
 
   const handleDelete = useCallback(async () => {
     const confirmed = await showConfirmation('Are you sure you want to delete this file? This cannot be undone.')
@@ -167,6 +190,8 @@ export function useFileActions({
 
   return {
     handleDownload,
+    canShare,
+    handleShare,
     handleDelete,
     handleMoveToProject,
     isDeleting,

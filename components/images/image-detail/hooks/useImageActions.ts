@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
+import { useShare } from '@/hooks/useShare'
 import type { ImageData, Character, EntityType, CharacterGalleryLink } from '../types'
 
 interface UseImageActionsReturn {
@@ -15,6 +16,10 @@ interface UseImageActionsReturn {
   setAsAvatar: (entityType: EntityType, entityId: string) => Promise<void>
   handleDownload: () => Promise<void>
   handleCopyToClipboard: () => Promise<void>
+  /** Whether this picture can go to the share sheet here; hide the control when false. */
+  canShare: boolean
+  /** Share the picture. `source` is the pressed control, which the share menu opens under. */
+  handleShare: (source?: Element | null) => Promise<void>
   handleSaveToGallery: () => Promise<void>
   savingToGallery: boolean
   updateCharacterGalleryLinks: (links: CharacterGalleryLink[]) => void
@@ -29,6 +34,7 @@ export function useImageActions(
   const [savingToGalleryFor, setSavingToGalleryFor] = useState<Set<string>>(new Set())
   const [settingAvatar, setSettingAvatar] = useState<Set<string>>(new Set())
   const [savingToGallery, setSavingToGallery] = useState(false)
+  const share = useShare()
 
   const updateCharacterGalleryLinks = useCallback((links: CharacterGalleryLink[]) => {
     setCharacterGalleryLinks(links)
@@ -202,6 +208,18 @@ export function useImageActions(
     }
   }, [image.id, image.url, image.filepath])
 
+  const canShare = share.canShareFile(image.filename, image.mimeType)
+  const { shareFile } = share
+
+  const handleShare = useCallback(
+    async (source?: Element | null) => {
+      const filepath = image.url || image.filepath
+      const src = filepath.startsWith('/') ? filepath : `/${filepath}`
+      await shareFile({ url: src, filename: image.filename, mimeType: image.mimeType }, source)
+    },
+    [shareFile, image.url, image.filepath, image.filename, image.mimeType]
+  )
+
   return {
     characterGalleryLinks,
     savingToGalleryFor,
@@ -211,6 +229,8 @@ export function useImageActions(
     setAsAvatar,
     handleDownload,
     handleCopyToClipboard,
+    canShare,
+    handleShare,
     handleSaveToGallery,
     savingToGallery,
     updateCharacterGalleryLinks,

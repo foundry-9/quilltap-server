@@ -35,6 +35,7 @@ const ACTION_LABELS: Record<BrowserAction, string> = {
   describe: 'Edit description…',
   workbench: "Open in Pascal's Workbench",
   download: 'Download',
+  share: 'Share…',
   delete: 'Delete',
 }
 

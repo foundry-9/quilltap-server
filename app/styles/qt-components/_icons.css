@@ -75,6 +75,7 @@
 [data-icon="download"] { --_qt-icon-mask: url("/images/icons/download.svg"); --_qt-icon-bg: none; }
 [data-icon="upload"] { --_qt-icon-mask: url("/images/icons/upload.svg"); --_qt-icon-bg: none; }
 [data-icon="cloud-upload"] { --_qt-icon-mask: url("/images/icons/cloud-upload.svg"); --_qt-icon-bg: none; }
+[data-icon="share"] { --_qt-icon-mask: url("/images/icons/share.svg"); --_qt-icon-bg: none; }
 [data-icon="external-link"] { --_qt-icon-mask: url("/images/icons/external-link.svg"); --_qt-icon-bg: none; }
 [data-icon="link"] { --_qt-icon-mask: url("/images/icons/link.svg"); --_qt-icon-bg: none; }
 [data-icon="send"] { --_qt-icon-mask: url("/images/icons/send.svg"); --_qt-icon-bg: none; }

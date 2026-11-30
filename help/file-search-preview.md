@@ -53,6 +53,8 @@ Mathematical notation in Markdown files is displayed as formulas. See [Mathemati
 
 To save a copy, choose **Download** from the file's **⋮** menu, or click **Download** in the viewer.
 
+To send the file to another app instead, choose **Share…** in the same two places. It appears only where your system can share files; see [Sharing a File or Picture](sharing.md).
+
 ## Descriptions
 
 Images, PDFs, Word documents and other binary files in a database-backed store (including the general shelves) have a **description**. This is the text that search uses to find the file. For a picture, the description is written by a vision-capable model when you attach the picture to a chat, and is also what a model that cannot see images receives in place of the picture. See [Uploading Files](file-uploads.md). A picture uploaded straight to a store has no description until you write one.

@@ -42,6 +42,8 @@ export default function ImageDetailModal({
     setAsAvatar,
     handleDownload,
     handleCopyToClipboard,
+    canShare,
+    handleShare,
     handleSaveToGallery,
     savingToGallery,
     updateCharacterGalleryLinks,
@@ -119,6 +121,7 @@ export default function ImageDetailModal({
       <ImageActions
         handleDownload={handleDownload}
         handleCopyToClipboard={handleCopyToClipboard}
+        handleShare={canShare ? (source) => void handleShare(source) : undefined}
         handleSaveToGallery={handleSaveToGallery}
         savingToGallery={savingToGallery}
         onClose={onClose}

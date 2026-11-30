@@ -70,7 +70,7 @@ Click **Browse All Files** to open the **Project Files** window. It is the Scrip
 - **Select** lets you tick several files to move, copy or delete at once.
 - Click a file name to open it in a viewer.
 
-Every file and folder has a **⋮** menu. On a file it offers **Open**, **Download**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…** (for an image, PDF or Word document) and **Delete**. See Scriptorium for the full tour.
+Every file and folder has a **⋮** menu. On a file it offers **Open**, **Download**, **Rename**, **Move to…**, **Copy to…**, **Hard link to…**, **Edit description…** (for an image, PDF or Word document) and **Delete**. Where your system can share files, it also offers **Share…** ([Sharing a File or Picture](sharing.md)). See Scriptorium for the full tour.
 
 Closing the window refreshes the **Files** card.
 

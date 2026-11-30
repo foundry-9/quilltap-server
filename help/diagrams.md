@@ -94,6 +94,7 @@ Click the drawing, click **Enlarge**, or tab to the drawing and press Enter. The
 - **Fit** shows the whole drawing as large as the window allows. The viewer opens this way, and while Fit is active the drawing follows the window if you resize it.
 - **100%** shows the drawing at its natural size. The **0** key does the same, and a double-click on the drawing switches between Fit and 100%.
 - **Copy PNG** puts a picture of the drawing on your clipboard at twice its natural size, which is sharp enough for a slide or document. It uses the diagram's own background color. Tick **Transparent** to copy with no background; a checkerboard shows what you will get. The choice is remembered until you leave the page. For a very large drawing, the copy is made as large as the browser allows, and you are told so.
+- **Share PNG** sends the same picture to another app through your system's share menu, with the same **Transparent** choice. The button appears only where your system can share files; see [Sharing a File or Picture](sharing.md).
 - **Close** with the Escape key, the **×**, or a click on the empty area around the drawing. You return to the same place in the conversation, even if a reply arrived while you were looking.
 
 The copied picture matches what you see, in your theme's colors and lettering.

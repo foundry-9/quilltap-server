@@ -6,6 +6,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import { downloadImageUrl } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
+import { useShare } from '@/hooks/useShare'
 import { Icon } from '@/components/ui/icon'
 
 interface ImageModalProps {
@@ -36,6 +37,7 @@ export default function ImageModal({
 }: ImageModalProps) {
   const [isTagging, setIsTagging] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const share = useShare()
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -201,6 +203,20 @@ export default function ImageModal({
         >
           <Icon name="copy" className="w-6 h-6" />
         </button>
+        {/* Share button — only where the shell or the browser can share */}
+        {share.canShareFile(filename) && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              void share.shareFile({ url: src, filename }, e.currentTarget)
+            }}
+            className="p-2 qt-bg-overlay-btn hover:qt-bg-overlay-btn rounded-full qt-text-overlay transition-colors"
+            title="Share…"
+            aria-label="Share"
+          >
+            <Icon name="share" className="w-6 h-6" />
+          </button>
+        )}
         {/* Close button */}
         <button
           onClick={(e) => {

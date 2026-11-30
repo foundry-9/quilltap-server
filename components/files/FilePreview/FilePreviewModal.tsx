@@ -41,6 +41,8 @@ export default function FilePreviewModal({
 
   const {
     handleDownload,
+    canShare,
+    handleShare,
     handleDelete,
     handleMoveToProject,
     isDeleting,
@@ -144,6 +146,7 @@ export default function FilePreviewModal({
         onPrevious={handlePrevious}
         onNext={handleNext}
         onDownload={handleDownload}
+        onShare={canShare ? (source) => void handleShare(source) : undefined}
         onDelete={handleDelete}
         onMoveToProject={handleMoveToProject}
         onClose={onClose}

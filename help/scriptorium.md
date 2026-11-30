@@ -135,7 +135,7 @@ To delete a document, click the trash can button next to **Close**, then confirm
 
 ### Images, PDFs and Word documents
 
-You can open an image, a PDF, a Word document or any other non-text file from a store. It appears in the pane as read-only, with a banner saying so, and the header offers **Download** and **Close**. Images show as themselves, PDFs page by page and Word files as a reading copy.
+You can open an image, a PDF, a Word document or any other non-text file from a store. It appears in the pane as read-only, with a banner saying so, and the header offers **Download** and **Close**. Where your system can share files, the header also has a Share button, both here and on a text document you are editing; see [Sharing a File or Picture](sharing.md). Images show as themselves, PDFs page by page and Word files as a reading copy.
 
 The Librarian announces the opening, but the file's contents are not sent to characters. A character reads a PDF or Word file's text itself with `doc_read_file`. To show a character a picture, attach it as described below.
 

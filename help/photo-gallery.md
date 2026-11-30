@@ -62,6 +62,7 @@ The buttons along the bottom are:
 - **Remove from this album**
 - **Download**: saves the picture as a file (a save dialog in the desktop app, your browser's normal download otherwise)
 - **Copy**: places the picture on your clipboard so you can paste it elsewhere
+- **Share…**: sends the picture to another app through your system's share menu. It appears only where your system can share files; see [Sharing a File or Picture](sharing.md)
 - **Close**
 
 ## Searching

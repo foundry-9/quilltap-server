@@ -27,6 +27,7 @@ import { showConfirmation } from '@/lib/alert';
 import { showErrorToast, showSuccessToast } from '@/lib/toast';
 import { downloadFetchedFile } from '@/lib/download-utils';
 import { copyImageToClipboard } from '@/lib/clipboard-utils';
+import { useShare } from '@/hooks/useShare';
 import { Icon } from '@/components/ui/icon';
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider';
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context';
@@ -503,6 +504,7 @@ function PhotoDetailModal({
   onDelete: () => void;
 }) {
   const [downloading, setDownloading] = useState(false);
+  const share = useShare();
 
   const handleDownload = useCallback(async () => {
     setDownloading(true);
@@ -645,6 +647,21 @@ function PhotoDetailModal({
             <Icon name="copy" className="h-4 w-4" aria-hidden="true" />
             Copy
           </button>
+          {share.canShareFile(entry.fileName, entry.mimeType) && (
+            <button
+              type="button"
+              className="qt-button-secondary inline-flex items-center gap-2"
+              onClick={(e) =>
+                void share.shareFile(
+                  { url: entry.blobUrl, filename: entry.fileName, mimeType: entry.mimeType },
+                  e.currentTarget,
+                )
+              }
+            >
+              <Icon name="share" className="h-4 w-4" aria-hidden="true" />
+              Share…
+            </button>
+          )}
           <button type="button" className="qt-button-secondary" onClick={onClose}>
             Close
           </button>
