@@ -27,7 +27,7 @@ To make the Concierge useful you need at least one provider that does not refuse
 1. Create a connection profile for a provider that allows mature content. See [Provider Recommendations](provider-recommendations.md) for suggestions. For a hosted service, xAI Grok is the simplest choice. To run something yourself, use Ollama or another self-hosted model without a content filter.
 2. Open **Settings**, choose the **Connections** group, and open the **Providers** card. Edit the profile and tick **Uncensored-compatible**. Save it. See [Connection Profiles](connection-profiles.md).
 3. If you also want pictures to be rerouted, do the same for an image profile. See [Image Generation Profiles](image-generation-profiles.md).
-4. Open the **Moderation** group and look at **The Uncensored Desk**. Leave each picker on auto-detect, or choose a profile by name.
+4. Open the **Moderation** group and look at **The Uncensored Desk**. Leave the text and image pickers on auto-detect, or choose a profile by name. The vision picker has no auto-detect: choose a profile there if you want one.
 
 If no profile is ticked **Uncensored-compatible**, the desk card shows a warning, and a refusal simply stands.
 
@@ -99,7 +99,7 @@ The tick lives on the profile forms:
 
 ### Does the vision profile auto-detect?
 
-The picker's empty choice is labeled "Auto-detect (first uncensored-compatible vision profile)". In practice the vision fallback only runs when you have named a profile. If you want attached pictures described when the usual describer refuses, choose a vision profile explicitly.
+No. The vision picker's empty choice is **None (a refused description stays refused)**. The vision fallback runs only when you have named a profile, because it sends the picture itself to another provider. If you want attached pictures described when the usual describer refuses, choose a vision profile.
 
 ### Text profiles that can see pictures
 
@@ -252,7 +252,7 @@ The same record decides which pictures may appear in a [Dynamic Backgrounds](dyn
 If you want the Concierge's badges and blur but never want an uncensored model to be asked, you have two options:
 
 - **Set those chats to Locked.** Nothing is rerouted or classified, and a refusal stands with a note.
-- **Give the Concierge nobody to ask.** Leave every picker on the desk on auto-detect and untick **Uncensored-compatible** on every connection and image profile. The Concierge still notes each refusal but has no one to send it to.
+- **Give the Concierge nobody to ask.** Leave the text and image pickers on auto-detect, leave the vision picker on **None**, and untick **Uncensored-compatible** on every connection and image profile. The Concierge still notes each refusal but has no one to send it to.
 
 ## Hiding Unmoderated chats
 

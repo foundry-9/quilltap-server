@@ -51,7 +51,7 @@ To set it up:
 
 1. Tick **Supports image attachments (vision input)** on at least one connection profile whose model really can read images.
 2. Open the **Image Description** card and select that profile as the primary profile.
-3. Optionally, set the **Vision profile** on **The Uncensored Desk** card in the **Moderation** group. It is used if the primary refuses to describe an image. Choose a profile yourself: the card offers an "Auto-detect" choice, but the describer does not auto-detect, so with nothing chosen no second describer is tried. See [The Concierge](the-concierge.md).
+3. Optionally, set the **Vision profile** on **The Uncensored Desk** card in the **Moderation** group. It is used if the primary refuses to describe an image. Choose a profile yourself: the picker starts on **None**, and no fallback runs until you name one. See [The Concierge](the-concierge.md).
 
 Small, fast, inexpensive vision models describe images well, for example `gpt-4o-mini`, a Claude Haiku or `gemini-2.0-flash`. Reasoning models are a poor fit, because they are slow and spend their effort thinking rather than describing.
 

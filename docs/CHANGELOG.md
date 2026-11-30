@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Uncensored Desk vision picker says "None", not "Auto-detect"
+
+The Vision profile picker's empty choice was labeled "Auto-detect (first uncensored-compatible vision profile)", but the vision fallback never picks a profile by itself: it runs only when one is named, by design, since it sends the image to another provider. The empty choice now reads "None (a refused description stays refused)" and the help line says a profile must be named. The text and image pickers do auto-detect and are unchanged. No behavior change. Fixes #380. Changed: `components/settings/concierge-settings/UncensoredDeskCard.tsx`, `help/the-concierge.md`, `help/chat-settings-ai-services.md`.
+
 #### Removed the LLM Logging "Verbose Mode" checkbox
 
 The checkbox said that full message content is stored only when it is on. It was never read: logs always hold the full request and response text, which the log viewer and the debugging tools need. The checkbox, `llmLoggingSettings.verboseMode` and the Almanack's "Verbose mode" line are removed. Logging behavior is unchanged. The value is one key in a JSON column, so there is no migration; a stored or backed-up key is ignored. Fixes #379. Changed: `components/settings/chat-settings/LLMLoggingSettings.tsx`, `lib/schemas/settings.types.ts`, `lib/services/llm-logging.service.ts`, `lib/tools/almanack/`, `help/chat-settings-ai-services.md`, `help/system-llm-logs.md`.
