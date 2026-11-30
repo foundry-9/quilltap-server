@@ -1212,6 +1212,7 @@ CREATE TABLE "chat_settings" (
   "defaultRoleplayTemplateId" TEXT,
   "themePreference" TEXT DEFAULT '{}',
   "defaultTimestampConfig" TEXT DEFAULT '{}',
+  "timezone" TEXT DEFAULT NULL,           -- added in 4.15 (add-chat-settings-timezone-v1): instance default IANA time zone for chat timestamps, the memory calendar and transcript exports; NULL = none (fall back to QUILLTAP_TIMEZONE, then the server's zone). Set from the Time Zone settings card.
   "memoryCascadePreferences" TEXT DEFAULT '{}',
   "tokenDisplaySettings" TEXT DEFAULT '{}',
   "contextCompressionSettings" TEXT DEFAULT '{}',

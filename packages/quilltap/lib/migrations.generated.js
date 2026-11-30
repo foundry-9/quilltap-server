@@ -1027,5 +1027,9 @@ module.exports = [
   {
     "id": "add-autonomous-run-spend-v1",
     "description": "Autonomous rooms: chats.runSpendUSD (the run's estimated spend, for the spend cap)"
+  },
+  {
+    "id": "add-chat-settings-timezone-v1",
+    "description": "Chat settings: the timezone column the instance default time zone never had"
   }
 ];

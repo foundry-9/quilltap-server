@@ -417,6 +417,8 @@ import { splitProfileUsageCountersMigration } from './split-profile-usage-counte
 import { dropChatSettingsSidebarWidthMigration } from './drop-chat-settings-sidebar-width-v1';
 // Autonomous rooms: chats.runSpendUSD (the run's estimated spend, for the spend cap)
 import { addAutonomousRunSpendMigration } from './add-autonomous-run-spend-v1';
+// Chat settings: the timezone column the instance default time zone never had
+import { addChatSettingsTimezoneMigration } from './add-chat-settings-timezone-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1020,6 +1022,8 @@ export const migrations: Migration[] = [
   dropChatSettingsSidebarWidthMigration,
   // Autonomous rooms: chats.runSpendUSD (the run's estimated spend, for the spend cap)
   addAutonomousRunSpendMigration,
+  // Chat settings: the timezone column the instance default time zone never had
+  addChatSettingsTimezoneMigration,
 ];
 
 export {
@@ -1502,5 +1506,6 @@ export {
   splitProfileUsageCountersMigration,
   dropChatSettingsSidebarWidthMigration,
   addAutonomousRunSpendMigration,
+  addChatSettingsTimezoneMigration,
 };
 

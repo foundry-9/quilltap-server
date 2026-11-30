@@ -23,6 +23,7 @@ The checkbox said that full message content is stored only when it is on. It was
 `ChatSettings.timezone` is read for chat timestamps, the memory calendar, the context builder and Markdown transcript exports, but nothing could set it: the settings route refused the key and no screen offered it.
 
 - `PUT /api/v1/settings/chat` now accepts `timezone`: an IANA name the runtime accepts, or `null` to clear. An unknown zone is a 400.
+- New migration `add-chat-settings-timezone-v1` adds `chat_settings.timezone`. The field was in the settings schema but the table never had the column, so the first save failed with "no such column: timezone" (found by running the card in a live instance).
 - New settings card "Time Zone" (`time-zone`, Composer & Display group): a field with the zone list, Detect (the browser's zone) and Clear. It uses the `handleTimezoneChange` handler that already existed unused.
 - Empty stays the default and keeps the old fallback: `QUILLTAP_TIMEZONE`, then the server's zone. The memory calendar caches the zone, so a change reaches it when that cache next refreshes.
 - Not changed: autonomous room schedules and the daily budget rollover still follow the server process's zone.
