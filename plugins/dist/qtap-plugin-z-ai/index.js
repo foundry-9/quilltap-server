@@ -24411,26 +24411,6 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
-var GLOBAL_VERSION_KEY = "__quilltap_app_version";
-function getQuilltapVersion() {
-  const version = globalThis[GLOBAL_VERSION_KEY];
-  return typeof version === "string" ? version : "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
-function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const requested = params.requestTimeoutMs;
-  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
-}
-function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
-  const capped = typeof params.requestTimeoutMs === "number" && params.requestTimeoutMs > 0;
-  return {
-    timeout: resolveRequestTimeoutMs(params, defaultMs),
-    maxRetries: capped ? 0 : 2
-  };
-}
 function applyProfileParameters(body, params, allowlist, normalize) {
   const profile = params.profileParameters;
   if (!profile || typeof profile !== "object") return;
@@ -24444,7 +24424,27 @@ function applyProfileParameters(body, params, allowlist, normalize) {
     body[key] = value;
   }
 }
+var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
+function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const requested = params.requestTimeoutMs;
+  return typeof requested === "number" && requested > 0 ? requested : defaultMs;
+}
+function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const capped = typeof params.requestTimeoutMs === "number" && params.requestTimeoutMs > 0;
+  return {
+    timeout: resolveRequestTimeoutMs(params, defaultMs),
+    maxRetries: capped ? 0 : 2
+  };
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
+var GLOBAL_VERSION_KEY = "__quilltap_app_version";
+function getQuilltapVersion() {
+  const version = globalThis[GLOBAL_VERSION_KEY];
+  return typeof version === "string" ? version : "unknown";
+}
+function getQuilltapUserAgent() {
+  return `Quilltap/${getQuilltapVersion()}`;
+}
 
 // models.ts
 var IMAGE_GEN_MODEL_PATTERN = /^(cogview|glm-image)/i;
@@ -24570,7 +24570,7 @@ var manifest_default = {
   name: "qtap-plugin-z-ai",
   title: "Z.AI (GLM)",
   description: "Z.AI GLM models and CogView image generation for Quilltap",
-  version: "1.1.43",
+  version: "1.1.44",
   author: {
     name: "Foundry-9 LLC",
     email: "charles.sebold@foundry-9.com",

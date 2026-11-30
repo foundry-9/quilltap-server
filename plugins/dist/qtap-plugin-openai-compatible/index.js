@@ -24289,50 +24289,7 @@ function isUndiciDispatcherVersionMismatchError(error) {
 var _a4;
 _a4 = brand_privateBedrockClient;
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
-function parseOpenAIToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    let toolCallsArray = resp?.tool_calls;
-    if (!toolCallsArray) {
-      toolCallsArray = resp?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.message?.tool_calls || choices?.[0]?.message?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.delta?.tool_calls || choices?.[0]?.delta?.toolCalls;
-    }
-    if (toolCallsArray && Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {
-      for (const toolCall of toolCallsArray) {
-        const tc = toolCall;
-        if (tc.type === "function" && tc.function) {
-          const argsStr = tc.function.arguments || "{}";
-          const trimmed = argsStr.trim();
-          if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            continue;
-          }
-          try {
-            toolCalls.push({
-              name: tc.function.name,
-              arguments: JSON.parse(argsStr),
-              callId: tc.id || void 0
-            });
-          } catch {
-            continue;
-          }
-        }
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing OpenAI tool calls:", error);
-  }
-  return toolCalls;
-}
+// node_modules/@quilltap/plugin-utils/dist/openai-compatible.mjs
 function getCoreLoggerFactory() {
   return globalThis.__quilltap_logger_factory ?? null;
 }
@@ -24843,7 +24800,6 @@ var OpenAICompatibleProvider = class {
     }
   }
 };
-var rewriteLogger = createPluginLogger("host-rewrite");
 
 // provider.ts
 var OPENAI_COMPATIBLE_PROFILE_PARAM_ALLOWLIST = [
@@ -24908,6 +24864,104 @@ var OpenAICompatibleEndpointProvider = class extends OpenAICompatibleProvider {
     return value;
   }
 };
+
+// node_modules/@quilltap/plugin-utils/dist/index.mjs
+var import_fs = require("fs");
+function parseOpenAIToolCalls(response) {
+  const toolCalls = [];
+  try {
+    const resp = response;
+    let toolCallsArray = resp?.tool_calls;
+    if (!toolCallsArray) {
+      toolCallsArray = resp?.toolCalls;
+    }
+    if (!toolCallsArray) {
+      const choices = resp?.choices;
+      toolCallsArray = choices?.[0]?.message?.tool_calls || choices?.[0]?.message?.toolCalls;
+    }
+    if (!toolCallsArray) {
+      const choices = resp?.choices;
+      toolCallsArray = choices?.[0]?.delta?.tool_calls || choices?.[0]?.delta?.toolCalls;
+    }
+    if (toolCallsArray && Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {
+      for (const toolCall of toolCallsArray) {
+        const tc = toolCall;
+        if (tc.type === "function" && tc.function) {
+          const argsStr = tc.function.arguments || "{}";
+          const trimmed = argsStr.trim();
+          if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+            continue;
+          }
+          try {
+            toolCalls.push({
+              name: tc.function.name,
+              arguments: JSON.parse(argsStr),
+              callId: tc.id || void 0
+            });
+          } catch {
+            continue;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error("[plugin-utils] Error parsing OpenAI tool calls:", error);
+  }
+  return toolCalls;
+}
+function getCoreLoggerFactory2() {
+  return globalThis.__quilltap_logger_factory ?? null;
+}
+function createConsoleLoggerWithChild2(prefix, minLevel = "debug", baseContext = {}) {
+  const levels = ["debug", "info", "warn", "error"];
+  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
+  const formatContext = (context) => {
+    const merged = { ...baseContext, ...context };
+    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
+    return entries ? ` ${entries}` : "";
+  };
+  const logger2 = {
+    debug: (message, context) => {
+      if (shouldLog("debug")) {
+        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
+      }
+    },
+    info: (message, context) => {
+      if (shouldLog("info")) {
+        console.info(`[${prefix}] ${message}${formatContext(context)}`);
+      }
+    },
+    warn: (message, context) => {
+      if (shouldLog("warn")) {
+        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
+      }
+    },
+    error: (message, context, error) => {
+      if (shouldLog("error")) {
+        console.error(
+          `[${prefix}] ${message}${formatContext(context)}`,
+          error ? `
+${error.stack || error.message}` : ""
+        );
+      }
+    },
+    child: (additionalContext) => {
+      return createConsoleLoggerWithChild2(prefix, minLevel, {
+        ...baseContext,
+        ...additionalContext
+      });
+    }
+  };
+  return logger2;
+}
+function createPluginLogger2(pluginName, minLevel = "debug") {
+  const coreFactory = getCoreLoggerFactory2();
+  if (coreFactory) {
+    return coreFactory(pluginName);
+  }
+  return createConsoleLoggerWithChild2(pluginName, minLevel);
+}
+var rewriteLogger = createPluginLogger2("host-rewrite");
 
 // node_modules/@quilltap/plugin-utils/dist/tools/index.mjs
 var TOOL_NAME_ALIASES = {
@@ -25235,7 +25289,7 @@ function stripAllXMLToolMarkers(response) {
 }
 
 // index.ts
-var logger = createPluginLogger("qtap-plugin-openai-compatible");
+var logger = createPluginLogger2("qtap-plugin-openai-compatible");
 var metadata = {
   providerName: "OPENAI_COMPATIBLE",
   displayName: "OpenAI-Compatible",

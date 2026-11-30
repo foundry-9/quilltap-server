@@ -24411,14 +24411,6 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
-var GLOBAL_VERSION_KEY = "__quilltap_app_version";
-function getQuilltapVersion() {
-  const version = globalThis[GLOBAL_VERSION_KEY];
-  return typeof version === "string" ? version : "unknown";
-}
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
-}
 var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
 function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   const requested = params.requestTimeoutMs;
@@ -24432,6 +24424,14 @@ function buildSdkClientOptions(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   };
 }
 var rewriteLogger = createPluginLogger("host-rewrite");
+var GLOBAL_VERSION_KEY = "__quilltap_app_version";
+function getQuilltapVersion() {
+  const version = globalThis[GLOBAL_VERSION_KEY];
+  return typeof version === "string" ? version : "unknown";
+}
+function getQuilltapUserAgent() {
+  return `Quilltap/${getQuilltapVersion()}`;
+}
 
 // provider.ts
 var logger = createPluginLogger("qtap-plugin-grok");

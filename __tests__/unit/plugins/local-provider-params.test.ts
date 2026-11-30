@@ -24,7 +24,7 @@ import { OllamaProvider } from '@/plugins/dist/qtap-plugin-ollama/provider'
 import { OpenAICompatibleEndpointProvider } from '@/plugins/dist/qtap-plugin-openai-compatible/provider'
 // The base class is the canonical implementation and lives in packages/, so it
 // is exercised at its source rather than through the published copy.
-import { OpenAICompatibleProvider } from '@/packages/plugin-utils/src/providers/openai-compatible'
+import { OpenAICompatibleProvider } from '@/packages/plugin-utils/src/openai-compatible'
 import type { LLMParams } from '@/plugins/dist/qtap-plugin-ollama/types'
 
 jest.mock('openai', () => {

@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-openrouter",
-  "version": "1.0.81",
+  "version": "1.0.82",
   "description": "OpenRouter provider plugin for Quilltap",
   "main": "index.js",
   "types": "index.d.ts",
@@ -14,7 +14,7 @@
   "dependencies": {
     "@openrouter/sdk": "^1.5.147",
     "@quilltap/plugin-types": "^2.13.1",
-    "@quilltap/plugin-utils": "^2.7.9"
+    "@quilltap/plugin-utils": "^3.0.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

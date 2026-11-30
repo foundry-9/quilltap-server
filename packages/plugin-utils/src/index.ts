@@ -10,6 +10,10 @@
  * - **Tool Conversion**: Convert between OpenAI, Anthropic, and Google tool formats
  * - **Logger Bridge**: Logging that integrates with Quilltap's core or runs standalone
  *
+ * This entry imports no third-party package. The one SDK-backed export, the
+ * OpenAI-compatible provider base class, is a separate entry point:
+ * `@quilltap/plugin-utils/openai-compatible`.
+ *
  * @packageDocumentation
  * @module @quilltap/plugin-utils
  */
@@ -84,11 +88,14 @@ export type {
 } from './logging';
 
 // ============================================================================
-// Provider Base Classes
+// Provider Helpers
 // ============================================================================
+//
+// `OpenAICompatibleProvider` is NOT exported here. It imports the OpenAI SDK,
+// and anything this entry re-exports is bundled into every plugin that imports
+// from the package root. Import it from `@quilltap/plugin-utils/openai-compatible`.
 
 export {
-  OpenAICompatibleProvider,
   applyProfileParameters,
   collapseLeadingSystemMessages,
   DEFAULT_REQUEST_TIMEOUT_MS,
@@ -99,7 +106,6 @@ export {
 } from './providers';
 
 export type {
-  OpenAICompatibleProviderConfig,
   ProfileParamNormalizer,
 } from './providers';
 

@@ -2,6 +2,23 @@
 
 All notable changes to @quilltap/plugin-utils will be documented in this file.
 
+## [3.0.0] - 2026-11-30
+
+### Changed
+
+- **Breaking:** `OpenAICompatibleProvider` and `OpenAICompatibleProviderConfig` are no longer exported from the package root or from `@quilltap/plugin-utils/providers`. Import them from the new entry point `@quilltap/plugin-utils/openai-compatible`. Nothing else about the class changed.
+
+  ```typescript
+  // before
+  import { OpenAICompatibleProvider } from '@quilltap/plugin-utils';
+  // after
+  import { OpenAICompatibleProvider } from '@quilltap/plugin-utils/openai-compatible';
+  ```
+
+  The class is the only code in the package that imports a third-party SDK (`openai`). Because the root and `/providers` re-exported it, and a bundler keeps an import whose package is not marked side-effect free, any plugin that imported anything from those two entries — the logger, `getQuilltapUserAgent`, a request-budget helper — bundled the whole OpenAI SDK, about 970 KB, whether or not it used it. With the class in its own entry, the same imports bundle to a few kilobytes.
+
+- The root entry, `/tools`, `/logging`, `/providers`, `/system-prompts` and `/host-rewrite` now import nothing but `@quilltap/plugin-types` and Node built-ins. The `openai` peer dependency is needed only by `/openai-compatible`.
+
 ## [2.7.10] - 2026-11-30
 
 Dependency update only; no code changes.

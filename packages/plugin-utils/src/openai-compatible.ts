@@ -6,11 +6,18 @@
  * - Local LLM servers (LM Studio, vLLM, Text Generation Web UI, Ollama with OpenAI compat)
  * - Cloud services with OpenAI-compatible APIs (Gab AI, Together AI, Fireworks, etc.)
  *
+ * **This module is its own entry point, `@quilltap/plugin-utils/openai-compatible`,
+ * and nothing else in the package may import it.** It is the one file that
+ * imports a third-party SDK at run time. A bundler keeps an import whose
+ * package does not declare itself side-effect free, so re-exporting this class
+ * from the root or from `/providers` put the whole OpenAI SDK — about a
+ * megabyte — into every plugin that imported so much as the logger.
+ *
  * External plugins can extend this class to create custom providers with minimal code:
  *
  * @example
  * ```typescript
- * import { OpenAICompatibleProvider } from '@quilltap/plugin-utils';
+ * import { OpenAICompatibleProvider } from '@quilltap/plugin-utils/openai-compatible';
  *
  * export class MyCustomProvider extends OpenAICompatibleProvider {
  *   constructor() {
@@ -35,11 +42,11 @@ import type {
   StreamChunk,
   PluginLogger,
 } from '@quilltap/plugin-types';
-import { createPluginLogger } from '../logging';
-import { getQuilltapUserAgent } from '../version';
-import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkRequestOptions } from './request-budget';
-import { applyProfileParameters } from './profile-parameters';
-import { collapseLeadingSystemMessages } from './system-messages';
+import { createPluginLogger } from './logging';
+import { getQuilltapUserAgent } from './version';
+import { DEFAULT_REQUEST_TIMEOUT_MS, buildSdkRequestOptions } from './providers/request-budget';
+import { applyProfileParameters } from './providers/profile-parameters';
+import { collapseLeadingSystemMessages } from './providers/system-messages';
 
 /** Matches the OpenAI SDK default; retries never apply to a caller-supplied budget. */
 const DEFAULT_MAX_RETRIES = 2;
