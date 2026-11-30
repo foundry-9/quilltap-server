@@ -44,6 +44,8 @@ import { buildBlobUrl, listChatGallery } from '@/lib/photos/chat-gallery';
 import { parseKeptImageFrontmatter } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { resolveGroupMountsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
+import { findStoreByRef } from '@/lib/mount-index/store-ref';
+import { storeNameLookup } from '@/lib/chat-documents/store-ref';
 import { readGeneralState } from '@/lib/mount-index/general-state';
 import { resolveGroupCandidates, resolveGroupForContext } from '@/lib/state/state-cascade';
 import { resolveCustomToolRoster } from '@/lib/pascal/custom-tools';
@@ -580,7 +582,7 @@ async function fileChoices(
     const named =
       store.toLowerCase() === SELF_VAULT_TOKEN
         ? mounts.find((m) => m.id === selfId)
-        : mounts.find((m) => m.name.toLowerCase() === store.toLowerCase() || m.id === store);
+        : findStoreByRef(store, mounts);
     const name = named?.name.toLowerCase();
     inStore = name ? files.filter((file) => file.mount_point?.toLowerCase() === name) : [];
   } else {
@@ -594,11 +596,13 @@ async function fileChoices(
 
 async function openDocumentChoices(ctx: FormContext): Promise<ToolFieldChoices> {
   const docs = await ctx.repos.chatDocuments.findOpenForChat(ctx.chatId);
+  // A row records its store by id; the label shows the name it carries now.
+  const nameOf = await storeNameLookup(ctx.repos);
   return open(
     docs.map((doc) => ({
       value: doc.filePath,
       label: doc.displayTitle || doc.filePath,
-      detail: [doc.mountPoint || doc.scope, doc.displayTitle ? doc.filePath : null].filter(Boolean).join(' · '),
+      detail: [nameOf(doc.mountPoint) || doc.scope, doc.displayTitle ? doc.filePath : null].filter(Boolean).join(' · '),
     })),
     { emptyNote: 'No document is open beside this chat.' },
   );

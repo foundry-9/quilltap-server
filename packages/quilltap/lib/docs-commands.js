@@ -8,6 +8,7 @@ const {
   printDefaultInstanceHint,
   loadDbKey,
   openMountIndexDb,
+  findMountByFormerName,
 } = require('./db-helpers');
 const { isQtapUri, parseQtapUri, formatDocStoreUri } = require('./qtap-uri');
 
@@ -93,7 +94,8 @@ Write subcommands (server required for database-backed mounts):
   mvdir <mount> <fromPath> <toPath>                  Rename/move a folder (server-required)
 
 <mount> may be a mount name or UUID. Names are case-insensitive; ambiguous
-names print candidates and exit non-zero.
+names print candidates and exit non-zero. A renamed store still answers to a
+name it used to carry, until another store takes that name.
 
 Addressing with qtap:// URIs: anywhere a <mount> <relativePath> pair is taken,
 you may instead pass a single qtap:// URI in its place — e.g.
@@ -399,6 +401,12 @@ function requireMount(db, spec) {
      ORDER BY name COLLATE NOCASE`
   ).all(spec);
   if (rows.length === 0) {
+    // No store holds the name now; one may have carried it before a rename.
+    const renamed = findMountByFormerName(db, spec);
+    if (renamed) {
+      console.error(`Note: "${spec}" is a former name of "${renamed.name}".`);
+      return renamed;
+    }
     console.error(`No mount point found with name "${spec}"`);
     process.exit(1);
   }

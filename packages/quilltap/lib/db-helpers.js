@@ -370,7 +370,35 @@ function resolveProject(db, query) {
   return fuzzy[0];
 }
 
+/**
+ * The one document store that used to carry `spec` as its name, or null. A
+ * store keeps its former names (`doc_mount_points.formerNames`, JSON) so an
+ * address written before a rename still reaches it; this mirrors the last step
+ * of the server's `matchStoreRef`. Callers try the current name and the UUID
+ * first, since the holder of a name always wins it. Two stores claiming one
+ * former name match neither. A database from before the column existed has no
+ * former names.
+ */
+function findMountByFormerName(db, spec) {
+  const hasColumn = db
+    .prepare("SELECT 1 FROM pragma_table_info('doc_mount_points') WHERE name = 'formerNames'")
+    .get();
+  if (!hasColumn) return null;
+  const needle = String(spec).trim().toLowerCase();
+  if (!needle) return null;
+  const holders = db.prepare('SELECT * FROM doc_mount_points').all().filter((row) => {
+    try {
+      const former = JSON.parse(row.formerNames || '[]');
+      return Array.isArray(former) && former.some((name) => String(name).trim().toLowerCase() === needle);
+    } catch {
+      return false;
+    }
+  });
+  return holders.length === 1 ? holders[0] : null;
+}
+
 module.exports = {
+  findMountByFormerName,
   resolveDataDir,
   resolveDataDirAndPassphrase,
   printDefaultInstanceHint,

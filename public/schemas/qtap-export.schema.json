@@ -1186,7 +1186,7 @@
         "chatId": { "$ref": "#/$defs/UUID" },
         "filePath": { "type": "string" },
         "scope": { "type": "string", "enum": ["project", "document_store", "general"] },
-        "mountPoint": { "type": ["string", "null"] },
+        "mountPoint": { "type": ["string", "null"], "description": "For a `document_store` document, the id of its store (remapped with the document stores on import; kept as it is when that store did not come across). Null in the other scopes. Exports from before ids were recorded hold the store's name here; an importer keeps such a value and resolves it by name once the stores are in." },
         "displayTitle": { "type": ["string", "null"] },
         "isActive": { "type": "boolean" },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
@@ -1801,7 +1801,8 @@
         "storeType": { "enum": ["documents", "character"], "description": "Content classification orthogonal to mountType. Defaults to 'documents' when absent (older exports)." },
         "includePatterns": { "type": "array", "items": { "type": "string" } },
         "excludePatterns": { "type": "array", "items": { "type": "string" } },
-        "enabled": { "type": "boolean" }
+        "enabled": { "type": "boolean" },
+        "formerNames": { "type": "array", "items": { "type": "string" }, "description": "Names the store used to carry, oldest first, so a `qtap://` address or a `mount_point` written before a rename still reaches it. Optional and additive: omitted for a store never renamed and by exports from before stores kept them. On import, a name some store on the receiving instance holds or used to hold is dropped." }
       }
     },
 

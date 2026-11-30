@@ -36,7 +36,10 @@ export interface ActiveDocument {
   id: string
   filePath: string
   scope: 'project' | 'document_store' | 'general'
+  /** The store, by id: what is sent back to read and write the document. */
   mountPoint?: string | null
+  /** The name the store carries now, for the address shown in the pane. */
+  mountPointName?: string | null
   displayTitle: string
   content: string
   mtime?: number

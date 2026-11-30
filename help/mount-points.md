@@ -68,6 +68,8 @@ Click the pencil on a card, or click **Edit** on a store's own page. The dialog 
 - **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
 - **Name**, **Contents**, **Type** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
 
+Renaming a store is safe. See "Renaming a store" below for what keeps working.
+
 Switching a store to **Database-backed** in this dialog drops its path. To move the files themselves into the database, use **Convert** instead.
 
 ## Delete a store
@@ -154,13 +156,37 @@ A disabled store, or a store in the middle of a conversion, offers only viewing 
 Quilltap treats capitals as irrelevant when comparing names, so `Lore` and `lore` count as the same name.
 
 - **Store names are unique.** A store's name is used in `qtap://` addresses and in character tool calls, so two stores cannot share one. Quilltap refuses a duplicate name and asks you to choose another. A restored backup or imported bundle that would collide brings its stores in as `Name (2)`, `Name (3)` and so on.
-- **A character's vault is always named for the character.** The vault in use is called `<Character Name> Character Vault`, and the name follows the character through a rename. If two characters share a name, the second vault gets `(2)`.
+- **A character's vault is always named for the character.** The vault in use is called `<Character Name> Character Vault`, and the name follows the character through a rename. If two characters share a name, the second vault gets `(2)`. The vault still answers to its old name afterwards, unless another character's vault now has that name.
 - **Retired vaults keep their contents.** A vault that no character uses (left behind by a restore, or by a deleted character) is renamed `<Character Name> Version <date and time> Store`, with the time in UTC. A retired vault you renamed yourself keeps your name.
 - **Folders and files inside a database-backed store follow the same rule.** Two sibling folders cannot differ only in capitals, and neither can two files. Saving `lore/notes.md` when a `Lore` folder exists files the note in `Lore`.
 - **You can change only the capitals of a name.** Renaming `notes.md` to `Notes.md` works as you expect.
 - **Existing duplicates are fixed at startup.** The newer of two clashing names gets a `(2)` suffix and the fix is written to the log.
 
 Filesystem and Obsidian stores follow your operating system's own rules about capitals.
+
+## Renaming a store
+
+You can rename any store except a character's own vault. Click the pencil on its card, change **Name** and click **Save Changes**. To rename a vault, rename the character: the vault's name follows.
+
+Nothing that points at the store needs fixing afterwards. Quilltap tracks each store by an internal ID that never changes, not by its name. After a rename:
+
+- Documents that are open in Document Mode stay open, and the **Recent** list still opens them.
+- Open document tabs in the workspace reopen their documents the next time you load the page.
+- Links from projects and groups to the store are unchanged. So is a project's own store: it remains the project's store whatever you call it.
+- Search results, scenarios, custom tools and the Console's context keep pointing at the same store.
+
+A store also keeps the names it used to have. An address written under an old name still reaches the store. This covers:
+
+- `qtap://` addresses in chat messages, including document references made with `#` in the composer (see [Composer settings](chat-settings-composer.md)).
+- `qtap://` links you wrote inside documents.
+- A character that names the store by its old name in a tool call, because it read that name earlier in the chat. The tool's reply gives the current name.
+- A store name passed to the `quilltap docs` and `quilltap sync` commands. The command prints a note saying which store the old name now belongs to.
+
+When a store has former names, the **Edit Document Store** dialog lists them under **Name**, after the word "Formerly".
+
+An old name stops working in one case: when you give that name to another store. A name always belongs to the store that has it now. From then on, an address written under that name opens the store that currently holds the name, and the first store no longer answers to it. If the file is not in that store, the link shows as not found. If you rename a store back to a name it used to have, that name is simply its name again.
+
+Text already in a chat is not rewritten, so a character may go on using the old name it read there. That works: the old name still reaches the store, and each tool reply gives the store's current name.
 
 ## Converting between filesystem and database storage
 
@@ -261,6 +287,8 @@ Inside a container, a path that was not shared still accepts files, but they liv
 **A button is greyed out.** A scan or conversion is running. Wait for the badge to clear.
 
 **I cannot rename a store or Quilltap says the name is taken.** Names are unique and capitals do not count. Choose another name. To rename a character's vault, rename the character.
+
+**A link written before I renamed a store opens a different store, or nothing.** Another store has since been given the old name, so the name now belongs to that store. Rename that store to something else, or rewrite the link with the first store's current name. See "Renaming a store" above.
 
 **A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
 

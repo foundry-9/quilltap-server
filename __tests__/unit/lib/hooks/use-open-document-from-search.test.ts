@@ -47,13 +47,12 @@ const result: DocumentSearchResultItem = {
   matchedField: 'fileName',
   matchedValue: 'manifesto.md',
   snippet: 'Notes/manifesto.md',
-  url: '/workspace?open=document-standalone&scope=document_store&mountPoint=Library&filePath=Notes%2Fmanifesto.md',
+  url: '/workspace?open=document-standalone&scope=document_store&mountPoint=mp-1&filePath=Notes%2Fmanifesto.md',
   matchPriority: 1,
   createdAt: '2026-08-01T00:00:00.000Z',
   updatedAt: '2026-08-01T00:00:00.000Z',
   mountPointId: 'mp-1',
   mountPointName: 'Library',
-  mountPointRef: 'Library',
   storeType: 'documents',
   relativePath: 'Notes/manifesto.md',
 }
@@ -155,7 +154,8 @@ describe('useOpenDocumentFromSearch', () => {
       {
         filePath: 'Notes/manifesto.md',
         scope: 'document_store',
-        mountPoint: 'Library',
+        // The store by id: the open survives a rename of the store.
+        mountPoint: 'mp-1',
         mode: 'split',
       },
       { openTab, parentTabId: 't-salon' }
@@ -178,9 +178,9 @@ describe('useOpenDocumentFromSearch', () => {
     expect(openTab).toHaveBeenCalledWith(
       'document-standalone',
       {
-        docKey: 'document_store:Library:Notes/manifesto.md',
+        docKey: 'document_store:mp-1:Notes/manifesto.md',
         scope: 'document_store',
-        mountPoint: 'Library',
+        mountPoint: 'mp-1',
         filePath: 'Notes/manifesto.md',
         displayTitle: 'manifesto.md',
       },

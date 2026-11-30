@@ -4295,7 +4295,7 @@ Deletes only the batch's *pending* rows — or, for a standing batch, every row 
 
 ### Chat Documents (Document Mode)
 
-The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<action>` with a JSON body, and all resolve paths with the operator override. The standalone, chat-less equivalents are under [Documents](#documents-standalone-document-mode). `scope` is `'project' | 'document_store' | 'general'` (default `'project'`; `project` with no `filePath` on a chat with no project falls back to `general`). `mountPoint` names the store for `document_store`. Open documents persist as `chat_documents` rows; `chatDocumentId` is a row id. A `document` object is `{ id, filePath, scope, mountPoint, displayTitle }`. An unknown chat is a `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or `null`).
+The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<action>` with a JSON body, and all resolve paths with the operator override. The standalone, chat-less equivalents are under [Documents](#documents-standalone-document-mode). `scope` is `'project' | 'document_store' | 'general'` (default `'project'`; `project` with no `filePath` on a chat with no project falls back to `general`). `mountPoint` names the store for `document_store`: a request may give the store's id, its name, or a name it used to carry (`matchStoreRef`). Open documents persist as `chat_documents` rows, which record the store by **id** so they survive a rename of the store; `chatDocumentId` is a row id. A `document` object is `{ id, filePath, scope, mountPoint, mountPointName, displayTitle }`: `mountPoint` is the store's id (what the client sends back to read, write or reopen), `mountPointName` the name it carries now, for display; both are `null` outside a document store. A row written before ids were recorded may still hold a name in `mountPoint` until the next boot rewrites it. An unknown chat is a `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or `null`).
 
 | Action | Body | Response |
 |---|---|---|
@@ -4304,7 +4304,7 @@ The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<
 | `open-document` | `{ filePath?, title?, scope?, mountPoint?, targetFolder?, mode?: 'split'\|'focus' }` | `{ document, content, mtime, viewer?, librarianMessage }` — a store file that is not text (image, PDF, `.docx`, other binary) opens read-only: `content` is empty, `mtime` absent and `viewer` names it (see below); no `filePath` creates a blank document in `targetFolder`; a missing named file is a **404**; sets the chat's `documentMode` (default `split`) |
 | `close-document` | `{ chatDocumentId? }` | `{ success }` — omitted id closes the earliest-opened; `documentMode` returns to `normal` when the last one closes |
 | `read-document` | `{ filePath, scope, mountPoint? }` | `{ content, mtime }`, or `{ content: '', viewer }` for a read-only file; unresolvable path **400**, missing file **404** |
-| `resolve-document` | `{ filePath, scope, mountPoint? }` | `{ exists, kind }` — an existence probe that never returns bytes, used to gate clickable `qtap://` links; any resolution failure answers `{ exists: false, kind: 'other' }`. The `self` mount resolves only when the chat has exactly one character participant |
+| `resolve-document` | `{ filePath, scope, mountPoint? }` | `{ exists, kind, mountPointId }` — an existence probe that never returns bytes, used to gate clickable `qtap://` links; `mountPointId` is the id of the store the address resolved into (`null` outside a document store), so the link opens its document by id whatever name the address was written with; any resolution failure answers `{ exists: false, kind: 'other', mountPointId: null }`. The `self` mount resolves only when the chat has exactly one character participant |
 | `write-document` | `{ filePath, scope, mountPoint?, content, mtime?, diffContent? }` | `{ success, mtime, librarianMessage }` — a stale `mtime` is a **409**; a read-only file is a **400**; `diffContent` makes the Librarian announce the save |
 | `rename-document` | `{ newTitle, chatDocumentId? }` | `{ document, librarianMessage }` — `newTitle` is the new basename in the same directory (old extension inherited when omitted, separators rejected); other chats' recent-document rows follow the rename |
 | `delete-document` | `{ chatDocumentId? }` | `{ success, librarianMessage }` — deletes the underlying file, closes the document and recomputes `documentMode` |
@@ -5771,6 +5771,8 @@ The `capabilities` object is computed server-side (`deriveMountCapabilities`, `l
 
 Update fields on a mount point. Flipping `storeType` to `character` on a database-backed mount triggers preset scaffolding (missing folders only — existing files are untouched). The watcher is refreshed after the update.
 
+**Renaming.** A new `name` must be free in the case-insensitive namespace (`409` otherwise), and a live character vault cannot be renamed here (`409`: rename the character). A rename needs no follow-up: everything persisted points at the store's id, the name given up is kept in the store's `formerNames` so an address written under it still resolves (until another store takes that name), and a `mountPoints` realtime hint is published. `formerNames` is returned on the store but is not accepted in the body.
+
 **Request Body** (all fields optional):
 
 ```json
@@ -6067,9 +6069,9 @@ Chat-less Document Mode operations for the left rail's standalone document tabs.
 
 - `GET /api/v1/documents?action=accessible-stores` — every enabled store (the picker's chat-less "look everywhere"). Returns `{ stores, projectLibrary: null, generalLibrary }`; Quilltap General is held back from `stores` as `generalLibrary`, and character vaults are labelled by their owning character.
 - `POST /api/v1/documents?action=recent-documents` — recently-opened documents across all chats (sourced from `chat_documents` history), deduped by file identity, `project`-scoped rows filtered out. Returns `{ documents }`.
-- `POST /api/v1/documents?action=open-document` — JSON `{ filePath?, title?, scope? ('document_store' | 'general', default 'general'), mountPoint?, targetFolder? }`. Reads an existing file, or (no `filePath`) creates a collision-safe "Untitled Document.md" in `targetFolder`. Returns `{ document: { filePath, scope, mountPoint, displayTitle }, content, mtime, isNew, viewer? }` (`viewer` for a read-only store file — see [Chat Documents](#chat-documents-document-mode)). `404` if a named file is missing.
+- `POST /api/v1/documents?action=open-document` — JSON `{ filePath?, title?, scope? ('document_store' | 'general', default 'general'), mountPoint?, targetFolder? }`. Reads an existing file, or (no `filePath`) creates a collision-safe "Untitled Document.md" in `targetFolder`. Returns `{ document: { filePath, scope, mountPoint, mountPointName, displayTitle }, content, mtime, isNew, viewer? }` (`viewer` for a read-only store file — see [Chat Documents](#chat-documents-document-mode)); `mountPoint` is the store's **id** whatever reference the request gave, so a tab that keeps it survives a rename of the store, and `mountPointName` is the store's current name. `404` if a named file is missing.
 - `POST /api/v1/documents?action=read-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ content, mtime }`, or `{ content: '', viewer }` for a read-only store file.
-- `POST /api/v1/documents?action=resolve-document` — JSON `{ filePath, scope?, mountPoint? }`. The chat-less twin of the chat's `resolve-document`, used by a `qtap://` link rendered outside any chat (`components/providers/qtap-link-provider.tsx`, #248). Returns `{ exists, kind: 'document' | 'image' | 'other' }`; an unresolvable path (including `self`) reads as `{ exists: false, kind: 'other' }`.
+- `POST /api/v1/documents?action=resolve-document` — JSON `{ filePath, scope?, mountPoint? }`. The chat-less twin of the chat's `resolve-document`, used by a `qtap://` link rendered outside any chat (`components/providers/qtap-link-provider.tsx`, #248). Returns `{ exists, kind: 'document' | 'image' | 'other', mountPointId }` (the id of the store the address resolved into, `null` outside a document store); an unresolvable path (including `self`) reads as `{ exists: false, kind: 'other', mountPointId: null }`.
 - `POST /api/v1/documents?action=write-document` — JSON `{ filePath, scope?, mountPoint?, content, mtime? }`. Mtime-checked write (`409` on conflict; `400` for a read-only store file); document-store writes schedule re-index + embedding + stats refresh. Returns `{ success, mtime }`.
 - `POST /api/v1/documents?action=rename-document` — JSON `{ filePath, scope?, mountPoint?, newTitle }`. Same basename semantics as the chat route (directory preserved, old extension inherited, separators rejected). `409` if the destination exists. Returns `{ document }`.
 - `POST /api/v1/documents?action=delete-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ success }`.
@@ -6934,9 +6936,9 @@ Every result carries `id`, `type`, `name`, `matchedField`, `matchedValue`,
   `character_read: false` are included (that flag gates characters, not the
   operator), and only file types Document Mode can open are searched
   (`markdown`, `txt`, `json`, `jsonl`). Extras on the result:
-  `mountPointId`, `mountPointName`, `mountPointRef` (store name, or its UUID
-  when the name is ambiguous or reserved), `storeType` (`documents` |
-  `character`), and `relativePath`. The `url` is the **standalone** Document
+  `mountPointId` (what a result is opened with, and what the deep link
+  carries, so both survive a rename of the store), `mountPointName` (for
+  display), `storeType` (`documents` | `character`), and `relativePath`. The `url` is the **standalone** Document
   Mode deep link
   (`/workspace?open=document-standalone&scope=document_store&mountPoint=…&filePath=…`),
   which attaches the document to no conversation; the search UI upgrades a

@@ -322,7 +322,7 @@ export const GET = createContextHandler(async (req, context) => {
         // handler upgrades to an in-chat open when a Salon is focused.
         const url =
           `/workspace?open=document-standalone&scope=document_store` +
-          `&mountPoint=${encodeURIComponent(doc.mountPointRef)}` +
+          `&mountPoint=${encodeURIComponent(doc.mountPointId)}` +
           `&filePath=${encodeURIComponent(doc.relativePath)}`;
 
         allResults.push({
@@ -338,7 +338,6 @@ export const GET = createContextHandler(async (req, context) => {
           updatedAt: doc.updatedAt,
           mountPointId: doc.mountPointId,
           mountPointName: doc.mountPointName,
-          mountPointRef: doc.mountPointRef,
           storeType: doc.storeType,
           relativePath: doc.relativePath,
         });

@@ -90,7 +90,10 @@ interface RecentDocument {
   id: string
   filePath: string
   scope: 'project' | 'document_store' | 'general'
+  /** The store, by id: what reopening sends back. */
   mountPoint?: string | null
+  /** The name the store carries now, for the row's label. */
+  mountPointName?: string | null
   displayTitle?: string | null
   isActive?: boolean
   /** True when this recent doc was last opened in the current chat. */
@@ -186,10 +189,12 @@ export default function DocumentPickerModal({
   }, [handleSelectStore])
 
   const handleMountPointFileSelect = useCallback((file: DocumentEntry) => {
+    // The store by id: the open, the recent-documents row and the workspace
+    // tab made from it then survive a rename of the store.
     onSelectDocument({
       filePath: file.relativePath,
       scope: 'document_store',
-      mountPoint: selectedMountPoint?.name || undefined,
+      mountPoint: selectedMountPoint?.id || undefined,
     })
     onClose()
   }, [onSelectDocument, selectedMountPoint, onClose])
@@ -201,7 +206,7 @@ export default function DocumentPickerModal({
     if (!selectedMountPoint) return
     onSelectDocument({
       scope: 'document_store',
-      mountPoint: selectedMountPoint.name,
+      mountPoint: selectedMountPoint.id,
       targetFolder: currentFolder || undefined,
     })
     onClose()
@@ -330,7 +335,7 @@ export default function DocumentPickerModal({
                 )}
                 {recentDocuments.slice(0, MAX_RECENT_DOCUMENTS).map((doc) => {
                   const scopeLabel = doc.scope === 'document_store' && doc.mountPoint
-                    ? doc.mountPoint
+                    ? doc.mountPointName ?? 'Document store'
                     : doc.scope === 'project'
                     ? 'Project'
                     : 'General'

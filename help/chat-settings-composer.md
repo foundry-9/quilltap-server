@@ -108,7 +108,9 @@ When you send the message, each character who answers it is told about the docum
 - A character who has the `doc_read_file` tool receives a short note giving the document's address. Nothing from the document is added to the message. The character opens the document when it needs it, which costs a tool call. If the character is not allowed to read that document, the tool refuses and the character can say so.
 - A character who does not have that tool receives the document's text with your message, in the same way as a file you attach. This is what happens in a chat that does not belong to a project, because characters get the document tools only in a project chat (see [Document Editing Tools](document-editing-tools.md)), and when the **Document Editing** tools are switched off for the chat. A long document adds its full length to the cost of that reply. A Markdown document whose front matter says `character_read: false` is not sent this way.
 
-A reference names a document by its store and path. If the document is deleted, moved or renamed afterwards, or its store is renamed, the chip is marked **Missing document** and the reference is skipped when you send. Your message still contains the path as text.
+A reference names a document by its store and path. If the document is deleted, moved or renamed afterwards, the chip is marked **Missing document** and the reference is skipped when you send. Your message still contains the path as text.
+
+Renaming the store does not break a reference. A store still answers to the name it had when you made the reference, unless you later give that name to another store. See [The Scriptorium: Document Stores](mount-points.md).
 
 The menu opens only when `#` starts a word and a letter, digit or other file-name character follows it directly. A Markdown heading (`# Title`), a `#` by itself, and a `#` inside a word such as `C#` are left alone. A space ends the search and closes the menu. Document references also work in Document Mode's editor, where a chip is a link from one document to another.
 
@@ -181,7 +183,7 @@ With a roleplay template that leaves narration unmarked and puts dialogue in dou
 
 **The `#` menu does not list my document.** Only file names and paths are searched, so type part of the name, not words from inside the document. The document's store must be enabled in the Scriptorium. The private stores of archived characters are not listed.
 
-**A chip says Missing document.** The document was deleted, moved or renamed after you made the reference, or its store was renamed. Remove the chip and make a new one with `#`.
+**A chip says Missing document.** The document was deleted, moved or renamed after you made the reference. Remove the chip and make a new one with `#`. Renaming the document's store does not cause this, unless its old name was then given to another store.
 
 **The character did not read the document I pointed at.** A character with tools decides for itself when to open the document. Ask it directly to read the document. If it reports that it cannot find or open the file, the document is outside what that character is allowed to read. See [The Scriptorium](mount-points.md) for which stores a character can reach.
 

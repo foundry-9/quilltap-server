@@ -28,6 +28,7 @@ import type { DocEditScope, ResolvedPath } from '@/lib/doc-edit';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
+import type { StoreNameLookup } from '@/lib/chat-documents/store-ref';
 import {
   computeRenameTarget,
   deleteDocument,
@@ -192,6 +193,34 @@ export async function openDocumentResponse(
     });
     return { ok: false, response: serverError(`Failed to open document: ${message}`) };
   }
+}
+
+/**
+ * What a client is told about a document's store: `mountPoint` is the
+ * reference it sends back to read, write or reopen the document (the store's
+ * id, as the row records it), and `mountPointName` is the name the store
+ * carries now, for labels and the address shown in the pane. Both are null
+ * outside a document store.
+ */
+export function documentStoreFields(
+  mountPoint: string | null | undefined,
+  nameOf: StoreNameLookup,
+): { mountPoint: string | null; mountPointName: string | null } {
+  return { mountPoint: mountPoint ?? null, mountPointName: nameOf(mountPoint) };
+}
+
+/** The `document` both routes answer with for a `chat_documents` row. */
+export function chatDocumentPayload(
+  doc: Pick<ChatDocument, 'id' | 'filePath' | 'scope' | 'mountPoint' | 'displayTitle'>,
+  nameOf: StoreNameLookup,
+) {
+  return {
+    id: doc.id,
+    filePath: doc.filePath,
+    scope: doc.scope,
+    ...documentStoreFields(doc.mountPoint, nameOf),
+    displayTitle: doc.displayTitle,
+  };
 }
 
 /** The body both routes answer an open with, around the route's own `document` row. */
@@ -442,17 +471,17 @@ export function dedupeRecentDocuments<T extends Pick<ChatDocument, 'scope' | 'mo
  * chat", and only its active row offers "Continue editing" — an other-chat
  * row is offered as a fresh "Reopen".
  */
-export function recentDocumentsResponse(docs: ChatDocument[], currentChatId: string | null): NextResponse {
+export function recentDocumentsResponse(
+  docs: ChatDocument[],
+  currentChatId: string | null,
+  nameOf: StoreNameLookup,
+): NextResponse {
   return successResponse({
     documents: docs.map(doc => {
       const fromCurrentChat = currentChatId !== null && doc.chatId === currentChatId;
       return {
-        id: doc.id,
+        ...chatDocumentPayload(doc, nameOf),
         chatId: doc.chatId,
-        filePath: doc.filePath,
-        scope: doc.scope,
-        mountPoint: doc.mountPoint,
-        displayTitle: doc.displayTitle,
         isActive: fromCurrentChat && !!doc.isActive,
         fromCurrentChat,
         updatedAt: doc.updatedAt,

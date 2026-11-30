@@ -42,9 +42,11 @@ interface ProjectStoreTarget {
 }
 
 /**
- * Look up the database-backed document store linked to a project, if any.
- * Returns null when the project has no link, when the link points at a
- * filesystem / obsidian store, or when the mount index DB is unavailable.
+ * Look up the project's own database-backed document store, if any: the one
+ * the project names (`officialMountPointId`) among its links, whatever that
+ * store is called. Returns null when the project has no link, when the link
+ * points at a filesystem / obsidian store, or when the mount index DB is
+ * unavailable.
  */
 export async function getProjectDocumentStore(
   projectId: string | null | undefined
@@ -62,7 +64,10 @@ export async function getProjectDocumentStore(
       if (mp) mountPoints.push(mp);
     }
 
-    const chosen = pickPrimaryProjectStore(mountPoints);
+    // The project names its own store; a rename of that store must not send
+    // its files to whichever linked store happens to carry the old-style name.
+    const project = await repos.projects.findByIdRaw(projectId);
+    const chosen = pickPrimaryProjectStore(mountPoints, project?.officialMountPointId);
     if (!chosen) return null;
     return { mountPointId: chosen.id, mountPointName: chosen.name };
   } catch (error) {

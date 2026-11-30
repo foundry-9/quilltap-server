@@ -99,6 +99,11 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'conversationChunks.upsert': 'write',
   // doc mount points
   'docMountPoints.refreshStats': 'write',
+  // The one rename door (two-phase, with former names). Not reached from a job
+  // today — `reconcileStoreNames` returns early in the child, and a child-side
+  // `update` is buffered whole — but classified so it can never be mistaken
+  // for a read: it writes through the raw connection, which is read-only there.
+  'docMountPoints.renameStores': 'write',
   // doc-mount file-link content writers (database-backed stores). These
   // INSERT/UPDATE doc_mount_files / doc_mount_documents|blobs / doc_mount_file_links
   // via getRawMountIndexDatabase(), so they can only work in the child by being

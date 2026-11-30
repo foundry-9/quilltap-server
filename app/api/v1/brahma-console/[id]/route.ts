@@ -249,7 +249,8 @@ async function handleSaveOutput(
   try {
     resolved = await resolveOperatorDocPath(STANDALONE_ACCESS_CONTEXT, {
       scope: 'document_store',
-      mountPoint: store.name,
+      // By id, never by name: a store may be renamed, or share a reserved word.
+      mountPoint: store.id,
       filePath: relativePath,
     });
   } catch (error) {

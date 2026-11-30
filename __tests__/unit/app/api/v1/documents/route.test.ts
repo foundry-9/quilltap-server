@@ -109,7 +109,11 @@ function makeCtx() {
     findByFilePath: jest.fn(async (_filePath: string) => [] as unknown[]),
     update: jest.fn(async (id: string) => ({ id }) as unknown),
   };
-  const ctx = { user: { id: 'user-1' }, repos: { chatDocuments } } as never;
+  // The stores a recorded reference is named from, for display.
+  const docMountPoints = {
+    findAll: jest.fn(async () => [{ id: 'mp-library', name: 'Library', formerNames: ['Old Library'] }]),
+  };
+  const ctx = { user: { id: 'user-1' }, repos: { chatDocuments, docMountPoints } } as never;
   return { ctx, chatDocuments };
 }
 
@@ -238,11 +242,28 @@ describe('POST ?action=recent-documents', () => {
       filePath: 'Notes/a.md',
       scope: 'general',
       mountPoint: null,
+      mountPointName: null,
       displayTitle: 'a.md',
       isActive: false,
       fromCurrentChat: false,
       updatedAt: '2026-07-01T00:00:00.000Z',
     });
+  });
+
+  it('names the store of a row that records it by id, or by a name it has since given up', async () => {
+    const { ctx, chatDocuments } = makeCtx();
+    chatDocuments.findRecentAcrossChats.mockResolvedValue([
+      recentRow({ id: 'by-id', scope: 'document_store', mountPoint: 'mp-library' }),
+      recentRow({ id: 'by-old-name', filePath: 'Notes/b.md', scope: 'document_store', mountPoint: 'Old Library' }),
+    ]);
+
+    const res = await POST(req('recent-documents'), ctx);
+    const body = await res.json();
+
+    expect(body.documents.map((d: { id: string; mountPoint: string; mountPointName: string }) => [d.id, d.mountPoint, d.mountPointName])).toEqual([
+      ['by-id', 'mp-library', 'Library'],
+      ['by-old-name', 'Old Library', 'Library'],
+    ]);
   });
 
   it('500s when the history read fails', async () => {
@@ -281,6 +302,7 @@ describe('POST ?action=open-document', () => {
         filePath: 'Notes/a.md',
         scope: 'general',
         mountPoint: null,
+        mountPointName: null,
         displayTitle: 'a.md',
       },
       content: '# A',
@@ -289,21 +311,26 @@ describe('POST ?action=open-document', () => {
     });
   });
 
-  it('records the open under the standalone sentinel chat id', async () => {
-    openDoc.mockResolvedValue(opened as never);
+  it('records the open under the standalone sentinel chat id, naming the store by id', async () => {
+    // Opened by name; the file resolved into the store with this id.
+    openDoc.mockResolvedValue({ ...opened, mountPointId: 'mp-library' } as never);
     const { ctx, chatDocuments } = makeCtx();
 
-    await POST(
+    const res = await POST(
       req('open-document', { filePath: 'Notes/a.md', scope: 'document_store', mountPoint: 'Library' }),
       ctx
     );
 
+    // The row holds the id, so it survives a rename of the store…
     expect(chatDocuments.openDocument).toHaveBeenCalledWith(STANDALONE_CHAT_ID, {
       filePath: 'Notes/a.md',
       scope: 'document_store',
-      mountPoint: 'Library',
+      mountPoint: 'mp-library',
       displayTitle: 'a.md',
     });
+    // …and the tab is handed the same id to keep, with the name to show.
+    const body = await res.json();
+    expect(body.document).toMatchObject({ mountPoint: 'mp-library', mountPointName: 'Library' });
   });
 
   it('creates a blank document when no filePath is given', async () => {
@@ -490,6 +517,7 @@ describe('POST ?action=rename-document', () => {
         filePath: 'Notes/Better Name.md',
         scope: 'general',
         mountPoint: null,
+        mountPointName: null,
         displayTitle: 'Better Name.md',
       },
     });

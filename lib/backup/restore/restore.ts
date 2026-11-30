@@ -68,6 +68,7 @@ import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
+import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
 import type { Character } from '@/lib/schemas/types';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
@@ -1310,6 +1311,17 @@ export async function restore(
     } catch (error) {
       warnings.push(`Failed to tidy document-store names after restore: ${error instanceof Error ? error.message : String(error)}`);
       moduleLogger.warn('Post-restore store-name reconcile failed', { error });
+    }
+
+    // 23b. Open-document rows from an older backup name their store by name;
+    // point them at the store's id now that the names are settled, so a later
+    // rename cannot orphan them.
+    try {
+      const docResult = await reconcileChatDocumentStores('restore');
+      moduleLogger.debug('Post-restore chat-document store reconcile complete', { ...docResult });
+    } catch (error) {
+      warnings.push(`Failed to point open documents at their stores after restore: ${error instanceof Error ? error.message : String(error)}`);
+      moduleLogger.warn('Post-restore chat-document store reconcile failed', { error });
     }
 
     // 24a. Compact archives arrive with no vectors at all: memory embeddings

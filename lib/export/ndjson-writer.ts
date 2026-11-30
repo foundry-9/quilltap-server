@@ -709,6 +709,9 @@ async function* streamOneStore(
         includePatterns: mp.includePatterns,
         excludePatterns: mp.excludePatterns,
         enabled: mp.enabled,
+        // The names the store used to carry, so an address written before a
+        // rename (in an exported chat, say) still resolves where it lands.
+        ...(mp.formerNames?.length ? { formerNames: mp.formerNames } : {}),
       },
     };
     bump(counts, 'documentStores');

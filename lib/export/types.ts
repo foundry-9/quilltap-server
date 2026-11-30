@@ -374,6 +374,13 @@ export interface ExportedDocumentStore {
   includePatterns: string[];
   excludePatterns: string[];
   enabled: boolean;
+  /**
+   * Names the store used to carry, oldest first. Optional and additive: an
+   * export of a store never renamed omits it, as do exports from before
+   * stores kept them. On import a name another store on the instance holds,
+   * or used to hold, is dropped.
+   */
+  formerNames?: string[];
 }
 
 export interface ExportedDocumentStoreFolder {

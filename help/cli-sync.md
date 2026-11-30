@@ -26,7 +26,7 @@ Always start with `--dry-run` the first time. It prints the plan and changes not
 
 ## Naming the store
 
-Give the store name or its id, as in `quilltap sync Lore ...`. Names are not case-sensitive. If two stores have the same name, the tool lists them with their ids and asks you to use the id. You can also write the store as `qtap://Lore/`, with nothing after the store name. A path inside the store, or `qtap://self/...` (which needs a character), is not accepted.
+Give the store name or its id, as in `quilltap sync Lore ...`. Names are not case-sensitive. If two stores have the same name, the tool lists them with their ids and asks you to use the id. A store that has been renamed still answers to its old name, until another store is given that name; the tool prints a note naming the store it found. The id never changes, so use it in a scheduled sync. You can also write the store as `qtap://Lore/`, with nothing after the store name. A path inside the store, or `qtap://self/...` (which needs a character), is not accepted.
 
 ## How it decides what to copy
 

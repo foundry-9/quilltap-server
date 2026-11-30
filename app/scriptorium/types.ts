@@ -7,6 +7,11 @@
 export interface DocumentStore {
   id: string
   name: string
+  /**
+   * Names the store used to carry, oldest first. An address written under one
+   * still reaches the store, until another store takes that name.
+   */
+  formerNames?: string[]
   basePath: string
   mountType: 'filesystem' | 'obsidian' | 'database'
   storeType: 'documents' | 'character'

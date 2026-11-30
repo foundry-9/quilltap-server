@@ -78,7 +78,13 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
   // the mount effect twice in dev — without this, a blank open would CREATE
   // two untitled documents).
   const openRequestRef = useRef<Promise<{
-    document: { filePath: string; scope: ActiveDocument['scope']; mountPoint?: string | null; displayTitle?: string }
+    document: {
+      filePath: string
+      scope: ActiveDocument['scope']
+      mountPoint?: string | null
+      mountPointName?: string | null
+      displayTitle?: string
+    }
     content?: string
     mtime?: number
     viewer?: DocumentViewTarget
@@ -144,10 +150,18 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
    * whose persisted payload must gain the server-picked filePath so a reload
    * reopens the real file instead of minting another untitled one.
    */
-  const refreshTab = useCallback((filePath: string, displayTitle: string) => {
+  const refreshTab = useCallback((filePath: string, displayTitle: string, mountPoint?: string | null) => {
     openTab(
       'document-standalone',
-      { ...payload, filePath, displayTitle } satisfies DocumentStandaloneTabPayload,
+      {
+        ...payload,
+        filePath,
+        displayTitle,
+        // The server answers with the store's id. Keeping that — rather than
+        // the name the tab may have been opened with — is what lets a
+        // persisted tab reopen its document after the store is renamed.
+        ...(mountPoint ? { mountPoint } : {}),
+      } satisfies DocumentStandaloneTabPayload,
       { focus: false, title: displayTitle },
     )
   }, [openTab, payload])
@@ -181,12 +195,17 @@ export function StandaloneDocumentView({ payload }: { payload: DocumentStandalon
           filePath: data.document.filePath,
           scope: data.document.scope,
           mountPoint: data.document.mountPoint,
+          mountPointName: data.document.mountPointName ?? null,
           displayTitle: data.document.displayTitle || data.document.filePath,
           content: data.content || '',
           mtime: data.mtime,
           ...(data.viewer ? { viewer: data.viewer } : {}),
         })
-        refreshTab(data.document.filePath, data.document.displayTitle || data.document.filePath)
+        refreshTab(
+          data.document.filePath,
+          data.document.displayTitle || data.document.filePath,
+          data.document.mountPoint,
+        )
       })
       .catch((error: unknown) => {
         if (cancelled) return

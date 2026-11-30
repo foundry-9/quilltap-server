@@ -34,6 +34,7 @@ const {
   loadDbKey,
   openMountIndexDb,
   UUID_RE,
+  findMountByFormerName,
 } = require('./db-helpers');
 const { isQtapUri, parseQtapUri } = require('./qtap-uri');
 const { formatActionLines, formatSummary, exitCodeFor } = require('./sync-report');
@@ -178,6 +179,12 @@ function requireMount(db, spec) {
     `SELECT * FROM doc_mount_points WHERE LOWER(name) = LOWER(?) ORDER BY name COLLATE NOCASE`
   ).all(spec);
   if (rows.length === 0) {
+    // No store holds the name now; one may have carried it before a rename.
+    const renamed = findMountByFormerName(db, spec);
+    if (renamed) {
+      console.error(`Note: "${spec}" is a former name of "${renamed.name}".`);
+      return renamed;
+    }
     console.error(`No document store found with name "${spec}"`);
     process.exit(1);
   }

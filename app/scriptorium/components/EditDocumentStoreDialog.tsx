@@ -94,6 +94,12 @@ export function EditDocumentStoreDialog({ store, onClose, onSubmit }: EditDocume
             defaultValue={store.name}
             className="qt-input"
           />
+          {store.formerNames && store.formerNames.length > 0 && (
+            <p className="mt-1 qt-text-xs qt-text-secondary">
+              Formerly {store.formerNames.map((former) => `“${former}”`).join(', ')}. Addresses written under an
+              old name still find their way here, until some other store takes that name for its own.
+            </p>
+          )}
         </div>
 
         <div className="mb-4">

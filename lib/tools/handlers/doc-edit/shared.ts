@@ -29,6 +29,7 @@ import {
 } from '@/lib/characters/vault/core-guard';
 import { managedFieldGuidance } from '@/lib/services/character-field-semantics';
 import { resolveSelfVaultMountPointId } from '@/lib/doc-edit/path-resolver';
+import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 
@@ -223,32 +224,32 @@ export async function assertWriteDoesNotTargetPeerVault(
 ): Promise<void> {
   if (!mountPointHint || peerCharacterIds.length === 0) return;
   const repos = getRepositories();
-  const needle = mountPointHint.toLowerCase();
+  // Each peer's vault, as a store reference can name it: its id, its name, or
+  // a name it used to carry (`matchStoreRef`).
+  const peerVaults: Array<{ id: string; name: string; formerNames: string[]; peerId: string; peerName: string }> = [];
   for (const peerId of peerCharacterIds) {
     const peer = await repos.characters.findById(peerId);
     if (!peer?.characterDocumentMountPointId) continue;
-    if (peer.characterDocumentMountPointId === mountPointHint) {
-      logger.info('Rejected write to peer character vault (read-only in this chat)', {
-        peerCharacterId: peerId,
-        mountPointId: peer.characterDocumentMountPointId,
-      });
-      throw new PathResolutionError(
-        `${peer.name}'s vault is read-only in this chat. Cross-character vault sharing permits reads only.`,
-        'ACCESS_DENIED'
-      );
-    }
     const mp = await repos.docMountPoints.findById(peer.characterDocumentMountPointId);
-    if (mp && mp.name.toLowerCase() === needle) {
-      logger.info('Rejected write to peer character vault (read-only in this chat)', {
-        peerCharacterId: peerId,
-        mountPointName: mp.name,
-      });
-      throw new PathResolutionError(
-        `${peer.name}'s vault is read-only in this chat. Cross-character vault sharing permits reads only.`,
-        'ACCESS_DENIED'
-      );
-    }
+    peerVaults.push({
+      id: peer.characterDocumentMountPointId,
+      name: mp?.name ?? '',
+      formerNames: mp?.formerNames ?? [],
+      peerId,
+      peerName: peer.name,
+    });
   }
+  const hit = matchStoreRef(mountPointHint, peerVaults);
+  if (!hit) return;
+  logger.info('Rejected write to peer character vault (read-only in this chat)', {
+    peerCharacterId: hit.store.peerId,
+    mountPointId: hit.store.id,
+    matchedBy: hit.via,
+  });
+  throw new PathResolutionError(
+    `${hit.store.peerName}'s vault is read-only in this chat. Cross-character vault sharing permits reads only.`,
+    'ACCESS_DENIED'
+  );
 }
 
 // ============================================================================

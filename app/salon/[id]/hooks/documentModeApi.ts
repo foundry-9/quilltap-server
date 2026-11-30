@@ -12,7 +12,10 @@ interface ActiveDocumentRecord {
   id: string
   filePath: string
   scope: DocumentScope
+  /** The store, by id: what is sent back to read, write or reopen the document. */
   mountPoint?: string | null
+  /** The name the store carries now, for display. */
+  mountPointName?: string | null
   displayTitle?: string
 }
 
@@ -30,6 +33,8 @@ interface ReadDocumentResponse {
 interface ResolveDocumentResponse {
   exists: boolean
   kind: 'document' | 'image' | 'other'
+  /** Id of the store the target resolved into; null outside a document store. */
+  mountPointId?: string | null
 }
 
 interface OpenDocumentResponse {
@@ -75,6 +80,7 @@ export function toActiveDocument(
     filePath: document.filePath,
     scope: document.scope,
     mountPoint: document.mountPoint,
+    mountPointName: document.mountPointName ?? null,
     displayTitle: document.displayTitle || document.filePath,
     content,
     mtime,

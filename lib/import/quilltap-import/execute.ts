@@ -690,31 +690,6 @@ async function executeImportStrict(
       imported.conversationAnnotations = annotationsImported;
     }
 
-    // 7b. Chat documents (Document Mode pane state). Remap chatId; the rest
-    // is opaque path/scope metadata that survives without remapping.
-    if (data.chatDocuments && data.chatDocuments.length > 0) {
-      const globalRepos = getRepositories();
-      let chatDocsImported = 0;
-      for (const cd of sidecarsOfWrittenChats(data.chatDocuments, 'chat document')) {
-        const remappedChatId = idMaps.chats.get(cd.chatId) ?? cd.chatId;
-        try {
-          const { id, createdAt, updatedAt, ...cdData } = cd;
-          await globalRepos.chatDocuments.create({
-            ...cdData,
-            chatId: remappedChatId,
-          });
-          chatDocsImported++;
-        } catch (error) {
-          warnings.push(
-            `Failed to import chat document: ${
-              error instanceof Error ? error.message : String(error)
-            }`
-          );
-        }
-      }
-      imported.chatDocuments = chatDocsImported;
-    }
-
     // 7b-ii. Inform rows (`chat_informs`), consumed ones included — a consumed
     //    row is what lets a swipe of the turn that consumed it re-apply the
     //    same passage in this instance.
@@ -841,6 +816,37 @@ async function executeImportStrict(
       imported.documentStoreDocuments = counts.documents;
       imported.documentStoreBlobs = counts.blobs;
       imported.documentStoreProjectLinks = counts.projectLinks;
+    }
+
+    // 7c-ii. Chat documents (Document Mode pane state). After the document
+    //    stores, because a row names its store by id and that id is remapped
+    //    through idMaps.mountPoints, which only the store import fills. A store
+    //    this archive does not carry keeps its id (it may be this instance's
+    //    own). A row from an older archive names its store by name; it is kept
+    //    as written and pointed at the store's id by the reconcile that follows
+    //    the import. Path and scope survive without remapping.
+    if (data.chatDocuments && data.chatDocuments.length > 0) {
+      const globalRepos = getRepositories();
+      let chatDocsImported = 0;
+      for (const cd of sidecarsOfWrittenChats(data.chatDocuments, 'chat document')) {
+        const remappedChatId = idMaps.chats.get(cd.chatId) ?? cd.chatId;
+        try {
+          const { id, createdAt, updatedAt, ...cdData } = cd;
+          await globalRepos.chatDocuments.create({
+            ...cdData,
+            chatId: remappedChatId,
+            mountPoint: cd.mountPoint ? idMaps.mountPoints.get(cd.mountPoint) ?? cd.mountPoint : cd.mountPoint,
+          });
+          chatDocsImported++;
+        } catch (error) {
+          warnings.push(
+            `Failed to import chat document: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+      imported.chatDocuments = chatDocsImported;
     }
 
     // 7d. Group character membership and linked document stores. A member or
@@ -1060,6 +1066,15 @@ async function executeImportStrict(
       await reconcileStoreNames('qtap-import');
     } catch (error) {
       warnings.push(`Failed to tidy document-store names after import: ${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    // Open-document rows from an older archive name their store by name;
+    // point them at the store's id now that the names are settled.
+    try {
+      const { reconcileChatDocumentStores } = await import('@/lib/chat-documents/store-ref');
+      await reconcileChatDocumentStores('qtap-import');
+    } catch (error) {
+      warnings.push(`Failed to point imported open documents at their stores: ${error instanceof Error ? error.message : String(error)}`);
     }
 
     // Re-embed what we just inserted. Imported memories carry no vector, and

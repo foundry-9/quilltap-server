@@ -48,10 +48,12 @@ import {
   deleteDocumentResponse,
   dedupeRecentDocuments,
   recentDocumentsResponse,
+  documentStoreFields,
   type DocumentHttpLog,
 } from '@/lib/documents/operator-doc-http';
 import { getErrorMessage } from '@/lib/error-utils';
 import { MAX_RECENT_DOCUMENTS, STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
+import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
 
 // ============================================================================
 // Schemas
@@ -127,7 +129,7 @@ async function handleRecentDocuments(
       MAX_RECENT_DOCUMENTS,
     );
 
-    return recentDocumentsResponse(ordered, null);
+    return recentDocumentsResponse(ordered, null, await storeNameLookup(repos));
   } catch (error) {
     logger.error('Failed to get recent documents for standalone picker', {
       error: getErrorMessage(error),
@@ -162,6 +164,9 @@ async function handleOpenDocument(
     return result.response;
   }
   const { opened } = result;
+  // The store by id: what the history row records and what the tab keeps, so
+  // both outlive a rename of the store.
+  const mountPoint = recordedMountPoint(data.scope, opened, data.mountPoint);
 
   // Record the open in recent-documents history. Failing to track must not
   // sink the open itself, so log and continue if the write throws.
@@ -169,7 +174,7 @@ async function handleOpenDocument(
     await repos.chatDocuments.openDocument(STANDALONE_CHAT_ID, {
       filePath: opened.filePath,
       scope: data.scope,
-      mountPoint: data.mountPoint ?? null,
+      mountPoint,
       displayTitle: opened.displayTitle,
     });
   } catch (trackError) {
@@ -185,7 +190,7 @@ async function handleOpenDocument(
     ...openedDocumentPayload(opened, {
       filePath: opened.filePath,
       scope: data.scope,
-      mountPoint: data.mountPoint ?? null,
+      ...documentStoreFields(mountPoint, await storeNameLookup(repos)),
       displayTitle: opened.displayTitle,
     }),
     isNew: opened.isNew,
@@ -229,7 +234,9 @@ async function handleResolveDocument(
     const exists = await documentExists(resolved);
     const kind = exists ? await classifyResolvedTarget(repos, resolved) : 'other';
     logger.debug('standalone resolve-document', { filePath: data.filePath, scope: data.scope, mountPoint: data.mountPoint, exists, kind });
-    return successResponse({ exists, kind });
+    // The store's id rides along so the link opens its document by id: the
+    // address may name the store by a name it has since given up.
+    return successResponse({ exists, kind, mountPointId: recordedMountPoint(data.scope, resolved) });
   } catch (error) {
     logger.debug('standalone resolve-document: path not resolvable; treating as non-existent', {
       filePath: data.filePath,
@@ -237,7 +244,7 @@ async function handleResolveDocument(
       mountPoint: data.mountPoint,
       error: getErrorMessage(error),
     });
-    return successResponse({ exists: false, kind: 'other' });
+    return successResponse({ exists: false, kind: 'other', mountPointId: null });
   }
 }
 
@@ -290,7 +297,7 @@ async function handleRenameDocument(
       document: {
         filePath: data.filePath,
         scope: data.scope,
-        mountPoint: data.mountPoint ?? null,
+        ...documentStoreFields(data.mountPoint, await storeNameLookup(repos)),
         displayTitle: newDisplayTitle,
       },
     });
@@ -329,7 +336,10 @@ async function handleRenameDocument(
     document: {
       filePath: newFilePath,
       scope: data.scope,
-      mountPoint: data.mountPoint ?? null,
+      ...documentStoreFields(
+        recordedMountPoint(data.scope, resolution.resolved, data.mountPoint),
+        await storeNameLookup(repos),
+      ),
       displayTitle: newDisplayTitle,
     },
   });

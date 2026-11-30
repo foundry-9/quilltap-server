@@ -33,22 +33,28 @@ export interface StoreLike {
 /**
  * Select the project's "own" document store from a list of linked stores.
  *
- * Prefers a database-backed documents store whose name matches the migration's
- * "Project Files: ..." convention. Falls back to the first eligible store if
- * none match the name — this preserves behavior for projects whose only link
- * was added by hand (e.g. newly-created projects that the user linked a
- * store to) and for projects whose auto-created store was renamed after the
- * migration. Filesystem / obsidian mounts and character stores are ignored
- * either way since they don't participate in the project-store redirect.
+ * **The project names its own store** (`Project.officialMountPointId`): pass
+ * it, and that store is the answer whatever it is called — the operator may
+ * rename it, and a store picked by its name would be lost to the rename.
  *
- * Used as a startup-heal heuristic only. After v4.10 the canonical resolver
- * is `Project.officialMountPointId`; this helper is consulted when that FK
- * is null and we need to backfill it.
+ * Only when the project names none (a project from before v4.10 that the
+ * startup heal has not reached) does the heal heuristic apply: a
+ * database-backed documents store whose name matches the migration's
+ * "Project Files: ..." convention, else the first eligible store. Filesystem /
+ * obsidian mounts and character stores are ignored either way since they
+ * don't participate in the project-store redirect.
  */
-export function pickPrimaryProjectStore<T extends StoreLike>(stores: readonly T[]): T | null {
+export function pickPrimaryProjectStore<T extends StoreLike & { id?: string }>(
+  stores: readonly T[],
+  officialMountPointId?: string | null,
+): T | null {
   const eligible = stores.filter(
     s => s.mountType === 'database' && (s.storeType ?? 'documents') === 'documents'
   );
   if (eligible.length === 0) return null;
+  if (officialMountPointId) {
+    const official = eligible.find(s => s.id === officialMountPointId);
+    if (official) return official;
+  }
   return eligible.find(s => isProjectOwnStoreName(s.name)) ?? eligible[0];
 }

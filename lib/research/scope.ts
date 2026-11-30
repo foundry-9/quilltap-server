@@ -24,6 +24,7 @@ import { getAccessibleMountPoints, type AccessibleMountPoint } from '@/lib/doc-e
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { classifyMount, resolveOwnerStore, type OwnerScope } from '@/lib/mount-index/reach'
 import { foldName, nearestByName } from './text'
+import { matchStoreRef } from '@/lib/mount-index/store-ref'
 
 const logger = createServiceLogger('ResearchScope')
 
@@ -132,8 +133,16 @@ export async function resolveStoreArg(
       targetId = owned?.mountPointId ?? null
     }
   } else {
-    const needle = foldName(trimmed)
-    targetId = stores.find((s) => s.id === trimmed || foldName(s.name) === needle)?.id ?? null
+    // `matchStoreRef` decides which store a reference means (its name, its id,
+    // or a name it used to carry). A model's typing is forgiven on a second
+    // pass through the same matcher, with accents and curly quotes folded.
+    const hit =
+      matchStoreRef(trimmed, stores) ??
+      matchStoreRef(
+        foldName(trimmed),
+        stores.map((s) => ({ id: s.id, name: foldName(s.name), formerNames: (s.formerNames ?? []).map(foldName) })),
+      )
+    targetId = hit?.store.id ?? null
   }
 
   const store = targetId ? stores.find((s) => s.id === targetId) : undefined
