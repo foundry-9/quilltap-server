@@ -40,7 +40,6 @@ function documentMatch(overrides: Record<string, unknown> = {}) {
     linkId: 'link-1',
     mountPointId: 'mp-1',
     mountPointName: 'Library',
-    mountPointRef: 'Library',
     storeType: 'documents' as const,
     relativePath: 'Notes/manifesto.md',
     fileName: 'manifesto.md',
@@ -121,23 +120,23 @@ describe('documents branch', () => {
       matchedField: 'fileName',
       mountPointId: 'mp-1',
       mountPointName: 'Library',
-      mountPointRef: 'Library',
       storeType: 'documents',
       relativePath: 'Notes/manifesto.md',
       matchPriority: 1,
     });
+    // The link names the store by id, so a bookmark of it survives a rename.
     expect(data.results[0].url).toBe(
       '/workspace?open=document-standalone&scope=document_store' +
-        '&mountPoint=Library&filePath=Notes%2Fmanifesto.md'
+        '&mountPoint=mp-1&filePath=Notes%2Fmanifesto.md'
     );
     expect(data.types).toEqual(['documents']);
     expect(data.countsByType).toEqual({ documents: 1 });
   });
 
-  it('percent-encodes a store reference and path that need it', async () => {
+  it('percent-encodes a path that needs it, and never puts the store name in the link', async () => {
     documentSearch.mockResolvedValue({
       results: [
-        documentMatch({ mountPointRef: 'Ada & Co', relativePath: 'Notes/a b?.md' }),
+        documentMatch({ mountPointName: 'Ada & Co', relativePath: 'Notes/a b?.md' }),
       ],
       totalCount: 1,
     });
@@ -145,7 +144,8 @@ describe('documents branch', () => {
 
     const data = await body(await GET(req({ q: 'manifesto', types: 'documents' }), ctx));
 
-    expect(data.results[0].url).toContain('mountPoint=Ada%20%26%20Co');
+    expect(data.results[0].url).toContain('mountPoint=mp-1');
+    expect(data.results[0].url).not.toContain('Ada');
     expect(data.results[0].url).toContain('filePath=Notes%2Fa%20b%3F.md');
   });
 

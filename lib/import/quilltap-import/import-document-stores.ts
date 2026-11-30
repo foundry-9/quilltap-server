@@ -169,6 +169,9 @@ export async function importDocumentStores(
           fileCount: 0,
           chunkCount: 0,
           totalSizeBytes: 0,
+          // The repository keeps only the former names no store here holds or
+          // used to hold; this instance's own history wins.
+          formerNames: mp.formerNames,
         },
         createOptions
       );

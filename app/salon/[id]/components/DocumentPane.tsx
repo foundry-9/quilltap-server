@@ -460,12 +460,14 @@ export default function DocumentPane({
       })
     }
 
+    // The address a person reads names the store; the id the row records is
+    // the fallback when the name is not known.
     return formatQtapUri({
       scope: 'document_store',
-      mountPoint: document.mountPoint?.trim() || 'self',
+      mountPoint: (document.mountPointName ?? document.mountPoint)?.trim() || 'self',
       path: document.filePath,
     })
-  }, [document.scope, document.mountPoint, document.filePath])
+  }, [document.scope, document.mountPoint, document.mountPointName, document.filePath])
 
   // Stable callbacks for DocumentChangeTracker — avoid re-registering the update listener
   const handleChangedLines = useCallback((lines: Set<number>) => {

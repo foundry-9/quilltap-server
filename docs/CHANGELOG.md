@@ -4,6 +4,22 @@
 
 ### 4.15-dev
 
+#### Document stores can be renamed safely
+
+Renaming a store used to orphan whatever named it: open documents, recent-document rows, workspace tabs, `#` document references and every `qtap://` address written under the old name. A store is now identified by its id everywhere it is persisted, and an address written under an old name keeps resolving.
+
+- **Former names.** `doc_mount_points.formerNames` (JSON `string[]`, added by in-repo `ALTER TABLE`) holds the names a store used to carry. `matchStoreRef` (`lib/mount-index/store-ref.ts`) is the one function that decides which store a reference means: current name, then id, then a former name. Three rules (`planFormerNames`, `lib/mount-index/store-names.ts`) keep the fallback from guessing: a name some store holds now is nobody's former name, a former name belongs to the last store to give it up, and two stores claiming one former name match neither
+- **One rename door.** `DocMountPointsRepository.renameStores` is the only writer of a store's name after creation (`update` routes a rename to it; `reconcileStoreNames` passes its whole plan). One transaction, two-phase so names can swap, former names re-planned for every store. `create` strips the new name from other stores' former names and keeps only incoming ones no store holds or held. `name` and `formerNames` are patch-only fields, so a scan-status or stats write can no longer rewind a rename
+- **One matcher.** The hand-rolled `name === needle || id === ref` matchers now go through `matchStoreRef`: the path resolver (and its "exists but out of scope" refusal), the peer-vault write guard, the blob handlers, `doc_grep` / `doc_list_files` store filters, `doc_focus` / `doc_close_document`, the operator form, research `resolveStoreArg`, the `chat_documents` move sweep, and Librarian announcements. `store-ref-chokepoint.test.ts` fails on a new copy or a raw rename
+- **`chat_documents.mountPoint` holds the store id**, not its name (`recordedMountPoint`, `lib/chat-documents/store-ref.ts`). Document responses carry `mountPointName` beside it for display; the Document Mode pane, the picker's Recent list and the operator form use it. `reconcileChatDocumentStores` rewrites rows that still hold a name at boot and after restore and import, merging a chat's duplicate rows for one document
+- **Clients keep ids.** The document picker, search results (`mountPointRef` is gone; the deep link carries `mountPointId`), `qtap://` links (`resolve-document` now returns `mountPointId`) and standalone workspace tabs open and persist by store id. A persisted tab adopts the id the next time it opens
+- **A project's own store is the one it names.** `pickPrimaryProjectStore` takes `officialMountPointId` first; the project-files bridge and `project_info` picked by the "Project Files: " name prefix and would have switched stores after a rename. Console attachments, theme drafts and the Console's save-output resolve by store id instead of passing the store's name back to the resolver
+- **Import, restore, export.** Chat documents are imported after the document stores, with `mountPoint` remapped through `idMaps.mountPoints`; restore remaps it through `ID_FIELDS`. Backups carry `formerNames` (`coerceDocMountPointRow`); `.qtap` exports carry it as an optional field on `doc_mount_point`
+- **CLI.** `quilltap docs` and `quilltap sync` fall back to a former name when no store holds the name given, with a note on stderr
+- **Route.** `PATCH /api/v1/mount-points/[id]` publishes a `mountPoints` realtime hint on a rename and answers a late name clash with 409. The **Edit Document Store** dialog lists a store's former names
+- A live character vault is still named for its character and cannot be renamed directly; it keeps its old name as a former name when the character is renamed
+- Help: `mount-points.md` ("Renaming a store"), `chat-settings-composer.md`, `document-editing-tools.md`, `cli-docs.md`, `cli-sync.md`. Docs: `DDL.md`, `API.md`, `rules/document-stores.md`, `qtap-export.schema.json`
+
 #### Spec: researched consults and the `file` effect for custom tools
 
 - New proposed spec, `docs/developer/features/pascal-researched-consult.md` (not implemented). A custom tool's `llm` block may declare `research` with a `chat` or `instance` reach and be answered by a read-only research loop that sees the conversation and invents consistently with what the stores establish. A new `file` effect files an answer as a document in a store. A consult nothing reads is skipped.

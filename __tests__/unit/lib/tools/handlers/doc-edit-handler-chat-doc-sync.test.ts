@@ -128,7 +128,7 @@ const mockRepos = {
   chats: { findById: jest.fn().mockResolvedValue(null) },
   characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
   projects: { findById: jest.fn().mockResolvedValue(null) },
-  docMountPoints: { findByName: jest.fn().mockResolvedValue([]) },
+  docMountPoints: { findAll: jest.fn().mockResolvedValue([]) },
   chatDocuments: {
     findByFilePath: jest.fn().mockResolvedValue([]),
     findUnderFolder: jest.fn().mockResolvedValue([]),
@@ -156,7 +156,7 @@ describe('doc-edit move handlers sync chat_documents pointers', () => {
     mockMoveDatabaseFolder.mockResolvedValue(undefined)
     mockRepos.chats.findById.mockResolvedValue(null)
     mockRepos.projects.findById.mockResolvedValue(null)
-    mockRepos.docMountPoints.findByName.mockResolvedValue([])
+    mockRepos.docMountPoints.findAll.mockResolvedValue([])
     mockRepos.chatDocuments.findByFilePath.mockResolvedValue([])
     mockRepos.chatDocuments.findUnderFolder.mockResolvedValue([])
     mockRepos.chatDocuments.update.mockImplementation(async (id: string) => ({ id }))
@@ -212,8 +212,10 @@ describe('doc-edit move handlers sync chat_documents pointers', () => {
       { id: 'row-by-name', chatId: 'chat-2', scope: 'document_store', mountPoint: 'Project Files: P', filePath: 'ledger.md' },
       { id: 'row-other-store', chatId: 'chat-2', scope: 'document_store', mountPoint: 'Lore', filePath: 'ledger.md' },
     ])
-    mockRepos.docMountPoints.findByName.mockImplementation(async (name: string) =>
-      name === 'Project Files: P' ? [{ id: 'mp-proj' }] : [{ id: 'mp-lore' }])
+    mockRepos.docMountPoints.findAll.mockResolvedValue([
+      { id: 'mp-proj', name: 'Project Files: P', formerNames: [] },
+      { id: 'mp-lore', name: 'Lore', formerNames: [] },
+    ])
 
     const result = await executeDocEditTool(
       'doc_move_file',
@@ -255,8 +257,9 @@ describe('doc-edit move handlers sync chat_documents pointers', () => {
       filePath: 'new/title.md',
       displayTitle: 'title.md',
     })
-    // Matched by its recorded name, so no lookup of the word `self`.
-    expect(mockRepos.docMountPoints.findByName).not.toHaveBeenCalledWith('self')
+    // Swept under the resolved store, so the word `self` is never matched
+    // against a row: the row's own address already equals the caller's.
+    expect(mockRepos.docMountPoints.findAll).not.toHaveBeenCalled()
   })
 
   it('doc_move_folder updates nested chat_documents paths in the same store', async () => {

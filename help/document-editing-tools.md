@@ -100,6 +100,8 @@ doc_list_files(mount_point: "self")
 
 `self` always means the character who is acting. It keeps working if the vault is renamed. The vault's real name and ID still work too. `self` resolves only for a character acting as itself. If you actually have a store named "self", reach it by its ID.
 
+Any store that has been renamed still answers to its old name, in a `mount_point` and in a `qtap://` address, until that name is given to another store. The tool's reply gives the store's current name. See [The Scriptorium](mount-points.md).
+
 A character that does not have System Transparency has a smaller reach into its own vault. Its top-level files and its `Prompts`, `Wardrobe`, `Outfits`, `Inventory`, `Atlas`, `Mail` and `images` folders are closed to these tools. `Scenarios`, `Knowledge`, `Tools`, `lore`, `files` and folders it makes itself are open. See [System Transparency](character-system-transparency.md).
 
 ## One Address for Any File: the `qtap://` URI

@@ -33,6 +33,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { formatScopedUri, formatDocStoreUri } from '@/lib/doc-edit/qtap-uri';
 import { policyFromContent } from '@/lib/doc-edit/document-policy';
+import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import type { MessageEvent } from '@/lib/schemas/types';
 
 // ---------------------------------------------------------------------------
@@ -308,6 +309,38 @@ export function buildSaveOpaqueContent(diffContent: string): string {
   return rephrased;
 }
 
+/**
+ * An announcement prints a store by the name it carries now. Callers hand over
+ * whatever reference they hold — a `chat_documents` row records the store's
+ * id, a client may echo a name the store has since given up — and this turns
+ * it into the current name (`matchStoreRef`) before the text is built. A
+ * reference that names no store (`self` in an old row, a store since deleted)
+ * is left as it is, for `librarianUri` to print as it always has. Never
+ * throws: an announcement must not fail over a label.
+ */
+async function withAnnouncedStore<T extends { mountPoint?: string | null }>(params: T): Promise<T> {
+  const ref = params.mountPoint;
+  if (!ref || ref.toLowerCase() === 'self') return params;
+  try {
+    const stores = await getRepositories().docMountPoints.findAll();
+    const hit = matchStoreRef(ref, stores);
+    if (!hit || hit.store.name === ref) return params;
+    logger.debug('[LibrarianNotification] Announcing a store by its current name', {
+      context: 'librarian-notifications',
+      reference: ref,
+      mountPointId: hit.store.id,
+      matchedBy: hit.via,
+    });
+    return { ...params, mountPoint: hit.store.name };
+  } catch (error) {
+    logger.debug('[LibrarianNotification] Store name lookup failed; announcing the reference as given', {
+      context: 'librarian-notifications',
+      error: getErrorMessage(error),
+    });
+    return params;
+  }
+}
+
 async function postLibrarianMessage(
   chatId: string,
   content: string,
@@ -367,8 +400,9 @@ async function postLibrarianMessage(
 }
 
 export async function postLibrarianOpenAnnouncement(
-  params: LibrarianOpenAnnouncement,
+  given: LibrarianOpenAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   if (params.hiddenFromCharacters) return null;
   const content = buildOpenContent(params);
   const opaqueContent = buildOpenOpaqueContent(params);
@@ -389,8 +423,9 @@ export async function postLibrarianSaveAnnouncement(
 }
 
 export async function postLibrarianRenameAnnouncement(
-  params: LibrarianRenameAnnouncement,
+  given: LibrarianRenameAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   if (params.hiddenFromCharacters) return null;
   const content = buildRenameContent(params);
   const opaqueContent = buildRenameOpaqueContent(params);
@@ -446,8 +481,9 @@ export function buildFolderDeletedOpaqueContent(params: LibrarianFolderDeletedAn
 }
 
 export async function postLibrarianDeleteAnnouncement(
-  params: LibrarianDeleteAnnouncement,
+  given: LibrarianDeleteAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   if (params.hiddenFromCharacters) return null;
   const content = buildDeleteContent(params);
   const opaqueContent = buildDeleteOpaqueContent(params);
@@ -456,8 +492,9 @@ export async function postLibrarianDeleteAnnouncement(
 }
 
 export async function postLibrarianFolderCreatedAnnouncement(
-  params: LibrarianFolderCreatedAnnouncement,
+  given: LibrarianFolderCreatedAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   const content = buildFolderCreatedContent(params);
   const opaqueContent = buildFolderCreatedOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'folder-created-by-user' : 'folder-created-by-character';
@@ -519,16 +556,18 @@ export function buildAttachOpaqueContent(params: LibrarianAttachAnnouncement): s
 }
 
 export async function postLibrarianAttachAnnouncement(
-  params: LibrarianAttachAnnouncement,
+  given: LibrarianAttachAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   const content = buildAttachContent(params);
   const opaqueContent = buildAttachOpaqueContent(params);
   return postLibrarianMessage(params.chatId, content, opaqueContent, 'attached', [params.mountFileId]);
 }
 
 export async function postLibrarianFolderDeletedAnnouncement(
-  params: LibrarianFolderDeletedAnnouncement,
+  given: LibrarianFolderDeletedAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   const content = buildFolderDeletedContent(params);
   const opaqueContent = buildFolderDeletedOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'folder-deleted-by-user' : 'folder-deleted-by-character';
@@ -707,8 +746,9 @@ export function buildBlobWriteOpaqueContent(params: LibrarianBlobWriteAnnounceme
 }
 
 export async function postLibrarianWriteAnnouncement(
-  params: LibrarianWriteAnnouncement,
+  given: LibrarianWriteAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   if (params.hiddenFromCharacters) return null;
   // An edit with an empty diff means nothing actually changed — stay silent.
   if (params.change.kind === 'edited' && !params.change.diff.trim()) {
@@ -722,8 +762,9 @@ export async function postLibrarianWriteAnnouncement(
 }
 
 export async function postLibrarianMoveAnnouncement(
-  params: LibrarianMoveAnnouncement,
+  given: LibrarianMoveAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   if (params.hiddenFromCharacters) return null;
   const content = buildMoveContent(params);
   const opaqueContent = buildMoveOpaqueContent(params);
@@ -742,8 +783,9 @@ export async function postLibrarianCopyAnnouncement(
 }
 
 export async function postLibrarianBlobWriteAnnouncement(
-  params: LibrarianBlobWriteAnnouncement,
+  given: LibrarianBlobWriteAnnouncement,
 ): Promise<MessageEvent | null> {
+  const params = await withAnnouncedStore(given);
   const content = buildBlobWriteContent(params);
   const opaqueContent = buildBlobWriteOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'blob-written-by-user' : 'blob-written-by-character';

@@ -251,6 +251,10 @@ export const ID_FIELDS: readonly IdField[] = [
 
   // ── chat sidecars ─────────────────────────────────────────────────────
   { entity: 'chatDocument', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
+  // The store a document_store row points at, by id. A row from an older
+  // archive holds the store's name instead: no resolver knows it, so it is
+  // kept and `reconcileChatDocumentStores` points it at the id afterwards.
+  { entity: 'chatDocument', path: 'mountPoint', target: 'mountPoint', onMissing: 'keep', bespoke: { import: 'execute.ts: remapped at create through idMaps.mountPoints, once the stores are in' } },
   { entity: 'chatInform', path: 'chatId', target: 'chat', onMissing: 'drop-row', bespoke: { import: IMPORT_INFORM } },
   { entity: 'chatInform', path: 'participantId', target: 'participant', onMissing: 'keep', bespoke: { import: IMPORT_INFORM } },
   { entity: 'chatInform', path: 'recordMessageId', target: 'message', onMissing: 'keep', bespoke: { import: IMPORT_INFORM } },

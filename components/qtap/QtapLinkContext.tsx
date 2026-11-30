@@ -8,6 +8,13 @@ export type QtapTargetKind = 'document' | 'image' | 'other'
 export interface QtapTargetResolution {
   exists: boolean
   kind: QtapTargetKind
+  /**
+   * The id of the store the address resolved into (null outside a document
+   * store, or when nothing resolved). A link opens its document by this id, so
+   * what it opens — and the tab it leaves behind — does not depend on the name
+   * the address was written with.
+   */
+  mountPointId?: string | null
 }
 
 /** Where a link is rendered: its workspace tab (null outside the workspace). */

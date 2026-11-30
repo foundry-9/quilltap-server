@@ -108,7 +108,8 @@ export async function resolveDraftFile(store: DraftsStore, id: string, file: str
   const relativePath = path.posix.relative('/', inside);
   return resolveOperatorDocPath(STANDALONE_ACCESS_CONTEXT, {
     scope: 'document_store',
-    mountPoint: store.name,
+    // By id, never by name: the operator may rename Quilltap General.
+    mountPoint: store.mountPointId,
     filePath: relativePath,
   });
 }

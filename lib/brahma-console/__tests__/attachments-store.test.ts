@@ -105,13 +105,14 @@ describe('storeConsoleAttachment', () => {
 })
 
 describe('discardConsoleAttachment', () => {
-  it('deletes a file still directly under Brahma/, resolved by the General store\'s name', async () => {
+  it('deletes a file still directly under Brahma/, resolved by the General store\'s id', async () => {
     await expect(discardConsoleAttachment('inBrahma', repos as never)).resolves.toBe('deleted')
     // Never the doc resolver's `general` scope: that is the legacy on-disk
-    // `_general` folder, where the attachment is not.
+    // `_general` folder, where the attachment is not. And by the store's id,
+    // not its name, which the operator may change.
     expect(jest.mocked(resolveOperatorDocPath).mock.calls[0][1]).toEqual({
       scope: 'document_store',
-      mountPoint: 'Quilltap General',
+      mountPoint: 'general-mp',
       filePath: 'Brahma/a.webp',
     })
     expect(deleteDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Brahma/a.webp' }))

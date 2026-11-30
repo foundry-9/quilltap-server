@@ -12,6 +12,7 @@ import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
+import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import {
   postLibrarianBlobWriteAnnouncement,
   postLibrarianDeleteAnnouncement,
@@ -77,10 +78,7 @@ async function resolveBlobMountPointForRead(
     mountPool: context.mountPool,
     operatorOverride: context.operatorOverride,
   });
-  const needle = effectiveRef.toLowerCase();
-  const found = mountPoints.find(
-    mp => mp.name.toLowerCase() === needle || mp.id === effectiveRef
-  );
+  const found = findStoreByRef(effectiveRef, mountPoints);
   return found ? { id: found.id, name: found.name, ownVaultGuarded: found.ownVaultGuarded } : null;
 }
 
@@ -106,10 +104,7 @@ async function resolveBlobMountPointForWrite(
     mountPool: context.mountPool,
     operatorOverride: context.operatorOverride,
   });
-  const needle = effectiveRef.toLowerCase();
-  const found = mountPoints.find(
-    mp => mp.name.toLowerCase() === needle || mp.id === effectiveRef
-  );
+  const found = findStoreByRef(effectiveRef, mountPoints);
   return found ? { id: found.id, name: found.name, ownVaultGuarded: found.ownVaultGuarded } : null;
 }
 

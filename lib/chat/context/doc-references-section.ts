@@ -25,8 +25,11 @@
  * in the message text, so history still shows what was pointed at.
  *
  * **Resolution** is by the address, through the path resolver, as the operator
- * (every enabled store). A reference that no longer resolves — the file was
- * deleted or moved, the store renamed — is logged at `warn` and skipped.
+ * (every enabled store). A store that was renamed after the reference was made
+ * still answers to the name in the address (`matchStoreRef`), so the reference
+ * keeps resolving. One that no longer resolves — the file was deleted or
+ * moved, or another store has since taken that name and holds no such file —
+ * is logged at `warn` and skipped.
  *
  * Reads only, never throws, and empty-is-absent: a turn with no references is
  * byte-identical to one built before this existed.

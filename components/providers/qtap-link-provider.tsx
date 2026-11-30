@@ -129,7 +129,7 @@ export function QtapLinkProvider({ children }: QtapLinkProviderProps) {
           body: JSON.stringify(target),
         })
     const pending = request
-      .then((result) => ({ exists: result.exists, kind: result.kind }))
+      .then((result) => ({ exists: result.exists, kind: result.kind, mountPointId: result.mountPointId ?? null }))
       .catch(() => ({ exists: false, kind: 'other' as QtapTargetKind }))
 
     cacheRef.current.set(key, pending)
@@ -151,11 +151,14 @@ export function QtapLinkProvider({ children }: QtapLinkProviderProps) {
         return
       }
       const title = basename(target.filePath) || href
+      // The store by id where the address resolved to one: the tab (and a
+      // bookmark of it) then survives a rename of the store.
+      const mountPoint = resolution.mountPointId ?? target.mountPoint ?? null
       if (inWorkspace) {
         const payload: DocumentStandaloneTabPayload = {
-          docKey: standaloneDocKey(target.scope, target.mountPoint ?? null, target.filePath),
+          docKey: standaloneDocKey(target.scope, mountPoint, target.filePath),
           scope: target.scope,
-          mountPoint: target.mountPoint ?? null,
+          mountPoint,
           filePath: target.filePath,
           displayTitle: title,
         }
@@ -163,7 +166,7 @@ export function QtapLinkProvider({ children }: QtapLinkProviderProps) {
         return
       }
       const params = new URLSearchParams({ open: 'document-standalone', scope: target.scope, filePath: target.filePath })
-      if (target.mountPoint) params.set('mountPoint', target.mountPoint)
+      if (mountPoint) params.set('mountPoint', mountPoint)
       router.push(`/workspace?${params.toString()}`)
       return
     }
@@ -179,7 +182,7 @@ export function QtapLinkProvider({ children }: QtapLinkProviderProps) {
     focusChat(chatId)
     void openDocumentInChat(
       chatId,
-      { filePath: parts.path, scope: parts.scope, mountPoint: parts.mountPoint, mode: 'split' },
+      { filePath: parts.path, scope: parts.scope, mountPoint: resolution.mountPointId ?? parts.mountPoint, mode: 'split' },
       { openTab: inWorkspace ? ws!.openTab : null },
     ).catch((error) => {
       showErrorToast(error instanceof Error ? error.message : 'Failed to open document')

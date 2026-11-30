@@ -301,36 +301,15 @@ describe('searchDocumentText — snippets', () => {
 })
 
 describe('searchDocumentText — store reference', () => {
-  it('addresses a store by name when the name is unambiguous', async () => {
+  it('names the store for display and addresses it by id, which a rename cannot break', async () => {
     makeRepos({ nameHits: [nameHit()] })
 
     const { results } = await searchDocumentText('manifesto')
 
-    expect(results[0].mountPointRef).toBe('Library')
+    expect(results[0].mountPointId).toBe('mp-1')
     expect(results[0].mountPointName).toBe('Library')
-  })
-
-  it('falls back to the UUID when two enabled stores share a name', async () => {
-    makeRepos({
-      stores: [store(), store({ id: 'mp-2', name: 'library' })],
-      nameHits: [nameHit()],
-    })
-
-    const { results } = await searchDocumentText('manifesto')
-
-    expect(results[0].mountPointRef).toBe('mp-1')
-  })
-
-  it('falls back to the UUID when the name collides with a reserved authority', async () => {
-    makeRepos({
-      stores: [store({ name: 'self' })],
-      nameHits: [nameHit()],
-    })
-
-    const { results } = await searchDocumentText('manifesto')
-
-    expect(results[0].mountPointRef).toBe('mp-1')
-    expect(results[0].mountPointName).toBe('self')
+    // No name-or-id "reference" rides along: a result is opened by the id.
+    expect(results[0]).not.toHaveProperty('mountPointRef')
   })
 
   it('carries the store type through so a vault result can say so', async () => {

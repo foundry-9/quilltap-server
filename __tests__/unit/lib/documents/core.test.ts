@@ -38,7 +38,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
   }
 })
 const mockRefreshStats = jest.fn()
-const mockFindByName = jest.fn()
+const mockFindAllStores = jest.fn()
 const mockFindByFilePath = jest.fn()
 const mockFindUnderFolder = jest.fn()
 const mockUpdateChatDocument = jest.fn()
@@ -46,7 +46,7 @@ const mockFindChat = jest.fn()
 const mockFindProject = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    docMountPoints: { refreshStats: mockRefreshStats, findByName: mockFindByName },
+    docMountPoints: { refreshStats: mockRefreshStats, findAll: mockFindAllStores },
     chatDocuments: {
       findByFilePath: mockFindByFilePath,
       findUnderFolder: mockFindUnderFolder,
@@ -386,7 +386,12 @@ describe('computeRenameTarget', () => {
 describe('sweepChatDocumentsAfterMove', () => {
   // The same file in the project's official store ("Project Files: P",
   // mp-proj), recorded three ways by three chats, plus a namesake path in an
-  // unrelated store and one in the filesystem `general` directory.
+  // unrelated store and one in the filesystem `general` directory. A row
+  // records its store by id; the rows by name are from before that.
+  const STORES = [
+    { id: 'mp-proj', name: 'Project Files: P', formerNames: ['Novel Notes'] },
+    { id: 'mp-shelf', name: 'Shelf', formerNames: [] },
+  ]
   const rows = [
     { id: 'r-name', chatId: 'chat-other', scope: 'document_store', mountPoint: 'Project Files: P', filePath: 'a.md' },
     { id: 'r-case', chatId: 'chat-third', scope: 'document_store', mountPoint: 'project files: p', filePath: 'a.md' },
@@ -399,12 +404,7 @@ describe('sweepChatDocumentsAfterMove', () => {
   beforeEach(() => {
     mockFindByFilePath.mockResolvedValue(rows)
     mockUpdateChatDocument.mockImplementation(async (id: string) => ({ id }))
-    mockFindByName.mockImplementation(async (name: string) => {
-      const n = name.trim().toLowerCase()
-      if (n === 'project files: p') return [{ id: 'mp-proj' }]
-      if (n === 'shelf') return [{ id: 'mp-shelf' }]
-      return []
-    })
+    mockFindAllStores.mockResolvedValue(STORES)
     mockFindChat.mockImplementation(async (id: string) =>
       id === 'chat-in-project' ? { id, projectId: 'proj-1' } : { id, projectId: null })
     mockFindProject.mockResolvedValue({ id: 'proj-1', officialMountPointId: 'mp-proj' })
@@ -423,6 +423,18 @@ describe('sweepChatDocumentsAfterMove', () => {
 
     expect(updatedIds()).toEqual(['r-case', 'r-name', 'r-project'])
     expect(mockUpdateChatDocument).toHaveBeenCalledWith('r-name', { filePath: 'Ledgers/a.md', displayTitle: 'a.md' })
+  })
+
+  it('follows a row that records the store by id, or by a name the store has since given up', async () => {
+    mockFindByFilePath.mockResolvedValue([
+      { id: 'r-id', chatId: 'chat-other', scope: 'document_store', mountPoint: 'mp-proj', filePath: 'a.md' },
+      { id: 'r-former', chatId: 'chat-third', scope: 'document_store', mountPoint: 'novel notes', filePath: 'a.md' },
+      { id: 'r-other-id', chatId: 'chat-other', scope: 'document_store', mountPoint: 'mp-shelf', filePath: 'a.md' },
+    ])
+    await sweepChatDocumentsAfterMove({
+      scope: 'document_store', mountPoint: 'mp-proj', mountPointId: 'mp-proj', oldFilePath: 'a.md', newFilePath: 'b.md',
+    })
+    expect(updatedIds()).toEqual(['r-former', 'r-id'])
   })
 
   it('leaves a `project` row from a chat outside that project alone', async () => {
@@ -451,23 +463,26 @@ describe('sweepChatDocumentsAfterMove', () => {
       scope: 'general', mountPoint: undefined, oldFilePath: 'a.md', newFilePath: 'b.md',
     })
     expect(updatedIds()).toEqual(['r-general'])
-    expect(mockFindByName).not.toHaveBeenCalled()
+    expect(mockFindAllStores).not.toHaveBeenCalled()
   })
 
-  it('treats an ambiguous store name as no match', async () => {
-    mockFindByName.mockResolvedValue([{ id: 'mp-proj' }, { id: 'mp-twin' }])
+  it('treats a name two stores both used to carry as no match', async () => {
+    mockFindAllStores.mockResolvedValue([
+      { id: 'mp-proj', name: 'Novel', formerNames: ['Project Files: P'] },
+      { id: 'mp-twin', name: 'Other', formerNames: ['project files: p'] },
+    ])
     mockFindByFilePath.mockResolvedValue([rows[0]])
     await expect(sweepChatDocumentsAfterMove({
       scope: 'project', mountPoint: null, mountPointId: 'mp-proj', oldFilePath: 'a.md', newFilePath: 'b.md',
     })).resolves.toBe(0)
   })
 
-  it('looks each store name and chat up once per sweep', async () => {
+  it('reads the stores and each chat once per sweep', async () => {
     mockFindByFilePath.mockResolvedValue([rows[0], { ...rows[0], id: 'r-name-2' }, rows[2], { ...rows[2], id: 'r-project-2' }])
     await sweepChatDocumentsAfterMove({
       scope: 'general', mountPoint: null, mountPointId: 'mp-proj', oldFilePath: 'a.md', newFilePath: 'b.md',
     })
-    expect(mockFindByName).toHaveBeenCalledTimes(1)
+    expect(mockFindAllStores).toHaveBeenCalledTimes(1)
     expect(mockFindChat).toHaveBeenCalledTimes(1)
     expect(updatedIds()).toEqual(['r-name', 'r-name-2', 'r-project', 'r-project-2'])
   })
@@ -494,8 +509,10 @@ describe('sweepChatDocumentsAfterMove', () => {
 describe('sweepChatDocumentsAfterFolderMove', () => {
   beforeEach(() => {
     mockUpdateChatDocument.mockImplementation(async (id: string) => ({ id }))
-    mockFindByName.mockImplementation(async (name: string) =>
-      name.toLowerCase() === 'project files: p' ? [{ id: 'mp-proj' }] : [{ id: 'mp-shelf' }])
+    mockFindAllStores.mockResolvedValue([
+      { id: 'mp-proj', name: 'Project Files: P', formerNames: [] },
+      { id: 'mp-shelf', name: 'Shelf', formerNames: [] },
+    ])
     mockFindChat.mockResolvedValue({ id: 'chat-in-project', projectId: 'proj-1' })
     mockFindProject.mockResolvedValue({ id: 'proj-1', officialMountPointId: 'mp-proj' })
     mockFindUnderFolder.mockResolvedValue([

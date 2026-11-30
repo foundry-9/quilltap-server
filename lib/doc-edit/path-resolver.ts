@@ -34,6 +34,7 @@ import {
   resolveTieredMountPool,
   flattenTierPool,
 } from '@/lib/mount-index/tiered-mount-pool';
+import { matchStoreRef } from '@/lib/mount-index/store-ref';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -359,9 +360,9 @@ async function collectAccessibleMountPointIds(
 }
 
 /**
- * Find an enabled store matching `ref` (name, case-insensitively, then id)
- * ANYWHERE, ignoring scope — used only to tell "no such store" apart from
- * "exists, out of scope" in the refusal.
+ * Find an enabled store `ref` means (`matchStoreRef`: its name, its id, or a
+ * name it used to carry) ANYWHERE, ignoring scope — used only to tell "no
+ * such store" apart from "exists, out of scope" in the refusal.
  *
  * **Character vaults are deliberately excluded.** A vault is exactly what the
  * opacity covenant and the cross-character boundary hide, so admitting one
@@ -375,11 +376,8 @@ async function findEnabledMountPointByRef(
 ): Promise<{ id: string; name: string } | null> {
   try {
     const repos = getRepositories();
-    const needle = ref.toLowerCase();
     const enabled = await repos.docMountPoints.findEnabled();
-    const match =
-      enabled.find((mp) => mp.name.toLowerCase() === needle) ??
-      enabled.find((mp) => mp.id === ref);
+    const match = matchStoreRef(ref, enabled)?.store;
     if (!match) return null;
     if (match.storeType === 'character') return null;
     return { id: match.id, name: match.name };
@@ -452,25 +450,23 @@ async function resolveDocumentStorePath(
     }
   }
 
-  // Try to find mount point by name first (case-insensitive), then by ID
+  // Which reachable store the reference means — its name, its id, or a name
+  // it used to carry — is `matchStoreRef`'s to decide. Only the stores this
+  // context may reach are offered, so a former name opens nothing a current
+  // one would not.
   if (!mountPoint) {
-    for (const id of accessibleIds) {
-      const mp = await repos.docMountPoints.findById(id);
-      if (mp && mp.name.toLowerCase() === needle) {
-        mountPoint = mp;
-        break;
-      }
-    }
-  }
-
-  if (!mountPoint) {
-    for (const id of accessibleIds) {
-      if (id === context.mountPoint) {
-        const mp = await repos.docMountPoints.findById(id);
-        if (mp) {
-          mountPoint = mp;
-          break;
-        }
+    const reachable = (
+      await Promise.all(accessibleIds.map((id) => repos.docMountPoints.findById(id)))
+    ).filter((mp): mp is NonNullable<typeof mp> => mp !== null);
+    const hit = matchStoreRef(context.mountPoint, reachable);
+    if (hit) {
+      mountPoint = hit.store;
+      if (hit.via === 'former-name') {
+        logger.debug('Resolved a document store by a name it used to carry', {
+          requested: context.mountPoint,
+          mountPointId: hit.store.id,
+          currentName: hit.store.name,
+        });
       }
     }
   }
@@ -908,6 +904,8 @@ export async function writeFileWithMtimeCheck(
 export interface AccessibleMountPoint {
   id: string;
   name: string;
+  /** Names the store used to carry, so `matchStoreRef` can still find it by one. */
+  formerNames: string[];
   basePath: string;
   mountType: DocMountPointType;
   /**
@@ -982,6 +980,7 @@ export async function getAccessibleMountPoints(
         mountPoints.push({
           id: mountPoint.id,
           name: mountPoint.name,
+          formerNames: mountPoint.formerNames ?? [],
           basePath: mountPoint.basePath,
           mountType: mountPoint.mountType,
           ...(guardedVaultId === mountPoint.id ? { ownVaultGuarded: true } : {}),

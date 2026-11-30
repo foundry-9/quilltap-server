@@ -22,7 +22,6 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { buildDocStoreRefResolver } from '@/lib/doc-edit/uri-producers'
 import { getArchivedCharacterVaultMountPointIds } from './character-vault'
 
 const logger = createServiceLogger('DocumentTextSearch')
@@ -50,10 +49,10 @@ export type DocumentTextMatchField = 'fileName' | 'relativePath' | 'content'
 export interface DocumentTextSearchResult {
   /** The `doc_mount_file_links` row id — document identity, one result per link. */
   linkId: string
+  /** The store, by id — what a result is opened with, so a store rename cannot break it. */
   mountPointId: string
+  /** The store's current name, for display. */
   mountPointName: string
-  /** Addressable store reference: the name, or the UUID when it's ambiguous/reserved. */
-  mountPointRef: string
   storeType: 'documents' | 'character'
   relativePath: string
   fileName: string
@@ -150,7 +149,6 @@ export async function searchDocumentText(
     repos.docMountChunks.searchContent(trimmed, mountPointIds, SCAN_CAP),
   ])
 
-  const refResolver = await buildDocStoreRefResolver()
   const storeById = new Map(stores.map((mp) => [mp.id, mp]))
   const lowerQuery = trimmed.toLowerCase()
 
@@ -158,12 +156,11 @@ export async function searchDocumentText(
 
   const describe = (
     mountPointId: string
-  ): { name: string; ref: string; storeType: 'documents' | 'character' } | null => {
+  ): { name: string; storeType: 'documents' | 'character' } | null => {
     const store = storeById.get(mountPointId)
     if (!store) return null
     return {
       name: store.name,
-      ref: refResolver.refForMount(store.name, store.id),
       storeType: store.storeType ?? 'documents',
     }
   }
@@ -179,7 +176,6 @@ export async function searchDocumentText(
       linkId: hit.id,
       mountPointId: hit.mountPointId,
       mountPointName: store.name,
-      mountPointRef: store.ref,
       storeType: store.storeType,
       relativePath: hit.relativePath,
       fileName: hit.fileName,
@@ -199,7 +195,6 @@ export async function searchDocumentText(
       linkId: hit.linkId,
       mountPointId: hit.mountPointId,
       mountPointName: store.name,
-      mountPointRef: store.ref,
       storeType: store.storeType,
       relativePath: hit.relativePath,
       fileName: hit.fileName,

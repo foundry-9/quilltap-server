@@ -23,6 +23,8 @@ For stores that are folders on your disk (filesystem and Obsidian stores), `writ
 
 Wherever a verb takes `<mount>`, give the store's name or its UUID. Names are not case-sensitive and match what the Scriptorium shows. If two stores have the same name, the tool lists them with their UUIDs and exits with an error, so you can try again with the UUID.
 
+A store that has been renamed still answers to its old name, so a script written before the rename keeps working. The command prints a note such as `Note: "Lore" is a former name of "World Lore".` and carries on. An old name stops working once another store is given that name. The UUID never changes, so use it in a script that must not depend on names.
+
 You can also write a store and path together as a `qtap://` address: `qtap://notes/today.md`. Any verb that takes a store and a path accepts this form. For `move`, `copy`, `link` and `mvdir`, give two addresses, one source and one destination. The `--mount` option of `find` and `grep` takes `qtap://notes/`. Only document stores can be addressed this way. `qtap://self/...`, `qtap://project/...` and `qtap://general/...` do not work in the command line, because there is no character or project in a terminal. Pass a store name or UUID instead.
 
 ## Looking at stores and files

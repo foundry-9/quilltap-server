@@ -81,15 +81,14 @@ export interface MessageSearchResult extends BaseSearchResult {
  * archived ones excluded). `id` is the document's link row id; `url` is the
  * standalone deep link — the safe default that notifies no chat. The in-chat
  * open is an upgrade applied by the click handler, which addresses the
- * document by `(mountPointRef, relativePath)`.
+ * document by `(mountPointId, relativePath)` — the store's id, so a result
+ * (and the tab or bookmark made from it) survives a rename of the store.
  */
 export interface DocumentSearchResultItem extends BaseSearchResult {
   type: 'documents'
   mountPointId: string
   /** Display name of the store the document lives in. */
   mountPointName: string
-  /** Addressable store reference — name, or UUID when the name is ambiguous. */
-  mountPointRef: string
   storeType: 'documents' | 'character'
   relativePath: string
 }

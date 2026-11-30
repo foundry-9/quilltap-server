@@ -20,7 +20,7 @@
 // ── Subject ─────────────────────────────────────────────────────────────────
 import { handleGrep, handleListFiles, handleReadFile, handleStrReplace } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import { handleReadHeading } from '@/lib/tools/handlers/doc-edit/markdown-handlers';
-import { handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
+import { handleCloseDocument, handleDocFocus, handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
 
 import fs from 'fs';
 import os from 'os';
@@ -89,6 +89,8 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
 }));
 
 const mockOpenChatDocument = jest.fn();
+const mockFindOpenForChat = jest.fn();
+const mockCloseDocumentById = jest.fn();
 
 const ACTING = 'char-friday';
 
@@ -138,6 +140,7 @@ function mockWorld() {
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => (id === PROJECT_STORE.id ? PROJECT_STORE : null)),
       findEnabled: jest.fn().mockResolvedValue([PROJECT_STORE]),
+      findAll: jest.fn().mockResolvedValue([PROJECT_STORE]),
     },
     docMountFileLinks: {
       findByMountPointId: jest.fn().mockResolvedValue([]),
@@ -148,7 +151,11 @@ function mockWorld() {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       listByMountPoint: jest.fn().mockResolvedValue([]),
     },
-    chatDocuments: { openDocument: mockOpenChatDocument },
+    chatDocuments: {
+      openDocument: mockOpenChatDocument,
+      findOpenForChat: mockFindOpenForChat,
+      closeDocumentById: mockCloseDocumentById,
+    },
     chats: {
       update: jest.fn(),
       findById: jest.fn().mockResolvedValue({
@@ -225,6 +232,22 @@ describe('doc_open_document (#134)', () => {
     expect(mockOpenChatDocument).toHaveBeenCalled();
   });
 
+  it('records the store by id, and tells the character its name', async () => {
+    const res = await handleOpenDocument(
+      { scope: 'document_store', mount_point: PROJECT_STORE.name.toUpperCase(), path: 'CHANGELOG.md' } as never,
+      toolContext,
+    );
+
+    expect(res.success).toBe(true);
+    // The row: the id, which a rename of the store cannot break.
+    expect(mockOpenChatDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
+      scope: 'document_store',
+      mountPoint: PROJECT_STORE.id,
+    }));
+    // The result the character reads: the name, as it is addressed.
+    expect(res.result).toMatchObject({ mountPoint: PROJECT_STORE.name });
+  });
+
   it('still refuses a file that is not there', async () => {
     const res = await handleOpenDocument({ uri: 'qtap://project/MISSING.md' } as never, toolContext);
 
@@ -246,9 +269,10 @@ describe('doc_open_document (#134)', () => {
       '',
       undefined,
     );
+    // Outside a document store the scope is the address: the row records no store.
     expect(mockOpenChatDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
       scope: 'project',
-      mountPoint: undefined,
+      mountPoint: null,
     }));
   });
 
@@ -271,8 +295,45 @@ describe('doc_open_document (#134)', () => {
     expect(res.result).toMatchObject({ isNew: true, scope: 'general', mountPoint: undefined });
     expect(mockOpenChatDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
       scope: 'general',
-      mountPoint: undefined,
+      mountPoint: null,
     }));
+  });
+});
+
+describe('doc_focus and doc_close_document find an open document by its store, not the words for it', () => {
+  // Open rows record the store by id; one from before that still holds a name.
+  const byId = { id: 'row-id', filePath: 'CHANGELOG.md', scope: 'document_store', mountPoint: PROJECT_STORE.id };
+  const byName = { id: 'row-name', filePath: 'notes.md', scope: 'document_store', mountPoint: PROJECT_STORE.name };
+
+  beforeEach(() => {
+    mockFindOpenForChat.mockResolvedValue([byId, byName]);
+    mockCloseDocumentById.mockResolvedValue(true);
+  });
+
+  it('focuses a row recorded by id when the character names the store', async () => {
+    const res = await handleDocFocus(
+      { path: 'CHANGELOG.md', mount_point: PROJECT_STORE.name, line: 3 } as never,
+      toolContext,
+    );
+    expect(res.success).toBe(true);
+    expect(res.result).toMatchObject({ chatDocumentId: 'row-id', line: 3 });
+  });
+
+  it('focuses a row recorded by name when the character gives the id', async () => {
+    const res = await handleDocFocus({ path: 'notes.md', mount_point: PROJECT_STORE.id, line: 1 } as never, toolContext);
+    expect(res.result).toMatchObject({ chatDocumentId: 'row-name' });
+  });
+
+  it('does not match a document in some other store', async () => {
+    const res = await handleDocFocus({ path: 'CHANGELOG.md', mount_point: 'Some Other Store', line: 1 } as never, toolContext);
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('No open document matches');
+  });
+
+  it('closes the row the character named by store name', async () => {
+    const res = await handleCloseDocument({ path: 'CHANGELOG.md', mount_point: PROJECT_STORE.name } as never, toolContext);
+    expect(res.success).toBe(true);
+    expect(mockCloseDocumentById).toHaveBeenCalledWith('chat-1', 'row-id');
   });
 });
 
