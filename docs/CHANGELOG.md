@@ -2,7 +2,7 @@
 
 ## Recent Changes
 
-### 4.15-dev
+### 4.15.0
 
 #### Release checklist 15: documentation freshness
 
