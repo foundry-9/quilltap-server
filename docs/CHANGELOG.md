@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Docs: 4.15.0 release notes draft
+
+- Added `docs/releases/4.15.0.md`, covering everything since `rel/4.14.0` that 4.14.1 did not announce, including the unreleased `### 4.14.2` section below. `pubDate` and the signature date are placeholders (2026-11-30) to be set at release.
+
 #### Every tool loop now shows its work while it runs
 
 A tool loop is a model call that can run tools and keep going until it has an answer, which can take minutes. The Scenario Builder, the Atlas "Draft from lore" wizard and the wardrobe designer already showed a live log: who is working, one line per tool call, and the model's reasoning as it streams. Three loops ran with nothing on screen: a Carina answerer, `@Brahma` asked from a Salon chat, and a custom tool's researched consult. They now show the same log.
