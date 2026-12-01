@@ -395,7 +395,6 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
   const handleContentChange = useCallback((docId: string, content: string, origin?: DocumentChangeOrigin) => {
     updateEntry(docId, e => ({ ...e, document: { ...e.document, content } }))
     const change = savers.current.get(docId)?.change(content, origin) ?? 'clean'
-    if (change === 'absorbed') console.debug('[DocumentMode] Absorbed editor re-serialization as the saved baseline', { docId })
     // An absorbed change is Lexical's normalized re-serialization of just-loaded
     // content, adopted as the saved baseline so the status reads "Saved".
     updateEntry(docId, e => ({ ...e, isDirty: change === 'dirty' }))

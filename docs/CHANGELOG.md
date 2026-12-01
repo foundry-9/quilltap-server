@@ -10,9 +10,18 @@
 - `prismjs` is now a direct dependency. `components/code-editor/` imports it, but it was only installed as a dependency of `@lexical/code-prism`.
 - `knip.json`: added the CLI theme-engine entry (`lib/themes/cli/index.ts`, `logger.ts`) and `scripts/theme-probe/run.ts` as entry points; ignored `@quilltap/plugin-utils` (Jest maps it to `packages/plugin-utils/src`) and `playwright-core` (the theme probe loads it from outside the repo). Details in `docs/developer/DEAD-CODE-REPORT.md`.
 
+#### Plugins rebuilt on plugin-types 2.14.0 and plugin-utils 3.0.1
+
+- Release checklist item 10. All 15 bundled plugins now require `@quilltap/plugin-types` `^2.14.0`; the 14 that use plugin-utils require `@quilltap/plugin-utils` `^3.0.1`. Each got a patch bump (`package.json` and `manifest.json`) and was rebuilt, so the bundles read host services through `readHostServices()`. No behavior change: the globalThis keys are the same.
+- Fresh installs also picked up in-range SDK updates: `openai` 7.65.0 → 7.66.0 (openai, grok, z-ai, deepseek, nanogpt, openai-compatible) and `@openrouter/sdk` 1.5.147 → 1.5.151 (openrouter).
+
 #### Release checklist 5: API standard
 
 - Every API route is under `/api/v1/` except the three sanctioned ones (`/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`). All new and changed routes since 4.14.1 use the context middleware and `?action=` dispatch. The two memory-extraction actions in `app/api/v1/chats/[id]/actions/memories.ts` now answer through `successResponse` instead of a hand-built `NextResponse.json`.
+
+#### Release pass: leftover debug logging pruned
+
+- Removed two per-call browser `console.debug` traces added this cycle: the source-line-to-block result in `app/salon/[id]/components/markdown-source-lines.ts` and the "absorbed re-serialization" note in `app/salon/[id]/hooks/useDocumentMode.ts`. All other logging added since `rel/4.14.1` is deliberate and stays.
 
 #### New Chat warns when you have no character
 
