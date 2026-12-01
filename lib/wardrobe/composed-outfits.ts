@@ -23,8 +23,8 @@ import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
  *
  * Every composite qualifies, single-slot ones included — the slot pickers no
  * longer offer them, so this list is their only way onto a character.
- * Archived items are already gone from the pool the composer is handed (see
- * `mergeWearablePool`); nothing is re-filtered here.
+ * Archived items are already gone from the pool the composer is handed (the
+ * pool's `wearable()`, `lib/wardrobe/pool.ts`); nothing is re-filtered here.
  */
 export function selectComposedOutfits<T extends WardrobeItem>(items: T[]): T[] {
   return items

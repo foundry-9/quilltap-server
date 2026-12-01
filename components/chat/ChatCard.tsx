@@ -11,7 +11,9 @@
  * Configure via props to show/hide features based on context.
  */
 
+import { activateOnKey } from '@/components/ui/activate-on-key'
 import { useState } from 'react'
+import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import Link from 'next/link'
 import { useWorkspaceNavigate } from '@/components/workspace/useWorkspaceNavigate'
 import { TagDisplay } from '@/components/tags/tag-display'
@@ -166,7 +168,7 @@ export function ChatCard({
 }: ChatCardProps) {
   const navigate = useWorkspaceNavigate()
   const { formatCharacterName } = useUserCharacterDisplayName()
-  const [copiedLink, setCopiedLink] = useState(false)
+  const { copied: copiedLink, copy: copyLink } = useCopyToClipboard(1500)
 
   // A day-boundary tick — one timer, firing once at local midnight — is all
   // this readout needs to roll "today" over to "Yesterday" on a list that
@@ -185,12 +187,9 @@ export function ChatCard({
     e.preventDefault()
     e.stopPropagation()
     const url = `${window.location.origin}/salon/${chat.id}`
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopiedLink(true)
+    if (await copyLink(url)) {
       showSuccessToast('Link copied to clipboard')
-      setTimeout(() => setCopiedLink(false), 1500)
-    } catch {
+    } else {
       showErrorToast('Failed to copy link')
     }
   }
@@ -213,13 +212,6 @@ export function ChatCard({
     }
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      navigate(`/salon/${chat.id}`)
-    }
-  }
-
   return (
     <div
       ref={cardRef}
@@ -227,7 +219,7 @@ export function ChatCard({
       onClick={handleCardClick}
       role="button"
       tabIndex={0}
-      onKeyDown={handleKeyDown}
+      onKeyDown={activateOnKey}
     >
       {/* Highlight animation arrow for imported chats */}
       {highlighted && (

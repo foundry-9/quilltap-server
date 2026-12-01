@@ -27,18 +27,14 @@ import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 
 /**
- * POST /api/v1/chats/[id]/files - Upload a file or link an existing file
+ * POST /api/v1/chats/[id]/files - Upload a file or attach a store file
  *
  * Actions:
- *   ?action=link  - Link an existing library file to this chat (JSON body: { fileId })
- *   (default)     - Upload a new file via FormData
+ *   ?action=attach-mount-file - Pin a document-store file to this chat
+ *                               (JSON body: { mountPointId, relativePath })
+ *   (default)                 - Upload a new file via FormData
  */
-/** `?action=link` body: a library file to link to the chat. A malformed body is the middleware's 400. */
-const LinkFileSchema = z.object({
-  fileId: z.string({ error: 'fileId is required' }).min(1, 'fileId is required'),
-});
-
-/** `?action=attach-mount-file` body: a file in a document store. */
+/** `?action=attach-mount-file` body: a file in a document store. A malformed body is the middleware's 400. */
 const AttachMountFileSchema = z.object({
   mountPointId: z.string({ error: 'mountPointId is required' }).min(1, 'mountPointId is required'),
   relativePath: z.string({ error: 'relativePath is required' }).min(1, 'relativePath is required'),
@@ -56,7 +52,6 @@ export const POST = createContextParamsHandler<{ id: string }>(
     return dispatchAction(
       req,
       {
-        link: () => handleLinkFile(req, repos, chatId),
         'attach-mount-file': () => handleAttachMountFile(req, repos, user.id, chatId),
       },
       () => handleUploadFile(req, repos, user.id, chat)
@@ -170,47 +165,6 @@ function chatFilePayload(entry: {
     url: entry.filepath,
     ...(entry.type ? { type: entry.type } : {}),
   };
-}
-
-/**
- * Handle linking an existing library file to a chat
- */
-async function handleLinkFile(
-  req: NextRequest,
-  repos: RepositoryContainer,
-  chatId: string
-): Promise<NextResponse> {
-  const { fileId } = LinkFileSchema.parse(await req.json());
-
-  // Verify the file exists
-  const file = await repos.files.findById(fileId);
-  if (!file) {
-    return notFound('File');
-  }
-
-  // Link the file to this chat
-  const linkedFile = await repos.files.addLink(fileId, chatId);
-  if (!linkedFile) {
-    return serverError('Failed to link file');
-  }
-
-  const filepath = getFilePath(linkedFile);
-
-  logger.info('[Chats v1 Files] File linked from library', {
-    chatId,
-    fileId: linkedFile.id,
-    filename: linkedFile.originalFilename,
-  });
-
-  return successResponse({
-    file: chatFilePayload({
-      id: linkedFile.id,
-      filename: linkedFile.originalFilename,
-      filepath,
-      mimeType: linkedFile.mimeType,
-      size: linkedFile.size,
-    }),
-  });
 }
 
 /**

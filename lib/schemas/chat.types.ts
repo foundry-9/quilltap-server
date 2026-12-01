@@ -571,12 +571,16 @@ export const MessageEventSchema = z.object({
      */
     metadataTested: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
     /**
-     * The LLM consult, when the definition declared one: what was asked
-     * (`prompt`, fully rendered), whether it was answered (`ok`), and the
-     * `output` the table tested — the model's trimmed answer, or the author's
+     * The LLM consult, when one ran: what was asked (`prompt`, the author's
+     * prompt fully rendered), whether it was answered (`ok`), and the `output`
+     * the table tested — the model's trimmed answer, or the author's
      * `errorMessage` when the consult failed. `reason` is the technical
      * failure cause, recorded here for the operator and never spoken in the
-     * fiction. Absent on tools with no `llm` block.
+     * fiction. `research` is set when the answer was researched (the
+     * definition's `llm.research`): the reach it looked in and how many tool
+     * calls it made; the full request, with the conversation it read, is in
+     * the LLM log. Absent on tools with no `llm` block, and on a run that
+     * posed no consult because nothing in it would have read the answer.
      */
     llm: z.object({
       ok: z.boolean(),
@@ -585,6 +589,10 @@ export const MessageEventSchema = z.object({
       reason: z.string().optional(),
       provider: z.string().optional(),
       model: z.string().optional(),
+      research: z.object({
+        reach: z.enum(['chat', 'instance']),
+        toolsExecuted: z.number(),
+      }).optional(),
     }).optional(),
     /**
      * The side effects this run actually applied — the audit trail of the
@@ -599,7 +607,10 @@ export const MessageEventSchema = z.object({
      * effect records one entry per object that landed, targeted
      * "inventory.equip" / "inventory.unequip" / "inventory.pick_up": `previous`
      * is the equipped ids before, `next` is `{ item, created?, equipped }`
-     * (`InventoryEffectRecord`, lib/pascal/inventory-effects.ts). The Salon body
+     * (`InventoryEffectRecord`, lib/pascal/inventory-effects.ts). A log line is
+     * targeted "log" (`next` is the entry's `{ id, message }`), and a filing
+     * "file.project" / "file.character" / "file.general" (`next` is the filed
+     * document's published `qtap://` address). The Salon body
      * shows none of this; the bubble stays the author's message. Absent when
      * the run declared or applied no effects.
      */
@@ -1091,7 +1102,17 @@ export const ChatMetadataSchema = z.object({
   totalPromptTokens: z.number().default(0),
   /** Total completion/output tokens used in this chat */
   totalCompletionTokens: z.number().default(0),
-  /** Estimated total cost in USD for this chat */
+  /** Total input tokens served from a provider's prompt cache in this chat */
+  totalCacheReadTokens: z.number().default(0),
+  /** Total input tokens written into a provider's prompt cache in this chat */
+  totalCacheWriteTokens: z.number().default(0),
+  /**
+   * Estimated total cost in USD for this chat: every call made for it (turns,
+   * tool round-trips, memory, titles, summaries, the classifier…), cache reads
+   * and writes priced at their own rates. The token totals and this figure are
+   * written only by `accountLLMCall` (lib/services/usage-accounting.service.ts)
+   * and are patch-only on the chats table.
+   */
   estimatedCostUSD: z.number().nullable().optional(),
   /** Source of pricing data for cost estimate */
   priceSource: z.enum(['openrouter', 'registry', 'fallback', 'openrouter-estimate', 'unavailable']).nullable().optional(),
@@ -1313,7 +1334,11 @@ export const ChatMetadataSchema = z.object({
   budgetMaxTokens: z.number().int().positive().nullable().optional(),
   /** Cap on wall-clock duration per run, in milliseconds. */
   budgetMaxWallClockMs: z.number().int().positive().nullable().optional(),
-  /** Optional spend cap in USD, evaluated against running spend from llm_logs. */
+  /**
+   * Optional spend cap in USD per run, checked against `runSpendUSD` (the
+   * estimated cost of the run's logged model calls). A model with no price
+   * data adds nothing to that figure, so the cap cannot bind on it.
+   */
   budgetEstimatedSpendCapUSD: z.number().positive().nullable().optional(),
 
   /** Cron expression. NULL = manual-only room. */
@@ -1343,6 +1368,12 @@ export const ChatMetadataSchema = z.object({
   runTurnsConsumed: z.number().int().nonnegative().nullable().optional(),
   /** Tokens consumed in the current/most-recent run (cache-read tokens excluded — see `budgetMaxTokens`). */
   runTokensConsumed: z.number().int().nonnegative().nullable().optional(),
+  /**
+   * Estimated USD spent in the current/most-recent run: the run's logged
+   * model calls priced by `estimateRunSpendUSD`. Maintained only while the
+   * room has a `budgetEstimatedSpendCapUSD`; reset to 0 at each run start.
+   */
+  runSpendUSD: z.number().nonnegative().nullable().optional(),
   /**
    * Bitmask of the per-run pacing milestones the Host has already announced
    * (bit 0 = halfway, bit 1 = near-end / 10% remaining). Reset to 0 at each
@@ -1514,7 +1545,17 @@ export const ChatMetadataBaseSchema = z.object({
   totalPromptTokens: z.number().default(0),
   /** Total completion/output tokens used in this chat */
   totalCompletionTokens: z.number().default(0),
-  /** Estimated total cost in USD for this chat */
+  /** Total input tokens served from a provider's prompt cache in this chat */
+  totalCacheReadTokens: z.number().default(0),
+  /** Total input tokens written into a provider's prompt cache in this chat */
+  totalCacheWriteTokens: z.number().default(0),
+  /**
+   * Estimated total cost in USD for this chat: every call made for it (turns,
+   * tool round-trips, memory, titles, summaries, the classifier…), cache reads
+   * and writes priced at their own rates. The token totals and this figure are
+   * written only by `accountLLMCall` (lib/services/usage-accounting.service.ts)
+   * and are patch-only on the chats table.
+   */
   estimatedCostUSD: z.number().nullable().optional(),
   /** Source of pricing data for cost estimate */
   priceSource: z.enum(['openrouter', 'registry', 'fallback', 'openrouter-estimate', 'unavailable']).nullable().optional(),
@@ -1695,6 +1736,7 @@ export const ChatMetadataBaseSchema = z.object({
   runPausedAccumMs: z.number().int().nonnegative().nullable().optional(),
   runTurnsConsumed: z.number().int().nonnegative().nullable().optional(),
   runTokensConsumed: z.number().int().nonnegative().nullable().optional(),
+  runSpendUSD: z.number().nonnegative().nullable().optional(),
   /** Per-run pacing-milestone bitmask (bit 0 = halfway, bit 1 = near-end). Reset to 0 at run start. See ChatMetadataSchema. */
   runMilestonesAnnounced: z.number().int().nonnegative().default(0),
   runDestructiveToolsAllowed: z.number().int().min(0).max(1).default(0),

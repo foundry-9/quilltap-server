@@ -12,8 +12,6 @@
 
 import path from 'path';
 import fs from 'fs/promises';
-import { Readable } from 'stream';
-import { pipeline } from 'stream/promises';
 import * as tar from 'tar';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/net/safe-fetch';
@@ -234,15 +232,17 @@ export async function installPackageFromRegistry(
     // 4. Extract the tarball, stripping the top-level `package/` directory.
     //    npm tarballs are gzipped and always contain a single top-level
     //    `package/` folder. The `tar` module handles gzip decompression
-    //    automatically.
-    const bufferStream = Readable.from(tarballBuffer);
-    await pipeline(
-      bufferStream,
-      tar.extract({
-        cwd: extractDir,
-        strip: 1,
-      }),
-    );
+    //    automatically, and takes the downloaded bytes as its input.
+    log.debug('Extracting package tarball', {
+      packageName,
+      bytes: tarballBuffer.byteLength,
+      extractDir,
+    });
+    await tar.extract({
+      input: tarballBuffer,
+      cwd: extractDir,
+      strip: 1,
+    });
 
     // 5. Verify the extraction produced something
     const entries = await fs.readdir(extractDir);

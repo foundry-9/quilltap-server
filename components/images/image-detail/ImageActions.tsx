@@ -6,6 +6,8 @@ import { Icon } from '@/components/ui/icon'
 interface ImageActionsProps {
   handleDownload: () => void
   handleCopyToClipboard: () => void
+  /** Given only where the picture can be shared; the control is hidden otherwise. */
+  handleShare?: (source: Element) => void
   handleSaveToGallery?: () => void
   savingToGallery?: boolean
   onClose: () => void
@@ -16,6 +18,7 @@ interface ImageActionsProps {
 export function ImageActions({
   handleDownload,
   handleCopyToClipboard,
+  handleShare,
   handleSaveToGallery,
   savingToGallery,
   onClose,
@@ -75,6 +78,20 @@ export function ImageActions({
         >
           <Icon name="copy" className="w-6 h-6" />
         </button>
+        {/* Share button */}
+        {handleShare && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              handleShare(e.currentTarget)
+            }}
+            className="p-2 qt-bg-overlay-btn hover:qt-bg-overlay-btn rounded-full qt-text-overlay transition-colors"
+            title="Share…"
+            aria-label="Share"
+          >
+            <Icon name="share" className="w-6 h-6" />
+          </button>
+        )}
         {/* Save to my gallery button */}
         {handleSaveToGallery && (
           <button

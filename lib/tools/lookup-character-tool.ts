@@ -6,7 +6,8 @@
  * conversations they have taken part in. Read-only; offered on the operator
  * surface only (see `lib/tools/handlers/brahma-lookup-handler.ts`).
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schema is the single source
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schema is the single source
  * of truth: `parameters` is derived via `zodToOpenAISchema(...)` and
  * `validateLookupCharacterInput` is a one-line `safeParse(...).success`
  * delegate.

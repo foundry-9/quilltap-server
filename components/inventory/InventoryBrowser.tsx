@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useMemo, useState } from 'react'
+import { compareTitles } from '@/lib/utils/title-sort'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 import { encodeInventoryContainer, type InventoryContainer } from '@/lib/inventory/container'
 import { folderCrumb } from '@/lib/inventory/folders'
@@ -30,7 +31,7 @@ import { useFolderBrowserState, useItemFolderHandlers } from '@/components/item-
 import type { InventoryListData } from './hooks/useInventoryListData'
 import type { InventoryItemActions } from './hooks/useInventoryItemActions'
 import { describeInventoryRefusal } from './hooks/useInventoryItemActions'
-import { InventoryItemRow, type InventoryRowEquip } from './inventory-item-row'
+import { InventoryItemRow, type InventoryRowEquip, type InventoryRowGive } from './inventory-item-row'
 import type { CarriedEntry } from '@/lib/hooks/use-inventory'
 
 type KindFilter = 'items' | 'kits' | 'archetypes'
@@ -49,6 +50,8 @@ export interface InventoryBrowserProps {
   showArchived: boolean
   onShowArchivedChange: (next: boolean) => void
   equip?: InventoryBrowserEquip
+  /** *Give to…* on a character's own objects — only in a chat, with someone else seated. */
+  give?: InventoryRowGive
   /** Cap the list's height (the dialog) instead of letting it grow (a card). */
   scrollList?: boolean
 }
@@ -76,6 +79,7 @@ export function InventoryBrowser({
   showArchived,
   onShowArchivedChange,
   equip,
+  give,
   scrollList = true,
 }: InventoryBrowserProps) {
   const isCharacterScope = container?.scope === 'character'
@@ -104,7 +108,7 @@ export function InventoryBrowser({
         if (term && !`${item.title ?? ''} ${item.name}`.toLowerCase().includes(term)) return false
         return true
       })
-      .sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name, undefined, { sensitivity: 'base' }))
+      .sort((a, b) => compareTitles(a.title || a.name, b.title || b.name))
   }, [items, search, isCharacterScope, showShared, canManage, kindFilter, equippedOnly, equip, carriedIds])
 
   const state = useFolderBrowserState({
@@ -221,6 +225,7 @@ export function InventoryBrowser({
           manageable={canManage(item)}
           actions={rowActions}
           equip={rowEquip(item)}
+          give={give}
           selection={selectMode ? { selected: selectedIds.has(item.id), onToggle: state.toggleSelected } : undefined}
           folderCrumb={searching && item.folder ? folderCrumb(item.folder) : null}
         />

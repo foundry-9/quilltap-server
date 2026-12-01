@@ -146,11 +146,7 @@ export async function regenerateMessageAsSwipe({
   const userCharacter = { name: resolvedIdentity.name, description: resolvedIdentity.description }
   const { participantCharacters } = await loadAllParticipantData(repos, chat, character)
   const chatSettings = await repos.chatSettings.findByUserId(userId)
-  const roleplayTemplate = await getRoleplayTemplate(
-    repos,
-    chat,
-    chatSettings ? { defaultRoleplayTemplateId: chatSettings.defaultRoleplayTemplateId ?? undefined } : null
-  )
+  const roleplayTemplate = await getRoleplayTemplate(repos, chat)
 
   // Context = everything strictly before the message being regenerated. Sibling
   // swipes share the original's timestamp, so a strict `<` also drops them.

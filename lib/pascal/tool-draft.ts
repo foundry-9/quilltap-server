@@ -31,6 +31,7 @@ import {
   MAX_TRIGGER_PHRASE_LENGTH,
   MAX_DESCRIPTION_LENGTH,
   MAX_EFFECTS,
+  MAX_FILE_FOLDER_LENGTH,
   MAX_LLM_OUTPUT_CEILING,
   MAX_LLM_PROMPT_LENGTH,
   MAX_MESSAGE_LENGTH,
@@ -41,6 +42,7 @@ import {
   ORDERING_KEYS,
   QtapCustomToolSchema,
   collectUnknownKeys,
+  fileFolderProblems,
   isInventoryRef,
   isParamRef,
   isStateRef,
@@ -49,8 +51,10 @@ import {
   scanPlaceholders,
   valueTypeOf,
   wardrobeGestureProblems,
+  type FileEffectStore,
   type InventoryEffectAction,
   type InventoryRef,
+  type LlmResearchReach,
   type WardrobeEffectAction,
   type WardrobeEffectMode,
   type WardrobeItemType,
@@ -280,11 +284,11 @@ export interface DraftEffect {
     | { kind: 'verbatim'; when: EffectCondition };
   /**
    * Which half is active: a value write, a wardrobe gesture, an inventory
-   * gesture, or a log line. All halves are always present on the draft so
+   * gesture, a log line, or a filing. All halves are always present on the draft so
    * switching kind in the form loses nothing until save; only the active half
    * is emitted.
    */
-  kind: 'write' | 'wardrobe' | 'inventory' | 'log';
+  kind: 'write' | 'wardrobe' | 'inventory' | 'log' | 'file';
   /** The target verbatim: `state.…` or `metadata.…`. */
   target: string;
   /** How `value` serializes: a JSON number, a JSON boolean, or an expression string. */
@@ -297,8 +301,27 @@ export interface DraftEffect {
   inventory: DraftInventoryGesture;
   /** The log line's template (like an outcome message). Trimmed on save. */
   log: string;
+  /** The filing's fields. */
+  file: DraftFileGesture;
   /** Operator intervention: false hides this effect from the hold dialog. Absent = shown. */
   intervene?: boolean;
+}
+
+/**
+ * A filing, form-shaped. `folder` is literal; `title` and `content` are
+ * templates like a log line. Folder and title are trimmed on save; content
+ * is emitted as written (Markdown may mean its whitespace).
+ */
+export interface DraftFileGesture {
+  store: FileEffectStore;
+  folder: string;
+  title: string;
+  content: string;
+}
+
+/** The empty filing half every draft effect carries. */
+export function emptyDraftFileGesture(): DraftFileGesture {
+  return { store: 'project', folder: '', title: '', content: '' };
 }
 
 /** An Inventory gesture, form-shaped. `equip` is emitted only on pick_up, and only when false. */
@@ -340,6 +363,7 @@ export function newDraftEffect(kind: DraftEffect['kind'] = 'write'): DraftEffect
     wardrobe: emptyDraftWardrobeGesture(),
     inventory: emptyDraftInventoryGesture(),
     log: '',
+    file: emptyDraftFileGesture(),
   };
 }
 
@@ -419,6 +443,8 @@ export interface ToolDraft {
   llmErrorMessage: string;
   /** Loose numeric text for `llm.maxOutput`; '' means the default cap. */
   llmMaxOutput: string;
+  /** `llm.research`: 'none' = the plain consult (no key emitted). Kept even while disabled. */
+  llmResearch: 'none' | LlmResearchReach;
   /** Side effects, in application order. Empty = no `effects` key emitted. */
   effects: DraftEffect[];
   /** Ordered; the last entry is always the catch-all. */
@@ -472,6 +498,7 @@ export function newDraft(): ToolDraft {
     llmPrompt: '',
     llmErrorMessage: '',
     llmMaxOutput: '',
+    llmResearch: 'none',
     effects: [],
     outcomes: [
       { id: nextDraftId('outcome'), catchAll: false, conditions: [], state: 'success', message: '', brief: '' },
@@ -737,6 +764,7 @@ function effectToDraft(effect: CustomToolEffect): DraftEffect {
       },
       inventory: emptyDraftInventoryGesture(),
       log: '',
+      file: emptyDraftFileGesture(),
       ...flag,
     };
   }
@@ -753,6 +781,7 @@ function effectToDraft(effect: CustomToolEffect): DraftEffect {
       wardrobe: emptyDraftWardrobeGesture(),
       inventory: { action, items: items.length > 0 ? [...items] : [''], equip: equip !== false },
       log: '',
+      file: emptyDraftFileGesture(),
       ...flag,
     };
   }
@@ -768,6 +797,24 @@ function effectToDraft(effect: CustomToolEffect): DraftEffect {
       wardrobe: emptyDraftWardrobeGesture(),
       inventory: emptyDraftInventoryGesture(),
       log: effect.log,
+      file: emptyDraftFileGesture(),
+      ...flag,
+    };
+  }
+
+  if (effect.file) {
+    const { store, folder, title, content } = effect.file;
+    return {
+      id: nextDraftId('effect'),
+      when,
+      kind: 'file',
+      target: '',
+      valueKind: 'expression',
+      value: '',
+      wardrobe: emptyDraftWardrobeGesture(),
+      inventory: emptyDraftInventoryGesture(),
+      log: '',
+      file: { store, folder, title, content },
       ...flag,
     };
   }
@@ -787,6 +834,7 @@ function effectToDraft(effect: CustomToolEffect): DraftEffect {
     wardrobe: emptyDraftWardrobeGesture(),
     inventory: emptyDraftInventoryGesture(),
     log: '',
+    file: emptyDraftFileGesture(),
     ...flag,
   };
 }
@@ -858,6 +906,19 @@ function effectFromDraft(effect: DraftEffect): CustomToolEffect {
     return {
       ...(when !== undefined ? { when } : {}),
       log: effect.log.trim(),
+      ...flag,
+    } as CustomToolEffect;
+  }
+
+  if (effect.kind === 'file') {
+    return {
+      ...(when !== undefined ? { when } : {}),
+      file: {
+        store: effect.file.store,
+        folder: effect.file.folder.trim(),
+        title: effect.file.title.trim(),
+        content: effect.file.content,
+      },
       ...flag,
     } as CustomToolEffect;
   }
@@ -996,6 +1057,7 @@ export function draftFromDefinition(raw: unknown): ToolDraft | null {
     llmPrompt: definition.llm?.prompt ?? '',
     llmErrorMessage: definition.llm?.errorMessage ?? '',
     llmMaxOutput: definition.llm?.maxOutput === undefined ? '' : numberText(definition.llm.maxOutput),
+    llmResearch: definition.llm?.research ?? 'none',
     effects: (definition.effects ?? []).map(effectToDraft),
     outcomes: definition.outcomes.map(outcomeToDraft),
     schemaValue:
@@ -1245,6 +1307,7 @@ export function definitionFromDraft(draft: ToolDraft): Record<string, unknown> {
     // Omitted while blank — the default cap is the runtime's, not the file's.
     const maxOutput = parseNumberText(draft.llmMaxOutput);
     if (Number.isFinite(maxOutput)) llm.maxOutput = maxOutput;
+    if (draft.llmResearch !== 'none') llm.research = draft.llmResearch;
     doc.llm = llm;
   }
 
@@ -1314,11 +1377,23 @@ export interface DraftIssue {
     | { section: 'parameter'; id: string; field: 'name' | 'default' | 'min' | 'max' }
     | { section: 'roll'; field?: 'dice' | 'inventory' | 'min' | 'max' | 'multiplier' | 'offset' }
     | { section: 'llm'; field: 'prompt' | 'errorMessage' | 'maxOutput' }
-    | { section: 'effect'; id: string; field?: 'log' }
+    | { section: 'effect'; id: string; field?: 'log' | 'folder' | 'title' | 'content' }
     | { section: 'outcome'; id: string; conditionId?: string }
     | { section: 'message'; id: string }
     | { section: 'brief'; id: string };
   message: string;
+}
+
+/**
+ * The issues of one severity whose place `where` accepts — how each section
+ * of the Workbench form finds its own, in the order `validateDraft` gave them.
+ */
+export function issuesAt(
+  issues: readonly DraftIssue[],
+  severity: DraftIssue['severity'],
+  where: (place: DraftIssue['where']) => boolean
+): DraftIssue[] {
+  return issues.filter((issue) => issue.severity === severity && where(issue.where));
 }
 
 const err = (where: DraftIssue['where'], message: string): DraftIssue => ({ severity: 'error', where, message });
@@ -1853,6 +1928,40 @@ function validateGateGroup(conditions: DraftGateCondition[], issues: DraftIssue[
 }
 
 /**
+ * A filing's draft check: the folder by {@link fileFolderProblems} (the one
+ * statement of its rules) and its cap, the title and content as a log line is
+ * checked — present, within the message cap, placeholders audited alike.
+ */
+function validateDraftFiling(effect: DraftEffect, draft: ToolDraft, issues: DraftIssue[]): void {
+  const folderWhere: DraftIssue['where'] = { section: 'effect', id: effect.id, field: 'folder' };
+  const folder = effect.file.folder.trim();
+  if (folder === '') {
+    issues.push(err(folderWhere, 'a filing needs a folder to put the document in'));
+  } else {
+    if (folder.length > MAX_FILE_FOLDER_LENGTH) {
+      issues.push(err(folderWhere, `a folder is at most ${MAX_FILE_FOLDER_LENGTH} characters`));
+    }
+    for (const problem of fileFolderProblems(folder)) issues.push(err(folderWhere, problem));
+  }
+
+  const templates = [
+    { field: 'title', text: effect.file.title.trim(), blank: 'a filing needs a title' },
+    { field: 'content', text: effect.file.content, blank: 'a filing needs some content to file' },
+  ] as const;
+  for (const { field, text, blank } of templates) {
+    const where: DraftIssue['where'] = { section: 'effect', id: effect.id, field };
+    if (text.trim() === '') {
+      issues.push(err(where, blank));
+      continue;
+    }
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      issues.push(err(where, `a filing's ${field} is at most ${MAX_MESSAGE_LENGTH} characters`));
+    }
+    auditPlaceholders(text, where, draft, issues, { llm: 'warn-if-disabled', allowState: true });
+  }
+}
+
+/**
  * The side effects' audit — the same rules `validateEffects` enforces at load
  * time, said beside the row instead of on a rejection badge: the target
  * parses (underscore guard included), an expression parses and names only
@@ -1897,6 +2006,11 @@ function validateDraftEffects(draft: ToolDraft, issues: DraftIssue[]): void {
         }
         auditPlaceholders(line, logWhere, draft, issues, { llm: 'warn-if-disabled', allowState: true });
       }
+      continue;
+    }
+
+    if (effect.kind === 'file') {
+      validateDraftFiling(effect, draft, issues);
       continue;
     }
 
@@ -2076,6 +2190,57 @@ export function reseatOperandForComparator<O extends ConditionOperand>(
     return { kind: 'string', text: operand.kind === 'number' ? operand.text : '' };
   }
   return operand;
+}
+
+/** The comparators a test of a known type may use: equality alone (a boolean, an Inventory state). */
+export const EQUALITY_COMPARATORS: readonly ComparatorKey[] = ['eq', 'neq'];
+/** Ordering and equality — a number cannot contain. */
+export const NUMERIC_COMPARATORS: readonly ComparatorKey[] = ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'];
+/** Equality and containment — text cannot be ordered. */
+export const TEXT_COMPARATORS: readonly ComparatorKey[] = ['eq', 'neq', 'contains', 'ncontains'];
+
+/**
+ * The comparators a chip offers for a subject of `type`; `null` (a type
+ * unknowable at authoring time) offers every one.
+ */
+export function comparatorsForType(type: ValueType | null): readonly ComparatorKey[] {
+  if (type === 'string') return TEXT_COMPARATORS;
+  if (type === 'boolean') return EQUALITY_COMPARATORS;
+  if (type === 'number') return NUMERIC_COMPARATORS;
+  return COMPARATOR_KEYS;
+}
+
+/**
+ * An Inventory state test made legal: = or ≠ (anything else becomes =),
+ * against one of the four states — a literal that is not one becomes
+ * `equipped`. A parameter reference is left alone.
+ */
+export function legalInventoryStateTest<O extends ConditionOperand>(
+  comparator: ComparatorKey,
+  operand: O
+): { comparator: ComparatorKey; operand: O | Extract<LiteralOperand, { kind: 'string' }> } {
+  const nextComparator: ComparatorKey = comparator === 'neq' ? 'neq' : 'eq';
+  const valid =
+    operand.kind === 'string' && (INVENTORY_STATE_VALUES as readonly string[]).includes(operand.text);
+  if (valid || operand.kind === 'param') return { comparator: nextComparator, operand };
+  return { comparator: nextComparator, operand: { kind: 'string', text: 'equipped' } };
+}
+
+/**
+ * A numeric test made legal: containment becomes `fallback.comparator`, and
+ * a text or true/false literal becomes a number — `fallback.text` when one is
+ * given, else the text it carried (a boolean starts blank). References are
+ * left alone.
+ */
+export function legalNumberTest<O extends ConditionOperand>(
+  comparator: ComparatorKey,
+  operand: O,
+  fallback: { comparator: ComparatorKey; text?: string }
+): { comparator: ComparatorKey; operand: O | Extract<LiteralOperand, { kind: 'number' }> } {
+  const nextComparator = CONTAINMENT_KEYS.has(comparator) ? fallback.comparator : comparator;
+  if (operand.kind !== 'string' && operand.kind !== 'boolean') return { comparator: nextComparator, operand };
+  const text = fallback.text ?? (operand.kind === 'string' ? operand.text : '');
+  return { comparator: nextComparator, operand: { kind: 'number', text } };
 }
 
 /** Identity of a gate chip for duplicate detection, within its group: key + comparator. */
@@ -2407,6 +2572,11 @@ export function renameParameterEverywhere(draft: ToolDraft, from: string, to: st
     effects: draft.effects.map((effect) => ({
       ...effect,
       log: effect.log.replace(placeholder, `{{params.${to}}}`),
+      file: {
+        ...effect.file,
+        title: effect.file.title.replace(placeholder, `{{params.${to}}}`),
+        content: effect.file.content.replace(placeholder, `{{params.${to}}}`),
+      },
       wardrobe: {
         ...effect.wardrobe,
         items: effect.wardrobe.items.map((item) => item.replace(placeholder, `{{params.${to}}}`)),
@@ -2463,6 +2633,15 @@ export function findParameterReferences(draft: ToolDraft, name: string): string[
   draft.effects.forEach((effect, index) => {
     if (effect.kind === 'log') {
       if (paramPlaceholderPattern(name).test(effect.log)) sites.push(`effect ${index + 1}: the log line renders it`);
+      return;
+    }
+    if (effect.kind === 'file') {
+      if (paramPlaceholderPattern(name).test(effect.file.title)) {
+        sites.push(`effect ${index + 1}: the filing's title renders it`);
+      }
+      if (paramPlaceholderPattern(name).test(effect.file.content)) {
+        sites.push(`effect ${index + 1}: the filing's content renders it`);
+      }
       return;
     }
     if (effect.kind !== 'wardrobe') return;

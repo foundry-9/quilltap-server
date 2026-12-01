@@ -2,7 +2,8 @@
 
 import { useId } from 'react'
 import { SettingsCard } from '@/components/ui/SettingsCard'
-import type { ChatSettings, CheapLLMSettings as CheapLLMSettingsType, ConnectionProfile, CheapLLMStrategy, EmbeddingProvider } from './types'
+import { ProfileOption } from '@/components/ui/ProfileOption'
+import type { ChatSettings, CheapLLMSettings as CheapLLMSettingsType, ConnectionProfile, CheapLLMStrategy } from './types'
 
 export interface CheapLLMSettingsProps {
   settings: ChatSettings
@@ -32,10 +33,10 @@ export function CheapLLMSettings({
       <div className="space-y-4">
         {/* Strategy Selection */}
         <div>
-          <label className="block qt-text-label mb-2">
+          <span id={`${id}-strategy`} className="block qt-text-label mb-2">
             Strategy
-          </label>
-          <div className="space-y-2">
+          </span>
+          <div className="space-y-2" role="radiogroup" aria-labelledby={`${id}-strategy`}>
             {[
               { value: 'USER_DEFINED' as CheapLLMStrategy, label: 'User Defined', description: 'Use the profile you select below' },
               { value: 'PROVIDER_CHEAPEST' as CheapLLMStrategy, label: 'Provider Cheapest', description: 'Automatically use the cheapest model from current provider' },
@@ -79,14 +80,9 @@ export function CheapLLMSettings({
               className="qt-select"
             >
               <option value="">Select a profile...</option>
-              {connectionProfiles.map((profile) => {
-                const hasApiKey = Boolean(profile.apiKey)
-                return (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name} ({profile.provider} • {profile.modelName}){!hasApiKey ? ' ⚠️ No API Key' : ''}
-                  </option>
-                )
-              })}
+              {connectionProfiles.map((profile) => (
+              <ProfileOption key={profile.id} profile={profile} />
+            ))}
             </select>
             {connectionProfiles.length === 0 && !loadingProfiles && (
               <p className="mt-1 qt-text-xs qt-text-warning">
@@ -112,14 +108,9 @@ export function CheapLLMSettings({
             className="qt-select"
           >
             <option value="">Not set</option>
-            {connectionProfiles.map((profile) => {
-              const hasApiKey = Boolean(profile.apiKey)
-              return (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} ({profile.provider} • {profile.modelName}){!hasApiKey ? ' ⚠️ No API Key' : ''}
-                </option>
-              )
-            })}
+            {connectionProfiles.map((profile) => (
+              <ProfileOption key={profile.id} profile={profile} />
+            ))}
           </select>
         </div>
 
@@ -142,14 +133,9 @@ export function CheapLLMSettings({
             className="qt-select"
           >
             <option value="">Use the cheap LLM</option>
-            {connectionProfiles.map((profile) => {
-              const hasApiKey = Boolean(profile.apiKey)
-              return (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} ({profile.provider} • {profile.modelName}){!hasApiKey ? ' ⚠️ No API Key' : ''}
-                </option>
-              )
-            })}
+            {connectionProfiles.map((profile) => (
+              <ProfileOption key={profile.id} profile={profile} />
+            ))}
           </select>
         </div>
 
@@ -190,41 +176,6 @@ export function CheapLLMSettings({
             </div>
           </div>
         </label>
-
-        {/* Embedding Provider */}
-        <div>
-          <label className="block qt-text-label mb-2">
-            Embedding Provider
-          </label>
-          <div className="space-y-2">
-            {[
-              { value: 'SAME_PROVIDER' as EmbeddingProvider, label: 'Same Provider', description: 'Use embeddings from the same provider as the cheap LLM' },
-              { value: 'OPENAI' as EmbeddingProvider, label: 'OpenAI', description: 'Use OpenAI for embeddings' },
-              { value: 'LOCAL' as EmbeddingProvider, label: 'Local', description: 'Use local Ollama embeddings' },
-            ].map((provider) => (
-              <label
-                key={provider.value}
-                className="flex items-start gap-3 p-3 border qt-border-default rounded qt-hover-accent cursor-pointer transition-colors"
-              >
-                <input
-                  type="radio"
-                  name="embeddingProvider"
-                  value={provider.value}
-                  checked={settings?.cheapLLMSettings.embeddingProvider === provider.value}
-                  onChange={() => onUpdate({ embeddingProvider: provider.value })}
-                  disabled={saving}
-                  className="mt-1"
-                />
-                <div className="flex-1">
-                  <div className="font-medium text-sm">{provider.label}</div>
-                  <div className="qt-text-xs">
-                    {provider.description}
-                  </div>
-                </div>
-              </label>
-            ))}
-          </div>
-        </div>
 
         {/* Embedding profile is managed globally via Embedding Profiles — the default profile is always used */}
       </div>

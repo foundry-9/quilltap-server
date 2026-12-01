@@ -3,7 +3,8 @@
  * `/api/v1/mount-points` API: folder rows and navigation, the ⋮ menu gated
  * by the store's capabilities and the row (hard links), rename through the
  * item route's PATCH, a recursive folder delete after a confirmation, and a
- * move through the destination dialog, and pick mode (Document Mode's picker).
+ * move through the destination dialog, pick mode (Document Mode's picker),
+ * and Share…, offered only where the shell (or the browser) can share.
  */
 
 import React from 'react'
@@ -18,6 +19,11 @@ jest.mock('@/components/providers/workspace-provider', () => ({ useWorkspaceOpti
 jest.mock('@/components/document-browser/DocumentViewer', () => ({
   DocumentViewerModal: () => null,
   downloadDocument: jest.fn(),
+  documentShareRequest: (entry: { mountPointId: string; relativePath: string; fileName: string }) => ({
+    url: `/api/v1/mount-points/${entry.mountPointId}/files/${entry.relativePath}?raw=1`,
+    filename: entry.fileName,
+    mimeType: 'text/markdown',
+  }),
 }))
 
 const T = '2026-10-31T00:00:00.000Z'
@@ -113,6 +119,30 @@ describe('DocumentStoreBrowser', () => {
     const linked = openMenu('Actions for chapter-one.md')
     expect(within(linked).getByRole('menuitem', { name: 'Where else this appears…' })).toBeInTheDocument()
     expect(within(linked).getByRole('menuitem', { name: 'Unlink from its twins' })).toBeInTheDocument()
+  })
+
+  it('offers no Share… where nothing can share', async () => {
+    await renderBrowser()
+    const menu = openMenu('Actions for notes.md')
+    expect(within(menu).getByRole('menuitem', { name: 'Download' })).toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: 'Share…' })).toBeNull()
+  })
+
+  it('offers Share… under the shell and hands it the bytes Download fetches', async () => {
+    const share = jest.fn(async (_payload: QuilltapSharePayload) => ({ ok: true }))
+    window.quilltap = { share } as unknown as NonNullable<Window['quilltap']>
+    try {
+      await renderBrowser()
+      fireEvent.click(within(openMenu('Actions for notes.md')).getByRole('menuitem', { name: 'Share…' }))
+
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+      expect(share.mock.calls[0][0]).toMatchObject({
+        title: 'notes.md',
+        files: [{ filename: 'notes.md', url: '/api/v1/mount-points/store-a/files/notes.md?raw=1' }],
+      })
+    } finally {
+      delete window.quilltap
+    }
   })
 
   it('renames a file in place through the item route', async () => {

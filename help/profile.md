@@ -6,62 +6,68 @@ url: /profile
 
 > **[Open this page in Quilltap](/profile)**
 
-Your profile page is your personal account hub where you can manage your account information and customize how you appear throughout Quilltap.
+The Profile page holds your personal details: the name and email stored for you, your profile picture, some read-only facts about your account, and the location of Quilltap's data folder on disk. Quilltap is built for one person per installation, so there is no login, no password and no sign-up. The profile describes you, the person using this instance.
 
-## What's on Your Profile?
+## How to open it
 
-Your profile page contains three main sections:
+Open **Profile** (your profile picture at the bottom of the navigation rail) and choose **Profile**. The page also opens at `/profile`.
 
-### Profile Settings (Editable)
+## What is on the page
 
-The top section allows you to customize your personal information:
+The page has three cards, from top to bottom.
 
-- **Display Name** - The name shown throughout the application when you interact with content
-- **Email Address** - Your account email, which may be used for account recovery
-- **Profile Avatar** - A visual representation of you displayed in the app interface
+### Profile Settings (you can edit this)
 
-### Account Information (Read-Only)
+- **Display Name**: the name stored for you.
+- **Email Address**: the email address stored for you.
+- **Avatar**: your profile picture. Click the pencil button on it, or **Change avatar**, to pick one.
+- **Save Changes**: saves the name and email. The avatar is saved as soon as you choose it.
 
-The middle section shows system information about your account:
+See [Profile Settings](profile-settings.md) for the details.
 
-- **User ID** - Your unique account identifier (with copy-to-clipboard button)
-- **Username** - Your login username
-- **Account Created** - The date and time your account was created
-- **Last Updated** - The date and time your profile was last modified
+### Account Information (read-only)
+
+- **User ID**, with a copy button
+- **Username**
+- **Account Created**
+- **Last Updated**
+
+See [Account Information](account-information.md).
 
 ### Data Directory
 
-The bottom section shows where Quilltap stores your data:
+This card shows where Quilltap keeps your data, files and logs on disk:
 
-- **Location** - The full path to your data directory (with copy-to-clipboard button)
-- **Configuration** - Shows whether the path is from an environment variable or platform default
-- **Platform** - Your operating system (macOS, Windows, Linux, or Docker)
-- **Open in File Browser** - Button to open the directory in your system's file browser (not available in Docker environments)
+- **Location**: the full folder path, with a copy button.
+- **Configuration**: how that path was chosen, such as an environment variable or the default for your operating system.
+- **Platform**: macOS, Windows, Linux or Docker.
+- **Open in File Browser**: opens the folder in Finder, File Explorer or your file manager. This button is not available in Docker, because the folder is on the host machine, not inside the container. In that case the card explains how to find it from the host, using the folder you mounted when you started the container.
 
-## Accessing Your Profile
+If the card cannot load, it says "Unable to load data directory information".
 
-To access your profile page, look for the profile menu in the top navigation or footer of the app. Your profile page can typically be found at `/profile` within the app.
+To learn what is inside the folder and how to move or back it up, see [Data Directory](data-directory.md).
 
-## Why Update Your Profile?
+## Why bother filling it in?
 
-**Display Name** - Keeping this updated helps you maintain consistency throughout Quilltap. Your name appears when you create characters, upload files, and participate in the system.
+Quilltap uses your display name as a fallback name for you in a few places. For example, the Home page greets you by it, and a chat exported as Markdown uses it for your messages when no other name applies. Characters you play in a chat have their own names, so changing your display name does not rename them.
 
-**Email Address** - An up-to-date email ensures you can recover your account if needed and receive important account notifications.
+## If something goes wrong
 
-**Avatar Image** - A profile picture personalizes your account and makes your identity instantly recognizable in the application.
+**The page shows an error such as "Failed to load profile".** Click **Return to Home** and try again. If it keeps happening, check the log files in the data directory (see [Data Directory](data-directory.md)).
 
-## Getting Help
+**Open in File Browser does nothing, or is missing.** It is missing in Docker. On other systems, the folder opens on the machine where Quilltap runs, which may not be the computer in front of you if you reach Quilltap over a network.
 
-For more details about editing your profile settings, see [Profile Settings](profile-settings.md).
-
-For information about viewing your account details, see [Account Information](account-information.md).
-
-For more information about avatars, see [Choosing a Profile Avatar](profile-avatar.md).
-
-For details about your data directory and storage, see [Data Directory](data-directory.md).
+**I want to change my username.** You cannot. See [Account Information](account-information.md).
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/profile")`
+
+## Related Pages
+
+- [Profile Settings](profile-settings.md) — edit your name, email and avatar
+- [Choosing a Profile Avatar](profile-avatar.md) — pick, upload or generate a picture
+- [Account Information](account-information.md) — the read-only account details
+- [Data Directory](data-directory.md) — where your data lives on disk

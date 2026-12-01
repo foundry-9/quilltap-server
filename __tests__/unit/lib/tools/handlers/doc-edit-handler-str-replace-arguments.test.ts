@@ -103,9 +103,9 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
 }));
 
 jest.mock('@/lib/repositories/factory', () => {
-  const characters = { findById: jest.fn() };
+  const characters = { findById: jest.fn(), findByStorePointerRaw: jest.fn().mockResolvedValue(null) };
   const chats = { findById: jest.fn() };
-  const docMountBlobs = { create: jest.fn(), deleteByMountPointAndPath: jest.fn(), findByMountPointAndPath: jest.fn() };
+  const docMountBlobs = { create: jest.fn(), findByMountPointAndPath: jest.fn() };
   const docMountPoints = { findById: jest.fn(), refreshStats: jest.fn().mockResolvedValue(undefined) };
   const docMountFileLinks = {
     findByMountPointAndPath: jest.fn().mockResolvedValue(null),

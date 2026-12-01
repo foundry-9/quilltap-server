@@ -3,18 +3,18 @@
 /**
  * useBrahmaConsoleStreaming
  *
- * Server-Sent Events streaming for Brahma Console messages. A single,
- * character-less stream: content chunks, live reasoning ("thinking") chunks, a
- * tool-execution status indicator, a `done` event, and errors. No turn/chain/
- * navigation events (those belong to the multi-character Help Chat loop).
+ * Server-Sent Events streaming for Brahma Console (and Calliope) messages. A
+ * single, character-less frame stream (`lib/chat/stream-frames.ts`): content
+ * chunks, live reasoning ("thinking") chunks, tool calls, a tool-execution
+ * status indicator, a `done` frame, and errors. No turn/chain/navigation
+ * frames (those belong to the multi-character Help Chat loop).
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react'
 import {
-  applyAgentStreamEvent,
+  applyToolCallFrame,
   EMPTY_AGENT_TOOL_CALL_STATE,
-  parseAgentSseLine,
-  splitSseBuffer,
+  readFrameStream,
   type AgentStreamToolCall,
   type AgentToolCallState,
 } from '@/components/agent-stream/parse-agent-stream'
@@ -75,7 +75,7 @@ export function useBrahmaConsoleStreaming({ chatId, onMessageComplete, apiBase =
   })
   const abortRef = useRef<AbortController | null>(null)
   // Live tool-call accumulator (calls + the current batch's base offset; see
-  // parse-agent-stream). A ref avoids stale-closure races as events arrive
+  // parse-agent-stream). A ref avoids stale-closure races as frames arrive
   // faster than React can flush state.
   const toolStateRef = useRef<AgentToolCallState>(EMPTY_AGENT_TOOL_CALL_STATE)
   // Latest cumulative reasoning, read when a tool batch arrives to mark it.
@@ -118,92 +118,85 @@ export function useBrahmaConsoleStreaming({ chatId, onMessageComplete, apiBase =
         throw new Error(errorData.error || `HTTP ${res.status}`)
       }
 
-      const reader = res.body?.getReader()
-      if (!reader) throw new Error('No response body')
-
-      const decoder = new TextDecoder()
-      let buffer = ''
       let currentContent = ''
 
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
+      const outcome = await readFrameStream(res, (frame) => {
+        // Tool batch detected / tool result — pending entries appear so the
+        // operator sees the query before its rows land, then settle.
+        const nextToolState = applyToolCallFrame(toolStateRef.current, frame)
+        if (nextToolState !== toolStateRef.current) {
+          const isNewBatch = frame.kind === 'toolsDetected'
+          const mark: StreamingToolBatchMark = {
+            reasoningLength: reasoningRef.current.length,
+            toolIndex: nextToolState.batchBase,
+          }
+          toolStateRef.current = nextToolState
+          setState(prev => ({
+            ...prev,
+            streamingToolCalls: nextToolState.toolCalls,
+            streamingToolBatchMarks: isNewBatch
+              ? [...prev.streamingToolBatchMarks, mark]
+              : prev.streamingToolBatchMarks,
+          }))
+        }
 
-        const split = splitSseBuffer(buffer, decoder.decode(value, { stream: true }))
-        buffer = split.rest
-
-        for (const line of split.lines) {
-          const event = parseAgentSseLine(line)
-          if (!event) continue
-
-          // Content chunk
-          if (typeof event.content === 'string' && event.content) {
-            currentContent += event.content
+        switch (frame.kind) {
+          case 'content': {
+            if (!frame.text) return
+            currentContent += frame.text
             setState(prev => ({
               ...prev,
               isExecutingTools: false,
               streamingContent: currentContent,
             }))
+            return
           }
 
-          // Reasoning ("thinking") chunk — cumulative chain so far; replace,
-          // not append. Left intact across tool-execution status so the
-          // chain stays visible between turns. DISPLAY ONLY.
-          if (typeof event.reasoning === 'string') {
-            const reasoning = event.reasoning
+          // Reasoning ("thinking") — cumulative chain so far; replace, not
+          // append. Left intact across tool-execution status so the chain
+          // stays visible between turns. DISPLAY ONLY.
+          case 'reasoning': {
+            const reasoning = frame.text
             reasoningRef.current = reasoning
             setState(prev => ({ ...prev, streamingReasoning: reasoning }))
-          }
-
-          // Tool batch detected / tool result — pending entries appear so the
-          // operator sees the query before its rows land, then settle.
-          const nextToolState = applyAgentStreamEvent(toolStateRef.current, event)
-          if (nextToolState !== toolStateRef.current) {
-            const isNewBatch = typeof event.toolsDetected === 'number'
-            const mark: StreamingToolBatchMark = {
-              reasoningLength: reasoningRef.current.length,
-              toolIndex: nextToolState.batchBase,
-            }
-            toolStateRef.current = nextToolState
-            setState(prev => ({
-              ...prev,
-              streamingToolCalls: nextToolState.toolCalls,
-              streamingToolBatchMarks: isNewBatch
-                ? [...prev.streamingToolBatchMarks, mark]
-                : prev.streamingToolBatchMarks,
-            }))
+            return
           }
 
           // Tool execution status — clear stale streamed text, show "working"
-          if (event.status) {
+          case 'status':
             currentContent = ''
             setState(prev => ({
               ...prev,
               isExecutingTools: true,
               streamingContent: '',
             }))
-          }
+            return
 
-          // Done — persisted message ready; reload the transcript. The reloaded
-          // transcript carries the settled tool cards, so the live ones clear.
-          if (event.done) {
-            const messageId = typeof event.messageId === 'string' ? event.messageId : null
+          // Done — persisted message ready; reload the transcript. The
+          // reloaded transcript carries the settled tool cards, so the live
+          // ones clear.
+          case 'done': {
+            const messageId = frame.messageId
             currentContent = ''
             toolStateRef.current = EMPTY_AGENT_TOOL_CALL_STATE
             setState(prev => ({ ...prev, streamingContent: '', streamingReasoning: '', streamingToolCalls: [], streamingToolBatchMarks: [] }))
             if (messageId) {
               onMessageCompleteRef.current?.(messageId)
             }
-          }
-
-          // Error
-          if (event.error) {
-            const message = String(event.error)
-            setState(prev => ({ ...prev, error: message, isStreaming: false, streamingReasoning: '', streamingToolCalls: [], streamingToolBatchMarks: [] }))
             return
           }
+
+          case 'error': {
+            const message = frame.message
+            setState(prev => ({ ...prev, error: message, isStreaming: false, streamingReasoning: '', streamingToolCalls: [], streamingToolBatchMarks: [] }))
+            return true
+          }
+
+          default:
+            return
         }
-      }
+      })
+      if (outcome === 'stopped') return
 
       // Stream closed
       setState(prev => ({ ...prev, isStreaming: false, streamingContent: '', streamingReasoning: '', streamingToolCalls: [], streamingToolBatchMarks: [] }))

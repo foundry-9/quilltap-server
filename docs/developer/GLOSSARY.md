@@ -1,0 +1,37 @@
+# Glossary
+
+The house names for Quilltap's features, with their routes, settings links and code locations, and the staff senders that speak in a chat. [CLAUDE.md](../../CLAUDE.md) carries the short form of the names table.
+
+## Feature names (UI route · settings)
+
+| Name | What it is |
+|---|---|
+| **The Salon** | chat interface — `/salon` |
+| **Aurora** | characters UI (`/aurora`) + roleplay templates (`/settings?tab=templates`) |
+| **Prospero** | agentic / tool-use systems — `/prospero`; `/settings?tab=system` |
+| **The Scriptorium** | external document stores / mountable knowledge — `/scriptorium` (API stays `/api/v1/mount-points`) |
+| **The Foundry** | the Settings page (`/settings`: ten groups, search, persona lenses — registry `lib/settings/registry.ts`) + architecture, plugins, packages; personas from `lib/foundry/subsystem-defaults.ts` |
+| **Calliope** | UX/UI + themes — `/settings?tab=appearance`; the Atelier (theme editor, `/calliope`); and **Calliope herself**, the Atelier's assistant — a console persona (`chatType: 'calliope'`, one conversation per theme draft via `chats.themeDraftId`) who reads a draft and *proposes* changes the author tries, keeps or discards. Not a Carina answerer: she takes no inline calls. Code in `lib/services/calliope/`, `lib/calliope/`, `lib/themes/assist/`, `components/theme-editor/calliope/`; API `/api/v1/calliope`; settings `/settings?section=calliope` |
+| **The Commonplace Book** | character memory (self-managed RAG) — `/settings?tab=memory` |
+| **The Lantern** | story-background / image subsystem — `/settings?tab=images` |
+| **The Concierge** | refusal failover to the uncensored desk, per-chat Moderated / Unmoderated / Locked, opt-in pre-screen — `/settings?tab=concierge` |
+| **Pascal the Croupier** | RNG / game-state — `/settings?persona=pascal`; custom-tool editor **Pascal's Workbench** — `/custom-tools`; the **Inventory** (objects characters carry, per-tier `Inventory/` JSON files, per-chat equipped set; the nine `inventory_*` tools gated by `canManageInventory`; custom tools' `inventory` / `inventoryCount` subjects, `{{inventory.*}}`, `$inventory` and `inventory` effects) — code in `lib/inventory/` |
+| **Saquel Ytzama** | encryption / secrets / API keys — `/settings?persona=saquel` |
+| **The Librarian** | synthetic author for Document-Mode events + character `doc_*` calls |
+| **The Host** | synthetic author for Salon participation + autonomous-room events, and the Scenario Builder (`/salon/new`) |
+| **Carina** | inline LLM queries (`@Name:` / `@Name?` / `ask_carina`) — see [Carina](rules/salon-turn.md#carina-inline-llm-queries) |
+| **Ariel** | terminals — live PTY shell sessions in a Salon chat (Terminal Mode pane); code in `lib/terminal/` |
+| **Suparṇā** | the Post Office — inter-character mail in a character's vault `Mail/` folder, with delivery announcements |
+| **Brahma** | the Console — a character-less, memory-free generic-LLM surface (plain model chat, read-only SQL and the `lookup_*` / `read_messages` shortcuts), also the `@Brahma` answerer (engine via `resolveInlineBrahmaConnectionProfile`: project → global → default). A conversation may open in **Writing Assistant** mode (`chats.consoleMode = 'writing'`, fixed at creation): read-only tools under `effectCeiling: 'read'`, a manifest of named sources (`consoleContext`, resolved only by `lib/brahma-console/writing-context.ts`), each answer a `systemKind: 'writing-output'` piece. Attachments (both modes) live at `Brahma/` in Quilltap General and go only through `lib/brahma-console/attachments.ts`; they leave with the conversation. Code in `lib/brahma-console/`, API `/api/v1/brahma-console`; settings lens `/settings?persona=brahma` |
+| **The Atlas** | named things that are not characters — per-tier `Atlas/` Markdown entries (name, aliases, graphic prompt, knowledge); told to characters when named, chipped for the operator, handed to image prompt crafters; no persona, no tools — left-sidebar button; code in `lib/atlas/` |
+| **The Almanack** | the system report (formerly "capabilities report") — `/settings?tab=providers&section=capabilities-report`; code in `lib/tools/almanack/`. API actions stay `capabilities-report-*` |
+
+Old UI routes (`/foundry/*`, `/chats`, `/characters`, `/projects`) redirect to their current equivalents.
+
+## Personified-feature avatars
+
+When a personified feature "speaks" via a synthetic message, its avatar lives at `public/images/avatars/<feature>-avatar.webp` (lowercase, hyphenated; e.g. `lantern-avatar.webp`). Referenced as `/images/avatars/<feature>-avatar.webp`; the `systemSender` → avatar/title table is `STAFF_AVATARS` / `STAFF_TITLES` in `lib/chat/staff-display-names.ts` (looked up by `staffAvatar(sender)` from `getMessageAvatar` in `app/salon/[id]/SalonView.tsx`).
+
+- **Always WebP.** Convert with `cwebp -q 82 -m 6 -mt in.png -o out.webp`, then delete the PNG — every byte ships with the app.
+- **Adding a sender** means updating the `systemSender` Zod enum in `lib/schemas/chat.types.ts` **and** the matching `chat_messages` SQLite column, adding a row to `STAFF_AVATARS` (and `STAFF_TITLES` if the sender has an epithet) in `lib/chat/staff-display-names.ts`, and adding the value to `public/schemas/qtap-export.schema.json`.
+- **The authoritative `systemSender` list is the enum in `lib/schemas/chat.types.ts`** — read it there rather than trusting a copy here. Per-sender responsibilities: `lantern` (image pipeline), `aurora` (avatar/wardrobe), `librarian` (Document-Mode + `doc_*`), `concierge` (dangerous-content), `host` (participation + autonomous-room), `prospero` (tool-use / connection-profile / Run-Tool bubbles; `private:true` runs hide via `targetParticipantIds`), `commonplaceBook` (memory-recall whispers, targeted), `ariel` (terminal PTY open/close), `carina` (renders with the **answerer's own** avatar — no `carina-avatar.webp`), `suparna` (Suparṇā's Post Office mail-delivery announcements — new letters in a character's vault `Mail/` folder), `pascal` (Pascal the Croupier's custom-tool (pseudo-tool) roll outcomes; the roll record lives in `pascalMeta`, posted server-side so a model cannot fudge a failure into a success; also the Inventory's equip / unequip / pick-up / give lines, `systemKind: 'inventory-change'`, which carry no `pascalMeta` — one per character per turn for the operator's dialog, a character's `inventory_*` calls and a custom tool's `inventory` effects together, and one of its own for each give).

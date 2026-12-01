@@ -377,10 +377,115 @@ describe('CustomToolInterventionDialog — a consult the author hid', () => {
     await waitFor(() => expect(screen.getByLabelText('Message')).toHaveProperty('value', 'RE-ASKED MESSAGE'))
   })
 
+  it('shows the fresh answer after a re-ask with nothing pinned (#244)', async () => {
+    holds = [hiddenConsultHold()]
+    // The fresh deal's own preview is what the server would answer for {}.
+    previewReply = previewOf(runView({ message: 'RE-ASKED MESSAGE' }))
+    renderDialog()
+    await screen.findByTestId('custom-tool-intervention')
+    expect(screen.getByLabelText('Message')).toHaveProperty('value', 'The house pays out.')
+
+    fireEvent.click(screen.getByText('Re-ask'))
+    await waitFor(() => expect(callsTo('intervention-reask')).toHaveLength(1))
+    expect(callsTo('intervention-reask')[0].body).toMatchObject({ id: 'a', overrides: {} })
+    // Nothing is pinned, yet the frozen baseline must give way to the new deal.
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveProperty('value', 'RE-ASKED MESSAGE'))
+  })
+
   it('shows no oracle section for a tool that consults none', async () => {
     holds = [holdView('a')]
     renderDialog()
     await screen.findByTestId('custom-tool-intervention')
     expect(screen.queryByTestId('intervention-hidden-consult')).toBeNull()
+  })
+})
+
+describe('CustomToolInterventionDialog — a filing', () => {
+  const filing: InterventionRunView['effects'][number] = {
+    index: 0,
+    kind: 'file',
+    label: 'file → project: Archive Answers',
+    fired: true,
+    title: 'The charter',
+    content: 'Signed by Meridian.',
+  }
+
+  function filingHold(): InterventionHoldView {
+    return holdView('a', {
+      eligible: { fields: ALL_FIELDS, params: [], effects: [0] },
+      baseline: previewOf(runView({ effects: [filing] })),
+    })
+  }
+
+  it('shows the store and folder, and the rendered title and content', async () => {
+    holds = [filingHold()]
+    renderDialog()
+    await screen.findByTestId('custom-tool-intervention')
+
+    expect(screen.getByText('file → project: Archive Answers')).toBeTruthy()
+    expect(screen.getByLabelText('Effect 1 filing title')).toHaveProperty('value', 'The charter')
+    expect(screen.getByLabelText('Effect 1 filing content')).toHaveProperty('value', 'Signed by Meridian.')
+    expect(screen.getByLabelText('Effect 1 mode')).toHaveProperty('value', 'auto')
+  })
+
+  it('sends edited title and content as the effect pin', async () => {
+    holds = [filingHold()]
+    previewReply = previewOf(runView({ effects: [filing] }))
+    renderDialog()
+    await screen.findByTestId('custom-tool-intervention')
+
+    fireEvent.change(screen.getByLabelText('Effect 1 filing title'), { target: { value: 'A truer title' } })
+    fireEvent.change(screen.getByLabelText('Effect 1 filing content'), { target: { value: 'Nobody signed it.' } })
+
+    await waitFor(() => expect(callsTo('intervention-preview').length).toBeGreaterThan(0), { timeout: 4000 })
+    const last = callsTo('intervention-preview').at(-1)
+    expect(last?.body).toEqual({
+      id: 'a',
+      overrides: { effects: { '0': { mode: 'auto', title: 'A truer title', content: 'Nobody signed it.' } } },
+    })
+  })
+
+  it('lets the operator stop the filing', async () => {
+    holds = [filingHold()]
+    previewReply = previewOf(runView({ effects: [filing] }))
+    renderDialog()
+    await screen.findByTestId('custom-tool-intervention')
+
+    fireEvent.change(screen.getByLabelText('Effect 1 mode'), { target: { value: 'off' } })
+    await waitFor(() => expect(callsTo('intervention-preview')).toHaveLength(1), { timeout: 4000 })
+    expect(callsTo('intervention-preview')[0].body).toEqual({ id: 'a', overrides: { effects: { '0': { mode: 'off' } } } })
+  })
+})
+
+describe('CustomToolInterventionDialog — a consult nothing read', () => {
+  function skippedHold(fields: InterventionHoldView['eligible']['fields']): InterventionHoldView {
+    const base = holdView('a', {
+      eligible: { fields, params: [], effects: [] },
+      baseline: previewOf(runView({ llmSkipped: true })),
+    })
+    return { ...base, definition: { ...base.definition, hasLlm: true } }
+  }
+
+  it('says no question was put, and still offers Re-ask', async () => {
+    holds = [skippedHold([...ALL_FIELDS, 'llmPrompt', 'llmAnswer'])]
+    renderDialog()
+    await screen.findByTestId('custom-tool-intervention')
+
+    expect(screen.getByText(/No question was put to the oracle/)).toBeTruthy()
+    const reask = screen.getByRole('button', { name: 'Re-ask' }) as HTMLButtonElement
+    expect(reask.disabled).toBe(false)
+    fireEvent.click(reask)
+    await waitFor(() => expect(callsTo('intervention-reask')).toHaveLength(1), { timeout: 4000 })
+  })
+
+  it('says so too when the author hid the consult', async () => {
+    holds = [skippedHold(ALL_FIELDS)]
+    renderDialog()
+    await screen.findByTestId('custom-tool-intervention')
+
+    const hidden = screen.getByTestId('intervention-hidden-consult')
+    expect(hidden.textContent).toMatch(/No question was put to the oracle/)
+    expect(screen.queryByText(/still fits the question/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Re-ask' })).toBeTruthy()
   })
 })

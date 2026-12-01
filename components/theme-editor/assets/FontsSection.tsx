@@ -13,7 +13,7 @@
  * @module components/theme-editor/assets/FontsSection
  */
 
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { formatFontFamily, type ThemeTokensDocument } from '@/lib/themes/engine/client'
 import type { UploadedFontReading } from '@/lib/themes/drafts/operations'
@@ -221,18 +221,23 @@ function AddFontForm({ files, detail, onClose }: { files: File[]; detail: DraftD
   )
   const [licence, setLicence] = useState('')
   const [licenceFile, setLicenceFile] = useState<File | null>(null)
+  // The licence file once uploaded, and the draft path it landed at: a retry
+  // after a font fails reuses the path rather than forgetting it (#318).
+  const [uploadedLicence, setUploadedLicence] = useState<{ file: File; path: string | undefined } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [started, setStarted] = useState(false)
+  const started = useRef(false)
 
   // Read each file once, when the dialog opens.
-  if (!started) {
-    setStarted(true)
+  const draftId = detail.id
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
     void Promise.all(
       files.map(async (file, i) => {
         let next: Partial<PendingFont>
         try {
-          const { font } = await themeDraftUpload<{ font: UploadedFontReading }>(detail.id, 'read-font', file, {})
+          const { font } = await themeDraftUpload<{ font: UploadedFontReading }>(draftId, 'read-font', file, {})
           next = font.read
             ? {
                 status: 'ready',
@@ -253,7 +258,7 @@ function AddFontForm({ files, detail, onClose }: { files: File[]; detail: DraftD
       const named = hints.map(licenceFromHint).find((l) => l !== null)
       if (named) setLicence((current) => current || named)
     })
-  }
+  }, [files, draftId])
 
   const update = (i: number, part: Partial<PendingFont>) => setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...part } : r)))
   const reading = rows.some((r) => r.status === 'reading')
@@ -265,7 +270,9 @@ function AddFontForm({ files, detail, onClose }: { files: File[]; detail: DraftD
     setError(null)
     try {
       let licensePath: string | undefined
-      if (licenceFile) {
+      if (licenceFile && uploadedLicence?.file === licenceFile) {
+        licensePath = uploadedLicence.path
+      } else if (licenceFile) {
         const result = await ops.run(
           (manifestRevision, id) => themeDraftUpload<{ draft: DraftDetail; path?: string }>(id, 'add-licence-file', licenceFile, { manifestRevision }),
           { toast: false },
@@ -275,7 +282,7 @@ function AddFontForm({ files, detail, onClose }: { files: File[]; detail: DraftD
           return
         }
         licensePath = result.value.path
-        setLicenceFile(null)
+        setUploadedLicence({ file: licenceFile, path: licensePath })
       }
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]

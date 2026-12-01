@@ -143,6 +143,13 @@ export function resolveEquippedOutfitForCharacter(
  * prompt builders that must stay terse (scene-state baselines, mid-turn
  * clothing overrides). The project tier is passed in, already resolved by the
  * caller; the pool resolves the group tier itself.
+ *
+ * Returns '' when nothing is worn AND the character has nothing it could
+ * wear. Empty slots read as "completely naked" to `describeOutfit`, which is
+ * right for a character who was undressed out of a wardrobe, but a character
+ * with no wardrobe at all (the operator's own character from first-run
+ * setup, say) has simply never had its clothes recorded — its clothing is
+ * narrative-driven, not absent.
  */
 export async function describeEquippedOutfitTitleOnly(
   repos: Pick<RepositoryContainer, 'wardrobe' | 'projects' | 'chats'>,
@@ -151,6 +158,12 @@ export async function describeEquippedOutfitTitleOnly(
   projectMountPointIds: string[] | undefined,
 ): Promise<string> {
   const pool = await loadWearablePool(repos, characterId, projectMountPointIds ?? []);
+  if (allEquippedItemIds(equippedSlots).length === 0 && pool.wearable().length === 0) {
+    logger.debug('[describeEquippedOutfitTitleOnly] No wardrobe and nothing worn; clothing left unspecified', {
+      characterId,
+    });
+    return '';
+  }
   const resolved = resolveEquippedOutfitForCharacter(pool, equippedSlots);
   return describeOutfit(
     buildOutfitSlotValues((slot) =>

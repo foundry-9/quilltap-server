@@ -241,6 +241,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     help: 'chat-settings-composer',
   },
   {
+    id: 'composer-doc-references',
+    group: 'composer-display',
+    title: 'Document References',
+    description: 'Point a character at a Scriptorium document by typing # in the composer',
+    persona: 'salon',
+    keywords: ['document', 'reference', 'file', 'hash', '#', 'scriptorium', 'mention'],
+    help: 'chat-settings-composer',
+  },
+  {
     id: 'text-replacements',
     group: 'composer-display',
     title: 'Text Replacement',
@@ -274,6 +283,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     description: 'Configure token count and cost display',
     persona: 'salon',
     keywords: ['token', 'cost', 'price', 'usage', 'count', 'money'],
+    help: 'chat-settings',
+  },
+  {
+    id: 'time-zone',
+    group: 'composer-display',
+    title: 'Time Zone',
+    description: 'The default time zone for chat timestamps, memory dates and exported transcripts',
+    persona: 'salon',
+    keywords: ['time zone', 'timezone', 'clock', 'timestamp', 'utc', 'date', 'local time'],
     help: 'chat-settings',
   },
   {

@@ -17,17 +17,11 @@
 .PARAMETER Tag
     Image tag. Default: latest
 
-.PARAMETER RedirectPorts
-    Comma-separated ports to forward to host (e.g., "11434,3030")
-
 .PARAMETER ExtraEnv
     Extra environment variables as an array of "KEY=VALUE" strings
 
 .PARAMETER RestartPolicy
     Docker restart policy. Default: unless-stopped
-
-.PARAMETER NoAutoDetect
-    Skip auto-detection of local services (Ollama, etc.)
 
 .PARAMETER DryRun
     Print the docker command without running it
@@ -43,9 +37,6 @@
     .\scripts\start-quilltap.ps1
 
 .EXAMPLE
-    .\scripts\start-quilltap.ps1 -RedirectPorts "11434,3030"
-
-.EXAMPLE
     .\scripts\start-quilltap.ps1 -DataDir "D:\quilltap-data" -Port 8080
 #>
 
@@ -54,10 +45,8 @@ param(
     [int]$Port = 3000,
     [string]$Name = "quilltap",
     [string]$Tag = "latest",
-    [string]$RedirectPorts,
     [string[]]$ExtraEnv = @(),
     [string]$RestartPolicy = "unless-stopped",
-    [switch]$NoAutoDetect,
     [switch]$DryRun
 )
 
@@ -133,52 +122,6 @@ if (-not $DataDir) {
 if ($env:QUILLTAP_PORT -and $Port -eq 3000) { $Port = [int]$env:QUILLTAP_PORT }
 if ($env:QUILLTAP_CONTAINER_NAME -and $Name -eq "quilltap") { $Name = $env:QUILLTAP_CONTAINER_NAME }
 if ($env:QUILLTAP_IMAGE_TAG -and $Tag -eq "latest") { $Tag = $env:QUILLTAP_IMAGE_TAG }
-if ($env:HOST_REDIRECT_PORTS -and -not $RedirectPorts) { $RedirectPorts = $env:HOST_REDIRECT_PORTS }
-
-# Auto-detect local services
-if (-not $NoAutoDetect) {
-    $DetectedPorts = @()
-
-    # Check for Ollama on port 11434.
-    #
-    # BeginConnect plus a bounded wait, not Connect(): the synchronous call has
-    # no timeout, so on a host that silently drops the SYN rather than refusing
-    # it — corporate firewalls, some VPN configurations — it blocks for the OS
-    # default, roughly 21 seconds on Windows, before concluding what is for our
-    # purposes just "no Ollama here." A service on localhost answers in
-    # milliseconds; anything slower is a no.
-    #
-    # The finally also fixes a leak: the old form only reached Close() on the
-    # success path, so every miss abandoned an undisposed socket.
-    $ProbeTimeoutMs = 500
-    $tcp = New-Object System.Net.Sockets.TcpClient
-    try {
-        $iar = $tcp.BeginConnect("localhost", 11434, $null, $null)
-        if ($iar.AsyncWaitHandle.WaitOne($ProbeTimeoutMs, $false)) {
-            # Finished inside the window. EndConnect throws if it was refused.
-            $tcp.EndConnect($iar)
-            Write-Host "Detected Ollama on port 11434"
-            $DetectedPorts += "11434"
-        }
-        # Timed out — treat as absent rather than waiting on the OS default.
-    } catch {
-        # Not running, or actively refused.
-    } finally {
-        $tcp.Close()
-    }
-
-    # Merge detected ports with any explicitly specified
-    if ($DetectedPorts.Count -gt 0) {
-        $DetectedCsv = $DetectedPorts -join ","
-        if ($RedirectPorts) {
-            $RedirectPorts = "$RedirectPorts,$DetectedCsv"
-        } else {
-            $RedirectPorts = $DetectedCsv
-        }
-        # Deduplicate
-        $RedirectPorts = (($RedirectPorts -split ",") | Sort-Object -Unique) -join ","
-    }
-}
 
 # Create data directory if it doesn't exist
 if (-not $DryRun) {
@@ -199,13 +142,11 @@ $DockerArgs = @(
 # Pass the host-side data directory so the app can display it in the UI
 $DockerArgs += @("-e", "QUILLTAP_HOST_DATA_DIR=$DataDir")
 
-# Add host port forwarding if requested
-if ($RedirectPorts) {
-    $DockerArgs += @("-e", "HOST_REDIRECT_PORTS=$RedirectPorts")
-    # Linux needs explicit host.docker.internal mapping
-    if ($IsLinux) {
-        $DockerArgs += @("--add-host=host.docker.internal:host-gateway")
-    }
+# Host services (Ollama and the like) are reached by the app's own localhost
+# rewriting, which targets host.docker.internal. Docker Desktop provides that
+# name; plain Linux needs it mapped.
+if ($IsLinux) {
+    $DockerArgs += @("--add-host=host.docker.internal:host-gateway")
 }
 
 # Pass the host timezone through, unless the caller already supplied one via
@@ -244,9 +185,6 @@ if ($TzExplicit) {
     Write-Host "Timezone:  $Timezone (detected)"
 } else {
     Write-Host "Timezone:  UTC (could not detect host timezone)"
-}
-if ($RedirectPorts) {
-    Write-Host "Forwarding: $RedirectPorts"
 }
 Write-Host ""
 

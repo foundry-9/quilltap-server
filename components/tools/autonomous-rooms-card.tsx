@@ -25,6 +25,7 @@ interface AutonomousRoom {
   runPausedAccumMs: number
   runTurnsConsumed: number
   runTokensConsumed: number
+  runSpendUSD?: number
   scheduleCron: string | null
   scheduleNextRunAt: string | null
   scheduleLastRunAt: string | null
@@ -67,6 +68,11 @@ function summarizeBudget(room: AutonomousRoom): string {
     const elapsedMs = (room.runEndedAt ? Date.parse(room.runEndedAt) : Date.now()) - Date.parse(room.runStartedAt) - (room.runPausedAccumMs ?? 0)
     parts.push(`${Math.round(Math.max(0, elapsedMs) / 60000)}/${Math.round(room.budgetMaxWallClockMs / 60000)} min`)
   }
+  if (room.budgetEstimatedSpendCapUSD != null) {
+    const spent = (room.runSpendUSD ?? 0).toFixed(2)
+    const cap = room.budgetEstimatedSpendCapUSD.toFixed(2)
+    parts.push('$' + spent + '/$' + cap + ' est.')
+  }
   return parts.join(' · ')
 }
 
@@ -81,25 +87,13 @@ export function AutonomousRoomsCard() {
     // the original 5 s cadence held in reserve.
     refetchInterval: useRealtimeRefetchInterval(ROOMS_POLL_INTERVAL_MS),
   })
-  const [busyChatId, setBusyChatId] = useState<string | null>(null)
   const [editRoom, setEditRoom] = useState<{ id: string; title: string } | null>(null)
 
   // The server flips the run state synchronously, so reflect it optimistically
   // the instant the button is clicked rather than waiting for the POST +
   // revalidation round-trip (which can lag while a turn is running). Shared
   // with the page-toolbar badges — see hooks/useAutonomousRoomAction.
-  const actionMutation = useAutonomousRoomAction('Autonomous-room action failed')
-
-  const action = async (chatId: string, verb: 'start' | 'pause' | 'stop' | 'resume') => {
-    setBusyChatId(chatId)
-    try {
-      await actionMutation.mutateAsync({ chatId, verb })
-    } catch {
-      // Already logged in the mutation's onError handler.
-    } finally {
-      setBusyChatId(null)
-    }
-  }
+  const { run: action, busyChatId } = useAutonomousRoomAction('Autonomous-room action failed')
 
   if (isLoading) {
     return <div className="qt-text-secondary">Loading autonomous rooms…</div>
@@ -173,7 +167,7 @@ export function AutonomousRoomsCard() {
                   onClick={() => action(room.id, isRunning ? 'pause' : state === 'paused' ? 'resume' : 'start')}
                   disabled={busyChatId === room.id || (!isRunning && !canStart)}
                 >
-                  {isRunning ? 'Pause' : (state === 'paused' || state === 'budgetExhausted' ? 'Resume' : 'Start')}
+                  {isRunning ? 'Pause' : state === 'paused' ? 'Resume' : 'Start'}
                 </button>
                 <button
                   className="qt-button-secondary text-xs px-2 py-1"

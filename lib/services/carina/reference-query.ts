@@ -19,7 +19,7 @@
  *
  * Pure: no I/O, no logger.
  *
- * Design of record: docs/developer/features/roleplay-character-latitude.md §5.8
+ * Design of record: docs/developer/features/complete/roleplay-character-latitude.md §5.8
  */
 
 import type { ToolRulesVariant } from '@/lib/characters/kind'

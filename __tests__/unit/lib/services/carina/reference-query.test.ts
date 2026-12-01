@@ -1,6 +1,6 @@
 /**
  * The Reference Query block of a Carina answerer's prompt
- * (docs/developer/features/roleplay-character-latitude.md §5.8).
+ * (docs/developer/features/complete/roleplay-character-latitude.md §5.8).
  *
  * An assistant-kind answerer's block is byte-identical to what it was before
  * kinds reached Carina. A roleplay answerer is also told to look first and

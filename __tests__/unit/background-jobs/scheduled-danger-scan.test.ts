@@ -166,7 +166,7 @@ describe('runScheduledDangerScan', () => {
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
       'user-1',
       { chatId: 'chat-with-summary', connectionProfileId: 'profile-1' },
-      { priority: -2 }
+      { lane: 'backfill' }
     );
   });
 
@@ -180,7 +180,7 @@ describe('runScheduledDangerScan', () => {
     expect(mockEnqueueContextSummary).toHaveBeenCalledWith(
       'user-1',
       { chatId: 'chat-long', connectionProfileId: 'profile-1', forceRegenerate: false },
-      { priority: -2 }
+      { lane: 'backfill' }
     );
     expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
   });
@@ -195,7 +195,7 @@ describe('runScheduledDangerScan', () => {
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
       'user-1',
       { chatId: 'chat-short', connectionProfileId: 'profile-1' },
-      { priority: -2 }
+      { lane: 'backfill' }
     );
     expect(mockEnqueueContextSummary).not.toHaveBeenCalled();
   });
@@ -254,7 +254,7 @@ describe('runScheduledDangerScan', () => {
     expect(result.chatsEnqueued).toBe(0);
   });
 
-  it('uses priority -2 for all batch jobs', async () => {
+  it('queues every job in the backfill lane', async () => {
     repositories.chats.findByUserId.mockResolvedValue([
       buildChat({ id: 'chat-1', contextSummary: 'Summary text' }),
       buildChat({ id: 'chat-2', messageCount: 200 }),
@@ -263,23 +263,23 @@ describe('runScheduledDangerScan', () => {
 
     await runScheduledDangerScan();
 
-    // Chat with summary → danger classification at priority -2
+    // Chat with summary → danger classification in backfill
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ chatId: 'chat-1' }),
-      { priority: -2 }
+      { lane: 'backfill' }
     );
-    // Long chat without summary → context summary at priority -2
+    // Long chat without summary → context summary in backfill
     expect(mockEnqueueContextSummary).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ chatId: 'chat-2' }),
-      { priority: -2 }
+      { lane: 'backfill' }
     );
-    // Short chat without summary → danger classification at priority -2
+    // Short chat without summary → danger classification in backfill
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ chatId: 'chat-3' }),
-      { priority: -2 }
+      { lane: 'backfill' }
     );
   });
 

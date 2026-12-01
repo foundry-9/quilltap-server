@@ -1,6 +1,6 @@
 'use client'
 
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useRoleplayTemplates } from './hooks/useRoleplayTemplates'
 import { TemplateCard } from './TemplateCard'
@@ -54,8 +54,8 @@ function AddOnsEditor({
   const id = useId()
   return (
     <div>
-      <label className="qt-text-xs qt-text-secondary">Flourishes</label>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
+      <span id={`${id}-flourishes`} className="qt-text-xs qt-text-secondary">Flourishes</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1" role="group" aria-labelledby={`${id}-flourishes`}>
         <label className="flex items-center gap-1 cursor-pointer">
           <input
             type="checkbox"
@@ -138,6 +138,7 @@ export default function RoleplayTemplatesTab() {
     saving,
     defaultSaving,
     error,
+    saveError,
     success,
     isModalOpen,
     editingTemplate,
@@ -156,6 +157,8 @@ export default function RoleplayTemplatesTab() {
     handleCopyAsNew,
     appendFormattingHint,
   } = useRoleplayTemplates()
+  // Bumped by "Draft formatting instructions" to remount the prompt editor.
+  const [hintRemounts, setHintRemounts] = useState(0)
 
   const builtInTemplates = templates.filter(t => t.isBuiltIn)
   const userTemplates = templates.filter(t => !t.isBuiltIn)
@@ -311,7 +314,7 @@ export default function RoleplayTemplatesTab() {
           <button
             type="button"
             onClick={openCreateModal}
-            className="qt-button qt-button-primary px-4 py-2 rounded-md"
+            className="qt-button-primary"
           >
             Create Template
           </button>
@@ -405,9 +408,14 @@ export default function RoleplayTemplatesTab() {
                   actions={
                     <button
                       type="button"
-                      onClick={appendFormattingHint}
+                      onClick={() => {
+                        appendFormattingHint()
+                        // The rich editor reads its value only on mount, so
+                        // remount it to show the appended hint (#249).
+                        setHintRemounts(n => n + 1)
+                      }}
                       disabled={formData.delimiters.length === 0 && formData.narrationDelimiterMode !== 'none' && !formData.narrationOpen.trim()}
-                      className="px-2 py-1 text-xs rounded border qt-border-default qt-hover-accent disabled:opacity-50"
+                      className="qt-button-secondary qt-button-sm"
                       title="Append a starter formatting guide drafted from the delimiters above"
                     >
                       Draft formatting instructions
@@ -417,7 +425,7 @@ export default function RoleplayTemplatesTab() {
                 <MarkdownLexicalEditor
                   value={formData.systemPrompt}
                   onChange={(value) => setFormData(prev => ({ ...prev, systemPrompt: value }))}
-                  remountKey={editingTemplate?.id ?? 'new'}
+                  remountKey={`${editingTemplate?.id ?? 'new'}-${hintRemounts}`}
                   namespace="RoleplayTemplate.systemPrompt"
                   ariaLabel="Template LLM prompt"
                   minHeight="14rem"
@@ -425,13 +433,13 @@ export default function RoleplayTemplatesTab() {
               </div>
 
               <div>
-                <label className="qt-label mb-1">
+                <p id={`${id}-narration-heading`} className="qt-label mb-1">
                   Narration Delimiters <span className="qt-text-destructive">*</span>
-                </label>
+                </p>
                 <p className="qt-text-xs mb-2">
                   How narration and action text is marked in this template&apos;s formatting &mdash; or, as in a proper novel, not marked at all.
                 </p>
-                <div className="flex items-center gap-3 mb-2">
+                <div className="flex items-center gap-3 mb-2" role="radiogroup" aria-labelledby={`${id}-narration-heading`}>
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="radio"
@@ -532,7 +540,7 @@ export default function RoleplayTemplatesTab() {
 
               {/* Unmarked text + Markdown asterisks */}
               <div>
-                <label className="qt-label mb-1">Unmarked Text</label>
+                <p className="qt-label mb-1">Unmarked Text</p>
                 <p className="qt-text-xs mb-2">
                   Whatever no delimiter lays claim to. Give it a style of its own and it is dressed accordingly &mdash; italic narration, say, for a template whose narration wears no marks.
                 </p>
@@ -590,13 +598,13 @@ export default function RoleplayTemplatesTab() {
               {/* Delimiters Array Editor */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="qt-label">
+                  <p className="qt-label">
                     Formatting Delimiters
-                  </label>
+                  </p>
                   <button
                     type="button"
                     onClick={addDelimiter}
-                    className="px-3 py-1 text-xs rounded border qt-border-default qt-hover-accent"
+                    className="qt-button-secondary qt-button-sm"
                   >
                     + Add Delimiter
                   </button>
@@ -686,11 +694,16 @@ export default function RoleplayTemplatesTab() {
 
                         {delimiter.kind === 'wrap' && (
                           <div>
-                            <div className="flex items-center gap-2 mb-1">
-                              <label className="qt-text-xs">Delimiters:</label>
+                            <div
+                              className="flex items-center gap-2 mb-1"
+                              role="radiogroup"
+                              aria-labelledby={`${id}-delim-${index}-mode`}
+                            >
+                              <span id={`${id}-delim-${index}-mode`} className="qt-text-xs">Delimiters:</span>
                               <label className="flex items-center gap-1 cursor-pointer">
                                 <input
                                   type="radio"
+                                  name={`${id}-delim-${index}-mode`}
                                   checked={delimiter.delimiterMode === 'single'}
                                   onChange={() => updateDelimiter(index, 'delimiterMode', 'single')}
                                   className="qt-radio"
@@ -700,6 +713,7 @@ export default function RoleplayTemplatesTab() {
                               <label className="flex items-center gap-1 cursor-pointer">
                                 <input
                                   type="radio"
+                                  name={`${id}-delim-${index}-mode`}
                                   checked={delimiter.delimiterMode === 'pair'}
                                   onChange={() => updateDelimiter(index, 'delimiterMode', 'pair')}
                                   className="qt-radio"
@@ -845,12 +859,18 @@ export default function RoleplayTemplatesTab() {
               </div>
             </div>
 
+            {saveError && (
+              <div className="qt-alert-error mt-6" role="alert">
+                {saveError}
+              </div>
+            )}
+
             <div className="flex justify-end gap-3 mt-6">
               <button
                 type="button"
                 onClick={closeModal}
                 disabled={saving}
-                className="px-4 py-2 text-sm rounded-md border qt-border-default qt-hover-accent disabled:opacity-50"
+                className="qt-button-secondary"
               >
                 Cancel
               </button>
@@ -858,7 +878,7 @@ export default function RoleplayTemplatesTab() {
                 type="button"
                 onClick={handleSave}
                 disabled={saving || !formData.name.trim() || !formData.systemPrompt.trim() || (formData.narrationDelimiterMode !== 'none' && (!formData.narrationOpen.trim() || (formData.narrationDelimiterMode === 'pair' && !formData.narrationClose.trim())))}
-                className="qt-button qt-button-primary px-4 py-2 rounded-md disabled:opacity-50"
+                className="qt-button-primary"
               >
                 {saving ? 'Saving...' : editingTemplate ? 'Save Changes' : 'Create Template'}
               </button>
@@ -934,7 +954,7 @@ export default function RoleplayTemplatesTab() {
                     handleCopyAsNew(previewTemplate)
                     setPreviewTemplate(null)
                   }}
-                  className="px-4 py-2 text-sm rounded-md border qt-border-default qt-hover-accent"
+                  className="qt-button-secondary"
                 >
                   Copy as New
                 </button>
@@ -942,7 +962,7 @@ export default function RoleplayTemplatesTab() {
               <button
                 type="button"
                 onClick={() => setPreviewTemplate(null)}
-                className="qt-button qt-button-primary px-4 py-2 rounded-md"
+                className="qt-button-primary"
               >
                 Close
               </button>

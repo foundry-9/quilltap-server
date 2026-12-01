@@ -3,8 +3,70 @@
 import { useId, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
+import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
 
-type DbKeyState = 'resolved' | 'needs-setup' | 'needs-passphrase' | 'needs-vault-storage' | 'loading';
+type DbKeyState = ServerDbKeyState | 'loading';
+
+/** The passphrase rule both forms enforce: optional, but confirmed and 8+ characters when given. */
+function passphraseError(passphrase: string, confirmPassphrase: string): string | null {
+  if (passphrase && passphrase !== confirmPassphrase) return 'Passphrases do not match';
+  if (passphrase && passphrase.length < 8) return 'Passphrase must be at least 8 characters';
+  return null;
+}
+
+interface PassphraseFieldsProps {
+  fieldId: string;
+  passphrase: string;
+  confirmPassphrase: string;
+  onPassphraseChange: (value: string) => void;
+  onConfirmChange: (value: string) => void;
+  disabled: boolean;
+  /** The line under the passphrase field */
+  hint: string;
+}
+
+/** The optional passphrase and, once one is typed, its confirmation. */
+function PassphraseFields({
+  fieldId,
+  passphrase,
+  confirmPassphrase,
+  onPassphraseChange,
+  onConfirmChange,
+  disabled,
+  hint,
+}: PassphraseFieldsProps) {
+  return (
+    <div className="space-y-3">
+      <div>
+        <label htmlFor={`${fieldId}-f0`} className="qt-text-label block mb-1">Passphrase (optional)</label>
+        <input
+          id={`${fieldId}-f0`}
+          type="password"
+          value={passphrase}
+          onChange={(e) => onPassphraseChange(e.target.value)}
+          placeholder="Leave empty for no passphrase"
+          className="qt-input w-full p-2"
+          disabled={disabled}
+        />
+        <p className="qt-text-xs qt-text-muted mt-1">{hint}</p>
+      </div>
+      {passphrase && (
+        <div>
+          <label htmlFor={`${fieldId}-f1`} className="qt-text-label block mb-1">Confirm passphrase</label>
+          <input
+            id={`${fieldId}-f1`}
+            type="password"
+            value={confirmPassphrase}
+            onChange={(e) => onConfirmChange(e.target.value)}
+            placeholder="Confirm your passphrase"
+            className="qt-input w-full p-2"
+            disabled={disabled}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function SetupPage() {
   const fieldId = useId();
@@ -15,6 +77,8 @@ export default function SetupPage() {
   const [generatedPepper, setGeneratedPepper] = useState('');
   const [requiresRestart, setRequiresRestart] = useState(false);
   const [error, setError] = useState('');
+  /** Set when the unlock-state check itself failed; the page then offers Retry instead of a spinner (#328). */
+  const [checkError, setCheckError] = useState('');
   const [loading, setLoading] = useState(false);
   const { copied, copy } = useCopyToClipboard();
 
@@ -59,19 +123,29 @@ export default function SetupPage() {
   }, [router]);
 
   const checkState = useCallback(async () => {
+    setCheckError('');
+    setDbKeyState('loading');
     try {
       const res = await fetch('/api/v1/system/unlock');
-      const data = await res.json();
-      setDbKeyState(data.state);
+      const data = await res.json().catch(() => null);
+      const state = data?.state as ServerDbKeyState | undefined;
+      if (!res.ok || !state) {
+        setCheckError(
+          (typeof data?.error === 'string' && data.error) ||
+            'The pepper vault would not say whether it is locked.'
+        );
+        return;
+      }
+      setDbKeyState(state);
 
-      if (data.state === 'resolved') {
+      if (state === 'resolved') {
         navigateAfterSetup();
-      } else if (data.state === 'needs-passphrase') {
+      } else if (state === 'needs-passphrase') {
         // Passphrase unlock is handled by /unlock, not /setup
         router.push('/unlock');
       }
     } catch {
-      setError('Failed to check pepper vault status');
+      setCheckError('Failed to check pepper vault status');
     }
   }, [navigateAfterSetup, router]);
 
@@ -83,13 +157,9 @@ export default function SetupPage() {
   const handleSetup = async () => {
     setError('');
 
-    if (passphrase && passphrase !== confirmPassphrase) {
-      setError('Passphrases do not match');
-      return;
-    }
-
-    if (passphrase && passphrase.length < 8) {
-      setError('Passphrase must be at least 8 characters');
+    const invalid = passphraseError(passphrase, confirmPassphrase);
+    if (invalid) {
+      setError(invalid);
       return;
     }
 
@@ -121,13 +191,9 @@ export default function SetupPage() {
   const handleStore = async () => {
     setError('');
 
-    if (passphrase && passphrase !== confirmPassphrase) {
-      setError('Passphrases do not match');
-      return;
-    }
-
-    if (passphrase && passphrase.length < 8) {
-      setError('Passphrase must be at least 8 characters');
+    const invalid = passphraseError(passphrase, confirmPassphrase);
+    if (invalid) {
+      setError(invalid);
       return;
     }
 
@@ -155,6 +221,27 @@ export default function SetupPage() {
   };
 
   const handleCopy = () => copy(generatedPepper);
+
+  if (checkError) {
+    return (
+      <div className="qt-auth-page flex items-center justify-center min-h-screen p-4">
+        <div className="qt-card max-w-lg w-full p-6 space-y-4" role="alert">
+          <h1 className="qt-heading-2">The Strongroom Will Not Answer</h1>
+          <p className="qt-text-muted">
+            Quilltap could not learn whether its encryption key is ready. The server may still be
+            starting up, or may have stepped out for a moment.
+          </p>
+          <p className="qt-alert qt-alert-error text-sm">{checkError}</p>
+          <button
+            onClick={() => checkState()}
+            className="qt-button qt-button-primary w-full py-2"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (pepperState === 'loading') {
     return (
@@ -217,38 +304,16 @@ export default function SetupPage() {
               Quilltap needs an encryption key to protect your API keys and sensitive data.
               One will be generated automatically. You can optionally protect it with a passphrase.
             </p>
-            <div className="space-y-3">
-              <div>
-                <label htmlFor={`${fieldId}-f0`} className="qt-text-label block mb-1">Passphrase (optional)</label>
-                <input
-                  id={`${fieldId}-f0`}
-                  type="password"
-                  value={passphrase}
-                  onChange={(e) => setPassphrase(e.target.value)}
-                  placeholder="Leave empty for no passphrase"
-                  className="qt-input w-full p-2"
-                  disabled={loading}
-                />
-                <p className="qt-text-xs qt-text-muted mt-1">
-                  If set, you will need to enter this passphrase each time Quilltap starts.
-                </p>
-              </div>
-              {passphrase && (
-                <div>
-                  <label htmlFor={`${fieldId}-f1`} className="qt-text-label block mb-1">Confirm passphrase</label>
-                  <input
-                    id={`${fieldId}-f1`}
-                    type="password"
-                    value={confirmPassphrase}
-                    onChange={(e) => setConfirmPassphrase(e.target.value)}
-                    placeholder="Confirm your passphrase"
-                    className="qt-input w-full p-2"
-                    disabled={loading}
-                  />
-                </div>
-              )}
-            </div>
-            {error && <p className="qt-alert qt-alert-error text-sm">{error}</p>}
+            <PassphraseFields
+              fieldId={fieldId}
+              passphrase={passphrase}
+              confirmPassphrase={confirmPassphrase}
+              onPassphraseChange={setPassphrase}
+              onConfirmChange={setConfirmPassphrase}
+              disabled={loading}
+              hint="If set, you will need to enter this passphrase each time Quilltap starts."
+            />
+            {error && <p role="alert" className="qt-alert qt-alert-error text-sm">{error}</p>}
             <button
               onClick={handleSetup}
               disabled={loading}
@@ -266,38 +331,16 @@ export default function SetupPage() {
               Your encryption key is set via environment variable. Store it in an encrypted .dbkey file
               so Quilltap can start without the environment variable in the future.
             </p>
-            <div className="space-y-3">
-              <div>
-                <label htmlFor={`${fieldId}-f2`} className="qt-text-label block mb-1">Passphrase (optional)</label>
-                <input
-                  id={`${fieldId}-f2`}
-                  type="password"
-                  value={passphrase}
-                  onChange={(e) => setPassphrase(e.target.value)}
-                  placeholder="Leave empty for no passphrase"
-                  className="qt-input w-full p-2"
-                  disabled={loading}
-                />
-                <p className="qt-text-xs qt-text-muted mt-1">
-                  If set, you will need this passphrase when starting without the environment variable.
-                </p>
-              </div>
-              {passphrase && (
-                <div>
-                  <label htmlFor={`${fieldId}-f3`} className="qt-text-label block mb-1">Confirm passphrase</label>
-                  <input
-                    id={`${fieldId}-f3`}
-                    type="password"
-                    value={confirmPassphrase}
-                    onChange={(e) => setConfirmPassphrase(e.target.value)}
-                    placeholder="Confirm your passphrase"
-                    className="qt-input w-full p-2"
-                    disabled={loading}
-                  />
-                </div>
-              )}
-            </div>
-            {error && <p className="qt-alert qt-alert-error text-sm">{error}</p>}
+            <PassphraseFields
+              fieldId={fieldId}
+              passphrase={passphrase}
+              confirmPassphrase={confirmPassphrase}
+              onPassphraseChange={setPassphrase}
+              onConfirmChange={setConfirmPassphrase}
+              disabled={loading}
+              hint="If set, you will need this passphrase when starting without the environment variable."
+            />
+            {error && <p role="alert" className="qt-alert qt-alert-error text-sm">{error}</p>}
             <div className="flex gap-2">
               <button
                 onClick={handleStore}

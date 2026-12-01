@@ -23,6 +23,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Icon } from '@/components/ui/icon'
 import { showErrorToast, showInfoToast } from '@/lib/toast'
 import { copyPngBlobToClipboard } from '@/lib/clipboard-utils'
+import { useShare } from '@/hooks/useShare'
 import { PNG_EXPORT_SCALE, diagramToPngBlob, safeExportScale, DiagramExportError } from './export-png'
 import {
   ZOOM_STEP,
@@ -66,6 +67,12 @@ function failureMessage(err: unknown): string {
   return 'The picture could not be put on the clipboard.'
 }
 
+/** A file name for the shared PNG, from the dialog's label. */
+function diagramFilename(label: string): string {
+  const stem = label.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return `${stem || 'diagram'}.png`
+}
+
 export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -76,6 +83,7 @@ export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
   const [fitted, setFitted] = useState(true)
   const [transparent, setTransparent] = useState(rememberedTransparent)
   const [copyState, setCopyState] = useState<CopyState>('idle')
+  const share = useShare()
 
   // Gesture handlers read the latest view without re-binding, and without
   // waiting for a render: a burst of pointer moves must compound.
@@ -281,19 +289,42 @@ export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
     setTransparent(checked)
   }
 
-  const handleCopyPng = () => {
+  /** Start drawing the diagram to a PNG, as Copy and Share both want it. */
+  const renderPng = (): { png: Promise<Blob>; scale: number } | null => {
     const live = sheetRef.current?.querySelector('svg')
-    if (!live || copyState === 'working') return
-    setCopyState('working')
+    if (!live) return null
     const background = getComputedStyle(sheetRef.current!).getPropertyValue('--qt-diagram-bg').trim()
       || getComputedStyle(dialogRef.current!).getPropertyValue('--color-card').trim()
       || '#ffffff'
     const size = naturalRef.current ?? naturalSvgSize(live)
     const scale = safeExportScale(size, PNG_EXPORT_SCALE)
+    return { png: diagramToPngBlob(live, { transparent, background, scale }), scale }
+  }
+
+  const handleSharePng = (source: Element) => {
+    const rendered = renderPng()
+    if (!rendered) return
+    void share.shareBlob(
+      {
+        blob: rendered.png,
+        filename: diagramFilename(label),
+        mimeType: 'image/png',
+        // The same drawing with the same background is the same picture.
+        retryKey: `${transparent}:${svg}`,
+      },
+      source,
+    )
+  }
+
+  const handleCopyPng = () => {
+    if (copyState === 'working') return
+    const rendered = renderPng()
+    if (!rendered) return
+    setCopyState('working')
+    const { png, scale } = rendered
 
     // Started now, inside the click: the clipboard is claimed before the
     // drawing is painted (see copyPngBlobToClipboard).
-    const png = diagramToPngBlob(live, { transparent, background, scale })
     copyPngBlobToClipboard(png)
       .then(() => {
         setCopyState('copied')
@@ -390,6 +421,17 @@ export function DiagramLightbox({ svg, label, onClose }: DiagramLightboxProps) {
             <Icon name={copyState === 'copied' ? 'check' : 'image'} className="w-4 h-4" />
             <span>{copyState === 'copied' ? 'Copied' : copyState === 'working' ? 'Copying…' : 'Copy PNG'}</span>
           </button>
+          {share.canShareFile('diagram.png', 'image/png') && (
+            <button
+              type="button"
+              className="qt-diagram-lightbox-button"
+              onClick={(e) => handleSharePng(e.currentTarget)}
+              title={`Share as a PNG at ${PNG_EXPORT_SCALE}× resolution`}
+            >
+              <Icon name="share" className="w-4 h-4" />
+              <span>Share PNG</span>
+            </button>
+          )}
           <button
             type="button"
             className="qt-diagram-lightbox-button"

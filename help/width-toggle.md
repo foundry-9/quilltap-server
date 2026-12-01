@@ -6,61 +6,58 @@ url: *
 
 > **[Open this page in Quilltap](/)**
 
-The width toggle button allows you to switch between two different content width layouts, giving you control over how much screen space your main content uses.
+The width toggle switches Quilltap's content between a narrow layout and a wide one. The narrow layout keeps text in a comfortable reading column. The wide layout lets pages use the whole width of your window, which helps on a large monitor or with long lists and tables.
 
-## What the Button Does
+## Where to Find It
 
-Located in the **top right** of the page next to the search bar, this button toggles between:
+The toggle is a small icon button at the top right of the page, in the toolbar next to the search bar. It appears only when the window is at least 1000 pixels wide. On narrower windows the layout already fits the screen and the button is hidden.
 
-- **Narrow layout** — Content is constrained to 800 pixels wide, keeping text and elements centered
-- **Wide layout** — Content expands to fill your entire screen width (100%) for maximum workspace
+The icon shows what a click will do:
 
-## When to Use Each Layout
+- **Expand arrows** appear while the layout is narrow. Click to switch to the wide layout.
+- **Compress arrows** appear while the layout is wide. Click to switch back to the narrow layout.
 
-### Use Narrow Layout When
+Rest the pointer on the button to see its label, either **Switch to wide layout** or **Switch to narrow layout**.
 
-- **Writing long text** — Narrow columns are easier to read and write in
-- **Reading content** — A narrower text width reduces eye strain during long reading sessions
-- **Working on detailed editing** — The constrained width can help you focus on one thing
-- **Using a large monitor** — More space on the sides can feel overwhelming
-- **You prefer traditional book-like reading** — Similar to a book's page width
+## What Each Layout Does
 
-### Use Wide Layout When
+| Layout | Chat messages | Pages (home, settings, lists and so on) |
+|---|---|---|
+| **Narrow** (the default) | Up to 900 pixels wide | Up to 75 rem wide (about 1,200 pixels at the usual text size) |
+| **Wide** | The full width of the pane | The full width of the pane |
 
-- **Viewing lists or tables** — See more items at once without scrolling
-- **Working with multiple columns** — Spreadsheet-like content benefits from the extra width
-- **Reviewing project overviews** — See more of your dashboard at a glance
-- **You have limited vertical space** — Using horizontal space prevents excessive scrolling
-- **Working on a small screen** — Maximize every pixel of your display
+Content stays centered in the narrow layout. In the wide layout, the homepage fits more character portraits in each row, and tables and lists show more at once.
 
-## Finding the Button
+## When to Use Each
 
-The width toggle button is located:
+- **Narrow** is easier on the eyes for reading and writing long text, because shorter lines are easier to follow.
+- **Wide** suits lists, tables, the homepage's portrait wall and dashboards, and anything where you want to see more at a glance.
 
-- **Position** — Top right corner of the page
-- **Icon style** — Shows arrows (expand/compress)
-- **Visibility** — Only appears on screens 1000px or wider where the toggle actually makes a difference
+You can switch at any time and as often as you like. Nothing is lost.
 
-On very small screens (under 1000px), the button may be hidden since the layout automatically adapts to smaller viewports.
+## Your Choice Is Remembered
 
-## Toggle Icon Meanings
+Quilltap saves your choice in your browser, and it applies to every page. It is stored per browser, not in your Quilltap data, so a different browser or device starts in the narrow layout. If you have Quilltap open in several browser tabs, a change in one carries over to the others.
 
-- **Outward-pointing arrows** — You're currently in narrow mode; click to expand to wide layout
-- **Inward-pointing arrows** — You're currently in wide mode; click to compress to narrow layout
+## If Something Goes Wrong
 
-The icon changes to show you which direction you'll go when you click.
+### I do not see the button
 
-## Your Preference is Saved
+Your window is probably narrower than 1000 pixels. Make the window wider. In a split workspace the window width counts, not the width of one pane.
 
-- Quilltap **remembers your choice** — The last layout you selected is used when you return
-- **Per session or per device** — Your preference is saved in your browser
-- **Switch anytime** — You can toggle between layouts as many times as you want without restrictions
+### The layout reset
 
-## Tips for Best Results
+The choice lives in the browser. Clearing the browser's site data, or using a private window, resets it to narrow.
 
-1. **Try both layouts** — Experiment with each to see which feels better for your workflow
-2. **Switch for different tasks** — Use narrow for writing, wide for reviewing
-3. **Combine with sidebar resizing** — You can also resize the left sidebar to customize your layout further
-4. **Test on your screen size** — What works best depends on your monitor size and resolution
+## In-Chat Navigation
 
-The width toggle gives you flexibility to shape Quilltap's interface to match your working style!
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/")`
+
+## Related Pages
+
+- [Homepage](homepage.md) — The page where a wider layout shows more portraits
+- [The Rail and Its Menus](navigation.md) — The left rail
+- [The Tabbed Workspace](tabbed-workspace.md) — Panes and tabs
+- [Appearance Settings](appearance-settings.md) — Themes and color mode

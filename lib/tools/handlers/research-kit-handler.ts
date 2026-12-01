@@ -1,5 +1,5 @@
 /**
- * Research kit tool handlers (docs/developer/features/research-kit.md §5).
+ * Research kit tool handlers (docs/developer/features/complete/research-kit.md §5).
  *
  * Thin callers of `lib/research/`: each validates its input against the
  * tool's Zod schema, resolves the scope from the tool context
@@ -150,7 +150,3 @@ export const RESEARCH_KIT_HANDLERS: Readonly<Record<string, Handler>> = {
   ...RESEARCH_DOCUMENT_HANDLERS,
   ...RESEARCH_RECORD_HANDLERS,
 }
-
-export const RESEARCH_DOCUMENT_TOOL_NAMES = Object.keys(RESEARCH_DOCUMENT_HANDLERS)
-export const RESEARCH_RECORD_TOOL_NAMES = Object.keys(RESEARCH_RECORD_HANDLERS)
-export const RESEARCH_KIT_TOOL_NAMES = Object.keys(RESEARCH_KIT_HANDLERS)

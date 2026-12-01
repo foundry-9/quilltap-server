@@ -2,76 +2,112 @@
 url: /salon
 ---
 
-# Inserting your own announcements into the Salon
+# Insert an Announcement
 
-There are occasions, you will find, when the proceedings demand a public proclamation that neither the assembled cast nor the assiduous Staff have yet thought to deliver. A scene shifts. A bell tolls in the next street over. A character not presently in the room is mentioned — and the conversation would be much improved if that character could, for a brief and dignified moment, be heard. The Insert Announcement button, freshly installed in the composer's left gutter directly above the picture-making apparatus, is the instrument for precisely such occasions.
+> **[Open this page in Quilltap](/salon)**
 
-## What it does
+An announcement is a message that you add to the chat on behalf of someone else. Use it to narrate a change of scene, let a character who is not in the chat speak from offstage, deliver a hint to one character only, or state a fact that everyone should treat as true. The characters' models read what you post as part of the conversation.
 
-A single click summons a tidy floating panel — drag it about by its title bar, tug its lower-right corner to whatever proportions suit you, and rest assured it will remember where it last stood the next time you call upon it. Because it does not draw a curtain across the Salon behind it, you remain free to scroll the conversation, select a passage, and copy a turn of phrase to quote in the announcement you are presently composing. There you choose who is speaking: a member of the Staff, a workspace character who is not presently in this chat, or — should neither suit — an arbitrary name of your own invention. You then choose who is *listening.* You compose the message in a small Lexical editor, mark it up with whatever bold and italic flourishes the moment requires, and post.
+## Open the Insert Announcement panel
 
-By default the result lands in the conversation as a public bubble, indistinguishable in deportment from the Salon's automated announcements: every participant present (and silent participants too) sees it, every character's LLM receives it as part of their transcript, and the database keeps it forever. It is, in the strictest sense, *announced.*
+The button (a megaphone icon) is the first one in the composer's left gutter, the column of small tool buttons beside the message box (the composer is the box you type in). Its label is **Insert announcement**.
 
-## Whispering instead of proclaiming
+1. Click **Insert announcement**. A floating panel titled **Insert Announcement** opens.
+2. Choose a sender (see below).
+3. Choose who hears it, or leave that empty for everyone.
+4. Write the message.
+5. Click **Post Announcement**.
 
-Not every intervention wants the whole room. A hint meant for one character. A stage direction for the person you are playing opposite. A fact one figure has known all along and the others must not learn for another twenty pages. For these there is **Who hears it** — a modest list of everyone presently in the chat, each with a checkbox beside their name.
+The panel is draggable by its title bar and resizable from its lower-right corner, and Quilltap remembers where you left it. It does not cover the chat, so you can scroll, select text and copy a phrase from the conversation while you write.
 
-Tick nobody and the announcement is public, exactly as it has always been. Tick one name, or several, and the bubble becomes a whisper: those participants receive it in their context and *no one else does.* The panel says so plainly beneath the list, the editor's label changes from Announcement to Whisper, and the button you press at the end reads **Post Whisper** — three small confirmations, because posting a private remark to the entire company is the sort of mistake one only makes once, and would rather not make at all. Should you change your mind, **Make it public** is offered right there.
+The message editor supports Markdown formatting such as bold and italics.
 
-You yourself always see what you have written, whatever audience you named and whatever the "All Whispers" toggle happens to be set to. It would be a peculiar arrangement indeed if the house kept your own asides from you.
+## Choose the sender
 
-A whispered announcement wears its discretion visibly: the collapsed chip carries the whisper's colouring and names its audience — *to Amy* — so a private aside can be told apart from a public proclamation at a glance, without expanding a thing.
+The **Sender** tabs offer four kinds of announcement.
 
-One caution about the guest list. Only current participants may be whispered to. A character who has left the scene cannot be reached by a note slipped after their departure, and Quilltap will decline the attempt rather than file a message no one will ever read.
+### Staff
 
-## When a character whispers in their own voice
+Pick a **Staff member** from the list: The Host, The Librarian, The Lantern, Aurora, The Concierge, Prospero, The Commonplace Book, Ariel, Suparṇā or Pascal the Croupier. These are Quilltap's built-in system voices. The message appears with that sender's name and picture. A staff sender always appears as itself, and you cannot change how it is displayed.
 
-The two arrangements compose. Choose an off-scene character, name an audience, and route the seed through a connection profile, and the character is told — before they write a word — that the remark is private and precisely who will hear it. They are given those names in place of the room's roster, for a line pitched to a full drawing room reads oddly when only one person is standing there. Alter the audience after a proposal has appeared and the rehearsal begins again, as it must: the audience was part of the instruction.
+### Off-scene character
 
-## Choosing a speaker
+This tab lists the characters in your workspace who are not in this chat. Search by name and pick one. Use it for a letter read aloud, a voice through a closed door, or an introduction to someone being discussed but not present.
 
-The dialog offers three tabs.
+The message shows the character's name and picture. The character does not join the chat. Adding them as a participant is a separate step (see [Chat Sidebar](chat-participants.md)).
 
-**Staff** lists the personified members of Quilltap's staff — The Host, The Librarian, The Lantern, Aurora, The Concierge, Prospero, The Commonplace Book, Ariel, Suparṇā, and Pascal the Croupier — each with their canonical name and avatar. Pick one and the bubble renders with their familiar likeness. There is no override here: a Staff member always appears as themselves.
+Two menus appear once you pick a character:
 
-**Off-scene character** offers a searchable list of every workspace character who is *not* presently a participant in this chat. Use it when you want an absent figure to speak from offstage — a letter read aloud, a voice through a closed door, an introduction to a person being discussed but not yet on the scene. The bubble shows the character's name and avatar; characters in the chat will see them named and identified, but the absent character is still absent — adding them as a participant remains a separate ceremony.
+- **How should they say it?** The default for most characters is **Use as-is, do not process in-character**: your text is posted exactly as typed. Choose a connection profile instead to have a model rewrite your text in that character's own voice. A connection profile is a saved choice of provider and model (see [Connection Profiles](connection-profiles.md)). Each profile in the menu is listed with its model name, and your character's default is marked **(default)**. If the character is played by you, Quilltap posts verbatim by default so your wording is not changed.
+- **System prompt** appears only if the character has more than one system prompt. It picks which one guides the rewrite. The character's default is preselected.
 
-**Custom** is the catch-all: a single text field for whatever name you please. *The Narrator.* *A Distant Bell.* *Someone from the kitchen.* The bubble renders with that name and a placeholder avatar. Useful for narration that doesn't belong to any specific character or member of Staff.
+### Custom
 
-## Letting a character speak in their own voice
+Type any name into **Display name**, up to 120 characters, such as "The Narrator" or "A Distant Voice". The message shows that name beside a placeholder picture. Use it for narration that belongs to no character.
 
-When you choose an off-scene character, two further pickers reveal themselves. The first asks *how* they should say it — either verbatim (the polite default the system reaches for whenever the speaker happens to be user-controlled, lest a hand-written line be rephrased against your wishes) or routed through one of your connection profiles for a proper in-character rewrite. The second appears only when the character keeps more than one system prompt on file, and lets you pick which prompt should guide them. Both pickers begin with the character's own preferences (their default profile, their default system prompt) so that selecting the character is, ordinarily, the only choice you need to make.
+### Deus Ex Machina
 
-When a profile is selected, the **Preview in character** button takes the place of Post. Click it and the dialog hands your seed text to the character — only your seed text, and only what the character knows: their identity stack, a fresh Commonplace Book recall against the seed, and a list of who is presently in the chat as audience. Crucially, the character is not told that they are announcing anything. They are told that they stand outside the conversation and may speak to the people inside it; the rest is their own voice. The quill rocks while they compose, and a moment later the proposed line appears below your seed, ready for your review.
+This tab posts an established fact, something true for everyone with no speaker. The sender and audience options disappear, the box is labeled **Fact**, and the button reads **Establish**. See [Deus Ex Machina](deus-ex-machina.md).
 
-From there: post it as it stands, polish it with a small edit, click **Regenerate** to try the recall again, or click **Edit seed** to unlock your original prompt and start over. Nothing is posted to the chat until you click **Post Announcement** — the preview is a private rehearsal between you and the character.
+## Make it public or a whisper
 
-This rehearsal has an in-scene cousin: turn on **Impersonated lines in the character's own words** (Settings → Composer & Display → Composer) and a line you type while *impersonating* a character is restated the same way — except that the character is told they are in the room, shown the recent conversation, and given the scene's roleplay template, because the line is about to be played rather than announced. See [In their own words](/settings?section=composer-spellcheck).
+Under **Who hears it** is a list of everyone in the chat, with a checkbox beside each name. Characters marked **(silent)** or **(absent)** are listed too, and you are marked **(you)**.
 
-## What characters see
+- **Tick nobody.** The announcement is public. Every participant sees it, every character's model reads it as part of the conversation, and it is saved in the chat.
+- **Tick one or more names.** The announcement becomes a whisper. Only the people you ticked receive it in their context. The panel says so under the list, the editor label changes to **Whisper**, and the button changes to **Post Whisper**. Click **Make it public** to undo this.
 
-The bubble's *content* — the Markdown body you typed — is what the audience's LLM receives (every character, when the announcement is public; only those you named, when it is whispered).
+You always see what you wrote, whatever audience you chose. A whispered announcement shows a chip with the whisper coloring and the names of its audience, such as "to Amy", so you can tell it from a public one without opening it.
 
-**The speaker travels with it.** When you post as an off-scene character or under a name of your own invention, the announcement reaches the characters prefixed with that name — `[Ariel] *She drifts closer…*` — in the same form the Salon uses to attribute every other speaker. You need not repeat the name in your prose, and the room will not have to guess who spoke.
+You can only whisper to current participants. Someone who has left the chat cannot receive it, and Quilltap refuses the attempt rather than saving a message no one will read.
 
-It did have to guess, once. Before this, the name and avatar on the bubble were for the human audience alone, and the LLM read the prose by itself: a whispered aside written in one character's voice arrived at its recipient as anonymous prose, and the character — reasonably, and quite wrongly — concluded it had been a different member of the Staff entirely, then went on speaking as though the matter were settled. A name is now attached at the source.
+For private notes between you and a character that are not part of the scene, see [Inform](inform.md).
 
-Staff announcements are unaffected: they have always named themselves in their own prose. *"The Host raises a glass and says…"* reads clearly to any character, and still does.
+## Let a character speak in their own voice
 
-## When you want it known rather than said
+If you chose an off-scene character and a connection profile, the button reads **Preview in character** instead of **Post Announcement**. This calls the model, so it uses tokens and may cost money with a paid provider.
 
-Not every intervention wants to be *heard.* If what you actually need is for a character to have noticed something, or to have remembered something, without a word of it being spoken in the room, an announcement is the wrong instrument — even a whispered one, which still arrives as a remark somebody made. Reach instead for **Inform**, the small *i* further down the gutter: it hands a character a short out-of-character passage before their next turn, delivers it verbatim, and spends it once they have spoken. An announcement is *said*; an inform is *known*. See [Informing the cast](/salon).
+1. Write a short seed: what you want the character to say or announce. If the audience is private, the label reads **What you want the character to say privately**.
+2. Click **Preview in character**. The character composes a line while a short animation plays.
+3. Read the proposed line below your seed. You may edit it directly.
+4. Click **Post Announcement** to post it, **Regenerate** for another attempt, or **Edit seed** to change what you asked for and start over.
 
-## When you want it simply to be true
+Nothing is posted until you click the post button. The preview is private.
 
-The fourth tab of the dialog, **Deus Ex Machina**, is for facts that belong to no speaker at all — the bridge has fallen, the river has risen, it is now Thursday. Pick it and the speaker, the audience and the in-character rewrite all fold away; you are left with a single box marked *Fact* and a button marked *Establish*. What you write is posted to everyone as established fact: true, known, beyond dispute. An announcement is *said*, an inform is *known*, and a Deus Ex Machina is *true*. See [Deus Ex Machina](deus-ex-machina.md).
+The model is given the character's identity and a recall from their long-term memories (the Commonplace Book) matching your seed. It also gets the list of who is in the chat as the audience. It is told that the character stands outside the conversation and may speak to the people in it. It is not told that it is making an announcement. For a whisper it is told that the line is private and who will hear it, and it sees only those names rather than the whole room. If you change the audience after a proposal has appeared, you need to run the preview again.
 
-## A note on permanence
+A related setting is **Impersonated lines in the character's own words**, which rewrites lines you type while impersonating a character. See [Impersonation Voice](impersonation-voice.md).
 
-Announcements, once posted, become part of the chat history. They may be edited or deleted using the same controls as any other message bubble. They are included in exports and imports. They contribute to context summaries and memory extraction, just as any other conversation turn does. Pose them with the care you would pose any other message — the Commonplace Book remembers everything.
+## What the characters see
+
+The characters' models receive the Markdown text you typed. When you post as an off-scene character or a custom name, Quilltap adds that name in square brackets before the text, for example `[Ariel] *She drifts closer…*`, so the model knows who spoke. You do not need to put the name in your text. Staff announcements already name themselves in their text, so no prefix is added.
+
+## Announcements are part of the chat
+
+An announcement is a normal message in the chat. You can edit or delete it like any other (see [Message Actions](chat-message-actions.md)). It is included in exports, contributes to summaries, and may produce memories, except that staff messages are not turned into memories. Write announcements with the same care you would give any other message.
+
+## Common questions
+
+**A character ignored the announcement.** Check whether it was a whisper to someone else. A public announcement is read by everyone present, but a character may still choose not to react.
+
+**I want a character to know something without anyone saying it.** Use [Inform](inform.md). An announcement is something said in the scene. An inform is private knowledge that is never spoken.
+
+**The post button is greyed out.** The message is empty, or you are on the **Custom** tab without a display name, or you are on the **Off-scene character** tab without a character chosen.
+
+**The preview came out wrong.** Click **Regenerate**, or click **Edit seed** and give more direction. You can also edit the proposed line by hand before posting.
+
+**The preview said the model returned no content.** The model gave an empty reply. Click **Preview in character** again, choose a different connection profile, or choose **Use as-is, do not process in-character** to post your own words.
+
+**I do not see the character I want.** The **Off-scene character** tab lists only characters who are not already in this chat.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/salon")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/salon")`
+
+## Related Pages
+
+- [Inform](inform.md) — Private knowledge that is never spoken
+- [Deus Ex Machina](deus-ex-machina.md) — Established facts
+- [Message Actions](chat-message-actions.md) — Edit or delete an announcement
+- [Impersonation Voice](impersonation-voice.md) — Rewriting lines you type as a character

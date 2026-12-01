@@ -1,42 +1,52 @@
 'use client'
 
-import { useState, useRef, useCallback } from 'react'
+import { useCallback } from 'react'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/error-utils'
+import { useDialogState } from '@/hooks/useDialogState'
 import type {
-  RestoreStep,
   RestoreMode,
   RestoreState,
 } from '../types'
 
-export function useRestoreData(isOpen: boolean) {
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [state, setState] = useState<RestoreState>({
-    step: 'source',
-    selectedFile: null,
-    preview: null,
-    loadingPreview: false,
-    restoreMode: 'import',
-    confirmReplace: false,
-    keepArchiveBundles: true,
-    restoring: false,
-    restoreSummary: null,
-    error: null,
-    uploadId: null,
-    uploadProgress: 0,
-    uploading: false,
-  })
+const initialState: RestoreState = {
+  step: 'source',
+  selectedFile: null,
+  preview: null,
+  loadingPreview: false,
+  restoreMode: 'import',
+  confirmReplace: false,
+  keepArchiveBundles: true,
+  restoring: false,
+  restoreSummary: null,
+  error: null,
+  uploadId: null,
+  uploadProgress: 0,
+  uploading: false,
+}
 
-  const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+export function useRestoreData(isOpen: boolean) {
+  const { state, setState, reset } = useDialogState({ isOpen, initialState })
+
+  /**
+   * Choose the backup file — from the browse dialog or a drop (#334). Only a
+   * .zip backup can be restored; anything else is refused with a message.
+   */
+  const selectFile = useCallback((file: File | null) => {
+    const refused = file && !file.name.toLowerCase().endsWith('.zip')
     setState((prev) => ({
       ...prev,
-      selectedFile: e.target.files?.[0] || null,
-      error: null,
+      selectedFile: refused ? null : file,
+      error: refused ? `"${file.name}" is not a .zip backup file` : null,
       // Reset upload state when a new file is selected
       uploadId: null,
       uploadProgress: 0,
     }))
-  }, [])
+  }, [setState])
+
+  const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    selectFile(e.target.files?.[0] || null)
+  }, [selectFile])
 
   /**
    * Upload the file as raw binary via XMLHttpRequest (for progress events),
@@ -118,7 +128,7 @@ export function useRestoreData(isOpen: boolean) {
     } finally {
       setState((prev) => ({ ...prev, loadingPreview: false }))
     }
-  }, [state.selectedFile])
+  }, [state.selectedFile, setState])
 
   const handleNext = useCallback(async () => {
     if (state.step === 'source') {
@@ -133,7 +143,7 @@ export function useRestoreData(isOpen: boolean) {
     } else if (state.step === 'preview') {
       setState((prev) => ({ ...prev, step: 'mode' }))
     }
-  }, [state.step, state.selectedFile, uploadAndPreview])
+  }, [state.step, state.selectedFile, uploadAndPreview, setState])
 
   const handleBack = useCallback(() => {
     if (state.step === 'preview') {
@@ -151,7 +161,7 @@ export function useRestoreData(isOpen: boolean) {
         restoreSummary: null,
       }))
     }
-  }, [state.step])
+  }, [state.step, setState])
 
   const handleStartRestore = useCallback(
     async () => {
@@ -208,38 +218,18 @@ export function useRestoreData(isOpen: boolean) {
         setState((prev) => ({ ...prev, restoring: false }))
       }
     },
-    [state.restoreMode, state.confirmReplace, state.keepArchiveBundles, state.uploadId]
+    [state.restoreMode, state.confirmReplace, state.keepArchiveBundles, state.uploadId, setState]
   )
-
-  const resetDialog = useCallback(() => {
-    setState({
-      step: 'source',
-      selectedFile: null,
-      preview: null,
-      loadingPreview: false,
-      restoreMode: 'import',
-      confirmReplace: false,
-      keepArchiveBundles: true,
-      restoring: false,
-      restoreSummary: null,
-      error: null,
-      uploadId: null,
-      uploadProgress: 0,
-      uploading: false,
-    })
-  }, [])
 
   return {
     state,
-    fileInputRef,
     actions: {
       handleFileSelect,
+      selectFile,
       handleNext,
       handleBack,
-      fetchPreview: uploadAndPreview,
       handleStartRestore,
-      resetDialog,
-      setStep: (step: RestoreStep) => setState((prev) => ({ ...prev, step })),
+      resetDialog: reset,
       setRestoreMode: (mode: RestoreMode) =>
         setState((prev) => ({ ...prev, restoreMode: mode, confirmReplace: false })),
       setConfirmReplace: (confirm: boolean) =>

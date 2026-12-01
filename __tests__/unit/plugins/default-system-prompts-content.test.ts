@@ -99,7 +99,7 @@ describe('default-system-prompts shipped text', () => {
 })
 
 /**
- * The probation (docs/developer/features/prompt-trust-the-probation.md §7):
+ * The probation (docs/developer/features/complete/prompt-trust-the-probation.md §7):
  * the "right as readily as they slipped" ledger is gone everywhere, every
  * prompt forbids asserting {{user}}'s interior, and every relationship prompt
  * gives ordinary time a plain yes — the friendship prompt in its softer form.

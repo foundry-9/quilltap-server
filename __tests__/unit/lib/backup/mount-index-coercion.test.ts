@@ -68,6 +68,15 @@ describe('coerceDocMountPointRow', () => {
     expect(row.enabled).toBe(true)
   })
 
+  it('parses the former names a store carries, and reads a backup without the column as none', () => {
+    // As `SELECT *` gave it up: JSON text.
+    expect(coerceDocMountPointRow({ formerNames: '["Novel Drafts","Scratch"]' as unknown as string[] }).formerNames)
+      .toEqual(['Novel Drafts', 'Scratch'])
+    // A backup taken before stores kept their former names.
+    expect(coerceDocMountPointRow({ name: 'Old Backup Store' }).formerNames).toEqual([])
+    expect(coerceDocMountPointRow({ formerNames: 'not json' as unknown as string[] }).formerNames).toEqual([])
+  })
+
   it('preserves every other column verbatim', () => {
     const row = coerceDocMountPointRow({
       id: 'mp-1',

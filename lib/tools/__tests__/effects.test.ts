@@ -104,6 +104,31 @@ describe('customToolEffect (D5)', () => {
     expect(customToolEffect({ effects: [{ target: 'state.a', value: 1 }] as never })).toBe('write')
     expect(customToolEffect({ effects: [{ log: 'it happened' }] as never })).toBe('write')
   })
+
+  it('counts a filing as a write, so a read-ceiling turn refuses the tool', () => {
+    const filing = { file: { store: 'project', folder: 'Archive Answers', title: 'T', content: '{{llm}}' } }
+    expect(customToolEffect({ effects: [filing] as never })).toBe('write')
+    expect(
+      resolveToolPermit('run_custom', { tool: 'archive_query' }, {
+        offer: offeredTools(['run_custom']),
+        effectCeiling: 'read',
+        customToolEffects: new Map([['archive_query', customToolEffect({ effects: [filing] as never })]]),
+      })
+    ).toMatchObject({ permitted: false })
+  })
+
+  it('is not changed by research: researching is reading', () => {
+    // The derived effect reads `effects` alone; a researched tool with none stays `read`.
+    const researched = { llm: { prompt: 'Speak.', errorMessage: 'Static.', research: 'instance' }, effects: undefined }
+    expect(customToolEffect(researched)).toBe('read')
+    expect(
+      resolveToolPermit('run_custom', { tool: 'archive_query' }, {
+        offer: offeredTools(['run_custom']),
+        effectCeiling: 'read',
+        customToolEffects: new Map([['archive_query', customToolEffect(researched)]]),
+      })
+    ).toEqual({ permitted: true, effect: 'read' })
+  })
 })
 
 describe('resolveToolPermit', () => {

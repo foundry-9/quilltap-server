@@ -22,7 +22,7 @@ import {
   type ResolvedEffect,
   type RunPins,
 } from '../custom-tools';
-import { displayTitle, type QtapCustomTool, type Visibility } from '../custom-tool.types';
+import { displayTitle, effectKindOf, type QtapCustomTool, type Visibility } from '../custom-tool.types';
 import type { InventoryContext } from '../inventory-subjects';
 import type { ProgressPrimitive } from '@/lib/progressions/engine';
 import type { InterventionOverrides } from './overrides';
@@ -190,11 +190,16 @@ export interface EffectSummary {
 export function summarizeEffects(definition: QtapCustomTool, effects: ResolvedEffect[] | undefined): EffectSummary[] {
   return (effects ?? []).map((effect) => {
     const authored = definition.effects?.[effect.index];
-    const target = authored?.target ?? (authored?.wardrobe ? 'wardrobe' : authored?.inventory ? 'inventory' : 'log');
+    const kind = authored ? effectKindOf(authored) : null;
+    const target =
+      kind === 'file' ? `file.${authored?.file?.store}` : kind === 'write' ? (authored?.target ?? 'write') : (kind ?? 'log');
     if (!isApplicableEffect(effect)) return { index: effect.index, fired: false, target };
     if ('value' in effect) return { index: effect.index, fired: true, target, next: effect.value };
     if ('wardrobe' in effect) return { index: effect.index, fired: true, target, next: effect.wardrobe.items };
     if ('inventory' in effect) return { index: effect.index, fired: true, target, next: effect.inventory.items };
+    if ('file' in effect) {
+      return { index: effect.index, fired: true, target, next: { title: effect.file.title, content: effect.file.content } };
+    }
     return { index: effect.index, fired: true, target, next: effect.log };
   });
 }

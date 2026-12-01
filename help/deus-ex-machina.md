@@ -2,67 +2,100 @@
 url: /salon
 ---
 
-# Deus Ex Machina — declaring a thing true
+# Deus Ex Machina: Declaring a Fact
 
-An announcement is *said.* An inform is *known.* A Deus Ex Machina is *true.*
+> **[Open this page in Quilltap](/salon)**
 
-Every author, sooner or later, wants to reach into the scene and simply settle a matter. The bridge to Ashford collapsed in the night. The letter was a forgery. It has been raining for three days. Nobody is to argue about it, nobody is to doubt it, and nobody — least of all the character who remembers things rather differently — is to ask for proof. The Salon offers two instruments for the purpose, and both go by the name of the old stage machine that lowered a god onto the boards to tidy up the plot.
+Sometimes you want to settle something in your story and not have anyone argue or doubt it: the bridge collapsed overnight, the letter was a forgery, it has rained for three days. Deus Ex Machina (the name comes from the stage device that lowered a god onto the stage to resolve the plot) posts a line as an **established fact**. Every character treats it as true, known to everyone, and not needing proof.
 
-## In your own voice: `/deus` and the shortcut
+This is different from the other ways to add information to a chat. A normal message is something someone said. An announcement from the Host is something that was said aloud (see [Insert Announcement](insert-announcement.md)). An Inform tells one character something privately (see [Inform](inform.md)). An established fact is true in the story, and everyone knows it.
 
-The line you are about to send can be posted *as established fact.* It goes out under your own seat, with your own name and avatar, exactly as you typed it — but it arrives marked as something true in the story, known to everyone present, and in need of no verification.
+There are two ways to post one: as a line in your own voice, or as a fact from nobody, shown as a band across the chat.
 
-There are three ways to do it:
+## Post a fact in your own voice
 
-- **Press the little screen on your portrait.** In the bottom-left corner of the *speaking as* portrait beside the composer sits a small button bearing a game-master's screen — the folding panel behind which the one who runs the table decides what is so. (Under the Madman's Box theme it is an eye in a triangle instead, the all-seeing narrator.) Hover over it and it introduces itself. Press it and the composer is armed, exactly as `/deus` arms it; press it again to stand it down. While armed, the button wears the same ring and tint as the editor, so the two always agree. It stays bright and pressable even while a reply is still arriving and the portrait has dimmed. (On the narrowest screens the portrait folds away to make room, and the button with it; `/deus` and the shortcut still serve.)
-- **Type `/deus`** in the composer and pick **Deus Ex Machina** from the menu. The composer is now *armed*: a chip appears above it reading *Deus Ex Machina: this line will be established as fact*, the editor takes on a faint tint, and the Send button's label changes to *Send as established fact.* Send your line and the composer disarms itself. Pick `/deus` a second time, press the portrait button again, or press the chip's **×**, to disarm without sending. Switching chats or reloading the page disarms it too.
-- **Press ⌘ + Shift + Enter** (Ctrl + Shift + Enter away from a Mac) to send just this one line as fact without arming anything. It works in chat mode and in composition mode alike.
+The line goes out under your own character, with your name and avatar, worded exactly as you typed it. It is marked as an established fact. Use any of these three ways:
 
-A fact needs words. A composer holding only an attachment cannot be armed, and an armed send with nothing written is politely refused.
+### Use the portrait button
 
-Your line keeps its exact wording. If you are impersonating a character with *In Their Own Words* switched on, an established fact skips the rehearsal entirely: the words you wrote are the words that are true, and nobody is invited to improve upon them.
+Next to the composer, your "speaking as" portrait has a small button in its bottom-left corner. Hover over it to see "Deus Ex Machina". Click it to arm the composer, and click it again to cancel. The button stays usable even while a reply is arriving. On very narrow screens the portrait is hidden, and so is the button; use `/deus` or the keyboard shortcut instead.
 
-In the transcript the bubble wears a small ribbon — *Deus Ex Machina — established as fact* — so you can find it again later.
+### Use the `/deus` command
 
-## From the machine: the Deus Ex Machina tab
+1. Type `/deus` in the composer and choose **Deus Ex Machina** from the menu.
+2. The composer is now armed. A chip above it reads "Deus Ex Machina: this line will be established as fact", the editor is tinted, and the Send button reads "Send as established fact".
+3. Write your line and send it. The composer disarms itself after sending.
 
-Sometimes the fact belongs to nobody at all. Open **Insert Announcement** (the megaphone in the composer gutter) and choose its fourth tab, **Deus Ex Machina**. The speaker pickers, the in-character rewrite and the *Who hears it* list all fold away; what is left is a single box marked *Fact* and a button marked *Establish*.
+To cancel without sending, choose `/deus` again, click the portrait button again, or click the **×** on the chip. Changing chats or reloading the page also disarms it.
 
-The result appears in the chat as a full-width band labelled *Deus Ex Machina*, open by default and never tucked away among the Host's smaller chips.
+### Use the keyboard shortcut
 
-## What the cast actually hears
+Press **Cmd + Shift + Enter** (**Ctrl + Shift + Enter** on Windows and Linux) to send just that one line as a fact, with no arming. It works in both chat mode and composition mode.
 
-**Never the name.** "Deus Ex Machina" is a label for you, in the Salon, and nowhere else. No character, summariser, memory clerk, title writer or Courier bundle ever reads it. What they read is plain: *established fact — true in this story, known to everyone, needing no verification.*
+### Rules for your own line
 
-**Your own line** reaches them as your line, prefaced by that note, with your name on it as usual.
+- A fact needs words. If the composer holds only an attachment, it cannot be armed, and sending with nothing written is refused with a message.
+- If you are speaking as another character with "In Their Own Words" turned on, an established fact skips that step. Your words are used as written.
+- In the transcript, the message has a ribbon that reads "Deus Ex Machina — established as fact", so you can find it later.
 
-**A fact from the machine** depends on the room. Where every character has [System Transparency](character-system-transparency.md) switched on, the Host delivers it: *The Host makes it known, as established fact…* Where even one character keeps their transparency off, the whole room hears it with no speaker at all — one shared reality, the same rule the Staff's names already follow.
+## Post a fact from nobody
 
-## Who knows it
+Use this when the fact belongs to no speaker.
 
-**Everyone, always, and in public.** There is no whispered Deus Ex Machina; private knowledge is what [Inform](inform.md) is for. The server refuses an established fact with an audience.
+1. In the composer's left gutter, click the megaphone (**Insert announcement**).
+2. In the dialog, open the **Deus Ex Machina** tab (the last of the tabs).
+3. Write the fact in the **Fact** box. The speaker pickers, the rewrite option and the **Who hears it** list are hidden here.
+4. Click **Establish**.
 
-**Absent and silent characters know it.** So does a character who joins the conversation afterwards, even one who was not granted the chat's earlier history: an established fact slips past the usual join-time cut, because everybody knows it.
+The fact appears in the chat as a full-width band labeled **Deus Ex Machina**. It is open by default.
 
-## The reminder on their next turn
+## What the characters see
 
-A fact posted three lines up can still be out-argued by a memory recalled in the same breath. So, on each character's next turn after a fact is posted, the House adds a short reminder at the very end of their prompt — *Established since you last spoke…* — listing every fact posted since that character last opened their mouth, your own lines prefixed with your name. It vouches for them in the same terms as the facts themselves, and adds that they outrank any older memory or record that disagrees.
+The name "Deus Ex Machina" is a label for you in the Salon. No character, summary, memory process, title writer or exported chat bundle sees it. What characters read is plain: "established fact: true in this story, known to everyone, needing no verification."
 
-It appears once. On the character's following turn it is gone, though the facts themselves remain in the conversation for as long as the conversation does. Regenerating or swiping a reply reproduces exactly the reminder the original reply saw. A very long list is trimmed from the oldest end; anything trimmed is still in the history.
+- **Your own line** reaches them as your line, with that note in front and your name on it.
+- **A fact from nobody** depends on the chat. If every character has System Transparency turned on (see [System Transparency](character-system-transparency.md)), the Host delivers it ("The Host makes it known, as established fact…"). If even one character has transparency off, everyone in the chat reads the fact with no speaker named, so the whole room sees the same thing.
 
-Carina does not hear the reminder. An inline `@Name:` query builds its own small, fresh call, as it does for informs.
+## Who knows the fact
+
+- **Everyone, in public.** A fact cannot be whispered. For private knowledge, use [Inform](inform.md). The server refuses a fact that has a limited audience.
+- **Absent and silent characters** know it.
+- **A character who joins later** knows it, even if they were not given the earlier chat history. Facts are always passed on to a joining character.
+
+## The reminder on the next turn
+
+A fact stated several messages ago can still lose out to a memory a character recalls in the same turn. To prevent that, each character gets a short reminder at the end of its next prompt, starting "Established since you last spoke…". It lists every fact posted since that character last spoke (your own lines are prefixed with your name) and says they outrank any older memory or record that disagrees.
+
+The reminder appears once. On the character's following turn it is gone, although the facts remain in the chat. Regenerating or swiping a reply uses the same reminder as the original reply. A very long list is trimmed from the oldest end; the trimmed facts are still in the history. Inline `@Name:` queries (see [Carina](carina.md)) do not get the reminder.
 
 ## Memories
 
-Established facts are remembered, and remembered *as facts* — the summary of the conversation carries them forward as settled truth of the world rather than as anyone's claim, and the memory clerk is told the same.
+Facts are remembered as facts. The chat summary carries them forward as settled truth, not as anyone's claim, and the memory process is told the same.
 
-- **A fact from the machine** is written straight into the Commonplace Book of every character in the chat who is not played by you and has not been removed — absent and silent characters included — word for word, as a memory you authored. Because it is yours, it is never merged into one the clerk extracted, and wiping a chat's extracted memories leaves it alone.
-- **Your own line** is remembered by the characters present through the ordinary memory passes, which now read it as established fact.
+- **A fact from nobody** is saved word for word into the Commonplace Book (a character's long-term memory) of every LLM-controlled character in the chat who has not been removed, including absent and silent characters. It is saved as a memory you wrote by hand, so it is never merged into a memory the system extracted, and deleting a chat's extracted memories leaves it alone.
+- **Your own line** is remembered by the characters present through the ordinary memory process, which treats it as established fact.
 
-Editing or deleting a fact afterwards changes the transcript but **does not unform a memory already made.** If a fact changes, put the old memory right yourself in the [Commonplace Book](memory-maintenance.md).
+Editing or deleting a fact later changes the transcript but does not undo a memory that was already made. If a fact changes, correct the old memory yourself (see [Memory Maintenance](memory-maintenance.md)).
+
+## If something goes wrong
+
+**The shortcut does nothing.** The composer is empty. A fact needs written text.
+
+**A character still contradicts the fact.** The model may be ignoring it. Check that the fact is in the chat, and post it again in clearer words. The next-turn reminder helps most when the character has not yet spoken since the fact was posted.
+
+**I posted the fact in the wrong chat or got it wrong.** Edit or delete the message. Remember that memories already made from it stay, so fix those in the Commonplace Book.
+
+**I want only one character to know.** Use [Inform](inform.md). A fact is always public.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/salon")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/salon")`
+
+## Related Pages
+
+- [Insert Announcement](insert-announcement.md) — Host, staff and custom announcements
+- [Inform](inform.md) — telling one character something privately
+- [Memory Maintenance](memory-maintenance.md) — fixing the Commonplace Book
+- [Chat System Transparency](character-system-transparency.md) — whether a character perceives staff by name

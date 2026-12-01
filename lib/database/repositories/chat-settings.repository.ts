@@ -34,7 +34,6 @@ export function defaultChatSettings(userId: string): Omit<ChatSettings, 'id' | '
       strategy: 'PROVIDER_CHEAPEST',
       fallbackToLocal: true,
       allowCheapFallback: false,
-      embeddingProvider: 'OPENAI',
     },
     themePreference: {
       activeThemeId: null,
@@ -77,7 +76,6 @@ export function defaultChatSettings(userId: string): Omit<ChatSettings, 'id' | '
     },
     llmLoggingSettings: {
       enabled: true,
-      verboseMode: false,
       retentionDays: 30,
     },
     autoDetectRng: true,
@@ -89,6 +87,7 @@ export function defaultChatSettings(userId: string): Omit<ChatSettings, 'id' | '
     composerEmoji: true,
     composerUnicode: true,
     composerSlashCommands: true,
+    composerDocReferences: true,
     impersonationVoiceMode: 'off',
     textReplacementsEnabled: true,
     autoScrollOnResponseComplete: false,

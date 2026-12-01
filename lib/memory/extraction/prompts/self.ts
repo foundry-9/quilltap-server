@@ -190,7 +190,7 @@ the bar, return [].`
  * said it — which is also what a liar needs in order to keep the story
  * straight.
  *
- * Design of record: docs/developer/features/roleplay-character-latitude.md §13
+ * Design of record: docs/developer/features/complete/roleplay-character-latitude.md §13
  */
 export type StatedParticularsMode = 'story' | 'carina'
 

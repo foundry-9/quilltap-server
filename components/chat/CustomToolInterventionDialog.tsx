@@ -28,6 +28,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { showErrorToast } from '@/lib/toast'
 import { COMPARATOR_LABELS } from '@/components/custom-tools/comparator-labels'
 import {
@@ -45,6 +46,7 @@ import type {
   InterventionRunView,
 } from '@/lib/pascal/intervention/view'
 import { describeSpan } from '@/lib/pascal/intervention/spans'
+import { formatValue } from '@/lib/pascal/expressions'
 
 const PREVIEW_DEBOUNCE_MS = 300
 const OUTCOME_STATES: OutcomeState[] = ['success', 'partial', 'failure', 'info']
@@ -53,11 +55,6 @@ type EffectPin = NonNullable<InterventionOverrides['effects']>[string]
 
 interface Props {
   chatId: string
-}
-
-/** Format a number the way Pascal does: integers plain, floats to 4 significant digits. */
-function formatNumber(n: number): string {
-  return Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(4)))
 }
 
 /** A row's `when`, summarised for the outcome list. */
@@ -78,7 +75,7 @@ function summarizeGroup(group: WhenObject): string {
         typeof operand === 'object' && operand !== null && '$param' in operand
           ? `params.${(operand as { $param: string }).$param}`
           : typeof operand === 'number'
-            ? formatNumber(operand)
+            ? formatValue(operand)
             : JSON.stringify(operand)
       parts.push(`${subject} ${label} ${shown}`)
     }
@@ -105,6 +102,10 @@ function literalFrom(text: string): number | string | boolean {
   const n = Number(text)
   return text.trim() !== '' && Number.isFinite(n) ? n : text
 }
+
+/** Said when the run posed no consult because nothing in it reads the answer. */
+const CONSULT_NOT_POSED =
+  'No question was put to the oracle — nothing in this run reads its answer. Re-ask will put it.'
 
 /** Drop a key from the overrides — the reset control. */
 function unpin<K extends keyof InterventionOverrides>(overrides: InterventionOverrides, key: K): InterventionOverrides {
@@ -154,10 +155,17 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
   const [serverPreview, setPreview] = useState<InterventionPreview | null>(null)
   const [consults, setConsults] = useState(hold.consults)
   const [confirmingVeto, setConfirmingVeto] = useState(false)
+  /**
+   * Whether the oracle has been re-asked. The server then deals with the
+   * newest answer, so the frozen `hold.baseline` no longer describes the run
+   * even with nothing pinned (#244): from here on the server's preview is the
+   * one shown.
+   */
+  const [reasked, setReasked] = useState(false)
   const shown = useMemo(() => new Set<string>(hold.eligible.fields), [hold.eligible.fields])
   const pinnedCount = Object.keys(overrides).length
-  // With nothing pinned the run is simply the run as dealt.
-  const preview = pinnedCount === 0 ? hold.baseline : (serverPreview ?? hold.baseline)
+  // With nothing pinned and no re-ask the run is simply the run as dealt.
+  const preview = pinnedCount === 0 && !reasked ? hold.baseline : (serverPreview ?? hold.baseline)
 
   const base = `/api/v1/chats/${chatId}/custom-tools`
   const post = useCallback(
@@ -180,10 +188,10 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
 
   // Every edit asks the server; nothing is computed here.
   useEffect(() => {
-    if (Object.keys(overrides).length === 0) return
+    if (Object.keys(overrides).length === 0 && !reasked) return
     const timer = setTimeout(() => runPreview(overrides), PREVIEW_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [overrides, runPreview])
+  }, [overrides, reasked, runPreview])
 
   const reaskMutation = useMutation({
     mutationFn: () =>
@@ -194,6 +202,7 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
     onSuccess: (data) => {
       // Re-ask replaces a pinned answer with a fresh one.
       setOverrides((prev) => unpin(prev, 'llmAnswer'))
+      setReasked(true)
       setConsults(data.consults)
       setPreview(data.preview)
     },
@@ -213,6 +222,8 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
   const busy = resolveMutation.isPending
   const run = preview.run
   const dealt = hold.baseline.run
+  // A table-first run whose outcome reads no answer poses no consult (§2.9).
+  const consultNotPosed = Boolean(run.llmSkipped) && !run.llm && overrides.llmAnswer === undefined
   const pin = (patch: InterventionOverrides) => setOverrides((prev) => ({ ...prev, ...patch }))
   const reset = (key: keyof InterventionOverrides) => setOverrides((prev) => unpin(prev, key))
 
@@ -288,6 +299,8 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
           will know you touched the deck.
           {waiting > 0 && <span className="qt-intervention-queue"> {waiting} more waiting.</span>}
         </p>
+        {/* A re-asked oracle that researches can be minutes about it: show its work. */}
+        {reaskMutation.isPending && <AgentRunLog scope={chatId} />}
 
         {hold.eligible.params.length > 0 && (
           <ParamsSection hold={hold} run={run} dealt={dealt} overrides={overrides} pin={pin} reset={reset} clamped={preview.clampedParams} />
@@ -296,7 +309,7 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
         {shown.has('roll') && (
           <Section title="The roll" pinned={overrides.roll !== undefined || overrides.dice !== undefined}
             onReset={() => setOverrides((prev) => unpin(unpin(prev, 'roll'), 'dice'))}
-            dealt={dealt.rollForm === 'dice' ? dealt.diceBreakdown : formatNumber(dealt.raw)}>
+            dealt={dealt.rollForm === 'dice' ? dealt.diceBreakdown : formatValue(dealt.raw)}>
             {run.rollForm === 'dice' ? (
               <div className="flex flex-wrap gap-2 items-center">
                 {(run.diceRolls ?? []).map((face, i) => (
@@ -335,7 +348,7 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
         )}
 
         {shown.has('value') && run.rollForm === 'range' && (
-          <Section title="The value" pinned={overrides.value !== undefined} onReset={() => reset('value')} dealt={formatNumber(dealt.value)}>
+          <Section title="The value" pinned={overrides.value !== undefined} onReset={() => reset('value')} dealt={formatValue(dealt.value)}>
             <NumberField label="Value after modifiers" value={overrides.value ?? run.value} onChange={(n) => pin({ value: n })} />
             <SpanHint testId="intervention-value-span">
               After the modifiers, it comes to {describeSpan(run.valueSpan)}.
@@ -391,7 +404,11 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
               >
                 {reaskMutation.isPending ? 'Asking…' : 'Re-ask'}
               </button>
-              {preview.staleAnswer && <span className="qt-intervention-note">This answer was given to a different question.</span>}
+              {consultNotPosed ? (
+                <span className="qt-intervention-note">{CONSULT_NOT_POSED}</span>
+              ) : (
+                preview.staleAnswer && <span className="qt-intervention-note">This answer was given to a different question.</span>
+              )}
             </div>
           </Section>
         )}
@@ -433,7 +450,9 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
               >
                 {reaskMutation.isPending ? 'Asking…' : 'Re-ask'}
               </button>
-              {preview.staleAnswer ? (
+              {consultNotPosed ? (
+                <span className="qt-intervention-note">{CONSULT_NOT_POSED}</span>
+              ) : preview.staleAnswer ? (
                 <span className="qt-intervention-note">
                   Your changes have altered what the oracle would be asked; its answer was given to a different question.
                 </span>
@@ -545,7 +564,7 @@ function SpanHint({ testId, children }: Readonly<{ testId: string; children: Rea
 function NumberField({ label, value, onChange }: Readonly<{ label: string; value: number; onChange: (n: number) => void }>) {
   // What the operator is typing, while they type; the server's figure otherwise.
   const [draft, setDraft] = useState<string | null>(null)
-  const text = draft ?? formatNumber(value)
+  const text = draft ?? formatValue(value)
   return (
     <label className="flex items-center gap-2 text-sm">
       <span className="text-xs qt-text-secondary">{label}</span>
@@ -687,6 +706,23 @@ function EffectsSection({ effects, overrides, setOverrides }: Readonly<EffectsSe
                   value={pinned?.log ?? effect.log ?? ''}
                   onChange={(e) => patch({ log: e.target.value })}
                 />
+              )}
+              {effect.fired && effect.kind === 'file' && (
+                <>
+                  <input
+                    aria-label={`Effect ${effect.index + 1} filing title`}
+                    className="qt-input w-full mt-1 text-xs"
+                    value={pinned?.title ?? effect.title ?? ''}
+                    onChange={(e) => patch({ title: e.target.value })}
+                  />
+                  <textarea
+                    aria-label={`Effect ${effect.index + 1} filing content`}
+                    className="qt-textarea w-full mt-1 text-xs"
+                    rows={4}
+                    value={pinned?.content ?? effect.content ?? ''}
+                    onChange={(e) => patch({ content: e.target.value })}
+                  />
+                </>
               )}
             </li>
           )

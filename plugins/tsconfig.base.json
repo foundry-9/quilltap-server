@@ -17,11 +17,22 @@
     "useDefineForClassFields is pinned false on purpose. esbuild auto-discovers",
     "tsconfig.json and honors it, so simply adding these configs flipped class",
     "fields from assignment to Object.defineProperty semantics and rewrote nine",
-    "bundles. Adding a typecheck must not change what ships."
+    "bundles. Adding a typecheck must not change what ships.",
+    "",
+    "types: [\"node\"] is asked for outright. TypeScript 6 no longer loads every",
+    "@types package it can see, and until plugin-utils 3.0.0 the plugins got",
+    "Node's types by accident: the plugin-utils root declarations imported the",
+    "OpenAI SDK, whose types reference undici-types, which references node. When",
+    "that import left the root entry, every plugin without an SDK of its own that",
+    "happens to do the same (curl, mcp, openrouter, default-system-prompts) lost",
+    "Buffer, process and the node: modules. It resolves to the repository root's",
+    "@types/node; a plugin developed outside this repository needs @types/node in",
+    "its own devDependencies."
   ],
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2023", "DOM"],
+    "types": ["node"],
     "useDefineForClassFields": false,
     "module": "ESNext",
     "moduleResolution": "bundler",

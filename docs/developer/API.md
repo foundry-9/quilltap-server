@@ -86,7 +86,6 @@ API reference for Quilltap v4.3 and later.
   - [Memories](#memories)
   - [Tags](#tags)
   - [Files](#files)
-  - [Folders](#folders)
   - [Prompt Templates](#prompt-templates)
   - [Roleplay Templates](#roleplay-templates)
   - [Images](#images)
@@ -422,6 +421,8 @@ Update current user's profile.
 }
 ```
 
+Both fields are optional. `null` clears a field; an empty string is a 400.
+
 **Response**: `200 OK`
 
 Returns updated profile (same format as GET).
@@ -476,8 +477,7 @@ Get chat settings for the current user. A user with no saved settings gets the d
   "tagStyles": {},
   "cheapLLMSettings": {
     "strategy": "PROVIDER_CHEAPEST",
-    "fallbackToLocal": true,
-    "embeddingProvider": "OPENAI"
+    "fallbackToLocal": true
   },
   "imageDescriptionProfileId": null,
   "themePreference": {
@@ -485,7 +485,6 @@ Get chat settings for the current user. A user with no saved settings gets the d
     "colorMode": "system"
   },
   "defaultRoleplayTemplateId": null,
-  "sidebarWidth": 320,
   "tokenDisplaySettings": {},
   "memoryCascadePreferences": {},
   "llmLoggingSettings": {},
@@ -526,7 +525,6 @@ Update chat settings.
   "cheapLLMSettings": {
     "strategy": "USER_DEFINED" | "PROVIDER_CHEAPEST" | "LOCAL_FIRST",
     "fallbackToLocal": true,
-    "embeddingProvider": "SAME_PROVIDER" | "OPENAI" | "LOCAL",
     "outfitSelectionProfileId": "profile-uuid" | null
   },
   "imageDescriptionProfileId": "profile-uuid" | null,
@@ -537,7 +535,6 @@ Update chat settings.
     "colorMode": "light" | "dark" | "system"
   },
   "defaultRoleplayTemplateId": "template-uuid" | null,
-  "sidebarWidth": 320,
   "memoryCascadePreferences": {
     "onMessageDelete": "DELETE_MEMORIES" | "KEEP_MEMORIES" | "ASK_EVERY_TIME",
     "onSwipeRegenerate": "DELETE_MEMORIES" | "KEEP_MEMORIES" | "REGENERATE_MEMORIES"
@@ -548,9 +545,9 @@ Update chat settings.
 }
 ```
 
-Further accepted fields (each optional, same shapes as in the `GET` response): `tokenDisplaySettings`, `customTools`, `customToolTriggers` (boolean, default `false`: run a custom tool when anyone in a chat says one of its `triggers` phrases; ignored while `customTools` is off), `customToolIntervention` (boolean, default `true`: hold a custom tool marked intervenable for the operator before it is announced; `false` lets every run go ahead as rolled; ignored while `customTools` is off), `agentModeSettings`, `storyBackgroundsSettings`, `contextCompressionSettings`, `autoLockSettings`, `compositionModeDefault`, `composerSpellcheck`, `composerEmoji`, `composerUnicode`, `composerSlashCommands` (boolean, default `true`: the Salon composer's `/` command menu), `impersonationVoiceMode` (`'off'` / `'ask'` / `'always'`), `textReplacementsEnabled`, `autonomousRoomSettings`, `thinkingDisplay`, `autoScrollOnResponseComplete`, `answerConfirmationSettings`, `smartTypographySettings`.
+Further accepted fields (each optional, same shapes as in the `GET` response): `tokenDisplaySettings`, `customTools`, `customToolTriggers` (boolean, default `false`: run a custom tool when anyone in a chat says one of its `triggers` phrases; ignored while `customTools` is off), `customToolIntervention` (boolean, default `true`: hold a custom tool marked intervenable for the operator before it is announced; `false` lets every run go ahead as rolled; ignored while `customTools` is off), `agentModeSettings`, `storyBackgroundsSettings`, `contextCompressionSettings`, `autoLockSettings`, `compositionModeDefault`, `composerSpellcheck`, `composerEmoji`, `composerUnicode`, `composerSlashCommands` (boolean, default `true`: the Salon composer's `/` command menu), `composerDocReferences` (boolean, default `true`: the `#` document menu in the Salon composer and the Document Mode editor), `impersonationVoiceMode` (`'off'` / `'ask'` / `'always'`), `textReplacementsEnabled`, `autonomousRoomSettings`, `thinkingDisplay`, `autoScrollOnResponseComplete`, `answerConfirmationSettings`, `smartTypographySettings`.
 
-The body is validated by `ChatSettingsPutSchema` (`patchSchemaOf(ChatSettingsSchema)`, strict): every key optional and none defaulted, an unknown top-level key or a malformed value is a `400` with the Zod issues. `id`, `userId`, the timestamps, `defaultTimestampConfig` and `timezone` are not writable here. Each nested object is replaced whole and validated against its full sub-schema, so its own field defaults fill what the client left out and unknown nested keys are dropped; `null` is refused for a nested object. A `defaultRoleplayTemplateId` that names no template is a `400`. The retired Concierge settings — `dangerousContentSettings`, the top-level `uncensoredImageDescriptionProfileId`, and `cheapLLMSettings.imagePromptProfileId` — are rejected with `400` so a stale client fails loudly instead of writing a column nothing reads.
+The body is validated by `ChatSettingsPutSchema` (`patchSchemaOf(ChatSettingsSchema)`, strict): every key optional and none defaulted, an unknown top-level key or a malformed value is a `400` with the Zod issues. `id`, `userId`, the timestamps and `defaultTimestampConfig` are not writable here. `timezone` (the instance default time zone) takes an IANA name the runtime accepts, or `null` to clear it; an unknown zone is a `400`. Each nested object is replaced whole and validated against its full sub-schema, so its own field defaults fill what the client left out and unknown nested keys are dropped; `null` is refused for a nested object. A `defaultRoleplayTemplateId` that names no template is a `400`. The retired Concierge settings — `dangerousContentSettings`, the top-level `uncensoredImageDescriptionProfileId`, and `cheapLLMSettings.imagePromptProfileId` — are rejected with `400` so a stale client fails loudly instead of writing a column nothing reads.
 
 #### `GET /api/v1/settings/data-retention`
 
@@ -796,7 +793,6 @@ Preview what keys would be imported without applying changes.
 List all LLM connection profiles.
 
 **Query Parameters**:
-- `sortByCharacter` - Sort profiles by matching tags with character
 - `imageCapable=true` - Filter to image-capable providers only
 
 **Response**: `200 OK`
@@ -2139,9 +2135,9 @@ Global archetype wardrobe items that can be shared across characters.
 
 #### `GET /api/v1/wardrobe[?includeArchived=true]`
 
-List all archetype wardrobe items. Items with a non-null `archivedAt` are omitted unless `?includeArchived=true` is passed — the same opt-in honoured by the character (`/api/v1/characters/[id]/wardrobe`, including `?scope=group`), project (`/api/v1/projects/[id]/wardrobe`) and group (`/api/v1/groups/[id]/wardrobe`) collection endpoints. Clients should build these URLs through `wardrobeCollectionUrl()` / `withWardrobeArchivedParam()` in `lib/wardrobe/wardrobe-container.ts` so the parameter can't drift.
+List all archetype wardrobe items. Items with a non-null `archivedAt` are omitted unless `?includeArchived=true` is passed — the same opt-in honoured by the character (`/api/v1/characters/[id]/wardrobe`, including `?shared=true`), project (`/api/v1/projects/[id]/wardrobe`) and group (`/api/v1/groups/[id]/wardrobe`) collection endpoints. Clients should build these URLs through `wardrobeCollectionUrl()` / `withWardrobeArchivedParam()` in `lib/wardrobe/wardrobe-container.ts` so the parameter can't drift.
 
-Every wardrobe **collection read** — and each single-item `GET` — tags its items with a read-time **`origin`**: `{ scope, id, name }`, where `scope` is `character` / `general` / `project` / `group`, `id` is the container id (`null` for General) and `name` is its display name (`"Quilltap General"` for General). The character route's `?scope=group` read tags each item with the group whose store it hangs in. `origin` is never persisted, never exported, and is not a field of `createWardrobeSchema` / `updateWardrobeSchema`. Clients spell the chip text with `wardrobeOriginLabel()` (`lib/wardrobe/wardrobe-container.ts`).
+Every wardrobe **collection read** — and each single-item `GET` — tags its items with a read-time **`origin`**: `{ scope, id, name }`, where `scope` is `character` / `general` / `project` / `group`, `id` is the container id (`null` for General) and `name` is its display name (`"Quilltap General"` for General). The character route's `?shared=true` read tags each item with the tier it won from: the character, the group whose store it hangs in, the project (every linked store carries the project's origin), or General. `origin` is never persisted, never exported, and is not a field of `createWardrobeSchema` / `updateWardrobeSchema`. Clients spell the chip text with `wardrobeOriginLabel()` (`lib/wardrobe/wardrobe-container.ts`).
 
 Every wardrobe **collection read** also tags each item with a read-time **`wear`** summary from the wear ledger (`wardrobe_wear_stats`): `{ wearCount, firstWornAt, lastWornAt, lastWornChatId }`, totals across every character who has worn it. A never-worn item carries `{ wearCount: 0, firstWornAt: null, lastWornAt: null, lastWornChatId: null }` — never `undefined`. Like `origin`, `wear` is a response annotation: never persisted with the item, never accepted on write. `lastWornChatId` may name a chat since deleted.
 
@@ -2165,7 +2161,7 @@ Each single-item `GET` (General, character, project and group item routes) also 
 
 A **wear** is one equip transition: a garment going from not worn to worn on one character in one chat, by any path (opening outfit, Wear, `wardrobe_wear`, an outfit pick, `wardrobe_create` with `equip_now`). Re-saving the same outfit is not a wear; taking it off and putting it back on is a second. Wearing an outfit (composite) credits the outfit once and each garment it actually put on. Merges are not wears.
 
-The **outfit-selection LLM never receives archived items**, at any tier, with no parameter and no override: its candidate pool is built by `mergeWearablePool`, which drops them after the tier merge.
+The **outfit-selection LLM never receives archived items**, at any tier, with no parameter and no override: its candidate pool is the wearable pool (`loadWearablePool`'s `wearable()`), which drops them from each tier before the tiers are shadowed.
 
 **Response**: `200 OK`
 
@@ -2295,26 +2291,28 @@ Import from Instructions: Aurora designs wardrobe pieces and an outfit from a wr
 
 **Refusals before the stream opens:** 400 validation; 404 for a missing, foreign or archived character, a target that does not resolve (nothing is provisioned), or a profile that is not the user's; 400 for a profile with `allowToolUse: false` when the run would build any tool; 400 for a profile with no usable API key.
 
-**Stream:** the one-shot agent events (`status`, tool detection and results, cumulative `reasoning`), then one terminal event:
+**Stream:** stream frames (`lib/chat/stream-frames.ts`): `status`, `toolsDetected` / `toolResult`, cumulative `reasoning`, then one terminal frame:
 
 ```json
 {
-  "done": true,
-  "proposal": {
-    "items": [{ "title": "", "description": "", "imagePrompt": "", "types": ["top"], "appropriateness": "" }],
-    "outfit": { "title": "", "description": "", "appropriateness": "" },
-    "reuse": [{ "id": "<uuid>", "title": "Navy Blazer", "types": ["top"] }],
-    "notes": "What the design rests on."
+  "kind": "agentResult",
+  "result": {
+    "proposal": {
+      "items": [{ "title": "", "description": "", "imagePrompt": "", "types": ["top"], "appropriateness": "" }],
+      "outfit": { "title": "", "description": "", "appropriateness": "" },
+      "reuse": [{ "id": "<uuid>", "title": "Navy Blazer", "types": ["top"] }],
+      "notes": "What the design rests on."
+    },
+    "reach": { "stores": true, "webSearch": true, "webFetch": false, "webWantedButUnavailable": false }
   },
   "provider": "ANTHROPIC",
   "modelName": "…",
   "usage": { "promptTokens": 0, "completionTokens": 0, "totalTokens": 0 },
-  "toolsExecuted": 3,
-  "reach": { "stores": true, "webSearch": true, "webFetch": false, "webWantedButUnavailable": false }
+  "toolsExecuted": 3
 }
 ```
 
-or `{ "error": "…", "errorType": "wardrobe_design_failed" | "wardrobe_design_unreadable" | "wardrobe_design_empty" }`. Closing the request aborts the run. LLM log type `WARDROBE_INSTRUCTION_DESIGN`. The client creates the pieces through the ordinary wardrobe `POST`.
+or `{ "kind": "error", "message": "…", "errorType": "wardrobe_design_failed" | "wardrobe_design_unreadable" | "wardrobe_design_empty", "details": "…" }`. Closing the request aborts the run. LLM log type `WARDROBE_INSTRUCTION_DESIGN`. The client creates the pieces through the ordinary wardrobe `POST`.
 
 #### `GET /api/v1/wardrobe?action=design-defaults`
 
@@ -2379,21 +2377,30 @@ Get all wardrobe items for a character.
 
 | Param | Values | Description |
 |---|---|---|
-| `scope` | `group` | Return the **group tier** instead of the character's own items: the shared items in the `Wardrobe/` folder of every store belonging to a group this character is a member of (official + linked), deduped with the later mount winning. `characterId` is `null` on each. Any other value (or none) returns the character's own vault items. |
+| `shared` | `true` | Return the character's **whole wearable pool**, merged on the server by `loadWearablePool` (`lib/wardrobe/pool.ts`): own vault > every group store > the project tier > Quilltap General, the first copy of an id winning. Any other value (or none) returns the character's own vault items. |
+| `projectId` | project id | With `shared=true`: the project tier — every store linked to the project, the official store first. Wins over `chatId`. |
+| `chatId` | chat id | With `shared=true` and no `projectId`: the server folds in that chat's project. The project roster is not applied; this is the operator's view, as the Salon's outfit dialog reads it. |
+| `includeArchived` | `true` | Without it, archived items leave each tier *before* shadowing, so an archived personal copy never hides a live shared item with the same id (`pool.wearable()`). With it, the full per-tier lists are shadowed as they stand, archived items included and flagged by `archivedAt` (`pool.byId`). |
 
-The group tier is a standalone read so the client can assemble the same pool the
-server does (`useCharacterWardrobeItems` merges character > group > project >
-general, archived items dropped from each tier before shadowing). Server-side
-callers use `loadWearablePool` (`lib/wardrobe/pool.ts`) rather than
-reassembling it.
+`shared=true` is what the browser's character view reads
+(`useCharacterWardrobeItems`), so it shows exactly what the character can
+reach. Every item carries `origin` and `wear`. It is a read: no store is
+provisioned. A tier mount that fails to read is skipped (logged, counted in the
+debug line as `unread`); the rest of the pool still answers.
 
 **Response**: `200 OK`
 
 ```json
 {
+  "mountPointId": "uuid",
+  "projectId": "uuid-or-null",
   "wardrobeItems": [...]
 }
 ```
+
+`projectId` (the project tier folded in, explicit or resolved from `chatId`)
+is present only with `shared=true`; without it the response is
+`{ mountPointId, wardrobeItems }`.
 
 #### `POST /api/v1/characters/[id]/wardrobe`
 
@@ -2494,7 +2501,7 @@ Every GENERATED image file linked to a wardrobe item in the character's wearable
 
 ### Inventory (Pascal the Croupier)
 
-One `.json` file per object under a tier's `Inventory/` folder; four tiers, one route factory (`lib/inventory/routes/inventory-route-factory.ts`), whose preamble (config, per-tier labels, resolver, read probe, `?action=folders`, folder writes, error mapping) is shared with the wardrobe's in `lib/mount-index/item-folder-routes.ts`. Item 404s name the tier: `Inventory object`, `Group inventory object`, `Project inventory object`, `General inventory object`. Every object on the wire is **resolved**: an instance carries its archetype's fields where it does not override them, plus `overriddenFields`, `parentMissing`, `parentName` and `origin`. Refusals answer `409` (or `400`) with `details.code`: `ARCHETYPE_IN_USE` (with `dependents` and `holders`), `ARCHIVED_DEPENDENTS` (with `characters`), `NOT_COPYABLE`, `CAP_EXCEEDED` (with `itemId`, `itemName`, `cap`), `INVALID_PARENT`, `KIT_NESTING`, `KIT_STRANDED` (with `itemId`, `kits`: a move that would leave kits naming an object they can no longer reach), `NOT_EQUIPPABLE`, `INVALID_SHAPE` (400), `NOT_A_PARTICIPANT` (400), `INVALID_SVG` (400). A write to an archived character's vault is `409`.
+One `.json` file per object under a tier's `Inventory/` folder; four tiers, one route factory (`lib/inventory/routes/inventory-route-factory.ts`), whose preamble (config, per-tier labels, resolver, read probe, `?action=folders`, folder writes, error mapping) is shared with the wardrobe's in `lib/mount-index/item-folder-routes.ts`. Item 404s name the tier: `Inventory object`, `Group inventory object`, `Project inventory object`, `General inventory object`. Every object on the wire is **resolved**: an instance carries its archetype's fields where it does not override them, plus `overriddenFields`, `parentMissing`, `parentName` and `origin`. Refusals answer `409` (or `400`) with `details.code`: `ARCHETYPE_IN_USE` (with `dependents` and `holders`), `ARCHIVED_DEPENDENTS` (with `characters`), `NOT_COPYABLE`, `CAP_EXCEEDED` (with `itemId`, `itemName`, `cap`), `INVALID_PARENT`, `KIT_NESTING`, `KIT_STRANDED` (with `itemId`, `kits`: a move that would leave kits naming an object they can no longer reach), `NOT_EQUIPPABLE`, `NOT_GIVABLE` (a hand-over that cannot happen), `INVALID_SHAPE` (400), `NOT_A_PARTICIPANT` (400), `INVALID_SVG` (400). A write to an archived character's vault is `409`.
 
 #### Collection — `/api/v1/characters/[id]/inventory`, `/api/v1/groups/[id]/inventory`, `/api/v1/projects/[id]/inventory`, `/api/v1/inventory` (Quilltap General)
 
@@ -2530,6 +2537,7 @@ The wardrobe item images route's shape — the same `createItemImagesRoute` (`li
 - `GET /api/v1/chats/[id]?action=inventory` — `{ inventory: { [characterId]: { equipped: ResolvedInventoryItem[], kits: { [kitId]: 'all' | 'some' | 'none' } } }, projectId }` for every seated character.
 - `POST /api/v1/chats/[id]?action=inventory-equip` / `inventory-unequip` — `{ characterId, ids }` (objects or kits). Equip answers `{ equipped, created, skipped, alreadyEquipped }`; unequip `{ unequipped, notEquipped }`. One Pascal line per call.
 - `POST /api/v1/chats/[id]?action=inventory-reset-defaults` — `{ characterId }`: clear the character's entry and re-apply the equipped-by-default set. Answers `{ equipped }`.
+- `POST /api/v1/chats/[id]?action=inventory-give` — `{ characterId, itemId, toCharacterId }`: hand one of a seated character's own objects to another seated character. The same give the `inventory_give` tool makes (`giveInventoryItem`, `lib/inventory/give.ts`): the file moves to the receiver's vault with its id, the giver stops carrying it in every chat, and Pascal posts one line. Answers `{ item, recipient: { id, name } }`. Refusals answer `409` with `details.code: 'NOT_GIVABLE'` (not the giver's own, a kit, the giver themselves, an archived or unseated receiver) or `KIT_STRANDED`; an unseated giver is `400 NOT_A_PARTICIPANT`.
 
 
 ---
@@ -2564,7 +2572,7 @@ Formerly `POST /api/v1/atlas/transfers` with `action` in the body. The old path 
 
 Brahma drafts one entry from the operator's lore (`lib/atlas/routes/lore-draft.ts`, service `lib/services/atlas-lore/atlas-lore.service.ts`). Files nothing: the client hands the draft to the entry editor, which creates through the ordinary collection `POST`.
 
-- `POST …?action=draft-from-lore` — body (`atlasLoreDraftRequestSchema`, strict): `{ subject, details?, searchStores? (default true), connectionProfileId?, target: { scope, id? }, priorDraft?, revision? }` (`priorDraft` and `revision` together or not at all; a `general` target has no id, every other one needs one). Absent `connectionProfileId` → Brahma's profile for the target (`resolveBrahmaConnectionProfileForProject`: the target project's `brahmaConnectionProfileId`, the global inline profile, the default). `404` for a profile not the user's; `400` for a tool-less profile with `searchStores`, or a profile whose key will not resolve. Answers an SSE stream (untagged legacy frames): tool-call and reasoning events, then `{ done: true, draft: { name, aliases, graphicPrompt, knowledge }, structured, provider, modelName, usage, toolsExecuted }` or `{ error, errorType: 'atlas_lore_draft_failed', details }`. With the stores open the run is the operator surface under an effect ceiling of `read` (search without memories, the read-only `doc_*` tools, the lookup shortcuts, `run_sql`); closed, only `submit_final_response`. Logged as `ATLAS_LORE_DRAFT`.
+- `POST …?action=draft-from-lore` — body (`atlasLoreDraftRequestSchema`, strict): `{ subject, details?, searchStores? (default true), connectionProfileId?, target: { scope, id? }, priorDraft?, revision? }` (`priorDraft` and `revision` together or not at all; a `general` target has no id, every other one needs one). Absent `connectionProfileId` → Brahma's profile for the target (`resolveBrahmaConnectionProfileForProject`: the target project's `brahmaConnectionProfileId`, the global inline profile, the default). `404` for a profile not the user's; `400` for a tool-less profile with `searchStores`, or a profile whose key will not resolve. Answers an SSE stream of stream frames (`lib/chat/stream-frames.ts`): `toolsDetected` / `toolResult`, `status` and `reasoning`, then `{ kind: 'agentResult', result: { draft: { name, aliases, graphicPrompt, knowledge }, structured }, provider, modelName, usage, toolsExecuted }` or `{ kind: 'error', message, errorType: 'atlas_lore_draft_failed', details }`. With the stores open the run is the operator surface under an effect ceiling of `read` (search without memories, the read-only `doc_*` tools, the lookup shortcuts, `run_sql`); closed, only `submit_final_response`. Logged as `ATLAS_LORE_DRAFT`.
 - `GET …?action=lore-defaults&scope=&id=` — `{ brahmaProfileId }` (null when the user has no profiles).
 
 #### `/api/v1/atlas/[entryId]/images?scope=<scope>&id=<containerId>`
@@ -2726,28 +2734,21 @@ Export the chat as a single deterministic Markdown transcript (`text/markdown`, 
 
 #### `GET /api/v1/chats/[id]?action=cost`
 
-Get detailed cost breakdown for a chat.
+The chat's usage totals and estimated cost. The totals count every provider call made for the chat — turns and their tool round-trips, failover attempts, regenerations, memory, titles, summaries, the classifier — accounted per call by `accountLLMCall` (`lib/services/usage-accounting.service.ts`). `promptTokens` is uncached input; cache reads and writes are separate, and `totalTokens` is all four. The cost prices cache tokens at the model's cache rates (the input rate when none is published).
+
+**Query**: `detailed=true` adds `messageBreakdown` / `systemEventBreakdown` (per-message figures as stored on the messages; their own sum, not the chat totals).
 
 **Response**: `200 OK`
 
 ```json
 {
-  "chatId": "chat-uuid",
-  "costs": [
-    {
-      "participantId": "participant-uuid",
-      "characterId": "char-uuid",
-      "characterName": "Alice",
-      "provider": "ANTHROPIC",
-      "modelName": "claude-sonnet-4-20250514",
-      "totalPromptTokens": 15000,
-      "totalCompletionTokens": 5000,
-      "messageCount": 25
-    }
-  ],
-  "totalMessages": 50,
-  "totalPromptTokens": 30000,
-  "totalCompletionTokens": 10000
+  "totalTokens": 412000,
+  "promptTokens": 30000,
+  "completionTokens": 10000,
+  "cacheReadTokens": 360000,
+  "cacheWriteTokens": 12000,
+  "estimatedCostUSD": 0.41,
+  "priceSource": "registry"
 }
 ```
 
@@ -3489,6 +3490,14 @@ Execute an arbitrary tool and add the result as a message.
 }
 ```
 
+#### `GET /api/v1/chats/[id]?action=run-tool-choices&tool=…&characterId=…&args=…`
+
+The choices the Run Tool dialog offers for a built-in tool's parameters, resolved for the character the tool would run as (the one named when they are an active character of the chat, otherwise the first active one — the rule `run-tool` itself applies). Read-only; nothing is provisioned.
+
+`tool` is required. `args` is optional: a JSON object of the form's current values, read only for the fields some list depends on (a file list depends on the store chosen).
+
+**Response**: `200 OK` — `{ fields: { [fieldPath]: { options: [{ value, label, detail?, group?, thumbnail?, fill? }], allowCustom, emptyNote?, truncated?, dependsOn? } } }`. A field path is a top-level parameter name, or `name[].field` for a field of each row of an array-of-objects parameter. `fill` carries other arguments a choice fills in when picked (a memory's current text for `edit_memory`). A tool with no listed fields — a plugin's, for one — answers `{ fields: {} }`; a list that cannot be read is left out, and its field stays a text box. Which fields are listed is `TOOL_FORM_FIELDS` (`lib/tools/operator-form/fields.ts`); the lists are built by `resolveToolFormChoices` (`resolve.ts`).
+
 #### `POST /api/v1/chats/[id]?action=rng`
 
 Execute an RNG operation (dice, coin flip, spin the bottle) and add result as a message.
@@ -3513,6 +3522,17 @@ No request body. Runs on a seat's connection profile, else the configured cheap 
 neither exists or the chat has no turns. Does not wipe existing memories first.
 
 **Response**: `{ "success": true, "jobCount": 12, "chatId": "…", "turnCount": 12 }`
+
+#### `POST /api/v1/chats/[id]?action=reextract-memories`
+
+Wipe the chat's extracted memories and rebuild them (the "Re-extract memories" buttons). No request
+body. Resolves the extraction profile and the turns as `queue-memories` does and returns the same
+400s before anything is touched; otherwise enqueues one `MEMORY_REGENERATE_CHAT` job, which retires
+the chat's memories (`retireChatMemories`: manual, cold and digest rows spared), clears the fold
+cursors and re-enqueues every turn plus the fold catch-ups. Deduped per chat while a regeneration is
+pending or running.
+
+**Response**: `{ "success": true, "chatId": "…", "jobId": "…", "turnCount": 12 }`
 
 #### `POST /api/v1/chats/[id]?action=extract-memories-dry-run`
 
@@ -3751,12 +3771,12 @@ A failed run posts **no Pascal message** — the failure is announced by Prosper
 
 When a tool marked intervenable is reached by a model's `run_custom` or a trigger phrase (and `customToolIntervention` is on in chat settings), the run is dealt and then **held** inside the turn until the operator settles it. These actions read and resolve the holds (`app/api/v1/chats/[id]/custom-tools/interventions.ts`; design of record [features/complete/pascal-operator-intervention.md](features/complete/pascal-operator-intervention.md)). The final run is always recomputed on the server from the frozen snapshot, never taken from the client, and an override naming a field the tool's author hid is a `400`.
 
-- `GET ?action=interventions` — `{ holds: [...] }`, this chat's pending holds, oldest first. Each hold carries `id`, `tool`, `title`, `characterName`, `entrance`, `triggerPhrase?`, `createdAt`, `eligible` (which overrides fit the run), `hasCharacter` and the visible parts of the definition.
+- `GET ?action=interventions` — `{ holds: [...] }`, this chat's pending holds, oldest first. Each hold carries `id`, `tool`, `title`, `characterName`, `entrance`, `triggerPhrase?`, `createdAt`, `eligible` (which overrides fit the run), `hasCharacter` and the visible parts of the definition. A run view (`baseline.run`, and every `preview.run`) lists `effects` as `{ index, kind, label, fired, skipped?, value?, items?, log?, title?, content? }`, where `kind` is `write` / `wardrobe` / `inventory` / `log` / `file`; a filing carries its rendered `title` and `content` and a `label` naming its store and folder. `llm` is absent, and `llmSkipped: true` set, when the run posed no consult because nothing in it reads the answer; `consults` is then empty until a Re-ask.
 - `POST ?action=intervention-preview` — `{ id, overrides }`. Recomputes the run under the overrides and writes nothing. Answers `{ preview: { run, staleAnswer, promptNow?, clampedParams, warnings } }`.
-- `POST ?action=intervention-reask` — `{ id, overrides }`. Poses the tool's LLM consult again (as the prompt now renders) and recomputes; a pinned `llmAnswer` is dropped. Answers `{ preview, consults: [{ ok, output, prompt }] }`. `400` if the tool consults no oracle.
+- `POST ?action=intervention-reask` — `{ id, overrides }`. Poses the tool's LLM consult again (as the prompt now renders) and recomputes; a pinned `llmAnswer` is dropped. A researched consult (`llm.research`) is posed as the run's own was: with the seat that ran the tool and the rolling character, so it reads the same view of the conversation and the same stores, and the request waits for the research (up to its wall clock). Answers `{ preview, consults: [{ ok, output, prompt }] }`. `400` if the tool consults no oracle.
 - `POST ?action=intervention-resolve` — `{ id, decision }`, where `decision` is `{ kind: 'deal', overrides }`, `{ kind: 'as-rolled' }` or `{ kind: 'veto' }`. Answers `{ resolved: <kind> }`.
 
-`overrides` is a strict object; every key is optional: `params`, `roll`, `dice`, `value`, `llmPrompt`, `llmAnswer` (`{ ok, output }`), `outcomeIndex`, `message`, `state`, `chipLabel`, `title`, `visibility`, `announcer` (`'pascal'` / `'character'`), `effects` (keyed by effect index, each `{ mode: 'auto' | 'on' | 'off', value?, items?, log? }`). Schema: `lib/pascal/intervention/overrides.ts`.
+`overrides` is a strict object; every key is optional: `params`, `roll`, `dice`, `value`, `llmPrompt`, `llmAnswer` (`{ ok, output }`), `outcomeIndex`, `message`, `state`, `chipLabel`, `title`, `visibility`, `announcer` (`'pascal'` / `'character'`), `effects` (keyed by effect index, each `{ mode: 'auto' | 'on' | 'off', value?, items?, log?, title?, content? }`; `title` and `content` are a filing's, taken literally). Schema: `lib/pascal/intervention/overrides.ts`.
 
 **Errors**: `400` for a malformed body or a refused override; `404` (`Held run`) for an unknown hold; `409` when the run has already been settled (first resolution wins).
 
@@ -3845,7 +3865,9 @@ Dry-run a definition through the same `executeCustomTool` core live chats use. *
 
 An optional `inventory` array mocks the rolling character's bag: `[{ "ref": "sword", "state": "equipped", "count": 1 }]` (`state` one of `equipped` / `carried` / `reachable` / `absent`; `count` defaults to 1 when equipped, else 0; at most 64 rows). `inventory` / `inventoryCount` tests, inventory gates (the `gate` verdict) and the audit read it; a reference no row names reads `absent`. Absent or empty → no bag at all, and every inventory test declines. `{{inventory.*}}` fields render as written and `$inventory` falls back, since the mock names states, not objects.
 
-**Response**: `200 OK` — the full run result (`tool`, `params`, `rollForm`, `raw`, `value`, `state`, `outcomeIndex`, rendered `message`, `diceBreakdown`, `visibility`, and `metadataTested` when the winning row consulted the sheet). An invalid definition returns 400 with the loader's rejection sentence; a run-time refusal (e.g. an inverted range after `$param` substitution) returns 422.
+An optional `llm` chooses the oracle for a definition that consults one: `{ "output": "…" }` scripts the answer, `{ "fail": true }` scripts a failure, and `{ "live": true }` makes the real consult. A live consult of a researched definition (`llm.research`) runs the research loop with no conversation to read; on `chat` reach it researches in the reach of the character named by `metadata: { "characterId" }`, and fails soft (the definition's `errorMessage`) when no character is named. It is never rerouted by the Concierge, since the bench has no chat, and the request waits for it.
+
+**Response**: `200 OK` — the full run result (`tool`, `params`, `rollForm`, `raw`, `value`, `state`, `outcomeIndex`, rendered `message`, `diceBreakdown`, `visibility`, and `metadataTested` when the winning row consulted the sheet). `llm` (`{ ok, output, prompt, reason?, provider?, model?, research? }`) is present when a consult ran; `llmSkipped: true` replaces it when the definition consults but nothing in this run reads the answer. `effects` lists each declared effect as resolved — `{ index, target, value }`, `{ index, wardrobe }`, `{ index, inventory }`, `{ index, log }`, `{ index, file: { store, folder, title, content } }` or `{ index, skipped }` — and none is applied. An invalid definition returns 400 with the loader's rejection sentence; a run-time refusal (e.g. an inverted range after `$param` substitution) returns 422.
 
 #### `POST /api/v1/custom-tools?action=audit`
 
@@ -3888,6 +3910,7 @@ Read the run status snapshot for the management UI.
   "runPausedAccumMs": 0,
   "runTurnsConsumed": 12,
   "runTokensConsumed": 45000,
+  "runSpendUSD": 0.42,
   "scheduleCron": "0 2 * * *",
   "scheduleNextRunAt": "2026-06-06T02:00:00.000Z",
   "scheduleLastRunAt": "2026-06-05T02:00:00.000Z",
@@ -4019,7 +4042,7 @@ Delete the chat, with its attachments still directly under `Brahma/` in General 
 
 #### `POST /api/v1/brahma-console/[id]/messages`
 
-Send a message; returns an SSE stream (legacy frame shape; the `done` frame carries `systemKind`). Body: `{ content, fileIds? }`. Each `fileId` must be a Console attachment (a link under `Brahma/` in General), else 400. `content` may be empty when `fileIds` is non-empty.
+Send a message; returns an SSE stream of stream frames (`lib/chat/stream-frames.ts`; the `done` frame carries `systemKind`). Body: `{ content, fileIds? }`. Each `fileId` must be a Console attachment (a link under `Brahma/` in General), else 400. `content` may be empty when `fileIds` is non-empty.
 
 #### `GET /api/v1/brahma-console/[id]/messages`
 
@@ -4075,7 +4098,7 @@ Delete the conversation, with its attachments still directly under `Calliope/`. 
 
 #### `POST /api/v1/calliope/[id]/messages`
 
-Send a message; returns the console engine's SSE stream (legacy frame shape). Body: `{ content, fileIds? }`; each `fileId` must be a link under `Calliope/` in General. `content` may be empty when `fileIds` is not.
+Send a message; returns the console engine's SSE stream of stream frames, as Brahma's. Body: `{ content, fileIds? }`; each `fileId` must be a link under `Calliope/` in General. `content` may be empty when `fileIds` is not.
 
 #### `GET /api/v1/calliope/[id]/messages`
 
@@ -4105,7 +4128,7 @@ Run the builder; returns an SSE stream. Body (`scenarioBuildRequestSchema`, `lib
 
 Errors before the stream opens: `400` validation / no-tools profile / missing API key / wrong chat type; `404` foreign profile or chat.
 
-SSE events: `toolsDetected` (+ `toolNames`, `toolArguments`), `status` (`tool_executing`), `toolResult`, `reasoning` (cumulative — replace, don't append), `error` (Host-voiced, with `errorType` / `details`), and a terminal `{ done: true, scenario, provider, modelName, usage, toolsExecuted, webAvailable }`. No `content` chunks: the scene arrives whole. Closing the request aborts the loop.
+Stream frames (`lib/chat/stream-frames.ts`): `toolsDetected` (`names`, `arguments`), `status` (`tool_executing`), `toolResult`, `reasoning` (cumulative — replace, don't append), `error` (Host-voiced `message`, with `errorType` / `details`), and a terminal `{ kind: 'agentResult', result: { scenario, webAvailable }, provider, modelName, usage, toolsExecuted }`. No `content` chunks: the scene arrives whole. Closing the request aborts the loop.
 
 #### `GET /api/v1/scenario-builder?action=capabilities`
 
@@ -4274,7 +4297,7 @@ Deletes only the batch's *pending* rows — or, for a standing batch, every row 
 
 ### Chat Documents (Document Mode)
 
-The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<action>` with a JSON body, and all resolve paths with the operator override. The standalone, chat-less equivalents are under [Documents](#documents-standalone-document-mode). `scope` is `'project' | 'document_store' | 'general'` (default `'project'`; `project` with no `filePath` on a chat with no project falls back to `general`). `mountPoint` names the store for `document_store`. Open documents persist as `chat_documents` rows; `chatDocumentId` is a row id. A `document` object is `{ id, filePath, scope, mountPoint, displayTitle }`. An unknown chat is a `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or `null`).
+The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<action>` with a JSON body, and all resolve paths with the operator override. The standalone, chat-less equivalents are under [Documents](#documents-standalone-document-mode). `scope` is `'project' | 'document_store' | 'general'` (default `'project'`; `project` with no `filePath` on a chat with no project falls back to `general`). `mountPoint` names the store for `document_store`: a request may give the store's id, its name, or a name it used to carry (`matchStoreRef`). Open documents persist as `chat_documents` rows, which record the store by **id** so they survive a rename of the store; `chatDocumentId` is a row id. A `document` object is `{ id, filePath, scope, mountPoint, mountPointName, displayTitle }`: `mountPoint` is the store's id (what the client sends back to read, write or reopen), `mountPointName` the name it carries now, for display; both are `null` outside a document store. A row written before ids were recorded may still hold a name in `mountPoint` until the next boot rewrites it. An unknown chat is a `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or `null`).
 
 | Action | Body | Response |
 |---|---|---|
@@ -4283,7 +4306,7 @@ The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<
 | `open-document` | `{ filePath?, title?, scope?, mountPoint?, targetFolder?, mode?: 'split'\|'focus' }` | `{ document, content, mtime, viewer?, librarianMessage }` — a store file that is not text (image, PDF, `.docx`, other binary) opens read-only: `content` is empty, `mtime` absent and `viewer` names it (see below); no `filePath` creates a blank document in `targetFolder`; a missing named file is a **404**; sets the chat's `documentMode` (default `split`) |
 | `close-document` | `{ chatDocumentId? }` | `{ success }` — omitted id closes the earliest-opened; `documentMode` returns to `normal` when the last one closes |
 | `read-document` | `{ filePath, scope, mountPoint? }` | `{ content, mtime }`, or `{ content: '', viewer }` for a read-only file; unresolvable path **400**, missing file **404** |
-| `resolve-document` | `{ filePath, scope, mountPoint? }` | `{ exists, kind }` — an existence probe that never returns bytes, used to gate clickable `qtap://` links; any resolution failure answers `{ exists: false, kind: 'other' }`. The `self` mount resolves only when the chat has exactly one character participant |
+| `resolve-document` | `{ filePath, scope, mountPoint? }` | `{ exists, kind, mountPointId }` — an existence probe that never returns bytes, used to gate clickable `qtap://` links; `mountPointId` is the id of the store the address resolved into (`null` outside a document store), so the link opens its document by id whatever name the address was written with; any resolution failure answers `{ exists: false, kind: 'other', mountPointId: null }`. The `self` mount resolves only when the chat has exactly one character participant |
 | `write-document` | `{ filePath, scope, mountPoint?, content, mtime?, diffContent? }` | `{ success, mtime, librarianMessage }` — a stale `mtime` is a **409**; a read-only file is a **400**; `diffContent` makes the Librarian announce the save |
 | `rename-document` | `{ newTitle, chatDocumentId? }` | `{ document, librarianMessage }` — `newTitle` is the new basename in the same directory (old extension inherited when omitted, separators rejected); other chats' recent-document rows follow the rename |
 | `delete-document` | `{ chatDocumentId? }` | `{ success, librarianMessage }` — deletes the underlying file, closes the document and recomputes `documentMode` |
@@ -4468,7 +4491,7 @@ Every album the `/photos` selector offers, as `{ albums: PhotoAlbumOption[] }` (
 
 #### `POST /api/v1/photos`
 
-Save an image (by image-v2 `FileEntry` id) to the gallery. Saving the same image twice is rejected with a clear error (SHA-256 dedupe).
+Save an image to the gallery. Body: exactly one of `fileId` (an image-v2 `FileEntry` id) or `linkId` (an album picture's `doc_mount_file_links.id`, which has no `FileEntry`), plus optional `caption`, `tags` and `chatId`; giving both or neither is a `400`. Saving the same image twice is rejected with a clear error (SHA-256 dedupe). **Response**: `201 Created`.
 
 #### `GET /api/v1/photos/[id]`
 
@@ -4515,9 +4538,9 @@ List files for a chat, including both uploaded attachments and generated images.
 
 Upload a file for a chat. Uses `multipart/form-data`.
 
-Two `?action=` values divert this route before the upload flow: `?action=link` links an existing
-file to the chat, and `?action=attach-mount-file` attaches a file that already lives in a document
-store (below). Without an action the body is read as form data.
+One `?action=` value diverts this route before the upload flow: `?action=attach-mount-file`
+attaches a file that already lives in a document store (below) — the attachment picker's only
+write, the General source included. Without an action the body is read as form data.
 
 #### `POST /api/v1/chats/[id]/files?action=attach-mount-file`
 
@@ -4795,6 +4818,7 @@ data: {"kind":"chainComplete","reason":"user_turn","nextSpeakerId":null,"chainDe
 | `handAsked` / `handAnswered` | The operator's raised hand was taken / answered (`yielded`). |
 | `confirmationResult` | The answer-confirmation check resolved (`content` only on a rewrite). |
 | `swipeDone` | A swipe regeneration finished (swipe streams only). |
+| `agentResult` | A one-shot agent run finished (Scenario Builder, Atlas lore, the wardrobe designer — never a Salon turn): the surface's own payload in `result`, plus `provider`, `modelName`, `usage`, `toolsExecuted` (a count). |
 
 Any frame may carry `seat: { participantId, concurrent: true }` — a Storyteller "all at once" turn sharing the stream.
 
@@ -5335,78 +5359,6 @@ Upload a file via multipart/form-data. If a file with the same name already exis
 
 **Response**: `201 Created` (new file) or `200 OK` (overwrite)
 
-#### `POST /api/v1/files?action=generate-thumbnails`
-
-Batch pre-generate thumbnails for image files. Processes with bounded concurrency (3 concurrent Sharp operations) to avoid overwhelming the server.
-
-**Request Body**:
-
-```json
-{
-  "fileIds": ["file-uuid-1", "file-uuid-2"],
-  "size": 150
-}
-```
-
-- `fileIds` (required) - Array of file UUIDs (max 100)
-- `size` (optional) - Thumbnail size in pixels (default 150, max 300)
-
-**Response**: `200 OK`
-
-```json
-{
-  "total": 10,
-  "generated": 7,
-  "cached": 2,
-  "errors": 1
-}
-```
-
-#### `POST /api/v1/files?action=cleanup-orphans`
-
-Analyze and clean up orphaned files — files found on disk with no prior database record (shown as "untracked" in the file browser). Supports two modes: move unique files to an `/orphans/` folder, or delete everything. Duplicate orphans (matching SHA-256 of a tracked file) are always deleted.
-
-**Request Body**:
-
-```json
-{
-  "mode": "move",
-  "dryRun": true
-}
-```
-
-- `mode` - `"move"` (relocate unique orphans to `/orphans/` folder, delete duplicates) or `"delete"` (delete all orphans)
-- `dryRun` (optional) - If `true` (default), only report stats without acting. Set to `false` to execute.
-
-**Response (dry run)**: `200 OK`
-
-```json
-{
-  "orphanedCount": 15,
-  "duplicateCount": 8,
-  "uniqueCount": 7,
-  "totalSize": 45000000,
-  "duplicateSize": 24000000,
-  "uniqueSize": 21000000,
-  "dryRun": true
-}
-```
-
-**Response (execute)**: `200 OK`
-
-```json
-{
-  "orphanedCount": 15,
-  "duplicateCount": 8,
-  "uniqueCount": 7,
-  "totalSize": 45000000,
-  "deleted": 8,
-  "moved": 7,
-  "dryRun": false,
-  "mode": "move"
-}
-```
-
 #### `GET /api/v1/files/[id]`
 
 Download a file by ID. Returns the file content with appropriate headers.
@@ -5461,163 +5413,6 @@ Delete a file.
       "messages": [...]
     }
   }
-}
-```
-
-#### `POST /api/v1/files/[id]?action=move`
-
-Move or rename a file.
-
-**Request Body**:
-
-```json
-{
-  "folderPath": "/new-folder/",
-  "filename": "new-name.txt",
-  "projectId": "project-uuid"
-}
-```
-
-#### `POST /api/v1/files/[id]?action=promote`
-
-Promote an attachment to general or project files.
-
-**Request Body**:
-
-```json
-{
-  "targetProjectId": "project-uuid",
-  "folderPath": "/documents/"
-}
-```
-
-#### `POST /api/v1/files?action=sync`
-
-Trigger filesystem reconciliation — scans the file storage directory and synchronizes the database to match what's on disk.
-
-**Response**:
-
-```json
-{
-  "success": true,
-  "data": {
-    "message": "Filesystem sync completed"
-  }
-}
-```
-
----
-
-### Folders
-
-Manage folder entities for file organization. Folders are first-class entities stored in the database.
-
-#### `GET /api/v1/files/folders`
-
-List all folders for the authenticated user.
-
-**Query Parameters**:
-- `projectId` (optional) - Filter by project ID, or omit for general files
-
-**Response**:
-
-```json
-{
-  "folders": [
-    {
-      "id": "folder-uuid",
-      "path": "/documents/reports/",
-      "name": "reports",
-      "parentFolderId": "parent-folder-uuid",
-      "projectId": "project-uuid",
-      "createdAt": "2025-01-10T12:00:00.000Z",
-      "updatedAt": "2025-01-10T12:00:00.000Z"
-    }
-  ],
-  "count": 1
-}
-```
-
-#### `POST /api/v1/files/folders`
-
-Create a new folder.
-
-**Request Body**:
-
-```json
-{
-  "path": "/documents/reports/",
-  "projectId": "project-uuid"
-}
-```
-
-**Response**:
-
-```json
-{
-  "success": true,
-  "folder": {
-    "id": "folder-uuid",
-    "path": "/documents/reports/",
-    "name": "reports",
-    "parentFolderId": "parent-folder-uuid",
-    "projectId": "project-uuid"
-  },
-  "alreadyExists": false,
-  "message": "Folder created successfully"
-}
-```
-
-#### `PATCH /api/v1/files/folders`
-
-Rename a folder. Updates the folder entity and all affected file paths.
-
-**Request Body**:
-
-```json
-{
-  "path": "/documents/reports/",
-  "newName": "archived-reports",
-  "projectId": "project-uuid"
-}
-```
-
-**Response**:
-
-```json
-{
-  "success": true,
-  "oldPath": "/documents/reports/",
-  "newPath": "/documents/archived-reports/",
-  "foldersUpdated": 3,
-  "filesUpdated": 15
-}
-```
-
-#### `DELETE /api/v1/files/folders`
-
-Delete an empty folder. Returns error if folder contains files or subfolders.
-
-**Query Parameters**:
-- `path` (required) - Folder path to delete
-- `projectId` (optional) - Project ID if folder is in a project
-
-**Response**:
-
-```json
-{
-  "success": true,
-  "message": "Folder deleted successfully",
-  "path": "/documents/reports/"
-}
-```
-
-**Error Response** (if folder not empty):
-
-```json
-{
-  "error": "Bad Request",
-  "message": "Folder contains 5 file(s) and cannot be deleted"
 }
 ```
 
@@ -5746,7 +5541,7 @@ size: `buildImageGenParams` resolves it onto the provider's own mechanism and it
 
 #### `GET /api/v1/images/[id]`
 
-Get a specific image with usage counts.
+Get a specific image with usage counts. `[id]` may also be an album picture's link id (`doc_mount_file_links.id`, which has no `FileEntry`): the answer is then a slim record — `id`, `linkId`, `userId`, `filename`, `mimeType` and `characterGalleryLinks` (the character vault albums holding the bytes, `{ characterId, characterName, linkId }`) — so the image viewer can open it. A link that is not an image is a `404`.
 
 #### `DELETE /api/v1/images/[id]`
 
@@ -5791,7 +5586,11 @@ Mount points have a `storeType` of `documents` (general-purpose) or `character` 
 
 #### `GET /api/v1/mount-points`
 
-List all mount points, enriched with `embeddedChunkCount`.
+List all mount points, enriched with `embeddedChunkCount` and `isUploadsStore`. `isUploadsStore`
+is true on exactly one row, the Quilltap Uploads store (`instance_settings.userUploadsMountPointId`),
+and on none when that store was never provisioned. The Files page and the attachment picker's
+General source find the store by this flag, never by name (`useUploadsStoreId`,
+`components/document-browser/UploadsStoreBrowser.tsx`).
 
 **Response**: `200 OK`
 
@@ -5813,11 +5612,95 @@ List all mount points, enriched with `embeddedChunkCount`.
       "chunkCount": 137,
       "totalSizeBytes": 921384,
       "embeddedChunkCount": 137,
+      "isUploadsStore": false,
       "createdAt": "2026-01-15T12:00:00.000Z"
     }
   ]
 }
 ```
+
+#### `GET /api/v1/mount-points?action=stray-files`
+
+Count the stray files: `files` rows whose bytes sit loose in the instance's `files/` directory, in
+no store. The `files/` watcher and the startup reconciliation give a file dropped there by hand a
+row marked `fileStatus: 'orphaned'`; a file an earlier clean-up set aside in `/orphans/` counts
+too. Nothing is changed. The rules are `lib/files/stray-files.ts`.
+
+**Response**: `200 OK`
+
+```json
+{
+  "strayCount": 3,
+  "referencedCount": 1,
+  "duplicateCount": 1,
+  "uniqueCount": 2,
+  "totalSize": 48213,
+  "uniqueSize": 40112
+}
+```
+
+`strayCount` is `duplicateCount + uniqueCount`. A *referenced* stray (a character's avatar or
+override, a row with `linkedTo` entries, or the same bytes as one) is not stray and is never removed.
+A *duplicate* has the same SHA-256 as a file already tracked. A *unique* one is held nowhere else.
+
+#### `GET /api/v1/mount-points?action=search-files`
+
+Find documents by file name or path. Backs the `#` document menu in the Salon composer and the
+Document Mode editor (`DocReferenceTypeaheadPlugin`). Matching is a case-insensitive substring of
+the file name or the relative path; nothing inside a document is searched (that is
+`?action=semantic-search`). The search is `lib/mount-index/document-file-search.ts`.
+
+**Query parameters**
+
+- `q` — required, at least one character after trimming.
+- `limit` — optional, `1`–`50`, default `20`.
+- `mountPointIds` — optional, comma-separated store ids; narrows the search to those stores.
+
+A missing `q` or an out-of-range `limit` is a `400`.
+
+Every enabled store is searched, character vaults included, except the vaults of archived
+characters (if those cannot be told apart, no character vault is searched). Documents marked
+`character_read: false` are listed: the menu is the operator's.
+
+**Response**: `200 OK`
+
+```json
+{
+  "results": [
+    {
+      "mountPointId": "0b9c4d1e-5a7f-4c2b-8e3d-1f2a3b4c5d6e",
+      "mountPointName": "Novel Drafts",
+      "fileId": "6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b",
+      "linkId": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "fileName": "01-opening.md",
+      "relativePath": "scenes/01-opening.md",
+      "uri": "qtap://Novel%20Drafts/scenes/01-opening.md"
+    }
+  ]
+}
+```
+
+Results are ordered by match strength, and `limit` is applied after the ordering: an exact file
+name, then a file-name prefix, then a file-name substring, then a path substring. Ties go to the
+shorter path, then alphabetically. `fileId` is the `doc_mount_files` row and `linkId` the
+`doc_mount_file_links` row. `uri` is the document's published address (`docStoreUriFor` rules: the
+store's name, or its UUID when the name is ambiguous or reserved); the composer writes it into the
+message as `#[relativePath](uri)`.
+
+#### `POST /api/v1/mount-points?action=settle-stray-files`
+
+Settle every stray file. Referenced ones are kept and marked `ok`; duplicates are deleted in either
+mode; unique ones are filed or discarded as `mode` says.
+
+**Request Body**: `{ "mode": "file" | "discard" }` (strict; anything else is a 400)
+
+- `file` — each unique stray is written into the Quilltap Uploads store under `recovered/`, its
+  `files` row is repointed at the store's copy (`mount-blob:` key, `projectId` and `folderPath`
+  cleared, `fileStatus: 'ok'`), and the loose bytes are removed.
+- `discard` — each unique stray's bytes, thumbnails and row are deleted.
+
+**Response**: `200 OK` — the survey's fields plus `mode`, `filed`, `discarded`, `kept` and
+`errors` (one `"<name>: <reason>"` string per file that failed; the rest still settle).
 
 #### `POST /api/v1/mount-points?action=semantic-search`
 
@@ -5889,6 +5772,8 @@ The `capabilities` object is computed server-side (`deriveMountCapabilities`, `l
 #### `PATCH /api/v1/mount-points/[id]`
 
 Update fields on a mount point. Flipping `storeType` to `character` on a database-backed mount triggers preset scaffolding (missing folders only — existing files are untouched). The watcher is refreshed after the update.
+
+**Renaming.** A new `name` must be free in the case-insensitive namespace (`409` otherwise), and a live character vault cannot be renamed here (`409`: rename the character). A rename needs no follow-up: everything persisted points at the store's id, the name given up is kept in the store's `formerNames` so an address written under it still resolves (until another store takes that name), and a `mountPoints` realtime hint is published. `formerNames` is returned on the store but is not accepted in the body.
 
 **Request Body** (all fields optional):
 
@@ -6186,8 +6071,9 @@ Chat-less Document Mode operations for the left rail's standalone document tabs.
 
 - `GET /api/v1/documents?action=accessible-stores` — every enabled store (the picker's chat-less "look everywhere"). Returns `{ stores, projectLibrary: null, generalLibrary }`; Quilltap General is held back from `stores` as `generalLibrary`, and character vaults are labelled by their owning character.
 - `POST /api/v1/documents?action=recent-documents` — recently-opened documents across all chats (sourced from `chat_documents` history), deduped by file identity, `project`-scoped rows filtered out. Returns `{ documents }`.
-- `POST /api/v1/documents?action=open-document` — JSON `{ filePath?, title?, scope? ('document_store' | 'general', default 'general'), mountPoint?, targetFolder? }`. Reads an existing file, or (no `filePath`) creates a collision-safe "Untitled Document.md" in `targetFolder`. Returns `{ document: { filePath, scope, mountPoint, displayTitle }, content, mtime, isNew, viewer? }` (`viewer` for a read-only store file — see [Chat Documents](#chat-documents-document-mode)). `404` if a named file is missing.
+- `POST /api/v1/documents?action=open-document` — JSON `{ filePath?, title?, scope? ('document_store' | 'general', default 'general'), mountPoint?, targetFolder? }`. Reads an existing file, or (no `filePath`) creates a collision-safe "Untitled Document.md" in `targetFolder`. Returns `{ document: { filePath, scope, mountPoint, mountPointName, displayTitle }, content, mtime, isNew, viewer? }` (`viewer` for a read-only store file — see [Chat Documents](#chat-documents-document-mode)); `mountPoint` is the store's **id** whatever reference the request gave, so a tab that keeps it survives a rename of the store, and `mountPointName` is the store's current name. `404` if a named file is missing.
 - `POST /api/v1/documents?action=read-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ content, mtime }`, or `{ content: '', viewer }` for a read-only store file.
+- `POST /api/v1/documents?action=resolve-document` — JSON `{ filePath, scope?, mountPoint? }`. The chat-less twin of the chat's `resolve-document`, used by a `qtap://` link rendered outside any chat (`components/providers/qtap-link-provider.tsx`, #248). Returns `{ exists, kind: 'document' | 'image' | 'other', mountPointId }` (the id of the store the address resolved into, `null` outside a document store); an unresolvable path (including `self`) reads as `{ exists: false, kind: 'other', mountPointId: null }`.
 - `POST /api/v1/documents?action=write-document` — JSON `{ filePath, scope?, mountPoint?, content, mtime? }`. Mtime-checked write (`409` on conflict; `400` for a read-only store file); document-store writes schedule re-index + embedding + stats refresh. Returns `{ success, mtime }`.
 - `POST /api/v1/documents?action=rename-document` — JSON `{ filePath, scope?, mountPoint?, newTitle }`. Same basename semantics as the chat route (directory preserved, old extension inherited, separators rejected). `409` if the destination exists. Returns `{ document }`.
 - `POST /api/v1/documents?action=delete-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ success }`.
@@ -6388,7 +6274,11 @@ Get data directory information.
   "sourceDescription": "Using macOS default location",
   "platform": "darwin",
   "isDocker": false,
-  "canOpen": true
+  "isElectronShell": true,
+  "shellVersion": "4.2.8",
+  "shellCapabilities": ["SPELLCHECK_DICTIONARY", "NATIVE_NAV_MENU", "NATIVE_SHARE"],
+  "canOpen": true,
+  "hostPath": "/Users/user/Library/Application Support/Quilltap"
 }
 ```
 
@@ -6398,7 +6288,11 @@ Get data directory information.
 | `source` | `"environment"` (from env var) or `"platform-default"` |
 | `platform` | `"darwin"`, `"linux"`, `"win32"` |
 | `isDocker` | Whether running in Docker container |
+| `isElectronShell` | Whether the Quilltap desktop shell spawned this server (`QUILLTAP_SHELL` is set) |
+| `shellVersion` | The shell's version, or `null` |
+| `shellCapabilities` | The flags the shell advertised in `QUILLTAP_SHELL_CAPABILITIES`: `SPELLCHECK_DICTIONARY`, `NATIVE_NAV_MENU`, and on macOS `NATIVE_SHARE`. Empty outside the shell **and in the shell's remote mode**, so the page detects a bridge feature by its method on `window.quilltap` (`types/quilltap-bridge.d.ts`), never by a flag |
 | `canOpen` | Whether "open" action is supported |
+| `hostPath` | The data directory as the host sees it (differs from `path` in Docker) |
 
 #### `POST /api/v1/system/data-dir?action=open`
 
@@ -7046,15 +6940,16 @@ Every result carries `id`, `type`, `name`, `matchedField`, `matchedValue`,
 **Type notes**:
 - `messages` searches message content and links back to `/salon/<chatId>?msg=<id>`.
 - `memories` searches memory summaries per character.
+- `tags` matches tag names. Each result's `usageCount` is the number of characters and chats carrying the tag, and its `url` is `/settings?section=tags` (no page lists what carries a tag).
 - `documents` searches file names, relative paths, and extracted document text
   across every **enabled** document store — character vaults included, the
   vaults of *archived* characters excluded. Documents flagged
   `character_read: false` are included (that flag gates characters, not the
   operator), and only file types Document Mode can open are searched
   (`markdown`, `txt`, `json`, `jsonl`). Extras on the result:
-  `mountPointId`, `mountPointName`, `mountPointRef` (store name, or its UUID
-  when the name is ambiguous or reserved), `storeType` (`documents` |
-  `character`), and `relativePath`. The `url` is the **standalone** Document
+  `mountPointId` (what a result is opened with, and what the deep link
+  carries, so both survive a rename of the store), `mountPointName` (for
+  display), `storeType` (`documents` | `character`), and `relativePath`. The `url` is the **standalone** Document
   Mode deep link
   (`/workspace?open=document-standalone&scope=document_store&mountPoint=…&filePath=…`),
   which attaches the document to no conversation; the search UI upgrades a
@@ -7102,6 +6997,39 @@ Preview counts for a search/replace operation without executing.
 Returns preview counts of matches found.
 
 **Note**: A POST with no action parameter returns `400 Bad Request` with message "Action parameter required: execute or preview".
+
+---
+
+### Agent Runs
+
+#### `GET /api/v1/system/agent-runs?scope=<chatId | workbench>`
+
+The tool loops with no stream of their own that are under way in one scope: a Carina answerer, Brahma consulted inline (`@Brahma`), or a custom tool's researched consult. `scope` is required and is the id of the chat the run was started from, or `workbench` for a trial on Pascal's Workbench; without it the answer is `400`. Read-only, from memory (`lib/agent-runs/registry.ts`), sent with `Cache-Control: no-store`. A run is listed from the moment its loop starts to the moment it ends, and nothing is kept afterwards. The `agentRuns` realtime topic, scoped by the same value, says when to read again.
+
+```json
+{
+  "runs": [
+    {
+      "id": "8eddc3b8-b3c9-447e-8a48-85732bb80d1c",
+      "scope": "4e78e897-5b98-4f7a-991e-0510995ef8b5",
+      "kind": "custom-tool-research",
+      "actor": "Pascal",
+      "subject": "The Club Archive",
+      "startedAt": 1796095605408,
+      "toolCalls": [
+        { "name": "lookup_group", "arguments": { "group": "Aeronauts Club" }, "pending": false, "success": true },
+        { "name": "run_sql", "arguments": { "sql": "SELECT name FROM characters" }, "pending": true }
+      ],
+      "reasoning": "The roster first, then the letters."
+    }
+  ]
+}
+```
+
+- `kind` is `carina`, `brahma` or `custom-tool-research`. `actor` is who is at work (the answerer's name, `Brahma`, `Pascal`); `subject` is a custom tool's title, otherwise `null`.
+- `toolCalls` is in call order. Tool results are never included; each argument is flattened to a string, number or boolean of at most 300 characters; `error` (at most 300 characters) is present on a failed call.
+- `reasoning` is the current model call's reasoning so far (the last 12,000 characters), for display only.
+- Runs are listed oldest first. An empty list means nothing is running in that scope.
 
 ---
 
@@ -7161,7 +7089,7 @@ tell that work passed through between two polls.
       "id": "job-uuid",
       "type": "MEMORY_EXTRACTION",
       "status": "pending",
-      "priority": 1,
+      "priority": 200,
       "estimatedTokens": 1500,
       "createdAt": "2025-01-19T10:00:00.000Z"
     }
@@ -7172,7 +7100,7 @@ tell that work passed through between two polls.
 
 #### `POST /api/v1/system/jobs`
 
-Enqueue a background job by hand (an operator tool; no UI calls it). Body (strict): `type` (a `BackgroundJobType`), `payload` (an object), optional `priority` (integer) and `maxAttempts` (integer 1–20). A malformed body is a `400`. The payload is not yet checked per job type. Answers `201 { jobId, message }`.
+Enqueue a background job by hand (an operator tool; no UI calls it). Body (strict): `type` (a `BackgroundJobType`), `payload` (an object), optional `lane` (`foreground`, `indexing`, `conversation` or `backfill`; default: the job type's lane from `lib/background-jobs/job-lanes.ts`) and `maxAttempts` (integer 1–20). The old `priority` field is gone; sending it is a `400`, as is any malformed body. The payload is not yet checked per job type. Answers `201 { jobId, message }`.
 
 #### `GET /api/v1/system/jobs/[id]`
 
@@ -7215,7 +7143,7 @@ Start or stop the background-job processor (no body). Formerly `POST ?action=tas
 
 #### `GET /api/v1/system/tools?action=tasks-queue`
 
-Get tasks queue status. The response includes `maxConcurrentJobs` — the current global background-job concurrency cap.
+Get tasks queue status. The response includes `maxConcurrentJobs` — the current global background-job concurrency cap. Each entry in `jobs` carries `priority` and `lane` (`foreground`, `indexing`, `conversation`, `backfill`, or `null` for a stored priority that names no lane). `jobs` is in the order the jobs will run: running jobs first, then claimable jobs by lane and age, then jobs not yet claimable (a retry in backoff, a held or paused job) by `scheduledAt`.
 
 #### `GET /api/v1/system/tools?action=job-concurrency`
 
@@ -7591,7 +7519,7 @@ Get the plugin's current configuration.
 
 #### `PUT /api/v1/plugins/[name]`
 
-Enable or disable the plugin.
+Enable or disable the plugin. The choice is saved first (`persistPluginEnablement`), so it survives a restart, and then applied to the live registry.
 
 #### `POST /api/v1/plugins/[name]?action=set-config`
 
@@ -8124,14 +8052,13 @@ Send a message to a help chat and receive a streaming response.
 
 ```json
 {
-  "content": "How do I configure a connection profile?",
-  "fileIds": ["file-uuid"]
+  "content": "How do I configure a connection profile?"
 }
 ```
 
 **Response**: Server-Sent Events (`text/event-stream`)
 
-Streams the help character's response in real-time, including tool calls (help search, file management, etc.).
+Streams the help character's response in real-time as stream frames (`lib/chat/stream-frames.ts`), including tool calls (help search, file management, etc.): `content`, `status`, `toolsDetected` / `toolResult`, `done` per character, and — with more than one character — `turnStart`, `turnComplete` and a closing `chainComplete`.
 
 ---
 

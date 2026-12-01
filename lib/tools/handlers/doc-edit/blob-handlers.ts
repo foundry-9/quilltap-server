@@ -6,11 +6,13 @@
  */
 
 import path from 'path';
-import { getAccessibleMountPoints, resolveMountPointRef, parseQtapUri } from '@/lib/doc-edit';
+import { getAccessibleMountPoints, resolveMountPointRef, parseQtapUri, type ResolvedPath } from '@/lib/doc-edit';
+import { deleteDocument } from '@/lib/documents/core';
 import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
+import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import {
   postLibrarianBlobWriteAnnouncement,
   postLibrarianDeleteAnnouncement,
@@ -25,6 +27,8 @@ import {
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
   assertOwnVaultFileOpen,
+  assertPeerVaultCoreClosedToWrites,
+  assertNotOwnerOverlayFile,
   ownVaultEntryFilter,
   assertWriteDoesNotTargetPeerVault,
   assertCharacterMayWrite,
@@ -74,10 +78,7 @@ async function resolveBlobMountPointForRead(
     mountPool: context.mountPool,
     operatorOverride: context.operatorOverride,
   });
-  const needle = effectiveRef.toLowerCase();
-  const found = mountPoints.find(
-    mp => mp.name.toLowerCase() === needle || mp.id === effectiveRef
-  );
+  const found = findStoreByRef(effectiveRef, mountPoints);
   return found ? { id: found.id, name: found.name, ownVaultGuarded: found.ownVaultGuarded } : null;
 }
 
@@ -103,10 +104,7 @@ async function resolveBlobMountPointForWrite(
     mountPool: context.mountPool,
     operatorOverride: context.operatorOverride,
   });
-  const needle = effectiveRef.toLowerCase();
-  const found = mountPoints.find(
-    mp => mp.name.toLowerCase() === needle || mp.id === effectiveRef
-  );
+  const found = findStoreByRef(effectiveRef, mountPoints);
   return found ? { id: found.id, name: found.name, ownVaultGuarded: found.ownVaultGuarded } : null;
 }
 
@@ -159,6 +157,15 @@ export async function handleWriteBlob(
   const finalPath = normaliseBlobRelativePath(target.path, transcoded.storedMimeType);
   const refusal = ownVaultBlobRefusal(mp, finalPath, context);
   if (refusal) return refusal;
+  // Another character's core, and a project's or group's settings files, take
+  // no blob either (the same gates a document write passes).
+  try {
+    const writeTarget = { mountPointId: mp.id, relativePath: finalPath };
+    await assertPeerVaultCoreClosedToWrites(writeTarget, context);
+    await assertNotOwnerOverlayFile(writeTarget, context);
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
 
   const repos = getRepositories();
   const stored = await repos.docMountBlobs.create({
@@ -340,41 +347,47 @@ export async function handleDeleteBlob(
   // whose file is a document, is refused — documents are deleted through
   // `doc_delete_file` (the document core).
   const blob = await repos.docMountBlobs.findByMountPointAndPath(mp.id, target.path);
-  const isDocument = blob ? !!(await repos.docMountDocuments.findByFileId(blob.fileId)) : false;
+  const link = blob ?? (await repos.docMountFileLinks.findByMountPointAndPath(mp.id, target.path));
+  const isDocument = link ? !!(await repos.docMountDocuments.findByFileId(link.fileId)) : false;
   if (!blob || isDocument) {
-    const link = blob ?? (await repos.docMountFileLinks.findByMountPointAndPath(mp.id, target.path));
     logger.debug('doc_delete_blob: refused a path that is not a blob', {
       mountPointId: mp.id,
       relativePath: target.path,
       exists: !!link,
       isDocument,
     });
-    return {
-      success: false,
-      error: link
-        ? `Not a blob: ${target.path} is a document or a file kept outside the blob store; use doc_delete_file to delete it.`
-        : `Blob not found: ${target.path}`,
-    };
+    let error = `Blob not found: ${target.path}`;
+    if (isDocument) {
+      error = `Not a blob: ${target.path} is a document; use the document tools (doc_delete_file) to delete it.`;
+    } else if (link) {
+      error = `Not a blob: ${target.path} is a file kept outside the blob store; use doc_delete_file to delete it.`;
+    }
+    return { success: false, error };
   }
+  // The blob's bytes live in the database (that is what a blob row is), so the
+  // path resolves as a database-store path whatever the store's backend.
+  const resolved: ResolvedPath = {
+    absolutePath: '',
+    scope: 'document_store',
+    mountPointId: mp.id,
+    mountPointName: mp.name,
+    mountType: 'database',
+    basePath: '',
+    relativePath: blob.relativePath,
+    ownVaultGuarded: mp.ownVaultGuarded,
+  };
   // The same per-document write policy every other doc write honours.
   try {
-    await assertCharacterMayWrite(
-      {
-        absolutePath: '',
-        scope: 'document_store',
-        mountPointId: mp.id,
-        mountPointName: mp.name,
-        basePath: '',
-        relativePath: blob.relativePath,
-        ownVaultGuarded: mp.ownVaultGuarded,
-      },
-      context
-    );
+    await assertCharacterMayWrite(resolved, context);
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
-  const deleted = await repos.docMountBlobs.deleteByMountPointAndPath(mp.id, blob.relativePath);
-  if (!deleted) {
+  // The document core's one delete: the link's chunks, a hard-link group of
+  // one and the bytes once no other link holds them, plus the store event. In
+  // the job child the link delete is buffered and committed by the parent.
+  const outcome = await deleteDocument(resolved);
+  if (outcome !== 'deleted') {
+    logger.debug('doc_delete_blob: nothing deleted', { mountPointId: mp.id, relativePath: blob.relativePath, outcome });
     return { success: false, error: `Blob not found: ${target.path}` };
   }
   logger.info('Deleted blob', { mountPointId: mp.id, relativePath: target.path });

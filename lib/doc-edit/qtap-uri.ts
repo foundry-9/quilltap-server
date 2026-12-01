@@ -317,10 +317,12 @@ export function qtapUriToResolverInput(parts: QtapUriParts): {
  * OR when the name collides with a reserved authority (`self`/`project`/
  * `general`), since a store so named is only reachable by UUID.
  *
- * Every producer of a store reference goes through this — `qtap://` URIs via
- * {@link formatDocStoreUri}, and the global search bar's document results via
- * `buildDocStoreRefResolver` — so a name that's safe in one is safe in both.
- * Both forms are accepted by the path resolver.
+ * Every `qtap://` URI a producer emits goes through this, via
+ * {@link formatDocStoreUri}. Both forms are accepted by the path resolver, as
+ * is a name the store used to carry (`matchStoreRef`), so an address written
+ * before a rename keeps resolving. Anything PERSISTED about a store — a
+ * `chat_documents` row, a workspace tab, a search result's click target —
+ * holds the id instead, never this readable form.
  */
 export function docStoreAuthority(args: {
   mountPointName: string;

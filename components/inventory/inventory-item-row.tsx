@@ -7,7 +7,9 @@
  * name beside it when both differ, and chips: *Archetype*, *Instance of X*,
  * *Kit · all/some/none* (in a chat), *Equipped*, *Default*, the tier an object
  * is borrowed from, and *archived*. In a chat an Equip / Unequip button sits
- * on the row (never on an archetype). The ⋮ menu holds Edit, Instantiate
+ * on the row (never on an archetype), and the ⋮ menu gains *Give to…* — a
+ * submenu of the other characters seated there — for a character's own
+ * objects (never a kit, an archetype or an archived one). The ⋮ menu holds Edit, Instantiate
  * (archetypes), Detach (instances), Duplicate (only when copyable), Move to
  * folder…, Copy to folder… (only when copyable), Move / Copy to another
  * tier…, Archive / Restore and Delete — through the shared
@@ -43,6 +45,13 @@ export interface InventoryRowEquip {
   kitState?: KitState
 }
 
+/** Handing an object to another character seated in the chat. */
+export interface InventoryRowGive {
+  /** The other seated characters. */
+  recipients: ReadonlyArray<{ id: string; name: string }>
+  onGive: (item: ResolvedInventoryItem, recipient: { id: string; name: string }) => void
+}
+
 interface InventoryItemRowProps {
   item: ResolvedInventoryItem
   /** The object lives in the tier being browsed. */
@@ -50,17 +59,21 @@ interface InventoryItemRowProps {
   actions: InventoryRowActions
   /** Present only when the browser is opened from a chat with a character. */
   equip?: InventoryRowEquip
+  /** Present only when the browser is opened from a chat with a character and someone else is seated. */
+  give?: InventoryRowGive
   selection?: { selected: boolean; onToggle: (item: ResolvedInventoryItem) => void }
   /** A search hit's folder. */
   folderCrumb?: string | null
 }
 
-export function InventoryItemRow({ item, manageable, actions, equip, selection, folderCrumb }: InventoryItemRowProps) {
+export function InventoryItemRow({ item, manageable, actions, equip, give, selection, folderCrumb }: InventoryItemRowProps) {
   const label = item.title || item.name
   const showName = !!item.title && item.title.trim().toLowerCase() !== item.name.trim().toLowerCase()
   const borrowed = manageable ? null : inventoryOriginLabel(item.origin)
   const isInstance = !!item.parentId
   const run = (fn: (i: ResolvedInventoryItem) => void) => () => fn(item)
+  // Only a character's own single object changes hands: the same rule `inventory_give` keeps.
+  const givable = !!give && give.recipients.length > 0 && manageable && item.kind !== 'kit' && !item.isArchetype && !item.archivedAt
 
   return (
     <div
@@ -126,6 +139,15 @@ export function InventoryItemRow({ item, manageable, actions, equip, selection, 
             key: 'unequip-kit',
             label: 'Unequip the kit',
             onSelect: run(equip.onUnequip),
+          },
+          givable && {
+            key: 'give',
+            label: 'Give to…',
+            children: give.recipients.map((recipient) => ({
+              key: `give-${recipient.id}`,
+              label: recipient.name,
+              onSelect: () => give.onGive(item, recipient),
+            })),
           },
           item.isArchetype && !item.archivedAt && { key: 'instantiate', label: 'Instantiate…', onSelect: run(actions.onInstantiate) },
           manageable && isInstance && { key: 'detach', label: 'Detach from archetype…', onSelect: run(actions.onDetach) },

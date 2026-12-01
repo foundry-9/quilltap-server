@@ -82,6 +82,17 @@ describe('documentFileActions', () => {
     expect(documentFileActions(db('a', NONE), file, { linkTargets: true })).toEqual(['open', 'download'])
   })
 
+  it('offers Share after Download only where the page says it can share', () => {
+    expect(documentFileActions(db('a'), file, { linkTargets: true, share: true })).toEqual([
+      'open', 'rename', 'move', 'copy', 'link', 'download', 'share', 'delete',
+    ])
+    // Sharing needs nothing of the store: a read-only one offers it too.
+    expect(documentFileActions(db('a', NONE), file, { linkTargets: true, share: true })).toEqual([
+      'open', 'download', 'share',
+    ])
+    expect(documentFileActions(db('a'), file, { linkTargets: true, share: false })).not.toContain('share')
+  })
+
   it('adds the link entries for a hard-linked file and the description for a blob', () => {
     const linked = { ...file, fileType: 'pdf', linkCount: 2, linkGroupId: 'g' }
     const actions = documentFileActions(db('a'), linked, { linkTargets: false })

@@ -1,13 +1,15 @@
 'use client'
 
-import { useState } from 'react'
 import { TaskFilters } from './TaskFilters'
 import { TaskItem } from './TaskItem'
 import { TaskDetails } from './TaskDetails'
 import { useTasksQueue } from './hooks/useTasksQueue'
 import { formatRelativeDate } from '@/lib/format-time'
 import { useNow } from '@/hooks/useNow'
+import { useCommittedRange } from '@/hooks/useCommittedRange'
 import { Icon } from '@/components/ui/icon'
+import { formatTokenCount } from '@/lib/utils/format-tokens'
+import { Spinner } from '@/components/ui/Spinner'
 
 const DEFAULT_CONCURRENCY = 4
 const MIN_CONCURRENCY = 1
@@ -34,29 +36,15 @@ export function TasksQueueCard() {
     deleteJob,
   } = useTasksQueue()
 
-  // While dragging the concurrency slider, show the local value for a smooth
-  // drag; otherwise reflect the persisted setting from the queue status.
+  // The concurrency slider shows its value live and saves on release —
+  // pointer, touch, pen or keyboard (#259).
   const persistedConcurrency = data?.maxConcurrentJobs ?? DEFAULT_CONCURRENCY
-  const [dragConcurrency, setDragConcurrency] = useState<number | null>(null)
-  const displayConcurrency = dragConcurrency ?? persistedConcurrency
-
-  const handleConcurrencyCommit = () => {
-    const value = dragConcurrency
-    setDragConcurrency(null)
-    if (value !== null && value !== persistedConcurrency) {
-      void saveConcurrency(value)
-    }
-  }
-
-  const formatTokens = (tokens: number): string => {
-    if (tokens >= 1000000) {
-      return `${(tokens / 1000000).toFixed(1)}M`
-    }
-    if (tokens >= 1000) {
-      return `${(tokens / 1000).toFixed(1)}K`
-    }
-    return tokens.toString()
-  }
+  const concurrencyRange = useCommittedRange({
+    persisted: persistedConcurrency,
+    normalize: (v) => Math.min(MAX_CONCURRENCY, Math.max(MIN_CONCURRENCY, Math.round(v))),
+    commit: saveConcurrency,
+  })
+  const displayConcurrency = concurrencyRange.value
 
   // One shared minute tick drives every relative timestamp in the card,
   // including the ones TaskDetails renders through this same callback.
@@ -90,18 +78,14 @@ export function TasksQueueCard() {
           min={MIN_CONCURRENCY}
           max={MAX_CONCURRENCY}
           step={1}
-          value={displayConcurrency}
-          onMouseDown={() => setDragConcurrency(persistedConcurrency)}
-          onTouchStart={() => setDragConcurrency(persistedConcurrency)}
-          onChange={(e) => setDragConcurrency(parseInt(e.target.value, 10))}
-          onMouseUp={handleConcurrencyCommit}
-          onTouchEnd={handleConcurrencyCommit}
+          {...concurrencyRange.inputProps}
           className="qt-range w-full mt-2"
         />
         <p className="qt-text-small qt-text-muted mt-1">
           How many background errands the engine may undertake at once. Four suits most
-          households; a stouter machine may shoulder up to two-and-thirty. Mind that a single
-          ravenous task type may then monopolise the works.
+          households; a stouter machine may shoulder up to two-and-thirty. Mind that an errand
+          once begun is never turned out for a grander one: the next free hand goes to the
+          highest station waiting.
         </p>
       </div>
 
@@ -135,7 +119,7 @@ export function TasksQueueCard() {
           </div>
           <div className="qt-card p-3 text-center">
             <div className="qt-heading-2 qt-text">
-              ~{formatTokens(data.totalEstimatedTokens)}
+              ~{formatTokenCount(data.totalEstimatedTokens)}
             </div>
             <div className="qt-text-xs">Est. Tokens</div>
           </div>
@@ -191,25 +175,7 @@ export function TasksQueueCard() {
 
         {loading && !data ? (
           <div className="text-center py-6 qt-text-secondary">
-            <svg
-              className="animate-spin h-6 w-6 mx-auto mb-2"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              />
-            </svg>
+            <Spinner className="h-6 w-6 mx-auto mb-2" />
             Loading queue...
           </div>
         ) : !data || data.jobs.length === 0 ? (

@@ -1,6 +1,6 @@
 # Refactor 4.12 — One tier walk: reach, location and order settled once
 
-**Status:** Done (2026-11-03), all five phases; §5.1 confirmed by the human as proposed. See §9 for what landed and where it departs from the plan. Proposed 2026-11-02. Part of the [4.12 refactor set](../refactor-4-12.md). The line savings are moderate (about 250–350 of roughly 1,200 tier-related lines); the reason to do it is that the sites disagree about what a character can reach, and two GET routes provision stores because of it.
+**Status:** Done (2026-11-03), all five phases; §5.1 confirmed by the human as proposed. See §9 for what landed and where it departs from the plan. Proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md). The line savings are moderate (about 250–350 of roughly 1,200 tier-related lines); the reason to do it is that the sites disagree about what a character can reach, and two GET routes provision stores because of it.
 
 ## 1. The problem
 
@@ -33,7 +33,7 @@ Settle each of the seven questions once, in code: one `lib/mount-index/reach.ts`
 
 - The read/shadow layers of the wardrobe and inventory pools (`readSharedTiers`, `loadPoolForLocation`'s "a shared tier sees itself plus General", the unread-mount tracking). Only their ~15 lines of tier gathering change.
 - `scenario-selection.ts:173-205` (a field-precedence chain, project before group, deliberately), `photo-albums.ts` (no group tier, a default save target), `aesthetic.ts` (two tiers), and the instance-wide listers (`listAllEnabledStores`, `everywhere.collectOwners`, `workbench.surveyAttachments`, the Almanack's mount ownership). They are not reach walks.
-- The client hook `useCharacterWardrobeItems`. Its project tier disagrees with the server (official store only vs all links); that is noted for the [browser-family spec](../refactor-4-12-browser-family.md), where the recommendation is to merge on the server as the Inventory already does.
+- The client hook `useCharacterWardrobeItems`. Its project tier disagrees with the server (official store only vs all links); that is noted for the [browser-family spec](refactor-4-12-browser-family.md), where the recommendation is to merge on the server as the Inventory already does.
 
 ## 4. Known state (verified 2026-11-02)
 

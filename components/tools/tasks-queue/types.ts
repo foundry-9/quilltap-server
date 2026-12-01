@@ -1,3 +1,5 @@
+import type { JobLane } from '@/lib/background-jobs/job-lanes'
+
 export interface QueueStats {
   pending: number
   processing: number
@@ -21,6 +23,13 @@ export interface JobDetail {
   typeName: string
   status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'PAUSED'
   priority: number
+  /**
+   * The job's lane, as the queue listing reports it; null for a priority no
+   * lane uses (a row from an older build, before the first dispatcher start).
+   * The single-job endpoint returns the raw row without it, so the card reads
+   * the lane from `priority`.
+   */
+  lane?: JobLane | null
   attempts: number
   maxAttempts: number
   scheduledAt: string

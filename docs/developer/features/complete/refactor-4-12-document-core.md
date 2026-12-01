@@ -1,6 +1,6 @@
 # Refactor 4.12 — One document core for the operator's routes and the `doc_*` tools
 
-**Status:** Implemented (2026-11-03), all three phases. Bugs filed and fixed first: #133 (operator saves in `project` scope skipped re-index) and #134 (two blob readers). §8 decisions taken as recommended: one blob reader (raw bytes for native-text kinds, extracted text for converted kinds), and `doc_open_document` keeps creating, through the core. See §9 for what was built. Originally proposed 2026-11-02. Part of the [4.12 refactor set](../refactor-4-12.md).
+**Status:** Implemented (2026-11-03), all three phases. Bugs filed and fixed first: #133 (operator saves in `project` scope skipped re-index) and #134 (two blob readers). §8 decisions taken as recommended: one blob reader (raw bytes for native-text kinds, extracted text for converted kinds), and `doc_open_document` keeps creating, through the core. See §9 for what was built. Originally proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md).
 
 ## 1. The problem
 

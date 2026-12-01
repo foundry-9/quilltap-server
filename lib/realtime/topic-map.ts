@@ -46,6 +46,7 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   // Held custom-tool runs (operator intervention). Also under the custom-tools
   // namespace the popup reads, which a reconnect may as well refresh too.
   queryKeys.customTools.all,
+  queryKeys.agentRuns.all,
   queryKeys.themes.all,
   queryKeys.themeDrafts.all,
 ]
@@ -91,6 +92,8 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             // Name chips for absent characters. A new message — the only
             // thing that can name someone — publishes `chats`.
             queryKeys.chats.absentMentions(id),
+            // Token and cost totals. A new message publishes `chats`.
+            queryKeys.chats.cost(id),
             // Atlas chips. A new message (or a scenario row) is what can name
             // a thing, and it publishes `chats`.
             queryKeys.chats.atlasMentions(id),
@@ -99,6 +102,9 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             // `chats` — without this a tool-driven outfit change left the
             // wardrobe dialog's cached snapshot stale (bug 198).
             queryKeys.wardrobe.outfit(id),
+            // The same chat's worn outfit as the Merge dialog reads it
+            // ("same as last conversation"), stale for the same reason.
+            queryKeys.wardrobe.outfitSummary(id),
             // Every character's outfit timeline in the chat. A tool call or a
             // parent-side replay of the turn's history settle publishes
             // `chats`, so the History tab stays honest under an open dialog.
@@ -128,6 +134,10 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
     case 'customToolInterventions':
       // Scoped by chat id: the hold dialog for that chat re-reads its queue.
       return id ? [queryKeys.customTools.interventions(id)] : [queryKeys.customTools.all]
+
+    case 'agentRuns':
+      // Scoped by the run's scope (a chat id, or the Workbench): that log re-reads.
+      return id ? [queryKeys.agentRuns.scope(id)] : [queryKeys.agentRuns.all]
 
     case 'themes':
       // Installed themes and the drafts (an install bumps a draft's version).

@@ -1,5 +1,5 @@
 /**
- * Brahma never invents (docs/developer/features/roleplay-character-latitude.md §5.9).
+ * Brahma never invents (docs/developer/features/complete/roleplay-character-latitude.md §5.9).
  *
  * A story character may fill in the world; the Brahma Console reads the
  * operator's real data and may not. Two guards:

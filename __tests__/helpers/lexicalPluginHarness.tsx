@@ -19,11 +19,7 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { ListNode, ListItemNode } from '@lexical/list'
-import { LinkNode } from '@lexical/link'
-import { CodeNode, CodeHighlightNode, $createCodeNode } from '@lexical/code'
-import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
+import { $createCodeNode } from '@lexical/code'
 import {
   $createParagraphNode,
   $createTextNode,
@@ -35,21 +31,12 @@ import {
 } from 'lexical'
 
 import { queryKeys } from '@/lib/query/keys'
+import { COMPOSER_NODES } from '@/components/chat/lexical/nodes'
 
 import { createTestQueryClient, renderWithQuery } from './renderWithQuery'
 
-export const HARNESS_NODES = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  LinkNode,
-  CodeNode,
-  CodeHighlightNode,
-  TableNode,
-  TableCellNode,
-  TableRowNode,
-]
+/** The composer's own node set, so the harness can never fall behind it. */
+export const HARNESS_NODES = COMPOSER_NODES
 
 export interface PluginHarness {
   editor: LexicalEditor

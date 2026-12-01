@@ -6,244 +6,91 @@ url: /prospero/:id
 
 > **[Open this page in Quilltap](/prospero)**
 
-Project chats are conversations associated with a specific project. They automatically receive project context, including instructions and access to project files, making them ideal for focused creative work.
+A project chat is an ordinary chat in the Salon (Quilltap's chat screen) that has been filed under a project. It works like any other chat, and it also gets the project's instructions, its files, and its shared wardrobe, inventory, scenarios and defaults. Use project chats for work you want to keep together and keep consistent.
 
-## What Are Project Chats?
+## What a Project Chat Gets
 
-Project chats are regular chats with added benefits:
+- **Project instructions.** The text in the project's **Project Settings** card is added to every character's system prompt (the standing instructions a model reads before each reply). See Project Settings.
+- **File tools.** Characters can list, read, search and edit the project's files with the Scriptorium tools, such as `doc_list_files`, `doc_read_file` and `doc_grep`. See Project Files.
+- **The `project_info` tool.** A character can ask for the project's name, description, roster, counts and linked document store (`get_info`) or for the full instructions (`get_instructions`).
+- **Shared objects.** The project's wardrobe, inventory and Atlas entries are available to the chat. Who may use the files, wardrobe and inventory is controlled by the project's roster. See Project Characters.
+- **Defaults for new chats.** A new chat in the project starts with the project's roleplay template, image profile and tool settings, and its scenarios appear in the new chat form.
+- **A place in the project's list.** The chat is listed in the project's **Chats** section.
 
-- **Project Instructions** — Custom instructions are injected into every conversation
-- **File Access** — AI can read and search project files
-- **Contextual Awareness** — AI knows it's working within a specific project
-- **Memory Association** — Memories can be tagged with the project
+Nothing about the chat itself is different. You still choose characters, send messages and use the Chat Sidebar as usual.
 
-## Creating Project Chats
+## Starting a Project Chat
 
-### From the Project Page
+### From the Project
 
-1. Open the project
-2. Find the **Chats** section
-3. Click **New Chat** or **Start Chat**
-4. Select a character to chat with
-5. Chat opens, automatically associated with the project
+1. Open **Library** and choose **Projects**, then click **Open** on a project.
+2. Click **New Chat** in the header or in the **Chats** section.
+3. Choose characters and, if you like, a starting scenario in the new chat form.
+4. Start the chat. It is filed under the project.
 
-### From the Characters Page
+### From the New Chat Form
 
-1. Go to **Characters**
-2. Click **Chat** on a character
-3. In chat settings, select the project from the dropdown
-4. Chat becomes a project chat
+If you start a chat from somewhere else (for example open **Conversations** and choose **New Chat…**), use the **File this chat under a project** menu in the form. The menu is shown when at least one project exists. Choose **— None (General) —** to keep the chat out of every project. When you continue an existing chat in a new one, the form shows a **Project** menu instead, with **— No project —** as the way to leave the project out.
 
-### From an Existing Chat
+## Adding an Existing Chat to a Project
 
-1. Open any chat
-2. Open chat settings (gear icon or action menu)
-3. Find the **Project** setting
-4. Select a project from the dropdown
-5. Chat is now associated with that project
+1. Open the chat.
+2. Open the Chat Sidebar on the right and expand the **Chat** drawer.
+3. Click the **Project** button. It reads **Project: name** if the chat is already in one.
+4. In the **Assign to Project** dialog, choose a project under **Select Project**.
+5. Click **Save**.
 
-## Project Context in Chats
+A message such as "Chat moved to" the project's name confirms the change. The chat's wardrobe view refreshes so the project's garments show up.
 
-### Automatic Instruction Injection
+## Taking a Chat Out of a Project
 
-When you chat in a project, the project instructions are automatically included:
+Use either of these. The chat is not deleted.
 
-1. Project instructions are prepended to the system prompt
-2. Every message in the chat has this context
-3. Characters behave according to project rules
+- In the chat, open the **Assign to Project** dialog as above, choose **No project** and click **Save**.
+- On the project page, use the remove action on the chat's card in the **Chats** section.
 
-**Example:**
-If your project instructions say "This is set in a fantasy world with magic," all characters will understand and maintain that context.
+## Finding Project Chats
 
-### AI File Access
+The project page lists the project's chats, with a title, participants and message count on each card. It loads more as you scroll, or when you click **Load more**.
 
-The AI can access project files during conversation:
+The chats also appear in your main chat list. Open **Conversations** and choose **Chats**. A chat in a project shows its project name.
 
-**Available Actions:**
-- **List Files** — See what's in the project
-- **Read File** — Get full content of a specific file
-- **Search Files** — Find relevant files semantically
+Quick-hide can hide chats. If the project page says "No visible chats (some may be hidden)", open the Quick-hide menu on the rail and check what is hidden. See Quick-Hide.
 
-**Example Interaction:**
+## Characters and Roster in Project Chats
 
-You: "What did I write about the protagonist's childhood?"
+Any character can join any project chat. The roster does not control who may chat. It controls who may use the project's files, wardrobe and inventory with their tools. Joining a chat does not add a character to the roster. See Project Characters.
 
-AI: *Uses doc_grep to find relevant documents in the project's Scriptorium store*
-AI: *Reads the character biography file with doc_read_file*
-AI: "According to your character notes, the protagonist grew up in..."
-
-### Project Info Tool
-
-The AI has a dedicated tool for project context:
-
-- **get_info** — Project name, description, character roster, counts, linked Scriptorium store
-- **get_instructions** — Full project instructions text
-
-For listing, reading, and searching project files, the AI uses the Scriptorium document tools (`doc_list_files`, `doc_read_file`, `doc_grep`), which operate against the project's linked document store. These are automatically available in project chats.
-
-## Managing Project Chats
-
-### Viewing Project Chats
-
-**From the Project Page:**
-
-1. Open the project
-2. Chats section shows associated conversations
-3. See title, message count, participants, last updated
-4. Click a chat to open it
-
-**From the Chats Page:**
-
-1. Open **Conversations** and choose **Chats**
-2. Project chats show a project badge
-3. Filter by project if available
-4. Click to open any chat
-
-### Identifying Project Chats
-
-Project chats are marked with:
-
-- Project badge/icon in chat list
-- Project name in chat header
-- Project indicator in chat settings
-
-### Removing a Chat from a Project
-
-1. Open the chat
-2. Go to chat settings
-3. Find the Project dropdown
-4. Select "None" or clear the selection
-5. Chat is no longer associated
-
-**Note:** The chat itself is preserved — only the project association is removed.
-
-## Multi-Character Project Chats
-
-Project chats fully support multi-character conversations:
-
-### All Participants Get Context
-
-- Every character in the chat receives project instructions
-- All participants can access project files
-- Project context is shared across the conversation
-
-### Character Roster
-
-If the project uses roster mode:
-
-- Only roster characters can be added
-- Characters are auto-added to roster when they join
-- See [Project Characters](project-characters.md) for roster details
-
-### Turn Management
-
-Standard turn management applies:
-
-- Turn manager controls speaking order
-- Talkativeness, nudge, and queue work normally
-- See [Turn Manager](chat-turn-manager.md) for details
-
-## Project Chats vs. Regular Chats
-
-| Feature | Project Chat | Regular Chat |
-|---------|--------------|--------------|
-| Project instructions | Automatically included | Not available |
-| Project file access | Full access via tools | Not available |
-| Memory tagging | Can be project-tagged | No project association |
-| Character restriction | Roster mode available | Any character |
-| Organization | Grouped by project | General list |
-
-## Best Practices
-
-### For Worldbuilding Projects
-
-- Keep world bible as project files
-- Use instructions to establish key rules
-- Create chats for exploring specific topics
-- Let characters reference lore documents
-
-### For Writing Projects
-
-- Upload outlines and notes as files
-- Use instructions for style/tone guidance
-- Create chats for character development
-- Reference plot documents during writing
-
-### For Roleplay Campaigns
-
-- Define campaign setting in instructions
-- Add session logs as project files
-- Use roster to control character access
-- Create chats for different scenes or sessions
-
-### General Tips
-
-- Start with clear project instructions
-- Add relevant files before chatting
-- Let the AI discover files naturally
-- Update instructions as project evolves
+All characters in a multi-character project chat receive the project instructions. Turn order, talkativeness and the other multi-character controls work the same as in any chat. See Multi-Character Chats and Turn Manager.
 
 ## Troubleshooting
 
-### AI not using project context
+### The characters do not follow the project
 
-**Causes:**
-- Chat not properly associated
-- Project info tool disabled
-- Instructions not saved
+- Check that the Chat Sidebar's **Project** button shows the project's name.
+- Check that the instructions were saved in the **Project Settings** card.
+- Long or vague instructions work poorly. Keep them short and specific, and write them to the character ("You are…").
+- A character's own prompt can pull against the project's instructions. Make sure they agree.
 
-**Solutions:**
-- Check chat settings for project association
-- Verify project info tool is enabled
-- Re-save project instructions
-- Try asking AI to check project files
+### A character says it cannot reach the project files, wardrobe or inventory
 
-### Character can't use the project files or wardrobe
+The project is probably set to roster only and the character is not on the roster. Add it in the **Characters** card or switch on **Allow Any Character**. Any character can still chat.
 
-**Causes:**
-- Roster mode enabled
-- Character not on the roster
+### The chat shows the wrong project
 
-**Solutions:**
-- Add the character to the roster from the project's Characters card
-- Or enable "Allow Any Character"
-- The roster never stops a character joining a chat; if one can't, check their connection profile
+Open the **Assign to Project** dialog and choose the right project. Changing the project does not rewrite old messages.
 
-### Project files not accessible
+### A character does not use the project's file tools
 
-**Causes:**
-- No files in project
-- Files not indexed
-- Tool access issue
+Check the project's **Default Tool Settings** (in the **Model Behavior** card) and the chat's own tool settings, because file tools can be switched off in either place. Also check that the project has files: the **Files** card shows the count.
 
-**Solutions:**
-- Add files to the project first
-- Wait for file indexing to complete
-- Check tool settings allow file access
+### The project's default roleplay template or tool settings are missing from an old chat
 
-### Chat showing wrong project
+The project's defaults are copied into a chat when it is created. A chat that existed before you set them keeps what it has. Change an existing chat's settings in its Chat Sidebar.
 
-**Causes:**
-- Recently changed association
-- Display not updated
-- Multiple similar chats
+### The project's scenarios are not in the new chat form
 
-**Solutions:**
-- Verify in chat settings
-- Refresh the page
-- Check you're in the correct chat
-
-### Instructions not affecting responses
-
-**Causes:**
-- Instructions too long/truncated
-- Instructions unclear
-- Character overriding project context
-
-**Solutions:**
-- Keep instructions focused and concise
-- Use clear, direct language
-- Ensure character prompts don't conflict
+The new chat form only shows a project's scenarios once the project is chosen in the form. Choose the project first. See Project Scenarios.
 
 ## In-Chat Navigation
 
@@ -253,9 +100,12 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Projects Overview](projects.md) — Main project documentation
+- [Projects Overview](projects.md) — The project page
 - [Project Files](project-files.md) — File management
-- [Project Characters](project-characters.md) — Character roster
-- [Project Settings](project-settings.md) — Configuration options
+- [Project Characters](project-characters.md) — The character roster
+- [Project Settings](project-settings.md) — Instructions and defaults
+- [Project Scenarios](project-scenarios.md) — Opening scenes for project chats
 - [Chats Overview](chats.md) — General chat functionality
 - [Multi-Character Chats](chat-multi-character.md) — Group conversations
+- [Turn Manager](chat-turn-manager.md) — Who speaks next
+- [Quick-Hide](quick-hide.md) — Hiding chats and characters by tag

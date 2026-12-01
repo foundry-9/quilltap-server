@@ -33,6 +33,7 @@ jest.mock('next/link', () => ({
 
 jest.mock('@/hooks/useAutoAssociate', () => ({
   useAutoAssociate: () => () => undefined,
+  useAnnounceAssociations: () => () => undefined,
 }))
 
 jest.mock('@/components/settings/cards/connections-cards', () => ({
@@ -298,7 +299,8 @@ describe('Providers → By kind', () => {
 
     expect(screen.getByRole('button', { name: 'By kind' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: /Image Profiles/ })).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByTestId('kind-image-profiles')).toBeInTheDocument()
+    // Hosted bodies come from the lazy card map, so the body arrives a tick later.
+    expect(await screen.findByTestId('kind-image-profiles')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Connection Profiles/ })).toHaveAttribute('aria-expanded', 'false')
   })
 
@@ -315,10 +317,34 @@ describe('Providers → By kind', () => {
   })
 })
 
+describe('Providers → a new focus on a mounted card (#287)', () => {
+  it('returns to By provider with the provider open when a chip arrives after the user picked By kind', async () => {
+    const { rerender } = renderWithQuery(<ProvidersCard />)
+    fireEvent.click(screen.getByRole('button', { name: 'By kind' }))
+    expect(screen.getByRole('button', { name: 'By kind' })).toHaveAttribute('aria-pressed', 'true')
+
+    rerender(<ProvidersCard focusProvider="OPENAI" />)
+
+    expect(screen.getByRole('button', { name: 'By provider' })).toHaveAttribute('aria-pressed', 'true')
+    const header = await screen.findByRole('button', { name: /^OpenAI/ })
+    await waitFor(() => expect(header).toHaveAttribute('aria-expanded', 'true'))
+  })
+
+  it('opens the named provider card when the By provider view is already showing', async () => {
+    const { rerender } = renderWithQuery(<ProvidersCard />)
+    const header = await screen.findByRole('button', { name: /^OpenAI/ })
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+
+    rerender(<ProvidersCard focusProvider="OPENAI" />)
+
+    await waitFor(() => expect(header).toHaveAttribute('aria-expanded', 'true'))
+  })
+})
+
 describe('ApiKeyModal preselection', () => {
   it('opens with the provider picker set to the preselected provider', async () => {
     const { ApiKeyModal } = jest.requireActual('@/components/settings/api-keys/ApiKeyModal')
-    render(<ApiKeyModal isOpen onClose={() => undefined} onSuccess={() => undefined} initialProvider="OPENAI" />)
+    renderWithQuery(<ApiKeyModal isOpen onClose={() => undefined} onSuccess={() => undefined} initialProvider="OPENAI" />)
 
     const select = screen.getByLabelText(/Provider/) as HTMLSelectElement
     await waitFor(() => expect(select).not.toBeDisabled())

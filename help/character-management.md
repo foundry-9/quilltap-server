@@ -6,574 +6,212 @@ url: /aurora
 
 > **[Open this page in Quilltap](/aurora)**
 
-This guide covers character deletion, relationships, conversation partners, NPCs, and other management tasks.
+This page covers the things you do with a character once they exist and need looking after: restoring the built-in guides, giving a character help tools, archiving and restoring a character, deleting one, choosing who plays opposite them, and marking non-player characters.
 
-## The Character Card
+## Restore the Built-in Characters
 
-Open any character and you are greeted, at the very top, by their calling card — portrait to the left, the dossier in the middle, and a tidy column of actions to the right.
+Quilltap comes with two characters, Lorian and Riya. They are guides who can search Quilltap's help pages, read your settings and take you to the right screen. If you edited them badly, deleted them, or they came out empty, you can restore them.
 
-The middle panel reads top to bottom:
+1. Click **Characters** at the top of the rail.
+2. Click **Reset Built-in Characters**.
+3. Read the confirmation, then click **Reset Built-ins**.
 
-- **Name and title** — the character's name in full, with their title set just beneath it. A trio of small switches keeps to the upper right: the favourite star, a little console (lit when the character is enrolled as a Carina answerer, able to field quick **@-queries** without joining the conversation — see [Carina](carina.md)), and the user-control figure. The pronouns sit alongside the title (hover them for the full subject / object / possessive breakdown). These pronouns also have a quiet word with the portraitist: a *she/her* lady is drawn as a woman and a *he/him* gentleman as a man, so a character caught in borrowed or masculine attire — a man's shirt, say — is still rendered as the lady she is, rather than left to the easel's guesswork. Anything other than the plain *he* or *she* (a *they*, a coinage of your own, or none at all) is left entirely to the artist's discretion.
-- **Aliases** — every other name the character answers to, arranged as a little row of badges.
-- **The ledger** — a single line of figures, taken at a glance, telling you how richly furnished this character has become:
-  - **memories** — entries in their Commonplace Book
-  - **conversations** — chats in which they have appeared
-  - **wardrobe items** — garments and accessories in their wardrobe
-  - **photos** — portraits kept in their gallery
-  - **scenarios** — scene-setting openers written for them
-  - **knowledge** — documents tucked into their vault's *Knowledge* folder
-  - **core** — documents in their vault's *Core* folder, the packet re-offered to them from time to time
-  - **character files** — shown as a fraction (such as **8/8**), this counts how many of the canonical managed files their vault holds against the full set expected. A complete fraction means their vault wants for nothing; a shortfall is a gentle hint that something has gone astray.
-- **Groups** — should the character belong to any groups, each appears as a badge wearing that group's own colour and emblem. Hover a badge to read the group's description, or give one a click to call upon the group directly.
+What this does:
 
-Each figure in the ledger carries a tooltip of its own — pause your cursor over any of them to learn what it represents.
+- It deletes the existing Lorian and Riya, if they exist, then imports fresh copies of the first-run versions. It finds them by name, so any character of yours named Lorian or Riya is replaced too.
+- The new copies take over the same internal IDs, so existing chats with them keep working.
+- It replaces everything on those two characters: their text, wardrobe and your edits. Their chats and pictures stay where they are.
+- It deletes the memories they had gathered. The Commonplace Book (a character's long-term memory) starts again from the memories that ship with the new copies.
 
-## Reset Built-in Characters
+Use it when:
 
-On the Characters page toolbar, click **Reset Built-in Characters** to restore the first-run editions of **Lorian** and **Riya**.
+- Lorian or Riya show only a letter where a portrait should be, or have an empty personality, no system prompt or no wardrobe.
+- You want the current first-run editions. An instance that was created earlier keeps the earlier editions, and any changes you made to them, until you reset.
 
-What this action does:
+Each reset leaves behind the old copy's vault (its folder of files) in the Scriptorium (Quilltap's document library), renamed in the form "Lorian Version … Store". See "What Deleting Leaves Behind" below. These retired stores can be deleted.
 
-- Finds existing Lorian and Riya records, if present
-- Removes existing Lorian and/or Riya records
-- Re-imports the built-in first-run Lorian and Riya dossiers
-- Reuses prior character IDs when those records existed, keeping linked references steady
+## Give a Character Help Tools
 
-The pair were handsomely re-engaged in 4.14: Lorian now arrives as a teacher of literature and Latin from the Algerian coast, Riya as a mechanical engineer of Chennai and Delhi, each with a fuller history, a proper wardrobe, and a fresh set of memories. An establishment founded before then keeps the earlier editions, and anything you have altered in them, until you ask otherwise — the house does not rewrite your characters behind your back. A press of **Reset Built-in Characters** sends for the new ones; be advised that it replaces the pair's dossiers and wardrobes outright, your own amendments included, though their chats and pictures stay where they are.
+Help tools let a character look things up in Quilltap itself. When they are on, the character can call three tools:
 
-Should Lorian and Riya have arrived at your establishment as mere silhouettes — a letter where a portrait ought to be, an empty personality, no system prompt, no wardrobe to speak of — they were the casualties of a first-run mishap now mended. A press of **Reset Built-in Characters** sends for the genuine articles, portraits and all. The hollow pair may have left behind two retired stores in the Scriptorium, named in the manner of *Lorian Version … Store* and *Riya Version … Store*; they hold nothing of consequence and may be dismissed at your leisure.
+- `help_search` searches the Quilltap help pages.
+- `help_settings` reads your instance configuration, such as connection profiles, themes and templates, so the character can see your setup.
+- `help_navigate` opens a Quilltap screen for you.
 
-An establishment opened fresh on 4.14 may have met the pair complete in every other particular but with not a stitch to their names — their wardrobes were packed, and then mislaid by the porter on the very first morning. That, too, is mended; **Reset Built-in Characters** fetches the wardrobes back.
+None of these changes anything. API keys, passphrases and other secrets are never shown through `help_settings`.
 
-## Help Tools
+To turn them on for a character:
 
-Certain characters may be granted the privilege of peering behind the curtain — reading your Quilltap settings and searching the documentation on your behalf, rather like a well-informed butler who knows where everything is kept.
+1. Open the character's page and click **Chat Defaults**.
+2. In the **Tools in a new chat** card, find **Help tools**.
+3. Choose **Enabled**. The change saves at once.
 
-### What Help Tools Do
+The menu has three choices:
 
-When enabled for a character, two tools become available:
+| Choice | Meaning |
+|---|---|
+| **Inherit** | Follows the built-in default, which is off. The menu says "currently disabled". |
+| **Enabled** | Help tools are on for this character. |
+| **Disabled** | Help tools are explicitly off. |
 
-- **Help Search** — searches the Quilltap help documentation to find guidance on features, settings, and usage
-- **Help Settings** — reads your instance configuration (connection profiles, themes, templates, and the like) so the character can understand your current setup and offer informed advice
+Lorian and Riya have help tools enabled. Every other character has them off unless you turn them on.
 
-**Important:** API keys, passphrases, and other secrets are *never* revealed through Help Settings. The tool shows only safe, non-sensitive configuration details.
+A tool is something a model can call to do something besides write text. Only some models can call tools. A character needs a connection profile whose model supports tool use to be a help character. See [Help Chat](help-chat.md) for how help characters are used.
 
-### Enabling Help Tools
+## Archive a Character
 
-1. Open a character in **Aurora** (`/aurora`)
-2. Open the **Chat Defaults** section
-3. Find **Help tools**
-4. Select **Enabled** from the dropdown
-5. The setting saves automatically
+Archiving is a middle step between keeping a character active and deleting them. It is for characters whose story is paused. Archiving packs the character's heavier belongings into one sealed file and takes the character out of play, without deleting anything anyone said.
 
-By default, **Lorian** and **Riya** arrive with help tools enabled — they are, after all, your designated guides to the establishment. All other characters have help tools disabled by default.
-
-### The Help Tools Toggle
-
-The toggle offers three positions:
-
-| Setting | Meaning |
-|---------|---------|
-| **Inherit from global settings** | Uses the global default (currently: disabled) |
-| **Enabled** | Help tools are available for this character |
-| **Disabled** | Help tools are explicitly turned off |
-
-## Archiving Characters
-
-Between the bustle of the roster and the finality of deletion lies the archive
-shelf: a place for characters whose stories have paused but not, one hopes,
-ended. Archiving packs a character's every effect into a single sealed `.qtap`
-bundle and clears the heavier baggage from the working rooms — without
-deleting a single word anyone ever said.
-
-### What Archiving Does
+### What Archiving Changes
 
 **Packed into the bundle and cleared away:**
 
-- Their memories — the Commonplace Book falls silent
-- Their correspondence, the whole of the mail folder
-- Every photograph beyond the portrait itself
-- Their conversation summaries
+- Their memories. Their Commonplace Book goes silent.
+- Their mail, the whole mail folder.
+- Every photo except the avatar.
+- Their conversation summaries.
 
-**Kept in place, exactly as it stands:**
+**Kept exactly as they are:**
 
-- Who they are — every character field, still readable on their page
-- Their portrait, so old conversations keep their face
-- Their wardrobe
-- Every chat they took part in, word for word
-- What *other* characters remember about them
+- Every character field. You can still read all of it on their page.
+- Their avatar, so old chats keep their face.
+- Their wardrobe.
+- Every chat they took part in.
+- What other characters remember about them. Archiving silences the character, not other people's memories of them.
 
-That last point deserves its own sentence: **archiving silences the character,
-not everyone's memory of them.** Friends and rivals keep every recollection;
-only the archived character's own remembering is packed away.
+### While a Character Is Archived
 
-### While Archived
+An archived character:
 
-An archived character wears an **Archived** badge, takes no turns in any
-scene, receives no letters, answers no @-queries, and cannot be added to new
-groups or rosters (existing memberships stand, marked with the badge). Their
-page remains open for reading — every field, the wardrobe, the gallery — but
-the pen is set down: nothing can be edited until they wake. They are likewise
-excused from the export wizard; their bundle *is* their export.
+- shows an **Archived** badge,
+- takes no turns in any chat, receives no mail and answers no @-queries,
+- cannot be added to new groups or project rosters, though existing memberships stay,
+- cannot be exported, because the bundle is their export,
+- and cannot be edited. Their page is read-only.
+
+The Characters page hides archived characters. Click **Show Archived** to see them at the end of the list, each marked "Resting in the archive."
 
 ### How to Archive
 
-1. Open the character's page from the **Characters** roster
-2. Open the **⋯** menu in the header and choose **Archive…**
-3. The confirmation spells out precisely what is packed and what stays —
-   read it, then click **Archive**
-
-The roster hides archived characters by default; the **Show Archived** button
-reveals them, resting at the end of the shelf.
-
-### The Bundle and Your Passphrase
-
-The bundle is sealed with your instance passphrase (or, on an instance
-without one, with Quilltap's internal key) — the same protection your
-databases enjoy. Two consequences worth knowing:
-
-- **Changing your passphrase re-seals every archive** on the shelf. The
-  passphrase card warns you how many before it begins; should the rewrite be
-  interrupted, it names exactly which bundles still answer to the old
-  passphrase.
-- The bundle survives a **Delete All Data** or replace-mode restore if you
-  leave the "archive shelf" box ticked — as a loose bundle, importable but no
-  longer rehydratable, since its character record perished with the rest.
-
-### Waking Them Again
+1. Open the character's page.
+2. Click **⋯** in the header and choose **Archive…**.
+3. Read the dialog, which lists what is packed and what stays. Click **Archive**, or **Leave Them Be** to cancel.
 
-The **Rehydrate** button on an archived character's page unpacks the bundle
-and restores every memory, letter, and photograph precisely where it was —
-same identifiers, same folders, nothing duplicated and nothing repointed.
-Their chat seats return to the table, their memories re-enter the
-Commonplace Book (re-indexed in the background), and the character page
-comes back to life exactly as it stood.
+The bundle is saved as a file named `character-archive.qtap` inside the `files/` folder of your Quilltap data directory. It is an ordinary file record, so it also shows on the Files page.
 
-A few particulars of the ceremony:
+### Wake a Character With Rehydrate
 
-- **The bundle stays on the shelf afterwards** as a spare copy; a small
-  dialog offers to discard it once the unpacking is done. Keeping it costs
-  nothing but shelf space, and you may discard it later from the file
-  library. (The library politely refuses to discard a bundle whose character
-  is *still* archived — that copy is the only one there is.)
-- **If your passphrase changed since the archive was sealed**, the older
-  bundle answers only to the passphrase in effect when it was written;
-  Quilltap will say so plainly rather than mumble about decryption. Re-seal
-  your archives when the passphrase card offers, and this never arises.
-- **An interrupted rehydration loses nothing.** The character simply remains
-  archived with the bundle intact; press Rehydrate again and it picks up
-  where it left off, skipping whatever already made it back.
-- **A bundle sealed before 4.9.0 may report a mended record.** Every bundle
-  is checked against the fingerprint taken when it was sealed, and in earlier
-  versions the household's filing clerk was apt to overwrite that fingerprint
-  the moment the bundle reached the shelf — whereupon the ceremony refused to
-  proceed at all. Such a record is now examined, found to be the clerk's error
-  rather than the bundle's, quietly corrected, and the waking proceeds with a
-  note to that effect. A bundle whose contents genuinely fail their check is
-  still refused, as it must be.
+1. Open the archived character's page.
+2. Click **Rehydrate**.
 
-Should you prefer the character's effects without waking them, the command
-line still offers `quilltap db characters export <name>` to decant the
-bundle into a plaintext `.qtap` (see the developer CLI reference).
+Quilltap unpacks the bundle and puts back every memory, letter and photo in its original place, with the same identifiers. Nothing is duplicated. The character's seats in their chats return, and their memories are indexed again in the background, which can take a little while. A dialog then asks whether to keep the bundle as a spare copy (**Keep It**) or throw it away (**Discard the Bundle**). Keeping it costs only disk space. You can discard it later from the Files page, except while the character is still archived, because then it is the only copy.
 
-## Deleting Characters
+If rehydration is interrupted, the character simply stays archived with the bundle intact. Click **Rehydrate** again and it picks up where it left off.
 
-### When to Delete
+### Archives and Your Passphrase
 
-Delete a character when:
+The bundle is encrypted with your instance passphrase, or with Quilltap's internal key if you have not set one.
 
-- You no longer want to keep them
-- Story is complete and you want to clean up
-- Character was created by mistake
-- Testing character no longer needed
-- You've exported character for backup/sharing
+- Changing your passphrase re-encrypts every archive. The passphrase card tells you how many there are before it starts, and if it is interrupted it lists which bundles still use the old passphrase. See [Database Protection](database-protection.md).
+- A bundle that was sealed under an older passphrase opens only with that older passphrase. Quilltap says so plainly when you try.
+- **Delete All Data** and a replace-mode restore can leave the archive bundles in place if you leave their checkbox ticked. A bundle left that way is a loose file. You can import it, but you can no longer rehydrate it, because the character's record is gone. See [Delete All Data](system-delete-data.md).
 
-**Note:** Deletion is permanent and cannot be undone. Consider archiving or quick-hiding instead.
+From the command line, `quilltap db characters export <name>` writes an archived character's bundle out as a plain `.qtap` file. See [CLI Documentation](cli-docs.md).
 
-### How to Delete
+## Delete a Character
 
-**Method 1: From Character List**
+Deleting is permanent and cannot be undone. If you only want a character out of the way, consider archiving them, or hiding them with a tag. See [Organizing Characters](character-organization.md). If you may want them again, export them first with **⋯** then **Export…**, which downloads a JSON file.
 
-1. Go to **Characters** page
-2. Hover over character or right-click
-3. Click **Delete** or **Remove**
-4. Confirmation dialog appears
-5. Click **Delete** to confirm
-6. Character is permanently removed
+To delete a character:
 
-**Method 2: From the Character's Page**
+1. Click the trash icon on their card on the Characters page, or open their page and click **⋯** then **Delete…**.
+2. Wait for the dialog to list what the character has. It shows:
+   - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play, are not exclusive.
+   - **Exclusive images**: images used nowhere else.
+   - The number of memories.
+3. Keep or clear the **Delete exclusive chats** and **Delete exclusive images** boxes. Both start ticked. Clear a box to keep those chats or images.
+4. Click **Delete Character**.
 
-1. Open the character's page
-2. Click the **⋯** menu in the header
-3. Select **Delete…**
-4. Confirmation dialog appears
-5. Click **Confirm Delete**
-6. Character removed
+Memories are always deleted with the character. If the dialog says "Failed to load preview", **Delete Character** removes only the character. Every chat and image is kept, because the dialog could not show you what was there.
 
-**Method 3: From the Character's Page**
+### What Deleting Leaves Behind
 
-1. Open the character's page
-2. Click the **⋯** menu in the header
-3. Select **Delete…**
-4. Confirmation appears
-5. Click **Confirm**
+- Other characters' memories of the deleted character stay.
+- Text in other characters that mentions the deleted one is not changed. Edit it yourself if it matters.
+- The character's vault stays in the Scriptorium. Quilltap renames it to the form "Name Version … Store" (with a timestamp in place of the dots) so that a new character with the same name can have the plain name. Delete it in the Scriptorium if you want it gone. See [Scriptorium](scriptorium.md).
 
-### Deletion Cascade
+## Choose Who Sits Opposite a Character
 
-When you delete a character, what else happens?
-
-**Auto-deleted:**
-
-- All conversations with this character
-- All memories specific to this character
-- All file associations specific to this character
-
-**NOT deleted:**
-
-- Associated files (if any) — files remain accessible
-- Relationships in other characters' descriptions — must edit manually
-- Comments or notes referencing character — must find and update
-
-### Safer Alternatives to Deletion
-
-**Instead of deleting, consider:**
-
-**Quick Hide**
-
-- Hides character temporarily
-- Can restore anytime
-- Good for: Temporary removal, spoiler hiding, testing cleanup
-
-**Archive with Tag**
-
-1. Create "Archived" tag
-2. Tag character with "Archived"
-3. Create saved filter hiding archived characters
-4. Character hidden but preserved
-5. Easy to restore by removing tag
-
-**Rename to Indicate Status**
-
-- Change name to "[ARCHIVED] Character Name"
-- Still visible in search but clearly marked
-- Can search for "[ARCHIVED]" to see all archived
-
-**Export Before Deleting**
-
-1. Export character (see Import/Export section)
-2. Save exported file as backup
-3. Then delete if desired
-4. Can import again later if needed
-
-### Bulk Deletion (Use Caution!)
-
-If multi-select is available:
-
-1. Select multiple characters
-2. Click **Bulk Actions** > **Delete**
-3. Confirmation for bulk deletion appears
-4. Carefully review which characters will delete
-5. Click **Confirm Delete All**
-6. All selected characters permanently removed
-
-**Warning:** There is no undo for bulk deletion. Be very careful.
-
-## Character Relationships
-
-Relationships define connections between characters.
-
-### Understanding Relationships
-
-Characters can have relationships with other characters:
-
-**Examples:**
-
-- Family: "Sister of Alice", "Father of James"
-- Romance: "In love with Sarah", "Married to Marcus"
-- Alliance: "Ally of the Rebels", "Enemy of King John"
-- Professional: "Works with Detective Chen", "Mentor of Kael"
-- Social: "Friend of Tom", "Rival of Elena"
-
-### Adding Relationships
-
-**During character creation:**
-
-1. In Description or Personality fields
-2. Mention relevant relationships
-3. Example: "Alice is best friends with James"
-
-**When editing character:**
-
-1. Open the character's page
-2. Go to the **Details** section
-3. In the Description or Personality field of the **Dossier** card
-4. Add relationship information
-5. It saves itself as you write
-
-### Linking Relationships
-
-**Structured relationships:**
-
-Some views may support linking to actual characters:
-
-1. In Description or Personality field
-2. Type `[Character Name]` or @mention
-3. System links to actual character
-4. Shows as link in view
-5. Can click to view related character
-
-**Manual tracking:**
-
-1. Mention character by name in description
-2. System may auto-link
-3. Or keep as plain text reference
-4. Makes relationships clear when editing
-
-### Relationship Examples
-
-**Good relationship descriptions:**
-
-```
-Character: Alice
-Description: "...she works closely with Detective Chen at the precinct. 
-They have great chemistry. Her sister Sarah is a doctor and often has 
-to patch up Alice's injuries from dangerous cases."
-```
-
-**Clear relationship markers:**
-
-```
-Character: Marcus
-Personality: "Devoted husband to Catherine. Father to three children. 
-Loyal ally of Captain Vex. Secret rival of his brother Daniel."
-```
-
-### Viewing Relationships
-
-To see all relationships a character has:
-
-1. Open the character's page
-2. Look in Description or Personality on **Details**
-3. All mentioned relationships visible
-4. Click links to view related characters
-5. Build relationship map by following links
-
-### Managing Relationship Changes
-
-If characters' relationships change:
-
-1. Open the character's page
-2. Update Description or Personality in the **Dossier** card on **Details**
-3. Modify relationship information
-4. It saves itself as you write
-
-**Example:**
-
-- Before: "Alice is best friends with James"
-- After: "Alice was best friends with James, but they had a falling out"
-
-## Conversation Partners
-
-There is no such thing in Quilltap as a standing "partnership" of characters. What there *is* comes in two parts, and between them they cover everything one might hope a partnership would do.
+Quilltap has no fixed "partnership" between characters. It has two features that cover the same ground.
 
 ### The Default Conversation Partner
 
-A character played by the AI may name, in advance, the person who usually sits across the table from them: a **conversation partner**, which is to say one of *your* characters — a character you play yourself, rather than the AI.
+An AI-controlled character can name the character you usually play opposite them. A conversation partner must be one of your own characters, one that you play yourself.
 
-1. Open the character's page in Aurora
-2. Go to **Chat Defaults**
-3. Under **Conversation partner**, choose one of your user-controlled characters (or **No default partner**)
+1. Open the character's page and click **Chat Defaults**.
+2. In the **Conversation partner** card, choose a character, or **No default partner**.
 
-The choice saves itself the moment it is made. Thereafter, when you start a new chat with this character, the New Chat dialog's **Play As** picker arrives already set to that partner, and you take your seat in their shoes. You may, of course, pick someone else — or **Chat as yourself** — on any particular occasion; the default is a suggestion, not a summons.
+It saves at once. When you start a new chat with this character, the **Play As (Optional)** menu in the New Chat dialog starts on that partner. You can still choose someone else, or **Chat as yourself**, for any chat. Changing the partner does not affect chats that already exist.
 
-A few points of etiquette:
+Some points to know:
 
-- **Only characters you play may be partners.** A character becomes yours to play when you tick *You play this character* on their Abilities, or when their connection profile is set to **User Acts As Character**. If you have none yet, the section says so and offers to help you make one.
-- **A character you play has no partner.** You are already sitting in their chair; the picker is shown disabled.
-- **A partner is a default for new chats only.** Changing it does nothing to chats already under way.
+- Only characters you play can be partners. A character is yours to play when **You play this character** is on in **Abilities**, or when their connection profile is **User Acts As Character**. If you have none, the card links to the New Character form.
+- A character you play has no partner, and the menu is disabled.
 
 ### Several Characters at Once
 
-For a scene with two, three or a crowd of AI-played characters — the detective *and* her partner, the whole adventuring party, a dinner of friends — start a chat with more than one character, or add participants to a chat already in progress. Each character speaks in their own voice, from their own prompt and memories, and they address one another as readily as they address you. All of that is covered at length in [Multi-Character Chats](chat-multi-character.md) and [Chat Participants](chat-participants.md).
+For a scene with several AI-played characters, start a chat with more than one character, or add participants to a chat in progress. Each speaks from their own prompt and memories, and they address each other as readily as they address you. See [Multi-Character Chats](chat-multi-character.md) and [Chat Participants](chat-participants.md).
 
-### Choosing Good Company
+Characters work well together when they have different viewpoints and voices and a reason to be in the same scene, such as a serious detective and a joking sidekick. Characters with a shared history bring it with them if you record it in their text.
 
-Whether it is your partner or a full cast, the old rules of good society apply:
+## Record Relationships Between Characters
 
-| Good Company | Poor Company |
-|--------------|--------------|
-| Complementary characters | Similar personalities |
-| Different perspectives | Redundant characters |
-| A defined relationship | Strangers thrown together |
-| Clear individual voices | Indistinguishable voices |
-| A purpose for the pairing | Random selection |
+Quilltap has no relationship screen and does not link one character's text to another character. You record a relationship in plain words in the character's Dossier, on the **Details** section:
 
-A serious detective wants a sidekick with a sense of humour; a scientist and a historian can argue a subject from two ends; a lawman and his informant make a pleasing tension. Characters with an established history — friends, rivals, siblings — bring that history to the table, and you may record it in their [relationships](#character-relationships).
+- Put what others can see in **Identity** or **Description**. Example: "She works closely with Detective Chen at the precinct."
+- Put what the character feels in **Personality**. Example: "You are devoted to Catherine and quietly resent your brother Daniel."
 
-## NPCs (Non-Player Characters)
+The model reads this text each turn. When a relationship changes, edit the text. For example, change "best friends with James" to "was best friends with James until they fell out." The characters also form their own memories of each other in chats. For standing instructions that apply to every member of a set of characters, see [Groups](groups.md).
 
-NPCs are characters typically controlled by AI that interact with player characters.
+## Play a Character Yourself
 
-### Creating NPCs
+You can take over any character. Open **Abilities** and, in the **Control** card, turn on **You play this character**. You then write that character's lines yourself, and they can be chosen as your stand-in in other characters' chats. You can also click the person icon on the character's card on the Characters page. Choosing **User Acts As Character** as the character's default connection profile does the same thing.
 
-**Mark character as NPC:**
+## Mark a Non-Player Character
 
-1. Open the character's page and go to **Abilities**
-2. In the **Control** card, tick **Non-player character** — or choose **Convert to NPC** from the header's **⋯** menu
-3. The header shows an **NPC** badge from then on
+A non-player character (NPC) is a supporting player. To mark one:
 
-**Quick NPC creation:**
+- Open **Abilities**, and in the **Control** card turn on **Non-player character**, or
+- Open the character's page, click **⋯** and choose **Convert to NPC**.
 
-1. Go to **Characters** > **Create Character**
-2. Add quick NPC with minimal info
-3. Tag as "NPC"
-4. Use in chats, alone or alongside other characters
-5. Quick way to generate opponents/allies
+The header then shows an **NPC** badge. NPCs are listed after regular characters on the Characters page, and they do not appear on the Home page's character shelf. Nothing else about how they chat changes. Choose **Convert to character** in the same menu to undo it.
 
-### Ad-Hoc NPCs in Chat
+### Create an NPC in the Middle of a Chat
 
-During a chat, create temporary NPCs on the fly:
+You can make an NPC without leaving a chat. Quilltap does not invent one by itself, but you can add one in a few steps:
 
-1. In chat, ask AI to "introduce a [character type]"
-2. AI generates NPC character
-3. NPC participates in chat
-4. NPC doesn't save unless you save it
+1. In the chat, open the Participants drawer and click **Add Character**.
+2. In the **Add Character to Chat** dialog, click **Create New NPC** (labelled "Add an ad-hoc character").
+3. Fill in **Name**, **Description** and **Connection Profile**. These three are required. **Physical Description**, **Scenario**, **System Prompt** and **Avatar** are optional. The description is used as both the description and the personality.
+4. Click **Create NPC**. The new NPC is selected in the picker. Choose any other options and click **Add Character**.
 
-**Example:**
+This is a real character, not a temporary one. It is saved with the **NPC** badge and appears on the Characters page after your regular characters. Delete it from there if you do not want to keep it. You can also make one on the New Character form and mark it as an NPC. See [Chat Participants](chat-participants.md) and [Creating Characters](character-creation.md).
 
-- You: "A merchant approaches us in the tavern"
-- AI: Generates tavern merchant with description
-- Conversation continues with merchant
+## Make a Variation of a Character
 
-### Using NPCs Effectively
+Quilltap has no Duplicate or Clone command. To make a variation, such as the same character in another era, create a new character and copy across the fields you want to keep.
 
-**For game masters:**
+## Common Questions
 
-- Create NPC library with common character types
-- Have NPCs tagged for easy access
-- Use ad-hoc NPCs for minor roles
+**I archived a character and now I cannot find them.** Click **Show Archived** on the Characters page.
 
-**For storytellers:**
+**The Rehydrate button does nothing, or says the bundle cannot be opened.** The bundle was sealed under a different passphrase than the one now in effect. Use the passphrase that was in effect when it was archived.
 
-- Create antagonist NPCs
-- Create supporting cast
-- Put several NPCs in one chat for crowded scenes
+**I deleted a character by accident.** Deletion cannot be undone. If you have a backup, restore it. See [Backup and Restore](system-backup-restore.md). If you exported the character first, the export file holds their fields.
 
-**For roleplay:**
+**I turned on help tools but the character cannot use them.** Check that their connection profile uses a model that supports tool use. See [Connection Profiles](connection-profiles.md).
 
-- Create multiple NPCs for interactive scenes
-- Use NPCs to create antagonists
-- Build world with populated characters
-
-### NPC Best Practices
-
-**Create reusable NPCs:**
-
-```
-NPC: Town Guard
-Description: "Standard town guard, professional and dutiful"
-First Message: "State your business, traveler"
-Tags: NPC, Guardians, Town
-```
-
-**Quick templates:**
-
-- Tavern Bartender NPC template
-- Merchant NPC template
-- Guard NPC template
-- Enemy NPC template
-- Ally NPC template
-
-## Special Character Types
-
-### Antagonist Characters
-
-Create compelling antagonists:
-
-1. **System Prompt:** Explain their motivations clearly
-
-   ```
-   "You are the villain of this story. Your goals are [X]. 
-   You believe you're justified. Never admit you're wrong. 
-   Respond as this character would."
-   ```
-
-2. **Personality:** Show their perspective
-   - Don't make them purely evil
-   - Give them believable motivations
-   - Show internal complexity
-
-3. **First Message:** Set antagonistic tone
-
-   ```
-   "Well, well... you finally show yourself. I've been waiting 
-   for this confrontation."
-   ```
-
-### Love Interest Characters
-
-Create romantic interests:
-
-1. **System Prompt:** Define relationship dynamics
-
-   ```
-   "You're a complex love interest with genuine feelings but 
-   also your own goals. Respond authentically, not idealized."
-   ```
-
-2. **Personality:** Show depth and independence
-   - Not just devoted to player character
-   - Have own opinions and goals
-   - Show vulnerabilities
-
-3. **First Message:** Warm but complex
-
-   ```
-   "I've been thinking about you... but we need to talk about 
-   what happened last time."
-   ```
-
-### Mentor Characters
-
-Create mentor/teacher characters:
-
-1. **System Prompt:** Define teaching style
-
-   ```
-   "You're a patient mentor. You ask questions to help them learn 
-   rather than just giving answers."
-   ```
-
-2. **Personality:** Show wisdom and experience
-   - Supportive but honest
-   - Can challenge student
-   - Share relevant lessons
-
-3. **First Message:** Welcoming but knowing
-
-   ```
-   "Ah, you're here. I've been expecting you. Come, let me show 
-   you what you need to learn today."
-   ```
-
-## Character Duplication
-
-If you want to create a variation of existing character:
-
-1. Open character
-2. Click menu (⋮)
-3. Select **Duplicate** or **Clone**
-4. New character created with same details
-5. Rename and modify as needed
-6. Now have two characters to work with
-
-**Uses:**
-
-- Same character, different time period
-- Same character at different skill level
-- Testing character variations
-- Creating character template
+**I do not want Lorian and Riya.** You can delete them like any other character. **Reset Built-in Characters** brings them back.
 
 ## In-Chat Navigation
 
@@ -581,11 +219,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora")`
 
-## Related Topics
+## Related Pages
 
-- [Characters Overview](characters.md) — About characters
-- [Creating Characters](character-creation.md) — Making characters
-- [Editing Characters](character-editing.md) — Modifying characters
-- [Organizing Characters](character-organization.md) — Tags and filtering
-- [Chats](chats.md) — Conversations with characters
-- [Character Import/Export](character-import-export.md) — Sharing characters
+- [Characters Overview](characters.md) — how characters work
+- [Creating Characters](character-creation.md) — making a new character
+- [Editing Characters](character-editing.md) — changing a character's fields
+- [Organizing Characters](character-organization.md) — tags, favorites and quick-hide
+- [Importing and Exporting Characters](character-import-export.md) — backup and sharing
+- [Groups](groups.md) — sets of characters with shared instructions
+- [Multi-Character Chats](chat-multi-character.md) — scenes with several characters
+- [Chats](chats.md) — conversations with characters

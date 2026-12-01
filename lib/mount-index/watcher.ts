@@ -94,6 +94,13 @@ const PUBLISH_DEBOUNCE_MS = 250;
 // events into the same embedding-enqueue debounce semantics the filesystem
 // watcher uses, so downstream behaviour stays uniform.
 //
+// The same debounce refreshes the store's cached stats (fileCount, chunkCount,
+// totalSizeBytes), once per burst. Writers that go straight through
+// `writeDatabaseDocument` — the character vault scaffold, prompts, wardrobe,
+// scenarios — never refreshed them, so a new character's vault showed 0 files
+// until something else did (#395). Skipped in the job child, whose writes are
+// buffered to the parent: a count read there would not see them.
+//
 // Chunking itself is NOT done here: `writeDatabaseDocument` re-chunks inline on
 // write (and store-file / doc-edit chunk on their own paths), so by the time the
 // debounce fires the chunks already exist and only need embedding. Doing the
@@ -106,7 +113,7 @@ interface DatabaseStoreDebouncer {
 }
 const databaseStoreDebouncers = new Map<string, DatabaseStoreDebouncer>();
 
-function scheduleDatabaseStoreEmbedding(mountPointId: string): void {
+function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
   let state = databaseStoreDebouncers.get(mountPointId);
   if (!state) {
     state = { timer: null, pending: false };
@@ -118,6 +125,17 @@ function scheduleDatabaseStoreEmbedding(mountPointId: string): void {
     state!.timer = null;
     if (!state!.pending) return;
     state!.pending = false;
+    if (process.env.QUILLTAP_JOB_CHILD !== '1') {
+      try {
+        await getRepositories().docMountPoints.refreshStats(mountPointId);
+        logger.debug('Refreshed database-backed store stats after changes', { mountPointId });
+      } catch (err) {
+        logger.warn('Failed to refresh stats for database-backed store', {
+          mountPointId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
     try {
       const enqueued = await enqueueEmbeddingJobsForMountPoint(mountPointId);
     } catch (err) {
@@ -130,9 +148,9 @@ function scheduleDatabaseStoreEmbedding(mountPointId: string): void {
 }
 
 // Subscribe once at module load — the emitter lives for the process lifetime.
-onDocumentWritten(event => scheduleDatabaseStoreEmbedding(event.mountPointId));
-onDocumentDeleted(event => scheduleDatabaseStoreEmbedding(event.mountPointId));
-onDocumentMoved(event => scheduleDatabaseStoreEmbedding(event.mountPointId));
+onDocumentWritten(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+onDocumentDeleted(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+onDocumentMoved(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
 
 // ============================================================================
 // HELPERS

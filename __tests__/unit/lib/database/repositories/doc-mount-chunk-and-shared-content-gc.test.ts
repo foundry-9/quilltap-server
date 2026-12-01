@@ -6,8 +6,8 @@
  * no foreign keys, so the `ON DELETE CASCADE` the delete path used to rely on is
  * not there.
  *
- * #191 — clearing one store's documents by mount point must not destroy content
- * rows another store still links. Content is content-addressed and shared
+ * #191 — emptying or deleting one store must not destroy content rows another
+ * store still links. Content is content-addressed and shared
  * across stores by design.
  *
  * Strategy mirrors doc-mount-file-links-blobless-gc.test.ts: the real
@@ -28,8 +28,8 @@ import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-f
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
-import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { reapOrphanedStoreChildren } from '@/lib/mount-index/orphan-store-reaper';
+import { deleteStoreCascade, emptyStore } from '@/lib/mount-index/delete-store-cascade';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf-8').digest('hex');
 
@@ -143,11 +143,9 @@ describe('#191 — clearing one store keeps content another store links', () => 
   }
 
   it.each([
-    ['docMountFileLinks', () => links.deleteByMountPointId(MP_A)],
-    ['docMountFiles', () => new DocMountFilesRepository().deleteByMountPointId(MP_A)],
-    ['docMountBlobs', () => new DocMountBlobsRepository().deleteByMountPointId(MP_A)],
-    ['docMountDocuments', () => new DocMountDocumentsRepository().deleteByMountPointId(MP_A)],
-  ])('%s.deleteByMountPointId leaves the other store readable', async (_name, run) => {
+    ['emptyStore', () => emptyStore(MP_A)],
+    ['deleteStoreCascade', () => deleteStoreCascade(MP_A)],
+  ])('%s leaves the other store readable', async (_name, run) => {
     const { b } = await seedShared();
 
     await run();
@@ -160,7 +158,7 @@ describe('#191 — clearing one store keeps content another store links', () => 
     const { a } = await seedShared();
     const solo = await writeDoc(MP_A, 'solo.md', '# Mine alone');
 
-    await links.deleteByMountPointId(MP_A);
+    emptyStore(MP_A);
 
     expect(count('doc_mount_chunks WHERE mountPointId = ?', MP_A)).toBe(0);
     expect(count('doc_mount_file_links WHERE mountPointId = ?', MP_A)).toBe(0);

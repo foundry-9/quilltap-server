@@ -2,78 +2,118 @@
 url: /salon
 ---
 
-# Ariel — Terminals in the Salon
+# Ariel: Terminals in a Chat
 
-The modern Salon, that cathedral of conversational commerce, has long lacked one essential instrument of the contemporary workplace: a proper terminal. Your characters may discourse upon technical matters whilst remaining blind to the actual machinery churning beneath the floorboards. Ariel attends to this deficiency by opening a live shell session directly into a chat — a genuine PTY (pseudo-terminal) running under bash, zsh, or PowerShell, depending on your platform, so you and your assembled cast may witness the business of computation unfold in real time.
+> **[Open this page in Quilltap](/salon)**
 
-## What Ariel does
+Ariel gives a chat a real terminal (a command line) running on the machine where Quilltap is installed. You type commands and see their output inside Quilltap. Characters in the chat can read what the terminal shows, so you can show them a build, a log or an error and discuss it. Characters cannot type into the terminal. Only you control the keyboard.
 
-When you summon Ariel via the terminal button in the Salon composer, a live shell session emerges in a chat bubble. Every command you type executes on your machine, in the working directory where the Quilltap server is running, with the same environment variables and permissions that the server itself possesses. Characters with appropriate capabilities may, should you grant them the right tools, *read* the terminal scrollback and historical output — but only the user (that is, you) may command the machine.
+Use it to run commands without leaving the conversation: tailing logs, running a build, using the `quilltap` command-line tool, or working through a technical problem with a character who can see the output.
 
-**This is read-only for the LLM in this release.** Characters see but cannot dictate. You hold exclusive dominion over the keyboard.
+## What you should know first
 
-Each chat maintains its own independent terminal session. Delete the chat, and the session vanishes. Kill the terminal button, and the session ends. It is a creature of that particular conversation, ephemeral as candlelight. (So ephemeral, indeed, that a [backup](/settings?section=backup-restore) does not carry it: the chat and Ariel's dispatches to it travel, but the sessions themselves and their transcripts stay behind, and a closed session's transcript is swept away after thirty days.)
+A terminal opened here is a real shell, not a simulation.
+
+- Commands run as the same operating-system user that runs the Quilltap server, with the same permissions, environment variables and PATH. A command can read, change or delete anything that user can.
+- A new terminal starts in your instance's `files` folder (the `files` folder inside Quilltap's data directory), not in the server's own working directory.
+- The shell is the one named by your `SHELL` setting (bash or zsh on macOS and Linux), with `/bin/bash` as the fallback. On Windows it is the shell named by `COMSPEC` (normally Command Prompt), with PowerShell as the fallback.
+- Each chat has its own terminal sessions. A session belongs to the chat it was started in.
+
+Treat it as you would any terminal on your own machine. Be careful with commands that delete files.
 
 ## Opening a terminal
 
-Look for the terminal icon in the Salon composer — the same toolbar where you would ordinarily find buttons for attachments or other niceties. Click it, and Ariel establishes the session. A fresh terminal window materializes in the chat thread, awaiting your first command.
+1. In a chat, click **Open terminal** in the toolbar above the message box (the code icon). This button is hidden while Terminal Mode is already open.
+2. If the chat has no running terminal, Quilltap starts one and opens Terminal Mode. A message from Ariel appears in the chat.
+3. If the chat already has running terminals, a dialog titled **Open Terminal Mode** lists them with their folder and start time. Click one to bring it into the pane, or click **New terminal** to start another.
+
+A terminal also appears inside the chat as an embedded panel in Ariel's message. That panel has a **Collapse** button, a **Pop out** button (opens the terminal as its own tab or full page) and a **Kill session** button. While the terminal is showing in the Terminal Mode pane, the embedded panel shows a **Go to pane** button instead of the live terminal.
+
+## Terminal Mode
+
+Terminal Mode puts the terminal in a pane on the right of the Salon, with the chat on the left. Drag the divider between them to resize. It works like Document Mode.
+
+If Document Mode is also open, the right side splits into two parts, with the document on top and the terminal below, and a second draggable divider between them. Both stay usable.
+
+The terminal pane header has three buttons:
+
+- **Maximize terminal** (and then **Restore split layout**) makes the terminal fill the window or returns to the split.
+- **Close pane (terminal stays alive)** hides the pane but keeps the shell running. Click **Open terminal** again to return to the same session.
+- **Kill terminal and close pane** (the red X) ends the shell and closes the pane. Click it once to arm it, and click again within four seconds to confirm. This prevents accidents.
+
+Whether the pane is open, which session it shows and where the dividers are is saved with the chat. Reloading the page returns you to the same arrangement.
+
+When the chat is open as a workspace tab, a terminal can also open as its own tab beside the chat. See [The Tabbed Workspace](tabbed-workspace.md).
+
+## Keyboard shortcuts
+
+- **Cmd+Shift+T** (macOS) or **Ctrl+Shift+T** (Windows and Linux) opens or closes Terminal Mode. With several chats open as tabs, the shortcut only affects the chat you are looking at (or its own terminal and document tabs).
+- **Escape** takes a maximized terminal back to the split layout. If a dialog is open, Escape closes only the dialog.
+- **F6** moves keyboard focus out of the terminal to the next control on the page, and **Shift+F6** moves back to the previous one. The terminal keeps the Tab key for itself (for shell completion), so use these to leave it.
 
 ## What characters can see
 
-Should you enable terminal-reading capabilities (the `terminal_read` and `terminal_list` tools), a character may consult the session's recent scrollback: recent commands, their output, directory listings, file contents — the usual fare of a terminal session. They cannot run commands. They cannot alter files. They witness only what you have already caused to occur.
+A character can read a terminal if two tools are enabled for it in the chat: **List Terminals** (`terminal_list`) and **Read Terminal** (`terminal_read`). With them, the character can list the chat's terminal sessions and read recent output: your commands, their results, directory listings and file contents. Characters cannot run commands, change files or press keys.
 
-Think of them as spectators in the control room, able to read the instruments but not touch the switches.
+What the character reads is the text as it appears on your screen, not raw control characters. Quilltap keeps a faithful copy of the terminal screen for this. By default, Read Terminal returns the last 200 lines. A character can ask for up to 2,000 lines or for a specific line range. It can also ask for the raw byte stream, with the last 64 KB.
 
-What they read is the screen itself, not a heap of control characters. Ariel keeps a faithful second copy of the terminal behind the scenes, so a character sees the text laid out exactly as your pane shows it. This matters most when a *full-screen* contraption has the terminal — an editor such as vim, a pager such as `less`, or Claude Code itself. Such programs do not scroll; they paint. While one is running, a character reading the terminal sees the picture currently on the screen (and is told as much) rather than the shell's scrollback, which returns the moment the program exits.
+Full-screen programs such as the `vim` editor, the `less` pager or Claude Code do not scroll. They repaint the screen. While one is running, a character reading the terminal sees the picture currently on screen (and is told so). The normal scrollback returns when the program exits.
 
-Ariel's periodic dispatches to the chat follow the same rule. Every so often, once the terminal has gone quiet or been busy a good while, Ariel posts what has happened: for an ordinary shell, the commands and output since the last dispatch; for a full-screen program, a snapshot of the screen as it then stands — sent only if the picture has actually changed.
+## Ariel's updates in the chat
 
-## Caveats
-
-Ariel operates under Quilltap's own user account and working directory. When you open a terminal, you inherit whatever shell environment the server runs under. Treat this as you would any terminal on your own machine: it can execute any command your user can execute, access any file your user can access, and alter any data your user can alter. An errant `rm -rf` here is as catastrophic as it would be anywhere else.
-
-Similarly, environment variables, shell aliases, and PATH configuration are inherited from the server process — save for a few amenities Ariel lays out in advance, described below. If you have questions about what is accessible from within a terminal session, apply the same caution and verification you would apply to any shell on your system.
-
-**A word on the Docker larder.** Aboard the good ship Docker, the pantry is stocked sparingly and by design. You will find `bash`, `zip`, `unzip`, the `quilltap` command itself, and Node — and precious little else. `git`, `curl`, `wget`, and `jq` were formerly laid on as a courtesy, but each dragged a retinue of unpatched vulnerabilities in behind it (Debian's `perl`, summoned by `git`, being the worst offender by some margin), and so they have been shown the door. Should your work genuinely require them, install them into your own image with a two-line `Dockerfile` built `FROM` the published one, and be aware of what you are readmitting. Mind the dialect when you do: the house now stands on Wolfi rather than Debian, having found the old foundations riddled with cracks no mason would promise to mend, so the incantation is `apk add`, and `apt-get` will merely stare back at you in bewilderment. Note that this concerns only what a *human* may type at the prompt: the `curl` **tool** your characters may wield is a plugin that fetches over the network under its own steam, entirely unbothered by the absence of the command-line article. Installations outside Docker are untouched — your own machine's toolbox remains exactly as you left it.
-
-## A few amenities laid out in advance
-
-Ariel is not content merely to fling open a shell and abscond. Before surrendering the keyboard, the good fellow tidies the parlour with several small courtesies:
-
-- **A signpost to your instance.** Every terminal is furnished with the environment variable `QUILLTAP_DATA_DIR`, set to the very instance directory the running server is tending. This means a bare `quilltap` command — querying the database, browsing your document mounts, tailing logs — addresses *this* establishment by default, with no need to wave `--data-dir` about. (Aboard the good ship Docker, this is the container's own `/app/quilltap`.)
-- **The right `quilltap`, every time.** Should a `quilltap` already loiter upon your `PATH` whose vintage differs from the server's, Ariel quietly aliases the name to the matching command bundled with this very installation — so the CLI in your terminal always speaks the same dialect as the server it serves. (When the two already agree, or when no companion command can be found, Ariel leaves your `PATH` entirely undisturbed.) This courtesy is extended to both **bash** and **zsh**.
-- **Completions, for the bash-inclined.** In a bash terminal, Ariel loads the `quilltap` command-completions, so a press of the Tab key conjures subcommands and flags rather than mute indifference.
-- **A prompt that knows where it stands.** Also in bash, the prompt is dressed to display your present working directory before the customary `$`, lest you lose your bearings whilst wandering the filesystem.
-
-Your own shell configuration is loaded first in every case; these amenities are merely laid atop it, never in place of it.
-
-## Terminal Mode — promoting Ariel from the chat thread to a dedicated pane
-
-A terminal stuffed inside a chat bubble is a fine arrangement for an occasional check, but for sustained work — tailing logs, running a build, watching a server start up — the bubble grows tiresome. Terminal Mode offers proper accommodations: a dedicated pane on the right of the Salon, with the chat reposed quietly on the left, exactly the way Document Mode arranges its scribbling.
-
-Click the terminal button in the composer with no terminal yet running, and Ariel will spawn one and usher you straight into Terminal Mode. If a terminal session is already running in this chat, you'll be presented with a small picker — choose an existing session to bring into the pane, or commission a new one. Either way, the pane appears on the right, divider draggable, and the chat retreats to its half of the salon.
-
-Should you enter Document Mode while Terminal Mode is also active, the right-hand pane partitions itself horizontally — document on top, terminal beneath — with a second draggable divider between them. Both halves remain interactive; resize at your leisure.
-
-The terminal pane offers two distinct exit ceremonies, located at the right of its header:
-
-- **Close pane** (the dash icon) — the pane folds away, but the terminal session itself continues to draw breath. The familiar message-bubble embed in the chat thread becomes interactive once more; should you wish to consult the terminal again, click the composer's terminal button and the pane returns with the same session intact.
-- **Kill** (the red ✕) — terminates the underlying shell *and* closes the pane. Ariel's customary closing announcement appears in the chat. (The first click arms the kill; a second, within four seconds, executes it. This is to forestall accidental regicide.)
-
-The pane state — whether it is open, which session it shows, where you set the dividers — persists with the chat record, so reloading the page returns you to precisely the arrangement you left.
-
-**Keyboard shortcut:** ⌘⇧T (or Ctrl+Shift+T) toggles Terminal Mode. Escape exits focus mode back to a split.
-
-**Leaving the terminal by keyboard:** the shell keeps the Tab key for itself — it has completions to attend to — so press **F6** to step out of the terminal to the next control on the page, or **Shift+F6** to step back to the one before it. Ariel will not detain you.
+Ariel posts a summary of terminal activity into the chat so characters (and you, later) can see what happened. A summary is posted when the terminal has been quiet for 30 seconds, or after 2 minutes of continuous activity, and when the session closes. For an ordinary shell the summary contains the commands and output since the last one. For a full-screen program it is a snapshot of the screen, posted only if the picture has changed.
 
 ## Closing a session
 
-Click the termination button within the terminal bubble (or the red ✕ in the Terminal Mode pane), and Ariel hangs up the line — the very courtesy a closing terminal window extends — and, should the shell prove deaf to it, shows it the door outright a few moments later. Merely leaving the chat does *not* close a terminal; it carries on in the background until you return. Deleting the chat, however, ends every terminal it kept, so no orphaned processes linger in the cellar.
+- **Kill** a session with the **Kill session** button on the embedded panel, or the red X in the Terminal Mode pane. Quilltap closes the terminal the way closing a terminal window does (it sends a hang-up signal). If the shell ignores it, Quilltap force-ends the shell about three seconds later. Ariel posts a closing message in the chat.
+- **Leaving the chat** does not close a terminal. It keeps running in the background until you come back or kill it.
+- **Deleting the chat** ends every terminal that chat owned.
 
-Each session's transcript is kept in the instance's `logs/terminals/` folder. A closed session and its transcript are swept away thirty days after the shell exits; and should the chat itself be deleted (or replaced wholesale by a restore), the Estate's daily rounds collect the transcripts it leaves behind as well — sparing, naturally, any shell still drawing breath.
+## What is saved
+
+Each session's transcript is saved in the instance's `logs/terminals/` folder. A closed session and its transcript are deleted 30 days after the shell exits. If a chat is deleted or replaced by a restore, the daily maintenance run also removes the transcripts left behind, except for any shell still running.
+
+Backups do not include terminal sessions or their transcripts. The chat and Ariel's messages in it are backed up, but the sessions are not. See [System Backup and Restore](system-backup-restore.md).
+
+## Conveniences Ariel sets up
+
+Your own shell configuration loads first. These additions come after it and never replace it.
+
+- **Instance setting.** Every terminal has the environment variable `QUILLTAP_DATA_DIR` set to the instance the server is using. A plain `quilltap` command (to query the database, browse document stores or tail logs) therefore targets this instance, with no need for `--data-dir`. In Docker this is `/app/quilltap`.
+- **A matching `quilltap` command.** If a `quilltap` already on your PATH is a different version from the server, Ariel makes the name `quilltap` run the version bundled with this installation. This works in bash and zsh. If the versions match, or no bundled command is found, your PATH is left alone.
+- **Tab completion (bash only).** Pressing Tab completes `quilltap` subcommands and options.
+- **Prompt with folder (bash only).** The prompt shows your current folder before the `$`.
+
+## In Docker
+
+The Docker image is deliberately small. In its terminal you will find `bash`, `zip`, `unzip`, the `quilltap` command and Node, and little else. `git`, `curl`, `wget` and `jq` are not included. The image is built on Wolfi, not Debian, so its package manager is `apk`, not `apt-get`. If you need other tools, build your own image `FROM` the published one and install them with `apk add`. This only affects what you type at the prompt. The `curl` tool that characters can use is a plugin and works without the command-line `curl`. Installations outside Docker are not affected.
+
+## If something goes wrong
+
+**The Open terminal button is missing.** It is hidden while Terminal Mode is already open. Close the pane (the dash button), or use the **Go to pane** button on the embedded panel.
+
+**Terminal fails to start ("Failed to spawn terminal session").** The terminal component could not start on this machine. Look in the instance's `logs` folder (`combined.log`) for a `node-pty` error. On a desktop install, restart Quilltap. If it persists, reinstall or update.
+
+**A character says it cannot see the terminal.** Turn on the **List Terminals** and **Read Terminal** tools for that character in the chat's tool settings. See [Tools](tools.md).
+
+**A character reads something different from what I see.** If a full-screen program such as `vim` is running, the character sees the current screen, not the history. Exit the program to return to scrollback.
+
+**The Tab key does nothing outside the terminal.** The terminal captures Tab. Press **F6** to move out.
+
+**I closed the pane, but the terminal is still running.** That is the purpose of **Close pane**. Use the red X (kill) to end the shell.
+
+**A command I need is missing in Docker.** See "In Docker" above.
+
+**My session is gone after a restore or backup.** Terminal sessions are not part of backups. Start a new one.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/salon")
-```
+`help_navigate(url: "/salon")`
+
+## Related Pages
+
+- [The Tabbed Workspace](tabbed-workspace.md) — Terminals and documents as tabs beside the chat
+- [Tools](tools.md) — Enabling the terminal tools for a character
+- [Chats](chats.md) — The Salon and its toolbar
+- [System Backup and Restore](system-backup-restore.md) — What backups include
+- [CLI Documentation](cli-docs.md) — The `quilltap` command you can run in a terminal

@@ -84,6 +84,24 @@ describe('instances default --json', () => {
   });
 });
 
+describe('instances remove', () => {
+  it('clears the default when the default instance is removed (issue #360)', () => {
+    addInstance('Friday');
+    addInstance('Ignite');
+    run('default', 'Friday');
+    expect(run('remove', 'Friday')).toMatch(/default is now cleared/);
+    expect(run('default')).toBe('(none)');
+  });
+
+  it('keeps the default when another instance is removed', () => {
+    addInstance('Friday');
+    addInstance('Ignite');
+    run('default', 'Friday');
+    expect(run('remove', 'Ignite')).not.toMatch(/default is now cleared/);
+    expect(run('default')).toBe('Friday');
+  });
+});
+
 describe('instances list --json', () => {
   it('emits the registry as an array', () => {
     expect(JSON.parse(run('list', '--json'))).toEqual([]);

@@ -2,7 +2,7 @@
 
 **Status:** Phase 1 (the `<Icon>` system), the Phase 2 sidebar pilot, **and the Phase 2b app-wide sweep are all complete.** Every icon-bearing component file has been migrated to `<Icon>`; the only inline `<svg>` left in `components/` are the genuine non-icon graphics catalogued in §4. The canonical name list below (signed off 2026-06-09, plus the 14 names the sweep surfaced — see §2.1) is the permanent public contract that `.qtap-theme` bundles target. Renaming an icon after themes ship overrides for it is a breaking change; add freely, rename with care.
 
-Source of truth for the *implemented* set: [`components/ui/icons/icon-registry.ts`](../../components/ui/icons/icon-registry.ts) (**90 icons**). Adding/renaming an icon = edit that file, drop the default SVG in `public/images/icons/`, and run `npm run generate:icon-css`.
+Source of truth for the *implemented* set: [`components/ui/icons/icon-registry.ts`](../../components/ui/icons/icon-registry.ts) (**91 icons**). Adding/renaming an icon = edit that file, drop the default SVG in `public/images/icons/`, and run `npm run generate:icon-css`.
 
 ---
 
@@ -33,6 +33,7 @@ Source of truth for the *implemented* set: [`components/ui/icons/icon-registry.t
 | `download` | NEW | down-arrow to tray | export, restore, report download |
 | `upload` | NEW | up-arrow from tray | import, backup, drop zones |
 | `cloud-upload` | NEW | cloud + arrow | import-wizard drop zone (distinct from `upload`) |
+| `share` | ✓ | box + rising arrow | hand a picture or document to the system share sheet (added 2026-11-30; distinct from `upload`, whose tray is shallower) |
 | `external-link` | NEW | box + NE arrow | repo/changelog/npm links, memory source, data dir |
 | `link` | NEW | chain | chat→project link indicator |
 | `send` | NEW | paper plane | help-chat composer send |

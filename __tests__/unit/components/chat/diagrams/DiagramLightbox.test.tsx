@@ -1,7 +1,8 @@
 /**
  * The diagram lightbox: opens at Fit, 100% and Fit on demand, wheel zoom,
- * Escape that the Salon behind never hears, and Copy PNG with and without
- * transparency. The PNG pipeline itself is covered in export-png.test.ts.
+ * Escape that the Salon behind never hears, Copy PNG with and without
+ * transparency, and Share PNG where the page can share. The PNG pipeline
+ * itself is covered in export-png.test.ts.
  */
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -109,5 +110,33 @@ describe('DiagramLightbox', () => {
     expect(exportMock).toHaveBeenCalledWith(expect.any(SVGSVGElement), expect.objectContaining({ transparent: true }))
     // Ticking it previews the transparency behind the drawing.
     expect(document.querySelector('.qt-diagram-lightbox-sheet')).toHaveAttribute('data-transparent', 'true')
+  })
+
+  it('has no Share PNG where nothing can share', () => {
+    render(<DiagramLightbox svg={SVG} label="Diagram" onClose={jest.fn()} />)
+    expect(screen.queryByRole('button', { name: /Share PNG/ })).toBeNull()
+  })
+
+  it('shares the drawn PNG through the shell, named after the diagram', async () => {
+    const share = jest.fn(async (_payload: QuilltapSharePayload) => ({ ok: true }))
+    window.quilltap = { share } as unknown as NonNullable<Window['quilltap']>
+    // jsdom's Blob has no arrayBuffer; the shell route needs the bytes.
+    const png = new Blob(['png'], { type: 'image/png' })
+    Object.defineProperty(png, 'arrayBuffer', { value: async () => new TextEncoder().encode('png').buffer })
+    exportMock.mockResolvedValue(png)
+    try {
+      render(<DiagramLightbox svg={SVG} label="Diagram, enlarged" onClose={jest.fn()} />)
+      fireEvent.click(screen.getByRole('button', { name: /Share PNG/ }))
+
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+      const payload = share.mock.calls[0][0]
+      expect(payload.files).toHaveLength(1)
+      expect(payload.files![0].filename).toBe('Diagram enlarged.png')
+      expect(new TextDecoder().decode(payload.files![0].data)).toBe('png')
+      expect(payload.anchor).toEqual({ x: expect.any(Number), y: expect.any(Number) })
+      expect(clipboardMock).not.toHaveBeenCalled()
+    } finally {
+      delete window.quilltap
+    }
   })
 })

@@ -9,7 +9,7 @@
  *  - `normalizeToolCallSignature` — the stuck-loop guard's duplicate-call
  *    signature, used by every console and one-shot run.
  *  - `ResearchLoopGuard` — the research kit's four soft guards
- *    (docs/developer/features/research-kit.md §8): the checkpoint, declared
+ *    (docs/developer/features/complete/research-kit.md §8): the checkpoint, declared
  *    sufficiency, the repeated miss and the repeated error. Each appends one
  *    user-role message to the next model call; none ends the run. Only the
  *    research kinds (`inquiry`, `drafting`, `writing`) run them.

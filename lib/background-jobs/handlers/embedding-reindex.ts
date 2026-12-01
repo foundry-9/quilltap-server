@@ -28,7 +28,7 @@
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import type { EmbeddingReindexAllPayload } from '../queue-service';
+import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
 import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
@@ -53,26 +53,14 @@ function embeddingMatchesDim(
 }
 
 /**
- * Build a raw job record ready for batch insert.
+ * Build a job row ready for batch insert. The whole fan-out is a rebuild, so
+ * every row goes to the backfill lane whatever its entity type.
  */
 function buildJobRecord(
   userId: string,
   payload: Record<string, unknown>,
 ): Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> {
-  const now = new Date().toISOString();
-  return {
-    userId,
-    type: 'EMBEDDING_GENERATE',
-    status: 'PENDING',
-    payload,
-    priority: 0,
-    attempts: 0,
-    maxAttempts: 3,
-    lastError: null,
-    scheduledAt: now,
-    startedAt: null,
-    completedAt: null,
-  };
+  return newJobRow(userId, 'EMBEDDING_GENERATE', payload, { lane: 'backfill' });
 }
 
 /**
@@ -120,13 +108,19 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // safe in partial scope because they would also wipe correctly-sized
   // entries that we want to keep.
   if (scope === 'all') {
-    const cancelledCount = await repos.backgroundJobs.cancelByType('EMBEDDING_GENERATE');
-    if (cancelledCount > 0) {
-      logger.info('[EmbeddingReindexAll] Cancelled stale embedding jobs', {
-        context: 'handleEmbeddingReindexAll',
-        cancelledCount,
-      });
-    }
+    // Superseded embedding jobs are removed, not marked DEAD: the sweep below
+    // re-enqueues their entities, and DEAD is the status the Tasks Queue uses
+    // for jobs that gave up — a fresh instance's first provider switch showed a
+    // list of them although nothing failed (#394). A still-running one's late
+    // markCompleted/markFailed becomes a no-op, as for the memory sweeps.
+    const removedCount = await repos.backgroundJobs.deleteByTypesAndStatuses(
+      ['EMBEDDING_GENERATE'],
+      ['PENDING', 'FAILED', 'PROCESSING'],
+    );
+    logger.debug('[EmbeddingReindexAll] Removed superseded embedding jobs', {
+      context: 'handleEmbeddingReindexAll',
+      removedCount,
+    });
 
     const markedCount = await repos.embeddingStatus.markAllPendingByProfileId(payload.profileId);
   }

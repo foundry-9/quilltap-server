@@ -6,508 +6,86 @@ url: /files
 
 > **[Open this page in Quilltap](/files)**
 
-Learn how to find and preview your files in Quilltap.
+This page explains how to find a file on the [Files](files.md) page and how to look at it once you have found it. Everything here also applies to any document store in the [Scriptorium](mount-points.md), which uses the same file browser.
 
-## Finding Files
+## Find a File by Name
 
-### Search Box
+### Search This Store
 
-The fastest way to find files:
+Type in **Search this store…** at the top of the browser. The folders disappear and the list shows every file whose path contains what you typed, from all folders at once, with each file's folder shown under its name. Clear the box to bring the folders back.
 
-1. Look for **Search** field in file browser (usually at top)
-2. Type file name or keywords (e.g., "character", "research")
-3. Results filter in real-time
-4. See matching files as you type
-5. Clear search to see all files again
+The search looks at the whole path, so a folder name counts as much as a file name. Typing `diagnostics` finds everything in the `diagnostics/` folder. It does not look inside files.
 
-**Search matches:**
+### Browse the Folders
 
-- File names
-- File descriptions (if added)
-- Folder names
-- File types
+- Click a folder's row to open it.
+- Click a crumb in the breadcrumb to go back to that level.
 
-### Filtering Files
+### Switch Between List and Pictures
 
-**By Type:**
+Two buttons next to the search box change the view.
 
-If available, filter view to show only:
+- **List** shows one row per file, with its name, size and date.
+- **Pictures** shows a wall of large tiles. Images show themselves. Documents and folders show a plain icon. Each tile has the file name and date along the bottom.
 
-- Images
-- Documents
-- Code files
-- PDFs
-- etc.
+**Pictures** is useful when you remember what an image looks like but not what it is called, such as `2026-10-09T18-26-57.webp`. Your choice is remembered by this browser and applies to every file browser, including the **Attach file from library** picker in the Salon.
 
-Look for filter buttons or dropdowns in toolbar.
+## Find a File by What It Says
 
-**By Size:**
+The search box in the file browser matches names and paths only. To find a document by what is written in it, or a picture by what it shows, use Quilltap's [search](search.md). It searches the text taken from each document and the description saved with each picture.
 
-Filter files by file size:
+## View a File
 
-- Very small (< 1 MB)
-- Small (1-10 MB)
-- Medium (10-100 MB)
-- Large (> 100 MB)
+Click a file's name, or choose **Open** from its **⋮** menu. The file opens in a read-only viewer that fits its type.
 
-**By Date:**
+| Type of file | What you see |
+|---|---|
+| Images | The picture |
+| PDFs | The document, page by page |
+| Markdown | Formatted text: headings, emphasis, lists, tables and links |
+| Plain text, JSON and code | The text as text |
+| Word documents (`.docx`) | A reading copy. Headings, emphasis, lists, tables and links are kept. Fine typography is not |
+| Anything else | The file's details and a **Download** button |
 
-Filter by when file was created/modified:
+You cannot change a file in the viewer. To edit a text document, open it in Document Mode (the side-by-side editor in the Salon, also available from **Library** then **Open Document…**), or ask a character to edit it with the [document tools](document-editing-tools.md).
 
-- Today
-- This week
-- This month
-- This year
-- Older
+Mathematical notation in Markdown files is displayed as formulas. See [Mathematical Notation](math-notation.md).
 
-### Sorting Files
+To save a copy, choose **Download** from the file's **⋮** menu, or click **Download** in the viewer.
 
-Click column headers or sorting options:
+To send the file to another app instead, choose **Share…** in the same two places. It appears only where your system can share files; see [Sharing a File or Picture](sharing.md).
 
-**Sort by:**
+## Descriptions
 
-- **Name** — Alphabetical (A to Z or Z to A)
-- **Type** — Group by file type
-- **Size** — Largest first or smallest first
-- **Date** — Newest first or oldest first
-- **Modified** — Most recently changed first
+Images, PDFs, Word documents and other binary files in a database-backed store (including the general shelves) have a **description**. This is the text that search uses to find the file. For a picture, the description is written by a vision-capable model when you attach the picture to a chat, and is also what a model that cannot see images receives in place of the picture. See [Uploading Files](file-uploads.md). A picture uploaded straight to a store has no description until you write one.
 
-**Sort order:**
+To read or change a description, open the file's **⋮** menu and choose **Edit description…**. A window titled **Describe** and the file's name opens, with a box labeled **Description or transcript (searchable)**. Edit the text and click **Save** (it stays greyed out until you change something). Because search finds the file by its description, a correction improves every later search.
 
-- Click once for ascending (A→Z)
-- Click again for descending (Z→A)
-- Arrow indicator shows current sort direction
+## Files Stored in More Than One Place
 
-### Using Folder Navigation
+A file that is hard-linked into other places shows a **Hard-linked** badge. Its **⋮** menu then also offers **Where else this appears…**, which lists every address. See [Organizing Files](file-organization.md).
 
-**Logical browsing:**
+## Common Questions
 
-1. Know which folder contains files you want
-2. Navigate there using breadcrumb or folder clicks
-3. All files in that folder display
-4. Scroll or sort to find specific file
+### The search finds nothing
 
-**Example:** `/Projects/Novel-2025/Characters/` shows all character files
+The search box matches names and paths, not contents. Try a shorter piece of the name. To search inside documents, use [search](search.md). If you uploaded a `.png`, remember Quilltap stored it as a `.webp`.
 
-### Advanced Search
+### A file shows only a Download button
 
-If advanced search available:
+There is no viewer for that type. The file is safe. Download it and open it in a program that understands it.
 
-1. Click **Advanced Search** or **Options**
-2. Set multiple criteria:
-   - File name contains: [text]
-   - File type is: [type]
-   - Size greater than: [size]
-   - Date modified: [date range]
-3. Click **Search**
-4. Results show matching files
+### A Word document looks plainer than the original
 
-## Previewing Files
+The viewer shows a reading copy that keeps structure but not page layout. Download the file to see the original.
 
-### Opening File Preview
+### A picture's description is wrong or missing
 
-**Method 1: Click File Name**
+Choose **Edit description…** and write a better one. A missing description usually means the picture was never attached to a chat, or no vision-capable model was available when it was. Open **Settings**, go to the **Images** group and check the **Image Description** card (see [Chat Settings: AI Services](chat-settings-ai-services.md)).
 
-1. In file browser, click file name
-2. Preview modal opens
-3. Shows file content in appropriate format
-4. Can navigate to other files from preview
+### Edit description… is missing
 
-**Method 2: Preview Button**
-
-1. Look for **Preview** button (eye icon)
-2. Next to file in list or on hover
-3. Click to open preview modal
-
-**Method 3: Double-Click**
-
-Some systems open preview on double-click instead of folder entry
-
-### Understanding Preview Types
-
-#### Image Files
-
-**What you see:**
-
-- Full image display (scaled to fit)
-- Image dimensions (e.g., 1920x1080)
-- File size
-- Image format (JPG, PNG, etc.)
-
-**Actions:**
-
-- **Zoom In/Out** — Use controls or scroll wheel
-- **Pan** — Click and drag to move around
-- **Copy to Clipboard** — Copy the image directly to your clipboard for pasting into other applications
-- **Download** — Save to computer
-- **Full Screen** — View in full screen mode
-
-**Navigation:**
-
-- Arrow buttons to browse other images in folder
-- Arrow keys on keyboard (← →)
-- File counter shows position (e.g., "2 of 5")
-
-#### PDF Files
-
-**What you see:**
-
-- PDF document with all pages
-- Page navigation controls
-- Current page indicator
-- Search within PDF
-
-**Actions:**
-
-- **Next/Previous** — Navigate pages
-- **Jump to Page** — Enter page number
-- **Zoom** — Increase/decrease page size
-- **Search** — Find text in PDF
-- **Download** — Save PDF to computer
-- **Full Screen** — View full screen
-
-**Reading Tips:**
-
-- PDFs maintain original formatting
-- Large PDFs may take moment to load
-- Can select and copy text
-
-#### Text Files
-
-**What you see:**
-
-- File content with syntax highlighting
-- Line numbers (for code files)
-- Proper formatting and indentation
-- Color-coded syntax (if code)
-
-**File Types Supported:**
-
-- Plain text (.txt)
-- Code files (JavaScript, Python, etc.)
-- JSON, XML, YAML
-- HTML, CSS
-- Markdown files
-
-**Actions:**
-
-- **Copy Content** — Select and copy text
-- **Download** — Save to computer
-- **Full Screen** — Expand view
-- **Line Number Toggle** — Show/hide line numbers
-
-#### Markdown Files
-
-**Special Features:**
-
-- Full markdown rendering
-- Headings, bold, italics, lists formatted
-- Code blocks with syntax highlighting
-- Links clickable (if pointing to local files)
-
-**Wikilinks Support:**
-
-- `[[filename]]` links to other files
-- Click to jump to referenced file
-- `[[file#heading]]` jumps to section in file
-
-**YAML Frontmatter:**
-
-- Metadata at top of file displayed separately
-- Key-value pairs shown in structured format
-- Example: `title:`, `author:`, `tags:`
-
-**Table of Contents:**
-
-- Heading navigation (if available)
-- Jump to specific section
-- Outline view of document structure
-
-#### Code Files
-
-**Features:**
-
-- Syntax highlighting by language
-- Line numbers showing position
-- Color-coded syntax (keywords, strings, etc.)
-- Proper indentation preserved
-
-**Supported Languages:**
-
-- JavaScript/TypeScript
-- Python
-- Java, C++, C#
-- Ruby, Go, Rust
-- PHP, Java
-- HTML, CSS, SCSS
-- JSON, XML, YAML
-- Bash, PowerShell
-- SQL
-- And many more
-
-**Actions:**
-
-- **Copy Code** — Select and copy
-- **Download** — Save to computer
-- **Full Screen** — Larger view
-- **Line Wrapping** — Toggle long line wrapping
-
-#### Unsupported File Types
-
-**When preview not available:**
-
-1. File type can't be displayed in browser
-2. Shows file information instead:
-   - File name
-   - File size
-   - File type
-   - Creation date
-   - Last modified date
-
-3. Download button provided
-
-**Example:** Binary files, executables, compressed archives
-
-### Navigating Between Files
-
-**While in Preview:**
-
-1. **Previous/Next Buttons** — Top of preview modal
-   - ← Previous file
-   - → Next file
-2. **Arrow Keys** — Press ← or → on keyboard
-3. **File Counter** — Shows "2 of 5" (current of total)
-4. **Loop back** — At end, goes back to first file
-
-**Browse Order:**
-
-- Files shown in same order as file browser
-- Current sort order determines browse sequence
-- Sorted by name, date, size, etc. determines order
-
-### Preview Controls
-
-**Common Controls:**
-
-| Control | Action |
-|---------|--------|
-| 🔍 | Zoom in |
-| 🔍- | Zoom out |
-| ⊡ | Fit to screen |
-| ⛶ | Full screen mode |
-| 📋 | Copy image to clipboard |
-| ↓ | Download file |
-| ← → | Previous/next file |
-| ✕ | Close preview |
-
-**Keyboard Shortcuts:**
-
-| Key | Action |
-|-----|--------|
-| Esc | Close preview |
-| ← | Previous file |
-| → | Next file |
-| + | Zoom in |
-| - | Zoom out |
-| Ctrl+C | Copy content (text files) |
-| Ctrl+F | Find in PDF/text |
-| Space | Page down (PDFs) |
-
-### Full Screen Preview
-
-To view file in full screen:
-
-1. Click **Full Screen** button (⛶ icon)
-2. Preview expands to fill entire screen
-3. Minimizes UI elements
-4. Press Esc to exit full screen
-
-**Good for:**
-
-- Reading long documents
-- Viewing images in detail
-- Focusing on content
-- Presentations
-
-## File Information and Metadata
-
-### Viewing File Details
-
-**In List View:**
-
-Columns typically show:
-
-- **Name** — File name
-- **Type** — File type (PDF, JPG, etc.)
-- **Size** — File size (KB, MB)
-- **Date** — Created or modified date
-- **Associations** — What uses this file
-
-**On Hover (Grid View):**
-
-Hovering over file shows:
-
-- File name
-- File size
-- File type
-- Date
-- Quick action buttons
-
-### File Properties
-
-**Full information access:**
-
-1. Right-click file
-2. Select **Properties** or **Details**
-3. Shows:
-   - File name and path
-   - File size (bytes, KB, MB)
-   - File type (MIME type)
-   - Created date and time
-   - Modified date and time
-   - Dimensions (if image)
-   - Associations (characters, chats)
-
-### File Descriptions
-
-**Adding descriptions:**
-
-1. Find file in browser
-2. Click **Edit** or **Add Description**
-3. Type description of file contents
-4. Save
-5. Description visible on hover or in details
-
-**When to add:**
-
-- Complex files that need explanation
-- Files with unclear names
-- Important files you want to remember
-- Files for sharing with others
-
-## Quick File Access
-
-### Recent Files
-
-If available, quick access section shows:
-
-- Recently uploaded files
-- Recently modified files
-- Recently viewed files
-
-Click to quickly jump to file.
-
-### Frequently Used
-
-Favorites or pinned files section:
-
-1. Click pin or star icon on file
-2. File appears in quick access area
-3. Easily find most-used files
-
-### Breadcrumb Shortcuts
-
-Path bar shows quick navigation:
-
-- Click any folder name to jump there
-- Click **Home** or root (/) to go to top
-- Shows full current path
-
-## File Search Tips
-
-### Effective Searching
-
-**Be specific:**
-
-- ✓ "character-alice-profile" — Good
-- ✗ "files" — Too vague
-
-**Use keywords:**
-
-- Search for main topic
-- Results show similar files
-- Helps discover related content
-
-**Use wildcards (if supported):**
-
-- `*.pdf` — All PDF files
-- `character-*` — Files starting with "character-"
-- `*research*` — Files containing "research"
-
-### Finding Similar Files
-
-1. Search for main topic
-2. See all related files
-3. Spot duplicates or unused versions
-4. Delete or consolidate as needed
-
-### Searching by Type
-
-1. Use filter for file type
-2. See all images, or all PDFs, etc.
-3. Easier than searching by name
-
-## Troubleshooting Search and Preview
-
-### Search not finding file
-
-**Causes:**
-
-- File name misspelled in search
-- File in different location than expected
-- File deleted
-
-**Solutions:**
-
-- Check spelling
-- Browse folders to find location
-- Verify file still exists
-
-### Preview not working
-
-**Causes:**
-
-- File type not supported
-- File corrupted
-- Very large file
-- Browser issue
-
-**Solutions:**
-
-- Try downloading instead
-- Check file integrity (re-upload if possible)
-- Try smaller file first
-- Use different browser
-
-### Preview very slow
-
-**Causes:**
-
-- Large file
-- Slow internet
-- Server busy
-- PDF with many pages
-
-**Solutions:**
-
-- Wait for preview to load
-- Check internet connection
-- Try accessing later
-- Download file instead of preview
-
-### Can't see file properties
-
-**Causes:**
-
-- File permissions issue
-- API error
-- File deleted
-
-**Solutions:**
-
-- Verify file still visible in browser
-- Try refreshing page
-- Check file still exists
+It appears only for images, PDFs, Word documents and other binary files in database-backed stores, and only when the store lets you make changes. Text and Markdown files do not offer it.
 
 ## In-Chat Navigation
 
@@ -515,10 +93,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/files")`
 
-## Related Topics
+## Related Pages
 
-- [File Management](files.md) — Browse and manage all files
-- [Uploading Files](file-uploads.md) — Add new files to system
-- [File Organization](file-organization.md) — Create folder structure
-- [Projects](projects.md) — Organize by project
-- [System Search](search.md) — Search across entire system
+- [Files](files.md) — the general shelves
+- [Organizing Files](file-organization.md) — folders, moves and copies
+- [Uploading Files](file-uploads.md) — every way a file gets in
+- [Search](search.md) — finding documents by what they say
+- [The Scriptorium](mount-points.md) — every document store and its file browser
+- [Mathematical Notation](math-notation.md) — formulas in Markdown files

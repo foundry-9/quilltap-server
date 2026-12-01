@@ -5,6 +5,7 @@
  * PUT /api/v1/settings/chat - Update chat settings for current user
  */
 
+import { isValidTimeZone } from '@/lib/memory/time/calendar'
 import { NextRequest } from 'next/server'
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { z } from 'zod'
@@ -44,8 +45,9 @@ function findRetiredConciergeKeys(body: unknown): string[] {
  * whole nested objects, so a nested object validates against its full
  * sub-schema (its own field defaults fill what a client left out — the same
  * values a read would have filled in). Server-owned and non-operator columns
- * (`id`, `userId`, timestamps, `defaultTimestampConfig`, `timezone`) are not
- * writable here.
+ * (`id`, `userId`, timestamps, `defaultTimestampConfig`) are not writable
+ * here. `timezone` is the instance default time zone: an IANA name this
+ * runtime accepts, or `null` to clear it.
  */
 export const ChatSettingsPutSchema = patchSchemaOf(
   ChatSettingsSchema.omit({
@@ -54,8 +56,11 @@ export const ChatSettingsPutSchema = patchSchemaOf(
     createdAt: true,
     updatedAt: true,
     defaultTimestampConfig: true,
-    timezone: true,
   }).extend({
+    timezone: z
+      .string()
+      .refine(isValidTimeZone, { error: 'Not a recognised IANA time zone' })
+      .nullable(),
     // The entity column is a free string for old rows; a write names one of
     // the two styles the Salon draws.
     avatarDisplayStyle: z.enum(['CIRCULAR', 'RECTANGULAR']),

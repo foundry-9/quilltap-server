@@ -6,153 +6,181 @@ url: /settings?section=memory-recall
 
 > **[Open this page in Quilltap](/settings?section=memory-recall)**
 
-A character's memories are not all of a piece. Some are true of them wherever they go — that they are a coward in matters of the heart, that they cannot abide a poorly steeped tea. Others are true only within the walls of a particular project or story — a vow sworn to a figure who exists only in *that* tale, a fact about a city that stands only in *that* world. The Commonplace Book has, for some time now, quietly noted which of the two each memory is. *Recall Relevance* is where you decide what Quilltap does with that note when a memory tries to surface in a conversation it may not belong to.
+Each character has a long-term memory called the Commonplace Book. Before a character speaks, Quilltap searches that memory and hands the model the memories that fit the moment. This is called recall. The **Recall Relevance** card in Settings controls three parts of it: whether memories tied to one project can show up in another, whether recall follows links between memories, and whether past conversations are looked up on every turn. This page also explains how recall chooses memories, so you can tell why a character remembered something, or did not.
 
-## The Trouble With a Wandering Memory
+## What "memory" means in Quilltap
 
-Picture a character who keeps company with you across several projects. In the first, a sweeping naval saga, they once resolved to mutiny against a captain. That resolution is *true only inside the naval saga* — it has no business at all in your second project, a quiet drawing-room comedy, where there is no captain and no ship to mutiny upon. Yet, left unchecked, a sufficiently vivid memory can come wandering through the wrong door, and the character will appear to "remember" something that, in the present company, never happened. It is, at best, a non-sequitur; at worst, it quietly corrupts the character's sense of where they are.
+An AI model does not remember anything between requests. It only sees the text Quilltap sends it. Quilltap gives each character a memory by writing short notes and sending the relevant ones along with each request.
 
-This setting closes that door.
+- **What is remembered.** Notes in plain words, such as "Amy forgave Charlie for acting without asking her." Each note records who it is about, how important it is (0 to 1), when it happened, and whether it holds everywhere or only inside one project. A character forms notes about what it did and decided itself, and about what it noticed in the other characters (how often is set on the **Extraction Grain** card, described in [Memory Maintenance](memory-maintenance.md)). This is true for a character you play yourself too (see [Memories of a Character You Play](memory-playing-a-character.md)). You can also write notes by hand.
+- **When.** After each turn finishes, in the background. When a long chat is folded into its running summary, Quilltap also writes dated accounts of what happened (see [Memories With Dates and Places](episodic-memory.md)). Tidying runs about once a day, if you turn it on.
+- **Which model.** The **cheap LLM**, a small inexpensive model you choose on the **Cheap LLM Settings** card in the **Connections** group of Settings, reads the exchange and writes the notes. Your **default embedding profile** (see [Embedding Profiles](embedding-profiles.md)) turns each note into a list of numbers so Quilltap can find notes by meaning. A chat set to **Unmoderated** uses the uncensored profile for this work (see [The Concierge](the-concierge.md)).
+- **What it costs.** Memory is not free. Every turn can cost one or more cheap-LLM calls for each character that forms notes, one embedding call for each candidate note, and one embedding call to look up the memories for the next reply. If those profiles are paid, you pay. A local model through Ollama or the free **Built-in (TF-IDF)** embedding option costs nothing. The optional steps cost more: **Consolidate** and **Regenerate Memories** make a model call for every cluster or every turn.
+- **What you must set up.** A note that cannot be embedded is thrown away, so a default embedding profile is required. Without one, Quilltap saves no new memories at all. The **Mem** chip in the toolbar shows how many memory jobs are waiting.
 
-## Your Two Choices
+## Where to find it
 
-When a project-specific memory tries to surface in a chat belonging to a **different** project, Quilltap can do one of two things:
+1. Open **Settings** and go to the **Context & Memory** group.
+2. Open the **Recall Relevance** card.
 
-- **Down-weight** *(the recommended default)* — the memory is heavily penalised, so it will almost never rise to the surface in the wrong project, but it is never absolutely forbidden. Should the present conversation match it with overwhelming force, it may still break through. This is the gentler hand: it demotes, but does not censor.
-- **Exclude** — the memory is struck from consideration entirely. A project-specific memory simply cannot appear outside its own project, full stop. This is the firmer guard, for those who would rather a clean separation than an occasional exception.
+Each control saves as soon as you change it. The settings apply to every character and every chat.
 
-A memory that is true of the character *everywhere* is never touched by either setting — it surfaces wherever it is relevant, as it always has. And a memory from a chat that belongs to **no** project, or one filed before the Commonplace Book learned to take such notes, is likewise left in peace: Quilltap never penalises a memory for missing information.
+## Keeping project memories in their own project
 
-## Follow the Thread: Related Memories
+When Quilltap writes a memory, it notes whether the memory is true everywhere ("wide") or only inside one project or story ("narrow"). A character who appears in several projects can then keep a vow that belongs to one story out of another, where it would make no sense. A memory from a chat that is in no project, or a memory written before Quilltap added this note, is never penalized.
 
-There is a second knob on this card, and it is one of those quiet conveniences that one does not miss until one has it. By default, the Commonplace Book surfaces only those memories that answer directly to the matter at hand — a sensible economy. But memories, like guests at a good party, keep company; and sometimes the recollection you truly want is not the one the conversation names outright, but the one standing just beside it, arm in arm.
+The **Cross-project memories** menu decides what happens when a narrow memory from one project is a candidate in a chat belonging to a different project, or in a chat that belongs to no project:
 
-Switch on **Expand related memories** and the Book, having gathered its first handful of pertinent recollections, takes one further step down the line — fetching each of their nearest, most strongly-linked companions and considering them on equal footing. A vow recalled may thus usher in the broken friendship that prompted it; a city remembered may bring its long-forgotten siege trailing behind. It is a single step only, kept deliberately modest so that the parlour never fills past comfort, but it is precisely the step that rescues the memory which was relevant all along yet too shy to announce itself.
+- **Down-weight (recommended).** The memory is strongly demoted, so it almost never appears, but a very close match can still get through. This is the default.
+- **Exclude.** The memory is left out of that chat completely. Choose this if you want a hard wall between projects.
 
-It is off until you ask for it, and costs a little more effort each turn — a fair trade for a longer reach, which is why the choice is left to you.
+A memory that is true everywhere is never touched by this setting.
 
-## Consulting the Shelf of Past Conversations
+## Follow the threads between memories
 
-Every conversation a character takes part in is, in the fullness of time, written up and shelved in that character's own vault — a tidy summary apiece, filed under *Conversation Summaries*. The Commonplace Book consults that shelf and hands the character a short list of past dialogues bearing on the present one, each with the means of calling up the full transcript should the character wish to read it properly.
+Memories can be linked to each other. When Quilltap writes a memory that is related to an existing one, it records a link. With **Follow the threads between memories** turned on, recall collects its first set of matches, then also pulls in the memories most strongly linked to each of them, and lets those compete for a place. It follows links one step only, up to three links from any one memory and ten in total.
 
-Ordinarily the Book visits that shelf on three occasions only: when a chat opens (or a character joins one), whenever it takes down a fresh summary of the conversation so far, and when somebody speaks pointedly of days gone by. Between those occasions the list simply stands as it was last drawn up — which is perfectly serviceable, until the talk wanders somewhere else entirely and the character is left holding a list of yesterday's pertinences.
+Turn this on if a character often fails to recall something that is clearly connected to what you are discussing, but does not share its words. For example, recalling a vow might also bring back the quarrel that caused it. It costs a little more work on each turn. It is off by default.
 
-Switch on **Consult past conversations every turn** and the Book visits the shelf on *every* turn, so the list of relevant past dialogues never trails behind the conversation. It is a good deal less extravagant than it sounds: the Book is already taking the measure of the moment for its search through the memories, and this simply carries that same measure along to the shelf — no second reckoning, and nothing further asked of your embedding provider. What it does cost is a little more reading each turn, and a few more lines in each whisper, which is why it waits until you ask for it.
+## Consult past conversations every turn
 
-Two small courtesies come with it. The list never repeats a conversation the Book has already put before that character this turn — not one already standing in the fold's own list, nor one produced by a backward-looking question (which, for its part, now names the conversations from the period in question even before the Librarian has filed a summary of them), and the Book holds its peace entirely on the turn it draws up its opening recollection, that recollection having already been to the shelf itself. And its length is measured against the room in your model's context window: a modest window gets a modest list, a generous one gets up to ten.
+Every conversation a character takes part in is summarized and the summary is filed in the character's vault, in a folder called `Conversation Summaries`. Quilltap uses those files to give the character a short list of related past conversations, with an ID the character can pass to the `read_conversation` tool to read the full transcript.
 
-The setting governs every conversation alike. There is no per-chat, per-project, or per-character exception: it is on for all of them or off for all of them.
+By default Quilltap updates that list at three moments only: when a chat opens (or a character joins), when a new summary is written, and when someone speaks about the past. If the conversation drifts to a new subject in between, the list is out of date.
 
-## What Else Recall Quietly Does
+Turn on **Consult past conversations every turn** to refresh the list on every turn. It uses the lookup Quilltap already makes for the memory search, so it does not make a second call to your embedding provider. The cost is a little more reading and a few more lines in each turn's memory section. The list never repeats a conversation already shown to that character on that turn. Its length follows the model's context window: three for a small window, up to ten for a large one. It is off by default and applies to all conversations.
 
-Beyond the choices on this card, the recall path keeps a few unobtrusive courtesies of its own — no settings, no fuss, simply the Book becoming a slightly better librarian.
+If this list is empty for older chats, see [Regenerate Conversation Summaries](conversation-summary-regenerate.md).
 
-It gives a gentle backward glance to memories the character has explicitly outgrown: a fact that *was* true once but is no longer — a former allegiance, an abandoned plan — is quietly nudged down the running order, so that a live, present truth is not elbowed aside by a superseded one.
+## How recall chooses memories
 
-It also keeps an eye on the company in the room. A memory concerning someone actually present this turn — the character speaking, or any of their fellow guests — is given a small lift, on the sensible principle that one is rather more likely to recall a thing about the very person across the table. (A lift, mind, never a bar: absent figures may still be spoken of, as they always could.)
+On each turn Quilltap forms one question describing the moment and searches the character's memories with it. It then ranks the matches. The goal is to show memories that answer the current moment, not just the heaviest ones. In plain terms:
 
-It keeps the very recent warm besides. A memory of something that happened within the last day or two is given a modest lift, on the plain observation that yesterday's expedition ought not be outranked by a settled truth of a fortnight's standing merely because the latter is more comfortably filed. Memories drawn from the conversation presently underway are passed over for this particular courtesy: they are already before you, and repeating them back would be a poor use of the Book's few sentences.
+- **Relevance leads.** A memory of high importance that has no bearing on the conversation is not allowed to push in front of one that does. Importance still counts, but it does not drown out relevance.
+- **Small boosts, kept small.** A memory gets a lift when it concerns someone present in the chat, when its subject matches the current topic (philosophy, banter, a confession), when it is a project memory for this project, or when it is very recent (the last day or two). A memory earns these lifts only in proportion to how well it fits the moment, and the combined lift has a ceiling.
+- **Outgrown memories sink.** When Quilltap writes a note, it tags it as describing the past (true once, no longer true), a single moment, the present, or the future. Notes about the past and notes true only at one moment are demoted. A memory marked resolved (a hurt that was later mended) is ranked below the repair.
+- **No filler.** If nothing fits, Quilltap shows nothing, rather than an unrelated memory.
+- **No repeating itself.** A memory shown in the last few turns is demoted, not banned. If it is still the best match, it still wins. When someone asks about the past, this rule is paused.
+- **Names are searched for.** When the conversation names a place or person, Quilltap also looks for that name in the memories. It prefers distinctive names (a particular piano) over the names of people in the room.
+- **Importance fades.** A memory's salience is its importance, raised a little each time it is observed again, and then fading with a half-life of 30 days since it was last reinforced. There is no floor. Memories below 0.3 in reinforced importance are not offered on the ordinary paths (the turn's memory section, the standing list, answers from Carina, and the recap at the start of a chat). A character who searches its own memory on purpose sets no such floor unless it asks for one.
 
-These lifts, mind, are now kept firmly in their place. A memory earns them only in proportion to how well it actually answers the moment — one that barely touches the subject keeps its place in the queue but gets no shove forward — and however many courtesies a memory collects at once, together they may carry it only so far. Time was when a middling recollection that happened to be recent, about someone present, and filed under the right project could vault clean over the very memory the conversation was asking for; the Book has since been taught that a pile of small favours is no substitute for being *pertinent*.
+A memory counts as "recently consulted" only if it was actually delivered to the character, in the turn's memory section or a search the character ran. Memory Maintenance uses this record, so memories you open yourself in the Commonplace Book do not count.
 
-When the conversation names a place or a person, the Book leafs through for that name verbatim as well — and it now chooses which names to chase with some discernment, preferring the telling ones (a particular piano, a particular lock) over the names of whoever happens to be in the room, who turn up in half the shelves already and tell it very little.
+## The numbers behind the ranking
 
-And it takes a moment's measure of what the present exchange is *about* — whether the talk runs to philosophy, or scheming, or tender confession — and gives a corresponding nudge to memories cut from the same cloth. None of this asks anything of you; it is simply the Book paying closer attention.
+If you are tuning the three settings, or trying to work out why one memory beat another, these are the figures Quilltap uses. They are fixed. Only the three controls on the card change.
 
-Above all, the Book now lets *pertinence* lead the way. A memory of towering importance but no bearing on the present talk is no longer permitted to shoulder its way to the front merely on account of its weight; the recollection that actually answers the moment takes precedence, and a grand old memory left untouched for a season is allowed, gracefully, to recede. The measure of a thing's importance still counts — it simply no longer drowns out the question of whether the thing is *relevant*.
+1. **The base score.** Each candidate gets 75% of its score from how close its meaning is to the question, and 25% from its salience (importance, raised by 0.05 each time the note is observed again, halved every 30 days).
+2. **Adjustments.** The base score is then multiplied by each of these that applies:
 
-A note on how the Book reckons a memory's standing, now that it reckons it one way everywhere. A memory's *importance* is the rating it was given when written, raised a touch each time the world observes it again; its *salience* is that reinforced importance allowed to fade with a thirty-day half-life since it was last reinforced (or, failing that, written), all the way down — there is no floor beneath which an untouched memory is held up. The minimum-importance bar that keeps trifles out of a turn is applied to the *reinforced* figure, and it is the same bar, 0.3, on every road by which a memory reaches a prompt: the turn's whisper, the steady shelf, an answer from Carina, the recap at a chat's opening. A character searching their own memory on purpose sets no bar at all unless they ask for one.
+| Condition | Multiplier |
+|---|---|
+| Project-specific memory, same project as this chat | 1.15 |
+| Project-specific memory from another project (or this chat is in no project), **Down-weight** | 0.15 |
+| The same, **Exclude** | removed |
+| About a character present in the chat, including the one speaking | 1.2 |
+| Its topic matches the topic of the moment | 1.1 |
+| Happened in the last 24 hours (not counting this chat's own memories) | 1.3 |
+| Happened between 24 and 48 hours ago | 1.15 |
+| Inside a time period you asked about | 1.3 |
+| Tagged as the past | 0.85 (1.15 when you ask about the past) |
+| True only at one moment | 0.7 (no penalty when you ask about the past) |
+| Shown in one of the last 3 turns | 0.6 (not applied when you ask about the past) |
+| A hurt that a later repair settled | 0.6 |
 
-A happy consequence is that the Book has learned the art of holding its tongue. When it leafs through the shelves and finds that nothing truly speaks to the matter at hand, it now says so by saying nothing at all, rather than producing some only-vaguely-related entry to fill the silence. Better an honest blank than a confident irrelevance.
+3. **Limits on the boosts.** All the boosts together are capped at 1.4. A boost counts in full only when the memory is a close match, at least as close as 0.45 or within 0.15 of the best match, whichever is higher. It fades to nothing for a memory 0.10 further below that. Penalties always apply in full.
 
-And it keeps a short memory of its own recent remarks, so as not to repeat itself. A recollection it has pressed upon you these last few turns is gently set aside to let another have its say — never barred outright, for a thing that remains the single most pertinent memory will still win out, but no longer permitted to become that tiresome guest who tells the same anecdote at every turn of the conversation.
+What this means for your three controls:
 
-## How Much the Book Whispers
+- **Down-weight** multiplies a memory from another project by 0.15. That is a heavy penalty, but a memory that matches the question far better than anything else can still come through. **Exclude** removes it. Neither touches a memory tagged as true everywhere.
+- **Follow the threads between memories** adds memories linked to the top matches to the pool, then ranks everything together under the same rules. The linked memories are marked as such in the debug information.
+- **Consult past conversations every turn** changes only the list of past conversations. It does not change which memories are chosen.
 
-Each turn the Commonplace Book hands a character two bundles of recollection: a steady shelf of its most weighty memories (the same from turn to turn, so the provider can keep it warm in its cache), and a short list of the memories most pertinent to *this* moment. Both are now sized to the room the model has to spare. A model with a modest context window still receives the familiar handful — five or so pertinent memories and a shelf of twenty-five — but a model with a generous window is given proportionately more: up to fifteen pertinent memories a turn (thirty when the conversation is reaching back into shared history) and a shelf of up to sixty. The Book was, frankly, leaving most of its allowance in the envelope; it now spends it.
+## How much a character is given
 
-The weighty shelf is chosen by how firmly a memory has been *established* — its importance together with how often it has been observed again — with the most recently re-observed winning any tie, and each conversation keeps its own shelf rather than borrowing whichever one an earlier conversation happened to leave lying about. When a maintenance round tidies a character's memories, every shelf for that character is rebuilt on the next turn.
+Each turn the character receives two lists:
 
-### How the Book Rates a New Note
+- **A standing list** of the most firmly established memories. It stays the same from turn to turn, so the provider can cache it. Each conversation has its own list. When maintenance changes a character's memories, the lists are rebuilt on the next turn.
+- **A short list of memories that fit this moment.**
 
-The weightiest shelf can only be as discerning as the ratings it is chosen by, and for a time the Book's clerks rated a promise to *build* something exactly as highly as a promise to *marry* someone. Every "agreed to put up a new logging table" landed beside a wedding, a pregnancy, a birth — and since the newest note wins a tie, a week of workshop talk could crowd a character's own spouse clean off the shelf.
+Both lists grow with the model's context window. A model with a small window gets about five memories for the moment and twenty-five on the standing list. A model with a large window gets up to fifteen (up to thirty when the conversation reaches back into shared history) and up to sixty. The standing list is ordered by how well established a memory is: its importance together with how often it has been observed again, with the most recently reinforced winning ties.
 
-The clerks now work to a stricter ledger:
+A memory appears in at most one list per turn. The standing list has first claim, then the moment's list, then what the character recalls about the other people present.
 
-- **0.95** — what changes the shape of a life or a bond: a marriage or vows, a pregnancy, a birth, a death, a change of body, someone joining or leaving the family.
-- **0.85** — a revelation that alters how a character sees themselves or another, or a personal promise spoken about the relationship itself.
-- **0.60–0.65** — a substantive new fact, plan or position, *including* a commitment to build, file, fix or rule upon something.
-- **0.45** — a working decision, ruling or task agreement made in passing.
-- **0.40** and below — passing preferences, gestures and single notes, as before.
+## What the model is shown
 
-Work of any kind — building, filing, fixing, ruling — never rates above 0.65, however firmly it was sworn to. And the clerks rate the *fact*, not the manner of its telling: a pregnancy announced over breakfast is a pregnancy, and rates 0.95 whether it was declared, confessed, or merely overheard through the pantry door. The 0.85 shelf is kept for revelations whose substance is something else. The same ledger governs new notes, the dated accounts of notable days, and the digests that maintenance binds from many notes. Notes written before the change keep the ratings they were given; they are not re-rated after the fact.
+The memory lines carry only what a character could use: how long ago it happened (and the story time if one is kept), whose life it is about, the memory's own words, a digest's note count, and its keywords. Internal numbers, such as IDs and scores, are not put in the text, because models sometimes read them aloud. They are recorded in the debug information for each reply.
 
-#### What a character said, kept as said
+A memory about someone else is announced as such, with "About Marion:" before it, and a character's own memories carry no prefix. This keeps a character from taking another person's confidence as its own.
 
-A roleplay character is at liberty to furnish particulars nobody had written down (the clerk's name, the year the lighthouse went up), and a particular that is not remembered is apt to be told differently on Thursday. So the clerks now keep one further sort of note for such characters: **what they told someone as fact**. It is filed as the *telling* ("I told Sam the deed is in Amos Cottrell's name"), never as bare truth, for the excellent reason that a character may be mistaken, guessing, or lying through their teeth; what is certainly true is that they said it, and a liar most of all needs to remember their own story. Only checkable things qualify (a name, a date, a figure, a place, what a document says). Jokes, opinions, guesses and anything somebody else said do not. If the character takes it back or owns up, that is what gets filed instead.
+## Digests first, then fragments
 
-The clerks also check what the character has told before. Tell the same tale twice and it is filed once; tell it differently (a new name, a new figure) and the new version is filed as a correction of the old.
+After Memory Maintenance has run, a character's memories include digests, single notes that stand for a cluster of related notes (see [Memory Maintenance](memory-maintenance.md)). Recall prefers them. The standing list starts with the best digests about each person present (three each) and about the character itself (five), then fills the rest with the most established single memories. A digest shown to the model says where it came from, for example "(from 14 notes)".
 
-Such a note rates 0.35, or 0.45 when others are plainly about to act on it, and at most one is kept per turn, in a slot of its own so that it never crowds out a decision or an event. An answer given at the reference desk (see [Carina](carina.md)) is kept the same way, as "asked this, I answered that," whatever kind of character gave it; an answer of "I don't know" is not kept at all. Assistants on their ordinary rounds, and any character you are playing yourself, get no such notes.
+Recall draws only on active memories. The originals a digest replaced, and anything moved to the archive, are not offered. They are not lost. When a character searches its own memory with the `search` tool, archived memories are included and marked "(archived)".
 
-One consequence worth knowing if you use the hourly note limit on the Memory Maintenance card: its importance floor (0.7 by default) now sits above every workshop note, so when a character is writing quickly, the Book keeps the matters of the heart and lets the shop talk go first.
+## People closest to the character
 
-A memory now counts as *recently consulted* only when it actually reached the character — whispered into the turn, returned by a search the character ran, or set before an answerer — and not merely because a search happened to look at it on the way past. That keeps the "recently used" evidence maintenance relies on honest.
+A character should not forget its sister because she stepped out of the room. Quilltap uses your Groups (see [Groups](groups.md)) to decide who is close. After the people present and the character itself, the standing list includes memories about everyone who shares a Group with the character, their **inner circle**. Members of the smallest Group come first, on the principle that a household of four is closer than a club of forty:
 
-## One Question, Asked Once
+- Members of the character's tightest Group get three digests each.
+- Members of the next Group get two.
+- Members of any looser Group get one.
 
-Each turn the Book now frames a single question of the moment and puts it to your embedding provider exactly once. Every bundle it then assembles — the steady shelf, the handful of pertinent memories, what the character recalls of the others present, the list of past conversations, the recap that opens a chat — is drawn by that one question. (A turn that reaches pointedly into the past asks a few small supplementary questions besides, among them one naming the places and people it reaches for; that is the whole of the extravagance.) Where the Book once went back to the well for each person in the room, it now sorts what it has already drawn by whom each memory concerns — reading well past the handful it whispers, so a memory about the woman across the table need not be among the turn's very best to be offered under her name.
+The inner circle can take no more than a third of the standing list, and when room is short, the loosest acquaintances give way first. These memories appear under their own heading, "Those Closest to You", in full rather than in summary. If you change a Group's membership, the next turn's list is redrawn. A character in no Group has no such section. Anyone who is present in the chat is recalled among the present company and is not counted twice.
 
-It also refuses to say the same thing twice in one breath. A memory is read out in at most one list per turn: the steady shelf has first claim, then the pertinent handful, then what the character recalls of the others. A digest about the woman across the table that already stands on the shelf is not read out a second time under her name. The recap that opens a chat leaves the shelf's memories to the shelf, but it does not keep a memory out of the pertinent handful — a summary may gloss over precisely the particular the moment calls for, so the memory's own words are still offered when they bear on it.
+## Keystones: facts that never change
 
-## What Reaches the Character, and What Is Merely Noted
+Some facts should not be ranked, summarized or tidied away: a sister's name, someone's hair color, a child on the way. You can mark any memory as a **keystone**.
 
-The lines the Book whispers now carry only what a character could sensibly make use of: how long ago the thing happened (and, on a narrative clock, when in the story), whose life it concerns, the memory's own words, a digest's tally of notes, and its plain keywords. The Book's working arithmetic — the little identifiers, the importance and relevance figures, the shorthand for why a memory rose or sank, the filing tags such as *scope: narrow* — has been taken out of the text the model reads. It was clerical marginalia, and a model handed marginalia will sometimes read it aloud.
+1. Open **Characters**, pick the character, and go to the **History** tab.
+2. In the **Memories** card, open the memory, or add one with **Add Memory**.
+3. Tick **Keystone — always remembered** and save.
 
-None of it is lost. The figures still appear in the debug panel, and each reply now keeps a short ledger of how its recollections were gathered: the question asked, how many memories each stage considered, what the shelf held, what the token budget cut, what the others' section took, and which memories were actually delivered.
+From then on:
 
-That last point matters. A memory is now counted as *recently consulted* — the evidence maintenance relies on, and the record the Book keeps to avoid repeating itself — only once the request is fully built and the line is still in it. If the Book's memories run long enough that a cheaper model is asked to condense them, a recollection that falls out in the condensing is not counted as having been shown. And this holds on every kind of turn, including a continuation where the character picks up where it left off.
+- When its subject is in the room, is the character itself, or belongs to its inner circle, the keystone goes on the standing list ahead of every digest about that person. It is recalled in full, never in summary.
+- When the list runs short of room, every ordinary line gives way before any keystone.
+- Memory Maintenance never folds, digests or archives it, and Regenerate Memories never deletes it. Only you can change its words, and only you can delete it.
+- A keystone about someone outside all three circles has no reserved place. It competes like any other memory, though it is still shown in full when it wins one.
 
-## Digests First, Fragments After
+You may keep at most **five** keystones about any one person, and five about the character itself. Quilltap will not accept a sixth until you remove one. An archived memory cannot be a keystone. Mark the digest that replaced it instead. In the Memories card, **Keystones only** shows just these.
 
-Once [Memory Maintenance](memory-maintenance.md) has been at work, a character's active memories include *digests*: single entries that each stand for a whole cluster of related observations. Recall leans on them. The steady shelf now opens with the best digests about each person present this turn (three apiece) and the best digests about the character themselves (five), and only then fills the rest of its room with the most firmly established single memories. What one character recalls of another starts with digests about that person too, and the recap that opens a chat puts digests first among its weighty memories.
+## How new memories are rated
 
-A digest whispered into a turn carries a short note of where it came from, such as *(from 14 notes)*, so the character knows it is reading a summary of many observations rather than one remembered moment.
+The standing list can only be as good as the importance ratings it is sorted by. New memories are rated on this scale:
 
-Recall only ever draws on **active** memories. The originals a digest replaced, and anything maintenance has moved to the archive, are not whispered. They have not been lost: when a character searches its own memory with the `search` tool, archived entries come back too, marked *(archived)* or *(archived — superseded by …)*, so a character digging into the past can still find the details.
+| Rating | What it is |
+|---|---|
+| 0.95 | Changes a life or a bond: a marriage or vows, a pregnancy, a birth, a death, a change of body, someone joining or leaving the family |
+| 0.85 | A revelation that changes how a character sees themselves or someone else, or a personal promise about the relationship itself |
+| 0.60 to 0.65 | A substantial new fact, plan or position, including a commitment to build, file, fix or decide something |
+| 0.45 | A working decision or task agreement made in passing |
+| 0.40 and below | Passing preferences, gestures and single notes |
 
-## Those Closest to You
+Work of any kind never rates above 0.65, however firmly promised. A pregnancy is 0.95 whether it was announced, confessed or overheard. The same scale applies to new notes, to episodes (dated accounts of an event) and to digests. Memories written before this scale was adopted keep their old ratings.
 
-A character ought never to forget their own sister merely because she has stepped out of the room. Yet for a long while the steady shelf kept places only for the people *present*, and filled the rest by sheer weight of importance — so a long afternoon of building and filing could crowd a character's own family clean off the page, and a spouse who was not at the table might be recalled, if at all, as a single clipped line.
+## What a character told someone
 
-The Book now consults your [Groups](groups.md). After the people present and the character themselves, the steady shelf turns to everyone who shares a Group with the character — their **inner circle** — and the smallest Group comes first, on the sound principle that a household of four is closer than a club of forty. Members of the character's tightest Group are given three digests apiece, the next Group two, and every looser one a single digest. However wide the circle, it may take no more than a third of the shelf; when room runs short, the loosest acquaintances give way first, and each person's lesser digests before anyone's best.
+A roleplay character often invents specifics: the clerk's name, the year the lighthouse was built. A detail that is not remembered may be told differently next time. So Quilltap also keeps a note of what a character **told someone as fact**. It is filed as the telling ("I told Sam the deed is in Amos Cottrell's name"), never as bare truth, because the character may be mistaken, guessing or lying. Only checkable things qualify (a name, a date, a figure, a place, what a document says). Jokes, opinions and guesses do not, and neither does anything someone else said. If the character retracts or admits it, that is filed instead.
 
-These lines arrive under their own heading, *Those Closest to You*, ahead of the rest, and in **full** rather than in summary, for these are the facts a character can least afford to get wrong. Like the rest of the steady shelf, the section holds perfectly still from one turn to the next, so it costs nothing extra in a provider's cache. Change a Group's membership — or archive one of its members — and the next turn's shelf is redrawn to suit.
+Quilltap checks what the character has said before. The same tale told twice is filed once. A changed detail is filed as a correction. Such a note is rated 0.35, or 0.45 when others are about to act on it, and at most one is kept per turn, in a slot of its own. A character's answer at the reference desk (see [Carina](carina.md)) is kept the same way, as "asked this, I answered that". An answer of "I don't know" is not kept. Characters you play yourself and assistants on ordinary tasks do not get these notes.
 
-Nobody present is counted twice: a member of the circle who has joined the chat is recalled among the present company instead. A character in no Group at all simply has no such section.
+If you use the hourly limit on the **Extraction Grain** card, note that its importance floor (0.7 by default) sits above every work note. When a character writes notes quickly, the limit keeps the matters of the heart and drops the shop talk first.
 
-## Keystones: Facts Set in Stone
+## If something goes wrong
 
-Some facts are not to be weighed, ranked or summarised; they are simply so. A sister's name. The colour of a wife's hair. The child she is carrying. The Book's ordinary machinery — importance, reinforcement, the cheerful compression of digests — serves most memories admirably and these few rather poorly, for a fact stated once and never repeated may sink beneath a hundred livelier anecdotes.
+**A character forgot something important.** Check, in order: that the memory exists (open the character's **History** tab and search the **Memories** card); that it is active, not archived (use the tier filter); that an embedding profile is set up and working (see [Embedding Profiles](embedding-profiles.md)), since without one Quilltap saves no new memories and recall falls back to matching words; and that the memory is not a project memory from another project, with **Cross-project memories** set to **Exclude**. If the fact must always be known, make it a keystone.
 
-So you may mark any memory a **keystone**. Open it in the Commonplace Book, tick **Keystone — always remembered**, and save. (A hand-written memory may be marked as you write it.) From then on:
+**A character recalls something from a different story.** Set **Cross-project memories** to **Exclude**. Quilltap decides whether a memory is project-specific when it writes it, so a memory written as "wide" can still appear everywhere. Edit or delete it if it is wrong.
 
-- whenever its subject is **in the room**, is **the character themself**, or belongs to their **inner circle** (above), the keystone takes its place on the steady shelf ahead of every digest about that person;
-- it is recalled **in full**, never in summary, wherever it appears — a keystone about someone present is lifted into *Those Closest to You* for the purpose;
-- when the shelf runs short of room, every ordinary line gives way before any keystone does;
-- maintenance never folds, digests or archives it (see [Memory Maintenance](memory-maintenance.md#keystones-are-beyond-the-staffs-reach)), and only your own hand changes its words.
+**A character brings up something that never happened here.** Look at the memory in the Memories card. If it came from an earlier chat in the same project, that is expected. If it records an agreement nobody made, delete it or rebuild the chat's memories (see [Regenerate the Commonplace Book](memory-regenerate.md)).
 
-A keystone about somebody outside all three circles enjoys no reserved seat; it competes for room like any other memory, though it is still read out in full when it wins one.
+**Recall seems slow.** The memory lookup runs before each reply. Turning on **Follow the threads between memories** and **Consult past conversations every turn** adds a little to it. Turn them off to test.
 
-Restraint is the whole of the art. A character may keep at most **five** keystones about any one person (and five about themself), and the Book will politely decline a sixth until you unmark one. An archived memory cannot be a keystone; mark the digest that replaced it instead.
+**Memories from a chat I just had do not appear.** Memories from a chat form in the background after a turn ends. Watch the **Mem** chip in the toolbar.
 
-## Whose Life Is It, Anyway?
-
-A character's Commonplace Book keeps two sorts of entry side by side: what the character recalls of *themselves*, and what they have observed of *everybody else*. The two have always been filed apart — but for a time the Book, in its haste to be helpful, read out both sorts in the same breath, without troubling to say which was which. The effect, upon a character of long acquaintance and many entries, was much as you would expect: handed a page of another's doings under the heading *you remember*, it took the page at its word and answered in that person's voice, with that person's history, entirely convinced.
-
-The Book has been taught better manners. Any entry concerning somebody else is now announced as such — *About Marion:* before the recollection, and no prefix at all upon the character's own. So a character may still recall, in perfect detail, what the woman across the table confided last month, without for a moment mistaking her confidence for its own.
-
-This is the Book's own housekeeping and asks nothing of you. You will see the change in the whispers themselves, should you have the Commonplace Book's asides on view.
+**No new memories are being saved at all.** Check that a default embedding profile exists (a note that cannot be embedded is discarded), that the cheap LLM is set up on the **Cheap LLM Settings** card, and that you have not switched on the hourly limit on the **Extraction Grain** card. The log shows "Memory not admitted: embedding failed" when the embedding step is the problem.
 
 ## In-Chat Navigation
 
@@ -160,11 +188,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=memory-recall")`
 
-## Related Settings
+## Related Pages
 
-- [The Book Remembers When and Where](episodic-memory.md) — dated, placed memories and the retrospective turn
-- [When You Take the Reins Yourself](memory-playing-a-character.md) — how a character you play forms its own memories
-- [Memory Maintenance](memory-maintenance.md) — combines clusters of memories into the digests recall prefers
-- [Memory Maintenance](memory-maintenance.md) — archives the least-used memories once a character's memories grow numerous
-- [Embedding Profiles](embedding-profiles.md) — the semantic match that recall ranks on top of
-- [The Command Line and the Commonplace Book](cli-memories.md) — survey and search the memories themselves
+- [Memories With Dates and Places](episodic-memory.md) — dated memories, episodes, and questions about the past
+- [Memories of a Character You Play](memory-playing-a-character.md) — how a character you play forms its own memories
+- [Memory Maintenance](memory-maintenance.md) — digests, the cap and the archive
+- [Groups](groups.md) — the groups that define a character's inner circle
+- [Embedding Profiles](embedding-profiles.md) — the semantic match that recall ranks on
+- [Chat Settings: The Staff Behind the Scenes](chat-settings-ai-services.md) — the cheap LLM that writes the notes
+- [Regenerate Conversation Summaries](conversation-summary-regenerate.md) — fills in the past-conversation files for older chats
+- [The Command Line and the Commonplace Book](cli-memories.md) — survey and search memories from the command line

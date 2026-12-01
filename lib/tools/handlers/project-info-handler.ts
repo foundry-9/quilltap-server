@@ -81,7 +81,7 @@ async function executeGetInfo(
   const allMemories = await repos.memories.findAll()
   const memoryCount = allMemories.filter(m => m.projectId === context.projectId).length
 
-  const documentStore = await resolveProjectDocumentStore(context.projectId)
+  const documentStore = await resolveProjectDocumentStore(context.projectId, project.officialMountPointId)
 
   return {
     id: project.id,
@@ -97,12 +97,14 @@ async function executeGetInfo(
 }
 
 /**
- * Resolve the database-backed Scriptorium store linked to a project.
- * Returns null if the project has no link or the mount index DB is
+ * Resolve the project's own database-backed Scriptorium store: the one the
+ * project names (`officialMountPointId`) among its links, whatever it is
+ * called. Returns null if the project has no link or the mount index DB is
  * unavailable — the rest of the project info stays usable either way.
  */
 async function resolveProjectDocumentStore(
-  projectId: string
+  projectId: string,
+  officialMountPointId: string | null | undefined,
 ): Promise<ProjectDocumentStoreInfo | null> {
   const repos = getRepositories()
   try {
@@ -115,7 +117,7 @@ async function resolveProjectDocumentStore(
       if (mp) mountPoints.push(mp)
     }
 
-    const chosen = pickPrimaryProjectStore(mountPoints)
+    const chosen = pickPrimaryProjectStore(mountPoints, officialMountPointId)
     if (!chosen) return null
 
     const [files, blobs] = await Promise.all([

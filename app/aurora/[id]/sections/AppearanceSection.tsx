@@ -15,9 +15,8 @@ import { useWardrobeDialogOptional } from '@/components/providers/wardrobe-dialo
 import { useInventoryDialogOptional } from '@/components/providers/inventory-dialog-provider'
 import { useAtlasDialogOptional } from '@/components/providers/atlas-dialog-provider'
 import { useAtlasList } from '@/lib/hooks/use-atlas'
-import { useWardrobeTier } from '@/lib/hooks/use-wardrobe-tier'
+import { useCharacterWardrobeItems } from '@/lib/hooks/use-character-wardrobe-items'
 import { useInventoryList } from '@/lib/hooks/use-inventory'
-import { GENERAL_CONTAINER } from '@/lib/wardrobe/wardrobe-container'
 import { SectionCard } from '../components/SectionCard'
 import { PhysicalDescriptionCard } from '../cards/PhysicalDescriptionCard'
 import { useCharacterPage } from '../CharacterPageContext'
@@ -29,14 +28,20 @@ function plural(n: number, one: string, many: string): string {
 function WardrobeCard() {
   const { characterId, character, readOnly } = useCharacterPage()
   const wardrobeDialog = useWardrobeDialogOptional()
-  const own = useWardrobeTier({ container: { scope: 'character', id: characterId } })
-  const groups = useWardrobeTier({ container: { scope: 'character', id: characterId }, groups: true })
-  const general = useWardrobeTier({ container: GENERAL_CONTAINER })
-  const counts = [
-    own.items && plural(own.items.length, 'item of their own', 'items of their own'),
-    groups.items && groups.items.length > 0 && plural(groups.items.length, 'from their groups', 'from their groups'),
-    general.items && plural(general.items.length, 'on the General rail', 'on the General rail'),
-  ].filter(Boolean)
+  // What they can wear outside any project, merged by the server's pool; each
+  // garment counted once, under the tier that wins it.
+  const wardrobe = useCharacterWardrobeItems(characterId)
+  const tally = { character: 0, group: 0, general: 0 }
+  for (const item of wardrobe.items) {
+    if (item.origin.scope in tally) tally[item.origin.scope as keyof typeof tally]++
+  }
+  const counts = wardrobe.fetched
+    ? [
+        plural(tally.character, 'item of their own', 'items of their own'),
+        tally.group > 0 && plural(tally.group, 'from their groups', 'from their groups'),
+        plural(tally.general, 'on the General rail', 'on the General rail'),
+      ].filter(Boolean)
+    : []
 
   return (
     <SectionCard

@@ -2,8 +2,9 @@
 
 import { useId, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import type { DbKeyState as ServerDbKeyState } from '@/lib/startup/dbkey';
 
-type DbKeyState = 'resolved' | 'needs-setup' | 'needs-passphrase' | 'needs-vault-storage' | 'loading';
+type DbKeyState = ServerDbKeyState | 'loading';
 
 export default function UnlockPage() {
   const fieldId = useId();
@@ -147,10 +148,12 @@ export default function UnlockPage() {
             className="qt-input w-full p-2"
             disabled={loading || attempts >= 3}
             onKeyDown={(e) => e.key === 'Enter' && handleUnlock()}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${fieldId}-error` : undefined}
             autoFocus
           />
         </div>
-        {error && <p className="qt-alert qt-alert-error text-sm">{error}</p>}
+        {error && <p id={`${fieldId}-error`} role="alert" className="qt-alert qt-alert-error text-sm">{error}</p>}
         <button
           onClick={handleUnlock}
           disabled={loading || attempts >= 3}

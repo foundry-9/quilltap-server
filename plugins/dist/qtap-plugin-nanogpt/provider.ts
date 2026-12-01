@@ -33,7 +33,7 @@ import OpenAI from 'openai';
 import {
   OpenAICompatibleProvider,
   type OpenAICompatibleProviderConfig,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-utils/openai-compatible';
 import type {
   LLMParams,
   LLMResponse,

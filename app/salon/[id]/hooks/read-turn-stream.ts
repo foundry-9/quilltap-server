@@ -200,6 +200,7 @@ export async function readTurnStream(
       case 'confirmationResult':
       case 'swipeDone':
       case 'greenRoom':
+      case 'agentResult':
         return
       default:
         assertNever(frame)
@@ -342,9 +343,11 @@ export async function readTurnStream(
         h.onGreenRoom?.(frame.greenRoom)
         return
 
-      // Not frames a Salon send carries.
+      // Not frames a Salon send carries (`agentResult` ends a one-shot
+      // agent run, never a Salon turn).
       case 'fileProcessing':
       case 'swipeDone':
+      case 'agentResult':
         return
 
       default:

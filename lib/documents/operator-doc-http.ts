@@ -28,6 +28,7 @@ import type { DocEditScope, ResolvedPath } from '@/lib/doc-edit';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
+import type { StoreNameLookup } from '@/lib/chat-documents/store-ref';
 import {
   computeRenameTarget,
   deleteDocument,
@@ -56,11 +57,20 @@ import {
  * and (for `document_store`) the mount. `scope` is the route's own enum —
  * the chat route accepts `project`, the standalone route cannot resolve it.
  */
+/**
+ * A document's mount, as clients send it. A chat's open-document row stores
+ * `null` for anything outside a document store (Quilltap General, the
+ * project), and Document Mode echoes the row back, so `null` is accepted and
+ * read as "no mount" — refusing it turned every save of a General document
+ * into a silent 400.
+ */
+const mountPointField = z.string().nullish().transform((value) => value ?? undefined);
+
 export function documentTargetFields<S extends z.ZodType>(scope: S) {
   return {
     filePath: z.string(),
     scope,
-    mountPoint: z.string().optional(),
+    mountPoint: mountPointField,
   };
 }
 
@@ -70,7 +80,7 @@ export function openDocumentFields<S extends z.ZodType>(scope: S) {
     filePath: z.string().optional(),
     title: z.string().optional(),
     scope,
-    mountPoint: z.string().optional(),
+    mountPoint: mountPointField,
     /**
      * Folder (relative to scope root) where a new blank document should land.
      * Forward-slash separated; ignored when `filePath` is provided. Empty/unset
@@ -183,6 +193,34 @@ export async function openDocumentResponse(
     });
     return { ok: false, response: serverError(`Failed to open document: ${message}`) };
   }
+}
+
+/**
+ * What a client is told about a document's store: `mountPoint` is the
+ * reference it sends back to read, write or reopen the document (the store's
+ * id, as the row records it), and `mountPointName` is the name the store
+ * carries now, for labels and the address shown in the pane. Both are null
+ * outside a document store.
+ */
+export function documentStoreFields(
+  mountPoint: string | null | undefined,
+  nameOf: StoreNameLookup,
+): { mountPoint: string | null; mountPointName: string | null } {
+  return { mountPoint: mountPoint ?? null, mountPointName: nameOf(mountPoint) };
+}
+
+/** The `document` both routes answer with for a `chat_documents` row. */
+export function chatDocumentPayload(
+  doc: Pick<ChatDocument, 'id' | 'filePath' | 'scope' | 'mountPoint' | 'displayTitle'>,
+  nameOf: StoreNameLookup,
+) {
+  return {
+    id: doc.id,
+    filePath: doc.filePath,
+    scope: doc.scope,
+    ...documentStoreFields(doc.mountPoint, nameOf),
+    displayTitle: doc.displayTitle,
+  };
 }
 
 /** The body both routes answer an open with, around the route's own `document` row. */
@@ -433,17 +471,17 @@ export function dedupeRecentDocuments<T extends Pick<ChatDocument, 'scope' | 'mo
  * chat", and only its active row offers "Continue editing" — an other-chat
  * row is offered as a fresh "Reopen".
  */
-export function recentDocumentsResponse(docs: ChatDocument[], currentChatId: string | null): NextResponse {
+export function recentDocumentsResponse(
+  docs: ChatDocument[],
+  currentChatId: string | null,
+  nameOf: StoreNameLookup,
+): NextResponse {
   return successResponse({
     documents: docs.map(doc => {
       const fromCurrentChat = currentChatId !== null && doc.chatId === currentChatId;
       return {
-        id: doc.id,
+        ...chatDocumentPayload(doc, nameOf),
         chatId: doc.chatId,
-        filePath: doc.filePath,
-        scope: doc.scope,
-        mountPoint: doc.mountPoint,
-        displayTitle: doc.displayTitle,
         isActive: fromCurrentChat && !!doc.isActive,
         fromCurrentChat,
         updatedAt: doc.updatedAt,

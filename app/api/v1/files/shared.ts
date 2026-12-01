@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
-import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { getFilePath } from '@/lib/api/middleware/file-path';
 import { fileStorageManager } from '@/lib/file-storage/manager';
@@ -8,25 +7,7 @@ import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bri
 import { resolveEffectiveFolderPath, normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
 import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
 import { logger } from '@/lib/logger';
-import { MAX_THUMBNAIL_SIZE } from '@/lib/files/thumbnail-utils';
 import type { FileCategory } from '@/lib/schemas/file.types';
-
-export const MAX_BATCH_SIZE = 100;
-export const THUMBNAIL_CONCURRENCY = 3;
-
-export const generateThumbnailsSchema = z.object({
-  fileIds: z.array(z.string().uuid()).min(1).max(MAX_BATCH_SIZE),
-  size: z.number().int().min(1).max(MAX_THUMBNAIL_SIZE).optional(),
-});
-
-export const cleanupOrphansSchema = z.object({
-  mode: z.enum(['move', 'delete']),
-  dryRun: z.boolean().optional().default(true),
-});
-
-export function formatValidationIssues(error: z.ZodError): string {
-  return error.issues.map(issue => issue.message).join(', ');
-}
 
 export function serializeFileEntry(file: any) {
   return {

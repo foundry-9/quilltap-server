@@ -853,6 +853,10 @@
           "type": ["integer", "null"],
           "description": "Tokens consumed in the current/most-recent autonomous-room run."
         },
+        "runSpendUSD": {
+          "type": ["number", "null"],
+          "description": "Estimated USD spent in the current/most-recent autonomous-room run, compared to budgetEstimatedSpendCapUSD. Maintained only while a spend cap is set."
+        },
         "runMilestonesAnnounced": {
           "type": "integer",
           "description": "Bitmask of per-run pacing nudges the Host has already posted for the current/most-recent autonomous-room run (bit 0 = halfway, bit 1 = near-end / 10% remaining). Reset to 0 at each run start."
@@ -1026,19 +1030,28 @@
             "llm": {
               "type": "object",
               "required": ["ok", "output", "prompt"],
-              "description": "The LLM consult, when the definition declared one: what was asked (prompt, fully rendered), whether it was answered (ok), and the output the table tested — the model's trimmed answer, or the author's errorMessage when the consult failed. `reason` is the technical failure cause, recorded for the operator and never spoken in the fiction. Absent on tools with no llm block.",
+              "description": "The LLM consult, when one ran: what was asked (prompt, the author's prompt fully rendered), whether it was answered (ok), and the output the table tested — the model's trimmed answer, or the author's errorMessage when the consult failed. `reason` is the technical failure cause, recorded for the operator and never spoken in the fiction. Absent on tools with no llm block, and on a run that posed no consult because nothing in it would have read the answer.",
               "properties": {
                 "ok": { "type": "boolean" },
                 "output": { "type": "string" },
                 "prompt": { "type": "string" },
                 "reason": { "type": "string" },
                 "provider": { "type": "string" },
-                "model": { "type": "string" }
+                "model": { "type": "string" },
+                "research": {
+                  "type": "object",
+                  "required": ["reach", "toolsExecuted"],
+                  "description": "Present when the answer was researched (the definition's llm.research) rather than asked plainly.",
+                  "properties": {
+                    "reach": { "type": "string", "enum": ["chat", "instance"], "description": "Where the research looked: the stores the character who ran the tool could read, or the whole instance." },
+                    "toolsExecuted": { "type": "number", "description": "How many tool calls the research made." }
+                  }
+                }
               }
             },
             "effects": {
               "type": "array",
-              "description": "The side effects this run applied — the audit of the definition's `effects` array. Each entry names the raw target ('state.encounter.count' / 'metadata.lockpick'), what the store held before (absent when nothing), what was written, and — state targets only — which tier the write landed in. A wardrobe change is targeted 'wardrobe.wear' / 'wardrobe.take_off' / 'wardrobe.clear_slot', with `previous` the character's equipped slots before it and `next` = { item?: { id, title }, slot?, slotsAffected, effect, slots }. An Inventory change is targeted 'inventory.equip' / 'inventory.unequip' / 'inventory.pick_up', with `previous` the character's equipped object ids before it and `next` = { item: { id, title }, created?, equipped }. Absent when the run declared or applied none.",
+              "description": "The side effects this run applied — the audit of the definition's `effects` array. Each entry names the raw target ('state.encounter.count' / 'metadata.lockpick'), what the store held before (absent when nothing), what was written, and — state targets only — which tier the write landed in. A wardrobe change is targeted 'wardrobe.wear' / 'wardrobe.take_off' / 'wardrobe.clear_slot', with `previous` the character's equipped slots before it and `next` = { item?: { id, title }, slot?, slotsAffected, effect, slots }. An Inventory change is targeted 'inventory.equip' / 'inventory.unequip' / 'inventory.pick_up', with `previous` the character's equipped object ids before it and `next` = { item: { id, title }, created?, equipped }. A log line is targeted 'log', with `next` = { id, message }. A filing is targeted 'file.project' / 'file.character' / 'file.general', with `next` the filed document's qtap:// address. Absent when the run declared or applied none.",
               "items": {
                 "type": "object",
                 "required": ["target", "next"],
@@ -1182,7 +1195,7 @@
         "chatId": { "$ref": "#/$defs/UUID" },
         "filePath": { "type": "string" },
         "scope": { "type": "string", "enum": ["project", "document_store", "general"] },
-        "mountPoint": { "type": ["string", "null"] },
+        "mountPoint": { "type": ["string", "null"], "description": "For a `document_store` document, the id of its store (remapped with the document stores on import; kept as it is when that store did not come across). Null in the other scopes. Exports from before ids were recorded hold the store's name here; an importer keeps such a value and resolves it by name once the stores are in." },
         "displayTitle": { "type": ["string", "null"] },
         "isActive": { "type": "boolean" },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
@@ -1344,10 +1357,20 @@
         },
         "sortIndex": { "type": "integer", "minimum": 0 },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/UUID" } },
-        "totalTokens": { "type": "integer", "minimum": 0 },
-        "totalPromptTokens": { "type": "integer", "minimum": 0 },
-        "totalCompletionTokens": { "type": "integer", "minimum": 0 },
-        "messageCount": { "type": "integer", "minimum": 0 },
+        "chatCallCount": { "type": "integer", "minimum": 0, "description": "Provider calls made through this profile for a conversation's own answers (Salon turns and their tool round-trips, console and help-chat replies, Carina answers)." },
+        "chatPromptTokens": { "type": "integer", "minimum": 0, "description": "Uncached input tokens of those chat calls." },
+        "chatCompletionTokens": { "type": "integer", "minimum": 0 },
+        "chatCacheReadTokens": { "type": "integer", "minimum": 0, "description": "Input tokens of chat calls served from the provider's prompt cache." },
+        "chatCacheWriteTokens": { "type": "integer", "minimum": 0, "description": "Input tokens of chat calls written into the provider's prompt cache." },
+        "automaticCallCount": { "type": "integer", "minimum": 0, "description": "Provider calls made through this profile for work Quilltap does on its own (memory, titles, summaries, the classifier, image prompts, wizards)." },
+        "automaticPromptTokens": { "type": "integer", "minimum": 0 },
+        "automaticCompletionTokens": { "type": "integer", "minimum": 0 },
+        "automaticCacheReadTokens": { "type": "integer", "minimum": 0 },
+        "automaticCacheWriteTokens": { "type": "integer", "minimum": 0 },
+        "totalTokens": { "type": "integer", "minimum": 0, "description": "Legacy (before 4.14.2): one combined total; imported as the chat ledger." },
+        "totalPromptTokens": { "type": "integer", "minimum": 0, "description": "Legacy (before 4.14.2); imported as chatPromptTokens." },
+        "totalCompletionTokens": { "type": "integer", "minimum": 0, "description": "Legacy (before 4.14.2); imported as chatCompletionTokens." },
+        "messageCount": { "type": "integer", "minimum": 0, "description": "Legacy (before 4.14.2); imported as chatCallCount." },
         "modelClass": {
           "type": ["string", "null"],
           "enum": ["Compact", "Standard", "Extended", "Deep", null],
@@ -1787,7 +1810,8 @@
         "storeType": { "enum": ["documents", "character"], "description": "Content classification orthogonal to mountType. Defaults to 'documents' when absent (older exports)." },
         "includePatterns": { "type": "array", "items": { "type": "string" } },
         "excludePatterns": { "type": "array", "items": { "type": "string" } },
-        "enabled": { "type": "boolean" }
+        "enabled": { "type": "boolean" },
+        "formerNames": { "type": "array", "items": { "type": "string" }, "description": "Names the store used to carry, oldest first, so a `qtap://` address or a `mount_point` written before a rename still reaches it. Optional and additive: omitted for a store never renamed and by exports from before stores kept them. On import, a name some store on the receiving instance holds or used to hold is dropped." }
       }
     },
 

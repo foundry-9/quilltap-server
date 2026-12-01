@@ -23,7 +23,7 @@ const logger = createServiceLogger('AgentModeResolverService')
 
 /**
  * What the agent-mode instructions are for: a character's kind-derived flavor,
- * or one of the research kit's surfaces (docs/developer/features/research-kit.md
+ * or one of the research kit's surfaces (docs/developer/features/complete/research-kit.md
  * §7.2):
  *
  *  - `'writing'` — the Brahma Console's Writing Assistant, whose final answer

@@ -6,49 +6,78 @@ url: /settings?section=dynamic-backgrounds
 
 > **[Open this page in Quilltap](/settings?section=dynamic-backgrounds)**
 
-The house has, by now, commissioned a good many pictures on your behalf — backdrops for every scene the Lantern has lit, portraits from every sitting Aurora has arranged. **Dynamic Backgrounds** takes them down from the attic and hangs them where they can be admired: a collage behind the home parlour, behind each project, and behind each character, rehung with a fresh arrangement every few minutes.
+Dynamic Backgrounds turns pictures Quilltap has already made for you into a changing collage behind the home page, each project page, and each character page. The collage is rebuilt every few minutes with a new arrangement. It uses only pictures that already exist, so it makes no image-model calls and costs nothing.
 
-It is an instance-wide setting, and it pays no attention to which theme you are wearing.
+The setting is off by default. It applies to the whole Quilltap instance, whichever theme you use.
 
-## Where the Collages Hang
+## Turning it on
 
-| Page | What it is made of | How it is arranged |
+1. Open **Settings** and choose the **Appearance** group.
+2. Open the **Dynamic Backgrounds** card.
+3. Tick **Dynamic backgrounds**.
+
+Two more settings appear once it is on:
+
+- **Allow uncensored images** is off by default. With it off, pictures made by an uncensored image profile are left out of every collage. See "What counts as uncensored" below.
+- **Minutes between changes** sets how long each collage stays up before a new one replaces it. It accepts whole numbers from 1 to 120, and the default is 3. Type a number, then press Enter or click elsewhere to save it.
+
+Turning the main switch off removes the collages at once. Nothing about your pictures changes.
+
+## Where collages appear
+
+| Page | Pictures used | Layout |
 |---|---|---|
-| **Home** | Every story background in the house | Rows |
-| **A project** | The story backgrounds painted for that project's chats — including chats moved into it after their backdrops were painted | Rows |
-| **A character** | That character's avatar sittings (the **Avatar Rolls** in Aurora) | Columns |
+| Home | Every story background in Quilltap | Rows |
+| A project | Story backgrounds made for that project's chats, including chats moved into the project after their backgrounds were made | Rows |
+| A character | That character's avatar pictures (the **Avatar Rolls** on the character's gallery) | Columns |
 
-The pictures are set edge to edge with no gaps between them. Each keeps roughly its own proportions, so the tiles differ in width (in rows) or height (in columns), but every row is the same height and every column the same width. A wall shaped differently from the collage — a tall, narrow window, say — trims a little off the outermost pictures rather than squashing anything.
+The pictures sit edge to edge with no gaps. Each keeps roughly its own shape. In a row layout every row has the same height, and in a column layout every column has the same width. If the window is a different shape from the collage, the outermost pictures are trimmed a little rather than stretched.
 
-A collage needs **at least three different pictures**. With fewer, the page shows whatever it showed before: a project its own background setting, a character and the home parlour the theme's walls. A small pool is repeated to fill the wall, though never with the same picture twice in a row.
+Only the page you are looking at is refreshed. A tab you are not looking at keeps its old collage until you return to it.
 
-On a project page, a collage wins over the project's own **Story Backgrounds** display mode whenever there is one to show; switch Dynamic Backgrounds off, and the project's own choice is in charge again. The same courtesy is extended to the theme: should the theme you are wearing paper the whole house with a background of its own, the collage takes precedence over it on the home parlour, a project and a character alike, and the theme's paper returns the moment there is no collage to hang. A conversation with a background of its own still wins the whole screen when it sits beside one of these pages in a split workspace.
+## When a collage does not appear
 
-Only the page you are looking at is rehung. A tab tucked away behind another keeps its walls as they were until you return to it.
+A collage needs at least three different pictures. With fewer, the page shows what it showed before: the project's own background setting, or your theme's background for the home page and for characters. A small set of pictures (three or more) is repeated to fill the wall, but never the same picture twice in a row.
 
-## The Three Settings
+When there is a collage to show, it takes priority over:
 
-Open **Settings → Appearance → Dynamic Backgrounds**.
+- a project's own **Story Backgrounds** setting (see [Story Backgrounds](story-backgrounds.md)), and
+- a background that your theme paints across the whole app.
 
-1. **Dynamic backgrounds** — the master switch. Off by default.
-2. **Allow uncensored images** — off by default, and offered only while the switch is on. With it off, any picture drawn at the Concierge's uncensored desk is kept out of every collage.
-3. **Minutes between changes** — how long each collage hangs before another replaces it: anywhere from 1 to 120 minutes, three by default. Type a number and press Enter, or click away, to save it.
+When there is no collage, those return.
 
-## What "Uncensored" Means Here
+A conversation with its own background still fills the whole screen when it is open beside one of these pages in the workspace.
 
-A picture painted since Quilltap 4.14 remembers which studio painted it — the same record that puts the red **Uncensored** badge on it in every gallery (see [The Concierge](the-concierge.md#the-uncensored-badge-on-pictures)). Any picture with that badge is left off the walls unless you allow uncensored images; so is a picture sharing its very bytes with one that wears it.
+## What counts as uncensored
 
-Pictures painted **before 4.14 carry no such record**, and the house must guess. Such a picture is left out when a chat it belongs to is **Unmoderated** at present, or was ever flagged by the Concierge's classifier; otherwise it is hung. The guess can be wrong in both directions — a respectable picture from a chat that later went astray stays in the back room, and an immodest one from a chat that never caught the Concierge's eye may make it onto the wall. If you would rather not take the chance, leave Dynamic Backgrounds off, or keep an eye on the walls for a while.
+Since Quilltap 4.14, every picture records which image profile made it. Pictures made by an uncensored profile carry a red **Uncensored** badge in the galleries (see [The Concierge](the-concierge.md)). While **Allow uncensored images** is off, those pictures are left out. So is any picture that shares its exact file with a picture that has the badge.
 
-## A Few Particulars
+Pictures made before 4.14 have no record. Quilltap has to guess. It leaves such a picture out if a chat it belongs to is **Unmoderated** now, or was ever flagged by the Concierge's classifier. Otherwise it uses the picture. The guess can be wrong in both directions: a harmless picture from a chat that later became Unmoderated may be left out, and a mature picture from a chat that was never flagged may appear.
 
-- The collage is assembled fresh on each change and is never stored: it appears in no gallery, export or backup, and nothing about your pictures is altered.
-- The collage sits behind everything as decoration; the usual veil over the backdrop keeps the text in front of it legible.
-- Turning the setting off takes the collages down at once.
+If you cannot accept that risk, leave Dynamic Backgrounds off, or watch the collages for a while after turning it on.
+
+## Good to know
+
+- Each collage is built when it is needed and is not stored. It does not appear in any gallery, export, or backup.
+- The collage sits behind everything on the page. A veil over it keeps the text readable.
+
+## If something goes wrong
+
+**I turned it on and nothing changed.**
+The page needs at least three pictures. Generate more story backgrounds (for the home page and projects) or avatar pictures (for characters). Check **Allow uncensored images** too: a library made mostly of uncensored pictures can fall under the minimum when they are filtered out.
+
+**A project shows its old background.**
+A project needs at least three story backgrounds of its own. Chats moved into the project count.
+
+**The collage never changes.**
+It changes every **Minutes between changes** while you are looking at the page. A page you have not returned to keeps its old collage.
+
+**A picture I did not want appears.**
+Turn off **Allow uncensored images**, and see the section above about pictures made before 4.14.
 
 ## In-Chat Settings Access
 
-Characters with help tools enabled can read these settings during a conversation using the `help_settings` tool with `category: "appearance"`. Ask a help-tools-enabled character something like "Are dynamic backgrounds on?" and it will look.
+Characters with help tools enabled can read these settings during a conversation using the `help_settings` tool with `category: "appearance"`.
 
 ## In-Chat Navigation
 
@@ -56,9 +85,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=dynamic-backgrounds")`
 
-## Related Topics
+## Related Pages
 
-- [Appearance Settings](appearance-settings.md)
+- [Appearance Settings](appearance-settings.md) — theme, color mode, and other display options
 - [Story Backgrounds](story-backgrounds.md) — where the home and project pictures come from
-- [Character Gallery](character-gallery.md) — the Avatar Rolls a character's collage is made of
-- [The Concierge](the-concierge.md) — the Uncensored badge and the three postures of a chat
+- [Character Gallery](character-gallery.md) — the avatar pictures a character's collage is made of
+- [The Concierge](the-concierge.md) — the Uncensored badge and the three chat postures

@@ -49,13 +49,24 @@ describe('queryKeysForTopic', () => {
       queryKeys.chats.informs('chat-1'),
       queryKeys.chats.avatarTimeline('chat-1'),
       queryKeys.chats.absentMentions('chat-1'),
+      queryKeys.chats.cost('chat-1'),
       queryKeys.chats.atlasMentions('chat-1'),
       queryKeys.wardrobe.outfit('chat-1'),
+      queryKeys.wardrobe.outfitSummary('chat-1'),
       queryKeys.wardrobe.histories('chat-1'),
       queryKeys.inventory.equipped('chat-1'),
       queryKeys.customTools.byChat('chat-1'),
       queryKeys.chats.scenarioSource('chat-1'),
     ]);
+  });
+
+  it('re-reads one scope\'s agent-run log, a chat\'s or the Workbench\'s', () => {
+    expect(queryKeysForTopic('agentRuns', 'chat-1')).toEqual([queryKeys.agentRuns.scope('chat-1')]);
+    expect(queryKeysForTopic('agentRuns', 'workbench')).toEqual([queryKeys.agentRuns.scope('workbench')]);
+    expect(queryKeysForTopic('agentRuns')).toEqual([queryKeys.agentRuns.all]);
+    // A reconnect has no idea which runs it missed.
+    expect(ALL_REALTIME_PREFIXES).toContainEqual(queryKeys.agentRuns.all);
+    expect(queryKeys.agentRuns.scope('chat-1').slice(0, 1)).toEqual([...queryKeys.agentRuns.all]);
   });
 
   it('re-resolves the chat\'s custom-tool roster on the chats topic', () => {

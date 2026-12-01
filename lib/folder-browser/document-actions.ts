@@ -29,6 +29,7 @@ export type BrowserAction =
   | 'describe'
   | 'workbench'
   | 'download'
+  | 'share'
   | 'delete'
 
 /** The capability flags a store's record carries (`deriveMountCapabilities`). */
@@ -95,12 +96,15 @@ export function hasDescription(file: BrowserFile): boolean {
 
 /**
  * The actions a file row offers. `linkTargets` says whether any store
- * (this one included) can take a hard link of it.
+ * (this one included) can take a hard link of it. `share` says whether this
+ * page can hand the file to the system's share sheet (`useShare`): that is a
+ * fact about the shell or browser, not about the store, so the caller passes
+ * it in.
  */
 export function documentFileActions(
   store: BrowserStore,
   file: BrowserFile,
-  opts: { linkTargets: boolean },
+  opts: { linkTargets: boolean; share?: boolean },
 ): BrowserAction[] {
   const caps = capabilitiesOf(store)
   const actions: BrowserAction[] = ['open']
@@ -116,6 +120,7 @@ export function documentFileActions(
   if (hasDescription(file) && caps.canWrite) actions.push('describe')
   if (isCustomToolDefinition(file.relativePath)) actions.push('workbench')
   actions.push('download')
+  if (opts.share) actions.push('share')
   if (caps.canDelete) actions.push('delete')
   return actions
 }

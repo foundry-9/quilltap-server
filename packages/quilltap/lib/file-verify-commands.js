@@ -36,9 +36,15 @@ const STAT_BLOCK_BYTES = 512;
 // and the partially-materialized file (blocks > 0 but blocks*512 < size) — the
 // latter still fails SQLite open with "file is not a database". A fully-resident
 // file always reports blocks*512 >= size (allocation rounds up), so this never
-// flags a healthy file. Zero-byte files are never flagged. Other platforms fall
-// through as a no-op for now.
-function isDatalessStat(stat) {
+// flags a healthy file. Zero-byte files are never flagged. Other platforms are a
+// no-op, as in the server's materializeCloudFiles: on Linux a sparse or
+// compressed file would read as evicted, and Windows reports no block count.
+function isDetectionSupported(platform = process.platform) {
+  return platform === 'darwin';
+}
+
+function isDatalessStat(stat, platform = process.platform) {
+  if (!isDetectionSupported(platform)) return false;
   return stat.size > 0 && stat.blocks * STAT_BLOCK_BYTES < stat.size;
 }
 
@@ -166,11 +172,20 @@ async function fileVerifyCommand(args) {
   // resolved.dataDir already points at the instance's data/ directory.
   const targetDir = resolved.dataDir;
 
+  const supported = isDetectionSupported();
+  if (!supported && !flags.json) {
+    console.log(
+      'Evicted-file detection is supported on macOS only; on this platform no file is reported as evicted.' +
+        (flags.all ? '' : ' Pass --all to read every top-level file anyway.'),
+    );
+  }
+
   const files = listTopLevelFiles(targetDir);
   const targets = flags.all ? files : files.filter((f) => f.dataless);
 
   const summary = {
     dataDir: targetDir,
+    detectionSupported: supported,
     checked: files.length,
     targeted: targets.length,
     downloaded: 0,
@@ -226,4 +241,6 @@ async function fileVerifyCommand(args) {
 
 module.exports = {
   fileVerifyCommand,
+  isDatalessStat,
+  isDetectionSupported,
 };

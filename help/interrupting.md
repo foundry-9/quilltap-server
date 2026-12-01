@@ -2,57 +2,79 @@
 url: /salon/:id
 ---
 
-# Cutting In — Raising a Hand and Stopping
+# Raising a Hand and Stopping a Reply
 
 > **[Open this page in Quilltap](/salon)**
 
-There comes a moment in every good salon when one simply must get a word in. The composer offers you two ways of doing so, stacked to the right of the editor beneath the familiar **Send** button. They wake only while somebody is speaking — the rest of the time they sit greyed and patient, like footmen between courses.
+While a character is writing a reply, you can cut in. Quilltap gives you two buttons for this, next to **Send** in the message composer. **Raise your hand** politely asks the next character to give you the floor. **Stop** ends the current reply right away. Use them when a reply is going the wrong way, or when you want to speak before every character has had a turn.
 
-| Button | Colour | What it does |
+Both buttons are greyed out unless someone is currently replying. You can type in the composer while a reply is coming in, so your next message is ready, but you cannot send it until the reply has finished or been stopped.
+
+## The three buttons
+
+| Button | Color | What it does |
 |---|---|---|
-| **Send** (paper aeroplane) | the theme's own | Sends your message. Unavailable while the room is speaking. |
-| **Raise your hand** (a raised palm) | amber | The polite interruption. The next character to take the floor is asked whether they will yield it to you. |
-| **Stop** (an octagon) | red | The firm interruption. The reply is cut off where it stands and the floor is yours at once. |
+| **Send** (paper airplane) | Your theme's own | Sends your message. Unavailable while a reply is in progress. |
+| **Raise your hand** (a raised hand) | Amber | The polite interruption. The next character to speak is asked whether to give you the floor. |
+| **Stop** (a stop sign) | Red | The firm interruption. The reply is cut off immediately and the floor is yours. |
 
-You may type freely while a character is speaking, so your remark can be ready and waiting the instant the floor comes round to you.
+If you press Enter to send while a reply is still coming in, Quilltap shows the message "One moment — the room is still speaking. Your remark waits in the composer." Your text stays in the composer and you can send it once the reply ends.
 
-## Raising a Hand
+## Raising your hand
 
-Press the amber hand while a character is mid-reply, and the hand stays up — the button glows with a slow, expectant pulse — until somebody answers it. The character currently speaking is left to finish in peace; it is **the next character to take the floor** who is asked, quite plainly, whether they will yield to you or carry on regardless.
+Use this in a chat with several characters when you want to jump in without cutting anyone off. Press **Raise your hand** while a character is replying. The button pulses while your hand is up.
 
-A small note appears in the row just above the composer, beside any pending [Informs](inform.md), and keeps you abreast of the whole affair:
+The question is added to the next character's prompt, so no extra model call is made. The character who is speaking now finishes. The next character who would speak is then told you have your hand up and is asked to choose: yield the floor to you, or carry on. A status note appears just above the composer, next to any pending Informs:
 
-| The note reads | Meaning |
+| The note says | What it means |
 |---|---|
-| *Hand raised — the next speaker will be asked to yield* | Your hand is up and nobody has been asked yet. Its × lowers the hand. |
-| *Clementine is weighing your raised hand…* | The next speaker has noticed and is making up their mind. |
-| *Clementine yields the floor — it is yours* | They have stepped aside. Speak whenever you are ready. |
-| *Clementine carried on regardless; your hand is lowered* | They kept the floor. Nobody after them is asked. |
-| *The room fell quiet before anyone was asked — the floor is yours* | The speaker you interrupted was the last in the round, so nobody was left to ask; the floor came back to you in the ordinary way. |
+| Hand raised — the next speaker will be asked to yield | Your hand is up. Nobody has been asked yet. The **×** lowers it. |
+| *Name* is weighing your raised hand… | The next speaker has been asked and is deciding. |
+| *Name* yields the floor — it is yours | They stepped aside. Send your message when you are ready. |
+| *Name* carried on regardless; your hand is lowered | They kept the floor. Nobody else is asked, so raise your hand again if you still want in. |
+| The room fell quiet before anyone was asked — the floor is yours | The speaker you interrupted was the last one in the round, so nobody was left to ask. |
 
-The outcome stays put until you dismiss it with its × or send your next remark.
+The note stays until you press its **×** or send your next message.
 
-- **If they yield**, the Host announces it — a raised hand spied at the back of the room, a gracious little bow — and it is immediately your turn. A yielding character may add a word of their own first ("After you, my dear"), which is kept as their reply. The room is *not* paused: send your message and the conversation resumes its ordinary rotation.
-  A character who answers with nothing but a gesture — a bow, a sweep of the hand, *"(a tilt of the head — go on, then)"* — and not a word spoken aloud is taken to have yielded too, and the gesture is kept as their reply. Should they say anything at all, or set a longer scene, they are carrying on.
-- **If they carry on**, their turn proceeds as though nothing had happened and your hand comes down. Nobody after them is asked; raise your hand again if you are still determined.
+### If a character yields
 
-Changed your mind? Press the hand again (or the note's ×) to lower it before anyone is asked.
+A system message from the Host announces that the character gave way, and it is your turn. A character may say a line first, such as "After you." That line is kept as its reply. A character who answers with only a gesture, such as a bow or a nod, and no spoken words also counts as yielding, and the gesture is kept as its reply. The chat is not paused. After you send your message the usual order of speakers continues.
 
-The hand is a courtesy for a crowd. It is offered only in a chat with more than one character present — in a one-on-one, the floor returns to you the moment your companion finishes anyway — and it is not offered in [Autonomous Rooms](autonomous-rooms.md), which run on their own and keep their own controls.
+### If a character carries on
 
-## Stopping
+Their reply goes ahead as if nothing happened, and your hand is lowered. You can raise it again.
 
-Press the red octagon and the reply stops *immediately* — Quilltap stops listening to the provider on the spot rather than waiting for it to finish. Then:
+### Lowering your hand
 
-- **What had already appeared on screen is kept** as the character's reply, cut off mid-sentence if that is where it was. What had not yet arrived is discarded.
-- **The character's thinking is discarded.** Only the words of the reply itself are kept.
-- **Tools already used stay used.** If the character had already written to a file, changed an outfit or rolled the dice, that happened and is recorded. No further tool call is started — not even one the model had just finished asking for.
-- **Nothing tries to "rescue" the turn.** No retry, no understudy, no automatic second attempt — a stop is a stop.
-- **In a chat with characters taking turns, the room is paused**, so nobody else picks up where the stopped character left off. Press **Resume** in the sidebar when you are ready for the others to answer again.
+Press **Raise your hand** again, or press the **×** on the note, before anyone has been asked.
 
-If you stop a character before a single word of their reply has arrived, nothing is saved for that turn at all.
+### When it is not available
 
-Stopping lives here in the composer now; the participant cards in the sidebar no longer carry a Stop button of their own.
+**Raise your hand** is greyed out in a chat with only one character, because the floor comes back to you as soon as that character finishes. Its tooltip says so. It is also unavailable in autonomous rooms (rooms where characters talk to each other with no human), which have their own controls. See [Autonomous Rooms](autonomous-rooms.md).
+
+## Stopping a reply
+
+Press **Stop** to end a reply on the spot. Use it when a reply is wrong, too long, or going somewhere you do not want. Quilltap stops listening to the model right away rather than waiting for it to finish.
+
+What happens next:
+
+- **The words already on screen are kept** as the character's reply, even if it ends mid-sentence. Anything the model had not yet sent is lost.
+- **If no words had arrived yet,** nothing is saved for that turn.
+- **The character's reasoning is not kept.** Only the visible reply is saved.
+- **Tools already used stay used.** If the character had already written to a file, changed an outfit or rolled dice, that happened and is recorded. No new tool call starts after you press **Stop**, even one the model had just asked for.
+- **Nothing tries to fix the turn.** There is no retry, no fallback model and no automatic second attempt.
+- **In a chat with several characters, the chat is paused.** This stops the other characters from picking up where the stopped one left off. A paused chat shows as **Manual** in the **Turn mode** control in the Chat Sidebar's **Participants** drawer. To continue, choose **Normal** there (or whichever mode you were using), or press **Resume** on the collapsed sidebar strip. You can also use **Nudge** to ask a single character to speak. In a chat with one character, nothing needs resuming.
+- **You may still pay for the partial reply.** Providers count the words they had already generated, so a stopped reply is not free. See [Connection Profiles](connection-profiles.md).
+
+## Common questions
+
+**Both buttons are greyed out.** Nobody is replying. They only work while a reply is in progress.
+
+**I pressed Stop and the other characters stopped too.** That is the pause. Choose **Normal** in the **Turn mode** control in the **Participants** drawer of the Chat Sidebar, or press **Resume** on the collapsed sidebar strip. See [Turn Manager](chat-turn-manager.md).
+
+**The reply I stopped is cut off. Can I get a full one?** Use the message's regenerate action to generate a new version. See [Message Actions](chat-message-actions.md).
+
+**A character never yields when I raise my hand.** That is their choice. The model decides whether to give way. If you want to speak right now, use **Stop** instead.
 
 ## In-Chat Navigation
 
@@ -63,6 +85,7 @@ Characters with help tools enabled can navigate directly to this page:
 ## Related Pages
 
 - [Turn Manager](chat-turn-manager.md) — Who speaks next, and why
-- [Nothing to Add — Turn Skipping](turn-skipping.md) — When a character passes its turn
+- [Turn Skipping](turn-skipping.md) — When a character passes its turn
 - [Multi-Character Chats](chat-multi-character.md) — How several characters share a scene
 - [Chats](chats.md) — The Salon and its composer
+- [Autonomous Rooms](autonomous-rooms.md) — Rooms where characters talk without you

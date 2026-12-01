@@ -123,6 +123,20 @@ describe('Bug 117 — files.sha256 names the stored bytes', () => {
     expect('sha256' in result && result.sha256).toBe(sha(storedBytes));
   });
 
+  it('hands the chat id to the image auto-describe, so the chat\'s Concierge state governs the vision fallback (#381)', async () => {
+    const png = await makePng();
+    const { repos } = stubRepos();
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+
+    await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
+
+    expect(autoDescribeChatImageAttachment).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(autoDescribeChatImageAttachment).mock.calls[0][0]).toMatchObject({
+      userId: USER_ID,
+      chatId: CHAT_ID,
+    });
+  });
+
   it('leaves an already-WebP upload alone, so the correct rows stay correct', async () => {
     // The 121 rows that always joined cleanly were the ones nothing converted.
     const webp = await sharp({

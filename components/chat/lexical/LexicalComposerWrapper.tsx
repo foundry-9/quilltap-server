@@ -27,13 +27,9 @@ import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPl
 import { ListPlugin } from '@lexical/react/LexicalListPlugin'
 import { CheckListPlugin } from '@lexical/react/LexicalCheckListPlugin'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { ListNode, ListItemNode } from '@lexical/list'
-import { LinkNode } from '@lexical/link'
-import { CodeNode, CodeHighlightNode } from '@lexical/code'
-import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
 
 import { composerTheme } from './theme'
+import { COMPOSER_NODES } from './nodes'
 import type { ComposerEditorHandle } from './types'
 import { useMarkdownBridge, COMPOSER_TRANSFORMERS } from './plugins/MarkdownBridgePlugin'
 import { ComposerSyncPlugin } from './plugins/ComposerSyncPlugin'
@@ -50,6 +46,7 @@ import { PunctuationLintPlugin } from './plugins/PunctuationLintPlugin'
 import { CharTypeaheadPlugin } from './plugins/CharTypeaheadPlugin'
 import { MentionTypeaheadPlugin } from './plugins/MentionTypeaheadPlugin'
 import { SlashCommandPlugin } from './plugins/SlashCommandPlugin'
+import { DocReferenceTypeaheadPlugin } from './plugins/DocReferenceTypeaheadPlugin'
 import type { SlashCommandContext } from './slash-commands/context'
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
@@ -147,9 +144,10 @@ const ComposerPlugins = forwardRef<
           <ContentEditable
             className="qt-chat-composer-input qt-lexical-contenteditable"
             aria-label="Message"
+            aria-multiline
             aria-placeholder={placeholder}
             placeholder={
-              <div className="qt-lexical-placeholder">{placeholder}</div>
+              <div className="qt-lexical-placeholder" aria-hidden="true">{placeholder}</div>
             }
             style={{ lineHeight: '1.5' }}
             spellCheck={spellCheck}
@@ -181,6 +179,8 @@ const ComposerPlugins = forwardRef<
       <CharTypeaheadPlugin profile={UNICODE_PROFILE} />
       <MentionTypeaheadPlugin priorityCharacterIds={mentionPriorityCharacterIds} />
       {slashCommands && <SlashCommandPlugin context={slashCommands} />}
+      {/* `#` and part of a file name: a chip pointing at a Scriptorium document. */}
+      <DocReferenceTypeaheadPlugin />
       {/* Above TextReplacementPlugin: `.` is a trigger for both, and smart
           typography must resolve `...` before text replacement claims the word
           boundary. Registration order is load-bearing — see the interaction
@@ -209,7 +209,7 @@ export const LexicalComposerWrapper = forwardRef<
     () => ({
       namespace: 'ChatComposer',
       theme: composerTheme,
-      nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, LinkNode, CodeNode, CodeHighlightNode, TableNode, TableCellNode, TableRowNode],
+      nodes: COMPOSER_NODES,
       editable: !disabled,
       onError: (error: Error) => {
         console.error('[LexicalComposer] Editor error:', error)

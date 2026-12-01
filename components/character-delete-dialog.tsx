@@ -1,6 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/query/fetcher'
+import { queryKeys } from '@/lib/query/keys'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 
 interface ExclusiveChat {
@@ -24,7 +27,12 @@ interface CharacterDeleteDialogProps {
   characterId: string
   characterName: string
   onClose: () => void
-  onConfirm: (options: { cascadeChats: boolean; cascadeImages: boolean }) => void
+  /**
+   * Runs the delete. Return its promise: the dialog holds both buttons
+   * disabled until it settles, so a second click cannot send a second
+   * DELETE (#271).
+   */
+  onConfirm: (options: { cascadeChats: boolean; cascadeImages: boolean }) => void | Promise<void>
 }
 
 export function CharacterDeleteDialog({
@@ -33,43 +41,54 @@ export function CharacterDeleteDialog({
   onClose,
   onConfirm,
 }: CharacterDeleteDialogProps) {
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [preview, setPreview] = useState<CascadePreview | null>(null)
   const [deleteChats, setDeleteChats] = useState(true)
   const [deleteImages, setDeleteImages] = useState(true)
+  const [deleting, setDeleting] = useState(false)
+  // The ref answers a second click that lands before the re-render disables
+  // the button; the state drives the markup.
+  const deletingRef = useRef(false)
 
-  useEffect(() => {
-    const fetchPreview = async () => {
-      try {
-        const res = await fetch(`/api/v1/characters/${characterId}?action=cascade-preview`)
-        if (!res.ok) throw new Error('Failed to load preview')
-        const data = await res.json()
-        setPreview(data)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load preview')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    fetchPreview()
-  }, [characterId])
+  // Read fresh on every opening (no cache kept, no retry): it is the account
+  // of what this delete would take, so it must be current.
+  const previewQuery = useQuery({
+    queryKey: queryKeys.characters.cascadePreview(characterId),
+    queryFn: ({ signal }) =>
+      apiFetch<CascadePreview>(`/api/v1/characters/${characterId}?action=cascade-preview`, { signal }),
+    gcTime: 0,
+    retry: false,
+  })
+  const loading = previewQuery.isPending
+  const preview = previewQuery.data ?? null
+  const error = previewQuery.error ? 'Failed to load preview' : null
 
   const hasExclusiveData = preview &&
     (preview.exclusiveChats.length > 0 || preview.totalExclusiveImageCount > 0 || preview.memoryCount > 0)
 
-  const handleConfirm = () => {
-    onConfirm({
-      cascadeChats: deleteChats,
-      cascadeImages: deleteImages,
-    })
+  // Cascade only what the preview showed and offered a choice over (#241).
+  // When the preview failed, or showed nothing of a kind, the character goes
+  // alone and its chats and images stay.
+  const handleConfirm = async () => {
+    if (deletingRef.current) return
+    deletingRef.current = true
+    setDeleting(true)
+    try {
+      await onConfirm({
+        cascadeChats: !!preview && preview.exclusiveChats.length > 0 && deleteChats,
+        cascadeImages: !!preview && preview.totalExclusiveImageCount > 0 && deleteImages,
+      })
+    } finally {
+      // On success the caller has usually unmounted the dialog; on failure
+      // it stays open and the buttons come back.
+      deletingRef.current = false
+      setDeleting(false)
+    }
   }
 
   return (
     <BaseModal
       isOpen
       onClose={onClose}
+      busy={deleting}
       role="alertdialog"
       headerless
       className="p-6"
@@ -84,9 +103,14 @@ export function CharacterDeleteDialog({
           Loading...
         </div>
       ) : error ? (
-        <div className="py-4 qt-text-destructive">
-          {error}
-        </div>
+        <>
+          <div className="py-4 qt-text-destructive">
+            {error}
+          </div>
+          <p className="qt-text-small mb-4">
+            Deleting <strong className="qt-text">{characterName}</strong> now removes the character only; its chats and images are kept.
+          </p>
+        </>
       ) : (
         <>
           <p className="qt-text-small mb-4">
@@ -171,13 +195,15 @@ export function CharacterDeleteDialog({
       <div className="flex gap-3 justify-end">
         <button
           onClick={onClose}
+          disabled={deleting}
           className="qt-button qt-button-secondary"
         >
           Cancel
         </button>
         <button
-          onClick={handleConfirm}
-          disabled={loading}
+          onClick={() => void handleConfirm()}
+          disabled={loading || deleting}
+          aria-busy={deleting || undefined}
           className="qt-button qt-button-destructive"
         >
           Delete Character

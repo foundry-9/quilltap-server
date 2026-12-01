@@ -6,150 +6,198 @@ url: /settings?section=memory-maintenance
 
 > **[Open this page in Quilltap](/settings?section=memory-maintenance)**
 
-The Commonplace Book grows. Every conversation adds entries, underlines old ones, and pins related observations together. Left entirely to its own devices, a much-loved character's shelves can run to tens of thousands of items — a splendid predicament, but rather a heavy one for a local machine to lift at every turn, and a muddle besides: five notes about one long evening stay five notes, none of them aware of the others.
+A character's long-term memory is called the Commonplace Book. Every conversation adds notes to it. After months of use, a well-loved character can hold tens of thousands of notes, which slows things down and fills the memory with many notes that say nearly the same thing. **Memory Maintenance** tidies this automatically. For one character at a time it folds near-copies together, combines related notes into a single **digest** (a summary note), moves the least-used notes to an **archive**, and, only if you ask, deletes archived notes that a digest has replaced.
 
-*Memory Maintenance* is the household staff that sees to all of it. Once a round, for one character at a time, they fold away repetitions, gather related notes into a single **digest**, carry what nobody has asked after lately down to the archive, and — only if you ask — let go of archive notes that a digest long since replaced. One card on the **Commonplace Book** tab governs the lot; it replaces the old Housekeeping, Consolidation and Near-Duplicate Folding cards, and links to any of those now open it.
+This page also covers the other memory cards that live in the same part of Settings: **Extraction Grain** (how often notes about other characters are written, with an hourly limit) and **Repair Missing Embeddings**.
 
-Maintenance is **off by default**, and nothing it does destroys a note you wrote by hand. What it moves, it *archives*.
+Maintenance is **off by default**. Nothing it does destroys a note you wrote by hand. Notes it removes from everyday use are archived, not deleted.
 
-## The Archive (Active and Archived Memories)
+Most of it costs nothing. Folding and demotion are plain arithmetic. Only **Consolidate** calls a model (one call per cluster of notes), and it is off until you turn it on. Embeddings are used to measure how alike notes are, so a default embedding profile is needed (see [Embedding Profiles](embedding-profiles.md)). For the whole picture of what Quilltap remembers and what it costs, see [Recall Relevance](memory-recall-relevance.md).
 
-Every memory lives on one of two shelves:
+## Where to find it
 
-- **Active** (internally, *hot*) memories are the ones a character can actually recall: the standing archive in every prompt, the handful surfaced fresh each turn, what one character remembers of another, the recap at the start of a chat.
-- **Archived** (internally, *cold*) memories are kept, but no longer whispered. They still stop the same fact being written down twice, the character can still find them by searching their own memory (they come back marked *archived*), and you can still browse them in the Commonplace Book, where a filter separates the two shelves.
+1. Open **Settings** and go to the **Context & Memory** group.
+2. Open the **Maintenance** card. **Extraction Grain** is a card in the same group, and **Repair Missing Embeddings** is below the **Advanced** divider.
 
-A memory goes to the archive in one of two ways: the cap sends it there, or consolidation folds it into a digest and files the original away behind it. If the world brings up an archived memory again — one the cap archived, not one a digest replaced — it is promoted straight back to the active shelf. Re-observing something a digest has absorbed reinforces the digest instead.
+The old Housekeeping, Consolidation and Near-Duplicate Folding cards have been merged into the one **Maintenance** card. Links to the old cards open it.
 
-A memory the cap archived is not forgotten in a drawer, either. The next consolidation considers it alongside the active shelf, so what it said can be folded into a digest; once it has been, it sits behind that digest like any other replaced note.
+## Active and archived memories
 
-## The Round, Step by Step
+Every memory is on one of two shelves:
 
-The round always goes in the same order, and a step that is switched off is simply skipped:
+- **Active** memories are the ones a character can actually recall: the standing list in every prompt, the memories shown for each turn, what one character remembers of another, and the recap at the start of a chat.
+- **Archived** memories are kept but no longer shown to the model. They still stop the same fact being written twice. The character can still find them by searching its own memory, where they are marked "(archived)". You can browse them in the character's memory list.
 
-1. **Fold near-duplicates.** Extracted memories that say the same thing about the same person on the same occasion — very nearly word for word, by the house's reckoning — are folded into the sturdiest of them, any stray detail kept as a footnote. No model is consulted; it is plain arithmetic.
-2. **Consolidate.** A clerk gathers the notes that are plainly about the same thing and writes a digest in their place — see [Consolidation](#consolidation) below.
-3. **Demote over the cap.** If a character has more extracted notes in active service than the cap allows, the least protected go to the archive until the count is back inside it — see [The Cap](#the-cap).
-4. **Retire old archive notes.** Archived notes a digest has replaced, and that have sat in the archive longer than the retention window, are let go for good — but only when you have set a window.
-5. **Refresh the Commonplace files** in the character's vault for any digest the round changed.
+A memory moves to the archive in one of two ways: it is over the cap and among the least protected, or a digest has replaced it. If the conversation brings up something the cap archived, the memory returns to the active shelf. If it brings up something a digest has absorbed, the digest is reinforced instead. A note the cap archived is also considered by the next consolidation, so what it said can be folded into a digest.
 
-Because consolidation comes before the cap, the cap only ever measures what is left once the clerk has combined what can be combined, and whatever the cap archives is waiting for the clerk's next visit.
+## What a round does
 
-Hand-written memories and digests are never folded, never demoted and never let go by any of this, and archived memories are never folded.
+A maintenance round runs the steps below in this order. A step that is switched off is skipped.
 
-## When It Runs
+1. **Fold near-duplicates.** Automatic notes that say the same thing about the same person on the same occasion are merged into the sturdiest one, with stray details kept as a footnote. This is arithmetic only. No model is called.
+2. **Consolidate.** A model combines clusters of related notes into digests (see the section on consolidation).
+3. **Demote over the cap.** If the character has more automatic notes in active use than the cap allows, the least protected ones go to the archive until the count is back inside the cap.
+4. **Retire old archive notes.** Archived notes that a digest replaced, and that have been archived longer than your retention window, are deleted. This only happens if you set a window.
+5. **Refresh the Commonplace files.** The character's vault copies of its digests are rewritten for any digest the round changed.
 
-With **Enable automatic maintenance** ticked, the staff call:
+Because consolidation comes before the cap, the cap only counts what is left after related notes are combined. Hand-written notes, digests and keystones are never folded, demoted or deleted by any of this. Archived notes are never folded.
 
-- **Once a day**, as a safety net for characters whose shelves crept up while no one was chatting with them.
-- **When a character nears the cap** — nine-tenths of it, measured after new notes are written. The check is cheap and made in the server's own head, which also remembers when it last called: not again for at least fifteen minutes, nor for an hour after a round that could barely make a dent.
-- **When a character piles up new notes** — once more than the *watermark* of their active notes have never been looked at by consolidation, and no more often than every six hours (this one needs consolidation switched on).
+## When maintenance runs
 
-The work runs as a background job, so it never holds up a chat turn. Only one round is ever under way for a character at a time: a daily round, a watermark visit and a press of the button all join the round already waiting, which simply takes on whatever extra steps the newcomer asked for; a request that arrives while a round is actually under way waits its turn behind it.
+With **Enable automatic maintenance** ticked, a round starts:
 
-## The Switches
+- **Once a day**, five minutes after startup and then every 24 hours the server is running (skipped at startup if a scheduled round finished in the last 20 hours). This is a safety net for characters whose memories grew while you were not chatting with them.
+- **When a character nears the cap**, which means nine-tenths of it. Quilltap checks after new notes are written, not more than once every two minutes per character, and not again for at least 15 minutes after a demotion, or for an hour after a round that barely made a dent.
+- **When many new notes pile up.** Once more than the **Watermark** number of active notes have never been considered by consolidation, a consolidation round starts, no more often than every six hours. This needs the **Consolidate** switch on.
 
-**Enable automatic maintenance** governs the daily and near-the-cap rounds. Beneath it, each step has its own switch:
+The **Consolidate** switch works on its own. If it is on and automatic maintenance is off, the daily round and the watermark still consolidate.
 
-- **Fold near-duplicates**, **Demote over the cap** and **Retire old archive notes** — on by default once maintenance is enabled.
-- **Consolidate** — has a switch of its own, separate from the master switch, because it costs model calls. Off by default.
-- **Archive retention** — the number of days an archived note a digest replaced is kept before **Retire** lets it go. Blank (the default) means *never*: retirement then does nothing at all. The clock starts when a note goes down to the cellar, and is not wound back by later tidying. A note the cap archived is never let go until a digest has replaced it. When an archived note does go, its digest's tally is corrected to match — though retirement never takes the digest itself, which was written precisely to outlive the notes it replaced.
+Rounds run as background jobs, so they never hold up a chat. Only one round runs for a character at a time. A second request for the same character joins the one already waiting.
 
-The switches govern every step the house decides on for itself. A step you ask for by hand — through **Run maintenance…**, the **Maintenance** button on the **Memories** card of a character's **History** section, or `quilltap memories maintain` — runs regardless of them.
+## The switches
 
-## The Cap
+On the **Maintenance** card:
 
-The **per-character cap** is the number of **extracted** notes a character may keep in active service before the cap starts sending them to the archive. Archived notes, hand-written notes and digests do not count against it, so a character rich in hand-written notes is never declared "over the limit" on their account. Default **2000**; acceptable range 100 – 100,000, the same bounds everywhere the cap is typed.
+| Setting | What it does | Default |
+|---|---|---|
+| **Enable automatic maintenance** | Allows the daily round and the near-the-cap rounds. | Off |
+| **Fold near-duplicates** | Step 1. Needs automatic maintenance on. | On |
+| **Consolidate** | Step 2. Has its own switch because it calls a model and costs money. | Off |
+| **Demote over the cap** | Step 3. Needs automatic maintenance on. | On |
+| **Retire old archive notes** | Step 4. Needs automatic maintenance on, and a retention window. | On |
+| **Archive retention** | Days an archived note that a digest replaced is kept before it is deleted. Blank means never. | Blank |
 
-**Per-character overrides**, beneath the cap, list each character with two figures: how many notes are *counted* against the cap, and how many are *exempt* (hand-written notes and digests, which are never counted and never archived). The counted figure turns red when it is over that character's cap. An override takes precedence over the global cap; leave the box blank and the character uses the global one.
+With a blank **Archive retention**, step 4 does nothing at all. The clock starts when a digest replaces the note. A note the cap archived is never deleted until a digest has replaced it. When an archived note is deleted, its digest's note count is corrected, but the digest itself is never deleted. It was written to outlive the notes it replaced.
+
+The switches control only the rounds Quilltap starts on its own. A round you start by hand (**Run maintenance...**, the **Maintenance** button on a character's memories, or `quilltap memories maintain`) runs the steps you pick, whatever the switches say.
+
+## The cap
+
+The **Per-character cap** is the number of automatic notes a character may keep active before the cap starts archiving them. Hand-written notes, digests, keystones and archived notes do not count. The default is 2000. You can set any whole number from 100 to 100,000.
+
+Under the cap, **Per-character overrides** lists each character with two numbers: how many notes are **counted** against the cap and how many are **exempt**. The counted number turns red when it is over that character's cap. Type a number next to a character to give it its own cap, or clear the box to use the global cap.
 
 ### What the cap protects
 
-When a character is over the cap, the staff archive exactly as many notes as the excess — not one more — starting from the least protected. Protection is a **blended score** of four kinds of evidence:
+When a character is over its cap, Quilltap archives exactly as many notes as the excess, starting with the least protected. Protection is a blended score of four things:
 
-- **Content** — the model's importance rating, fading with a thirty-day half-life and *capped*, so that importance alone can never make a note permanent. A fresh note rated 0.9 contributes no more than a fresh note rated 0.4; to be safe, a note must also show signs of use.
-- **Reinforcement** — how many times the note has been observed again. A retelling close enough to be a near-copy writes no new memory but still counts here, so the facts a character is told most consistently are the best established. The reference clock resets whenever a note is reinforced with new details.
-- **Links** — how many related notes point at it.
-- **Recent use** — whether it actually reached a character (whispered into a turn, returned by a search the character ran) in the last ninety days. Your opening it in the Commonplace Book, or through the API, does not count.
+- **Content.** The importance rating, fading with a 30-day half-life and capped, so importance alone can never make a note permanent. A fresh note rated 0.9 counts no more than a fresh note rated 0.4. To be safe, a note must also show signs of use.
+- **Reinforcement.** How many times the note has been observed again. A retelling close enough to be a near-copy writes no new note but still counts, so facts a character is told consistently are well established.
+- **Links.** How many related notes point to it.
+- **Recent use.** Whether the note actually reached a character in the last 90 days, either shown in a turn or returned by a search the character ran. Opening it yourself in the memory list does not count.
 
-Reinforcement and links both count for less with each addition: the first few matter more than the next ten. Age and neglect are already in the score, so there is no separate "old and unimportant" rule.
+The most each part can add to the 0 to 1 score is 0.40 for content, 0.25 for reinforcement, 0.10 for links and 0.10 for recent use. An **episode** (a dated account of an event, see [Memories With Dates and Places](episodic-memory.md)) also gets a flat 0.10, because an episode is the hardest note to write again. Reinforcement and links count for less with each addition: the first few matter more than the next ten. Age and neglect are already in the score, so there is no separate "old and unimportant" rule. The cap works from the bottom of this ranking: the lowest scores go to the archive first, and when scores tie, the older note goes first.
 
-### Keystones are beyond the staff's reach
+### Keystones
 
-A memory you have marked a **keystone** (see [Recall Relevance](memory-recall-relevance.md#keystones-facts-set-in-stone)) is your own statement of how things stand, and the staff do not tamper with it. A keystone is never folded into a near-copy nor has a near-copy folded into it, never becomes part of a digest, is never archived for want of room, and never counts against the cap. A fresh retelling may still *reinforce* it (the count rises) but adds no *[+]* afterthought to its words; those change only when you edit them. Even a chat wipe or the departure of a digest's last original note leaves a keystone where it stands. Deleting one remains entirely your affair.
+A **keystone** is a memory you mark as always remembered (see [Recall Relevance](memory-recall-relevance.md)). Maintenance never touches one. It is never folded into another note, never becomes part of a digest, is never archived for lack of room, and does not count against the cap. A new retelling can raise its reinforcement count, but it does not add text to a keystone. Only you change its words. Deleting a keystone is up to you.
 
 ## Consolidation
 
-The clerk's errand, for one character at a time:
+Consolidation is the step that costs model calls. For one character it does the following:
 
-1. **Sorts the character's active notes by subject** — what they remember of each other person, of themselves, and the odd note about nobody in particular. Notes the cap carried to the archive, and that no digest has yet replaced, are brought back up for the occasion.
-2. **Gathers clusters.** Within each subject, notes whose meaning sits close together (on the same embeddings the rest of the Book uses) are gathered. Notes younger than a week are left to settle. Notes about a dated event only cluster with notes about events within a day of it, and become *episode* digests.
-3. **Asks a model to combine each cluster**, one call per cluster. The model writes one or more digests — names, dates, numbers and promises intact, the newer word winning wherever the old notes disagree — may keep a note standalone when it is too distinct to fold, and reports contradictions. A hurt and its later repair are treated as one thread: the digest leads with the forgiveness and keeps the old grievance as a clause, and the clerk names which notes recorded a hurt that has since been mended. It may never invent: every sentence must trace back to a note it was given, and an answer that does not account for its notes is thrown away.
-4. **Files the result.** Each digest becomes an active memory (marked *Digest* in the Commonplace Book). The notes it replaced move to the archive, each pointing at its digest; links other memories had to those notes are re-aimed at the digest. Where two notes contradicted each other, the older goes to the archive. A note whose hurt has been mended is marked *resolved*. It stays where it is, but recall now ranks it well below the repair.
-5. **Copies the digests into the character's vault**, one file per subject: `Commonplace/<Name>.md` and `Commonplace/Self.md`, apart from the hand-written `Others/` folder, which is never touched. Memory extraction reads them, so once something has been digested the extractor treats it as already known. The copy is made only *after* the round's writes are safely entered in the Book, and from what was entered — a round that stumbles at the last fence leaves the vault files exactly as they were. Delete a digest yourself and its subject's file is copied afresh without it; delete the last digest about someone and their file is cleared away.
+1. **Sorts the active notes by subject**: what the character remembers about each other person, about itself, and notes about nobody in particular. Notes the cap archived that no digest has yet replaced are brought back in for this step.
+2. **Groups related notes into clusters.** Within each subject, notes whose meaning is close (measured with your embedding profile) are grouped. Notes younger than 7 days are left to settle. Notes about a dated event are grouped only with notes about events within a day of it, and become **episode** digests.
+3. **Asks a model to combine each cluster**, one call per cluster. The model writes one or more digests that keep names, dates, numbers and promises, with the newer fact winning where old notes disagree. It may leave a note standalone when it is too different to fold, and it reports contradictions. A hurt and its later repair are treated as one thread: the digest leads with the forgiveness and keeps the old hurt as a clause. A digest may not invent anything. Every sentence must trace to a note the model was given, and an answer that does not account for its notes is thrown away.
+4. **Files the result.** Each digest becomes an active memory, marked **Digest** in the memory list. The notes it replaced move to the archive, each pointing to its digest, and links from other memories are redirected to the digest. Where two notes contradicted each other, the older goes to the archive. A hurt that has been mended is marked resolved. It stays where it is but ranks well below the repair when recalled.
+5. **Copies the digests into the character's vault**, one file per subject: `Commonplace/<Name>.md`, and `Commonplace/Self.md` for the character itself. The hand-written `Others/` folder is never touched. Memory extraction reads these files, so once something has been digested, the extractor treats it as already known. The copy is written only after the round's changes are safely saved. If you delete a digest yourself, its subject's file is rewritten without it. If you delete the last digest about someone, their file is removed.
 
-A round takes at most a set number of clusters, the biggest first; a large backlog drains over several rounds. Chats whose Concierge posture is *Locked* or *Unmoderated* are respected: digests drawn from them are written under the same rules as the conversations they came from.
+A round handles at most a set number of clusters, biggest first, so a large backlog drains over several rounds. Chats whose Concierge setting is **Locked** or **Unmoderated** are respected: digests drawn from them are written under the same rules as the chats they came from.
 
-### Consolidation particulars
+## Consolidation particulars
 
-Open **Consolidation particulars** on the card for:
+Open **Consolidation particulars** on the card to change:
 
-- **Connection profile** — the model that writes digests. Blank uses your cheap LLM. A more capable model writes noticeably better digests, which matters: a poor digest outranks the notes it replaced. Consider a capable model for the first, large backlog and the cheap one for the daily trickle.
-- **Cluster threshold** — how alike two notes must be to share a cluster (default 0.72). Higher makes smaller, tighter clusters.
-- **Cluster threshold (Built-in)** — the same measure, used instead when the default embedding profile is the Built-in (TF-IDF) one (default 0.30), which reckons likeness by shared words alone and scores even close cousins modestly.
-- **Smallest / Largest cluster** — the fewest notes worth a digest (default 3; 2 once the notes are a fortnight old) and the most handed to one call (default 30).
-- **Mature after (days)** — notes younger than this are left alone (default 7).
-- **Clusters per run** — the most model calls one round makes (default 40).
-- **Watermark** — how many never-considered active notes bring the staff round (default 150).
+| Setting | What it does | Default |
+|---|---|---|
+| **Connection profile** | The model that writes digests. Blank uses your cheap LLM. | Cheap LLM |
+| **Cluster threshold** | How alike two notes must be (0 to 1) to share a cluster. Higher makes smaller, tighter clusters. | 0.72 |
+| **Cluster threshold (Built-in)** | The same, used when your default embedding profile is the Built-in (TF-IDF) one, which compares shared words and scores even close notes modestly. | 0.30 |
+| **Smallest cluster** | The fewest notes worth a digest. It falls to 2 once the notes are older than twice the Mature-after setting. | 3 |
+| **Largest cluster** | The most notes sent to the model in one call. | 30 |
+| **Mature after (days)** | Notes younger than this are left alone. | 7 |
+| **Clusters per run** | The most model calls one round makes. | 40 |
+| **Watermark** | How many never-considered active notes bring a round. | 150 |
 
-A threshold given for a single run (through the API or `quilltap memories maintain --threshold`) is honoured by a real run just as by a dry run, so the rehearsal and the performance gather the same clusters.
+A more capable model writes noticeably better digests, which matters because a digest outranks the notes it replaced. Use a strong model for the first large backlog and the cheap one for the daily trickle.
 
-## Running It Yourself
+## Running maintenance yourself
 
-**Run maintenance…** on the card opens a dialog: choose a character (or *Every character*), tick the steps you want, and optionally give a cap for this run alone. Then:
+Click **Run maintenance...** on the card.
 
-- **Dry run** does all the planning — and, for consolidation, all the asking — but writes not a word, and shows what each step would do: the sets it would fold, every proposed digest beside the notes it would replace, how far over the cap the character stands and how many notes would go to the archive. A dry run that includes consolidation spends one model call per cluster, so it is capped at a modest number of clusters and can be held for one character at a time; the arithmetic steps can be rehearsed for every character at once.
-- **Run for real** queues the round in the background and goes ahead whatever the switches say.
+1. Choose a character, or **Every character**.
+2. Tick the steps you want. All are ticked by default.
+3. Optionally enter **Cap for this run** to try a different cap. It is used for this run only.
+4. Click **Dry run** to see what would happen, or **Run for real** to queue it.
 
-The same dialog opens from the **Maintenance** button on a character's own memory page, fixed to that character.
+A **dry run** does all the planning, and for consolidation all the model calls, but writes nothing. It shows the groups it would fold, each proposed digest next to the notes it would replace, how far over the cap the character is, and how many notes would be archived. A dry run that includes consolidation spends one model call per cluster, so it handles at most 10 clusters and works on one character at a time. Dry runs without consolidation can cover every character at once.
 
-## The Ledger
+**Run for real** queues the round in the background and runs the chosen steps whatever the switches say. The same dialog opens from the **Maintenance** button in a character's memory list, with that character already chosen.
 
-The card's **ledger** shows, for each character the staff have visited since the server last started, when each step last ran and why (*daily round*, *nearing the cap*, *by hand*), and what the last round did. It refreshes itself when a round finishes. `quilltap memories status` prints the same.
+### The ledger
 
-## Before You Switch It On
+The **ledger** at the bottom of the card shows, for each character maintenance has visited since the server last started, when each step last ran and why (**daily round**, **nearing the cap** or **by hand**), plus a line about what the last round did. It refreshes itself when a round finishes. `quilltap memories status` prints the same information.
 
-On an instance with a long history, rehearse first: open **Run maintenance…**, choose *Every character*, untick **Consolidate**, and press **Dry run** — the table shows how many repetitions each character would lose to folding and how far each stands from the cap. Then try a consolidation dry run on one character before trusting the clerk with the rest.
+## Before you switch it on
 
-If your instance predates Quilltap 4.3, run **Repair Missing Embeddings** (just above the card) first. Older versions sometimes wrote memories without embeddings; those are invisible to folding, consolidation and semantic search alike. `quilltap memories validate --repair` will find them too, along with any links left pointing at notes that are no longer there.
+On an instance with a long history, rehearse first:
 
-## Memories About Others
+1. If your instance is older than version 4.3, run **Repair Missing Embeddings** first (see below).
+2. Open **Run maintenance...**, choose **Every character**, untick **Consolidate** and click **Dry run**. The table shows how many near-copies each character would lose and how far each is from the cap.
+3. Try a consolidation dry run on one character before you enable it for all.
+
+## The memory list
+
+Open **Characters** (Aurora, where characters are managed), pick the character, open the **History** tab and find the **Memories** card:
+
+- The **Search memories** box, a sort menu (**Created Date**, **Updated Date** or **Importance**) and a source menu (**All Sources**, **Auto-generated**, **Manual** or **Consolidated (digests)**) narrow and order the list.
+- The tier menu shows **All Memories**, **Active** or **Archived**. Archived memories are dimmed and labeled.
+- An archived memory that something newer replaced shows **Superseded by a newer memory**. Click it to see the replacement. Usually it is the digest the memory was folded into, or, when two memories contradicted each other, the one with the newer version of the facts. If the old fact is stated again later, the archived memory returns to active use.
+- Digests carry a **Digest** badge and say how many notes they were made from. Choose **Consolidated (digests)** in the source menu to show only digests.
+- Keystones carry a **Keystone** badge. **Keystones only** narrows the list to them.
+- **Maintenance** opens the run dialog for this character.
+
+## Extraction Grain: notes about other characters
 
 > Deep link: [/settings?section=memory-extraction-grain](/settings?section=memory-extraction-grain)
 
-The **Extraction Grain** card changes how often a character writes down what they notice about *other* characters. A note every turn meant a four-person room could produce a dozen fragments a turn about one thread of conversation. Now:
+The **Extraction Grain** card controls how often a character writes down what it notices about other characters. A character's notes about itself are always written every turn, at most two per turn (a third only when one records a dated or placed event). Choose one for **Observations of others**:
 
-- **Hybrid** (the default) — observations of others are gathered from stretches of conversation, at the same points the running chat summary is updated (every five turns or so), with each thread stated once and at most three notes per person per stretch (fewer when the connection profile's reply budget is modest — one note for every 8,000 tokens of reply, never less than one — plus one more when the extra note records a dated or placed event). Per turn, only the weighty observations — promises, agreements, new standing facts, importance 0.75 and up — are still written straight away.
-- **Fold** — only the stretch-at-a-time notes; nothing about others is written per turn.
-- **Turn** — the old behaviour: every turn.
+- **Hybrid (recommended)**, the default. Observations of others are gathered each time the chat's running summary is updated (every several turns), with each thread stated once and at most three notes per person per stretch (**Fold candidates per subject**, fewer when the connection profile's reply limit is small: one note for each 8,000 tokens of reply, never fewer than one). Between folds, only weighty observations at or above the **Per-turn importance floor** (0.75 by default), such as promises and new standing facts, are written straight away.
+- **At the fold only.** Only the stretch-at-a-time notes. Nothing about others is written per turn. This is the cheapest.
+- **Every turn.** Notes about others after every turn. This is the most thorough and the most repetitive.
 
-What a character remembers about *themselves* is still written every turn in every mode. Short chats that never reach a summary point are caught up by the daily round once they have been quiet for two hours.
+Short chats that never reach a summary are caught up by the daily round once they have been quiet for two hours.
 
-### Rate limits
+### Hourly limits
 
-The same card carries the **rate limits**, which act at the other end of the pipeline: where maintenance tidies the shelves after the fact, the limits slow what enters them. When **Limit how quickly a character takes notes** is ticked, the house counts how many new notes it has written for a character in the trailing hour — counting as each is written, so a long stretch read in one sitting is held to the limit partway through. Past **Begin choosing at** (a share of the limit, default 0.7), only notes at or above the **Importance floor** (default 0.7) are kept; at **Notes per hour** (default 20) the character forms no new notes from the exchange. The tally lives in the server's head, so a restart begins the hour afresh. Rebuilding history — a regenerate, *Re-extract Memories*, an imported chat — is never held to the limit and never counts towards it. Off by default.
+The same card has **Rate limits**, which slow new notes at the point they are written. Maintenance tidies afterward, and the limit prevents the pile from forming. They are off by default.
 
-If you find yourself pressing **Run maintenance…** constantly, consider turning the limits on as well.
+Tick **Limit how quickly a character takes notes** and set:
 
-## The Commonplace Book List
+- **Notes per hour**: the most new notes one character may take in an hour (default 20). At the limit, the character writes no more notes from that exchange.
+- **Begin choosing at**: the share of the limit (default 0.7) past which only important notes are kept.
+- **Importance floor**: the least importance a note must have after that point (default 0.7).
 
-In a character's memory list:
+The count is kept in memory, so a server restart starts the hour fresh. Rebuilding history (Regenerate Memories, **Re-extract Memories**, an imported chat) is never held to the limit and never counts toward it. If you keep pressing **Run maintenance...**, turn the limits on as well.
 
-- The **tier** filter shows *Active* memories, *Archived* ones, or both. Archived memories are dimmed and labelled.
-- An archived memory that something newer replaced has a **Superseded by a newer memory** link that shows you its replacement. Usually that is the digest it was folded into; when the consolidation found two memories contradicting one another, it is whichever carries the more recent version of the facts — and should the old fact be stated again later, the archived memory is brought back to active duty rather than being swallowed by its contradiction.
-- Digests carry a **Digest** badge and say how many notes they were made from; the source filter can show digests alone.
-- Keystones carry a **Keystone** badge, and **Keystones only** narrows the list to them.
-- **Maintenance** opens the run dialog for this character.
+## Repair Missing Embeddings
+
+An embedding is the set of numbers Quilltap uses to find memories by meaning. Older Quilltap versions sometimes wrote memories with none, for example when the embedding provider was briefly unavailable. Such memories cannot be found by meaning and are invisible to folding and consolidation.
+
+The **Repair Missing Embeddings** card (below the **Advanced** divider) shows how many memories lack one. Click **Backfill up to 500 memories** to queue them, and repeat for large backlogs. The jobs run in the background. If nothing is missing, the button reads **Nothing to backfill**. `quilltap memories validate --repair --write` queues them too, and also removes links that point at notes that no longer exist. Without `--write` it only reports what it would do.
+
+## If something goes wrong
+
+**Nothing seems to happen.** Automatic maintenance is off by default. Check **Enable automatic maintenance**. If a character is under the cap, nothing is demoted. Look at the ledger to see what the last round did.
+
+**Consolidation did nothing.** Check that **Consolidate** is on, that notes are older than **Mature after (days)**, that at least **Smallest cluster** related notes exist, and that embeddings exist (see **Repair Missing Embeddings**).
+
+**A character is over the cap but nothing is archived.** The cap counts only automatic notes in active use. Open **Run maintenance...** and look at the dry run. After a demotion that barely helped, automatic demotion rests for an hour.
+
+**I lost a memory.** Archived memories are still in the character's list under **Archived**. Only **Retire old archive notes**, with a retention window set, deletes anything automatically, and only notes a digest already replaced.
+
+**Digests are poor.** Choose a more capable model under **Consolidation particulars**. If you delete a poor digest, the notes it replaced become candidates for consolidation again on the next round. Regenerate Memories does not remove a digest that still has source notes behind it (see [Regenerate the Commonplace Book](memory-regenerate.md)).
 
 ## In-Chat Navigation
 
@@ -157,10 +205,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=memory-maintenance")`
 
-## Related Settings
+## Related Pages
 
 - [Recall Relevance](memory-recall-relevance.md) — how recall prefers digests and leaves the archive alone
-- [Embedding Profiles](embedding-profiles.md) — folding, consolidation and the gate all measure likeness on these embeddings
+- [Embedding Profiles](embedding-profiles.md) — folding and consolidation measure likeness with these
 - [Regenerate the Commonplace Book](memory-regenerate.md) — rebuild a chat's memories from scratch
+- [Memories of a Character You Play](memory-playing-a-character.md) — how repairs and agreements are recorded
 - [The Command Line and the Commonplace Book](cli-memories.md) — `quilltap memories maintain`, `status` and `validate --repair`
-- [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md) — memory cascade preferences for message deletion
+- [Chat Settings: The Staff Behind the Scenes](chat-settings-ai-services.md) — the cheap LLM, and memory cascade preferences for deleting messages

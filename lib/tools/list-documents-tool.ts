@@ -1,10 +1,11 @@
 /**
  * @fileoverview Tool definition for the research kit's `list_documents`
- * (docs/developer/features/research-kit.md §5.4). Shows what a store or
+ * (docs/developer/features/complete/research-kit.md §5.4). Shows what a store or
  * folder holds without flooding the context — big and picture folders are
  * one line each — or, with no `store`, the stores in reach.
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schema is the single source
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schema is the single source
  * of truth: `parameters` is derived via `zodToOpenAISchema(...)` and
  * `validateListDocumentsInput` is a one-line `safeParse(...).success`
  * delegate. The logic lives in `lib/research/documents.ts`.

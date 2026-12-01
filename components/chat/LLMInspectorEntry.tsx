@@ -37,6 +37,7 @@ const TYPE_BADGE_CLASSES: Record<LLMLogType, string> = {
   AUTO_CONFIGURE: 'qt-bg-success/15 qt-text-success',
   ANSWER_CONFIRMATION: 'qt-bg-info/15 qt-text-info',
   CUSTOM_TOOL_CONSULT: 'qt-bg-info/15 qt-text-info',
+  CUSTOM_TOOL_RESEARCH: 'qt-bg-info/15 qt-text-info',
   VOICE_REWRITE: 'qt-bg-info/15 qt-text-info',
   SCENARIO_BUILDER: 'qt-bg-info/15 qt-text-info',
   STORYTELLER_BID: 'qt-bg-primary/15 qt-text-primary',
@@ -68,6 +69,7 @@ const TYPE_LABELS: Record<LLMLogType, string> = {
   AUTO_CONFIGURE: 'Auto-Config',
   ANSWER_CONFIRMATION: 'Confirm',
   CUSTOM_TOOL_CONSULT: 'Consult',
+  CUSTOM_TOOL_RESEARCH: 'Research',
   VOICE_REWRITE: 'Voice',
   SCENARIO_BUILDER: 'Scenario',
   STORYTELLER_BID: 'Bid',
@@ -203,7 +205,7 @@ export default function LLMInspectorEntry({ log, isHighlighted }: Readonly<LLMIn
   )
 }
 
-function RequestTab({ log }: { log: LLMLog }) {
+export function RequestTab({ log }: { log: LLMLog }) {
   return (
     <div className="space-y-3">
       <div className="qt-bg-surface-alt p-2 rounded space-y-1">
@@ -256,7 +258,7 @@ function RequestTab({ log }: { log: LLMLog }) {
   )
 }
 
-function ResponseTab({ log }: { log: LLMLog }) {
+export function ResponseTab({ log }: { log: LLMLog }) {
   // Backward compat: use content, fall back to fullContent, then contentPreview for old entries
   const responseContent = log.response.content || log.response.fullContent || log.response.contentPreview || ''
 
@@ -342,7 +344,7 @@ function MessageContentBlock({ role, contentLength, hasAttachments, children }: 
   )
 }
 
-function UsageTab({ log }: { log: LLMLog }) {
+export function UsageTab({ log }: { log: LLMLog }) {
   return (
     <div className="space-y-3">
       {log.usage && (

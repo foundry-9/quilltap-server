@@ -2,243 +2,160 @@
 url: /aurora/:id?section=details
 ---
 
-# Progressions — Things That Take Time
+# Progressions
 
 > **[Open this page in Quilltap](/aurora)**
 
-Some facts about a character are not settled; they are *underway*. A
-pregnancy that began on the first of August and is due the first of May. A
-ship's cannon that wants ten minutes on the coils before it will speak again.
-A curse that lifts at the next full moon. A cask of something ill-advised
-that finishes fermenting in three weeks.
+A progression is a span of time that a character is going through: a pregnancy that began in August and is due in May, a ship's cannon that needs ten minutes to recharge, a curse that lifts at the next full moon. You give it a start, an end and a name. From then on, Quilltap works out how far along it is and tells the character at the start of each turn. This matters because AI models are poor at date arithmetic and do not notice that time has passed. Left alone, a model will invent a confident number.
 
-Until now the only way to keep a model apprised of such a thing was to
-mention it yourself, every time, and hope. Models are poor at elapsed-time
-arithmetic and very much poorer at *remembering that time has passed at all*.
-Ask one how far along a gestation is and you will get a confident number
-arrived at by no process whatever.
+Here is an example of what a character is told:
 
-A **progression** settles the matter. It is a named span of time your
-character is carrying — a beginning, an ending, and a note of how often they
-ought to be reminded. Every turn they take, Quilltap does the arithmetic
-itself and tells them where things stand, in plain second person, before they
-open their mouth.
+> *Pregnancy: You are carrying a child. You are 20 weeks along; due in 18 weeks, 4 days.*
 
-> *Pregnancy: You are carrying a child. You are 20 weeks along; due in 18
-> weeks, 4 days.*
->
-> *Cannon recharge: 2 minutes, 10 seconds elapsed, 7 minutes, 50 seconds
-> remaining, 22% complete (0.2/1.0 MJ).*
+> *Cannon recharge: 2 minutes, 10 seconds elapsed, 7 minutes, 50 seconds remaining, 22% complete (0.2/1.0 MJ).*
 
-Nobody guessed at either of those numbers. They were counted.
+Quilltap calculates both lines from the clock. The model does not guess.
 
-## Where To Find Them
+## Where to Find Progressions
 
-The **Progressions** card lives in the **Details** section of a character's
-page, beneath the Dossier — beside the birthday, its nearest relation, since a
-progression is a reckoned fact about the character rather than a prompt.
+1. Open **Aurora** (Quilltap's character screen) and select a character.
+2. Open the **Details** section of the character's page.
+3. Find the **Progressions** card, below the Dossier.
 
-Each entry shows its name, the identifier a tool would address it by, a pill
-saying whether it has begun, and the exact line your character will read,
-ticking along in front of you. What you see on the card is what they see in
-the prompt; there is no second rendering to be surprised by.
+Each entry shows its name, its identifier (the short name a custom tool uses), a badge (**not yet begun**, **in progress** or **complete**), a **private** badge if it is private, and the exact line the character will read. The line updates as time passes. What you see on the card is what the character is told.
 
-## Composing One
+An archived character's card is read-only. Rehydrate the character first.
 
-**Add Progression** opens the editor.
+## Add a Progression
 
-**Name.** How it is announced. *Cannon recharge*, *Pregnancy*, *The Vittoria's
-starboard boiler*. Change it whenever you like.
+1. Click **+ Add Progression**. If the character has none yet, click **Create First Progression**.
+2. Fill in the fields described below.
+3. Click **Add progression**.
 
-**Identifier.** A short, typeable token — `cannon`, `pregnancy` — coined from
-the name when you create the entry and immovable thereafter. This is the
-handle a custom tool reaches for, and a tool written before the character
-existed cannot be expected to keep up with a change of mind about the name.
-That is precisely why the two are separate.
+A character can carry at most 32 progressions. At that point the button is greyed out.
 
-**Description.** One sentence, in the second person, in your own words:
-*You are carrying a child.* It is set before the default wording as its own
-sentence, so the character is told plainly what the numbers are about.
+To change an entry, click its pencil icon, make your edits and click **Save changes**. To remove one, click its trash icon and confirm with **Delete**. Any custom tool that names it will stop finding it.
 
-**Begins** and **Ends.** Wall-clock instants, entered in your own timezone.
-The shortcut buttons underneath — *+10 minutes*, *+9 months* — set the ending
-relative to the beginning, since nobody enjoys counting to May.
+## The Fields
 
-**Spoken in.** The unit the report *talks in*: weeks for a gestation, minutes
-for a recharge. It changes only the phrasing, never the arithmetic. Spans
-render as whole units of your chosen unit plus a remainder in the next finer
-one — *20 weeks, 3 days*; *2 minutes, 10 seconds*.
+**Name** (up to 80 characters). How the progression is announced, for example "Cannon recharge". You can change it at any time.
 
-**Mentioned.** How often the report appears. See below; it is the field worth
-understanding.
+**Identifier.** A short token such as `cannon`, made from the name when you create the entry. You can edit it while you create the entry. After you save, it is fixed. Custom tools (see below) use it to find the progression, so it stays the same even if you rename the entry. It must be lowercase, start with a letter and use only letters, digits, `_` and `-`.
 
-**Percentage**, **amount**, and **how it's told.** Cosmetics, mostly, and
-described further down.
+**Description** (up to 500 characters). One sentence in the second person, in your own words: "You are carrying a child." It is placed before the default wording so the character knows what the numbers are about.
 
-**Once it finishes.** Whether the completed state keeps being reported, or is
-announced exactly once and then goes politely quiet.
+**Begins** and **Ends.** The start and end as a date and time, entered in your own timezone. The end must be after the start. The buttons **+10 minutes**, **+1 hour**, **+1 day**, **+1 week** and **+9 months** set the end relative to the start.
 
-**Public.** Whether anyone else may know of it. Ticked by default; see
-[Public Or Private](#public-or-private) below.
+**Spoken in.** The unit the report uses: seconds, minutes, hours, days, weeks, months or years. It changes only the wording. A report shows whole units plus a remainder in the next smaller unit, such as "20 weeks, 3 days".
 
-## Public Or Private
+**Mentioned.** How often the character is told. See the next section.
 
-A pregnancy at six months is not a secret from anybody with eyes. A curse
-that lifts at the full moon very likely is. So every progression is marked
-**public** or **private**, and starts out public.
+**Once it finishes.** Choose **keep reporting it** to keep reporting the finished state, or **say so once, then go quiet** to report completion one time and then stop.
 
-A **public** progression becomes part of what *others* are told about your
-character — the Host's introduction when they join a room, the card the
-cast is given for someone mentioned but not present, the identity Carina's
-answerer is shown, and the identity a tool looks up. It appears there in
-plain, fixed, third-person wording:
+**Include the percentage in the default wording.** Adds "45% complete" to the default report. It has no effect on a custom wording.
 
-> *Pregnancy: 13 weeks, 1 day elapsed, 25 weeks, 6 days remaining.*
+**Public.** See "Public or Private" below.
 
-Your description and your template are never used for this. They are written
-*to* the character, in the second person, and "You are carrying Charlie's
-daughter" reads very strangely when addressed to a stranger. A completed
-progression set to go quiet once it finishes drops out of the public view at
-the same moment it falls silent for the character.
+**It fills a measurable amount.** See "Amounts" below.
 
-A **private** progression is reported to the character themselves exactly as
-before, and to nobody else at all. The card marks it *private*, and the
-editor's preview shows you both versions — what the character reads, and what
-others are told — side by side.
+**How it's told.** An optional custom wording. See "Custom Wording" below.
 
-## Cadence — How Often To Say So
+The editor also shows a live preview of the line the character reads and the line others are told.
 
-A recharging cannon wants mentioning every single turn: the whole drama is in
-the seconds. A pregnancy mentioned every turn is a tedious pregnancy. So each
-entry chooses for itself:
+## How Often the Character Is Told
 
-| Setting | What it means |
-|---|---|
-| **Every turn** | Said each time the character is prompted. Right for anything measured in seconds or minutes. |
-| **When the unit changes** | Said only when the whole count of the chosen unit ticks over — week 20 becoming week 21. Right for anything slow. |
-| **At most once every *n*** | Said at most once per clock hour, day, or whatever you name. Right for a middle case: present, but not underfoot. |
+Each progression chooses its own pace under **Mentioned**:
 
-Two things override all three. A progression you have just **edited** is
-reported on the character's very next turn regardless — you changed
-something, and they should know. So is one a **custom tool** has just
-adjusted: a cannon that has this instant been re-armed announces itself
-immediately rather than waiting politely for the next hour to come round. And
-a progression that **crosses one of its own boundaries** — begins, or
-finishes — always says so on the turn it happens.
+| Setting | When the character is told | Good for |
+|---|---|---|
+| **every turn** | On each turn the character is prompted | Things measured in seconds or minutes |
+| **whenever the (unit) count changes** | Only when the whole count of the unit changes, for example week 20 becoming week 21 | Slow things |
+| **at most once every** (a number and seconds, minutes, hours, days or weeks) | At most once in each clock period you choose | Something that should be present but not constant |
 
-### The one small imprecision
+Some events override the pace:
 
-Cadence is worked out from the character's own last turn in that room, which
-is what lets the whole feature run without writing anything to disk on every
-turn. There is one consequence worth knowing: a character who is *prompted
-but says nothing* — a "nothing to add" pass — leaves no new turn behind, so
-an hourly progression may be mentioned once more inside the same hour on
-their next prompt.
+- A progression you just edited is reported on the character's next turn.
+- So is one that a custom tool just changed.
+- A progression that begins or finishes always says so on that turn.
 
-Over-reporting by at most one line, occasionally. That is the honest price of
-never writing to the database in the middle of composing a turn, and we
-thought it the better bargain.
+Quilltap works out the pace from the character's own last turn in that chat. A character who is prompted but says nothing, such as a "nothing to add" pass, leaves no new turn behind. An hourly progression may therefore be mentioned again within the same hour. This is harmless, and it avoids writing to the database in the middle of every turn.
 
-## Months And Years Are Averages
+## Before and After the Span
 
-Quilltap counts a month as 30.436875 days and a year as 365.2425 days — the
-mean lengths, not the calendar's own irregular ones. The arithmetic is then
-perfectly deterministic and wants no calendar at hand.
+Before it starts, the report says "(name): begins in (time)." After it ends, it says "(name): complete; (time) since it finished." These two wordings are fixed. A custom wording applies only while the progression is running.
 
-In practice you will never notice, save in one place: a progression that
-began on the 31st does not tick over on the 31st. "Eight months along" does
-not require calendar months to be a true and useful sentence, and it is
-rather more useful for being arrived at the same way every time.
+## Months and Years
+
+Quilltap counts a month as 30.436875 days and a year as 365.2425 days, which are the average lengths. A progression that began on the 31st does not change month on the 31st. The arithmetic is the same every time and needs no calendar.
 
 ## Amounts
 
-If your span *fills* something — a capacitor to one megajoule, a vat to two
-hundred litres, a magazine to thirty rounds — tick **It fills a measurable
-amount** and say what and how much. The report then carries the level
-alongside the percentage: *(0.2/1.0 MJ)*. The current amount is worked out
-from how far along the span is; you never store it, and it can never drift
-out of step with the clock.
+If the span fills something, such as a capacitor to one megajoule, a vat to 200 litres or a magazine to 30 rounds, tick **It fills a measurable amount** and fill in:
 
-## How It's Told
+- **Full amount.** The total.
+- **Unit** (up to 16 characters). For example MJ.
+- **Decimals.** How many decimal places to show, from 0 to 6.
 
-Leave the template blank and the wording composes itself from what you have
-already set — the description, the elapsed and remaining spans, the
-percentage if you asked for it, the amount if there is one.
+The report then shows the level next to the percentage, such as "(0.2/1.0 MJ)". Quilltap works out the current amount from the clock. You never store it.
 
-Fill it in and you have the sentence yourself:
+## Custom Wording
+
+Leave **How it's told** blank to use the default wording, which is built from your description, the elapsed and remaining time, the percentage and the amount. Or write your own sentence (up to 500 characters). For example:
 
 ```
 {{description}} You are {{elapsedWhole}} along; due in {{remaining}}.
 ```
 
-The pieces you may set into it:
-
 | Placeholder | What appears |
 |---|---|
-| `{{name}}` | the progression's name |
-| `{{description}}` | your sentence, or nothing at all |
-| `{{elapsed}}` | *20 weeks, 3 days* |
-| `{{elapsedWhole}}` | *20 weeks* |
-| `{{remaining}}` | the same, counting down |
-| `{{remainingWhole}}` | whole units only |
-| `{{percent}}` | a whole number, 0 to 100 |
-| `{{quantity}}` | *0.3/1.0 MJ*, or nothing |
-| `{{start}}` / `{{end}}` | the wall-clock date, with a time of day when the unit is finer than a day |
-| `{{increment}}` | the unit word — *week* |
+| `{{name}}` | The progression's name |
+| `{{description}}` | Your description, or nothing |
+| `{{elapsed}}` | For example "20 weeks, 3 days" |
+| `{{elapsedWhole}}` | For example "20 weeks" |
+| `{{remaining}}` | The same, counting down |
+| `{{remainingWhole}}` | Whole units only |
+| `{{percent}}` | A whole number from 0 to 100 |
+| `{{quantity}}` | For example "0.3/1.0 MJ", or nothing |
+| `{{start}}` and `{{end}}` | The date, with a time of day when the unit is smaller than a day, in the chat's time zone |
+| `{{increment}}` | The unit word, such as "week" |
 
-Write a placeholder we do not recognise and it is left standing in the
-sentence exactly as typed, which is a good deal kinder than opening a hole
-where a word should be: you can see at once which name you got wrong.
+If you write a placeholder Quilltap does not know, it stays in the sentence exactly as typed. That lets you see which name is wrong.
 
-Your wording covers the stretch while the thing is *running*. Before it
-starts and after it finishes, the report says so in its own brief words — *begins
-in 3 days*, *complete; 3 days since it finished* — which no template
-overrides, those two states being structurally different sentences.
+## Public or Private
 
-## What Pascal Can Do With Them
+A public progression is part of what other people can learn about the character. A private one is not. Progressions start out public.
 
-Progressions live inside your character's `metadata.json`, which is precisely
-the drawer [Pascal's custom tools](custom-tools.md) already have the key to.
-A tool may therefore:
+A public progression appears for others in plain third-person wording, never your description or custom wording:
 
-- **Ask after one.** `progress.cannon.complete`, `progress.cannon.percent`,
-  `progress.cannon.remainingMs`, and the rest.
-- **Be withheld until one finishes.** A `fire_cannon` tool gated on
-  `progress.cannon.complete` simply does not appear on the roster while the
-  gun is charging. The model is never told a withheld tool exists, so it
-  cannot be wheedled into firing early.
-- **Re-arm one.** On a successful roll, a tool may write a fresh beginning
-  and ending — `{{now}}` and `{{now}} + 600000` — and the character is told
-  about it on their very next turn.
-- **Create one nobody wrote.** A tool writing to an identifier no progression
-  answers to conjures a new one, sensibly furnished.
-- **Remove one**, when the curse is lifted and the countdown is moot.
+> *Pregnancy: 13 weeks, 1 day elapsed, 25 weeks, 6 days remaining.*
 
-The full grammar is in [Custom Tools](custom-tools.md) and
-[Pascal's Workbench](pascals-workbench.md).
+It is shown in places where others learn about the character: when the Host introduces a character joining a chat, in the identity card shown to whoever answers a Carina query (an inline question to another character) that this character asked, and when a tool looks up the character. A finished progression set to go quiet drops out of the public view at the same time it stops being reported to the character.
 
-## What The Model Cannot Do
+A private progression is reported to the character only. The card shows **private**, and the editor previews both versions.
 
-**It cannot set its own due date.** No tool exists for the model to call. It
-cannot start a progression, move an ending, or declare one complete. Only you
-— through this editor or the vault file — and Pascal's server-side rolls may
-touch them.
+A pregnancy at six months is obvious to everyone, so public suits it. A curse that lifts at the full moon may be a secret, so make it private.
 
-This is deliberate and it is the entire point. A model permitted to adjust
-its own countdown will adjust its own countdown, and the deterministic clock
-you installed to stop it guessing becomes one more thing it is guessing at.
+## Progressions and Custom Tools
 
-The one caveat, and it is the same caveat that has always applied: a
-character with **system transparency** may read and write files in their own
-vault through the ordinary document tools, and `metadata.json` is a file in
-their own vault. If that troubles you, do not grant transparency to a
-character carrying a progression that matters.
+Progressions are stored in the character's `metadata.json` file in their vault. [Custom tools](custom-tools.md) (tools you build in Pascal's Workbench) can read and change them. A tool can:
 
-## Hand-Editing The File
+- **Read one.** For example `progress.cannon.complete` or `progress.cannon.percent`. The other readable fields include `percent`, `elapsedMs`, `remainingMs`, `state`, `started` and `quantity`.
+- **Be hidden until a progression finishes.** A `fire_cannon` tool gated on `progress.cannon.complete` is not offered to the model while the cannon is charging. The model is never told the tool exists, so it cannot ask for it early.
+- **Re-arm one.** On a successful roll, a tool can write a new start and end, for example `{{now}}` and `{{now}} + 600000`. The character is told on the next turn.
+- **Create one.** Writing to an identifier that does not exist creates a new progression with sensible defaults.
+- **Remove one**, when it no longer matters.
 
-Progressions occupy one reserved key, `progressions`, inside the character
-vault's `metadata.json`. Every other key in that file remains entirely yours
-and is never validated; this one alone has a shape.
+The full details are in [Custom Tools](custom-tools.md) and [Pascal's Workbench](pascals-workbench.md).
+
+## What the Model Cannot Do
+
+The model has no tool to start a progression, move an end date or mark one complete. Only you, through the card or the vault file, and the server-side rolls of custom tools can change them. If a model could edit its own countdown, it would end up guessing at the clock again.
+
+There is one exception. A character with **System transparency** on can read and write files in their own vault with the document tools, and `metadata.json` is one of those files. If a progression matters to your story, do not give that character transparency. See [System Transparency](character-system-transparency.md).
+
+## Edit the File by Hand
+
+You can edit progressions directly in `metadata.json`. They are stored under one reserved key, `progressions`. Every other key in the file is yours and is never checked. This is the shape:
 
 ```json
 {
@@ -259,30 +176,40 @@ and is never validated; this one alone has a shape.
 }
 ```
 
-Point your editor at
-[`/schemas/qtap-progression.schema.json`](/schemas/qtap-progression.schema.json)
-and it will keep you honest about the shape.
+Notes for hand editing:
 
-Two courtesies if you edit by hand. Timestamps want a zone — `Z` or an offset
-— because a reading without one is not an instant and we decline to guess at
-one. And an entry edited by hand carries no `updatedAt`, so the change waits
-politely for the cadence rather than being announced on the next turn; add
-one yourself if you want it heard immediately.
+- `reportFrequency` is `turn`, `increment`, or a number plus `s`, `m`, `h`, `d` or `w` (for example `1h`).
+- `onComplete` is `keep` or `once`.
+- Times must be in ISO format with a zone: `Z` or an offset such as `+02:00`. A time with no zone is rejected.
+- An entry you edit by hand has no `updatedAt`, so the change waits for the normal pace instead of being announced on the next turn. Add an `updatedAt` time if you want it announced at once.
+- Point your editor at `/schemas/qtap-progression.schema.json` to check the shape.
 
-An entry we cannot read is **dropped, alone**. The rest of the character's
-progressions carry on, the character carries on, and the card names each entry
-it is skipping — one name or a dozen, set out plainly and separated by commas.
-A single mistyped date has never yet been worth losing a character over.
+An entry that cannot be read is skipped on its own. The other progressions and the character carry on, and the card lists the names of any skipped entries so you can fix them.
 
-## Related Topics
+## If Something Goes Wrong
 
-- [Editing Characters](character-editing.md) — the rest of the character's page
-- [Custom Tools](custom-tools.md) — reading and adjusting progressions from a tool
-- [Pascal's Workbench](pascals-workbench.md) — writing those tools
-- [Shared Character Vaults](shared-character-vaults.md) — where `metadata.json` lives
+**The character never mentions the progression.** Check the badge. A progression that has not begun says "begins in...". A completed one set to **say so once, then go quiet** stops after one mention. Also check **Mentioned**: a slow pace means long stretches of silence.
+
+**The character got the number wrong in their reply.** Quilltap supplies the correct number, but the model may still misquote it. Use a pace of **every turn** for something that matters, and use `{{elapsedWhole}}` or `{{remainingWhole}}` for simpler numbers.
+
+**It was mentioned twice in an hour.** See the note on pace above. A skipped turn can cause one extra mention.
+
+**The save fails.** The end must be after the start, the identifier must be well formed, and the character may carry at most 32.
+
+**The card says some entries could not be read.** Open `metadata.json` in the Scriptorium and correct the named entries. A date without a zone is the usual cause.
+
+**Add Progression is greyed out.** The character is archived, or already has 32.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora/:id?section=details")`
+
+## Related Pages
+
+- [Editing Characters](character-editing.md) — The rest of the character's page
+- [Custom Tools](custom-tools.md) — Read and change progressions from a tool
+- [Pascal's Workbench](pascals-workbench.md) — Build custom tools
+- [Shared Character Vaults](shared-character-vaults.md) — Where a character's `metadata.json` lives
+- [System Transparency](character-system-transparency.md) — Why a transparent character can edit their own file

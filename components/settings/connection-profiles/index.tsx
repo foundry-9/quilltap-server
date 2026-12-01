@@ -34,11 +34,11 @@ export default function ConnectionProfilesTab() {
   const [deleteConfirming, setDeleteConfirming] = useState<string | null>(null)
   const [autoConfiguringId, setAutoConfiguringId] = useState<string | null>(null)
 
-  // Trigger auto-association on mount (fire and forget)
+  // Trigger auto-association on mount (fire and forget). The callback is
+  // stable, so this runs once.
   useEffect(() => {
     triggerAutoAssociate()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire-and-forget once on mount; triggerAutoAssociate is a stable useCallback
-  }, [])
+  }, [triggerAutoAssociate])
 
   const handleModalSuccess = useCallback(() => {
     void refreshAfterSave()
@@ -104,7 +104,7 @@ export default function ConnectionProfilesTab() {
         <div className="qt-alert-warning mb-6">
           <p className="font-medium">No API keys found</p>
           <p className="qt-text-small">
-            Add an API key in the &quot;API Keys&quot; tab before creating a connection profile.
+            Add an API key on the Providers card, in the Connections group, before creating a connection profile.
           </p>
         </div>
       )}
@@ -114,7 +114,6 @@ export default function ConnectionProfilesTab() {
         profiles={profiles}
         cheapDefaultProfileId={cheapDefaultProfileId}
         providers={providers}
-        showForm={false}
         deleteConfirming={deleteConfirming}
         isDeleting={deleting}
         onEdit={openEdit}

@@ -798,6 +798,7 @@ CREATE TABLE "chats" (
   "runPausedAccumMs" INTEGER DEFAULT 0,    -- cumulative ms spent paused; wall-clock budget = (now - runStartedAt) - runPausedAccumMs (keeps runStartedAt as the token-window anchor)
   "runTurnsConsumed" INTEGER DEFAULT NULL,
   "runTokensConsumed" INTEGER DEFAULT NULL,
+  "runSpendUSD" REAL DEFAULT NULL,         -- added in 4.15 (add-autonomous-run-spend-v1): estimated USD spent in the current/most-recent run, priced from the run's llm_logs after each turn; compared to budgetEstimatedSpendCapUSD; reset to 0 at run start; maintained only while a spend cap is set
   "runMilestonesAnnounced" INTEGER DEFAULT 0, -- added in 4.6.1 (add-autonomous-run-milestones-v1): per-run bitmask of pacing nudges the Host has posted (bit 0 = halfway, bit 1 = near-end/10% remaining); reset to 0 at each run start
   "runDestructiveToolsAllowed" INTEGER DEFAULT 0,
   "budgetExcludeCacheHits" INTEGER DEFAULT 1, -- 1 = budget counts only billable cache-miss + output tokens; 0 = count every token incl. prompt-cache hits (added back from cacheUsage)
@@ -806,7 +807,16 @@ CREATE TABLE "chats" (
   "coreWhisperEnabled" INTEGER DEFAULT NULL,
   "coreWhisperInterval" INTEGER DEFAULT NULL,
   "turnSkippingEnabled" INTEGER DEFAULT NULL, -- added in 4.8 (add-turn-skipping-field-v1): "nothing to add" turn-skipping toggle. NULL = enabled (default); 0 = disabled.
-  "showThinking" INTEGER DEFAULT NULL          -- added in 4.6 (add-thinking-display-fields-v1): per-chat thinking-visibility override (tri-state). NULL = inherit global chat_settings.thinkingDisplay.defaultVisible; 0 = hide; 1 = show. DISPLAY ONLY.
+  "showThinking" INTEGER DEFAULT NULL,         -- added in 4.6 (add-thinking-display-fields-v1): per-chat thinking-visibility override (tri-state). NULL = inherit global chat_settings.thinkingDisplay.defaultVisible; 0 = hide; 1 = show. DISPLAY ONLY.
+  -- Added in 4.14.2 (split-profile-usage-counters-v1). With totalPromptTokens /
+  -- totalCompletionTokens / estimatedCostUSD / priceSource, the chat's usage
+  -- totals: every provider call made for the chat (turns, tool round-trips,
+  -- failover attempts, memory, titles, summaries, the classifier), counted by
+  -- accountLLMCall (lib/services/usage-accounting.service.ts) with $inc and
+  -- patch-only on this table. totalPromptTokens is uncached input; the cost
+  -- prices cache reads and writes at their own rates.
+  "totalCacheReadTokens" INTEGER DEFAULT 0,
+  "totalCacheWriteTokens" INTEGER DEFAULT 0
 );
 
 CREATE INDEX "idx_chats_chatType" ON "chats"("chatType");
@@ -844,6 +854,8 @@ once** — each open document surfaces as its own tab in the tabbed workspace
 (`chats.documentMode` is the coarse "any document open" flag). Inactive rows are
 retained as quick-reopen history. (Before 4.8 only one row per chat could be
 active.)
+
+`mountPoint` is set only for `scope = 'document_store'`, and holds **the store's id** (`recordedMountPoint`, `lib/chat-documents/store-ref.ts`) — never its name, which the operator may change. The name a person sees is looked up when the row is served (`mountPointName`, `storeNameLookup`). Rows written before ids were recorded, or carried in by a restore or an import of an older archive, hold the store's name instead; `reconcileChatDocumentStores` rewrites them to the id at boot and after restore and import (merging a chat's two rows for one document, since the unique index includes `mountPoint`), and reading stays tolerant in the meantime, because a row is resolved through `matchStoreRef`. Restore remaps the id with the stores (`ID_FIELDS`); import remaps it through `idMaps.mountPoints`, which is why chat documents are imported after the document stores.
 
 ### memory_extraction_cursors
 
@@ -1112,7 +1124,7 @@ CREATE TABLE "chat_messages" (
   "confirmationNotes" TEXT DEFAULT NULL,      -- Answer confirmation: cheap-LLM discrepancy explanation (badge hover text).
   "confirmationOriginalContent" TEXT DEFAULT NULL, -- Answer confirmation: pre-revision text retained for the logs when confirmationRevised.
   "storytellerBid" TEXT DEFAULT NULL,         -- Storyteller mode: JSON { roundId, tier: 'simple'|'lookup'|'act'|'destroy', plan, toolsNamed } — the bid this speaking turn carried out. A swipe copies it and re-rolls under the same plan. Part of the record (export, backup); never sent to a model. NULL on every other message. Added by add-storyteller-mode-v1.
-  "pascalMeta" TEXT DEFAULT NULL,             -- Pascal the Croupier (custom pseudo-tools): JSON { tool, toolTitle?, chipLabel?, definitionTier, definitionMountId, params, rollForm, notation?, raw, diceRolls?, value, state, outcomeIndex, metadataTested?, llm?, effects?, invokedBy, triggerPhrase?, callerParticipantId? } on systemSender='pascal' messages. `toolTitle` is the display title at roll time; absent on rows written before it existed, where readers fall back to `tool`. `chipLabel` is the definition's chipLabel template rendered at roll time — the per-run label the Salon chip and the bubble heading share; absent on older rows and unlabelled tools, where readers fall back to `toolTitle`, then `tool`. `metadataTested` records the keys the winning row consulted at their roll-time values. `llm` records an LLM consult when the definition declared one: { ok, output, prompt, reason?, provider?, model? } — output is the model's trimmed answer, or the author's errorMessage when the consult failed (`reason` holds the technical cause). `effects` records the side effects the run applied, in order: [{ target, previous?, next, tier? }] — the raw target as written ('state.encounter.count' / 'metadata.lockpick'), the prior value when there was one, what was written, and (state targets only) which tier the write landed in; absent when the run declared or applied none. A wardrobe effect records one entry per change that landed, with target 'wardrobe.wear' / 'wardrobe.take_off' / 'wardrobe.clear_slot', `previous` the character's EquippedSlots before the change, and `next` = { item?: { id, title }, slot?, slotsAffected, effect: 'layered' | 'replaced' | 'removed' | 'cleared', slots } (the slots after it; `item` absent on clear_slot). An Inventory effect records one entry per object that landed, with target 'inventory.equip' / 'inventory.unequip' / 'inventory.pick_up', `previous` the character's equipped object ids before the gesture, and `next` = { item: { id, title }, created?, equipped } (the ids after it; `created` marks an instance the gesture made). `invokedBy` is 'llm' (a model's `run_custom`), 'user' (the operator's popup) or 'trigger' (a trigger phrase said in the chat, with the phrase as written in `triggerPhrase`). The Salon body shows none of it — the bubble stays the author's message; this column carries the audit. The server-side roll record — authoritative, so a model cannot fudge a failure into a success (nor its recorded consequences). NULL on every non-Pascal message. `intervention` (operator intervention, 4.11) records a run the operator changed while it was held: { resolvedAt, decision: 'deal', changed: [field keys], dealt: { params, raw, diceRolls?, value, outcomeIndex, state, message, chipLabel?, toolTitle?, visibility, announcer, llm?, effects? }, reasks?, staleAnswer? } — the top-level fields stay the run as announced; absent on runs never held or let stand as rolled; operator-facing only, never read by a model-facing path. Added by add-pascal-message-meta-v1; chipLabel/effects/triggerPhrase/intervention ride the JSON column with no migration.
+  "pascalMeta" TEXT DEFAULT NULL,             -- Pascal the Croupier (custom pseudo-tools): JSON { tool, toolTitle?, chipLabel?, definitionTier, definitionMountId, params, rollForm, notation?, raw, diceRolls?, value, state, outcomeIndex, metadataTested?, llm?, effects?, invokedBy, triggerPhrase?, callerParticipantId? } on systemSender='pascal' messages. `toolTitle` is the display title at roll time; absent on rows written before it existed, where readers fall back to `tool`. `chipLabel` is the definition's chipLabel template rendered at roll time — the per-run label the Salon chip and the bubble heading share; absent on older rows and unlabelled tools, where readers fall back to `toolTitle`, then `tool`. `metadataTested` records the keys the winning row consulted at their roll-time values. `llm` records an LLM consult when one ran: { ok, output, prompt, reason?, provider?, model?, research? } — output is the model's trimmed answer, or the author's errorMessage when the consult failed (`reason` holds the technical cause); `research` = { reach: 'chat' | 'instance', toolsExecuted } marks an answer that was researched (the definition's `llm.research`), and `prompt` stays the author's rendered prompt (the full request, with the conversation it read, is in the LLM log, type `CUSTOM_TOOL_RESEARCH`). `llm` is absent on a tool with no `llm` block and on a run that posed no consult because nothing in it would have read the answer. `effects` records the side effects the run applied, in order: [{ target, previous?, next, tier? }] — the raw target as written ('state.encounter.count' / 'metadata.lockpick'), the prior value when there was one, what was written, and (state targets only) which tier the write landed in; absent when the run declared or applied none. A wardrobe effect records one entry per change that landed, with target 'wardrobe.wear' / 'wardrobe.take_off' / 'wardrobe.clear_slot', `previous` the character's EquippedSlots before the change, and `next` = { item?: { id, title }, slot?, slotsAffected, effect: 'layered' | 'replaced' | 'removed' | 'cleared', slots } (the slots after it; `item` absent on clear_slot). An Inventory effect records one entry per object that landed, with target 'inventory.equip' / 'inventory.unequip' / 'inventory.pick_up', `previous` the character's equipped object ids before the gesture, and `next` = { item: { id, title }, created?, equipped } (the ids after it; `created` marks an instance the gesture made). A log line records one entry with target 'log' and `next` = { id, message }. A filing (a `file` effect) records one entry per document written, with target 'file.project' / 'file.character' / 'file.general' and `next` the document's published `qtap://` address (it names the store, never `self`); a filing that was skipped or failed records nothing. `invokedBy` is 'llm' (a model's `run_custom`), 'user' (the operator's popup) or 'trigger' (a trigger phrase said in the chat, with the phrase as written in `triggerPhrase`). The Salon body shows none of it — the bubble stays the author's message; this column carries the audit. The server-side roll record — authoritative, so a model cannot fudge a failure into a success (nor its recorded consequences). NULL on every non-Pascal message. `intervention` (operator intervention, 4.11) records a run the operator changed while it was held: { resolvedAt, decision: 'deal', changed: [field keys], dealt: { params, raw, diceRolls?, value, outcomeIndex, state, message, chipLabel?, toolTitle?, visibility, announcer, llm?, effects? }, reasks?, staleAnswer? } — the top-level fields stay the run as announced; absent on runs never held or let stand as rolled; operator-facing only, never read by a model-facing path. Added by add-pascal-message-meta-v1; chipLabel/effects/triggerPhrase/intervention/llm.research ride the JSON column with no migration.
   "routeTrail" TEXT DEFAULT NULL              -- Message route trail: JSON [{ profileId, profileName, provider, modelName, via, outcome, trigger?, evidence?, profileKind?, detail? }] — every profile tried for this turn, in the order tried. `via` says how the profile came to be asked ('primary' | 'retry' | 'concierge' | 'understudy' | 'tier-pick'); `outcome` is 'answered' | 'failed' (fell over on its own) | 'refused' (declined on content grounds); `trigger` is the fallback engine's failure class ('auth' | 'rate-limit' | 'network' | 'model-missing' | 'provider-error' | 'empty-response' | 'moderation-refusal'), absent on the entry that answered; `evidence` says how a refusal was established ('typed-error' — the plugin threw a moderation rejection — 'provider-code', 'finish-reason' and 'message-pattern' — the provider said so, by code, stop reason or wording — or 'inferred' from an empty body on a Concierge-flagged turn); `profileKind` is 'image' when the entry names an image profile (absent = a connection profile); `detail` is a short reason capped at 200 chars, never the full error body. The last entry always agrees with this row's provider/modelName, which stay authoritative for who answered. NULL on every message whose turn had no failure (nearly all of them — a one-entry trail would say nothing provider/modelName do not). Besides assistant turns, image-bearing rows carry an image trail when a picture was refused on the way: the TOOL row of a generate_image call and the Lantern / Aurora announcement (written by generateImageWithConciergeFailover). JSON only — no schema migration. Added by add-route-trail-message-column-v1.
 );
 
@@ -1196,13 +1208,13 @@ CREATE TABLE "chat_settings" (
   "avatarDisplayMode" TEXT DEFAULT 'ALWAYS',
   "avatarDisplayStyle" TEXT DEFAULT 'CIRCULAR',
   "tagStyles" TEXT DEFAULT '{}',
-  "cheapLLMSettings" TEXT DEFAULT '{}', -- JSON { strategy, userDefinedProfileId, defaultCheapProfileId, fallbackToLocal, embeddingProvider, allowCheapFallback, outfitSelectionProfileId (4.13: the Green Room's opening-outfit profile, null = the cheap LLM) }
+  "cheapLLMSettings" TEXT DEFAULT '{}', -- JSON { strategy, userDefinedProfileId, defaultCheapProfileId, fallbackToLocal, allowCheapFallback, outfitSelectionProfileId (4.13: the Green Room's opening-outfit profile, null = the cheap LLM) }
   "imageDescriptionProfileId" TEXT,
   "uncensoredImageDescriptionProfileId" TEXT, -- DEPRECATED in 4.10: no longer read; moved to conciergeSettings.uncensoredVisionProfileId by add-concierge-settings-v1. Column retained until a housekeeping migration drops it. (Added in 4.4 by add-uncensored-image-description-profile-field-v1.)
   "defaultRoleplayTemplateId" TEXT,
   "themePreference" TEXT DEFAULT '{}',
-  "sidebarWidth" INTEGER DEFAULT 256,
   "defaultTimestampConfig" TEXT DEFAULT '{}',
+  "timezone" TEXT DEFAULT NULL,           -- added in 4.15 (add-chat-settings-timezone-v1): instance default IANA time zone for chat timestamps, the memory calendar and transcript exports; NULL = none (fall back to QUILLTAP_TIMEZONE, then the server's zone). Set from the Time Zone settings card.
   "memoryCascadePreferences" TEXT DEFAULT '{}',
   "tokenDisplaySettings" TEXT DEFAULT '{}',
   "contextCompressionSettings" TEXT DEFAULT '{}',
@@ -1220,6 +1232,7 @@ CREATE TABLE "chat_settings" (
   "composerEmoji" INTEGER DEFAULT 1, -- added in 4.8.2 (add-composer-emoji-field-v1): governs the `:` emoji typeahead on Salon composer + Document Mode rich editor; the toolbar's emoji picker is NOT gated by it
   "composerUnicode" INTEGER DEFAULT 1, -- added in 4.8.2 (add-composer-unicode-field-v1): governs the `\` Unicode typeahead on Salon composer + Document Mode rich editor; the toolbar's symbol picker is NOT gated by it
   "composerSlashCommands" INTEGER DEFAULT 1, -- added in 4.11 (add-composer-slash-commands-field-v1): governs the `/` slash-command menu in the Salon composer (never Document Mode); the gutter buttons and the sidebar's Run Tool are NOT gated by it
+  "composerDocReferences" INTEGER DEFAULT 1, -- added in 4.15 (add-composer-doc-references-field-v1): governs the `#` document menu on Salon composer + Document Mode rich editor; only the typed trigger is gated — a reference already in the text still renders as a chip and still reaches the model on send
   "impersonationVoiceMode" TEXT DEFAULT 'off', -- added in 4.10 (impersonation-voice-mode-v1, replacing the 4.10-dev INTEGER impersonationVoiceRewrite, which it translated 1 → 'ask' and dropped): what happens to a line typed while impersonating a character (the chats.impersonatingParticipantIds overlay). 'off' posts it as typed; 'ask' opens the review dialog on the draft with no model call, and the operator sends it as written or asks for a restatement; 'always' opens the dialog and starts the restatement by that character's own model at once. Never fires for a controlledBy:'user' seat; the dialog can always send the draft as written. Nothing extra is persisted — a restatement's audit trail is its llm_logs row (taskType `impersonation-voice-rewrite`).
   "textReplacementsEnabled" INTEGER DEFAULT 1, -- added in 4.6 (add-text-replacements-enabled-field-v1): master switch for the Layer 1.5 text-replacement plugin; rule list lives in text_replacement_rules
   "autonomousRoomSettings" TEXT DEFAULT '{}', -- added in 4.6 (add-autonomous-rooms-fields-v1): user-level defaults for autonomous rooms { dailyTokenBudget, defaultFreshnessWindowMs, visibilityDefault, destructiveToolPolicy }
@@ -1283,10 +1296,6 @@ CREATE TABLE "connection_profiles" (
   "allowWebSearch" INTEGER DEFAULT 0,
   "useNativeWebSearch" INTEGER DEFAULT 0,
   "tags" TEXT DEFAULT '[]',
-  "totalTokens" INTEGER DEFAULT 0,
-  "totalPromptTokens" INTEGER DEFAULT 0,
-  "totalCompletionTokens" INTEGER DEFAULT 0,
-  "messageCount" INTEGER DEFAULT 0,
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
   "isDangerousCompatible" INTEGER DEFAULT 0,
@@ -1329,7 +1338,27 @@ CREATE TABLE "connection_profiles" (
   -- history. 0 = never elide. Eliding rewrites the history part-way up, which
   -- re-writes a provider prompt cache from that point. Read it only through
   -- resolveToolResultVerbatimTurns() (lib/llm/connection-profile-utils.ts).
-  "toolResultVerbatimTurns" INTEGER DEFAULT 3
+  "toolResultVerbatimTurns" INTEGER DEFAULT 3,
+  -- Usage ledgers (4.14.2, split-profile-usage-counters-v1), replacing the
+  -- old totalTokens / totalPromptTokens / totalCompletionTokens /
+  -- messageCount. One call = one provider request, failed ones included.
+  -- "chat" is a conversation's own answers (llm_logs types CHAT_MESSAGE and
+  -- TOOL_CONTINUATION); "automatic" is everything else. Prompt tokens are the
+  -- uncached input; cache reads and writes are counted apart, so the four
+  -- token figures never overlap. Written only by accountLLMCall
+  -- (lib/services/usage-accounting.service.ts) via $inc, and patch-only, so a
+  -- whole-row update never rewinds them. Field list: PROFILE_USAGE_COUNTER_FIELDS
+  -- (lib/llm/profile-usage.ts).
+  "chatCallCount" INTEGER DEFAULT 0,
+  "chatPromptTokens" INTEGER DEFAULT 0,
+  "chatCompletionTokens" INTEGER DEFAULT 0,
+  "chatCacheReadTokens" INTEGER DEFAULT 0,
+  "chatCacheWriteTokens" INTEGER DEFAULT 0,
+  "automaticCallCount" INTEGER DEFAULT 0,
+  "automaticPromptTokens" INTEGER DEFAULT 0,
+  "automaticCompletionTokens" INTEGER DEFAULT 0,
+  "automaticCacheReadTokens" INTEGER DEFAULT 0,
+  "automaticCacheWriteTokens" INTEGER DEFAULT 0
 );
 
 CREATE INDEX "idx_connection_profiles_createdAt" ON "connection_profiles" ("createdAt" DESC);
@@ -1492,6 +1521,8 @@ CREATE UNIQUE INDEX "idx_folders_userId_projectId_path"
 A folder's identity is `(userId, projectId, path)`, and the UNIQUE index enforces one row per identity. `projectId` is nullable — general (non-project) files carry NULL — and SQLite treats every NULL as distinct in a UNIQUE index, so it is coalesced to `''` to make "no project" a single value; same reason as the `doc_mount_folders` index below.
 
 The index arrived in 4.9.0 (migration `collapse-duplicate-folders-v1`, which first collapses each group down to its oldest row and repoints any `parentFolderId` naming a discarded one). Before it, every writer hand-rolled `findByPath` → `create`, which is neither atomic across concurrent background jobs nor able to tell a failed read from an absent folder, and the machine-written paths (`/character-avatars/`, `/story-backgrounds/`) accumulated a row per generated image — bug 114. **All folder creation for a path that may already exist now goes through `FoldersRepository.ensureByPath`**, which resolves a constraint violation to the winning row. `folders.parentFolderId` is the only column in this database that references `folders.id`; `files` locates its folder by `folderPath` + `projectId`, not by id.
+
+**No request path reads this table any longer.** The `/api/v1/files/folders` routes went with the legacy file browser (refactor 4.12 browser family, phase 5); the Files page browses the Quilltap Uploads store, whose folders are `doc_mount_folders` rows. The table is kept, not dropped: the `files/` watcher and the story-background job still write it through `ensureByPath`, and backup, restore, export, import and "delete all data" still carry it.
 
 ### help_docs
 
@@ -1723,7 +1754,7 @@ CREATE TABLE "background_jobs" (
   "type" TEXT NOT NULL,
   "status" TEXT DEFAULT 'PENDING',
   "payload" TEXT DEFAULT '{}',
-  "priority" INTEGER DEFAULT 0,
+  "priority" INTEGER DEFAULT 0,                   -- a lane from lib/background-jobs/job-lanes.ts: 400 foreground, 300 indexing, 200 conversation, 100 backfill
   "attempts" INTEGER DEFAULT 0,
   "maxAttempts" INTEGER DEFAULT 3,
   "lastError" TEXT,
@@ -1739,6 +1770,8 @@ CREATE INDEX "idx_background_jobs_scheduledAt" ON "background_jobs" ("scheduledA
 CREATE INDEX "idx_background_jobs_status" ON "background_jobs" ("status");
 CREATE INDEX "idx_background_jobs_userId" ON "background_jobs" ("userId");
 ```
+
+`priority` is a lane value, written only by `newJobRow` (`lib/background-jobs/queue-service.ts`). The claimer orders by `priority DESC, createdAt ASC`. The column default of 0 is never used by an insert; a queued row holding any value that is not a lane (one an older build wrote) is re-ranked when the dispatcher starts.
 
 ### embedding_profiles
 
@@ -1856,7 +1889,7 @@ CREATE TABLE "plugin_configs" (
   "userId" TEXT NOT NULL,
   "pluginName" TEXT NOT NULL,
   "config" TEXT NOT NULL,
-  "enabled" INTEGER,
+  "enabled" INTEGER,                     -- the operator's on/off choice from Settings > Plugins; NULL = no choice, use the manifest's enabledByDefault. Written by persistPluginEnablement, read at plugin load by applyStoredPluginEnablement (lib/plugins/enablement.ts)
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
   UNIQUE("userId", "pluginName")
@@ -2065,9 +2098,9 @@ CREATE TABLE sqlite_stat4(tbl, idx, neq, nlt, ndlt, sample);
 
 ## Mount Index Database Schema (`quilltap-mount-index.db`)
 
-This database uses the same encryption mechanism as the main database — the same pepper, unwrapped from the same `quilltap.dbkey`. Foreign keys are **enabled** (unlike the LLM logs DB).
+This database uses the same encryption mechanism as the main database — the same pepper, unwrapped from the same `quilltap.dbkey`. Foreign-key enforcement is switched **on** for the read-write connection (unlike the LLM logs DB), but that only matters where a table declares one.
 
-Tables are auto-created on first access by their respective repositories via `CREATE TABLE IF NOT EXISTS`.
+Tables are auto-created on first access by their respective repositories via `CREATE TABLE IF NOT EXISTS`. **Most of them carry no foreign keys.** Tables backed by a Zod schema (`doc_mount_points`, `doc_mount_folders`, `doc_mount_files`, `doc_mount_file_links`, `doc_mount_chunks`, `doc_mount_documents`, `project_doc_mount_links`, `group_doc_mount_links`) are minted by the schema translator (`generateDDL`, `lib/database/schema-translator.ts`), which emits no `REFERENCES` clause; the `REFERENCES … ON DELETE CASCADE` shown in the blocks below exists only on tables the pre-4.5 `add-doc-mount-file-links` migration built. `doc_mount_blobs` has no Zod schema and its repository creates it with its `fileId` foreign key. Nothing may rely on a cascade: a link and everything hanging from it leave through `removeLinkTx` / `removeLinksTx` (`doc-mount-file-links.repository.ts`), which delete chunks, payload and content rows explicitly (#189).
 
 ### doc_mount_points
 
@@ -2075,6 +2108,7 @@ Tables are auto-created on first access by their respective repositories via `CR
 CREATE TABLE IF NOT EXISTS "doc_mount_points" (
   "id" TEXT PRIMARY KEY,
   "name" TEXT NOT NULL,
+  "formerNames" TEXT NOT NULL DEFAULT '[]',  -- JSON string[]: names the store used to carry, oldest first
   "basePath" TEXT NOT NULL DEFAULT '',
   "mountType" TEXT NOT NULL DEFAULT 'filesystem',
   "storeType" TEXT NOT NULL DEFAULT 'documents',
@@ -2106,7 +2140,9 @@ CREATE UNIQUE INDEX "idx_doc_mount_points_name_nocase" ON "doc_mount_points" ("n
 
 **`name` uniqueness (case-insensitive):** store names form one case-insensitive namespace — no two stores may share a name, even in different casing, because a name is an address (`qtap://` authorities, every doc tool's `mount_point`). `DocMountPointsRepository.create` / `update` refuse a name another store holds with `MountPointNameTakenError` (the mount-points routes answer 409); callers that want a free name pick one with `nextUniqueMountPointName` (` (N)` suffix). The unique NOCASE index is the backstop: `ensureMountPointNameUniqueIndex` (`lib/database/repositories/mount-index-case-repair.ts`) runs on every table init, first suffixing any surviving collisions with `repairMountPointNameCollisions` (keep-oldest wins), then (re)creating the index. NOCASE folds ASCII only; the JS checks fold the rest. A backup restore picks a free name for each incoming store before inserting it.
 
-**Character-vault names** (`lib/mount-index/store-names.ts`, applied by `reconcileStoreNames` in `reconcile-store-names.ts`): the store a character's `characterDocumentMountPointId` names is called `<Name> Character Vault` (live characters sharing a name: the holder of the plain name, else the older character, keeps it; each other namesake takes the lowest free ` (N)`). A vault-shaped name is recognised with any number of trailing ` (N)` suffixes. A `storeType = 'character'` store no character points at, still carrying a vault-shaped name, is retired to `<Name> Version <createdAt as YYYY-MM-DDTHHMMSSZ> Store` — unless a character with no vault bears that name, since `ensureCharacterVault` may adopt it. The reconcile runs at boot (after the character-vault backfill), at the end of a restore and a `.qtap` import, and from `CharactersRepository` on create, rename and delete. It is parent-only and renames in one two-phase transaction so a swap of names never trips the index. The mount-points rename route refuses to rename a live vault (409): rename the character instead.
+**Renames and `formerNames`:** a store is identified by `id`; its `name` is an address people and models type, and the operator may change it. Nothing persisted names a store by `name` — `chat_documents.mountPoint`, workspace tabs, search results, scenario sources, console context, link tables and settings all hold the id. What cannot be rewritten is text already written: a `qtap://Old Name/…` address in a chat message or a document, a `mount_point` a character remembers. So a store keeps the names it gave up in `formerNames`, and `matchStoreRef` (`lib/mount-index/store-ref.ts`) — the one function that decides which store a reference means — tries the current name, then the id, then a former name. Three rules (`planFormerNames`, `store-names.ts`) keep that fallback from guessing: a name some store holds now is nobody's former name; a former name belongs to one store, the last to give it up; a store's own name is not among its former names. They are applied by the only writers of the column — `DocMountPointsRepository.create` (strips the new name from every other store, keeps only incoming former names no store holds or held), `update` (a rename goes to `renameStores`; a caller's `formerNames` is ignored) and `renameStores` (one transaction, two-phase so names can swap, former names re-planned for every store; also the repair when called with no renames). `name` and `formerNames` are patch-only fields, so a whole-row status write can never rewind a rename. `repairMountPointNameCollisions` is the one other writer of `name`: a collision loser's old name is still held by the keeper, so it is nobody's former name. The column is added by in-repo `ALTER TABLE` on first access; a backup carries it as JSON text (`coerceDocMountPointRow`), a `.qtap` export as the optional `formerNames` array. A grep-test (`store-ref-chokepoint.test.ts`) keeps a second reference matcher and a second rename from appearing.
+
+**Character-vault names** (`lib/mount-index/store-names.ts`, applied by `reconcileStoreNames` in `reconcile-store-names.ts`): the store a character's `characterDocumentMountPointId` names is called `<Name> Character Vault` (live characters sharing a name: the holder of the plain name, else the older character, keeps it; each other namesake takes the lowest free ` (N)`). A vault-shaped name is recognised with any number of trailing ` (N)` suffixes. A `storeType = 'character'` store no character points at, still carrying a vault-shaped name, is retired to `<Name> Version <createdAt as YYYY-MM-DDTHHMMSSZ> Store` — unless a character with no vault bears that name, since `ensureCharacterVault` may adopt it. The reconcile runs at boot (after the character-vault backfill), at the end of a restore and a `.qtap` import, and from `CharactersRepository` on create, rename and delete. It is parent-only and renames through `renameStores`, so a swap of names never trips the index and a vault that follows its character through a rename still answers to its old name. The mount-points rename route refuses to rename a live vault (409): rename the character instead.
 
 ### doc_mount_folders
 
@@ -2193,11 +2229,11 @@ CREATE INDEX IF NOT EXISTS "idx_doc_mount_file_links_linkGroupId"
 
 One row per visible location of a file (i.e. the hard link). Multiple link rows may point at the same `doc_mount_files` row, meaning the same bytes appear at multiple `(mountPointId, relativePath)` tuples. Per-consumer extraction state (conversion lifecycle, extracted text, chunk count) lives here so two consumers hard-linking the same content can re-extract or re-caption independently.
 
-**`linkGroupId` is what makes a hard link a hard link — a shared `fileId` is not.** Content rows are addressed by sha256, so two *unrelated* documents with byte-identical content (an empty file, a boilerplate header) land on one `doc_mount_files` row by coincidence; in the field a single row was shared by 36 character vaults. A write must fork those apart, and it does: `linkDocumentContent` / `linkBlobContent` find-or-create a content row for the new sha and repoint the written link at it. Links carrying the same non-null `linkGroupId` were instead linked *deliberately* (`docs link` → `linkFile` → `bindLinkGroup`), and for those the same write fans the new `fileId` out to every group member (`fanOutGroupFileId`), giving POSIX write-through: edit either path, both change. `docs copy` deliberately does **not** bind a group — a copy shares a deduped content row until the first write and then goes its own way. Per-link metadata (`description`, `extractedText`) is never fanned out; only the bytes are shared. Chunks are keyed by `linkId`, so `reindexLinkGroupSiblings` (`lib/mount-index/link-groups.ts`) rebuilds each sibling's chunk set on the parent process after the write commits. `deleteWithGC` NULLs the group once a single member is left — a group of one is not a link.
+**`linkGroupId` is what makes a hard link a hard link — a shared `fileId` is not.** Content rows are addressed by sha256, so two *unrelated* documents with byte-identical content (an empty file, a boilerplate header) land on one `doc_mount_files` row by coincidence; in the field a single row was shared by 36 character vaults. A write must fork those apart, and it does: `linkDocumentContent` / `linkBlobContent` find-or-create a content row for the new sha and repoint the written link at it. Links carrying the same non-null `linkGroupId` were instead linked *deliberately* (`docs link` → `linkFile` → `bindLinkGroup`), and for those the same write fans the new `fileId` out to every group member (`fanOutGroupFileId`), giving POSIX write-through: edit either path, both change. `docs copy` deliberately does **not** bind a group — a copy shares a deduped content row until the first write and then goes its own way. Per-link metadata (`description`, `extractedText`) is never fanned out; only the bytes are shared. Chunks are keyed by `linkId`, so `reindexLinkGroupSiblings` (`lib/mount-index/link-groups.ts`) rebuilds each sibling's chunk set on the parent process after the write commits. `removeLinkTx` (behind `deleteWithGC` and every other link delete) NULLs the group once a single member is left — a group of one is not a link.
 
-Whenever a write repoints a link, the content row it abandoned is collected if nothing else references it (`gcOrphanedFileRow`, shared with `deleteWithGC`). The payload rows in `doc_mount_documents` / `doc_mount_blobs` are deleted explicitly rather than left to `ON DELETE CASCADE`, because that FK only exists on databases whose tables came from `add-doc-mount-file-links-v1` — tables generated from the Zod schema carry no foreign keys at all. Before this landed the abandoned rows were never collected on the write path, and the `add-doc-mount-link-groups-v1` migration sweeps up the backlog.
+Whenever a write repoints a link, the content row it abandoned is collected if nothing else references it (`gcOrphanedFileRow`, shared with `removeLinkTx`). The payload rows in `doc_mount_documents` / `doc_mount_blobs` are deleted explicitly rather than left to `ON DELETE CASCADE`, because that FK only exists on databases whose tables came from `add-doc-mount-file-links-v1` — tables generated from the Zod schema carry no foreign keys at all. Before this landed the abandoned rows were never collected on the write path, and the `add-doc-mount-link-groups-v1` migration sweeps up the backlog.
 
-The UNIQUE index on `(mountPointId, relativePath COLLATE NOCASE)` enforces "one file per location" **case-insensitively** — `Notes.md` and `notes.md` are the same location, matching the `LOWER()`-based path lookups. Upserts are case-preserving: a database-store write addressed in a different casing updates the existing row and keeps its stored `relativePath`/`fileName`; filesystem-scan writes (`linkFilesystemFile`) instead adopt the on-disk casing, since disk is the source of truth there. `ensureLinkNocaseUniqueIndex` (`lib/database/repositories/mount-index-case-repair.ts`) runs on every table init — effectively every startup — as a double-check against out-of-band edits: it scans for case-colliding rows unconditionally (the newer is renamed `stem (N).ext`) and recreates the index unless a genuine `UNIQUE … NOCASE` definition is already present under that name; the legacy case-sensitive `idx_doc_mount_file_links_mp_path` is dropped on the way. Same ASCII-only NOCASE caveat as the folders index: non-ASCII case-variants are caught by the JS scan at startup and by the write chokepoints, not by the index. Deleting a link via `DocMountFileLinksRepository.deleteWithGC` cascades to chunks (FK), and if it was the last link for its file the file row and its payload get dropped. `sweepOrphanedFiles()` is the defense-in-depth GC for writers that bypass the helper.
+The UNIQUE index on `(mountPointId, relativePath COLLATE NOCASE)` enforces "one file per location" **case-insensitively** — `Notes.md` and `notes.md` are the same location, matching the path lookups, which all compare through `pathEquals` (`lib/database/repositories/doc-mount-link-projection.ts`: `relativePath = ? COLLATE NOCASE`, the only form this index can serve). The joined link + file row those lookups return is one projection, `LINK_FILE_COLUMNS` with `mapLinkFileRow`, in the same file. Upserts are case-preserving: a database-store write addressed in a different casing updates the existing row and keeps its stored `relativePath`/`fileName`; filesystem-scan writes (`linkFilesystemFile`) instead adopt the on-disk casing, since disk is the source of truth there. `ensureLinkNocaseUniqueIndex` (`lib/database/repositories/mount-index-case-repair.ts`) runs on every table init — effectively every startup — as a double-check against out-of-band edits: it scans for case-colliding rows unconditionally (the newer is renamed `stem (N).ext`) and recreates the index unless a genuine `UNIQUE … NOCASE` definition is already present under that name; the legacy case-sensitive `idx_doc_mount_file_links_mp_path` is dropped on the way. Same ASCII-only NOCASE caveat as the folders index: non-ASCII case-variants are caught by the JS scan at startup and by the write chokepoints, not by the index. Every link delete goes through `removeLinkTx` / `removeLinksTx` (`deleteWithGC` runs one in a transaction; the store cascade's `emptyStore` / `deleteStoreCascade` the bulk form): the link's chunks are deleted explicitly, a hard-link group left with one member is dissolved, and if it was the last link for its file the file row and its payload go through `gcOrphanedFileRow`. A grep-test (`__tests__/unit/lib/mount-index/delete-path-chokepoint.test.ts`) keeps raw `DELETE FROM doc_mount_*` to the links repository, the cascade and the orphan reaper. `sweepOrphanedFiles()` is the defense-in-depth GC for content rows no link references, through the same collector.
 
 **`lastModified` and `createdAt` are per-location and may be caller-supplied.** `LinkDocumentInput` / `LinkBlobInput` take optional `lastModified` (honoured on INSERT and UPDATE) and `createdAt` (INSERT only); `setLinkTimestamps(linkId, …)` moves them without touching bytes. Every ordinary writer omits both and gets `now` — the one caller that supplies them is the document-store sync (`lib/mount-index/sync/`), which must be able to make a link carry the mtime of the file on disk, or the two sides never stop copying to each other. `updatedAt` is the row's own audit column and always moves to `now`; it is not the file's mtime. `descriptionUpdatedAt` is the caption's clock, and the sync uses it as the `<file>.description.md` sidecar's mtime.
 
@@ -2209,22 +2245,26 @@ The three `allow*` columns are the per-document policy, derived from a markdown 
 
 ### doc_mount_chunks
 
+What the schema translator emits on a fresh install (no foreign keys):
+
 ```sql
-CREATE TABLE IF NOT EXISTS "doc_mount_chunks" (
-  "id" TEXT PRIMARY KEY,
-  "linkId" TEXT NOT NULL REFERENCES "doc_mount_file_links"("id") ON DELETE CASCADE,
-  "mountPointId" TEXT NOT NULL REFERENCES "doc_mount_points"("id"),
-  "chunkIndex" INTEGER NOT NULL,
+CREATE TABLE "doc_mount_chunks" (
+  "id" TEXT PRIMARY KEY NOT NULL,
+  "linkId" TEXT NOT NULL,               -- doc_mount_file_links.id; no FK
+  "mountPointId" TEXT NOT NULL,         -- doc_mount_points.id, denormalized; no FK
+  "chunkIndex" REAL NOT NULL,
   "content" TEXT NOT NULL,
-  "tokenCount" INTEGER NOT NULL,
+  "tokenCount" REAL NOT NULL,
   "headingContext" TEXT,
-  "embedding" BLOB,
+  "embedding" TEXT,                     -- declared TEXT, holds a BLOB (registered blob column)
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL
 );
 ```
 
-Chunks are keyed by **linkId**, not by fileId — every hard link to a file maintains its own chunk + embedding set so consumers can re-extract independently. **The foreign keys above are present only on tables the pre-4.5 `add-doc-mount-file-links` migration built; tables created by the schema translator carry none (#189).** Nothing may rely on the cascade: a link delete drops its chunks explicitly (`deleteWithGC`, `clearMountLinks`), and `reapOrphanedStoreChildren` collects chunks whose link is gone. The `embedding` column stores quantized vectors (see "Embedding BLOB format" in the main-DB section; same codec as `conversation_chunks.embedding`). `mountPointId` is denormalized off the link row for fast per-mount queries.
+An instance whose table the pre-4.5 `add-doc-mount-file-links` migration built has `FOREIGN KEY ("linkId") REFERENCES "doc_mount_file_links" ("id") ON DELETE CASCADE` instead; nothing depends on which shape a database has.
+
+Chunks are keyed by **linkId**, not by fileId — every hard link to a file maintains its own chunk + embedding set so consumers can re-extract independently. **No cascade collects them (#189).** A link delete drops its chunks explicitly (`removeLinkTx` / `removeLinksTx`), emptying a store also drops any chunk still filed under its `mountPointId`, and `reapOrphanedStoreChildren` collects, at boot and in the daily sweep, chunks whose link is gone. That matters because semantic search (`findAllWithEmbeddingsByMountPointIds`) selects chunks by `mountPointId` with no join to the links, so a stranded chunk keeps answering. The `embedding` column stores quantized vectors (see "Embedding BLOB format" in the main-DB section; same codec as `conversation_chunks.embedding`). `mountPointId` is denormalized off the link row for fast per-mount queries.
 
 ### project_doc_mount_links
 
@@ -2305,7 +2345,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "idx_doc_mount_documents_fileId"
   ON "doc_mount_documents" ("fileId");
 ```
 
-Text content for database-backed files. Content-addressable: one document row per `doc_mount_files` row (UNIQUE on `fileId`). Per-link metadata (relativePath, fileName, folderId, lastModified) lives on `doc_mount_file_links` — multiple hard links may reference the same document. Cascade off `doc_mount_files` reaps the document when the last link goes away. `contentSha256` mirrors `doc_mount_files.sha256` for sanity.
+Text content for database-backed files. Content-addressable: one document row per `doc_mount_files` row (UNIQUE on `fileId`). Per-link metadata (relativePath, fileName, folderId, lastModified) lives on `doc_mount_file_links` — multiple hard links may reference the same document. When the last link goes away `gcOrphanedFileRow` deletes the document explicitly (the generated table has no foreign key to cascade from). `contentSha256` mirrors `doc_mount_files.sha256` for sanity.
 
 ### doc_mount_blobs
 

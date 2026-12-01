@@ -58,6 +58,11 @@ import { buildTools, streamMessage } from '@/lib/services/chat-message/streaming
 import { processToolCalls, detectToolCallsInResponse } from '@/lib/services/chat-message/tool-execution.service'
 import { resolveInlineBrahmaConnectionProfile } from '../inline-profile'
 import { resolveBrahmaMaxAgentTurns } from '../turn-budget'
+import { listAgentRuns, __resetAgentRunsForTests } from '@/lib/agent-runs/registry'
+import { encodeFrame } from '@/lib/chat/stream-frames'
+
+// The agent-run registry is real; only its announcements are stubbed.
+jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 
 const MOCK_PROFILE = {
   id: 'conn-1',
@@ -194,6 +199,70 @@ describe('runBrahmaQuery', () => {
       expect(result.answer).toContain('2-turn budget')
       expect(result.answer).toContain('rows: 7')
     }
+  })
+})
+
+describe('runBrahmaQuery — the agent run', () => {
+  afterEach(() => __resetAgentRunsForTests())
+
+  it('shows Brahma at work in the asking chat while the query runs, and not after', async () => {
+    let during: ReturnType<typeof listAgentRuns> = []
+    jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+      during = listAgentRuns('c1')
+      yield { content: 'Tables: foo, bar.' }
+      yield { done: true, rawResponse: {} }
+    } as never)
+
+    await runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'what tables exist?' })
+
+    expect(during).toHaveLength(1)
+    expect(during[0]).toMatchObject({ scope: 'c1', kind: 'brahma', actor: 'Brahma' })
+    expect(listAgentRuns('c1')).toEqual([])
+  })
+
+  it('runs its tools through the run\'s controller and encoder, and logs its reasoning', async () => {
+    let afterTools: ReturnType<typeof listAgentRuns> = []
+    jest
+      .mocked(streamMessage)
+      .mockImplementationOnce(async function* () {
+        yield { reasoningContent: 'I should count the tables.' }
+        yield { done: true, rawResponse: { tool: true } }
+      } as never)
+      .mockImplementationOnce(async function* () {
+        afterTools = listAgentRuns('c1')
+        yield { content: 'Two tables.' }
+        yield { done: true, rawResponse: {} }
+      } as never)
+    jest
+      .mocked(detectToolCallsInResponse)
+      .mockReturnValueOnce([{ name: 'run_sql', arguments: { sql: 'select 1' }, callId: 'c1' }] as never)
+      .mockReturnValueOnce([] as never)
+    jest.mocked(processToolCalls).mockImplementationOnce(async (calls, _context, controller, encoder) => {
+      controller.enqueue(
+        encodeFrame(encoder, {
+          kind: 'toolsDetected',
+          names: calls.map((c) => c.name),
+          arguments: calls.map((c) => c.arguments),
+        }),
+      )
+      return { toolMessages: [{ toolName: 'run_sql', success: true, content: 'rows', callId: 'c1' }], generatedImagePaths: [] } as never
+    })
+
+    await runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'q' })
+
+    expect(afterTools[0].reasoning).toBe('I should count the tables.')
+    expect(afterTools[0].toolCalls).toEqual([{ name: 'run_sql', arguments: { sql: 'select 1' }, pending: true }])
+  })
+
+  it('ends the run when the query fails', async () => {
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { done: true, rawResponse: {} }
+    } as never)
+
+    const result = await runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'q' })
+
+    expect(result.ok).toBe(false)
+    expect(listAgentRuns('c1')).toEqual([])
   })
 })
 

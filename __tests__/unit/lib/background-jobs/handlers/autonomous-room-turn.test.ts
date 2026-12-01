@@ -1,5 +1,7 @@
 import {
   handleAutonomousRoomTurn,
+  checkBudget,
+  computeBudgetProgress,
   computeAutonomousContextCap,
   DEFAULT_AUTONOMOUS_TARGET_TURNS,
   MIN_AUTONOMOUS_CONTEXT_TOKENS,
@@ -14,6 +16,7 @@ import {
 } from '@/lib/chat/turn-manager'
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary'
+import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -42,6 +45,9 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 jest.mock('@/lib/chat/context-summary', () => ({
   checkAndGenerateSummaryIfNeeded: jest.fn(),
 }))
+jest.mock('@/lib/services/cost-estimation.service', () => ({
+  estimateRunSpendUSD: jest.fn(),
+}))
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockHandleSendMessage = handleSendMessage as jest.MockedFunction<typeof handleSendMessage>
@@ -50,6 +56,7 @@ const mockCalculateTurnStateFromHistory = calculateTurnStateFromHistory as jest.
 const mockLoadRoomCharacters = loadRoomCharacters as jest.MockedFunction<typeof loadRoomCharacters>
 const mockEnqueueAutonomousRoomTurn = enqueueAutonomousRoomTurn as jest.MockedFunction<typeof enqueueAutonomousRoomTurn>
 const mockCheckAndGenerateSummaryIfNeeded = checkAndGenerateSummaryIfNeeded as jest.MockedFunction<typeof checkAndGenerateSummaryIfNeeded>
+const mockEstimateRunSpendUSD = estimateRunSpendUSD as jest.MockedFunction<typeof estimateRunSpendUSD>
 
 /**
  * Build a child-style repository proxy that simulates the readonly-DB +
@@ -90,7 +97,8 @@ const createBufferedRepos = (initial: {
       },
       llmLogs: {
         getTotalTokenUsageForRun: jest.fn(async () => ({ totalTokens: 0 })),
-        getTotalTokenUsageSince: jest.fn(async () => ({ totalTokens: 0 })),
+        getUsageByModelForRun: jest.fn(async () => []),
+        getAutonomousTokenUsageSince: jest.fn(async () => ({ totalTokens: 0 })),
       },
       characters: {
         findById: jest.fn(async (id: string) => ({ id, name: `Char-${id}` })),
@@ -162,6 +170,7 @@ beforeEach(() => {
   mockCalculateTurnStateFromHistory.mockReturnValue({} as never)
   mockSelectNextSpeaker.mockReturnValue({ nextSpeakerId: 'p1', reason: 'next', cycleComplete: false } as never)
   mockEnqueueAutonomousRoomTurn.mockResolvedValue('job-next')
+  mockEstimateRunSpendUSD.mockResolvedValue({ spendUSD: 0, unpricedModels: [] })
 })
 
 describe('handleAutonomousRoomTurn — counter bookkeeping', () => {
@@ -550,7 +559,7 @@ describe('handleAutonomousRoomTurn — pacing milestones', () => {
       chatId: 'chat-1',
     })
     repos.chatSettings.findByUserId = jest.fn(async () => ({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } })) as never
-    repos.llmLogs.getTotalTokenUsageSince = jest.fn(async () => ({ totalTokens: 9_500 })) as never
+    repos.llmLogs.getAutonomousTokenUsageSince = jest.fn(async () => ({ totalTokens: 9_500 })) as never
     mockGetRepositories.mockReturnValue(repos as never)
 
     await handleAutonomousRoomTurn(baseJob() as never)
@@ -705,6 +714,66 @@ describe('handleAutonomousRoomTurn — grace turn on budget exhaustion', () => {
     expect(graceMessages(state.messageAdds as never)).toHaveLength(0)
     expect(state.chatUpdates.filter((u) => u.runState === 'budgetExhausted')).toHaveLength(1)
     expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+  })
+})
+
+describe('spend cap (issue #374)', () => {
+  const NOW = Date.parse('2026-05-26T16:10:00.000Z')
+  const noDaily = { dailyTokenBudget: null, dailyTokensSpent: 0 }
+
+  it('checkBudget exhausts the run once the run spend reaches the cap', () => {
+    const under = baseChat({ budgetEstimatedSpendCapUSD: 1, runSpendUSD: 0.99 }) as unknown as ChatMetadataBase
+    const at = baseChat({ budgetEstimatedSpendCapUSD: 1, runSpendUSD: 1 }) as unknown as ChatMetadataBase
+
+    expect(checkBudget(under, NOW, noDaily)).toEqual({ exhausted: false })
+    expect(checkBudget(at, NOW, noDaily)).toEqual({ exhausted: true, nextState: 'budgetExhausted', reason: 'spend' })
+  })
+
+  it('checkBudget ignores spend when the room has no cap, and reads a missing counter as zero', () => {
+    const noCap = baseChat({ runSpendUSD: 500 }) as unknown as ChatMetadataBase
+    const noCounter = baseChat({ budgetEstimatedSpendCapUSD: 1 }) as unknown as ChatMetadataBase
+
+    expect(checkBudget(noCap, NOW, noDaily)).toEqual({ exhausted: false })
+    expect(checkBudget(noCounter, NOW, noDaily)).toEqual({ exhausted: false })
+  })
+
+  it('computeBudgetProgress counts the spend cap as a binding limit', () => {
+    const chat = baseChat({ budgetMaxTurns: 100, budgetEstimatedSpendCapUSD: 2 }) as unknown as ChatMetadataBase
+
+    expect(computeBudgetProgress(chat, 10, 0, NOW, { budget: null, spent: 0 }, 1.5)).toEqual({ fraction: 0.75, binding: 'spend' })
+    // Five-argument calls (the port harness) mean no spend: turns bind.
+    expect(computeBudgetProgress(chat, 10, 0, NOW, { budget: null, spent: 0 })).toEqual({ fraction: 0.1, binding: 'turns' })
+  })
+
+  it('prices the run after a turn, records the spend and ends the run when it passes the cap', async () => {
+    // Near-end already announced (bit 2), so reaching the cap ends at once.
+    const { state, repos } = createBufferedRepos({
+      chat: baseChat({ budgetEstimatedSpendCapUSD: 1, runSpendUSD: 0.4, runMilestonesAnnounced: 2 }),
+      jobId: 'job-1',
+      chatId: 'chat-1',
+    })
+    mockGetRepositories.mockReturnValue(repos as never)
+    mockEstimateRunSpendUSD.mockResolvedValue({ spendUSD: 1.25, unpricedModels: [] })
+
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    expect(repos.llmLogs.getUsageByModelForRun).toHaveBeenCalledWith('run-A')
+    expect(state.chatUpdates.some((u) => u.runSpendUSD === 1.25)).toBe(true)
+    const ends = state.chatUpdates.filter((u) => u.runState === 'budgetExhausted')
+    expect(ends).toHaveLength(1)
+    expect(ends[0].runStateMessage).toBe('budget:spend')
+    expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+  })
+
+  it('does not price the run for a room with no spend cap', async () => {
+    const { state, repos } = createBufferedRepos({ chat: baseChat(), jobId: 'job-1', chatId: 'chat-1' })
+    mockGetRepositories.mockReturnValue(repos as never)
+
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    expect(repos.llmLogs.getUsageByModelForRun).not.toHaveBeenCalled()
+    expect(mockEstimateRunSpendUSD).not.toHaveBeenCalled()
+    expect(state.chatUpdates.some((u) => 'runSpendUSD' in u)).toBe(false)
   })
 })
 

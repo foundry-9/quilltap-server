@@ -19,6 +19,7 @@ import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureMountPointNameUniqueIndex } from './mount-index-case-repair';
+import { cleanFormerNames, foldStoreName, planFormerNames } from '@/lib/mount-index/store-names';
 
 /**
  * Thrown when a create or rename would give a store a name another store
@@ -34,6 +35,33 @@ export class MountPointNameTakenError extends Error {
       `A document store named "${holder.name}" already exists. Names are matched without regard to case — please choose a different name.`,
     );
     this.name = 'MountPointNameTakenError';
+  }
+}
+
+/** One store's new name, for {@link DocMountPointsRepository.renameStores}. */
+export interface MountPointRename {
+  id: string;
+  to: string;
+}
+
+/**
+ * What `create` takes: a store row without the fields the repository mints.
+ * `formerNames` is optional — a restore or an import may carry a store's
+ * history in; everything else starts with none.
+ */
+export type NewDocMountPoint = Omit<DocMountPoint, 'id' | 'createdAt' | 'updatedAt' | 'formerNames'> & {
+  formerNames?: string[];
+};
+
+/** Parse the `formerNames` column as raw SQL reads it (JSON text). */
+function parseFormerNamesColumn(raw: unknown): string[] {
+  if (Array.isArray(raw)) return cleanFormerNames(raw);
+  if (typeof raw !== 'string' || raw === '') return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? cleanFormerNames(parsed) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -78,6 +106,14 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
       logger.info('Migrated doc_mount_points: added storeType column');
     }
 
+    // Migration: add formerNames, the names a store used to carry, so an
+    // address written before a rename still reaches it. Existing stores start
+    // with none.
+    if (!columns.some(c => c.name === 'formerNames')) {
+      db.exec(`ALTER TABLE "${this.collectionName}" ADD COLUMN "formerNames" TEXT NOT NULL DEFAULT '[]'`);
+      logger.info('Migrated doc_mount_points: added formerNames column');
+    }
+
     // Store names form one case-insensitive namespace (a name is an address
     // in qtap:// URIs and every doc tool). Repair any surviving collisions,
     // then keep the unique index in place. Runs every init; a no-op scan when
@@ -90,33 +126,151 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   // ============================================================================
 
   /**
+   * A store's name and its former names change only through `create`,
+   * `update` and `renameStores`. Every other write here is a whole-row
+   * `_update` built from a snapshot read a moment earlier (a scan status, a
+   * stats refresh), and must never carry a stale name back over a rename.
+   */
+  protected override patchOnlyFields(): readonly string[] {
+    return ['name', 'formerNames'];
+  }
+
+  /**
    * Create a store. Refuses a name another store already holds, ignoring case
    * ({@link MountPointNameTakenError}); a caller that wants a free name picks
    * one with `nextUniqueMountPointName` first.
+   *
+   * The new name stops being any other store's former name (the holder of a
+   * name always wins the address), and former names the row carries in are
+   * kept only where no store holds or used to hold them.
    */
-  async create(
-    data: Omit<DocMountPoint, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountPoint> {
-    await this.assertNameFree(data.name, null);
-    return this._create(data, options);
+  async create(data: NewDocMountPoint, options?: CreateOptions): Promise<DocMountPoint> {
+    const all = await this.findAll();
+    this.assertNameFreeAmong(all, data.name, null);
+
+    const taken = foldStoreName(data.name);
+    const claimed = new Set<string>([taken]);
+    for (const mp of all) {
+      claimed.add(foldStoreName(mp.name));
+      for (const former of mp.formerNames ?? []) claimed.add(foldStoreName(former));
+    }
+    const formerNames = cleanFormerNames(data.formerNames).filter((name) => !claimed.has(foldStoreName(name)));
+
+    for (const mp of all) {
+      const held = mp.formerNames ?? [];
+      const kept = held.filter((name) => foldStoreName(name) !== taken);
+      if (kept.length === held.length) continue;
+      logger.debug('A new document store takes a name another used to carry', {
+        name: data.name,
+        formerHolderId: mp.id,
+      });
+      await this._update(mp.id, { formerNames: kept } as Partial<DocMountPoint>);
+    }
+
+    return this._create({ ...data, formerNames }, options);
   }
 
-  /** Update a store. A rename is refused when another store holds the name. */
+  /**
+   * Update a store. A rename is refused when another store holds the name,
+   * and goes through {@link renameStores}, which records the name given up.
+   * `formerNames` is the repository's to keep: a caller's copy is ignored.
+   */
   async update(id: string, data: Partial<DocMountPoint>): Promise<DocMountPoint | null> {
-    if (data.name !== undefined) await this.assertNameFree(data.name, id);
-    return this._update(id, data);
+    const { formerNames: _repositoryKept, name, ...rest } = data;
+    if (name === undefined) return this._update(id, rest as Partial<DocMountPoint>);
+
+    const existing = await this.findById(id);
+    if (!existing) return this._update(id, rest as Partial<DocMountPoint>);
+    if (name !== existing.name) await this.renameStores([{ id, to: name }]);
+    return Object.keys(rest).length > 0 ? this._update(id, rest as Partial<DocMountPoint>) : this.findById(id);
+  }
+
+  /**
+   * Rename stores, and keep every store's former names in step — the one
+   * write of `doc_mount_points.name` after a store exists. An operator's
+   * rename is one entry; the naming reconcile passes its whole plan.
+   *
+   * One transaction, in two phases (every renamed row to a placeholder, then
+   * to its final name), so stores may swap names without tripping the unique
+   * name index. Throws {@link MountPointNameTakenError}, changing nothing,
+   * when a rename would leave two stores with one name. A rename of a store
+   * that no longer exists is skipped.
+   *
+   * With no renames it still brings the former names in line with the rules
+   * in `store-names.ts`, which is how the reconcile repairs rows that drifted.
+   */
+  async renameStores(renames: ReadonlyArray<MountPointRename>): Promise<void> {
+    const db = await this.ensureRawDb();
+    const now = this.getCurrentTimestamp();
+
+    db.transaction(() => {
+      const rows = db.prepare(`SELECT "id", "name", "formerNames" FROM "${this.collectionName}"`).all() as Array<{
+        id: string;
+        name: string;
+        formerNames: unknown;
+      }>;
+      const stored = new Map(rows.map((row) => [row.id, row.formerNames]));
+      const stores = rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        formerNames: parseFormerNamesColumn(row.formerNames),
+      }));
+
+      const known = new Set(stores.map((store) => store.id));
+      const applicable = renames.filter((rename) => known.has(rename.id));
+      const finalName = new Map(stores.map((store) => [store.id, store.name]));
+      for (const rename of applicable) finalName.set(rename.id, rename.to);
+      for (const rename of applicable) {
+        const wanted = foldStoreName(rename.to);
+        for (const [otherId, otherName] of finalName) {
+          if (otherId === rename.id || foldStoreName(otherName) !== wanted) continue;
+          logger.warn('Refused a document-store name another store holds', {
+            name: rename.to,
+            mountPointId: rename.id,
+            holderId: otherId,
+          });
+          throw new MountPointNameTakenError(rename.to, { id: otherId, name: otherName });
+        }
+      }
+
+      const setName = db.prepare(`UPDATE "${this.collectionName}" SET "name" = ?, "updatedAt" = ? WHERE "id" = ?`);
+      for (const rename of applicable) setName.run(`__renaming__ ${rename.id}`, now, rename.id);
+      for (const rename of applicable) setName.run(rename.to, now, rename.id);
+
+      // The plan reports a list that differs from the parsed one; a column
+      // holding anything but that list as JSON (unparseable text, a null) is
+      // rewritten too.
+      const former = planFormerNames(stores, applicable);
+      for (const store of stores) {
+        if (!former.has(store.id) && stored.get(store.id) !== JSON.stringify(store.formerNames)) {
+          former.set(store.id, store.formerNames);
+        }
+      }
+      const setFormerNames = db.prepare(
+        `UPDATE "${this.collectionName}" SET "formerNames" = ?, "updatedAt" = ? WHERE "id" = ?`,
+      );
+      for (const [storeId, list] of former) setFormerNames.run(JSON.stringify(list), now, storeId);
+
+      logger.debug('Document stores renamed', {
+        renamed: applicable.length,
+        skipped: renames.length - applicable.length,
+        formerNameListsChanged: former.size,
+      });
+    })();
   }
 
   /** The store, other than `exceptId`, that holds this name (ignoring case), if any. */
   async findNameHolder(name: string, exceptId: string | null): Promise<DocMountPoint | null> {
-    const needle = name.trim().toLowerCase();
-    const all = await this.findAll();
-    return all.find((mp) => mp.id !== exceptId && mp.name.trim().toLowerCase() === needle) ?? null;
+    return this.nameHolderAmong(await this.findAll(), name, exceptId);
   }
 
-  private async assertNameFree(name: string, exceptId: string | null): Promise<void> {
-    const holder = await this.findNameHolder(name, exceptId);
+  private nameHolderAmong(all: DocMountPoint[], name: string, exceptId: string | null): DocMountPoint | null {
+    const needle = foldStoreName(name);
+    return all.find((mp) => mp.id !== exceptId && foldStoreName(mp.name) === needle) ?? null;
+  }
+
+  private assertNameFreeAmong(all: DocMountPoint[], name: string, exceptId: string | null): void {
+    const holder = this.nameHolderAmong(all, name, exceptId);
     if (holder) {
       logger.warn('Refused a document-store name another store holds', {
         name,

@@ -1,6 +1,7 @@
 'use client'
 
 import { useReducer, useCallback } from 'react'
+import type { ExistingProfileRef } from './profile-plan'
 
 // ============================================================================
 // Types
@@ -80,12 +81,6 @@ export interface ImageConfig {
 
 export type TestStatus = 'pending' | 'testing' | 'success' | 'error'
 
-export interface CreatedProfileIds {
-  connectionProfileId?: string
-  embeddingProfileId?: string
-  imageProfileId?: string
-}
-
 export interface WizardState {
   currentStep: WizardStep
   availableProviders: ProviderInfo[]
@@ -98,9 +93,24 @@ export interface WizardState {
   embeddingConfig: EmbeddingConfig | null
   imageConfig: ImageConfig | null
   testResults: Record<string, TestStatus>
-  createdProfileIds: CreatedProfileIds
   saving: boolean
   error: string | null
+  /**
+   * Settings mode only: the profiles each part was preloaded from, so Save can
+   * keep or update them instead of creating duplicates (#268).
+   */
+  existingProfiles: {
+    chat?: ExistingProfileRef
+    cheap?: ExistingProfileRef
+    embedding?: ExistingProfileRef
+    image?: ExistingProfileRef
+  }
+  /** Settings mode only: names already taken, per profile kind. */
+  takenProfileNames: {
+    connection: string[]
+    embedding: string[]
+    image: string[]
+  }
 }
 
 // ============================================================================
@@ -112,6 +122,8 @@ export type WizardAction =
   | { type: 'SET_AVAILABLE_PROVIDERS'; providers: ProviderInfo[] }
   | { type: 'TOGGLE_PROVIDER'; providerId: string }
   | { type: 'SET_API_KEY'; providerId: string; entry: ApiKeyEntry }
+  /** The key or base URL was edited after validating: it must be validated again (#332). */
+  | { type: 'INVALIDATE_API_KEY'; providerId: string }
   | { type: 'SET_BASE_URL'; providerId: string; url: string }
   | { type: 'SET_AVAILABLE_MODELS'; providerId: string; models: string[] }
   | { type: 'SET_CHAT_CONFIG'; config: Partial<ChatConfig> }
@@ -119,7 +131,6 @@ export type WizardAction =
   | { type: 'SET_EMBEDDING_CONFIG'; config: EmbeddingConfig | null }
   | { type: 'SET_IMAGE_CONFIG'; config: ImageConfig | null }
   | { type: 'SET_TEST_RESULT'; key: string; status: TestStatus }
-  | { type: 'SET_CREATED_PROFILE_IDS'; ids: Partial<CreatedProfileIds> }
   | { type: 'SET_SAVING'; saving: boolean }
   | { type: 'SET_ERROR'; error: string | null }
   | { type: 'LOAD_EXISTING_CONFIG'; state: Partial<WizardState> }
@@ -140,9 +151,10 @@ export const INITIAL_WIZARD_STATE: WizardState = {
   embeddingConfig: null,
   imageConfig: null,
   testResults: {},
-  createdProfileIds: {},
   saving: false,
   error: null,
+  existingProfiles: {},
+  takenProfileNames: { connection: [], embedding: [], image: [] },
 }
 
 // ============================================================================
@@ -184,7 +196,32 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
       const selectedProviders = isSelected
         ? state.selectedProviders.filter((id) => id !== action.providerId)
         : [...state.selectedProviders, action.providerId]
-      return { ...state, selectedProviders }
+      if (!isSelected) return { ...state, selectedProviders }
+      // Deselecting: nothing may still point at the removed provider, or Save
+      // would create its profiles anyway (#331).
+      const removed = action.providerId
+      return {
+        ...state,
+        selectedProviders,
+        chatConfig:
+          state.chatConfig.provider === removed ? { provider: '', model: '' } : state.chatConfig,
+        cheapConfig:
+          state.cheapConfig.provider === removed
+            ? { strategy: 'PROVIDER_CHEAPEST' }
+            : state.cheapConfig,
+        embeddingConfig:
+          state.embeddingConfig?.provider === removed ? null : state.embeddingConfig,
+        imageConfig: state.imageConfig?.provider === removed ? null : state.imageConfig,
+      }
+    }
+
+    case 'INVALIDATE_API_KEY': {
+      const entry = state.apiKeys[action.providerId]
+      if (!entry?.validated) return state
+      return {
+        ...state,
+        apiKeys: { ...state.apiKeys, [action.providerId]: { ...entry, validated: false } },
+      }
     }
 
     case 'SET_API_KEY':
@@ -193,11 +230,15 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         apiKeys: { ...state.apiKeys, [action.providerId]: action.entry },
       }
 
-    case 'SET_BASE_URL':
+    case 'SET_BASE_URL': {
+      // An emptied field means "no URL", not an empty-string URL.
+      const { [action.providerId]: _previous, ...rest } = state.baseUrls
+      void _previous
       return {
         ...state,
-        baseUrls: { ...state.baseUrls, [action.providerId]: action.url },
+        baseUrls: action.url ? { ...rest, [action.providerId]: action.url } : rest,
       }
+    }
 
     case 'SET_AVAILABLE_MODELS':
       return {
@@ -223,12 +264,6 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
         testResults: { ...state.testResults, [action.key]: action.status },
       }
 
-    case 'SET_CREATED_PROFILE_IDS':
-      return {
-        ...state,
-        createdProfileIds: { ...state.createdProfileIds, ...action.ids },
-      }
-
     case 'SET_SAVING':
       return { ...state, saving: action.saving }
 
@@ -241,6 +276,20 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
     default:
       return state
   }
+}
+
+// ============================================================================
+// Derived state
+// ============================================================================
+
+/** The selected providers that have a capability, in selection order. */
+export function providersWithCapability(
+  state: Pick<WizardState, 'selectedProviders' | 'availableProviders'>,
+  capability: 'chat' | 'embeddings' | 'imageGeneration',
+): ProviderInfo[] {
+  return state.selectedProviders
+    .map((id) => state.availableProviders.find((p) => p.id === id))
+    .filter((p): p is ProviderInfo => p !== undefined && p.capabilities[capability])
 }
 
 // ============================================================================
@@ -266,33 +315,11 @@ export function useProviderWizardState() {
     }
   }, [currentStepIndex])
 
-  const goTo = useCallback((step: WizardStep) => {
-    dispatch({ type: 'SET_STEP', step })
-  }, [])
-
   const canGoBack = currentStepIndex > 0
-  const canGoNext = currentStepIndex < WIZARD_STEPS.length - 1
-  const isFirstStep = currentStepIndex === 0
   const isLastStep = currentStepIndex === WIZARD_STEPS.length - 1
 
   /** Check if at least one selected provider has chat capability */
-  const hasValidChatProvider = state.selectedProviders.some((id) => {
-    const provider = state.availableProviders.find((p) => p.id === id)
-    return provider?.capabilities.chat
-  })
-
-  /** Get providers filtered by capability */
-  const getProvidersWithCapability = useCallback(
-    (capability: 'chat' | 'embeddings' | 'imageGeneration') => {
-      return state.selectedProviders
-        .map((id) => state.availableProviders.find((p) => p.id === id))
-        .filter(
-          (p): p is ProviderInfo =>
-            p !== undefined && p.capabilities[capability]
-        )
-    },
-    [state.selectedProviders, state.availableProviders]
-  )
+  const hasValidChatProvider = providersWithCapability(state, 'chat').length > 0
 
   /** Check if all selected providers have validated API keys (or don't need them) */
   const allKeysValidated = state.selectedProviders.every((id) => {
@@ -306,14 +333,10 @@ export function useProviderWizardState() {
     dispatch,
     goNext,
     goBack,
-    goTo,
     canGoBack,
-    canGoNext,
-    isFirstStep,
     isLastStep,
     currentStepIndex,
     hasValidChatProvider,
-    getProvidersWithCapability,
     allKeysValidated,
   }
 }

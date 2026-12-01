@@ -44,7 +44,7 @@ export const NATIVE_TOOL_RULES = `1. **Never narrate tool use as a substitute fo
  * does not recall; a roleplay character may fill the gap with detail that
  * fits everything established, except what {{user}} said or did.
  *
- * Design of record: docs/developer/features/roleplay-character-latitude.md §5.3
+ * Design of record: docs/developer/features/complete/roleplay-character-latitude.md §5.3
  */
 export const RECALL_RULE: Readonly<Record<ToolRulesVariant, string>> = {
   assistant: `6. **Recalling past events — never invent specifics.** When asked about a past event or a specific detail that is not in your current recall, use \`search\` (pass \`since\`/\`until\` when a time period is mentioned), then \`read_conversation\` on the source conversation from the results, and answer from what you find. If the search lists conversations from that period, read the likeliest one with \`read_conversation\` before answering. Only if it finds nothing and lists no conversation from that period, say you don't recall — never invent dates, places, or details.`,

@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { triggerDownload } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
+import { useShare } from '@/hooks/useShare'
 import type { ImageData, Character, EntityType, CharacterGalleryLink } from '../types'
 
 interface UseImageActionsReturn {
@@ -15,24 +16,25 @@ interface UseImageActionsReturn {
   setAsAvatar: (entityType: EntityType, entityId: string) => Promise<void>
   handleDownload: () => Promise<void>
   handleCopyToClipboard: () => Promise<void>
+  /** Whether this picture can go to the share sheet here; hide the control when false. */
+  canShare: boolean
+  /** Share the picture. `source` is the pressed control, which the share menu opens under. */
+  handleShare: (source?: Element | null) => Promise<void>
   handleSaveToGallery: () => Promise<void>
   savingToGallery: boolean
   updateCharacterGalleryLinks: (links: CharacterGalleryLink[]) => void
-  setCharacters: (characters: Character[]) => void
 }
 
 export function useImageActions(
   image: ImageData,
   characters: Character[],
   onAvatarSet?: () => void
-): Omit<UseImageActionsReturn, 'setCharacters'> & {
-  setCharacters: (fn: (prev: Character[]) => Character[]) => void
-} {
+): UseImageActionsReturn {
   const [characterGalleryLinks, setCharacterGalleryLinks] = useState<CharacterGalleryLink[]>([])
   const [savingToGalleryFor, setSavingToGalleryFor] = useState<Set<string>>(new Set())
   const [settingAvatar, setSettingAvatar] = useState<Set<string>>(new Set())
-  const [internalCharacters, setInternalCharacters] = useState<Character[]>(characters)
   const [savingToGallery, setSavingToGallery] = useState(false)
+  const share = useShare()
 
   const updateCharacterGalleryLinks = useCallback((links: CharacterGalleryLink[]) => {
     setCharacterGalleryLinks(links)
@@ -58,7 +60,7 @@ export function useImageActions(
         }
 
         const data = await response.json()
-        const character = internalCharacters.find((c) => c.id === characterId)
+        const character = characters.find((c) => c.id === characterId)
 
         setCharacterGalleryLinks((prev) => [
           ...prev,
@@ -81,7 +83,7 @@ export function useImageActions(
         })
       }
     },
-    [image.id, image.linkId, internalCharacters]
+    [image.id, image.linkId, characters]
   )
 
   const removeFromCharacterGallery = useCallback(
@@ -140,13 +142,6 @@ export function useImageActions(
           throw new Error(data.error || 'Failed to set avatar')
         }
 
-        // Update local state
-        setInternalCharacters((prev) =>
-          prev.map((char) =>
-            char.id === entityId ? { ...char, defaultImageId: image.id } : char
-          )
-        )
-
         showSuccessToast('Set as avatar for character')
         onAvatarSet?.()
       } catch (error) {
@@ -183,7 +178,8 @@ export function useImageActions(
       const response = await fetch('/api/v1/photos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileId: image.id }),
+        // An album picture has no FileEntry; save it by its link (#260).
+        body: JSON.stringify(image.linkId ? { linkId: image.linkId } : { fileId: image.id }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
@@ -197,7 +193,7 @@ export function useImageActions(
     } finally {
       setSavingToGallery(false)
     }
-  }, [image.id])
+  }, [image.id, image.linkId])
 
   const handleCopyToClipboard = useCallback(async () => {
     try {
@@ -212,6 +208,18 @@ export function useImageActions(
     }
   }, [image.id, image.url, image.filepath])
 
+  const canShare = share.canShareFile(image.filename, image.mimeType)
+  const { shareFile } = share
+
+  const handleShare = useCallback(
+    async (source?: Element | null) => {
+      const filepath = image.url || image.filepath
+      const src = filepath.startsWith('/') ? filepath : `/${filepath}`
+      await shareFile({ url: src, filename: image.filename, mimeType: image.mimeType }, source)
+    },
+    [shareFile, image.url, image.filepath, image.filename, image.mimeType]
+  )
+
   return {
     characterGalleryLinks,
     savingToGalleryFor,
@@ -221,9 +229,10 @@ export function useImageActions(
     setAsAvatar,
     handleDownload,
     handleCopyToClipboard,
+    canShare,
+    handleShare,
     handleSaveToGallery,
     savingToGallery,
     updateCharacterGalleryLinks,
-    setCharacters: setInternalCharacters,
   }
 }

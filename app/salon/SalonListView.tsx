@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import Link from 'next/link'
+import { EmptyStatePanel } from '@/components/ui/EmptyState'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
@@ -10,11 +11,11 @@ import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { ImportWizard } from '@/components/import/import-wizard'
 import { ChatCard } from '@/components/chat/ChatCard'
-import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
 import {
   confirmAndDeleteChat,
+  confirmAndReextractChatMemories,
   transformSalonChatToCardData,
   type SalonChatShape,
 } from '@/lib/chat-utils'
@@ -112,30 +113,8 @@ export function SalonListView() {
   }
 
   const handleReextractMemories = useCallback(async (chatId: string) => {
-    const confirmed = await showConfirmation(
-      'This will delete the memories extracted from this chat and re-extract them from the conversation. Hand-written entries, archived entries and consolidated digests are kept. Are you sure?'
-    )
-    if (!confirmed) return
-
-    try {
-      await fetch(`/api/v1/memories?chatId=${chatId}`, { method: 'DELETE' })
-
-      const res = await fetch(`/api/v1/chats/${chatId}?action=queue-memories`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      })
-      const data = await res.json()
-
-      if (res.ok) {
-        showSuccessToast(`Queued ${data.jobCount} memory extraction jobs`)
-        notifyQueueChange()
-        await mutateChats()
-      } else {
-        showErrorToast(data.error || 'Failed to queue memory extraction')
-      }
-    } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : 'Failed to re-extract memories')
+    if (await confirmAndReextractChatMemories(chatId)) {
+      await mutateChats()
     }
   }, [mutateChats])
 
@@ -231,7 +210,7 @@ export function SalonListView() {
       )}
 
       {visibleChats.length === 0 ? (
-        <div className="chat-empty-state mt-12 rounded-2xl border border-dashed qt-border-default/70 qt-bg-card/80 px-8 py-12 text-center qt-shadow-sm">
+        <EmptyStatePanel className="chat-empty-state">
           <p className="mb-4 text-lg qt-text-small">No chats yet</p>
           <Link
             href="/salon/new"
@@ -239,7 +218,7 @@ export function SalonListView() {
           >
             Start a new chat
           </Link>
-        </div>
+        </EmptyStatePanel>
       ) : (
         <div className="chat-card-stack space-y-4">
           {visibleChats.map((chat) => (

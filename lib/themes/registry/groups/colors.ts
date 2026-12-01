@@ -265,7 +265,7 @@ export const COLORS_TOKENS: readonly TokenDef[] = [
     group: 'colors',
     label: "Input",
     default: "hsl(225 10% 57.5%)",
-    defaultDark: "hsl(225 12% 43.5%)",
+    defaultDark: "hsl(225 12% 45.5%)",
     visibility: 'standard',
   },
   {

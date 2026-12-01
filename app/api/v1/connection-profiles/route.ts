@@ -14,6 +14,7 @@ import { createContextHandler, RequestContext, enrichWithApiKey, enrichWithTags 
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import { createLLMProvider } from '@/lib/llm';
+import { zeroProfileUsageCounters } from '@/lib/llm/profile-usage';
 import { requiresBaseUrl, testProviderConnection, validateProviderConfig } from '@/lib/plugins/provider-validation';
 import { ProviderEnum } from '@/lib/schemas/types';
 import { supportsMimeType as providerSupportsMimeType } from '@/lib/llm/attachment-support';
@@ -70,7 +71,6 @@ const testMessageSchema = z.object({
 export const GET = createContextHandler(async (req, { user, repos }) => {
   try {
     const { searchParams } = req.nextUrl;
-    const sortByCharacter = searchParams.get('sortByCharacter');
     const imageCapable = searchParams.get('imageCapable') === 'true';// Get all connection profiles for user
     let profiles = await repos.connections.findByUserId(user.id);
 
@@ -105,38 +105,6 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
       }
       return a.name.localeCompare(b.name);
     });
-
-    // If sortByCharacter is specified, sort by matching tags
-    if (sortByCharacter) {
-      const character = await repos.characters.findById(sortByCharacter);
-      const characterTagIds = new Set(character?.tags || []);
-
-      const allTagIds = characterTagIds;
-
-      enrichedProfiles.sort((a, b) => {
-        const aMatchingTags = a.tags.filter((t) => t && allTagIds.has(t.tagId)).length;
-        const bMatchingTags = b.tags.filter((t) => t && allTagIds.has(t.tagId)).length;
-
-        if (aMatchingTags === bMatchingTags) {
-          return b.isDefault ? 1 : a.isDefault ? -1 : 0;
-        }
-
-        return bMatchingTags - aMatchingTags;
-      });
-
-      const profilesWithMatches = enrichedProfiles.map((profile) => ({
-        ...profile,
-        matchingTags: profile.tags
-          .filter((t) => t && allTagIds.has(t.tagId))
-          .map((t) => t?.tag),
-        matchingTagCount: profile.tags.filter((t) => t && allTagIds.has(t.tagId)).length,
-      }));
-
-      return successResponse({
-        profiles: profilesWithMatches,
-        count: profilesWithMatches.length,
-      });
-    }
 
     return successResponse({
       profiles: enrichedProfiles,
@@ -244,10 +212,7 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     userId: user.id,
     tags: [],
     sortIndex: maxSortIndex + 1,
-    totalTokens: 0,
-    totalPromptTokens: 0,
-    totalCompletionTokens: 0,
-    messageCount: 0,
+    ...zeroProfileUsageCounters(),
   });
 
   const apiKey = await enrichWithApiKey(profile.apiKeyId, repos);

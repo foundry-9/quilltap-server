@@ -51,7 +51,13 @@ import {
   isWardrobeEffect,
   isInventoryEffect,
   isLogEffect,
+  isFileEffect,
+  isWriteEffect,
+  scanPlaceholders,
+  type CustomToolEffect,
   type CustomToolInventoryGesture,
+  type FileEffectStore,
+  type LlmResearchReach,
   type InventoryEffectAction,
   type PlaceholderRef,
   type CustomToolWardrobeGesture,
@@ -684,18 +690,30 @@ export async function listAllCustomTools(): Promise<CustomToolLibrary> {
  * translating failure into the author's words is the execution core's job.
  */
 export type LlmInvokeResult =
-  | { ok: true; output: string; provider?: string; model?: string }
+  | { ok: true; output: string; provider?: string; model?: string; research?: LlmResearchRecord }
   | { ok: false; reason: string };
+
+/** What a researched consult leaves on the record: where it looked, and how many tool calls it made. */
+export interface LlmResearchRecord {
+  reach: LlmResearchReach;
+  toolsExecuted: number;
+}
 
 /** What the core tells an invoker about the answer it is prepared to keep. */
 export interface LlmInvokeOptions {
   /**
    * The effective output cap (the definition's `maxOutput`, or the default).
    * Advisory: the real invoker scales the call's token budget from it, so a
-   * long-form consult is not starved at the provider. The core still enforces
-   * the cap on whatever comes back.
+   * long-form consult is not starved at the provider, and a researched consult
+   * is told the cap. The core still enforces it on whatever comes back.
    */
   maxOutputChars: number;
+  /**
+   * The definition's `llm.research`: absent for the plain consult; a reach for
+   * a researched one. The invoker dispatches on it; the core does nothing else
+   * with the mode.
+   */
+  research?: LlmResearchReach;
 }
 
 /**
@@ -721,6 +739,8 @@ export interface LlmConsultResult {
   reason?: string;
   provider?: string;
   model?: string;
+  /** Present when the answer was researched (`llm.research`) rather than asked plainly. */
+  research?: LlmResearchRecord;
 }
 
 /** The pair `when.llm` tests and `{{llm}}` renders. */
@@ -769,6 +789,10 @@ export interface EffectPin {
   items?: string[];
   /** A log line, taken literally. */
   log?: string;
+  /** A filing's title, taken literally. */
+  title?: string;
+  /** A filing's content, taken literally. */
+  content?: string;
 }
 
 /**
@@ -817,8 +841,18 @@ export interface CustomToolRunResult {
    * was tested. Absent when the winning row consulted no metadata.
    */
   metadataTested?: MetadataTested;
-  /** The LLM consult, when the definition declares one. */
+  /**
+   * The LLM consult, when one ran (or a held run was handed one). Absent for a
+   * definition with no `llm` block, and for a table-first run in which nothing
+   * would have read the answer ({@link consultIsRead}) — see `llmSkipped`.
+   */
   llm?: LlmConsultResult;
+  /**
+   * True when the definition declares a consult and this run did not pose it,
+   * because nothing in the run would read the answer. The bench and the hold
+   * dialog say so; the roll record simply carries no `llm`.
+   */
+  llmSkipped?: boolean;
   /**
    * The rendered `chipLabel`, when the definition declares one — rendered once,
    * here, after outcome selection, with the same subjects as the message. Both
@@ -1555,7 +1589,22 @@ export type ResolvedEffect =
   | { index: number; wardrobe: ResolvedWardrobeGesture }
   | { index: number; inventory: ResolvedInventoryGesture }
   | { index: number; log: string }
+  | { index: number; file: ResolvedFiling }
   | { index: number; skipped: string };
+
+/**
+ * A filing with its title and content rendered — ready for the applier
+ * (`./file-effects`), which resolves the store, names the file and writes it.
+ * The folder is the author's literal; nothing here is a path yet.
+ */
+export interface ResolvedFiling {
+  store: FileEffectStore;
+  folder: string;
+  /** Rendered and trimmed. May be empty: the applier then titles the document after the tool. */
+  title: string;
+  /** Rendered and trimmed; never empty (an empty document is a skip). */
+  content: string;
+}
 
 /** An Inventory gesture with its object references rendered — ready for the applier. */
 export interface ResolvedInventoryGesture {
@@ -1603,6 +1652,13 @@ export function isApplicableLogEffect(
   return 'log' in effect;
 }
 
+/** True for a resolved effect that would file a document. */
+export function isApplicableFileEffect(
+  effect: ResolvedEffect
+): effect is Extract<ResolvedEffect, { file: ResolvedFiling }> {
+  return 'file' in effect;
+}
+
 /** True for a resolved effect of any kind that would apply (the Proving Bench's count). */
 export function isApplicableEffect(
   effect: ResolvedEffect
@@ -1611,7 +1667,8 @@ export function isApplicableEffect(
     isApplicableWriteEffect(effect) ||
     isApplicableWardrobeEffect(effect) ||
     isApplicableInventoryEffect(effect) ||
-    isApplicableLogEffect(effect)
+    isApplicableLogEffect(effect) ||
+    isApplicableFileEffect(effect)
   );
 }
 
@@ -1682,9 +1739,17 @@ function resolveEffects(
       const line = (pin?.log !== undefined ? pin.log : renderTemplate(effect.log, subjects)).trim();
       return line.length > 0 ? { index, log: line } : skipped(index, 'log line rendered empty');
     }
+    if (isFileEffect(effect)) {
+      // Templates, like a log line. The folder is the author's literal and the
+      // file name is the applier's to make, so nothing rendered here is a path.
+      const title = (pin?.title !== undefined ? pin.title : renderTemplate(effect.file.title, subjects)).trim();
+      const content = (pin?.content !== undefined ? pin.content : renderTemplate(effect.file.content, subjects)).trim();
+      if (content.length === 0) return skipped(index, 'the document rendered empty');
+      return { index, file: { store: effect.file.store, folder: effect.file.folder, title, content } };
+    }
     if (effect.target === undefined || effect.value === undefined) {
       // Load-time validation rejects this; reaching here is a regression.
-      return skipped(index, 'effect is neither a complete write, a wardrobe or inventory gesture, nor a log line');
+      return skipped(index, 'effect is neither a complete write, a wardrobe or inventory gesture, a log line, nor a filing');
     }
 
     const target = parseEffectTarget(effect.target);
@@ -2011,7 +2076,10 @@ async function resolveLlmConsult(
 
   let result: LlmInvokeResult;
   try {
-    result = await invoke(prompt, { maxOutputChars: maxOutput });
+    result = await invoke(prompt, {
+      maxOutputChars: maxOutput,
+      ...(spec.research ? { research: spec.research } : {}),
+    });
   } catch (error) {
     return failed(getErrorMessage(error));
   }
@@ -2027,7 +2095,109 @@ async function resolveLlmConsult(
     prompt,
     ...(result.provider ? { provider: result.provider } : {}),
     ...(result.model ? { model: result.model } : {}),
+    ...(result.research ? { research: result.research } : {}),
   };
+}
+
+/** True when a template quotes the consult's answer. */
+function quotesAnswer(template: string | undefined): boolean {
+  return template !== undefined && scanPlaceholders(template).some(({ ref }) => ref.kind === 'llm');
+}
+
+/**
+ * One AND-group of an effect condition with every test of the consult's
+ * answer taken out — the `llm` subject, and any Inventory key that quotes
+ * `{{llm}}`. What is left is everything known before the consult.
+ */
+function withoutAnswerTests(group: EffectWhen): { group: EffectWhen; testedAnswer: boolean } {
+  let testedAnswer = group.llm !== undefined;
+  const { llm: _llm, ...rest } = group;
+  const stripped: EffectWhen = { ...rest };
+  for (const subject of ['inventory', 'inventoryCount'] as const) {
+    const tests = stripped[subject];
+    if (!tests) continue;
+    const kept = Object.entries(tests).filter(([key]) => !quotesAnswer(key));
+    if (kept.length === Object.keys(tests).length) continue;
+    testedAnswer = true;
+    if (kept.length > 0) (stripped as Record<string, unknown>)[subject] = Object.fromEntries(kept);
+    else delete stripped[subject];
+  }
+  return { group: stripped, testedAnswer };
+}
+
+/** Why a table-first consult is worth posing: who reads it. Null when nobody does. */
+export type ConsultReader = 'message' | 'chipLabel' | `effect ${number}`;
+
+/**
+ * Whether anything in a table-first run would read the consult's answer, and
+ * what (the first reader found). The rule (researched-consult spec §2.9): the
+ * winning row's message or the chip label quotes `{{llm}}`, or some effect
+ * that could still fire reads it — its condition tests the answer, or one of
+ * its templates or its expression quotes `{{llm}}`. "Could still fire" is its
+ * condition with every test of the answer assumed to pass; everything else a
+ * condition can test is known before the consult.
+ *
+ * A held run's pins count: a pinned message or label is literal text and reads
+ * nothing; an effect switched off cannot fire, and one forced on always does.
+ *
+ * Errs toward posing the consult: a condition that cannot be evaluated counts
+ * as "could fire".
+ */
+export function consultIsRead(
+  definition: QtapCustomTool,
+  outcomeIndex: number,
+  /** The run's subjects with the winning outcome and no `llm` — what is known before the consult. */
+  subjects: EffectSubjects,
+  pins?: RunPins
+): ConsultReader | null {
+  const winner = definition.outcomes[outcomeIndex];
+  if (pins?.message === undefined && quotesAnswer(winner?.message)) return 'message';
+  if (definition.chipLabel && pins?.chipLabel === undefined && quotesAnswer(definition.chipLabel)) return 'chipLabel';
+
+  const known: EffectSubjects = { ...subjects, llm: undefined };
+  for (const [index, effect] of (definition.effects ?? []).entries()) {
+    const pin = pins?.effects?.[index];
+    if (pin?.mode === 'off') continue;
+
+    let testsAnswer = false;
+    let couldFire = pin?.mode === 'on' || effect.when === undefined;
+    if (!couldFire && effect.when !== undefined) {
+      for (const group of effectWhenGroups(effect.when)) {
+        const { group: stripped, testedAnswer } = withoutAnswerTests(group);
+        let holds: boolean;
+        try {
+          holds = matchesEffectWhen(stripped, known, definition.name);
+        } catch {
+          holds = true;
+        }
+        if (!holds) continue;
+        couldFire = true;
+        if (testedAnswer) testsAnswer = true;
+      }
+    }
+    if (!couldFire) continue;
+    if (testsAnswer || effectQuotesAnswer(effect, pin)) return `effect ${index}`;
+  }
+  return null;
+}
+
+/** True when one of an effect's templates, or its expression, quotes `{{llm}}` — and no pin has replaced it. */
+function effectQuotesAnswer(effect: CustomToolEffect, pin: EffectPin | undefined): boolean {
+  if (isWardrobeEffect(effect)) return pin?.items === undefined && (effect.wardrobe.items ?? []).some(quotesAnswer);
+  if (isInventoryEffect(effect)) return pin?.items === undefined && effect.inventory.items.some(quotesAnswer);
+  if (isLogEffect(effect)) return pin?.log === undefined && quotesAnswer(effect.log);
+  if (isFileEffect(effect)) {
+    return (
+      (pin?.title === undefined && quotesAnswer(effect.file.title)) ||
+      (pin?.content === undefined && quotesAnswer(effect.file.content))
+    );
+  }
+  if (isWriteEffect(effect) && typeof effect.value === 'string' && pin?.value === undefined) {
+    const parsed = parseExpression(effect.value);
+    // An expression that will not parse is a load-time rejection; count it as a reader.
+    return !parsed.ok || parsed.expr.refs.includes('llm');
+  }
+  return false;
 }
 
 /**
@@ -2235,7 +2405,8 @@ export async function executeCustomTool(
   // the verdict). Any other table is dealt BEFORE the consult, so the prompt
   // is told the verdict (`{{outcome.brief}}`) rather than asked to recompute it
   // — a cheap model asked to redo arithmetic the engine has already done will
-  // sometimes report the other branch (bug 257).
+  // sometimes report the other branch (bug 257). In that second order the
+  // consult is posed only when something will read its answer (`consultIsRead`).
   const consultFirst = definition.llm !== undefined && outcomeTableTestsLlm(definition.outcomes);
   const baseSubjects: OutcomeSubjects = {
     value,
@@ -2259,6 +2430,7 @@ export async function executeCustomTool(
   };
 
   let llm: LlmConsultResult | undefined;
+  let llmSkipped = false;
   let llmPromptRendered: string | undefined;
   let outcomeIndex: number;
   let tableOutcomeIndex: number | undefined;
@@ -2287,11 +2459,42 @@ export async function executeCustomTool(
         state: winner.state,
         hasBrief: brief !== undefined,
       });
-      llmPromptRendered = renderTemplate(definition.llm.prompt, {
-        ...templateVars,
-        outcome: { state: winner.state, index: outcomeIndex, ...(brief !== undefined ? { brief } : {}) },
-      });
-      llm = await consult(definition.llm, llmPromptRendered);
+      const dealt = { state: winner.state, index: outcomeIndex, ...(brief !== undefined ? { brief } : {}) };
+      llmPromptRendered = renderTemplate(definition.llm.prompt, { ...templateVars, outcome: dealt });
+
+      // A consult nothing will read is not run. Everything a reader could test
+      // is known here but the answer itself, so the question is settled before
+      // any model is called. A held run that already has an answer (the
+      // consult it was dealt, or the operator's pin) keeps it: nothing is
+      // spent, and the record still says what was asked.
+      const haveAnswer = pins?.llmAnswer !== undefined || overrides?.consult !== undefined;
+      const reader = haveAnswer
+        ? null
+        : consultIsRead(
+            definition,
+            outcomeIndex,
+            { ...baseSubjects, outcome: { ...dealt, state: pins?.state ?? winner.state }, dice: diceBreakdown, now },
+            pins
+          );
+      if (haveAnswer || reader !== null) {
+        logger.debug('Custom tool consult posed', {
+          context: CONTEXT,
+          tool: definition.name,
+          outcomeIndex,
+          readBy: haveAnswer ? 'an answer already in hand' : reader,
+          research: definition.llm.research ?? null,
+        });
+        llm = await consult(definition.llm, llmPromptRendered);
+      } else {
+        llmSkipped = true;
+        logger.debug('Custom tool consult skipped: nothing in this run reads its answer', {
+          context: CONTEXT,
+          tool: definition.name,
+          outcomeIndex,
+          state: winner.state,
+          research: definition.llm.research ?? null,
+        });
+      }
     }
   }
 
@@ -2354,6 +2557,7 @@ export async function executeCustomTool(
     visibility,
     ...(metadataTested ? { metadataTested } : {}),
     ...(llm ? { llm } : {}),
+    ...(llmSkipped ? { llmSkipped } : {}),
     ...(chipLabel !== undefined ? { chipLabel } : {}),
     ...(effects ? { effects } : {}),
     draw,

@@ -33,13 +33,14 @@ const every: TrailingSections = {
   inventory: 'INVENTORY',
   inform: 'INFORM',
   establishedFacts: 'FACTS',
+  docReferences: 'DOCREFS',
   referentLedger: 'LEDGER',
   closingEcho: 'ECHO',
   turnSkip: 'SKIP',
   turnYield: 'YIELD',
   storyteller: 'STORYTELLER',
 }
-const ORDER = ['CORE', 'RECALL', 'MAIL', 'PROGRESSIONS', 'INVENTORY', 'INFORM', 'FACTS', 'LEDGER', 'ECHO', 'SKIP', 'YIELD', 'STORYTELLER']
+const ORDER = ['CORE', 'RECALL', 'MAIL', 'PROGRESSIONS', 'INVENTORY', 'INFORM', 'FACTS', 'DOCREFS', 'LEDGER', 'ECHO', 'SKIP', 'YIELD', 'STORYTELLER']
 
 describe('composeTrailingMessage', () => {
   it('is the bare user message when there are no sections', () => {

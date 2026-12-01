@@ -13,8 +13,9 @@
  * - Summon From Lore (lib/services/ai-import.service.ts)
  * - the External Prompt generator (lib/services/external-prompt-generator.service.ts)
  *
- * Keep these definitions aligned with the "Character field semantics" section
- * of CLAUDE.md and the doc comments on CharacterSchema
+ * Keep these definitions aligned with the "Character fields (by vantage
+ * point)" section of docs/developer/rules/characters.md and the doc
+ * comments on CharacterSchema
  * (lib/schemas/character.types.ts) and WardrobeItemSchema
  * (lib/schemas/wardrobe.types.ts).
  */
@@ -36,6 +37,7 @@ import {
   type CharacterVaultFilePath,
 } from '@/lib/characters/vault/paths';
 import { kindPolicy, type CharacterKind, type GeneratorDirectionKey } from '@/lib/characters/kind';
+import type { VaultManagedFile } from '@/lib/characters/vault/core-guard';
 
 export const FIELD_SEMANTICS_PREAMBLE = `Quilltap distinguishes four character fields by *vantage point*, plus a fifth foundational field (manifesto) that is not a vantage point. Use these definitions to label which field each pattern belongs to — they are not interchangeable.
 
@@ -99,7 +101,7 @@ Express these in character. Examples of the register wanted:
  * It carries the positive half of trust as well as the crisis half: long-running
  * companions otherwise drift into "the probation" — tallying {{user}}'s slips,
  * attaching terms to their own yes, correcting small things, never finishing a
- * forgiveness (docs/developer/features/prompt-trust-the-probation.md). Do not
+ * forgiveness (docs/developer/features/complete/prompt-trust-the-probation.md). Do not
  * reintroduce a "right as readily as they slipped" balance line; models read it
  * as an instruction to keep a ledger.
  */
@@ -163,7 +165,7 @@ export const ASSISTANT_TASK_DIRECTION = `This character is an assistant: their r
  * (`lib/chat/context/story-character-section.ts`); it rides behind the stakes
  * direction through `generatorDirectionFor`, never pasted beside it by hand.
  * The second bullet restates the trust line so opposition to {{user}} is never
- * written as governance (docs/developer/features/roleplay-character-latitude.md §5.2.2).
+ * written as governance (docs/developer/features/complete/roleplay-character-latitude.md §5.2.2).
  */
 export const STORY_LATITUDE_DIRECTION = `The prompt must also let the character be a whole person in a story, in terms fitted to this character rather than as a generic checklist:
 - Flaws and bad motives are written as working parts, not softened. If the source makes the character cowardly, suspicious, vain, greedy, cruel or dishonest, the prompt says what they do when that trait is in play. Do not add a conscience, a redemption or a hidden kindness the source does not give them.
@@ -289,3 +291,36 @@ export const CORE_VAULT_FILE_SUMMARIES: Readonly<Record<CharacterVaultFilePath, 
   [CHARACTER_PHYSICAL_PROMPTS_JSON_PATH]:
     'Image-generation prompts for your appearance as JSON: headAndShoulders, short, medium, long, complete, plus a `humanoid` flag (false when you have no head, shoulders or body to draw). Terse noun phrases, no clothing.',
 };
+
+/**
+ * What a scenario file is for, addressed to the character who owns it. Scene
+ * text with no grammatical person: the referent is the world
+ * (prompt-person-consistency §2.1; the client hint is `field-hints.ts`).
+ */
+export const SCENARIO_FILE_SUMMARY =
+  'A scenario: the setting and circumstances a conversation may be started from — the stage, never the actor. Present tense and scene-focused: where it is, when, who is present, what is under way. It is not your thoughts, not instructions to you, and not a record of what happened; it must not change who you are. The `# ` heading is its title. Keep the frontmatter (its `id:` line above all) as it is.';
+
+/** What a `Prompts/*.md` file is for: {@link PROMPT_SEMANTICS} without its list bullet. */
+const PROMPT_FILE_SUMMARY = `${PROMPT_SEMANTICS.replace(/^- /, '')} Keep the frontmatter (its \`id:\` line above all) as it is.`;
+
+const CORE_VAULT_FILE_SUMMARY_BY_KEY: ReadonlyMap<string, string> = new Map(
+  Object.entries(CORE_VAULT_FILE_SUMMARIES).map(([file, summary]) => [file.toLowerCase(), summary]),
+);
+
+/**
+ * The field text for one managed file of a character's own vault, or null when
+ * the file is not one Quilltap reads back (a stray root-level file). The doc
+ * tools append it to a read or a write of the file
+ * (`managedFieldNoteFor`, `lib/tools/handlers/doc-edit/shared.ts`); the same
+ * summaries feed `self_inventory`'s `vault.coreFiles`. Never a third copy.
+ */
+export function managedFieldGuidance(file: VaultManagedFile): string | null {
+  switch (file.kind) {
+    case 'root-file':
+      return CORE_VAULT_FILE_SUMMARY_BY_KEY.get(file.rootFile) ?? null;
+    case 'prompt':
+      return PROMPT_FILE_SUMMARY;
+    case 'scenario':
+      return SCENARIO_FILE_SUMMARY;
+  }
+}

@@ -29,6 +29,7 @@ import type {
 } from '@/components/scenario-builder/ScenarioBuilderDialog'
 import { STAFF_AVATARS } from '@/lib/chat/staff-display-names'
 import { settingsGroupHref } from '@/lib/settings/hrefs'
+import { resolveDefaultSystemPromptId } from '@/lib/characters/default-system-prompt'
 
 // Loaded on demand: the builder (and the Markdown renderer behind its thinking
 // block) stays out of this surface's bundle until the Host is asked.
@@ -416,6 +417,8 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
     [setOverrides]
   )
 
+  const singleDefaultPromptId = singleLlm ? resolveDefaultSystemPromptId(singleLlm.character) : null
+
   const showSystemPromptDropdown =
     showSingleCharacterControls &&
     singleLlm &&
@@ -509,7 +512,7 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
               {singleLlm.character.systemPrompts!.map((prompt) => (
                 <option key={prompt.id} value={prompt.id}>
                   {prompt.name}
-                  {prompt.isDefault ? ' (Default)' : ''}
+                  {prompt.id === singleDefaultPromptId ? ' (Default)' : ''}
                 </option>
               ))}
             </select>
@@ -548,6 +551,21 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
                 </option>
               ))}
             </select>
+            {!hasUserControlled && (
+              <div
+                role="note"
+                data-testid="new-chat-no-player-warning"
+                className="mt-2 rounded-lg border qt-border-warning/50 qt-bg-warning/10 p-3 qt-text-warning"
+              >
+                <p className="qt-label">You have not taken a seat at the table</p>
+                <p className="mt-1 qt-body-sm">
+                  No character is set to Play As, so you will enter as yourself, a guest with no
+                  name, no face and no history the cast can remember. For a proper roleplay, add
+                  your own character to the cast and choose it here. If you meant for the cast to
+                  carry on without you, tick &ldquo;Make this an autonomous room&rdquo; above.
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -789,7 +807,7 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
               className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0"
               style={{
                 backgroundColor:
-                  availableProjects.find((p) => p.id === selectedProjectId)?.color || 'var(--muted)',
+                  availableProjects.find((p) => p.id === selectedProjectId)?.color || 'var(--color-muted)',
               }}
             >
               <Icon name="folder" className="w-3 h-3 qt-text-secondary" />
@@ -815,7 +833,7 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
           <div className="flex items-center gap-3">
             <div
               className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0"
-              style={{ backgroundColor: project.color || 'var(--muted)' }}
+              style={{ backgroundColor: project.color || 'var(--color-muted)' }}
             >
               <Icon name="folder" className="w-3 h-3 qt-text-secondary" />
             </div>

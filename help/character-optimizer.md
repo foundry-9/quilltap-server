@@ -4,166 +4,173 @@ url: /aurora
 
 # Refine from Memories & Instructions
 
-> **[Open this page in Quilltap](/aurora)** — then select a character and choose **Generate ▾ → Refine from memories & instructions…**
+> **[Open this page in Quilltap](/aurora)**
 
-The Character Optimizer — known in polite society as **Refine from Memories & Instructions** — is rather like hiring a particularly astute biographer to read through your character's accumulated experiences and suggest how their official dossier might better reflect who they've actually become. Characters, you see, have a habit of growing beyond their original descriptions, and this tool ensures the paperwork catches up with the personality.
+Characters change as you use them. After many chats, a character's memories may show habits, feelings and relationships that their written profile never mentions. **Refine from memories & instructions** (also called the Character Optimizer) asks an AI model to read those memories, your own written directions, or both, and to propose specific edits to the character's profile. You review each proposal and accept, reject or edit it. Nothing changes until you click **Apply**.
 
-The biographer also takes dictation. Write a few lines of your own — *"She has left the navy and keeps a bookshop in Bath now; rewrite everything to suit"* — and the optimizer will carry that direction through every core file it touches: the fields, the scenarios, the system prompts, the appearance, the wardrobe, the aliases. You may refine from the memories alone, from your instructions alone, or from both at once.
+Use it when a character has drifted from their description, when you want to change something about a character and have the change carried through every field that mentions it, or when you want a second opinion on a character you have used for a long time.
 
-## How It Works
+This feature calls a language model several times in one run, so it uses your provider's tokens and may cost money. A run with many scenarios and prompts makes more calls than a run on a simple character.
 
-Over the course of many conversations, a character's Commonplace Book fills with memories — observations, habits, emotional patterns, and relational dynamics that emerge naturally through interaction. Some of these memories are reinforced multiple times, indicating patterns of genuine significance rather than passing fancies.
+## Open the Optimizer
 
-The optimizer reads these heavily-reinforced memories alongside the character's current configuration and, with the assistance of an AI analysis, identifies behavioral patterns that aren't yet captured in the character's fields. It then proposes specific, concrete modifications — not vague suggestions, but actual text changes — that you review one at a time.
+1. Open **Aurora** (Quilltap's character screen) and select a character.
+2. In the character's header, open the **Generate ▾** menu.
+3. Choose **Refine from memories & instructions…**.
 
-When you supply **instructions**, every pass of the optimizer reads them too. Each change they call for is listed in the analysis beside (or, without memories, instead of) the observed patterns, and every subject the instructions bear on is rewritten to suit — not merely the field they happen to name. Where your instructions and the memories disagree, your instructions win; the memories remain the evidence for everything your instructions leave alone. The usual rules of good conduct still hold, however hard you press: each field keeps its vantage point and voice, system prompts keep their safeguards, and nothing will be written that governs what your own persona may do.
+The optimizer opens in a large dialog. The menu item is not available for an archived character. Archived characters show **Rehydrate** instead.
 
-## Accessing the Optimizer
+## What You Need First
 
-1. Navigate to the **Aurora** page (`/aurora`)
-2. Select the character you wish to refine
-3. In the character's header, open the **Generate ▾** menu and choose **Refine from memories & instructions…**
-4. The optimizer opens in a full-screen overlay
+- **A connection profile.** A connection profile is a saved link to an AI provider and model. If you have none, the dialog says **No Connection Profile Available**. Create one under the Foundry's Connection Profiles section (see [Connection Profiles](connection-profiles.md)).
+- **Enough memories, if you want to refine from memories.** The character needs at least 2 memories that have each been reinforced at least twice. A memory is "reinforced" when later conversations confirm it. Only memories the character holds about themselves count. Memories about other people, memories older versions of Quilltap saved without an owner, and memories that have been archived into digests are all left out. If your count seems low, this is usually why.
+- **Instructions, if you want to skip memories.** See below.
 
-## Prerequisites
+A capable model gives noticeably better results than a small or cheap one. The work is analysis and writing, and weak models tend to produce vague or off-voice text.
 
-- To refine from memories, the character must have at least **2 memories** that have been **reinforced 2 or more times**. A memories-only run on a thin dossier will be politely informed that there isn't yet enough material to work with; a run that also carries instructions simply proceeds on the instructions alone.
-- To refine from instructions alone, no memories are needed at all — untick **Consult the Commonplace Book** and write what you want.
-- You must have at least one **connection profile** configured. The optimizer uses a capable model for its analytical work — this is not a job for the office intern.
+## Step 1: Set Up the Run
 
-## The Four Phases
+The first screen is the setup form.
 
-### Phase 1: Preflight
+**Select AI Model.** The connection profile that does the work. The character's own default profile is selected at first. You can pick any other profile in the list.
 
-Before the analysis begins, you'll see a summary of the character and a dropdown to select which connection profile (and thus which AI model) should perform the analysis. The character's default profile is pre-selected, but you may choose another if you prefer a different analytical temperament.
+**Your Instructions (optional).** Up to 8,000 characters of your own direction. Describe the change you want, such as a new situation, a softer temper, a different way of speaking, or a full rewrite. For example: "She has left the navy and now runs a bookshop in Bath. Rewrite everything to suit." The optimizer applies your instructions to every part of the profile they bear on, not only the field you happen to name. Where your instructions and the memories disagree, your instructions win.
 
-Click **Commence Refinement** when ready.
+**Consult the Commonplace Book.** The Commonplace Book is a character's long-term memory. This box is ticked by default. Untick it to refine from your instructions alone. The memory controls then disappear, and **Commence Refinement** stays greyed out until you have written instructions.
 
-#### Your Instructions
+**Maximum Memories to Analyse.** A slider from 5 to 200 in steps of 5. The default is 30. The optimizer takes the most significant qualifying memories up to this number. Raise it for a character with a long history. Lower it for a focused review.
 
-A text box (optional, up to 8,000 characters) for your own direction. Describe the change you want — a new situation, a softened temper, a different manner of speech, a thorough rewrite — and the optimizer applies it wherever it reaches. Leave it empty for a memories-only refinement.
+**Filter Memories.** A collapsed section (click it to open) that narrows which memories are used:
 
-#### Consult the Commonplace Book
+- **Search Query** (up to 500 characters). Only memories that match are considered. With **Use semantic search** ticked (the default), Quilltap matches by meaning using embeddings (numeric fingerprints of meaning). If no embedding service is available, or the search fails, it falls back to plain text matching. Untick it for plain text matching only.
+- **Since** and **Before.** Date limits on when the memory was created. **Since** includes the date you choose. **Before** excludes it.
 
-Ticked by default. Untick it to refine from your instructions alone; the memory slider and filters are then hidden, and **Commence Refinement** waits until you have written some instructions.
+Filters apply first, then the count limit. If 142 memories match and the slider is at 30, the 30 most significant are used.
 
-#### Memory Count
+**Save as suggestions in the vault (for later discussion).** This box appears only for characters that have a vault. See "Save Proposals Instead of Applying" below.
 
-A slider allows you to choose how many memories the optimizer should consider — from 5 to 200, in increments of 5. The default is 30. A character with thousands of memories may benefit from a broader analysis, while a focused review might warrant fewer.
+When the form is ready, click **Commence Refinement**. **Cancel** closes the dialog.
 
-#### Filtering Memories
+## Step 2: Wait for the Analysis
 
-Expand the **Filter Memories** section to narrow which memories are analysed:
+The dialog shows three stages with a progress bar and a timer:
 
-- **Search Query** — Enter a word or phrase. With "Use semantic search" enabled (the default), the optimizer will find conceptually related memories using embeddings; with it disabled, it performs a simple text match.
-- **Since / Before** — Date filters that restrict analysis to memories created within a specific window.
+1. **Loading.** It reads the character's profile and, if you left the Commonplace Book ticked, selects the memories.
+2. **Analysing.** The model looks for behavior patterns in the memories that the profile does not yet capture. If you gave instructions, it also lists each change they call for.
+3. **Composing suggested refinements.** The model writes the actual proposed text.
 
-Filters are applied before the memory count limit, so if 142 memories match your query but the slider is set to 30, the top 30 by weight will be selected and the remainder noted.
+During the third stage the optimizer works through the character one subject at a time, and the dialog names each pass, for example "Scenario: Tea Room" with "pass 4 of 9". The passes are:
 
-### Phase 2: Analysis & Progress
+1. The general fields (identity, description, manifesto, personality, example dialogues, talkativeness).
+2. Each existing scenario, one at a time.
+3. Each existing system prompt, one at a time.
+4. The physical description.
+5. The wardrobe.
+6. Aliases.
+7. Any entirely new system prompts.
 
-The optimizer works through three stages, each reported with an animated progress bar and elapsed timer:
+Working one subject at a time takes longer and uses more model calls, but each scenario and prompt is judged on its own terms. If one pass fails, the others still finish.
 
-1. **Loading** — Retrieves the character's configuration and, when consulting the Commonplace Book, their most significant memories (filtered to those reinforced at least twice, limited by your slider setting)
-2. **Analyzing** — The AI reads through the character data and memories, identifying 3–8 behavioral patterns not fully reflected in the current configuration, and lists each change your instructions call for (marked "Author's instruction"). An instructions-only run lists just the latter, under **Changes Called For**.
-3. **Generating** — Based on the analysis, the AI proposes concrete field modifications with significance scores
+A line under the progress bar shows how many memories were used, for example "142 memoirs matched; top 30 selected for analysis". When the analysis finishes, a summary lists the patterns it found (under **Observed Behavioural Tendencies**), or, for a run from instructions alone, the changes your instructions call for (under **Changes Called For**). A suggestion only appears if the model rates it as a noticeable change.
 
-The progress bar shows three segments — one per stage — that fill as each proceeds. An elapsed timer counts up below. When filters narrow the results, you'll see a message such as "142 memoirs matched; top 30 selected for analysis."
+## Step 3: Review Each Suggestion
 
-During **Generating**, the optimizer makes *one focused pass per subject* rather than pooling everything into a single verdict. A first pass handles the general fields (identity, description, manifesto, personality, example dialogues, talkativeness); then each of the character's existing scenarios is considered on its own terms, as is each existing system prompt; a dedicated pass refines the physical description (the prose appearance and its tiered image prompts); a wardrobe pass considers whether the memoirs establish a habitual garment or accessory worth adding (or an existing item's description worth sharpening); an aliases pass listens for nicknames other characters repeatedly use; and a final pass asks whether any genuinely new system prompts are warranted by the patterns the memoirs reveal. The optimizer no longer invents new scenarios — existing scenarios may be refined, but new ones are out of scope. A habit that turns up in nearly every reply (the same gesture, the same prop, the same turn of phrase) is treated as a tic to be rationed, never as a trait to be written more firmly into the character. The optimizer will not strip a system prompt's guidance on listening and conversational register, and any example dialogues it proposes must show the character catching a joke, answering a casual line briefly, and turning serious when it matters. The modal shows a sub-step label such as "Scenario 2 of 5 — Tea Room" so you can see which subject is currently under consideration. This is more thorough (and, in candour, more costly in model calls) than a single sweeping pass, but it means per-subject quirks are no longer averaged out across siblings.
+Suggestions appear one at a time. Each card shows:
 
-When the analysis completes, you'll see a summary of the behavioural patterns discovered.
+- A **badge** naming the field, such as Description, Personality, System Prompt or Wardrobe.
+- The **present wording** and the proposed wording. An empty field is shown as an addition, not a change.
+- The **rationale**: why the change is proposed.
+- **Evidence**: the memory excerpts, or the part of your instructions, behind the change.
+- A **significance** bar: **Minor**, **Moderate** or **High Significance**.
 
-### Phase 3: Suggestion Review
+For each suggestion you can click:
 
-Suggestions are presented one at a time, each showing:
+- **Accept** to take the proposed text as written.
+- **Reject** to decline it.
+- **Edit & Accept** to change the text in a box, then click **Accept Amended Version** (or **Abandon Edits** to go back).
 
-- **Field badge** — Which field would be modified (description, personality, system prompt, etc.)
-- **Current vs. proposed text** — A clear comparison of what exists and what's suggested. Empty fields are marked as additions rather than changes.
-- **Rationale** — Why the change is recommended, referencing specific behavioral patterns
-- **Evidence** — The memory excerpts, or the phrases of your instructions, that support the suggestion
-- **Significance indicator** — How substantial the change would be (low, medium, or high)
+Use **Previous** and **Next**, or the row of dots at the top, to move between suggestions in any order. You can change a decision at any time before applying. When you reach the last suggestion, **Review Changes** takes you to the final step. **Review & Apply Changes** at the bottom does the same at any point.
 
-For each suggestion, you may:
+## Step 4: Apply the Changes
 
-- **Accept** — Take the proposed change as-is
-- **Reject** — Decline the suggestion
-- **Edit & Accept** — Modify the proposed text before accepting
+The last screen lists every accepted change, marked **Revised** or **Newly Added**. Read the list, then click **Apply** (the button reads "Apply 5 Changes", with your count). **Back to Review** returns you to the suggestions.
 
-Navigate between suggestions freely — you needn't review them in order, and you may revisit any decision before proceeding.
+The changes are saved together into the character's vault files (for example `personality.md`, `Prompts/<Name>.md` and `Scenarios/<Title>.md`), and the character's page reloads. A new system prompt is saved under the name the optimizer proposed. If you were in the middle of an edit on the page, it is saved first.
 
-### Phase 4: Apply
+Applying cannot be undone with one click. If you change your mind, edit the character by hand afterwards (see [Editing Characters](character-editing.md)).
 
-A final summary shows all accepted changes. Review them once more, then click **Apply** to update the character. The changes are saved as a batch, and the character's page refreshes to reflect the new configuration. (Any edit you were in the middle of on the page is saved first, so nothing of yours is trampled.)
+If you accept nothing, the screen says **No Changes Accepted** and offers **Return to Review**.
 
-Accepted changes are written into the character's vault files (e.g. `personality.md`, `Prompts/<Name>.md`, `Scenarios/<Title>.md`), where all of a character's particulars live. No extra step is required.
+## Save Proposals Instead of Applying
 
-## Saving Proposals to the Vault Instead of Applying
+If the character has a vault, the setup form includes **Save as suggestions in the vault (for later discussion)**. With it ticked, nothing is reviewed or applied. The optimizer writes all of its proposals into one markdown file in the character's vault:
 
-For characters that have a linked document-store vault, a second output mode is available. Tick **Save as suggestions in the vault (for later discussion)** in the Preflight phase and the optimizer will, instead of presenting the usual review-and-apply flow, inscribe its findings as a single markdown dossier at:
+`Suggestions/refinement-<YYYYMMDD-HHMMSS>.md`
 
-```
-Suggestions/refinement-<YYYYMMDD-HHMMSS>.md
-```
+The file begins with details about the run, then lists your instructions (if any), the analysis summary and the patterns found. Each proposal follows, under these headings: General Fields, Scenario Refinements, Physical Description, Wardrobe, Aliases, System Prompt Refinements and Proposed New System Prompts. Each proposal shows the current and proposed text, a significance score, the rationale and the supporting memories.
 
-inside the character's vault. The dossier opens with YAML frontmatter identifying the run, then carries your instructions (when you gave any), the analysis summary, the observed behavioural patterns, and each proposed change as its own section — grouped as General Fields, Scenario Refinements, Physical Description, Wardrobe, Aliases, System Prompt Refinements, and Proposed New System Prompts. Each proposal shows the current and proposed text in fenced blocks, its significance score, the rationale, and the supporting memoir excerpts.
+When the run finishes, the dialog shows **Suggestions Inscribed** and the file path.
 
-Nothing is applied to the character in this mode — the dossier exists for the author and the character to read together (or for the character to consult via `doc_read_file` in-chat) and then commission piecemeal at leisure. To actually commission a proposal, edit the relevant vault file (or re-run the optimizer in its default apply-and-review mode with the proposal as your guide). The checkbox only appears when the character is vault-backed; it has no effect on characters whose properties live solely in the database.
+This is useful when you want to talk the changes over with the character in a chat. A character that can read its own vault can open the file with `doc_read_file` (see [System Transparency](character-system-transparency.md) for when that is allowed). To use a proposal later, edit the character yourself, or run the optimizer again in normal mode.
 
-## Fields Eligible for Suggestions
+## What the Optimizer Can Change
 
-The optimizer may propose changes to:
+| Field | What the optimizer does |
+|---|---|
+| Identity | What strangers know on sight or by reputation: name as used publicly, station, occupation. |
+| Description | How acquaintances see the character: behavior, mannerisms, speech habits. Not looks and not inner thoughts. |
+| Manifesto | The character's core truths. Proposed rarely, and only when memories contradict a basic point or reveal a foundational fact. |
+| Personality | The character's own self-knowledge and inner drivers. |
+| Example Dialogues | Sample exchanges that show the character's voice. |
+| Talkativeness | A number from 0.1 to 1.0. |
+| Scenarios | Rewrites of existing scenarios only. It never creates new ones. |
+| System Prompts | Rewrites of existing prompts, and new prompts with a suggested name when memories show a style the current set does not cover. |
+| Physical Description | The prose description and the four image prompts (short, medium, long, complete). Only when memories reveal a visible trait. |
+| Wardrobe | New items for a habitual garment or accessory, or a sharper description of an existing item. It never proposes removing items or putting body features in the wardrobe. |
+| Aliases | Nicknames other characters keep using, as additions only, at most three per run. |
 
-- **Identity** — The surface, public-knowledge view of the character: name, station, occupation, reputation. What strangers know on sight or by hearsay.
-- **Description** — How acquaintances perceive the character: behaviour, mannerisms, frequent verbal patterns. Not physical appearance, not internal monologue.
-- **Manifesto** — The character's axiomatic core and load-bearing truths. *Suggestions are rare and high-stakes.* The optimizer only proposes manifesto edits when memory contradicts a basic tenet or reveals a foundational fact not yet captured — never for stylistic improvements. Manifesto instability is treated as a red flag warranting careful review.
-- **Personality** — The character's own self-knowledge: the internal driver of speech and behaviour. Not visible to others unless shared.
-- **Scenarios** — Refinements to the content of *existing* named scenarios where the established setting no longer reflects how the character actually behaves in that context. The optimizer will **not** invent new scenarios.
-- **Example Dialogues** — Sample conversations demonstrating voice
-- **Physical Description** — The character's appearance: the prose `fullDescription` and the tiered image-generation prompts (`shortPrompt`, `mediumPrompt`, `longPrompt`, `completePrompt`). Only refined when the memories genuinely reveal a visible, physical trait.
-- **System Prompts** — Existing named system prompts may be refined, and the optimizer may also propose an *entirely new* system prompt (with a suggested name) when the memories reveal an interaction style the existing set doesn't cover. New prompts are saved under their proposed name.
-- **Wardrobe** — When the memoirs establish a signature garment or accessory the wardrobe lacks, the optimizer may propose adding it (as a proper slot-typed item, image cue and all), or sharpening an existing item's description. It never proposes bodily features as wardrobe (those belong to the physical description), and never proposes removing items.
-- **Aliases** — Nicknames or alternate names that other characters repeatedly use may be proposed as additions to the alias list — one suggestion per alias, additions only.
-- **Talkativeness** — The character's verbosity setting (a number between 0.1 and 1.0)
+The optimizer does not change names, pronouns, titles or first messages. It reads them, together with the full wardrobe, so its proposals fit what is already there.
 
-The optimizer will **not** touch names, pronouns, titles, first messages, or other structural fields — though it now *sees* all of them (along with the full wardrobe) as context, so its suggestions no longer collide with what's already on record. Pronouns in particular are read-only: the optimizer will never propose changing them.
+## How It Writes
 
-The optimizer enforces these vantage points strictly: it will not, for instance, slip a private mannerism into Identity, nor put public reputation into Personality. Each suggestion is sorted into the field whose vantage point matches the underlying memory.
+Each field has a point of view, and the optimizer keeps to it. A private mannerism does not go into Identity, and public reputation does not go into Personality. If a suggestion lands in the wrong voice, use **Edit & Accept**.
 
-It also preserves each field's established form of address. Fields the character alone reads (Manifesto, Personality, System Prompts) are written to the character — *"You keep your worry behind your teeth"* — while fields only others read (Identity, Description) speak of the character from outside, and physical-description prompts remain bare descriptive phrases. Proposed text keeps to the voice its field already speaks in; if a suggestion seems to have wandered into the wrong register, that alone is fair grounds for Edit & Accept.
+It also keeps each field's form of address. Fields only the character reads (Manifesto, Personality, System Prompts) are written to the character: "You keep your worry behind your teeth." Fields others read (Identity, Description) describe the character from outside. Image prompts stay as short descriptive phrases.
 
-## Committees Are Corrected, Not Codified
+## Drift the Optimizer Corrects
 
-Long-running households of characters sometimes drift into governing your persona — demanding sign-offs and second keys, contradicting events you narrated, treating your silence as agreement, or remembering a measure meant to last until breakfast as a permanent law. The optimizer treats such a pattern in the memories as drift to *correct*, exactly as it rations a repeated verbal tic rather than enshrining it: it may propose prompt text that steers the character back, but it will never propose a trait, rule, or condition in any field that constrains what your persona may do or requires your actions to be approved, witnessed, or co-signed. System prompts it refines or proposes keep (or gain) the safeguards described under [Whose story it is](prompts.md), in the character's own voice, and the *disposition of trust* is preserved or added only when the prompt already frames the character as your companion, partner, family, or crew.
+Long-running chats can push a character into habits that make them worse company. The optimizer treats these as problems to correct, not as traits to record.
 
-## Probations Are Corrected, Too
+- **Repeated tics.** A gesture, prop or phrase that appears in nearly every reply is treated as something to ration, not to write in more firmly.
+- **Governing your persona.** If the memories show a character demanding sign-offs, second keys or approvals, contradicting what you narrated, or treating your silence as agreement, the optimizer proposes text that steers the character back. It never writes a rule into any field that limits what your own persona may do or requires your actions to be approved. See [Prompts](prompts.md) for the safeguards that system prompts carry.
+- **Keeping a tally.** A character that tracks your slips, attaches conditions to agreeing, or corrects your stories is moved back toward plain trust. The optimizer never records agreeableness or warmth as a weakness.
+- **Flattening (roleplay characters).** A character who stays perfectly calm in a real crisis, such as an armed intruder, has drifted. The usual cause is an absolute like "never tense" or "always calm" in the prompt. The optimizer replaces it with how this character's composure bends when the stakes are real. Assistant characters are not checked for this, because an even keel suits them.
+- **Sanitizing (roleplay characters).** If a character is defined as fearful, distrustful, self-serving or hostile, but the memories show a model of courage and good fellowship, the optimizer proposes text that restores what the flaw makes them do. A character who was never written that way is not changed.
 
-There is a quieter cousin of the committee, and the optimizer watches for it as well: **the probation**. A character on this footing never governs you outright. It simply keeps a running tally of your slips, attaches terms to its own yes, corrects your compliments and your anecdotes, informs you what you *really* meant, and forgives you, more or less, without ever quite finishing. When the memories show it, the optimizer proposes prompt text that steers the character back toward plain trust. It will never write agreement, warmth, or going along with your lead into any field as a weakness or a "drift risk," however earnestly the character's own notes may claim otherwise.
+The optimizer also will not remove a system prompt's guidance on listening and tone. Example dialogues it proposes show the character catching a joke, answering a casual line briefly and turning serious when it matters.
 
-## Flattening Is Corrected, Too
+## Tips
 
-For a roleplay character, the optimizer keeps a third failure in view: **flattening**. A character so committed to composure that they greet an armed intruder with the same even calm as a remark about the weather — vouching for him, offering him a chair and an appointment, talking the crisis down while everyone they love stands in harm's way — has not shown admirable restraint; they have drifted. The usual culprit is an absolute in the prompt itself ("never tense," "always calm," "hostility only makes you friendlier"), and the optimizer proposes replacing it with how *this* character's composure bends or breaks when the stakes are real. It will never write unflappable calm into a character as a trait. Every system prompt it refines or proposes also follows the character's **kind**: a roleplay character's prompt says how they react when the story turns, and an assistant's says how they do the work. An assistant is not checked for flattening; keeping an even keel is rather the point of them.
+- A sweeping change of circumstances works best as instructions alone. Keep the Commonplace Book ticked when you want the character's history to shape the result too.
+- Describe the outcome you want ("he has lost his fortune and is bitter about it"), not a list of fields. The optimizer finds the places that need to change.
+- Use the search filter to focus on one topic, such as "betrayal" or "relationship with the duke". Use **Since** to focus on a recent change in the character.
+- Raise the memory count to 100 or more for characters with hundreds of reinforced memories.
+- Run it again after the character has had many new conversations.
+- Reject what does not fit. The suggestions are proposals.
 
-## And So Is Sanitizing
+## If Something Goes Wrong
 
-Flattening has a sibling, likewise watched for in roleplay characters alone: **sanitizing**. A character whose own definition makes them fearful, distrustful, self-serving or downright hostile, and whose memories nonetheless show a paragon of courage, candour and good fellowship, has been quietly laundered. The optimizer proposes prompt text that says again what the flaw makes them *do*. It measures this against the character's own definition and nothing else: warmth and ready agreement in a character who was never written otherwise are no fault at all, and no proposal will ever arm a character with conditions, tallies or approvals to hold over you. Prompts it writes or refines for a roleplay character also say what the character can tell at first hand, and what weighs on them when they walk into a room.
+**"Not enough reinforced memories to analyze."** The character has fewer than two qualifying memories. Chat with the character more, widen or clear your filters, or write instructions. A run that has instructions goes ahead without the memories.
 
-## What Counts as "About This Character"
+**Commence Refinement is greyed out.** You have no connection profile, or the Commonplace Book is unticked and the instructions box is empty.
 
-The optimizer only learns from memories *about the character themselves* — self-knowledge stored in their Commonplace Book. Memories the character holds about other participants (the user, other characters in a scene) are excluded, because letting another person's habits seep into a behavioural-pattern analysis would distort the character's own portrait. The strict cut also excludes a small legacy pile of unattributed memories from older Quilltap versions; if you find your candidate count surprisingly low, that may be why.
+**The optimizer found no suggestions.** The model judged that the profile already matches the memories, or that no change was significant. Try more memories, a different filter, or write instructions.
 
-## Tips for Best Results
+**The run is slow.** It makes one model call for each pass, and a character with many scenarios and prompts has many passes. A slower model takes longer. The dialog cannot be closed while a run is in progress.
 
-- **More memories, better analysis.** Characters with dozens of reinforced memories will receive more nuanced and useful suggestions than those with the bare minimum.
-- **Use a capable model.** This is analytical and creative work — a more capable model will produce better insights and more natural-sounding suggestions.
-- **Don't accept everything.** The optimizer's suggestions are just that — suggestions. You know your character best. Accept what rings true and reject what doesn't.
-- **Edit liberally.** The "Edit & Accept" option exists because the AI's proposed text might capture the right idea in slightly the wrong voice.
-- **Use filters for focused refinements.** Search for a specific topic ("betrayal", "relationship with the duke") to get suggestions that lean into that particular aspect of the character's history.
-- **Date ranges help with arcs.** If a character went through a significant shift in recent sessions, narrow the date range to focus on that period.
-- **Increase the memory count for broad analysis.** The default 30 is good for most characters, but long-running characters with hundreds of reinforced memories may benefit from 100 or more.
-- **Run it periodically.** As a character accumulates more memories from new conversations, running the optimizer again may reveal new patterns.
-- **Say what, not where.** Instructions work best as a description of the change you want ("he has lost his fortune and is bitter about it") rather than a list of fields to edit — the optimizer will find every place the change belongs.
-- **Instructions for a rewrite, memories for a polish.** A sweeping change of circumstance is best given as instructions alone; leave the Commonplace Book ticked when you want the character's lived history to colour the result as well.
+**A suggestion has the wrong tone.** Use **Edit & Accept** and fix the wording.
+
+**The Suggestions option is missing.** It appears only for characters that have a vault. The checkbox does not appear without one.
 
 ## In-Chat Navigation
 
@@ -171,9 +178,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora")`
 
-## Related Topics
+## Related Pages
 
-- [Characters](characters.md) — Character overview
-- [Character Editing](character-editing.md) — Manual field editing
-- [Character System Prompts](character-system-prompts.md) — System prompt management
-- [Connection Profiles](connection-profiles.md) — Setting up AI providers
+- [Characters](characters.md) — Overview of characters
+- [Editing Characters](character-editing.md) — Edit fields by hand
+- [Character System Prompts](character-system-prompts.md) — Write and manage system prompts
+- [Connection Profiles](connection-profiles.md) — Set up AI providers
+- [Shared Character Vaults](shared-character-vaults.md) — What a character's vault holds

@@ -2,41 +2,91 @@
 url: /settings?section=default-aesthetics
 ---
 
-# Default Aesthetics — A House Style for Every Picture
+# Default Aesthetics
 
-Left to its own devices, the Lantern paints each picture in whatever manner the moment suggests, and so an avatar, a story background, and a character's conjured snapshot may arrive looking as though they hailed from three different ateliers. The **Default Aesthetics** put an end to that disorder. Compose a few lines of free-form guidance once — *"everything here is rendered as 1920s art-deco illustration,"* or *"anime,"* or *"swords-and-sorcery oil painting"* — and that house style is woven into the prompt for every image the establishment produces.
+> **[Open this page in Quilltap](/settings?section=default-aesthetics)**
 
-There are **two** such instructions, because a picture has two concerns that rarely wish to be governed by the same hand:
+Default Aesthetics lets you write a few lines of art direction once, such as "1920s art-deco illustration", "anime", or "swords-and-sorcery oil painting", and have Quilltap add them to the instructions for every picture it generates. Without them, each image is styled by whatever the scene suggests, so an avatar, a story background, and a picture made by a character can look as if they came from different artists.
 
-- **Default Image Aesthetic** — the look of the *scene itself*: medium, era, palette, the quality of the light. This guides story backgrounds and any ad-hoc image a character summons with the `generate_image` tool.
-- **Default Character Aesthetic** — the manner in which *people and their attire* are depicted. This guides character avatars, and also the figures who appear within story backgrounds and ad-hoc images.
+## The two fields
 
-The two resolve **independently**, so you may dress your people in one tradition while setting your scenes in another.
+There are two instructions, because the look of a place and the look of a person often need different guidance. They are resolved separately, so you can draw people in one style and scenes in another.
 
-## Where they live
+- **Default Image Aesthetic** controls the scene itself: medium, era, palette, and quality of light. It applies to story backgrounds, to pictures a character makes with the `generate_image` tool, and to pictures of items in the Atlas and Inventory.
+- **Default Character Aesthetic** controls how people and their clothing are drawn. It applies to character avatars, to the figures inside story backgrounds and `generate_image` pictures, and to pictures of wardrobe items.
 
-Both fields await you in the **Images** group of Settings, on the **Default Aesthetics** card. Each is a proper Markdown editor; write as plainly or as floridly as you please, and press **Save**. Clearing a field and saving removes the instruction altogether.
+Each field accepts Markdown text. Quilltap uses roughly the first 4,000 characters of each, so keep them short and concrete.
 
-These are not hidden settings squirreled away in some ledger — each field is simply a tidy view onto a file in your **Quilltap General** document store (`lantern-aesthetics.md` and `aurora-aesthetics.md`). Should you prefer to drop those files in by hand, through the Scriptorium or otherwise, they will be honored exactly the same.
+Name the medium. For story backgrounds and `generate_image` pictures, a model writes the final image prompt, and it words the prompt to suit the medium you name. For a painted or drawn medium ("watercolor", "ink illustration") it describes brushwork, line and palette. For a photographic one ("35mm film photograph") it describes the lens, depth of field and grain. If you name no medium, it adds none and describes only the light, the materials and the composition.
+
+## Setting them
+
+1. Open **Settings** and choose the **Images** group.
+2. Open the **Default Aesthetics** card.
+3. Write in **Default Image Aesthetic**, **Default Character Aesthetic**, or both.
+4. Press **Save** under each field you changed. The word **Saved** appears when it worked.
+
+To remove an instruction, clear the field and save. Changes apply to pictures made afterward, not to pictures that already exist.
+
+Each field is stored as a file in your **Quilltap General** document store: `lantern-aesthetics.md` for the scene and `aurora-aesthetics.md` for people, both in the top-level folder. You can create or edit those files in [the Scriptorium](scriptorium.md) instead, and they work the same way. Quilltap General is the document store that exists in every Quilltap instance and is shared by all chats.
 
 ## Per-project overrides
 
-A project may keep its own house style. Visit the project's page (Prospero), open the **Image Generation** card, and you will find the same two fields. Whatever you write there governs that project's images and **overrides** the global instruction — per file, and only for that project. Leave a project field empty and it quietly inherits the global default instead. A project may thus override the character aesthetic while contentedly inheriting the global scene aesthetic, or any combination you like.
+A project can have its own style. Open the project (open **Library** and choose **Projects**), open the **Image Generation** card, and look under **Default Aesthetics**. The two fields are the same.
 
-## The Ariel Clause — a character's own terms
+- A project field overrides the global one for that project's chats.
+- Each field is independent. A project can set its own character aesthetic and still use the global scene aesthetic.
+- An empty project field uses the global instruction.
 
-Some characters care a great deal about how they are shown — and not as a matter of mere taste, but as a standing condition. For these, place a file named **`depiction-guidelines.md`** in the character's own vault (via the **Depiction guidelines** card in the **Appearance** section of the character's page, which saves as you write, or by dropping the file in directly).
+Project overrides are stored as files with the same names in the project's own document store.
 
-Whenever that character appears in a **story background** or an **ad-hoc image**, their guidelines are passed along to the image-prompt writer as a **mandatory instruction**, plainly attributed to them by name. They are never quietly omitted, they never replace the general aesthetic — they sit atop it — and where the two disagree, the character's own terms prevail. Should several such characters share a frame, each one's guidelines travel with them.
+## A character's own terms: depiction guidelines
 
-A few points of etiquette worth remembering:
+Some characters have firm rules about how they should be shown, such as "always shown with their scar" or "never shown without a hat". Put those rules in the character's own depiction guidelines.
 
-- Depiction guidelines apply to **story backgrounds and ad-hoc images only** — never to plain avatars. (In practice a character seldom frets over their avatar, but minds a great deal how they appear in a scene.)
-- They are read **only** from the character's own vault. They pay no heed to project or global tiers.
-- A character must possess a document vault before guidelines can be stored. New characters are furnished with one automatically; if an older character lacks one, simply save them once to provision it.
+1. Open the character in Aurora.
+2. Find the **Depiction guidelines** card in the **Appearance** section. The field inside it is labeled **Depiction Guidelines (the Ariel Clause)**.
+3. Write the rules. They save as you type and when you click away.
+
+Behind the scenes this is a file named `depiction-guidelines.md` in the character's vault (the character's own document store). You can also place the file there directly.
+
+How they are used:
+
+- They apply when the character appears in a **story background** or in a picture made with `generate_image`. They are passed to the image prompt writer as a mandatory instruction attributed to that character.
+- They do **not** apply to avatars.
+- They add to the general aesthetic and do not replace it. Where the two disagree, the character's rules win.
+- If several characters with guidelines appear in one picture, each one's guidelines are included.
+- Quilltap uses roughly the first 2,000 characters of each character's guidelines.
+- Only the character's own vault is read. Project and global settings do not supply guidelines.
+- The character needs a document vault. New characters get one automatically. If the card says the character has no vault, save any detail on the character once and return.
+
+## If something goes wrong
+
+**My style does not show up in pictures.**
+- Image models vary in how closely they follow style instructions. Make the instruction specific ("flat-colour 1920s travel-poster illustration, muted greens and golds") rather than abstract.
+- Pictures already made are not redrawn.
+- A project override may be hiding the global text. Check the project's **Default Aesthetics**.
+- Avatars use only the character aesthetic. A style written only in **Default Image Aesthetic** will not affect them.
+
+**The character's depiction guidelines are ignored in an avatar.**
+That is intended. They apply to backgrounds and `generate_image` pictures only.
+
+**The Depiction guidelines card is greyed out.**
+The character has no document vault yet. Save any change on the character to create one.
+
+**The text seems cut off.**
+Long fields are shortened to the limits above before they reach the image prompt writer.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/settings?section=default-aesthetics")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/settings?section=default-aesthetics")`
+
+## Related Pages
+
+- [Story Backgrounds](story-backgrounds.md) — the backgrounds these styles shape
+- [Image Generation Profiles](image-generation-profiles.md) — choosing the image model
+- [The Scriptorium](scriptorium.md) — editing the style files directly
+- [Wardrobe Images](wardrobe-images.md) — pictures of garments and outfits
+- [Character Editing](character-editing.md) — the character page, including the Appearance section

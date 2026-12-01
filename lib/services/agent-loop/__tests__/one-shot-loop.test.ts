@@ -7,7 +7,7 @@
  * turn, budget-exhaustion salvage), calling `runOneShotToolLoop` directly with
  * a fake profile/built tools/toolContext instead of via `runBrahmaQuery`. Plus
  * new cases specific to the generalized loop: abort handling (pre-call and
- * between turns), `logType` passthrough, `controller` passthrough, cumulative
+ * between turns), `logType` passthrough, `controller` and `encoder` passthrough, cumulative
  * `onReasoning`, and `toolsExecuted`/`usage` aggregation across turns.
  */
 
@@ -72,6 +72,8 @@ function baseOpts(overrides: Partial<Parameters<typeof runOneShotToolLoop>[0]> =
     tools: MOCK_TOOLS,
     toolContext: { chatId: 'c1', userId: 'u1' } as never,
     maxAgentTurns: 25,
+    // Required: a run is never silent. Tests that care pass their own.
+    controller: { enqueue: jest.fn() },
     ...overrides,
   }
 }
@@ -95,6 +97,7 @@ describe('runOneShotToolLoop — ported scenarios', () => {
       answer: 'Tables: foo, bar.',
       toolsExecuted: 0,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      turns: 1,
     })
   })
 
@@ -184,7 +187,16 @@ describe('runOneShotToolLoop — ported scenarios', () => {
     if (result.ok) {
       expect(result.answer).toContain('2-turn budget')
       expect(result.answer).toContain('rows: 7')
+      // The answer is the loop's own account, not the model's: a surface that
+      // shows its answer as written (a researched consult) must be able to tell.
+      expect(result.salvaged).toBe(true)
     }
+  })
+
+  it('does not mark an answer the model wrote as salvaged', async () => {
+    const result = await runOneShotToolLoop(baseOpts())
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.salvaged).toBeUndefined()
   })
 
   it('names an output-token cut-off, not the budget, when an early turn comes back empty', async () => {
@@ -214,6 +226,7 @@ describe('runOneShotToolLoop — ported scenarios', () => {
       expect(result.answer).toContain('after 2 of 25 turns')
       expect(result.answer).not.toContain('25-turn budget')
       expect(result.answer).toContain('rows: 7')
+      expect(result.salvaged).toBe(true)
     }
   })
 })
@@ -296,7 +309,25 @@ describe('runOneShotToolLoop — controller passthrough', () => {
     expect(controllerArg).toBe(providedController)
   })
 
-  it('uses an internal no-op sink (not undefined) when opts.controller is omitted', async () => {
+  it('writes tool frames with the encoder it is given, so an agent run can read them', async () => {
+    const providedEncoder = new TextEncoder()
+
+    jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+      yield { done: true, rawResponse: { tool: true } }
+    } as never).mockImplementationOnce(async function* () {
+      yield { content: 'done' }
+      yield { done: true, rawResponse: {} }
+    } as never)
+    jest.mocked(detectToolCallsInResponse).mockReturnValueOnce(
+      [{ name: 'run_sql', arguments: { sql: 'select 1' }, callId: 'c1' }] as never,
+    ).mockReturnValueOnce([] as never)
+
+    await runOneShotToolLoop(baseOpts({ encoder: providedEncoder }))
+
+    expect(jest.mocked(processToolCalls).mock.calls[0][3]).toBe(providedEncoder)
+  })
+
+  it('uses a plain encoder of its own when none is given', async () => {
     jest.mocked(streamMessage).mockImplementationOnce(async function* () {
       yield { done: true, rawResponse: { tool: true } }
     } as never).mockImplementationOnce(async function* () {
@@ -309,11 +340,7 @@ describe('runOneShotToolLoop — controller passthrough', () => {
 
     await runOneShotToolLoop(baseOpts())
 
-    const controllerArg = jest.mocked(processToolCalls).mock.calls[0][2] as { enqueue: (...args: unknown[]) => void }
-    expect(controllerArg).toBeDefined()
-    expect(typeof controllerArg.enqueue).toBe('function')
-    // Calling it must not throw — it's a sink.
-    expect(() => controllerArg.enqueue('x')).not.toThrow()
+    expect(jest.mocked(processToolCalls).mock.calls[0][3]).toBeInstanceOf(TextEncoder)
   })
 })
 
@@ -340,6 +367,7 @@ describe('runOneShotToolLoop — onReasoning', () => {
       answer: 'Final answer.',
       toolsExecuted: 0,
       usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      turns: 1,
     })
     expect(onReasoning.mock.calls.map((c) => c[0])).toEqual([
       'Thinking',

@@ -25,8 +25,13 @@ const globalRepos = {
     updateExtractedText: jest.fn(),
   },
   docMountFolders: { deleteByMountPointId: jest.fn(), create: jest.fn() },
-  docMountFileLinks: { linkDocumentContent: jest.fn(), bindLinkGroup: jest.fn(), deleteByMountPointId: jest.fn() },
+  docMountFileLinks: { linkDocumentContent: jest.fn(), bindLinkGroup: jest.fn() },
 };
+
+const mockEmptyStore = jest.fn();
+jest.mock('@/lib/mount-index/delete-store-cascade', () => ({
+  emptyStore: (...args: unknown[]) => mockEmptyStore(...args),
+}));
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(() => globalRepos),
@@ -80,7 +85,7 @@ beforeEach(() => {
     ...data,
   }));
   globalRepos.docMountFolders.deleteByMountPointId.mockResolvedValue(0);
-  globalRepos.docMountFileLinks.deleteByMountPointId.mockResolvedValue({ linksDeleted: 0, filesGC: 0 });
+  mockEmptyStore.mockReturnValue({ chunks: 0, links: 0, files: 0, documents: 0, blobs: 0 });
   let folderSeq = 0;
   globalRepos.docMountFolders.create.mockImplementation(async (data: any, options?: { id?: string }) => ({
     id: options?.id ?? `fresh-folder-${++folderSeq}`,
@@ -127,10 +132,10 @@ it('overwrites the store matched by id — even after an in-app rename — and c
   expect(globalRepos.docMountPoints.update).toHaveBeenCalledWith('store-X', expect.objectContaining({ name: 'Lore' }));
   expect(globalRepos.docMountPoints.create).not.toHaveBeenCalled();
   // Folders are cleared on overwrite (fix 1) alongside the store's links,
-  // chunks and exclusive content — through the link repo's shared-content-safe
-  // clear, never a per-table delete (#191).
+  // chunks and exclusive content — through the store cascade's
+  // shared-content-safe emptyStore, never a per-table delete (#191).
   expect(globalRepos.docMountFolders.deleteByMountPointId).toHaveBeenCalledWith('store-X');
-  expect(globalRepos.docMountFileLinks.deleteByMountPointId).toHaveBeenCalledWith('store-X');
+  expect(mockEmptyStore).toHaveBeenCalledWith('store-X');
   expect(idMaps.mountPoints.get('store-X')).toBe('store-X');
 });
 

@@ -49,6 +49,7 @@ import {
   handleGetGroupStores,
   handleAccessibleStores,
   handleGetMailbox,
+  handleRunToolChoices,
   handleExportMarkdown,
   handleGetInforms,
   handleGetStorytellerRound,
@@ -86,6 +87,7 @@ export async function handleGet(
       'storyteller-round': () => handleGetStorytellerRound(chatId, ctx),
       'group-stores': () => handleGetGroupStores(chatId, ctx),
       'mailbox': () => handleGetMailbox(req, chatId, ctx),
+      'run-tool-choices': () => handleRunToolChoices(req, chatId, ctx),
       // `?all=true` is the Open-Document picker's "look everywhere" mode
       // (every enabled store, not just this chat's reach).
       'accessible-stores': () =>

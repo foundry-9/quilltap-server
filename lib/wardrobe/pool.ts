@@ -94,6 +94,18 @@ export interface LoadWearablePoolOptions {
    * cycle check has just read the folder). Skips the vault read.
    */
   ownItems?: readonly WardrobeItem[];
+  /**
+   * The origin the character's own items are tagged with. Defaults to the
+   * character with no name; the browser's merged view passes its location's
+   * origin, which carries the character's name.
+   */
+  ownOrigin?: WardrobeOrigin;
+  /**
+   * The origin the project tier's items are tagged with, when the caller
+   * passes the project mounts and knows the project (see
+   * {@link resolveOperatorProjectTier}). Ignored with `sharedTiers`.
+   */
+  projectOrigin?: WardrobeOrigin;
 }
 
 /**
@@ -136,11 +148,12 @@ export async function loadSharedTiers(
 export function createSharedTierLoader(
   repos: Pick<RepositoryContainer, 'wardrobe' | 'projects'>,
   projectMountPointIds: readonly string[],
+  projectOrigin?: WardrobeOrigin,
 ): () => Promise<SharedTierItems> {
   let pending: Promise<SharedTierItems> | null = null;
   return () => {
     if (!pending) {
-      pending = loadSharedTiers(repos, projectMountPointIds).catch((error) => {
+      pending = loadSharedTiers(repos, projectMountPointIds, projectOrigin).catch((error) => {
         logger.warn('[WearablePool] Failed to read shared wardrobe tiers; continuing without them', {
           projectMountCount: projectMountPointIds.length,
           context: 'wardrobe',
@@ -151,6 +164,24 @@ export function createSharedTierLoader(
     }
     return pending;
   };
+}
+
+/** The project a chat belongs to, or null (no chat, no project, or a failed lookup). */
+async function projectIdOfChat(
+  repos: Pick<RepositoryContainer, 'chats'>,
+  chatId: string,
+): Promise<string | null> {
+  try {
+    const chat = await repos.chats.findById(chatId);
+    return chat?.projectId ?? null;
+  } catch (error) {
+    logger.warn('[WearablePool] Project lookup for chat failed', {
+      chatId,
+      context: 'wardrobe',
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }
 
 /**
@@ -165,18 +196,7 @@ export async function resolveProjectTierForChat(
   options: { operator?: boolean } = {},
 ): Promise<string[]> {
   if (!chatId) return [];
-  let projectId: string | null = null;
-  try {
-    const chat = await repos.chats.findById(chatId);
-    projectId = chat?.projectId ?? null;
-  } catch (error) {
-    logger.warn('[WearablePool] Project lookup for chat failed', {
-      chatId,
-      context: 'wardrobe',
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return [];
-  }
+  const projectId = await projectIdOfChat(repos, chatId);
   if (!projectId) return [];
   const gated = options.operator ? projectId : await rosterGatedProjectId(projectId, characterId);
   if (!gated) {
@@ -189,6 +209,57 @@ export async function resolveProjectTierForChat(
     return [];
   }
   return resolveProjectMountPointIds(gated);
+}
+
+/** The project tier the operator is looking through, resolved once. */
+export interface OperatorProjectTier {
+  /** The project named, or the chat's; null when there is none. */
+  projectId: string | null;
+  /** Its stores, official first then every linked store. */
+  mountPointIds: string[];
+  /** What the tier's items are tagged with; undefined without a project. */
+  origin: WardrobeOrigin | undefined;
+}
+
+/**
+ * The project tier for a view the operator is looking through (the wardrobe
+ * browser's character view): an explicit `projectId` wins, otherwise the
+ * chat's project. The operator chooses on the character's behalf, so the
+ * project roster does not apply — the same reach the Salon's outfit dialog
+ * gets from `loadWearablePool(..., { chatId, operator: true })`. Fails soft
+ * to no project tier.
+ */
+export async function resolveOperatorProjectTier(
+  repos: Pick<RepositoryContainer, 'chats' | 'projects'>,
+  context: { projectId?: string | null; chatId?: string | null },
+): Promise<OperatorProjectTier> {
+  const projectId = context.projectId || (context.chatId ? await projectIdOfChat(repos, context.chatId) : null);
+  if (!projectId) return { projectId: null, mountPointIds: [], origin: undefined };
+  const projectName = async (): Promise<string> => {
+    try {
+      return (await repos.projects.findById(projectId))?.name || 'Project';
+    } catch (error) {
+      logger.warn('[WearablePool] Project name lookup failed', {
+        projectId,
+        context: 'wardrobe',
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return 'Project';
+    }
+  };
+  const [mountPointIds, name] = await Promise.all([resolveProjectMountPointIds(projectId), projectName()]);
+  logger.debug('[WearablePool] Resolved the operator project tier', {
+    projectId,
+    fromChat: !context.projectId,
+    chatId: context.chatId ?? null,
+    projectMountCount: mountPointIds.length,
+    context: 'wardrobe',
+  });
+  return {
+    projectId,
+    mountPointIds,
+    origin: { scope: 'project', id: projectId, name },
+  };
 }
 
 /** Shadow tiers given strongest first into one id map (the kernel's one rule). */
@@ -275,12 +346,12 @@ export async function loadWearablePool(
 
   const [groups, shared] = await Promise.all([
     groupMountsFor(characterId),
-    opts.sharedTiers ?? createSharedTierLoader(repos, projectIds)(),
+    opts.sharedTiers ?? createSharedTierLoader(repos, projectIds, opts.projectOrigin)(),
   ]);
 
   const groupOriginByMount: Map<string, WardrobeOrigin> = groupOriginMap(groups);
   const groupMountPointIds = Array.from(groupOriginByMount.keys());
-  const ownOrigin: WardrobeOrigin = { scope: 'character', id: characterId, name: '' };
+  const ownOrigin: WardrobeOrigin = opts.ownOrigin ?? { scope: 'character', id: characterId, name: '' };
   // The own tier is read through its owner (the vault overlay resolves the
   // mount), so it is keyed by the character's id; skipped when handed over.
   const read = await readTiers<WardrobeItemWithOrigin>('wardrobe', [

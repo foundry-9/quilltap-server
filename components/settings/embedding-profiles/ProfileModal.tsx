@@ -8,6 +8,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { FormActions } from '@/components/ui/FormActions'
 import { ErrorAlert } from '@/components/ui/ErrorAlert'
 import { notifyQueueChange } from '@/components/layout/queue-status-badges'
+import { showInfoToast } from '@/lib/toast'
 import type { ApiKey, EmbeddingModel, EmbeddingProfile, EmbeddingProfileFormData } from './types'
 import type { EmbeddingProviderInfo } from './hooks/useEmbeddingProfiles'
 
@@ -44,11 +45,11 @@ export function ProfileModal({
     clearError: clearFormError,
   } = useAsyncOperation<void>()
 
-  const [showReembedDialog, setShowReembedDialog] = useState(false)
-  const [reembedProfileId, setReembedProfileId] = useState<string | null>(null)
-  const [reembedLoading, setReembedLoading] = useState(false)
   const [fetchedModels, setFetchedModels] = useState<EmbeddingModel[]>([])
+  // The provider the fetched list belongs to, so it is never offered for another
+  const [fetchedModelsProvider, setFetchedModelsProvider] = useState<string | null>(null)
   const [fetchingModels, setFetchingModels] = useState(false)
+  const [fetchModelsError, setFetchModelsError] = useState<string | null>(null)
 
   // Default to first available provider or 'BUILTIN'
   const defaultProvider = embeddingProviders[0]?.name || 'BUILTIN'
@@ -62,8 +63,6 @@ export function ProfileModal({
     baseUrl: profile?.baseUrl || '',
     modelName: profile?.modelName || '',
     dimensions: profile?.dimensions?.toString() || '',
-    truncateToDimensions: profile?.truncateToDimensions?.toString() || '',
-    normalizeL2: profile?.normalizeL2 ?? true,
     isDefault: profile?.isDefault || false,
   })
 
@@ -104,7 +103,7 @@ export function ProfileModal({
       const url = profile?.id ? `/api/v1/embedding-profiles/${profile.id}` : '/api/v1/embedding-profiles'
       const method = profile?.id ? 'PUT' : 'POST'
 
-      const result = await fetchJson<{ id: string }>(url, {
+      const result = await fetchJson<{ id: string; reembeddingTriggered?: boolean }>(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -116,36 +115,17 @@ export function ProfileModal({
 
       onSuccess()
 
-      // If newly set as default, prompt to re-embed before closing
-      if (isNewlyDefault && result.data?.id) {
-        setReembedProfileId(result.data.id)
-        setShowReembedDialog(true)
-      } else {
-        handleClose()
+      // A save that makes this the default has already queued the re-embed on
+      // the server (create and update alike). Say so and refresh the queue
+      // badges; never queue a second one from here (#258).
+      if (isNewlyDefault || result.data?.reembeddingTriggered) {
+        notifyQueueChange()
+        showInfoToast(
+          'Re-embedding has begun with the new default profile. Help documentation goes first, then memories and conversations; the Emb badge in the header shows its progress.',
+        )
       }
-    })
-  }
-
-  const handleReembedConfirm = async () => {
-    if (!reembedProfileId) return
-    setReembedLoading(true)
-    try {
-      await fetchJson(`/api/v1/embedding-profiles/${reembedProfileId}?action=reindex`, {
-        method: 'POST',
-      })
-      notifyQueueChange()
-    } finally {
-      setReembedLoading(false)
-      setShowReembedDialog(false)
-      setReembedProfileId(null)
       handleClose()
-    }
-  }
-
-  const handleReembedDecline = () => {
-    setShowReembedDialog(false)
-    setReembedProfileId(null)
-    handleClose()
+    })
   }
 
   const handleClose = () => {
@@ -160,10 +140,14 @@ export function ProfileModal({
     form.setField('modelName', '')
     form.setField('dimensions', '')
     setFetchedModels([])
+    setFetchedModelsProvider(null)
+    setFetchModelsError(null)
   }
 
   const handleFetchModels = async () => {
     setFetchingModels(true)
+    setFetchModelsError(null)
+    const provider = form.formData.provider
     try {
       const baseUrl = form.formData.baseUrl || undefined
       const params = new URLSearchParams({
@@ -177,6 +161,9 @@ export function ProfileModal({
       )
       if (result.ok && result.data?.models) {
         setFetchedModels(result.data.models)
+        setFetchedModelsProvider(provider)
+      } else if (!result.ok) {
+        setFetchModelsError(result.error || 'Models could not be fetched')
       }
     } finally {
       setFetchingModels(false)
@@ -196,11 +183,12 @@ export function ProfileModal({
 
   const staticModels = embeddingModels[form.formData.provider] || []
   // Merge fetched models with static models, preferring fetched (they're installed)
-  const currentModels = fetchedModels.length > 0
+  const fetchedForProvider = fetchedModelsProvider === form.formData.provider ? fetchedModels : []
+  const currentModels = fetchedForProvider.length > 0
     ? [
-        ...fetchedModels,
+        ...fetchedForProvider,
         // Add static models not in the fetched list (as suggestions)
-        ...staticModels.filter(s => !fetchedModels.some(f => f.id === s.id)),
+        ...staticModels.filter(s => !fetchedForProvider.some(f => f.id === s.id)),
       ]
     : staticModels
   const canFetchModels = needsBaseUrl // Ollama-style providers with a base URL
@@ -292,7 +280,7 @@ export function ProfileModal({
                 </select>
                 {filteredApiKeys.length === 0 && (
                   <p className="mt-1 qt-text-xs qt-text-secondary">
-                    No {form.formData.provider} API keys found. Add one in the API Keys tab first.
+                    No {form.formData.provider} API keys found. Add one on the Providers card, in the Connections group, first.
                   </p>
                 )}
               </div>
@@ -344,6 +332,11 @@ export function ProfileModal({
                     </button>
                   )}
                 </div>
+                {fetchModelsError && (
+                  <div role="alert" className="qt-alert-error mb-2">
+                    {fetchModelsError}
+                  </div>
+                )}
                 {currentModels.length > 0 ? (
                   <div className="space-y-2">
                     <select
@@ -415,52 +408,6 @@ export function ProfileModal({
           </label>
         </div>
       </div>
-    </BaseModal>
-
-    <BaseModal
-      isOpen={showReembedDialog}
-      onClose={handleReembedDecline}
-      title="Re-embed Everything?"
-      maxWidth="md"
-      footer={
-        <div className="flex gap-2 justify-end">
-          <button
-            type="button"
-            onClick={handleReembedDecline}
-            disabled={reembedLoading}
-            className="qt-button-secondary"
-          >
-            Skip
-          </button>
-          <button
-            type="button"
-            onClick={handleReembedConfirm}
-            disabled={reembedLoading}
-            className="qt-button-primary"
-          >
-            {reembedLoading ? (
-              <span className="flex items-center gap-2">
-                <span className="qt-spinner-sm" />
-                Queuing...
-              </span>
-            ) : (
-              'Re-embed Everything'
-            )}
-          </button>
-        </div>
-      }
-    >
-      <p className="qt-text">
-        You&apos;ve switched the default embedding profile. All existing
-        embeddings were created with a different model and need to be
-        regenerated — this includes help documentation, character memories,
-        and conversation history.
-      </p>
-      <p className="mt-3 qt-text-secondary qt-text-small">
-        Help documentation will be embedded first, followed by character
-        memories and conversation history. You can track progress via the
-        Emb badge in the header.
-      </p>
     </BaseModal>
     </>
   )

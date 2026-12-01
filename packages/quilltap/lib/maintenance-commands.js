@@ -228,6 +228,39 @@ async function handleStatus(flags) {
   }
 }
 
+/**
+ * Delete every `doc_mount_files` row that no link references, with its
+ * payload. Returns how many file rows went.
+ *
+ * The payload rows (`doc_mount_documents`, `doc_mount_blobs`) are deleted
+ * explicitly, before the file row: a mount index whose tables came from the
+ * schema translator carries no foreign keys, so nothing cascades and a bare
+ * delete of the file row would keep its payload forever. This MIRRORS the
+ * server's `gcOrphanedFileRow` (`lib/mount-index/orphan-store-reaper.ts`),
+ * which `sweepOrphanedFiles` runs for each orphan. Keep them in step. Both
+ * payload tables are created lazily, so each is checked for first.
+ *
+ * One transaction: a failure part-way leaves nothing half-collected.
+ */
+function sweepOrphanedMountFiles(mountsDb) {
+  const tableExists = (name) =>
+    !!mountsDb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  if (!tableExists('doc_mount_files') || !tableExists('doc_mount_file_links')) return 0;
+
+  const orphaned = 'SELECT id FROM doc_mount_files WHERE id NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)';
+  const sweep = mountsDb.transaction(() => {
+    for (const payloadTable of ['doc_mount_documents', 'doc_mount_blobs']) {
+      if (tableExists(payloadTable)) {
+        mountsDb.prepare(`DELETE FROM ${payloadTable} WHERE fileId IN (${orphaned})`).run();
+      }
+    }
+    return mountsDb
+      .prepare('DELETE FROM doc_mount_files WHERE id NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)')
+      .run().changes;
+  });
+  return sweep();
+}
+
 async function handleRun(flags) {
   let resolved;
   let pepper;
@@ -321,12 +354,7 @@ async function handleRun(flags) {
     //    be absent on older instances — skip gracefully.
     try {
       mountsDb = openMountIndexDb(resolved.dataDir, pepper, { readonly: false });
-      summary.orphanedFiles = mountsDb
-        .prepare(
-          'DELETE FROM doc_mount_files ' +
-            'WHERE id NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)'
-        )
-        .run().changes;
+      summary.orphanedFiles = sweepOrphanedMountFiles(mountsDb);
     } catch {
       summary.orphanedFiles = 0;
     }
@@ -391,4 +419,5 @@ async function maintenanceCommand(args) {
 
 module.exports = {
   maintenanceCommand,
+  sweepOrphanedMountFiles,
 };

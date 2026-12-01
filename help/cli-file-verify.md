@@ -2,80 +2,110 @@
 url: /settings?group=data-maintenance
 ---
 
-# The Command Line and the Cloud's Reluctant Tenants
+# Downloading Cloud-Evicted Files with file-verify
 
-There is a particular species of vanishing act that befalls a workspace kept in a cloud-synced folder. iCloud Drive, in its tireless campaign to reclaim a few megabytes, will quietly spirit a database up into the æther and leave behind only a placeholder — a calling card where the file used to be. The file appears present; its bytes are elsewhere. And when Quilltap reaches for that file at startup, before the cloud has seen fit to send it back down, the result is the unhelpful complaint that the file "is not a database," followed by a cascade of mishaps no one ordered: avatars that never arrive, backgrounds that never render, jobs that expire unfulfilled.
+> **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-The `quilltap file-verify` subcommand is the polite but firm letter that summons those tenants home. It reads each evicted file from beginning to end — discarding every byte, for it wants nothing but the file's full presence — and that act of reading is precisely what compels the cloud to deliver the genuine article. When it is done, the databases are local, whole, and ready to be opened.
+`quilltap file-verify` is a command-line tool that makes sure your instance's database files are fully stored on your computer before anything tries to open them. You need it only if your Quilltap instance lives in a cloud-synced folder, such as iCloud Drive on a Mac. The tool is supported on macOS only for now.
 
-The server performs this same ritual automatically at every startup, before it so much as glances at the encryption key. This command is its hand-operated twin, for when you are working from the shell directly.
+## The problem it solves
 
-## The Subcommand
+Cloud-sync services save disk space by "evicting" files that have not been used for a while. An evicted file still shows up in the folder with its normal name and size, but its contents are no longer on your disk. Only a placeholder remains, and the cloud service downloads the real contents the next time something reads the file.
+
+A database cannot wait for that download. If Quilltap opens a database file while it is still a placeholder, or only partly downloaded, the open fails with the message "file is not a database". Problems that follow from this include avatars and backgrounds that never appear and background jobs that fail.
+
+`file-verify` reads each placeholder file from start to finish and throws the data away. The reading itself makes the cloud service download the file. When it finishes, the files are on your disk and the databases can be opened safely.
+
+The Quilltap server does the same thing automatically every time it starts, before it reads the encryption key. The command is for the times you want to do it by hand, for example before you use another command-line tool on the instance, or to find out whether a download is stuck.
+
+## Running it
 
 ```text
 quilltap file-verify [--instance <name>] [--all] [--stall-ms <ms>] [--json]
 ```
 
-- `--instance <name>` / `-i` — operate on a registered instance.
-- `--data-dir <path>` / `-d` — operate on a specific data directory (the instance root).
-- `--all` — read *every* top-level file, not merely the evicted ones. Useful as a diagnostic or to warm a freshly-synced instance.
-- `--stall-ms <ms>` — how long to wait, with no bytes arriving, before declaring a download stalled and moving on. This is a **per-chunk** patience, not a per-file deadline: a database that is steadily descending — however large, however slow the line — never trips it, because the timer resets each time a chunk lands. Only a genuinely wedged or offline fetch runs out the clock. Default 30000 (thirty seconds).
-- `--json` — emit a machine-readable summary instead of the narrated progress.
+You can run it whether or not the server is running. It does not open or decrypt any database and does not need your passphrase. It never changes a file.
 
-## What It Touches
+| Flag | What it does |
+| --- | --- |
+| `-i, --instance <name>` | Use an instance from your registry (see the CLI instances page). |
+| `-d, --data-dir <path>` | Use a specific instance folder. Give the instance root, the folder that contains `data/`, `files/` and `logs/`, not the `data/` folder inside it. Do not combine this with `--instance`. |
+| `--all` | Read every top-level file, not only the ones that look evicted. |
+| `--stall-ms <ms>` | How long a download may deliver no data before it is given up on. The default is 30000 (30 seconds). |
+| `--json` | Print a machine-readable summary instead of progress lines. |
+| `-h, --help` | Show the help text. |
 
-Only the **top-level files** of the data directory are considered. The `backups/` subdirectory — which may hold a great many large snapshots — is deliberately left undisturbed, lest a single command attempt to haul down gigabytes you did not ask for.
+If you give neither `--instance` nor `--data-dir`, the tool uses the `QUILLTAP_DATA_DIR` environment variable if it is set. Otherwise it uses your default registered instance, then the standard location for your operating system.
 
-A file is judged "evicted" when it reports a real size but occupies no local storage — the signature of a dataless placeholder. Files that are already present are skipped (the command is safe to run as often as you like), and empty files are ignored (there is nothing to fetch). Detection is presently implemented for macOS; on other platforms the command is a harmless no-op pending support for their own placeholder schemes.
+### Examples
 
-## Common Workflows
-
-### Pull down whatever has drifted into the cloud for an instance
-
-```bash
-quilltap file-verify --instance Ignite
-```
-
-### Warm every top-level file before launching the server
+Fetch whatever has been evicted from one instance:
 
 ```bash
-quilltap file-verify --instance Ignite --all
+quilltap file-verify --instance Friday
 ```
 
-### Be patient with a very large database on a slow connection
+Read every top-level file, to make sure everything is local:
+
+```bash
+quilltap file-verify --instance Friday --all
+```
+
+Allow a very large database two minutes of silence before giving up, for example on a slow connection:
 
 ```bash
 quilltap file-verify --instance Friday --stall-ms 120000
 ```
 
-### Capture a summary for scripting
+Get a summary a script can read:
 
 ```bash
-quilltap file-verify --instance Ignite --json
+quilltap file-verify --instance Friday --json
 ```
 
-## Common Flags
+## Which files it looks at
 
-| Flag | Purpose |
-| --- | --- |
-| `-d, --data-dir <path>` | Use a non-default data directory |
-| `-i, --instance <name>` | Use a registered instance (see `quilltap instances`) |
-| `--all` | Read every top-level file, not just the evicted ones |
-| `--stall-ms <ms>` | Per-chunk stall threshold before abandoning a download (default 30000) |
-| `--json` | Emit a JSON summary |
-| `-h, --help` | Show help text |
+Only the files directly inside the instance's `data/` folder are considered. These include the main database, the LLM logs database, the mount index database and the key file. Folders are skipped, so the `backups/` folder, which can hold many large snapshots, is never touched.
 
-## A Word of Caution About Cloud-Synced Instances
+A file counts as evicted when it reports a size but less of it is stored on disk than that size. Files that are already complete are skipped, and empty files are ignored because there is nothing to download. With `--all`, every file in that folder is read, evicted or not.
 
-This command is a mitigation, not a cure. A live database kept in iCloud Drive (or any cloud-synced folder) can be evicted again the moment it sits idle, and the underlying friction — a large encrypted file the cloud keeps trying to reclaim — remains. For a workspace you use in earnest, the sturdier remedy is to keep its `data/` directory on local storage, or to disable "Optimize Mac Storage" so nothing is evicted at all.
+Running the command again is harmless. When nothing is evicted it prints "Nothing to fetch" with the number of files it checked and ends.
 
-## See Also
+## The stall timer
 
-- `quilltap instances --help` — register and manage instance directories
-- `quilltap logs --help` — read an instance's logs (where a startup eviction would announce itself as "file is not a database")
+`--stall-ms` is a patience limit for each chunk of data, not a limit for the whole file. The timer starts again every time more data arrives. A large database that downloads steadily never times out, however long it takes. Only a download that delivers nothing for the whole period is stopped and reported as failed.
+
+## What the output means
+
+Without `--json`, the tool prints one line per file as it downloads it, then a summary such as `Done — 3 secured, 0 failed.` With `--json`, it prints an object with these fields:
+
+- `dataDir`: the folder it examined.
+- `detectionSupported`: `true` on macOS, `false` elsewhere (no file is reported as evicted there).
+- `checked`: how many top-level files it found.
+- `targeted`: how many it tried to read.
+- `downloaded`: how many it read successfully.
+- `failed` and `failedNames`: the count and the names of files that did not finish.
+
+The exit status is 0 when every file was read, or when there was nothing to read. It is 1 if any file failed or the instance could not be resolved.
+
+## If something goes wrong
+
+**A file failed with "stalled".** No data arrived for the whole `--stall-ms` period. Check your internet connection and that the cloud service (for example iCloud Drive) is signed in and not paused. Then run the command again, with a larger `--stall-ms` if the file is very large.
+
+**Quilltap still reports "file is not a database" at startup.** Run `file-verify --all` for the instance, wait for it to finish, and start Quilltap again. You can look for the original error with `quilltap logs`.
+
+**The files are evicted again a while later.** This is how cloud storage works. `file-verify` fixes the moment, not the cause. A database that is kept open and used every day can still be evicted if the cloud service decides space is short. The lasting fixes are to keep the instance's `data/` folder on local storage that is not synced, or, on a Mac, to turn off "Optimize Mac Storage" so iCloud Drive keeps files on the disk.
+
+**Nothing happens on Linux or Windows.** Detecting evicted files is built for macOS only. The server skips the startup check on other systems. On those systems this command prints a note saying so and reports no file as evicted. `--all` still reads every top-level file.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?group=data-maintenance")`
+
+## Related Pages
+
+- [Instance Registry](cli-instances.md) — register instances so you can use `--instance`
+- [Reading Logs from the Command Line](cli-logs.md) — find the "file is not a database" error after a failed start
+- [Data Directory](data-directory.md) — what is inside an instance folder

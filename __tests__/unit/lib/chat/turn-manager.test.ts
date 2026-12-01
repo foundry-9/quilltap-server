@@ -16,6 +16,7 @@ import {
   findActiveUserParticipant,
   getActiveCharacterParticipants,
   isMultiCharacterChat,
+  isGroupChat,
   computeSpokenThisCycleAfterMessage,
   computeSpokenThisCycleAfterSkip,
   getPresentCharacterSeats,
@@ -327,6 +328,18 @@ describe('turn manager state', () => {
     expect(findUserParticipant([char1, userChar])).toBe(userChar)
     expect(getActiveCharacterParticipants([char1, char2])).toEqual([char1])
     expect(isMultiCharacterChat([char1, makeCharacterParticipant('p3', 'char-3')])).toBe(true)
+  })
+
+  it('counts a chat as a group chat only with two or more present LLM characters', () => {
+    const userChar = makeUserControlledParticipant('u1', 'char-user')
+    const char1 = makeCharacterParticipant('p1', 'char-1')
+    const char2 = makeCharacterParticipant('p2', 'char-2')
+    const absent = makeCharacterParticipant('p3', 'char-3', { isActive: false, status: 'absent' })
+
+    expect(isGroupChat([userChar, char1])).toBe(false)
+    expect(isGroupChat([userChar, char1, absent])).toBe(false)
+    expect(isGroupChat([char1, char2])).toBe(true)
+    expect(isGroupChat([userChar, char1, char2])).toBe(true)
   })
 })
 

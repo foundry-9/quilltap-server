@@ -42,6 +42,8 @@ export interface FilePreviewActionsProps {
   onNext: () => void
   /** Called to download the file */
   onDownload: () => void
+  /** Called to share the file; given only where it can be shared. `source` is the pressed control. */
+  onShare?: (source: Element) => void
   /** Called to delete the file */
   onDelete: () => void
   /** Called to move the file to a project */

@@ -18,6 +18,7 @@ import {
   CODE_EDITOR_MAX_CHARS,
   documentEditorKind,
   documentTypeLabel,
+  focusLineInText,
   lineOfText,
 } from '@/app/salon/[id]/components/document-editor-kind'
 import { $getCodeBlock, $selectOffsets } from '@/components/code-editor/lexical-text'
@@ -40,7 +41,6 @@ let onContentChange: jest.Mock
 let onBlur: jest.Mock
 let onCloseDocument: jest.Mock
 let onFocusProcessed: jest.Mock
-let onFocusCleared: jest.Mock
 
 function props(document: ActiveDocument, extra: Partial<Props> = {}): Props {
   return {
@@ -48,7 +48,6 @@ function props(document: ActiveDocument, extra: Partial<Props> = {}): Props {
     mode: 'split',
     isDirty: false,
     isSaving: false,
-    isLLMEditing: false,
     contentVersion: 1,
     baselineContent: document.content,
     getScrollPosition: () => 0,
@@ -61,7 +60,6 @@ function props(document: ActiveDocument, extra: Partial<Props> = {}): Props {
     onDeleteDocument: jest.fn(),
     focusRequest: null,
     onFocusResolved: jest.fn(),
-    onFocusCleared,
     onFocusProcessed,
     ...extra,
   }
@@ -111,7 +109,6 @@ beforeEach(() => {
   onBlur = jest.fn()
   onCloseDocument = jest.fn()
   onFocusProcessed = jest.fn()
-  onFocusCleared = jest.fn()
 })
 
 afterEach(() => {
@@ -146,6 +143,17 @@ describe('which editor a file opens in', () => {
     expect(lineOfText(text, 'COLOR: RED')).toBe(3)
     expect(lineOfText(text, 'absent')).toBeNull()
     expect(lineOfText(text, '  ')).toBeNull()
+  })
+
+  it('reveals the text a focus names before its line, and the line only as a fallback (#309)', () => {
+    const text = Array.from({ length: 10 }, (_, i) => `.r${i + 1} { color: red; }`).join('\n')
+    expect(focusLineInText(text, { highlight: '.r8 ', line: 2 })).toBe(8)
+    expect(focusLineInText(text, { anchor: '.r3 ', line: 9 })).toBe(3)
+    expect(focusLineInText(text, { highlight: 'absent', line: 2 })).toBe(2)
+    expect(focusLineInText(text, { line: 0 })).toBeNull()
+    // A highlight is looked for from the anchor down first.
+    const repeated = 'a {}\nb { x: 1 }\nc {}\nd { x: 1 }'
+    expect(focusLineInText(repeated, { anchor: 'c {}', highlight: 'x: 1' })).toBe(4)
   })
 
   it('renders each branch in the pane, with its label in the status bar', () => {
@@ -205,14 +213,6 @@ describe('the code editor in the pane', () => {
     expect(onContentChange.mock.invocationCallOrder.at(-1)!).toBeLessThan(onCloseDocument.mock.invocationCallOrder[0])
   })
 
-  it('is read-only while the AI is editing', () => {
-    const { rerender } = render(<DocumentPane {...props(doc('Themes/x/styles.css', '.a {}\n'))} />)
-    expect(codeEditor().isEditable()).toBe(true)
-    rerender(<DocumentPane {...props(doc('Themes/x/styles.css', '.a {}\n'), { isLLMEditing: true })} />)
-    expect(codeEditor().isEditable()).toBe(false)
-    expect(screen.getByText('AI editing...', { selector: '.qt-doc-status-item' })).toBeInTheDocument()
-  })
-
   it('takes a change from outside without handing it back', () => {
     const d = doc('Themes/x/styles.css', '.a {}\n')
     const { rerender } = render(<DocumentPane {...props(d)} />)
@@ -238,10 +238,6 @@ describe('the code editor in the pane', () => {
     expect(scroller.scrollTop).toBeGreaterThan(0)
     expect(onFocusProcessed).toHaveBeenCalledTimes(1)
     expect(document.activeElement).toBe(before)
-
-    rerender(<DocumentPane {...props(d, { focusRequest: { clear_focus: true } })} />)
-    expect(onFocusCleared).toHaveBeenCalledTimes(1)
-    expect(onFocusProcessed).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the scroll position the pane remembers', () => {

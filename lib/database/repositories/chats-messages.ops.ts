@@ -151,10 +151,12 @@ export const ChatMessageRowSchema = z.object({
     outcomeIndex: z.number(),
     // The metadata keys the winning row tested, and what they held at roll time.
     metadataTested: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
-    // The LLM consult, when the definition declared one: the rendered prompt,
-    // whether it was answered, and the output the table tested (the model's
-    // answer, or the author's errorMessage on failure — `reason` records the
-    // technical cause for the operator).
+    // The LLM consult, when one ran: the rendered prompt, whether it was
+    // answered, and the output the table tested (the model's answer, or the
+    // author's errorMessage on failure — `reason` records the technical cause
+    // for the operator). `research` marks a researched answer: its reach and
+    // how many tool calls it made. Absent when the tool consults nothing, or
+    // the run posed no consult because nothing would have read the answer.
     llm: z.object({
       ok: z.boolean(),
       output: z.string(),
@@ -162,12 +164,18 @@ export const ChatMessageRowSchema = z.object({
       reason: z.string().optional(),
       provider: z.string().optional(),
       model: z.string().optional(),
+      research: z.object({
+        reach: z.enum(['chat', 'instance']),
+        toolsExecuted: z.number(),
+      }).optional(),
     }).optional(),
     // The side effects this run applied (the audit of the definition's
     // `effects` array): raw target, prior value (absent when none), what was
     // written, and — state targets only — the tier the write landed in. A
     // wardrobe change is targeted 'wardrobe.wear' / 'wardrobe.take_off' /
     // 'wardrobe.clear_slot', with the slots before and a WardrobeEffectRecord.
+    // A filing is targeted 'file.project' / 'file.character' / 'file.general',
+    // with `next` the filed document's published address.
     effects: z.array(z.object({
       target: z.string(),
       previous: z.unknown().optional(),

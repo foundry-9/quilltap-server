@@ -7,7 +7,7 @@
  * `LexicalTypeaheadMenuPlugin` positions for us, and owns the ARIA wiring that
  * makes a menu driven from a contenteditable legible to a screen reader.
  * Surface classes come from `qt-typeahead-*`; dismissal and keyboard handling
- * belong to the Lexical menu, not here.
+ * belong to the Lexical menu and `GuardedTypeaheadMenuPlugin`, not here.
  *
  * @module components/chat/lexical/typeahead/MenuPortal
  */
@@ -31,6 +31,11 @@ interface MenuPortalProps {
   /** `id` of the listbox, referenced by the editor's `aria-activedescendant`. */
   listboxId: string
   /**
+   * An extra class on the menu surface, for a consumer whose rows need a
+   * different shape (the document menu's long paths want a wider menu).
+   */
+  menuClassName?: string
+  /**
    * The contenteditable that keeps focus while the menu is open. Focus never
    * moves to the menu, so this element must advertise the active option itself.
    */
@@ -50,6 +55,7 @@ export function MenuPortal({
   onHighlight,
   emptyLabel,
   listboxId,
+  menuClassName,
   activeDescendantTarget,
 }: Readonly<MenuPortalProps>) {
   const menuRef = useRef<HTMLDivElement>(null)
@@ -88,6 +94,14 @@ export function MenuPortal({
     menu.setAttribute('data-align', overflowsRight ? 'right' : 'left')
   })
 
+  // Keep the keyboard row in view: a long mention list scrolls, and the plugin's
+  // own scroll-into-view needs option refs this renderer does not hand it.
+  useEffect(() => {
+    if (!activeId) return
+    const row = menuRef.current?.ownerDocument.getElementById(activeId)
+    row?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeId])
+
   useEffect(() => {
     if (!activeDescendantTarget) return
 
@@ -109,7 +123,12 @@ export function MenuPortal({
   }, [activeDescendantTarget, activeId, listboxId])
 
   const menu = (
-    <div className="qt-typeahead-menu" role="listbox" id={listboxId} ref={menuRef}>
+    <div
+      className={menuClassName ? `qt-typeahead-menu ${menuClassName}` : 'qt-typeahead-menu'}
+      role="listbox"
+      id={listboxId}
+      ref={menuRef}
+    >
       {rows.length === 0 ? (
         <div className="qt-typeahead-empty">{emptyLabel}</div>
       ) : (

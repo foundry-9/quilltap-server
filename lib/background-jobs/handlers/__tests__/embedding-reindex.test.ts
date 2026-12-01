@@ -14,9 +14,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }));
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
+jest.mock('@/lib/logger', () => {
+  // queue-service (for newJobRow) reaches modules that build a scoped logger at import.
+  const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() };
+  mock.child.mockReturnValue(mock);
+  return { logger: mock };
+});
 
 jest.mock('../../processor', () => ({
   ensureProcessorRunning: jest.fn(),
@@ -92,7 +95,7 @@ function makeRepos(overrides: RepoOverrides = {}) {
       })),
     },
     backgroundJobs: {
-      cancelByType: jest.fn(async () => 0),
+      deleteByTypesAndStatuses: jest.fn(async () => 0),
       createBatch,
     },
     embeddingStatus: {
@@ -161,6 +164,18 @@ function enqueuedEntities(createBatch: jest.Mock): Array<{ type: string; id: str
 describe('handleEmbeddingReindexAll', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('queues the whole fan-out in the backfill lane, whatever the entity type', async () => {
+    const { createBatch } = makeRepos();
+
+    await handleEmbeddingReindexAll(makeJob('mismatched-dim'));
+
+    const rows = (createBatch as jest.Mock).mock.calls.flatMap((call) => call[0] as Array<{ type: string; priority: number; status: string }>);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row).toEqual(expect.objectContaining({ type: 'EMBEDDING_GENERATE', status: 'PENDING', priority: 100, attempts: 0, maxAttempts: 3 }));
+    }
   });
 
   it('mismatched-dim scope: re-embeds only non-conforming rows, stale chats included', async () => {

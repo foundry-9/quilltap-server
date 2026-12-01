@@ -4,27 +4,29 @@
  * LibraryFilePickerModal Component
  *
  * Two-step modal for picking a file from anywhere the user has files —
- * General library, their own photo gallery, project files, or any of the
- * database-backed document stores in the system — and linking it to the
- * current chat.
+ * the general shelves, their own photo gallery, project files, or any of the
+ * database-backed document stores in the system — and attaching it to the
+ * current chat. Every pick is a store file, pinned to the chat by a Librarian
+ * announcement (`?action=attach-mount-file`).
  *
  * Step 1 ("scope"): pick a source.
  * Step 2 ("browse-project" | "browse-gallery" | "browse-mount"): browse the
  *   selected source. The Gallery view is a custom thumbnail grid backed by
  *   `/api/v1/photos`; a project or a document store opens in the
- *   Scriptorium's folder browser (pick mode); the General library is
- *   `FileBrowser` over the legacy files table.
+ *   Scriptorium's folder browser (pick mode). General is the Quilltap
+ *   Uploads store, browsed like any other.
  */
 
 import { useState, useEffect, useCallback } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { apiFetch } from '@/lib/query/fetcher'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useDocumentStoresQuery } from '@/lib/hooks/use-document-stores'
 import { useProjectsQuery } from '@/lib/hooks/use-projects'
+import { useCharacterPhotosQuery } from '@/components/images/embedded-gallery/hooks/useCharacterPhotosQuery'
 import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { BaseModal } from '@/components/ui/BaseModal'
-import FileBrowser, { type FileInfo } from '@/components/files/FileBrowser'
+import { HiddenImageTile, useImagesHidden } from '@/components/quick-hide/images-hidden-context'
 import { DocumentStoreBrowser } from '@/components/document-browser/DocumentStoreBrowser'
 import { ProjectStoreBrowser } from '@/components/document-browser/ProjectStoreBrowser'
 import type { DocumentEntry } from '@/components/document-browser/useDocumentStoreSource'
@@ -34,24 +36,10 @@ interface LibraryFilePickerModalProps {
   onClose: () => void
   chatId: string
   /**
-   * Called when a legacy library file (not a Scriptorium document-store file)
-   * has been linked to the chat. The parent typically pushes the result into
-   * the composer's pending-attachments tray so the user's next message picks
-   * it up.
-   */
-  onFileLinked: (file: {
-    id: string
-    filename: string
-    filepath: string
-    mimeType: string
-    url: string
-  }) => void
-  /**
-   * Called when a Scriptorium document-store file (including a gallery photo
-   * or a generic mount-store file) has been pinned to the chat via a
-   * Librarian announcement. There is no composer-tray hand-off — the
-   * announcement is already in the transcript — so the parent should refetch
-   * the chat to reveal it.
+   * Called when a file (a store's, a project's, a general one or a gallery
+   * photo) has been pinned to the chat via a Librarian announcement. There is
+   * no composer-tray hand-off — the announcement is already in the
+   * transcript — so the parent should refetch the chat to reveal it.
    */
   onMountFileAttached?: () => void
 }
@@ -69,6 +57,8 @@ interface MountPointSummary {
   mountType: 'filesystem' | 'obsidian' | 'database'
   storeType: 'documents' | 'character'
   enabled: boolean
+  /** The Quilltap Uploads store: the picker's General source. */
+  isUploadsStore?: boolean
 }
 
 interface GalleryEntry {
@@ -77,7 +67,7 @@ interface GalleryEntry {
   relativePath: string
   fileName: string
   blobUrl: string
-  mimeType: string
+  mimeType: string | null
   caption: string | null
   keptAt: string
   generationPromptExcerpt?: string
@@ -105,29 +95,41 @@ interface PhotoAlbumsResponse {
 
 type Step = 'scope' | 'browse-project' | 'browse-gallery' | 'browse-mount'
 
+interface AttachMountFileVars {
+  mountPointId: string
+  relativePath: string
+  /** The name the success toast gives the file. */
+  displayName: string
+  /** What was being attached, for the failure log. */
+  what: 'file' | 'store file' | 'gallery photo'
+  /** The toast when the server gives no reason. */
+  failureToast: string
+}
+
 export default function LibraryFilePickerModal({
   isOpen,
   onClose,
   chatId,
-  onFileLinked,
   onMountFileAttached,
 }: Readonly<LibraryFilePickerModalProps>) {
   const [step, setStep] = useState<Step>('scope')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-  const [selectedScopeName, setSelectedScopeName] = useState<string>('General')
+  const [selectedScopeName, setSelectedScopeName] = useState<string>('')
   const [selectedMount, setSelectedMount] = useState<MountPointSummary | null>(null)
-  const [linking, setLinking] = useState(false)
 
   const { data: projectsData, isLoading: projectsLoading } = useProjectsQuery<Project>({ enabled: isOpen })
   const projects = projectsData ?? []
 
   const { data: mountsData, isLoading: mountsLoading } =
     useDocumentStoresQuery<MountPointSummary>({ enabled: isOpen })
+  // General is the Quilltap Uploads store; it gets its own card, so it is
+  // left out of the store list below.
+  const generalStore = (mountsData ?? []).find(mp => mp.isUploadsStore) ?? null
   // Show database-backed stores that aren't private character vaults — those
   // are managed via the character optimizer / Aurora tab and are conceptually
   // off-limits for the human composer.
   const docStores = (mountsData ?? []).filter(
-    mp => mp.enabled && mp.mountType === 'database' && mp.storeType !== 'character'
+    mp => mp.enabled && mp.mountType === 'database' && mp.storeType !== 'character' && !mp.isUploadsStore
   )
 
   // "My Gallery" routes to the user's active persona vault for this chat —
@@ -160,43 +162,41 @@ export default function LibraryFilePickerModal({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- modal reset fires only on open; parent renders unconditionally
       setStep('scope')
       setSelectedProjectId(null)
-      setSelectedScopeName('General')
+      setSelectedScopeName('')
       setSelectedMount(null)
-      setLinking(false)
     }
   }, [isOpen])
 
-  const attachMountFile = useCallback(
-    async (mountPointId: string, relativePath: string, displayName: string) => {
-      const res = await fetch(
-        `/api/v1/chats/${chatId}/files?action=attach-mount-file`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mountPointId, relativePath }),
-        }
-      )
-      if (!res.ok) {
-        let errorMessage = 'Failed to attach document'
-        try {
-          const errorData = await res.json()
-          errorMessage = errorData.error || errorMessage
-        } catch {
-          errorMessage = `HTTP ${res.status}: ${res.statusText}`
-        }
-        throw new Error(errorMessage)
-      }
-      showSuccessToast(`Attached "${displayName}" — the Librarian has noted it`)
-      if (onMountFileAttached) {
-        onMountFileAttached()
-      }
+  // A Scriptorium file (a store's, a project's or a gallery photo) is pinned
+  // to the chat by a Librarian announcement; there is no composer hand-off.
+  const { mutate: attachMountFile, isPending: attachPending } = useMutation({
+    mutationFn: (vars: AttachMountFileVars) =>
+      apiFetch(`/api/v1/chats/${chatId}/files?action=attach-mount-file`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mountPointId: vars.mountPointId, relativePath: vars.relativePath }),
+      }),
+    onSuccess: (_data, vars) => {
+      showSuccessToast(`Attached "${vars.displayName}" — the Librarian has noted it`)
+      onMountFileAttached?.()
       onClose()
     },
-    [chatId, onClose, onMountFileAttached]
-  )
+    onError: (error, vars) => {
+      const errorMessage = apiErrorMessage(error, '')
+      console.error(`[LibraryFilePickerModal] Failed to attach ${vars.what}`, {
+        chatId,
+        mountPointId: vars.mountPointId,
+        relativePath: vars.relativePath,
+        error: errorMessage,
+      })
+      showErrorToast(errorMessage || vars.failureToast)
+    },
+  })
+
+  const linking = attachPending
 
   const handleProjectScopeSelect = useCallback(
-    (projectId: string | null, name: string) => {
+    (projectId: string, name: string) => {
       setSelectedProjectId(projectId)
       setSelectedScopeName(name)
       setSelectedMount(null)
@@ -210,128 +210,39 @@ export default function LibraryFilePickerModal({
     setStep('browse-gallery')
   }, [])
 
-  const handleMountScopeSelect = useCallback((mount: MountPointSummary) => {
+  const handleMountScopeSelect = useCallback((mount: MountPointSummary, name: string = mount.name) => {
     setSelectedMount(mount)
-    setSelectedScopeName(mount.name)
+    setSelectedScopeName(name)
     setStep('browse-mount')
   }, [])
 
-  const handleFileClick = useCallback(
-    async (file: FileInfo) => {
-      if (linking) return
-
-      // Scriptorium document-store files don't live in the legacy `files`
-      // table, so the link endpoint can't take their id. Post a Librarian
-      // attachment announcement instead — the synthetic message carries the
-      // mount-file id as a message-level attachment, and the assistant-side
-      // attachment walker surfaces it to the next character turn.
-      const isMountFile = !!file.mountPointId && !!file.relativePath
-      const filename = file.originalFilename || file.filename || 'file'
-
-      try {
-        setLinking(true)
-
-        if (isMountFile) {
-          await attachMountFile(file.mountPointId!, file.relativePath!, filename)
-          return
-        }
-
-        const res = await fetch(
-          `/api/v1/chats/${chatId}/files?action=link`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fileId: file.id }),
-          }
-        )
-
-        if (!res.ok) {
-          let errorMessage = 'Failed to link file'
-          try {
-            const errorData = await res.json()
-            errorMessage = errorData.error || errorMessage
-          } catch {
-            errorMessage = `HTTP ${res.status}: ${res.statusText}`
-          }
-          throw new Error(errorMessage)
-        }
-
-        const data = await res.json()
-        const linkedFile = data.file
-
-        showSuccessToast(`Linked "${filename}" to chat`)
-        onFileLinked({
-          id: linkedFile.id,
-          filename: linkedFile.filename,
-          filepath: linkedFile.filepath,
-          mimeType: linkedFile.mimeType,
-          url: linkedFile.url,
-        })
-        onClose()
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error)
-        console.error('[LibraryFilePickerModal] Failed to attach file', {
-          chatId,
-          fileId: file.id,
-          mountPointId: file.mountPointId ?? null,
-          relativePath: file.relativePath ?? null,
-          isMountFile,
-          error: errorMessage,
-        })
-        showErrorToast(errorMessage || 'Failed to attach file')
-      } finally {
-        setLinking(false)
-      }
-    },
-    [chatId, linking, onFileLinked, onClose, attachMountFile]
-  )
-
   // A file picked in the store browser (a project's store or any other).
   const handlePickEntry = useCallback(
-    async (entry: DocumentEntry) => {
+    (entry: DocumentEntry) => {
       if (linking) return
-      try {
-        setLinking(true)
-        await attachMountFile(entry.mountPointId, entry.relativePath, entry.fileName)
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error)
-        console.error('[LibraryFilePickerModal] Failed to attach store file', {
-          chatId,
-          mountPointId: entry.mountPointId,
-          relativePath: entry.relativePath,
-          error: errorMessage,
-        })
-        showErrorToast(errorMessage || 'Failed to attach file')
-      } finally {
-        setLinking(false)
-      }
+      attachMountFile({
+        mountPointId: entry.mountPointId,
+        relativePath: entry.relativePath,
+        displayName: entry.fileName,
+        what: 'store file',
+        failureToast: 'Failed to attach file',
+      })
     },
-    [chatId, linking, attachMountFile]
+    [linking, attachMountFile]
   )
 
   const handleGalleryPick = useCallback(
-    async (entry: GalleryEntry) => {
+    (entry: GalleryEntry) => {
       if (linking) return
-      const displayName = entry.caption || entry.fileName
-      try {
-        setLinking(true)
-        await attachMountFile(entry.mountPointId, entry.relativePath, displayName)
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error)
-        console.error('[LibraryFilePickerModal] Failed to attach gallery photo', {
-          chatId,
-          linkId: entry.linkId,
-          error: errorMessage,
-        })
-        showErrorToast(errorMessage || 'Failed to attach photo')
-      } finally {
-        setLinking(false)
-      }
+      attachMountFile({
+        mountPointId: entry.mountPointId,
+        relativePath: entry.relativePath,
+        displayName: entry.caption || entry.fileName,
+        what: 'gallery photo',
+        failureToast: 'Failed to attach photo',
+      })
     },
-    [chatId, linking, attachMountFile]
+    [linking, attachMountFile]
   )
 
   const handleBack = useCallback(() => {
@@ -389,25 +300,19 @@ export default function LibraryFilePickerModal({
           mountsLoading={mountsLoading}
           groupStoresLoading={groupStoresLoading}
           userPersonaName={userPersonaAlbum?.name ?? null}
-          onPickGeneral={() => handleProjectScopeSelect(null, 'General')}
+          onPickGeneral={generalStore ? () => handleMountScopeSelect(generalStore, 'General') : null}
           onPickGallery={handleGalleryScopeSelect}
           onPickProject={handleProjectScopeSelect}
           onPickMount={handleMountScopeSelect}
         />
       )}
 
-      {step === 'browse-project' && (
+      {step === 'browse-project' && selectedProjectId && (
         <div className="min-h-[50vh] relative">
           {linking && <LinkingOverlay />}
-          {selectedProjectId ? (
-            <div className="p-2">
-              <ProjectStoreBrowser projectId={selectedProjectId} onPickFile={handlePickEntry} scrollList />
-            </div>
-          ) : (
-            <FileBrowser
-              onFileClick={handleFileClick}
-            />
-          )}
+          <div className="p-2">
+            <ProjectStoreBrowser projectId={selectedProjectId} onPickFile={handlePickEntry} scrollList />
+          </div>
         </div>
       )}
 
@@ -456,7 +361,8 @@ function ScopePicker({
   mountsLoading: boolean
   groupStoresLoading: boolean
   userPersonaName: string | null
-  onPickGeneral: () => void
+  /** Null until the store list says which store is General. */
+  onPickGeneral: (() => void) | null
   onPickGallery: () => void
   onPickProject: (id: string, name: string) => void
   onPickMount: (mount: MountPointSummary) => void
@@ -468,7 +374,9 @@ function ScopePicker({
   return (
     <div className="space-y-4">
       <section className="space-y-2">
-        <ScopeCard icon="📁" title="General" subtitle="Files not assigned to any project" onClick={onPickGeneral} />
+        {onPickGeneral && (
+          <ScopeCard icon="📁" title="General" subtitle="Files not assigned to any project" onClick={onPickGeneral} />
+        )}
         <ScopeCard icon="🖼️" title={galleryTitle} subtitle={gallerySubtitle} onClick={onPickGallery} />
       </section>
 
@@ -566,21 +474,19 @@ function GalleryPanel({
   linking: boolean
 }) {
   // Same `photos/` folder Aurora's character page reads when a user persona is
-  // set; falls back to the global Quilltap Uploads gallery otherwise. The URL is
-  // built inside the queryFn from `userPersona`, which the key already encodes.
-  const { data, isLoading, error } = useQuery({
-    queryKey: userPersona?.characterId
-      ? queryKeys.characters.photos(userPersona.characterId)
-      : queryKeys.photos.list({ limit: 200 }),
-    queryFn: ({ signal }) =>
-      apiFetch<GalleryResponse>(
-        userPersona?.characterId
-          ? `/api/v1/characters/${userPersona.characterId}/photos?limit=200`
-          : '/api/v1/photos?limit=200',
-        { signal }
-      ),
+  // set (its one album read); falls back to the global Quilltap Uploads gallery
+  // otherwise. Only the query that applies is enabled.
+  const personaCharacterId = userPersona?.characterId ?? ''
+  const personaPhotos = useCharacterPhotosQuery(personaCharacterId, { enabled: Boolean(personaCharacterId) })
+  const generalPhotos = useQuery({
+    queryKey: queryKeys.photos.list({ limit: 200 }),
+    queryFn: ({ signal }) => apiFetch<GalleryResponse>('/api/v1/photos?limit=200', { signal }),
+    enabled: !personaCharacterId,
   })
-  const entries = data?.entries ?? []
+  const { data, isLoading, error } = personaCharacterId ? personaPhotos : generalPhotos
+  const entries: GalleryEntry[] = data?.entries ?? []
+  // The Salon's quick-hide covers these thumbnails too (#290).
+  const imagesHidden = useImagesHidden()
 
   if (isLoading) {
     return <p className="qt-text-secondary py-8 text-center">Loading your gallery…</p>
@@ -611,12 +517,18 @@ function GalleryPanel({
               className="qt-card w-full text-left p-2 hover:qt-bg-surface-hover transition-colors cursor-pointer disabled:opacity-50"
               title={entry.caption || entry.fileName}
             >
-              <img
-                src={entry.blobUrl}
-                alt={entry.caption || entry.fileName}
-                loading="lazy"
-                className="w-full h-32 object-cover rounded"
-              />
+              {imagesHidden ? (
+                <span className="block h-32">
+                  <HiddenImageTile label={entry.caption || entry.fileName} className="rounded" />
+                </span>
+              ) : (
+                <img
+                  src={entry.blobUrl}
+                  alt={entry.caption || entry.fileName}
+                  loading="lazy"
+                  className="w-full h-32 object-cover rounded"
+                />
+              )}
               <p className="qt-text-xs qt-text-muted mt-2 truncate">
                 {entry.caption || entry.generationPromptExcerpt || entry.fileName}
               </p>

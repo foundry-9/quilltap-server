@@ -101,6 +101,8 @@ interface TypeaheadShellOptions {
   listboxId: string
   /** Shown when the query matches nothing. */
   emptyLabel: string
+  /** An extra class on the menu surface (see `MenuPortal`). */
+  menuClassName?: string
   /**
    * The contenteditable that keeps focus while the menu is open — normally
    * `editor.getRootElement()`. Supplying it is what makes the menu announce
@@ -117,6 +119,7 @@ interface TypeaheadShellOptions {
 export function useTypeaheadShell<TPayload>({
   listboxId,
   emptyLabel,
+  menuClassName,
   activeDescendantTarget,
 }: TypeaheadShellOptions): MenuRenderFn<TypeaheadOption<TPayload>> {
   return useCallback<MenuRenderFn<TypeaheadOption<TPayload>>>(
@@ -132,9 +135,10 @@ export function useTypeaheadShell<TPayload>({
         onHighlight={setHighlightedIndex}
         emptyLabel={emptyLabel}
         listboxId={listboxId}
+        menuClassName={menuClassName}
         activeDescendantTarget={activeDescendantTarget}
       />
     ),
-    [listboxId, emptyLabel, activeDescendantTarget],
+    [listboxId, emptyLabel, menuClassName, activeDescendantTarget],
   )
 }

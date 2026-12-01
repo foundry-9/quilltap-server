@@ -3,6 +3,7 @@
 import { useId } from 'react'
 import Link from 'next/link'
 import { SettingsCard } from '@/components/ui/SettingsCard'
+import { ProfileOption } from '@/components/ui/ProfileOption'
 import { ChatSettings, ConnectionProfile } from './types'
 import { settingsCardHref } from '@/lib/settings/hrefs'
 
@@ -34,7 +35,7 @@ export function ImageDescriptionSettings({
   return (
     <SettingsCard
       title="Image Description Profiles"
-      subtitle="When you attach an image to a chat with a provider that doesn't support images (like Ollama, OpenRouter, etc.), this profile describes it in text."
+      subtitle="This profile describes, in text, every image you attach to a chat. A model that cannot see images reads the description in the picture's place, and it is kept with the file for search and the gallery, whatever the chat's own model can do."
     >
       <div className="space-y-4">
         <div>
@@ -53,14 +54,9 @@ export function ImageDescriptionSettings({
             className="qt-select"
           >
             <option value="">Auto-select vision-capable profile</option>
-            {visionProfiles.map((profile) => {
-              const hasApiKey = Boolean(profile.apiKey)
-              return (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} ({profile.provider} • {profile.modelName}){!hasApiKey ? ' ⚠️ No API Key' : ''}
-                </option>
-              )
-            })}
+            {visionProfiles.map((profile) => (
+              <ProfileOption key={profile.id} profile={profile} />
+            ))}
           </select>
           {visionProfiles.length === 0 && (
             <p className="mt-1 text-xs qt-text-warning">

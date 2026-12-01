@@ -120,8 +120,8 @@ function routeFetch(deferOutfit: boolean): void {
       return jsonResponse({ characters: [{ id: CHARACTER_ID, name: 'Alice' }] })
     }
     if (url.includes('/wardrobe')) {
-      // Every tier of the character's list (own vault, ?scope=group); the
-      // General call answers empty so the merge stays deterministic.
+      // The character's merged pool (`?shared=true`) and her vault answer
+      // the items; General answers empty.
       return jsonResponse({ wardrobeItems: url.endsWith('/api/v1/wardrobe') ? [] : ITEMS })
     }
     if (url.includes('/api/v1/image-profiles')) {

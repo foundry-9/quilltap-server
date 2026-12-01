@@ -3,18 +3,18 @@
 /**
  * Files Page
  *
- * Browse and manage general (non-project) files.
- * Uses the FileBrowser component for navigation.
+ * The general shelves: the Quilltap Uploads store, where everything filed
+ * outside a project lives. It is the Scriptorium's own folder browser
+ * (`UploadsStoreBrowser`), so files here are opened, moved, copied, linked
+ * and deleted exactly as in any other document store.
  */
 
-import { Suspense } from 'react'
-import { useSearchParams } from 'next/navigation'
-import FileBrowser from '@/components/files/FileBrowser'
+import { UploadsStoreBrowser } from '@/components/document-browser/UploadsStoreBrowser'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
+import { StrayFilesNotice } from './StrayFilesNotice'
 
-function FilesPageContent({ bgStyle }: { bgStyle: ReturnType<typeof useSubsystemBackgroundStyle> }) {
-  const searchParams = useSearchParams()
-  const selectedFileId = searchParams.get('fileId')
+export function FilesView() {
+  const bgStyle = useSubsystemBackgroundStyle('commonplace-book')
 
   return (
     <div className="qt-page-container qt-text" style={bgStyle}>
@@ -22,42 +22,26 @@ function FilesPageContent({ bgStyle }: { bgStyle: ReturnType<typeof useSubsystem
         <div>
           <h1 className="qt-heading-1 leading-tight">Files</h1>
           <p className="qt-text-small qt-text-secondary mt-1">
-            Browse and manage your general files (not in any project)
+            The general shelves: everything filed outside of any project
           </p>
         </div>
       </div>
 
+      <StrayFilesNotice />
+
       <div className="mt-6">
-        <FileBrowser
-          title="General Files"
-          className="min-h-[400px]"
-        />
+        <UploadsStoreBrowser />
       </div>
 
       <div className="mt-8 border qt-border-default rounded-lg p-4 qt-bg-muted/50">
-        <h3 className="font-medium mb-2">About General Files</h3>
+        <h3 className="font-medium mb-2">About the General Shelves</h3>
         <ul className="qt-text-small qt-text-secondary space-y-1 list-disc list-inside">
-          <li>General files are not associated with any project</li>
-          <li>The LLM can access these files during conversations using the file management tool</li>
-          <li>Files in projects are accessible only within that project&apos;s chats</li>
-          <li>You can promote message attachments to general files for persistent storage</li>
+          <li>These are the files that belong to no project: attachments from project-less chats, pasted pictures, reports, and whatever a restore or an import brought along</li>
+          <li>They live in the Quilltap Uploads store, which also appears in the Scriptorium with the rest of your document stores</li>
+          <li>To hand a file to a project, use Move or Copy in its menu and choose the project&apos;s store</li>
+          <li>Files inside a project are browsed from the project&apos;s own page</li>
         </ul>
       </div>
     </div>
-  )
-}
-
-export function FilesView() {
-  const bgStyle = useSubsystemBackgroundStyle('commonplace-book')
-  return (
-    <Suspense fallback={
-      <div className="qt-page-container qt-text" style={bgStyle}>
-        <div className="flex min-h-screen items-center justify-center">
-          <p className="text-lg qt-text">Loading files...</p>
-        </div>
-      </div>
-    }>
-      <FilesPageContent bgStyle={bgStyle} />
-    </Suspense>
   )
 }

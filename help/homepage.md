@@ -6,88 +6,105 @@ url: /
 
 > **[Open this page in Quilltap](/)**
 
-The homepage is the front hall of the establishment: the place one passes through on the way to everything else, and where the house keeps, laid out in plain sight, the things a regular visitor reaches for first. It is arranged in bands, one beneath another, each exactly as tall as what it holds. Nothing is trimmed to fit the window; should the hall run longer than your screen, it scrolls, as a sensible hall ought.
+The homepage is the first screen you see when Quilltap opens. It greets you, offers buttons for starting new things, and shows the conversations, characters and projects you are most likely to want next. Use it to jump back into a chat, begin a new one with a favorite character, or open a project. To return to it at any time, click **Home** at the top of the left rail.
 
-## What You'll See
+The page is a stack of bands, one under another. Each band is as tall as its contents. If the page is longer than your window, it scrolls.
 
-### The Greeting and Quick Actions
+## The Greeting and Quick Actions
 
-Across the top, on a single line, the house bids you welcome by name. Beside the greeting stand four buttons for beginning something new:
+The top line greets you by name: "Welcome back, *name*!" It reads "Welcome to Quilltap, *name*!" while you have no recent conversations. The name is the one you entered during setup. You can change it from your profile: open the **Profile** menu (your picture at the bottom of the rail) and choose **Profile**.
 
-- **Start a Chat** — open a fresh conversation with a character of your choosing
-- **Start Autonomous Room** — set characters conversing among themselves, on a schedule or on demand
-- **New Project** — found a project to keep related conversations and files under one roof
-- **Generate Image** — commission a picture from the Lantern
+Four buttons sit next to the greeting. On a narrow window they use shorter labels.
 
-### Where You Left Off
+- **Start a Chat** opens the new-chat screen, where you choose characters and a connection profile.
+- **Start Autonomous Room** opens the same screen set up for an autonomous room: a conversation between characters that runs on its own, on a schedule or on demand. See [Autonomous Rooms](autonomous-rooms.md).
+- **New Project** asks for a name and description and creates a project, which keeps related chats and files together. See [Projects](projects.md).
+- **Generate Image** opens the image generator, which makes a picture outside any chat.
 
-The conversation you last attended is given pride of place, in a card of its own:
+## Where You Left Off
 
-- **Its picture** — the conversation's story background, hung at a proper size. A conversation with no background shows the portraits of its cast instead
-- **Its title, in full** — however long-winded; nothing is cut short
-- **Who is in it**, and the project it is filed under, if any
-- **A line on where matters stand** — drawn from the conversation's own running summary, once it has been going long enough to have one
-- **Resume** — one button, and you are back in the room
-- **The message count**, with the Concierge's mark beside it when the conversation wears one (see below)
+The first card is the conversation you used most recently. It shows:
 
-If you have told Quick-hide to keep certain conversations out of sight, this card obeys: it shows the most recent conversation you are willing to have on display, never one you have hidden.
+- a picture: the chat's story background if it has one, and otherwise the portraits of the characters in it
+- the title, in full
+- who is in the chat, and the project it belongs to, if any
+- one or two lines on where things stand, taken from the chat's running summary. This line appears once the chat has been going long enough to have a summary.
+- when it was last active
+- a **Resume** button that takes you back into the chat
+- the number of messages, and a small asterisk if the chat is not in the default moderation state (see "The Asterisk" below)
 
-### Recent Conversations
+If you use Quick-hide to keep certain chats out of sight, this card follows the rule. It shows the most recent chat that is not hidden. See [Quick-Hide](quick-hide.md).
 
-Beside the resume card sit the half-dozen conversations before it, each in a row broad enough for its whole title (two lines, if it wants them). Every row shows:
+## Recent Conversations
 
-- **A picture** — the story background, or the cast's portraits
-- **The title**
-- **The participants**, and the project the conversation belongs to
-- **When it was last active**, and **how many messages** it runs to
-- **The Concierge's mark** — A small asterisk beside the message count, worn
-  only by a conversation on which the Concierge's default arrangement no longer
-  stands. It comes in two shades: **red**, and the conversation is
-  **Unmoderated** — sent to the uncensored desk, whether the Concierge took its
-  measure and moved it there himself or you opened the door with your own hand;
-  **grey**, and it is **Locked** to the usual desks by your word. A
-  **Moderated** conversation, the ordinary case, wears no mark at all. Rest the pointer on any asterisk
-  and he will explain himself at length, and tell you where the switch is kept.
+Next to the resume card is a list of the six conversations before it. Each row shows a picture, the full title (up to two lines), the characters, the project, when the chat was last active, and the number of messages. Click a row to open that chat. Click **View all** to see every chat in the Salon (Quilltap's chat screen).
 
-Click any row to step back into that conversation. **View all** leads to the Salon's complete register.
+If you have only one conversation, you see the resume card alone. If you have none, the band shows a **Start your first chat** button.
 
-A household with only one conversation to its name sees the resume card alone, stretched across the row; one with none at all is offered a button to begin the first.
+## The Asterisk on a Conversation
 
-### The Company
+A small asterisk after the message count means the chat has left the default moderation state. Moderation here is about what happens when a model refuses a request. This is the job of the Concierge, the feature that can retry a refused reply on a different, less restrictive model. A chat in the usual state, **Moderated**, shows no asterisk.
 
-Next comes a wall of portraits: your characters, two rows deep, as many abreast as the window allows. Your **favorites** hang first, each with a small star at the corner, and after them the characters you call upon most.
+- A **red** asterisk means the chat is **Unmoderated**. It goes straight to the uncensored model. Either the Concierge moved it there after repeated refusals, or you switched it yourself.
+- A **grey** asterisk means the chat is **Locked**. It only ever uses the usual models, and a refusal stands.
 
-- **Click a portrait** to start a new chat with that character
-- **Rest the pointer on a portrait** (or reach it with the Tab key) and a small card opens with the character's title and the model they speak through, together with two further doors: **Resume** their most recent conversation, and **Open** their page in Aurora. Press **Escape** to shut the card
-- **The last place on the wall** is reserved for everyone who did not fit; it leads to the full roster, as does **View all**
+Rest the pointer on the asterisk to read the reason and where to change it. See [The Concierge](the-concierge.md).
 
-Characters you play yourself, and characters marked as NPCs, are not hung here.
+## The Company
 
-### Projects
+This band is a wall of character portraits, two rows deep (three rows when the window is narrow). Favorites come first, each with a small star. Then come the characters you have chatted with most, and the rest in alphabetical order. Characters that you play yourself and characters marked as NPCs are not shown.
 
-At the foot of the hall is the projects shelf: one tile per project, most recently active first, in as many rows as it takes. Each tile gives the project's name, how many conversations it holds, and when it last saw activity. Click a tile to open the project, or the small green button at its end to start a new chat inside it. Rest the pointer on a tile to read the project's description.
+- **Click a portrait** to start a new chat with that character.
+- **Rest the pointer on a portrait**, or reach it with the **Tab** key, to open a small card. It shows the character's title and the model they use. It also has two links: **Resume** (followed by the title of the latest chat with them, if there is one) and **Open** (followed by the character's name and "page"), which opens the character's page in Aurora (the characters area). Press **Escape** to close the card.
+- The last tile on the wall leads to your full roster. It is labeled with the total, such as "All 12", or "Everyone" when some characters are hidden from the wall. **View all** at the top of the band goes to the same place.
 
-If you keep no projects, the shelf is simply not there, and the hall is no emptier for it. **New Project**, among the quick actions, will put it up.
+If you have no characters yet, the band says so and links to the Aurora page, where you can create one. The wall holds up to 48 characters.
 
-## Navigation Tips
+## Projects
 
-- Use the **rail** on the left to navigate between different sections of Quilltap
-- Use the **search bar** at the top to quickly find chats, characters, or other content
-- Use the **width toggle** button to adjust how much space the main content area takes up; a wider hall hangs more portraits abreast
-- In a split workspace the bands answer to the width of their own pane: a narrow one stacks the resume card above the recent conversations
+At the bottom is a shelf of projects, most recently active first, up to 12. Each tile shows the project name, how many chats it holds, and when it last had activity. Click a tile to open the project. Click the small chat button at the end of a tile to start a new chat inside that project. Rest the pointer on a tile to read the project's description. **View all** opens the full list.
 
-## Getting Started
+If you have no projects, the shelf does not appear. Click **New Project** to create one.
 
-1. **Create your first character** in Aurora, by way of the rail
-2. **Start a chat** with your character to begin creating stories
-3. **Organize your work** into projects to keep related content together
-4. **Use the search bar** to quickly find anything across your workspace
+## Background Picture
 
-Need help with a specific feature? Check the help resources for the rail, search, or other components.
+If you turn on **Dynamic Backgrounds** in **Settings** under **Appearance**, the homepage shows a changing collage of your own generated pictures behind the bands. It is off by default. See [Dynamic Backgrounds](dynamic-backgrounds.md).
+
+## Layout Tips
+
+- The **width toggle** at the top right of the page switches between a narrower and a wider layout. A wider page fits more portraits in each row. See [Width Toggle](width-toggle.md).
+- When the workspace is split into panes, each band adjusts to the width of its own pane. In a narrow pane the resume card stacks above the recent conversations. See [The Tabbed Workspace](tabbed-workspace.md).
+- Use the search bar at the top to find a chat, character or file from anywhere. See [Search Bar](search.md).
+
+## If Something Goes Wrong
+
+### The homepage shows no recent chats, but I have some
+
+Quick-hide may be hiding them. Open the eye button at the foot of the left rail and check which tags are hidden. If the page says "The home parlour could not be readied just now," reload it.
+
+### A character is missing from The Company
+
+The wall skips NPCs and characters you control yourself. If you have more characters than fit, the last tile leads to the full list.
+
+### The greeting shows the wrong name
+
+Open the **Profile** menu at the bottom of the rail, choose **Profile**, and set your name there. See [Profile](profile.md). A brand-new instance may greet you by a placeholder name until you do.
+
+### New to Quilltap and not sure where to begin
+
+Follow [Getting Started with Quilltap](startup-wizard.md). After setup, click a character's portrait to start your first chat.
 
 ## In-Chat Navigation
 
-To take the user back to the homepage:
-```
-help_navigate(url: "/")
-```
+Characters with help tools enabled can take you to the homepage:
+
+`help_navigate(url: "/")`
+
+## Related Pages
+
+- [Getting Started with Quilltap](startup-wizard.md) — First-run setup and your first chat
+- [The Rail and Its Menus](navigation.md) — The left rail and its menus
+- [Chats Overview](chats.md) — Working in a conversation
+- [Characters Overview](characters.md) — Creating and managing characters
+- [Projects](projects.md) — Keeping related work together
+- [Width Toggle](width-toggle.md) — Changing the page width

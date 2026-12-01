@@ -16,9 +16,8 @@
 import { logger } from '@/lib/logger';
 import { spokenText } from '@/lib/chat/absent-mentions';
 import { allAtlasMentions, buildAtlasMatcher, personTerms } from '@/lib/atlas/match';
+import { isHostScenarioPost } from '@/lib/services/host-notifications/scenario-kinds';
 import type { AtlasCard, AtlasMention, AtlasOrigin, AtlasRecord } from '@/lib/schemas/atlas.types';
-
-const SCENARIO_KINDS = new Set(['scenario', 'scenario-change']);
 
 /** What a scan reads of a message. */
 export interface AtlasMentionMessage {
@@ -32,7 +31,7 @@ export interface AtlasMentionMessage {
 
 /** The text of a message a chip may land in: a spoken line or a Host scenario row. */
 export function atlasScanText(m: AtlasMentionMessage): string | null {
-  if (m.systemSender === 'host' && m.systemKind && SCENARIO_KINDS.has(m.systemKind)) {
+  if (isHostScenarioPost(m)) {
     return m.type !== undefined && m.type !== 'message' ? null : m.content || null;
   }
   return spokenText(m);

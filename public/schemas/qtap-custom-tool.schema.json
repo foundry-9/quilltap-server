@@ -242,7 +242,7 @@
         "errorMessage"
       ],
       "additionalProperties": false,
-      "description": "Ask an LLM for a generated result. When present, every run renders `prompt` and poses it to the instance's cheap utility model AFTER the roll and BEFORE the outcome table — unless no outcome tests `llm`, in which case the table is dealt first and the prompt may read the winning row ({{outcome.brief}}). The result is a pair { ok, output }: on success, output is the model's trimmed answer; on any failure (provider error, timeout, empty answer, no model configured), ok is false and output is this block's errorMessage — the author's words, never the provider's. Either way, outcomes may test the pair via the `llm` subject and messages may render it via {{llm}}, so a failed consult is an outcome the table deals with rather than an error: the run itself never fails because the model went quiet.",
+      "description": "Ask an LLM for a generated result. When present, a run renders `prompt` and poses it AFTER the roll and BEFORE the outcome table — unless no outcome tests `llm`, in which case the table is dealt first, the prompt may read the winning row ({{outcome.brief}}), and the consult is posed only if something in the run will read its answer: the winning row's message or the chipLabel quotes {{llm}}, or an effect that could still fire tests or quotes it. A consult nothing reads is not run. By default the question goes to the instance's cheap utility model with no context but the prompt; with `research` the answer is researched instead. The result is a pair { ok, output }: on success, output is the model's trimmed answer; on any failure (provider error, timeout, empty answer, no model configured), ok is false and output is this block's errorMessage — the author's words, never the provider's. Either way, outcomes may test the pair via the `llm` subject and messages may render it via {{llm}}, so a failed consult is an outcome the table deals with rather than an error: the run itself never fails because the model went quiet.",
       "properties": {
         "prompt": {
           "type": "string",
@@ -261,13 +261,21 @@
           "minimum": 1,
           "maximum": 100000,
           "description": "Cap on the answer, in characters. Default 8000. Set it low for a verdict, high for a consult whose answer IS the deliverable — the call's token budget scales with it. Applies to the model's answer only, never to errorMessage."
+        },
+        "research": {
+          "type": "string",
+          "enum": [
+            "chat",
+            "instance"
+          ],
+          "description": "Research mode. Omit it for the plain consult: one question to the cheap utility model, with no context but the prompt. With it, the consult is answered by a read-only research loop on the Brahma inline model: it is shown the conversation the tool was run from (as the character who ran it sees it), looks through the instance for what is already established, and writes the reply the prompt asks for — from the facts where they exist, invented to fit them where they do not. \"chat\" researches the document stores the character who ran the tool can already read, and nothing else. \"instance\" researches the whole instance — every store, every vault, other conversations, characters and memories — and whatever it finds may appear in the answer, which is posted into the scene. There is no default reach: state one. The researcher never writes; to keep an answer, file it with a `file` effect. A researched consult can take minutes and blocks the turn that ran it; a failure, a timeout or an empty answer becomes errorMessage, as for the plain consult."
         }
       }
     },
     "effects": {
       "type": "array",
       "maxItems": 16,
-      "description": "Side effects applied after the run, in order: writes into tiered persistent state (at the tier where the key already lives, defaulting to the chat) or onto the rolling character's metadata.json fact sheet, and wardrobe gestures that dress or undress the rolling character. Computed server-side as part of the roll, so the model cannot fudge them. At most 16. The Workbench's Proving Bench shows them as a dry run and never applies them.",
+      "description": "Side effects applied after the run, in order: writes into tiered persistent state (at the tier where the key already lives, defaulting to the chat) or onto the rolling character's metadata.json fact sheet, wardrobe gestures that dress or undress the rolling character, inventory gestures that change what they carry, lines for the log, and documents filed into a store. Computed server-side as part of the roll, so the model cannot fudge them. At most 16. The Workbench's Proving Bench shows them as a dry run and never applies them.",
       "items": {
         "$ref": "#/$defs/Effect"
       }
@@ -335,7 +343,7 @@
     "Effect": {
       "type": "object",
       "additionalProperties": false,
-      "description": "One side effect, recorded after the outcome table has dealt: exactly one of a write (target + value), a wardrobe gesture (wardrobe), an inventory gesture (inventory) or a log line (log). Effects apply in order, each seeing the writes of the ones before it (value writes commit first, then wardrobe gestures, then inventory gestures, then log lines); a condition that does not hold, or an expression that fails to evaluate at run time, skips that one effect fail-soft — a broken effect never sinks a roll.",
+      "description": "One side effect, recorded after the outcome table has dealt: exactly one of a write (target + value), a wardrobe gesture (wardrobe), an inventory gesture (inventory), a log line (log) or a filing (file). Effects apply in order, each seeing the writes of the ones before it (value writes commit first, then wardrobe gestures, then inventory gestures, then log lines, then filings); a condition that does not hold, or an expression that fails to evaluate at run time, skips that one effect fail-soft — a broken effect never sinks a roll.",
       "properties": {
         "when": {
           "description": "Condition for this effect: one object whose tests AND together, or an array of them, any one of which may hold (OR). Omitted = fires on every run.",
@@ -389,6 +397,10 @@
           "maxLength": 1000,
           "description": "A line for the log (the one the log_read and log_grep tools search) instead of a write. A TEMPLATE, like an outcome message — plain prose, not an expression, so no inner quoting: {{value}}, {{roll}}, {{dice}}, {{character}}, {{params.name}}, {{metadata.key}}, {{state.path}}, {{llm}} and the other placeholder families are substituted, and unknown ones are left as written. Recorded against this chat and the rolling character (none on a run nobody in particular made). A line that renders empty is skipped."
         },
+        "file": {
+          "$ref": "#/$defs/FileEffect",
+          "description": "A document filed into a store instead of a write. One document per run; the engine names the file. A tool with a `file` effect counts as a write, like any tool with effects."
+        },
         "intervene": {
           "type": "boolean",
           "description": "Operator intervention only: false hides this effect from the hold dialog. Absent or true shows it. Ignored unless intervention.enabled is true. Never shown to the model — but the file is an ordinary document, so a character with character_read on the store can read the flag, as with revealOdds."
@@ -415,6 +427,11 @@
               {
                 "required": [
                   "log"
+                ]
+              },
+              {
+                "required": [
+                  "file"
                 ]
               }
             ]
@@ -445,6 +462,11 @@
                 "required": [
                   "log"
                 ]
+              },
+              {
+                "required": [
+                  "file"
+                ]
               }
             ]
           }
@@ -474,6 +496,11 @@
                 "required": [
                   "log"
                 ]
+              },
+              {
+                "required": [
+                  "file"
+                ]
               }
             ]
           }
@@ -502,6 +529,45 @@
               {
                 "required": [
                   "inventory"
+                ]
+              },
+              {
+                "required": [
+                  "file"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "file"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "target"
+                ]
+              },
+              {
+                "required": [
+                  "value"
+                ]
+              },
+              {
+                "required": [
+                  "wardrobe"
+                ]
+              },
+              {
+                "required": [
+                  "inventory"
+                ]
+              },
+              {
+                "required": [
+                  "log"
                 ]
               }
             ]
@@ -1368,6 +1434,47 @@
         "equip": {
           "type": "boolean",
           "description": "pick_up only. Equip the new instances. Default true."
+        }
+      }
+    },
+    "FileEffect": {
+      "type": "object",
+      "required": [
+        "store",
+        "folder",
+        "title",
+        "content"
+      ],
+      "additionalProperties": false,
+      "description": "A filing: one document written into a store when the effect fires. Its first use is keeping a researched answer, so the next run — in this chat or another — finds it and stays consistent with it; any tool may file a document. The engine names the file `<folder>/<date> <title> <four random characters>.md`, so a filing never overwrites anything and no path is built from text a character or a model supplied. The document opens with provenance frontmatter (source: custom-tool, tool, tool_title, chat, chat_title, character, filed_at), then the title as a heading, then the content. The frontmatter sets no document policy, so a filed document is read, embedded and searched like any other. A filing that cannot land (the chat has no project, nobody in particular made the run, the character is archived) is skipped and the roll stands.",
+      "properties": {
+        "store": {
+          "type": "string",
+          "enum": [
+            "project",
+            "character",
+            "general"
+          ],
+          "description": "Where the document goes. \"project\" is the chat's project (skipped when the chat has none); the project's roster does not gate the write. \"character\" is the rolling character's vault (skipped when nobody in particular made the run, or the character is archived). \"general\" is Quilltap General."
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^(?!/)(?!.*/$)(?!.*\\{\\{)[^\\\\]+$",
+          "description": "A folder path inside the store, written literally: \"Archive Answers\", \"Records/Archive\". Relative, forward slashes, no leading or trailing slash, and no {{placeholders}}; also no empty, \".\" or \"..\" segment and no spaces around a segment name (those three are checked when the file loads). Created when missing."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "The document's title: its heading, and — with everything but letters, digits, spaces and hyphens removed, clipped to 80 characters — part of its file name (the tool's name stands in when nothing is left). A TEMPLATE, like a log line: {{params.name}}, {{llm}}, {{character}}, {{outcome.state}} and the other placeholder families are substituted."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "The document's body, in Markdown. A TEMPLATE, like a log line — usually {{llm}}, which files the consult's answer (the rendered document may be far longer than this template). A document that renders empty is skipped. Pair it with a condition such as { \"llm\": { \"ok\": true } } so a failed consult's errorMessage is not put on file."
         }
       }
     }

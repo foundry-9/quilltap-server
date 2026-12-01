@@ -13,7 +13,8 @@
  * through `DocumentDestinationDialog`, to any folder of this store or
  * another that can take them. What each row offers comes from
  * `documentFileActions` / `documentFolderActions`, gated by the store's
- * capabilities. Deleting a folder deletes what is inside it (each file
+ * capabilities; Share is offered where `useShare` says the shell or the
+ * browser can do it. Deleting a folder deletes what is inside it (each file
  * through the per-file delete), after a confirmation that says so.
  *
  * @module components/document-browser/DocumentStoreBrowser
@@ -36,13 +37,14 @@ import { folderName, joinFolder, parentFolder } from '@/lib/mount-index/item-fol
 import { apiErrorMessage } from '@/lib/query/fetcher'
 import { showConfirmation } from '@/lib/alert'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
+import { useShare } from '@/hooks/useShare'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types'
 import type { DestinationMode } from '@/components/item-browser/DestinationPickerDialog'
 import { useDocumentStoreSource, type DocumentEntry } from './useDocumentStoreSource'
 import { DocumentRow } from './DocumentRow'
 import { DocumentTile } from './DocumentTile'
-import { DocumentViewerModal, downloadDocument } from './DocumentViewer'
+import { DocumentViewerModal, documentShareRequest, downloadDocument } from './DocumentViewer'
 import { DocumentDestinationDialog, useStoreCatalogue, type DocumentDestination } from './DocumentDestinationDialog'
 import { DocumentDescriptionDialog, DocumentLinksDialog } from './DocumentFileDialogs'
 
@@ -174,6 +176,7 @@ export function DocumentStoreBrowser({
     describeError: apiErrorMessage,
   })
 
+  const share = useShare()
   const linkTargets = useMemo(
     () => Boolean(store) && (catalogue.data ?? []).some((s) => canLinkBetween(store!, s)),
     [store, catalogue.data],
@@ -221,6 +224,13 @@ export function DocumentStoreBrowser({
     setSelectMode(false)
   }
 
+  /** What a file's ⋮ menu offers; before the store's record arrives, only what needs no capability. */
+  const fileActions = (entry: DocumentEntry): BrowserAction[] => {
+    const canShare = share.canShareFile(entry.fileName, entry.originalMimeType)
+    if (store) return documentFileActions(store, entry, { linkTargets, share: canShare })
+    return canShare ? ['open', 'download', 'share'] : ['open', 'download']
+  }
+
   const onAction = (action: BrowserAction, entry: DocumentEntry): void => {
     switch (action) {
       case 'open':
@@ -249,6 +259,10 @@ export function DocumentStoreBrowser({
         return
       case 'download':
         void downloadDocument(entry)
+        return
+      case 'share':
+        // No source element: the ⋮ menu has closed, so the sheet opens at the pointer.
+        void share.shareFile(documentShareRequest(entry))
         return
       case 'delete':
         void deleteFiles([entry])
@@ -415,7 +429,7 @@ export function DocumentStoreBrowser({
           <Item
             key={entry.id}
             entry={entry}
-            actions={store ? documentFileActions(store, entry, { linkTargets }) : ['open', 'download']}
+            actions={fileActions(entry)}
             onAction={onAction}
             onRename={renameFile}
             selectMode={state.selectMode}

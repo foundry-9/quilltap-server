@@ -4,316 +4,287 @@ url: /settings?section=encryption-passphrase
 
 # Database Protection
 
-Quilltap automatically protects your databases against corruption and data loss. These protections run silently in the background — no configuration is needed.
+> **[Open this page in Quilltap](/settings?section=encryption-passphrase)**
 
-## Encryption at Rest
+Quilltap stores everything you create (characters, chats, memories, settings) in database files on your computer. This page explains how those files are encrypted, how to add a passphrase and an idle lock, what Quilltap does automatically to keep the files healthy, and what to do when something goes wrong. Most of it runs on its own; you only need to act if you want a passphrase, or if a problem appears.
 
-Your databases are not merely tucked away in a drawer, as one might store a perfectly ordinary biscuit tin — they are *locked inside a vault*, the combination to which only Quilltap itself possesses. Every database file Quilltap creates is encrypted on disk, page by page, with **ChaCha20-Poly1305** by way of SQLite3 Multiple Ciphers — the same cipher that guards a good share of the world's web traffic. ChaCha20 scrambles each page; Poly1305 seals it with a tag, so a page that has been tampered with, or opened with the wrong key, refuses to be read at all rather than quietly offering up nonsense. (These are not SQLCipher files, whatever older notes may say, and the `sqlcipher` tool cannot open them any more than `sqlite3` can.)
+To change the passphrase or the idle lock, go to **Settings**, open the **Security** group, and use the **Encryption Passphrase** and **Auto-Lock** cards.
 
-### What This Means for You
+## Encryption at rest
 
-**The files are unreadable without the key.** Should some uninvited personage — a snooping sibling, an overcurious IT department, or the sort of fellow who goes through other people's filing cabinets at parties — gain access to your data directory, they would find nothing but a rather elegant arrangement of entirely meaningless bytes. The standard `sqlite3` command-line tool, which one might otherwise employ to peek at the raw data, cannot open these files; it simply throws up its hands in polite bewilderment.
+Every database file Quilltap creates is encrypted on disk with the ChaCha20 cipher, using SQLite3 Multiple Ciphers. A page that has been tampered with, or opened with the wrong key, is refused instead of being read as garbage.
 
-**Backups are also encrypted.** The physical backup files Quilltap creates are byte-for-byte copies of the encrypted database. They are equally unreadable without the key. This is, on balance, rather the point.
+What this means for you:
 
-### The Key File
+- Anyone who copies only the database files sees unreadable bytes. The standard `sqlite3` tool cannot open these files. Neither can the `sqlcipher` tool, because the files are not SQLCipher files.
+- The key file sits in the same data directory (see the next section). If you have not set a passphrase, the key file is protected only by a passphrase built into Quilltap, so someone who copies the whole data directory can open it. Set a passphrase if that matters to you.
+- The physical backups Quilltap makes (described below) are byte-for-byte copies of the encrypted files, so they are equally unreadable without the key.
+- Encryption protects the files at rest. It does not hide anything from someone who can use Quilltap while it is running on your account. For that, set a passphrase and the idle lock.
 
-The encryption key is stored in a file called **`quilltap.dbkey`**, in the `data/` subdirectory of your data directory — for example, `~/Library/Application Support/Quilltap/data/quilltap.dbkey` on macOS. Note the `data/` part particularly: the key file keeps company with the database files themselves, not with the folder above them, and a backup command aimed one level too high will copy nothing at all while appearing to succeed. This file is managed entirely by Quilltap; you need not concern yourself with its contents under ordinary circumstances.
+## The key file and the key
 
-There is exactly **one** key file per instance, and all three databases open with it. Should you find a `quilltap-llm-logs.dbkey` sitting beside it, that is a relic of an older arrangement: nothing reads it, it may hold an out-of-date copy of the key, and it is safe to delete. Do not mistake it for a spare.
+The encryption key (called the "pepper" on the setup screen) is a 44-character string. Quilltap generates it the first time you run it and shows it to you exactly once, on the **Setup Complete** screen, with a **Copy** button. Write it down and keep it somewhere that is not this computer.
 
-> **Back up your `quilltap.dbkey` file alongside your database.** If you copy your database to another machine without it, the database will be as useful as a very expensive paperweight. When backing up your data directory, ensure the key file travels with it.
+The key is also stored on disk in a file named `quilltap.dbkey`, in the `data/` folder of your data directory. For example, on macOS it is `~/Library/Application Support/Quilltap/data/quilltap.dbkey`. Things to know:
 
-### Locked Mode (Optional Passphrase Protection)
+- There is one key file per instance, and all three databases open with it.
+- If you move or copy your data to another computer, copy `quilltap.dbkey` with it. Without the key file (or the key itself), the databases cannot be opened.
+- The file sits in `data/`, next to the databases, not in the folder above. A copy command aimed one level too high can appear to succeed while copying nothing useful.
+- If you find a `quilltap-llm-logs.dbkey` next to it, that is a leftover from an older version. Nothing reads it, and it is safe to delete.
+- Backups made with Backup & Restore do not include the key file. See the Backup & Restore page.
+- If you start Quilltap with the `ENCRYPTION_MASTER_PEPPER` environment variable set to the key (common with Docker), Quilltap checks it against the key file and uses it. A value that does not match the key file stops startup.
 
-For those who require a second bolt on the door, Quilltap supports **locked mode**: the `.dbkey` file itself may be protected with a passphrase. When a passphrase is set, Quilltap cannot open the database at startup until the passphrase is supplied — the application will wait at the locked screen, like a very well-trained butler who knows better than to admit anyone without the password.
+## Adding, changing or removing a passphrase
 
-Locked mode is configured via environment variable. Consult the [Security settings](/settings?section=encryption-passphrase) for details.
+A passphrase is a password that protects the key file. With one set, Quilltap cannot open its databases at startup until you type the passphrase on the unlock screen. Without one, Quilltap opens its databases by itself.
 
-### Changing or Removing Your Passphrase
+You can choose a passphrase during first-run setup (optional; 8 characters or more), or add, change or remove it later:
 
-Should you wish to rotate your passphrase — an exercise in security hygiene that the prudent practitioner undertakes with the same regularity as winding a pocket watch — you may do so from **Settings > Security > Encryption Passphrase**. This operation re-wraps the encryption key inside a fresh `.dbkey` file; it does *not* re-encrypt the database itself (there is no need, as the underlying key remains unchanged).
+1. Go to **Settings** and open the **Security** group.
+2. On the **Encryption Passphrase** card, fill in the fields:
+   - **Current Passphrase**: your existing passphrase. Leave it empty if you have none yet.
+   - **New Passphrase**: the new one. Leave it empty to remove the passphrase.
+   - **Confirm New Passphrase**: type the new one again. The button stays disabled until the two match.
+3. Click **Change Passphrase**.
 
-You may also *remove* a passphrase entirely, should you decide that the convenience of automatic unlocking outweighs the additional protection. Simply leave the "New Passphrase" field empty when changing. Conversely, you may *add* a passphrase where none existed before by leaving the "Current Passphrase" field empty and providing a new one.
+Changing the passphrase rewraps the key inside a new `.dbkey` file. It does not re-encrypt the databases, so it is quick. The new passphrase is required the next time Quilltap starts.
 
-After changing your passphrase, the new passphrase will be required the next time Quilltap starts.
+If you have archived characters (characters packed into encrypted bundles), their bundles are sealed with your passphrase. The card tells you how many there are and rewrites each one to open with the new passphrase. If one cannot be rewritten, the card names it and says it still expects the old passphrase.
 
-### Rebuilding a Lost or Locked Key File
+## If you lose the key file or forget the passphrase
 
-Here we must be precise about what is lost, because the distinction is the whole of the matter. The `.dbkey` file does not *contain* your data's protection; it merely holds the key in a small locked box of its own. The key itself — that 44-character string Quilltap displayed exactly once at first-run setup, urging you in the strongest terms to write it down — is the thing the databases actually answer to.
+If you kept the key from setup, you lose nothing. The `.dbkey` file only holds the key inside a passphrase-protected wrapper, so a new one can be built from the key itself.
 
-Which means: **if you kept the key, nothing is lost.** Not when the `.dbkey` file has gone missing. Not when the passphrase that guards it has slipped your mind entirely, leaving Quilltap waiting at the locked screen with the patience of a doorman who has never once been told the password. A new key file can be built from the key, and the establishment reopens.
+1. Stop Quilltap. The command refuses to run while the server is running.
+2. In a terminal, run the command below (replace `Friday` with your instance name):
 
-With the server stopped, from a terminal:
+   ```bash
+   npx quilltap instances restore-key Friday
+   ```
 
-```bash
-# Paste the key at the hidden prompt — or set ENCRYPTION_MASTER_PEPPER first
-npx quilltap instances restore-key Friday
-```
+3. Paste the key at the hidden prompt. You can also set the `ENCRYPTION_MASTER_PEPPER` environment variable first.
+4. Enter a new passphrase to protect the rebuilt file, or leave it blank for none.
 
-You will be asked for the key (the typing does not show, as is only proper), and then for a passphrase to guard the rebuilt file — leave it blank for none. Before it writes so much as a byte, it tries your key against every encrypted database it finds and reports what it discovers:
+Before it writes anything, the command tries your key on every encrypted database it finds and lists which ones open. If a database does not open, the command stops. This is deliberate: a key file holding the wrong key is worse than none, because Quilltap would report your healthy database as corrupt. An existing key file is set aside as `quilltap.dbkey.bak-<timestamp>`.
 
-```
-  quilltap.db                  opens with this pepper ✓
-  quilltap-llm-logs.db         opens with this pepper ✓
-  quilltap-mount-index.db      opens with this pepper ✓
-```
+One limit: archived-character bundles are tied to the passphrase, not to the key. If you rebuild with a different passphrase than the one in force when a character was archived, that bundle still needs the old one. If you still remember your passphrase, change it from the **Encryption Passphrase** card instead, which rewrites every bundle.
 
-Should a database decline, the command declines with it. This is deliberate and not negotiable: a key file holding the *wrong* key is a considerably worse companion than no key file at all, since Quilltap would open it, believe it, and then announce that your perfectly intact database has been corrupted. Any previous key file is set aside as `quilltap.dbkey.bak-<timestamp>` rather than discarded.
+If you have neither the key nor the key file, there is no way to recover the data. Nobody, including the Quilltap developers, can open the databases.
 
-Two provisos, neither of which is fine print:
+## The unlock screen
 
-- **The server must be down.** A running Quilltap holds the key in memory and will not notice a file rewritten beneath it; the command refuses while the instance lock is held, and says so.
-- **Archived characters are keyed to the passphrase, not to the key.** If you rebuild with a *different* passphrase than the one in force when a character was packed away, that bundle still wants the old one — and this offline route cannot rewrite it. Rotating a passphrase you still remember is therefore better done from **Settings > Security > Encryption Passphrase**, which re-encrypts every archive as it goes.
+When a passphrase is set, Quilltap shows an unlock screen at startup and after an auto-lock. Enter the passphrase to continue.
 
-Without the key, there is no such rescue, and no one — ourselves emphatically included — can furnish one. Write it down. Put it somewhere that is not the machine.
+- Five wrong attempts in a row are free. From the fifth wrong attempt on, you must wait before trying again. The wait starts at 2 seconds, doubles with each further wrong attempt, and tops out at 15 minutes. A correct passphrase resets it. The count is shared by everyone using this instance.
+- If the server is still starting when the screen first loads, the screen keeps retrying every couple of seconds until the server answers, then shows the passphrase field.
+- Until the passphrase is entered, the rest of the app refuses requests immediately.
 
-### Auto-Lock (Idle Timer)
+## Auto-Lock (idle timer)
 
-For those who prefer their security to be proactive rather than merely passive — the sort of arrangement whereby the valet not only guards the strongbox but also locks it again should the master wander off for a cup of tea — Quilltap offers an **auto-lock** feature.
+Auto-lock locks Quilltap after you have been idle for a set time. It closes the database connections, clears the key from memory, and shows the unlock screen. Enter your passphrase and you return to the page you were on. All three databases are closed and reopened together, so you do not need to restart Quilltap.
 
-When enabled, Quilltap monitors your activity (or, more precisely, the absence thereof). After a configurable number of minutes of idleness, it quietly closes the database connections, clears the encryption key from memory, and redirects you to a locked screen. One simply re-enters the passphrase, and the application resumes precisely where it left off, as though the interruption had never occurred.
+To set it up:
 
-Every ledger is shuttered when the lock falls — the main database, the conversation logs, and the document-store index together — and every one of them is opened again on your passphrase. The establishment need not be stopped and started to come back to its senses; it merely wakes up.
+1. Set a passphrase first. The **Auto-Lock** card tells you a passphrase is required if none is set.
+2. Go to **Settings**, open the **Security** group, and find the **Auto-Lock** card.
+3. Tick **Automatically lock after idle period**.
+4. In the **Lock after** field, enter the number of minutes of inactivity. The default is 15, and the minimum is 1. The value saves when you click away from the field or press Enter.
 
-Should the wrong passphrase be offered several times running, the unlock screen makes you wait a little longer before each further attempt.
+Things to know:
 
-Should the server still be finding its feet when the unlock screen first asks after it, the screen does not sulk behind a spinner: it says the front desk is not answering just yet and keeps ringing every couple of seconds until someone picks up, then presents the passphrase field. Until the passphrase is in, the rest of the establishment declines requests at once rather than keeping them waiting at the door.
+- A warning appears about one minute before the lock. Move the mouse or press a key to stay unlocked.
+- If a model is streaming a reply when the lock falls, that reply is interrupted.
+- Activity is checked once a minute, so the lock may land up to a minute later than the number you chose.
 
-**To configure auto-lock:**
+## Three databases
 
-1. Navigate to **Settings > Security > Auto-Lock** (or use the navigation tool below)
-2. Enable the "Automatically lock after idle period" toggle
-3. Set the desired number of minutes (default: 15, minimum: 1)
+Quilltap keeps your data in three database files in the `data/` folder:
 
-**Important notes:**
-- Auto-lock requires a passphrase to be set — without one, there is nothing to lock behind
-- A warning notification appears approximately one minute before locking
-- Upon re-entering your passphrase, you are returned to the exact page you were on
-- If you are in the middle of an LLM conversation, the active stream will be interrupted — security, regrettably, does not wait for the end of a sentence
+- `quilltap.db` holds your characters, chats, messages, memories, projects, settings and other core data.
+- `quilltap-llm-logs.db` holds the debug records of every model call, plus the Log (entries characters write with their log tool). See the LLM Logs page.
+- `quilltap-mount-index.db` holds the Scriptorium's search index (the Scriptorium is Quilltap's document store feature). It also holds the full contents of any database-backed document store.
 
-### Accessing the Database Directly
+Because they are separate files, damage to one does not spread to the others. If the logs database or the mount-index database is found corrupt at startup, it goes into degraded mode: the feature that depends on it goes quiet, and the rest of Quilltap keeps working.
 
-Since the standard `sqlite3` CLI cannot open encrypted databases, Quilltap provides its own subcommand for direct database queries — useful for troubleshooting, migrations, and the occasional moment of diagnostic curiosity:
+## What Quilltap does automatically
 
-```bash
-# List all tables
-npx quilltap db --tables
+You do not need to configure any of this.
 
-# Run a query
-npx quilltap db "SELECT COUNT(*) FROM characters;"
+### Integrity check at startup
 
-# Interactive REPL
-npx quilltap db --repl
+Every start, Quilltap runs a quick integrity check on all three databases. If the main database fails, a warning goes to the application log, and Quilltap still starts so you can reach your data and restore a backup.
 
-# Query the LLM logs database instead
-npx quilltap db --llm-logs --tables
+### One instance at a time
 
-# Use a custom data directory
-npx quilltap db --data-dir /path/to/data --tables
-```
+Two copies of Quilltap writing to the same data directory would corrupt it. Quilltap keeps a lock file, `data/quilltap.lock`, that names the process currently using the instance. A second copy that finds the lock held refuses to start, and the log names the process, its host, and whether it runs in Docker. A common cause is a Docker container and a desktop app pointed at the same folder.
 
-A word on the longer messages: Quilltap keeps any message of 512 bytes or more folded up in compressed form, the way a sensible traveller rolls shirts rather than packing them flat. When a query *returns* such a column — `SELECT content FROM chat_messages`, say — the command unrolls it for you, so the text prints as text. When you need to work on the text *inside* the query (a `WHERE … LIKE`, a `substr`, a `json_extract`), wrap the column in `qt_text()` first: `SELECT id FROM chat_messages WHERE qt_text(content) LIKE '%pie%'`.
+The lock file is stamped with a "heartbeat" every minute. If the holder has gone away without cleaning up (a crash, a closed laptop), the next startup claims the lock automatically once the heartbeat is five minutes old. If a startup is refused when you are sure nothing else is running, the message says how long remains. Waiting is the safest course. If you do not want to wait, see the troubleshooting section below.
 
-### Tidying Up the Premises
+### Version floor
 
-From time to time — particularly after a great churn of message deletion, log pruning, or document-store reshuffling — the databases will accumulate unused pages and grow stale query-planner statistics. A spot of housekeeping reclaims the disk space and restores the planner's wits:
+Quilltap records the highest version that has ever opened your database. If an older version later tries to open it, it refuses and shows a page titled "A Most Regrettable Anachronism", naming both versions. The fix is to install the newer version. Normal upgrades need nothing from you.
 
-```bash
-# VACUUM + ANALYZE + PRAGMA optimize on every database
-npx quilltap db optimize
+### New instances are filled only when empty
 
-# Or operate on a single database
-npx quilltap db optimize main
-npx quilltap db optimize llm-logs
-npx quilltap db optimize mount-points
-```
+On a brand-new instance, Quilltap adds a starter character or two, a default embedding profile and the built-in roleplay templates. It does this only when it can positively see the database is empty. If it cannot read the database (a lock held elsewhere, or a file a cloud-sync service has not finished downloading), it adds nothing and logs why.
 
-The command refuses to proceed while a Quilltap instance still has the database in its grasp — VACUUM rewrites the entire file, an operation which brooks no concurrent writers. Stop the running instance first (or, in the case of a stale lock left behind by a previous crash, consult `quilltap db --lock-status` and `--lock-clean`).
+### Write-ahead log checkpoints
 
-You will seldom need to, mind you: Quilltap now performs exactly this housekeeping on its own, once a day, as it starts up (see *Daily Tidying on Startup* below). The command remains for the occasion when you would rather not wait until tomorrow.
+SQLite records recent changes in a side file (the write-ahead log) and merges them into the main file periodically. Quilltap merges every 5 minutes, again on a clean shutdown, and before creating a backup.
 
-### Taking a Snapshot Without Stopping the Server
+### Durable writes
 
-When you want a frozen copy of the encrypted databases — for an off-host backup, for forensic spelunking, or simply for the comfort of having a known-good moment recorded — `quilltap db backup` will oblige without asking you to close the application:
+By default, Quilltap waits for each write to reach the disk, so a power failure or crash does not lose acknowledged data. If you accept a small risk of losing the last few changes in a crash in return for faster writes, set the environment variable `SQLITE_SYNCHRONOUS=normal`.
 
-```bash
-# Snapshot all three databases to a fresh timestamped directory under data/backups/
-npx quilltap db backup
+## Physical backups
 
-# Snapshot only one, to a directory of your choosing
-npx quilltap db backup main --out /tmp/qtap-snap
-npx quilltap db backup llm-logs --out ~/Desktop/llm-logs-snap
-```
+Once a day, at startup, Quilltap copies each of the three database files into `data/backups/`. A database is skipped if its newest backup is under 24 hours old. Retention is automatic:
 
-Unlike `optimize`, the snapshot operation is **safe alongside a running instance**. Behind the scenes it forces a Write-Ahead-Log checkpoint, takes a brief exclusive lock on the source database, copies the encrypted file byte-for-byte to the destination, and releases the lock — typically a matter of milliseconds for any database of reasonable size. The destination inherits the source's encryption key transparently (the pages are already encrypted), so the snapshot opens with the same `.dbkey` and passphrase as the original. After each copy, Quilltap re-opens the snapshot with the same key and runs `PRAGMA quick_check` to ensure it really is readable; any verification failure halts the operation with a clear complaint.
+- Every backup from the last 7 days is kept.
+- One per week is kept for weeks 1 to 4.
+- One per month is kept for months 1 to 12.
+- One per year is kept indefinitely.
 
-The default destination is `<dataDir>/backups/<ISO-timestamp>/`, so successive runs never collide. Pass `--out <dir>` to send the snapshot elsewhere. `--json` emits per-target source/dest paths, byte sizes, and durations for scripts that want to know exactly what happened.
+Backup files are named with a timestamp, for example:
 
-### Online Health Checks
+- `quilltap-2026-02-19T143022.db` (main database)
+- `quilltap-llm-logs-2026-02-19T143022.db` (LLM logs)
+- `quilltap-mount-index-2026-02-19T143022.db` (mount index)
 
-Closely related, and equally safe alongside a running instance: `quilltap db integrity` runs SQLite's structural `integrity_check` pragma across each database. Because every page it reads must first be decrypted and its Poly1305 seal verified, the walk catches encryption-layer mischief in any page it visits as well as ordinary structural corruption.
-
-```bash
-# Check all three databases
-npx quilltap db integrity
-
-# Check just one
-npx quilltap db integrity mount-points
-```
-
-Read-only by construction: the command opens each database in read-only mode and may be run whenever you please, server or no server. Exit codes are deliberate — `0` for clean, `1` for any reported issue, `2` if a database could not be opened at all — so a nightly cron entry can usefully alert you on anything that isn't a clean pass. The startup integrity check (see *What Runs Automatically* below) is the same family of pragmas, performed automatically; this is the same check, on demand.
-
-## Three-Database Architecture
-
-Quilltap stores your data across three separate database files:
-
-- **`quilltap.db`** — Your characters, chats, messages, memories, projects, settings, and all other core data
-- **`quilltap-llm-logs.db`** — LLM request/response debug logs (the high-volume records that track every AI call)
-- **`quilltap-mount-index.db`** — The Scriptorium's indexed document chunks and embeddings for every document store, plus the full bytes of any **database-backed** store (Markdown and text documents plus uploaded blobs)
-
-This separation means that even if one database becomes corrupted, the others remain perfectly safe. The logs database and the mount-index database both fall back to a "degraded mode" on corruption — the feature they back goes quiet while the rest of Quilltap continues normally.
-
-## What Runs Automatically
-
-### Integrity Check on Startup
-
-Every time Quilltap starts, it runs a quick integrity check on all three databases. If corruption is detected in the main database, you'll see a warning in the application logs. The app will still start so you can access your data and restore from a backup if needed. If corruption is detected in the LLM logs database or the mount-index database, that database enters "degraded mode" — its feature goes quiet but everything else works normally.
-
-### One Instance at a Time
-
-Two Quilltaps writing to the same data directory is the one arrangement SQLite will not forgive — the Write-Ahead Log is a shared ledger, and two hands writing in it at once produce a document neither can read. Quilltap therefore keeps a lock file, `data/quilltap.lock`, naming the process that currently holds your instance. Every part of the application asks that lock's permission before opening the database, including the migration step that runs at startup to bring your data up to date with a new version.
-
-Should a second Quilltap arrive to find your instance already spoken for — a Docker container and a desktop app pointed at the same folder is the usual way this happens — it declines to start rather than write over the first one's work. The logs will name the offending party: its process ID, its hostname, and whether it is running under Docker.
-
-Two situations are worth recognizing:
-
-**The other instance is genuinely running.** Stop it, and the newcomer will start normally. This is nearly always the answer.
-
-**The other instance is long gone but left its lock behind.** A process killed outright — a container stopped abruptly, a laptop closed mid-thought — has no opportunity to tidy up after itself. Quilltap can usually tell: if the lock names a process still drawing breath on this machine, it is respected; if that process is demonstrably gone, the lock is claimed automatically and you will never know it happened.
-
-The awkward case is a lock whose holder cannot be inspected at all — a Docker container names a process inside a machine that no longer exists, and no amount of squinting from outside will confirm its demise. Here Quilltap consults the **heartbeat** rather than the name: the holder stamps the lock file every minute it lives, so a stamp from moments ago means a going concern and a stamp from an hour ago means an estate to be settled. A lock that has gone quiet for five minutes is claimed; one still ticking is left strictly alone.
-
-That deference to the heartbeat also covers a subtler embarrassment. A machine's own name is not the fixed thing one assumes: macOS, absent an explicitly configured hostname, derives one afresh from whatever the network last told it, so the very same Mac may announce itself `MacBook-Pro.local` in the morning and `Mac` after it rejoins the café's Wi-Fi. Quilltap no longer takes a changed name as evidence of a changed machine — a lock is identified by the process that wrote it, not by what the network was calling the house at the time. Should a startup nonetheless be refused while you are quite certain nothing else is running, the notice will say how long remains before the lock goes stale of its own accord; waiting is the tidier course, and the commands below are the impatient one:
-
-```bash
-# See who holds the lock, and how long since they last drew breath
-npx quilltap db --lock-status
-
-# Remove a lock whose owner is demonstrably dead
-npx quilltap db --lock-clean
-```
-
-`--lock-status` reports the holder's last heartbeat, which is the useful tell: a live instance updates it continuously, while a stale one's grows steadily older. Should you find yourself reaching for `--lock-override`, pause — it seizes the lock regardless of who holds it, and if that party is in fact alive, you have arranged precisely the collision the lock was built to prevent.
-
-One courtesy of the house deserves mention, lest it be mistaken for obstinacy. A lock is considered held until its heartbeat has gone **five minutes** stale — and that is true whether or not the process that set it still draws breath. Stop an instance and reach immediately for `--lock-clean`, and you will be told, quite correctly, that the heartbeat is still fresh and the lock therefore stays where it is:
-
-```
-Lock heartbeat is still fresh (82s ago). Cannot clean.
-A lock counts as held until its heartbeat is 5 minutes stale, even if its process
-has gone. Wait it out, or use --lock-override to force.
-```
-
-This is deliberate rather than pedantic. On certain systems — containers chief among them — the question *is that process still running?* cannot be answered reliably, and a heartbeat that is merely recent is the only honest evidence available. The house would rather keep a dead instance's lock five minutes too long than clean a living one's out from under it. Wait out the window and `--lock-clean` will oblige without further comment; the next startup would have reclaimed it regardless, so in the ordinary course you need do nothing at all.
-
-### The Version Floor
-
-A newer Quilltap may alter the shape of your data; an older one, meeting that altered shape, will not recognize it and may make matters considerably worse. Quilltap therefore keeps a note of the highest version that has ever opened your database, and stamps the same figure into the key file so the desktop shell can consult it before the server is even started.
-
-Should an older edition come calling, it declines the appointment and shows you a screen saying so — naming both versions and pointing out that installing the newer one is by far the most civilized course. Nothing is touched in the meantime; the server stays up only far enough to explain itself.
-
-The note is rewritten on every startup, so ordinary upgrading requires nothing of you. Should the guard ever be unable to complete its inspection, it now says so in a startup notice rather than passing over the matter in silence: startup proceeds, but you are told that the floor could not be verified this time.
-
-### The Empty-House Rule
-
-On a genuinely new instance, Quilltap furnishes the place: a starter character or two, a default embedding profile, the built-in roleplay templates. It only does this for a house it can see is empty — and, crucially, it distinguishes an empty house from a house it simply cannot get into. If the database cannot be read at that moment (a lock held elsewhere, a file the operating system has not finished fetching from the cloud), Quilltap declines to furnish anything and says so in the log. An unanswered question is not a yes.
-
-### WAL Checkpoints
-
-Quilltap uses SQLite's Write-Ahead Logging (WAL) mode for better performance. The WAL file accumulates changes that periodically need to be merged back into the main database file:
-
-- **Every 5 minutes**: A passive checkpoint runs to keep the WAL file from growing too large
-- **On shutdown**: A full checkpoint merges all remaining WAL data into the main database file
-- **Before backups**: A checkpoint runs before creating a logical backup (via Backup & Restore) to ensure the backup captures the latest data
-
-### Physical Database Backups
-
-Quilltap creates a physical copy of all three database files once per day. The check happens on startup — if the most recent backup of a given database is less than 24 hours old, that one is skipped. Backups are stored in the `data/backups/` subdirectory of your data directory. Every database — including the mount-index database where database-backed Scriptorium stores keep their bytes — is part of the sweep, so nothing of yours lives outside the backup policy.
-
-**Retention policy:**
-- All backups from the last 7 days are kept
-- 1 backup per week is kept for weeks 1 through 4
-- 1 backup per month is kept for months 1 through 12
-- 1 backup per year is kept indefinitely
-
-Old backups are automatically cleaned up according to this schedule.
-
-### Daily Tidying on Startup
-
-The first time Quilltap starts on any given day, before it does anything else with your data — before even the migrations that bring it up to date with a new version — it gives all three databases the very treatment `quilltap db optimize` would: `VACUUM` to reclaim the space left by deletions, `ANALYZE` and `PRAGMA optimize` to restore the query planner's wits. Each database is backed up first (the daily physical backup described above, taken a little earlier than it otherwise would be), so the tidying always has a fresh copy standing behind it.
-
-Later starts the same day skip the business entirely; the calendar, not the clock, decides, so a launch at a quarter to midnight and another at a quarter past both qualify. Quilltap keeps its note of the matter in `data/db-optimize-state.json`. Delete that file and the next start will tidy again; a database whose tidying failed is simply tried again on the next start, and startup continues regardless.
-
-On a large instance this adds some seconds to the day's first launch — `VACUUM` rewrites each file whole — and the loading screen will say so while it works. If your data directory lives in a cloud-synced folder, note that the rewritten files will be synced afresh each day, much as the daily backups already are.
-
-### Durable Writes
-
-By default, Quilltap uses SQLite's `synchronous = FULL` mode, which ensures that all writes are fully flushed to disk before being acknowledged. This prevents data loss in the event of a power failure or system crash.
-
-If you need better write performance and are willing to accept a small risk of data loss on crash, you can set the environment variable:
-
-```
-SQLITE_SYNCHRONOUS=normal
-```
-
-## Where Backups Are Stored
-
-Physical backups are stored under your data directory:
+On the default data locations, the `backups` folder is at:
 
 | Platform | Path |
 |----------|------|
-| macOS (Electron) | `~/Library/Application Support/Quilltap/data/backups/` |
-| Windows (Electron) | `%APPDATA%\Quilltap\data\backups\` |
+| macOS | `~/Library/Application Support/Quilltap/data/backups/` |
+| Windows | `%APPDATA%\Quilltap\data\backups\` |
 | Linux | `~/.quilltap/data/backups/` |
 | Docker | `/app/quilltap/data/backups/` |
 
-Backup files are named with timestamps, for example:
-- Main database: `quilltap-2026-02-19T143022.db`
-- LLM logs database: `quilltap-llm-logs-2026-02-19T143022.db`
-- Mount-index database: `quilltap-mount-index-2026-02-19T143022.db`
+### Physical backups compared with Backup & Restore
 
-## Restoring from a Physical Backup
+| | Physical backups | Backup & Restore |
+|---|---|---|
+| What it saves | The raw database files | Your data as JSON, plus your uploaded files |
+| When it runs | Automatically, daily | When you ask |
+| Includes uploaded files | No | Yes |
+| Format | `.db` files | One `.zip` file |
+| Best for | Quick recovery from corruption | Moving to a new computer, or a full copy you keep elsewhere |
+| Where it lives | `data/backups/` on this computer | Downloaded to wherever you save it |
 
-If your main database becomes corrupted:
+Physical backups sit on the same disk as your data, so they do not protect you from losing the disk. Make a Backup & Restore download now and then and keep it elsewhere. See the Backup & Restore page.
 
-1. Stop Quilltap
-2. Navigate to the backups directory (see paths above)
-3. Choose the most recent `quilltap-*.db` backup file that predates the corruption
-4. Copy it over the main database file (`quilltap.db` in the `data/` directory)
-5. Delete any `.db-wal` and `.db-shm` files next to `quilltap.db`
-6. Start Quilltap
+## Daily tidying at startup
 
-If only the LLM logs database is corrupted, you can either restore from a `quilltap-llm-logs-*.db` backup following the same steps (replacing `quilltap-llm-logs.db`), or simply delete the corrupted file — Quilltap will create a fresh one on next startup. You will lose historical LLM logs but no other data is affected.
+The first time Quilltap starts each calendar day, it tidies all three databases before anything else, including upgrades. It reclaims space left by deleted data (`VACUUM`) and refreshes the statistics that keep searches fast (`ANALYZE` and `PRAGMA optimize`). Each database is backed up first, so a fresh copy stands behind the tidying.
 
-If the mount-index database is corrupted, restore from a `quilltap-mount-index-*.db` backup in the same manner (replacing `quilltap-mount-index.db` and deleting any sibling `.db-wal` / `.db-shm` files). Deleting the file rather than restoring is a last resort: you would lose all document-store indexes — and, for **database-backed** stores, the document bodies and blobs themselves. Filesystem-backed stores would recover on the next scan because their bytes live on disk.
+- Later starts the same day skip it. The calendar date decides, not the clock.
+- The note of the last run is in `data/db-optimize-state.json`. Delete that file and the next start tidies again.
+- If a database fails to tidy, it is retried at the next start, and startup continues either way.
+- On a large instance the first start of the day takes a few extra seconds, and the loading screen says so.
+- If your data folder is inside a cloud-synced folder, the rewritten files sync again each day.
 
-## Physical Backups vs. Backup & Restore
+## Command-line tools
 
-Quilltap has two independent backup systems:
+These commands use the `quilltap` command-line tool. Add `--instance <name>` or `--data-dir <path>` when your data is not in the default place. The full reference is in the Quilltap CLI README, and the Instances help page lists instance commands.
 
-| Feature | Physical Backups | Backup & Restore |
-|---------|-----------------|------------------|
-| **What it backs up** | Raw database file (byte-level copy) | All entities exported as JSON + user files |
-| **When it runs** | Automatically once per day (on startup) | Manually from The Foundry |
-| **Includes files** | No (database only) | Yes (all uploaded files) |
-| **Format** | `.db` file | `.zip` archive |
-| **Best for** | Quick recovery from corruption | Full data portability and migration |
-| **Location** | `data/backups/` | Downloaded to your computer |
+### Look inside a database
 
-For the most complete protection, use both: let physical backups run automatically, and periodically create a manual backup via Backup & Restore.
+The `sqlite3` tool cannot open these files, so use Quilltap's own command. It is read-only unless you add `--write`.
+
+```bash
+npx quilltap db --tables                 # list tables
+npx quilltap db "SELECT COUNT(*) FROM characters;"
+npx quilltap db --repl                   # interactive prompt
+npx quilltap db --llm-logs --tables      # the LLM logs database
+```
+
+Messages of 512 bytes or more are stored compressed. When a query returns such a column, the command expands it for you. To search inside the text in a `WHERE`, `substr` or `json_extract`, wrap the column in `qt_text()`:
+
+```bash
+npx quilltap db "SELECT id FROM chat_messages WHERE qt_text(content) LIKE '%pie%'"
+```
+
+Commands that write need `--write`, and they refuse while Quilltap is running.
+
+### Take a snapshot without stopping Quilltap
+
+```bash
+npx quilltap db backup                       # all three databases, into data/backups/<timestamp>/
+npx quilltap db backup main --out ~/snap     # one database, to a folder you choose
+```
+
+This is safe while Quilltap runs and takes milliseconds for a normal-sized database. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
+
+### Check database health
+
+```bash
+npx quilltap db integrity                    # all three
+npx quilltap db integrity mount-points       # one
+```
+
+The check is read-only and safe while Quilltap runs. Because every page is decrypted to read it, it also catches encryption-level damage. Exit code 0 means clean, 1 means problems were found, and 2 means a database could not be opened.
+
+### Tidy on demand
+
+```bash
+npx quilltap db optimize                     # all three
+npx quilltap db optimize main                # one: main, llm-logs or mount-points
+```
+
+This does the same work as the daily tidy. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first.
+
+## Restoring from a physical backup
+
+Use this if the main database is corrupted and you do not want to restore a full backup.
+
+1. Stop Quilltap.
+2. Open the `backups` folder (see the table above).
+3. Pick the newest `quilltap-*.db` file that predates the damage.
+4. Copy it over `quilltap.db` in the `data/` folder.
+5. Delete any `quilltap.db-wal` and `quilltap.db-shm` files beside it.
+6. Start Quilltap.
+
+For the other two databases:
+
+- LLM logs: restore a `quilltap-llm-logs-*.db` file the same way. Or delete `quilltap-llm-logs.db` and let Quilltap create a new one. You lose old logs, but nothing else.
+- Mount index: restore a `quilltap-mount-index-*.db` file the same way, deleting its `-wal` and `-shm` files. Deleting it instead is a last resort. You would lose every document-store index and, for database-backed stores, the documents themselves. Stores that live in folders on disk would be rescanned.
+
+The restored file must be opened with the key your instance uses, because backups are encrypted with it.
+
+## If something goes wrong
+
+**Quilltap says another instance is running, but nothing is.**
+The lock counts as held until its heartbeat is five minutes old, even if the process is gone. Wait a few minutes and start again. To see what Quilltap thinks, run `npx quilltap db --lock-status`. It shows who holds the lock and how old the heartbeat is. Once the heartbeat has gone stale, `npx quilltap db --lock-clean` removes the lock. Before then it refuses with a message like "Lock heartbeat is still fresh". Avoid `--lock-override`. It takes the lock even if another copy is alive, which is exactly the collision the lock prevents.
+
+**I see "A Most Regrettable Anachronism".**
+You are running an older Quilltap than the one that last opened this data. Install the newer version. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db --write "UPDATE instance_settings …"` command the page shows, and start again.
+
+**The unlock screen says to wait.**
+You entered the wrong passphrase several times. Wait for the time shown and try again.
+
+**I forgot my passphrase.**
+If you have the key from first-run setup, follow "If you lose the key file or forget the passphrase" above. If you have neither, the data cannot be recovered.
+
+**The databases will not open after I moved my data.**
+Copy `data/quilltap.dbkey` along with the databases, and use the same passphrase.
+
+**The app shows a corruption warning.**
+Run `npx quilltap db integrity` to see which database is affected, then restore it from `data/backups/` as described above, or use Backup & Restore.
+
+**Auto-Lock keeps asking for the passphrase while I am working.**
+Auto-lock counts only inactivity in Quilltap. Raise the minutes in the **Auto-Lock** card or untick the option.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=encryption-passphrase")`
+
+## Related Pages
+
+- [Backup & Restore](system-backup-restore.md) — full backups you download and restore
+- [Import & Export Data](system-import-export.md) — moving individual characters, chats and settings
+- [Deleting Your Data](system-delete-data.md) — wiping an instance
+- [Data Directory](data-directory.md) — what is in each folder Quilltap keeps
+- [The Instance Registry](cli-instances.md) — managing instances, including key recovery
+- [Settings (The Foundry)](settings.md) — the Settings page and its groups

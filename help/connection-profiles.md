@@ -6,699 +6,445 @@ url: /settings?section=connection-profiles
 
 > **[Open this page in Quilltap](/settings?section=connection-profiles)**
 
-Connection Profiles are where you configure your AI language models (LLMs) for use in Quilltap chats. A connection profile links together an API key, a provider, and a specific model, allowing Quilltap to communicate with the AI service.
+A connection profile tells Quilltap how to reach one AI model. It names the provider (the company or program that runs the model, such as Anthropic, OpenAI or Ollama), the API key to use (a secret password that identifies your account with that provider), the model, and any settings for how the model should behave. Every character in a chat talks through a connection profile, so you need at least one before you can chat.
 
-## Understanding Connection Profiles
+You can make as many profiles as you like. Common patterns are a fast, cheap profile for everyday use and background work, a stronger and more expensive profile for important scenes, and separate profiles for different accounts.
 
-A connection profile tells Quilltap:
+## Where to find connection profiles
 
-- **Which provider** to connect to (OpenAI, Anthropic, etc.)
-- **Which API key** to use for authentication
-- **Which model** to use (GPT-4, Claude 3, etc.)
-- **Any special settings** (temperature, max tokens, custom URLs)
+Open **Settings** and go to the **Connections** group. Profiles live on the **Providers** card. The card has two views, chosen with the buttons at its top.
 
-You can create multiple profiles for different purposes, such as:
+**By provider** is the default. It shows one card per provider (Anthropic, OpenAI, Ollama and so on). Each card lists that provider's API keys first, then every profile that uses the provider: connection, image and embedding profiles together. Connection profiles carry a **Connection** badge. Click a profile's row to open it. A provider appears here if it has a key or if any profile uses it, so a provider that needs no key, such as Ollama running on your own computer, is listed too.
 
-- A profile for fast, cheap responses
-- A profile for high-quality, detailed responses
-- A profile for specialized tasks (coding, creative writing)
-- Different profiles for different API accounts
+Profiles that use the Courier (see "The Courier transport" below) are not filed under any provider. They sit on their own card called **The Courier**, after all the provider cards. Its **+ Add** menu offers only a connection profile, with the Courier already chosen as the transport.
 
-## Finding Your Connection Profiles
+**By kind** lists every connection profile in one column, whatever its provider. This view has the **+ Add Profile** button, drag-to-reorder, **Reset Sort Order**, and the **Delete** button for each profile. The link at the top of this page opens **By kind** with **Connection Profiles** expanded. Quilltap remembers the view you used last, in this browser.
 
-Connection profiles live with the providers they telephone, under **Settings → Connections → Providers**:
+## What a profile card shows
 
-1. Click **Settings** (gear icon) on the rail
-2. Choose the **Connections** group and open the **Providers** card
-3. With the view set to **By provider** (the default), open the card of the provider in question — Anthropic, OpenAI, Ollama, and so forth
+In the **By kind** list, each profile is a card with:
 
-A provider gets a card if it holds a key *or* if any profile names it, so a keyless establishment such as Ollama on your own machine is listed as readily as the grand hotels. Inside each card the provider's keys come first, and below them every profile that uses the provider — connection, image and embedding alike — in one column. Connection profiles wear a **Connection** badge and the Forge's portrait, the Forge being the member of staff who keeps the wires humming. Each row shows the profile's name and model; click it to open the profile.
+- The profile's name, and its provider and model underneath.
+- Badges: **Default**, **Default Cheap**, **Cheap**, **Uncensored**, **No Tools**, and the model class with its tier (for example a class name followed by "Tier 2").
+- A warning badge if the provider needs an API key and the profile has none.
+- The API key's label and the base URL, if any.
+- The profile's temperature, max tokens and top P. A value you have not set shows "provider default".
+- Tags, if you added any.
+- A usage summary (next section).
+- **Edit** and **Auto-Configure** buttons, and a delete control that asks "Delete this profile?" before it deletes anything.
 
-Courier profiles keep a card of their own, **The Courier**, set at the foot of the list after every provider that answers the telephone. A Courier profile calls upon no provider at all — its requests go by your own hand — so it is never filed under OpenAI or anyone else, whatever its paperwork happens to say. The card's **+ Add** menu offers a connection profile and nothing else, and opens the form with the Courier already chosen as the transport.
+Drag the grip on the left of a card to reorder profiles. The order you set is the order of this list.
 
-### The other way of looking at it: By kind
+## Usage: the Chat and Automatic lines
 
-When you want the whole switchboard at once — every connection profile, whatever its provider — click **By kind** at the top of the Providers card and open **Connection Profiles**. That is the list Quilltap has always shown: drag-to-reorder, health badges, tags, auto-configure and all. A link straight to this page (the one at the top, for example) opens *By kind* with **Connection Profiles** already unfolded, and Quilltap remembers whichever view you chose last, on this browser.
+Each profile counts the calls made through it in two groups. A card shows a line for each group that has any calls:
 
-## What the By-Kind List Shows
+- **Chat** counts calls made to answer a conversation: a character's reply in the Salon (Quilltap's chat screen) including any tool calls it makes before it speaks, answers in the Brahma console or help chat, and replies to an `@Name` question.
+- **Automatic** counts calls Quilltap makes on its own: saving memories, titling and summarizing chats, the Concierge's classifier, picture prompts for the Lantern, and the character wizards.
 
-The full Connection Profiles list shows:
+Each line shows the number of calls, including calls that failed, and the number of tokens they used. A token is a small piece of text, roughly three-quarters of a word, and providers bill by the token. Hover over a line to see input tokens, output tokens, and cache reads and writes where the provider supports caching.
 
-- **Profile Name** — The name you gave the profile
-- **Provider** — Which AI service (OpenAI, Anthropic, etc.)
-- **Model** — Which model is selected (GPT-4o, Claude 3.5 Sonnet, etc.)
-- **Status** — Connection health (✓ Healthy, ⚠️ Degraded, ✗ Unhealthy)
-- **Tags** — Custom tags for organization
-- **Default Badge** — Marks if this is the default "cheap" profile
-- **Actions** — Buttons to edit, test, or delete
+Every provider call is counted, whether or not LLM logging is on.
 
-## A Note on Names
+## Profile names must be unique
 
-Each profile must answer to a name all its own. Quilltap will not abide two profiles bearing the same name — and it is not fooled by a stray capital letter or a hopeful trailing space, for "Claude Fast" and "  claude fast  " are, to its eye, one and the same fellow. Should you attempt to christen a new profile with a name already spoken for, you will be turned away at the door until you choose another.
+Two profiles cannot have the same name. The check ignores capital letters and extra spaces, so "Claude Fast" and "  claude fast  " count as the same name. If you try to save a duplicate, the form shows "Another connection profile already bears this name. Names must be unique."
 
-This insistence is no mere fastidiousness. When you assign a model to a character at the table in the Salon, the dropdown now lists your profiles **by name** — with the underlying model whispered alongside, thus: *Opus 4.7 Adaptive — claude-opus-4-8*. This is precisely so that two profiles sharing a provider and a model, yet differing in their settings, may be told apart at a glance. A name worth its salt must therefore be unique, lest the distinction collapse into confusion.
+Unique names matter because lists in the Salon, such as the one where you choose a character's profile, show profiles by name with the model beside it. Two profiles that share a provider and a model but differ in settings can only be told apart by their names.
 
-Should an import or a restoration arrive bearing a name already taken, Quilltap will quietly append a numeral — *Claude Fast (2)* — rather than turn the guest away.
+If you leave the name blank when creating a profile, Quilltap fills in the provider and model once you choose a model, and adds a number if that name is taken. If an import or restore brings in a name that already exists, Quilltap adds a number, for example "Claude Fast (2)".
 
-## Creating a New Connection Profile
+## Create a connection profile
 
-### Step 1: Prepare Your API Key
+You need an API key first, unless your provider needs none (Ollama on your own computer, for example).
 
-Before creating a connection profile for a hosted provider, you need an API key (a local provider such as Ollama needs none — skip ahead):
+1. Open **Settings**, go to the **Connections** group and open the **Providers** card.
+2. If the provider has a card, open it and choose **+ Add**, then **API key**. If not, use **Add an API key** on the **Add a provider** card at the end of the list. See [API Keys](api-keys-settings.md) for details.
+3. Click **Test** on the new key to check it works.
+4. On the provider's card, choose **+ Add**, then **Connection profile**. The form opens with that provider already chosen. If the provider has exactly one key, that key is chosen too. (In the **By kind** view, **+ Add Profile** opens the same form with no provider chosen.)
+5. Fill in the form (the next sections describe each field).
+6. Click **Create Profile**.
 
-1. If the provider already has a card under **Settings → Connections → Providers**, open it and choose **+ Add → API key**; otherwise use **Add an API key** on the **Add a provider** card at the end of the list
-2. Add your API key from the provider
-3. Click **Test** on the new key row to verify it works
+If you are new, fill in only the name, provider, key and model, click **Test Message**, then **Create Profile**. Every other setting has a sensible default. Chatting through a profile on a hosted provider is billed by that provider, by the token, so a larger model costs more per reply.
 
-See [API Keys](api-keys-settings.md) for the particulars. If you would rather be walked through key, model and profile in one guided promenade, the **Setup Wizard** (on the same **Add a provider** card, and in its own card above Providers) will do the lot.
+If you would rather be walked through the key, model and profile in one guided sequence, use the Setup Wizard. See [Setup Wizard](setup-wizard.md).
 
-### Step 2: Create the Profile
+An **+ Add** entry is greyed out when the provider cannot do that kind of work: **Connection profile** on a search-only provider, **Image profile** on a provider that makes no images, or **API key** on one that takes no key.
 
-1. On the provider's card, click **+ Add** and choose **Connection profile**. The form opens with that provider already selected — exactly as though you had picked it from the dropdown yourself, so a provider's default base URL and tool-use habits are filled in — and, if the provider holds exactly one key, that key is chosen too. (From *By kind*, the **Add Connection Profile** button opens the same form with no provider chosen.)
-2. The form's fields:
+## The profile form: basics
 
-   **Basic Information:**
-   - **Profile Name** — Give this configuration a name (e.g., "GPT-4 Production", "Claude Fast"). It must be unique — see [A Note on Names](#a-note-on-names) above. (Leave it blank and Quilltap will suggest one for you, suffixing a numeral should the obvious choice already be taken.)
-   - **Provider** — Select the AI provider (OpenAI, Anthropic, Google, etc.)
+The form is titled **Create Connection Profile** (or **Edit Connection Profile** for an existing one).
 
-   **Connection Settings:**
-   - **API Key** — Select from your stored API keys
-   - **Model** — Select which model to use
-   - **Base URL** — (Optional) For self-hosted or custom endpoints
+- **Transport** chooses **API (provider-backed)**, where Quilltap calls the model directly, or **The Courier (manual / clipboard)**. See "The Courier transport" below.
+- **Name** is required and must be unique.
+- **Provider** is the service to use. The list shows the providers installed in your copy of Quilltap that can chat.
+- **API Key** lists the keys stored for the chosen provider. It is marked required for providers that need one. For a provider where a key is optional (OpenAI Compatible), the first choice reads "None — the endpoint needs no key". The field does not appear for providers that take no key at all, such as Ollama.
+- **Base URL** appears only for providers that need an address: Ollama and OpenAI Compatible. Choosing either fills in a typical local address.
+- **Model** is required. After you click **Fetch Models** it becomes a searchable list. Before that, you can type a model name, and the box suggests some.
 
-   **Advanced Settings:**
-   - **Temperature** — Control randomness (0 = deterministic, 1 = very creative)
-   - **Max Tokens** — Maximum response length
-   - **Top P** — Nucleus sampling (alternative to temperature)
-   - **Provider-specific options** — May vary by provider
+Under **Provider** the form also shows a "Non-image attachments" line that says how that provider handles documents and text files.
 
-   Some providers no longer entertain *Temperature* or *Top P* at all. For those (Anthropic, at present) the two sliders are withdrawn from the form and only *Max Tokens* remains.
+Changing the **Provider** also changes which keys and base URL apply. The API key and base URL belong to the provider they were chosen under. If you move the dropdown to a different provider, the old key and base URL are set aside and not sent or saved. If you move back, your earlier choices are still there. Saving a profile removes any key or base URL left over from the wrong provider.
 
-   > **The API key keeps to its own provider, as of 4.9.** The key you select is chosen from the keys belonging to the provider currently named in the dropdown, and it stays with that provider. Move the dropdown elsewhere and the selection is set aside: on Ollama, which asks for no key at all, the field withdraws entirely; on another hosted provider it stands empty, since none of that provider's keys have yet been chosen. In either case nothing is sent and nothing is saved. This was previously a small tragedy of manners. The key stayed on in secret — invisible on Ollama, shown as blank on OpenAI — and was despatched regardless, so *Connect* went out bearing an Anthropic key while the dialog maintained that none was selected, and *Save* was refused with the baffling protest that **"API key provider does not match profile provider"**, naming a field nowhere on the page and offering no means to correct it. Any profile already burdened with such a key is relieved of it the next time you save. And your original selection is not thrown away: return the dropdown to the provider it belongs to and you will find it waiting, exactly as you left it.
+## Test the connection and fetch models
 
-   > **On blank boxes, as of 4.9.** Every numeric provider option is entitled to be left empty, and an empty one means *the model's own default stands* — but until now the box would not permit it. Delete the contents of, say, an Ollama profile's *Request Timeout* and the default sprang straight back with the cursor tucked in behind it, so the `5` you typed next arrived as `3005` and was saved with a perfectly straight face. Cleared fields now stay cleared. The default is shown in grey behind the empty box, as a suggestion rather than an occupant, and a field left that way is genuinely absent — which means the day a provider revises its default, your profile receives the revision.
+The **Connection Testing** panel has four buttons. Use them in this order.
 
-   > **A correction, as of 4.9.** *Max Tokens* and *Top P* were, until now, written down faithfully and then left in the drawer: the Salon sent neither to the provider, which fell back on whatever default it kept for itself. Regenerating a reply used your figures; the original reply did not — which explains a good deal of otherwise inexplicable difference between the two. Both settings are now sent on every path. If a profile has been carrying a *Max Tokens* far above what you actually want spent, this is the moment to look at it, because it will now be honoured.
+1. **Connect** checks that the provider accepts your key and address. A green message means it worked. A red message shows the error from the provider.
+2. **Fetch Models** asks the provider for its list of models and turns the **Model** box into a searchable list. It is greyed out until **Connect** has succeeded, for providers that need a key, and until a base URL is filled in, for providers that need one.
+3. **Test Message** sends a short real message to the model and shows the reply. It needs a successful **Connect** and a chosen model. If a reply comes back, the whole path works.
+4. **Auto-Configure** fills in the figures a profile needs. It needs a chosen model. The next section describes it.
 
-   > **No more than the provider will take, as of 4.14.1.** A *Max Tokens* set higher than the provider will accept used to be sent regardless, and a provider with firm views on the matter (Z.AI declines anything above 131,072) refused every such request outright — background tasks that asked for a profile's whole allowance failed by the thousand without a word to anyone. Quilltap now learns each model's real ceiling from the provider itself, once a session (from the provider's model catalogue where it keeps one, and from the limit its plugin declares for every model), and quietly sends no more than that. Your figure is left exactly as you wrote it; it is simply not permitted to ask for the impossible.
-
-3. Click **Save** to create the profile
-
-### Step 3: Test the Connection
-
-Before using in chats, verify it works:
-
-1. Open your new profile — its row on the provider's card, or **Edit** in *By kind*
-2. Click **Test Connection**
-3. Quilltap sends a test message to verify:
-   - ✓ API key is valid
-   - ✓ Model is accessible
-   - ✓ Connection works end-to-end
-4. You'll see the test result
-
-## Editing a Connection Profile
-
-To change an existing profile:
-
-1. Click its row on the provider's card — or, in *By kind*, its **Edit** button
-2. Update any of these settings:
-   - Profile name
-   - API key (switch to a different one)
-   - Model (select a different model)
-   - Advanced settings (temperature, tokens, etc.)
-   - Tags for organization
-3. Click **Save Changes**
-
-## Deleting a Connection Profile
-
-To remove a profile:
-
-1. Switch the Providers card to **By kind** and open **Connection Profiles** — deletion is done from the full list
-2. Click **Delete** on the profile
-3. A confirmation appears (showing if it's in use)
-4. Confirm to remove it
-
-**Warning:** If the profile is used in active chats, those chats will need a new profile assigned.
-
-## Using Connection Profiles in Chats
-
-### Setting a Default Profile
-
-Your default profile is used automatically when you create new chats:
-
-1. When creating a new chat, the default profile is pre-selected
-2. You can change it for any chat individually
-3. To change the system default:
-   - Look for a profile marked with a "Default" badge
-   - Click **Set as Default** to change which profile is default
-   - Usually the cheapest/fastest profile is set as default
-
-### Choosing a Profile for a Chat
-
-1. When creating a new chat
-2. Look for the **Connection Profile** dropdown
-3. Select which profile to use for that chat
-4. The selected profile is used for all messages in that chat
-
-### Switching Profiles Mid-Chat
-
-To change profiles in an existing chat:
-
-1. Open the chat
-2. Look for chat settings (usually in the top right)
-3. Find the Connection Profile selector
-4. Choose a different profile
-5. This affects future messages but not previous ones
-
-## Testing Profiles
-
-### Test Connection
-
-Tests that the basic connection works:
-
-1. Click **Test Connection**
-2. Quilltap verifies:
-   - API key is valid
-   - Model exists and is accessible
-   - Provider responds
-3. See if connection is healthy
-
-**When to use:** After creating a new profile or changing settings
-
-### Test Message
-
-Sends a real test message to verify end-to-end functionality:
-
-1. Click **Send Test Message**
-2. Quilltap sends: "Respond with 'Profile test successful'" to verify
-3. If the response comes back, the profile is fully functional
-
-**When to use:** For thorough validation before using in important chats
-
-## Fetch Available Models
-
-If your provider has many models, you can see all available ones:
-
-1. Select the provider from the dropdown
-2. Enter your API key
-3. Click **Fetch Models**
-4. A list of models appears for that provider
-5. Select which one to use
-
-**Note:** This requires a valid API key for the provider.
+None of these buttons saves the profile. Click **Create Profile** (or **Update Profile** when editing) when you are done. Fetching models and test messages call the provider, so they can cost a very small amount on a paid provider.
 
 ## Auto-Configure
 
-The **Auto-Configure** button, beside the test buttons in the profile form (and on each profile's card menu), fills in the figures a profile needs — context window, maximum output, temperature, Top P, model class, the uncensored flag — and, where it can find out, whether the model takes tools and pictures *by this particular road*. It consults its sources in strict order of reliability, much as a sensible butler checks the household ledger before asking the neighbours:
+**Auto-Configure** looks up facts about the model and fills in the profile: context window, maximum output, temperature, Top P, model class, the uncensored flag, and, where it can find out, whether the model accepts tools and images through this particular provider. You can also run it from a profile's card in the **By kind** list.
 
-1. **The provider's own catalogue.** OpenRouter, NanoGPT, Google and Ollama publish what each of their models can do, and Quilltap reads it with this profile's own key and address. What a provider says of its own service outranks everything else — which matters, because the same model may behave quite differently depending on who is serving it. A Gemini model reached through NanoGPT, say, is NanoGPT's Gemini, tool manners and all.
-2. **The plugin's own model table**, for providers that keep one.
-3. **OpenRouter's public catalogue**, for the model's published limits when nothing nearer says. Its word on tools is taken only for OpenRouter profiles; what OpenRouter's road supports proves nothing about another's.
-4. **A web search and your default model**, for whatever is still unknown — chiefly temperature and Top P, which no catalogue publishes. Without a search provider configured, the model answers from its own general knowledge.
-
-The model class is then worked out from the limits themselves. When it is done, the form lists every figure beside where it came from — "NanoGPT's model catalog", "estimated from web search and model knowledge", and so on — so a looked-up fact can be told from an educated guess at a glance.
-
-Two settings are changed only on good evidence:
-
-- **Supports Image Attachments** is set only when a catalogue states it; otherwise your choice stands.
-- **Tool Format** is moved to **Simple JSON** only when a catalogue says this road has no native tool calling, and only from **Auto** or **Native**. If you have chosen Simple JSON yourself — for a provider whose native tool calling misbehaves despite what its catalogue claims — Auto-Configure leaves it be.
-
-**Note:** Auto-Configure needs a default connection profile to estimate what the catalogues leave out. If the catalogues give both limits, it will finish without one, using ordinary defaults for temperature and Top P.
-
-## Advanced: Custom Base URLs
-
-For self-hosted or alternative LLM providers (like local Ollama instances):
+It checks sources in order of reliability and uses the first one that knows:
 
-1. Select "Custom" or the relevant provider
-2. Enter the **Base URL** where your LLM server is running
-3. Example: `http://localhost:11434/api` for local Ollama
-4. Complete other settings as needed
-5. Test to verify connection works
-
-**The Base URL keeps to its own provider.** The box appears only for the providers that require one — Ollama and OpenAI-Compatible — and selecting either fills in the customary local address. Should you then move the dropdown to a hosted provider, the box withdraws and, as of 4.9, so does its contents: nothing is sent, and nothing is saved onto the profile. This was formerly a most unsporting trap. A brief visit to Ollama, purely to see what was on offer, left `http://localhost:11434` clinging invisibly to the profile, and every subsequent attempt to connect was despatched to that address instead of the provider's own — a profile that could not connect, with nothing on screen to say why and no gesture available to put it right. Any profile already labouring under such a stowaway is cleared the next time you save it. A base URL you typed yourself is remembered, and returns should you return to a provider that uses one.
+1. **Your own history** (tool calling only). Quilltap reads the last fifty requests that sent tools to this model through this provider address, and counts how many came back as proper tool calls and how many came back broken. With at least five informative calls, if three or more failed and they are a third or more of the total, the route is judged unfit for native tools. If nine in ten or more worked, it is judged fit. Anything less clear is left to the next sources.
+2. **The provider's own model catalog**, for providers that publish one (OpenRouter, NanoGPT, Google and Ollama), read with this profile's key and address. The same model can behave differently depending on who serves it, so the provider's word on its own service counts most.
+3. **The provider plugin's built-in model table**, where the plugin has one.
+4. **OpenRouter's public catalog**, for the model's published limits. Its word on tools is used only for OpenRouter profiles.
+5. **A web search plus your default model's own knowledge**, for anything still unknown, mainly temperature and Top P, which no catalog publishes. Without a search provider configured, the model answers from general knowledge.
 
-> **Docker users:** If you're running Quilltap in Docker and local services (like Ollama) on your host machine, you don't need to change any URLs. Add the port to the `HOST_REDIRECT_PORTS` environment variable when starting the container (e.g., `HOST_REDIRECT_PORTS="11434"`), and `http://localhost:11434` works transparently inside the container.
+When it finishes, the form lists each figure with where it came from, such as "NanoGPT's model catalog" or "estimated from web search and model knowledge", so you can tell a looked-up fact from a guess.
 
-## Provider-Specific Notes
+Two settings change only on good evidence:
 
-### OpenAI (GPT-4 and later, the o-series)
+- **Supports image attachments (vision input)** is ticked only when a catalog says the model accepts images. Otherwise your choice stands.
+- **Tool format** moves to **Simple JSON** only when a catalog says this route has no native tool calling, or your logs show its native tool calls failing, and only if it was set to **Auto** or **Native**. A format you chose yourself is left alone.
 
-- Models update frequently — use "Fetch Models" to see current options. The list admits every GPT from 4 onward and every o-series model by the number on the tin rather than by a guest list, so a new generation (GPT-6, and whatever follows it up the stairs) is shown the moment OpenAI announces it, with no need to wait for Quilltap to be told. GPT-3.5 is no longer offered.
-- Temperature: 0-2 (default 1)
-- Supports vision (image) context
-- Token limits vary by model
-- **Verbosity** *(GPT-5 and newer)* — sets how concise or expansive the answer is, on a Low / Medium / High scale. Leaving it at *(model default)* omits the parameter entirely; older models that don't recognise it are unaffected either way.
-- **Reasoning Effort** *(o-series, and GPT-5 and every later generation)* — picks how much hidden thinking the model does before it speaks: Minimal, Low, Medium, or High. Non-reasoning models ignore the setting. Background tasks like summarisation are pinned to *Low* regardless of this choice, so a profile set to *High* still won't burn its whole token budget on chores.
-- **Prompt caching wants no switch.** OpenAI keeps its own cache of whatever repeats, and Quilltap arranges matters so the repetition is as long as possible. From GPT-5.6 onward, OpenAI will reuse a cached passage only where a bookmark has been left for it, and left to its own devices it set one after the house rules and one after your newest line — which arrives each turn wrapped in the moment's particulars and is never seen again. The conversation in between was therefore read at full freight every turn, while the unreadable bookmark was paid for besides. Quilltap now leaves the bookmarks itself: after the house rules and after every line of the conversation so far, but never on your newest line while it still wears its wrappings, and after each tool result while a chain of tool calls is under way. Each turn re-reads the previous turn's conversation at a small fraction of the usual rate. Older models carry on caching as before.
+The log check needs logs to read. A brand-new profile has none, and logs older than your retention setting are gone. If Auto-Configure needs a default connection profile to estimate missing figures and you have none, it finishes anyway if the catalogs supplied both limits, using ordinary defaults for temperature and Top P.
 
-### Anthropic (Claude)
+## Model parameters
 
-- Multiple Claude versions available (3, 3.5, etc.)
-- Excellent long-context support
-- **No Temperature or Top P.** Anthropic's current API refuses both on every Claude model, so the editor hides them and Quilltap never sends them. Any figures an older Anthropic profile was carrying were quietly removed on upgrade, and will not return through a save, an import, or a restore. The model samples at its own defaults; *Max Tokens* is still yours to set.
-- Strong at reasoning and complex tasks
-- **Enable Prompt Caching** — invites Anthropic to mark the steady portions of your prompt as a cache breakpoint. On the next call within the cache's lifetime, those portions are charged at a steep discount instead of full freight. Worth the indulgence on long-running chats where the system prompt and tools repeat verbatim turn after turn.
-- **Cache Strategy** *(visible only when Prompt Caching is enabled)* — *System message only* caches just the persona/tools header; *System + tools + conversation* (recommended) extends the breakpoint deeper into the conversation so the savings compound across turns. The conversation breakpoint is set just *before* your newest line — that line arrives each turn swaddled in the moment's particulars (recollections, the line being answered and the like), which are gone by the next turn, so caching it would be money spent on a ledger nobody ever reopens. Everything above it is read back, discounted, on the turn that follows. The same settings govern the Brahma Console, `@Brahma` and the Scenario Builder, whose step-by-step tool rummaging now reuses each step's prefix on the next.
-- **Cache Duration** *(visible only when Prompt Caching is enabled)* — five minutes is the default and the cheapest to write; one hour costs more upfront but pays off when a chat sprawls past the five-minute window. The clock runs between calls, so if you habitually take more than five minutes to compose a reply, every turn will find the cache gone cold and pay to fill it again — pick the longer setting for slow-and-deliberate writing sessions; leave it at five minutes for brisk everyday chatting.
+The **Model Parameters (Optional)** section has up to three controls. A profile does not have to set any of them. If you leave one unset, the provider uses its own default, and the form shows "provider default".
 
-### DeepSeek
+- **Temperature** (0 to 2) controls how random the replies are. Low values give steadier, more predictable text. High values give more varied, creative text.
+- **Max Tokens** is the longest reply the model may produce. Leave it empty for the provider's own limit. The form shows the model's reported limit when it knows it.
+- **Top P** (0 to 1) is another way to control randomness, called nucleus sampling. Most people change either Temperature or Top P, not both.
 
-- DeepSeek's V4 family with native function calling and a 1M-token context window
-- Temperature: 0-2 (default 1)
-- **Thinking Mode** — toggles DeepSeek's extended reasoning. *Enabled* lets the model deliberate before answering, at the cost of latency; *Disabled* forces a direct reply. While thinking is enabled DeepSeek ignores `temperature`, `top_p`, and the frequency/presence penalties, so Quilltap quietly omits them from the wire to keep the logs tidy.
-- **Reasoning Effort** — DeepSeek's reasoning scale, *High* or *Max*. Only effective with thinking enabled; the lower OpenAI-style values (minimal / low / medium) fold up to *High* on DeepSeek's side.
+To go back to the default for a slider, click **Use provider default** under it. To unset **Max Tokens**, empty the box.
 
-### Z.AI (GLM)
+Some providers no longer accept Temperature or Top P (Anthropic's current models refuse both). For those, the sliders are hidden, a note says the provider chooses its own, and only **Max Tokens** remains. Any values an older profile carried were removed.
 
-- The GLM family — `glm-4.6`, the `glm-4.5` series, the vision-capable `glm-4.6v`/`glm-4.5v` models, and the newer `glm-5.x` line — with native function calling, web search, and CogView image generation
-- **Thinking Mode** — the GLM hybrid-reasoning models deliberate by default, so their chain-of-thought streams into the Salon's thinking fold (display only — it is never fed back to any model) with no prompting at all. Set this to *Disabled* should you want a plain reply and no fold; *Enabled* keeps the working on; and *(model default)* defers to Z.AI, which at present means enabled. With thinking off, the fold simply never appears, however hard the model may be working behind the curtain.
-- **Reasoning Effort** *(glm-5.2 only)* — a dial for how hard glm-5.2 cogitates before it speaks, effective only while thinking is lit; older and lesser GLMs pay it no heed. *Minimal* all but silences the rumination; *High* and *Max* open the throttle — and mind that Z.AI's own scale is coarse, folding low/medium up to *High* and xhigh up to *Max*. Here is the kindness of it: glm-5.2 thinks by default, and left to its own devices the engine would labour at the API's spendthrift *Max*. So unless you set *Disabled* thinking or pick a level yourself, Quilltap quietly sends *High* on glm-5.2 — curbing runaway thinking-token spend without a word of fuss. (Effort is no hard cap on output: the rumination still counts against your token ceiling, and striking it yields a *length* finish. Pair a modest effort with a sensible token limit for the surest economy.)
+Other numeric provider options behave the same way: an empty box means the model's own default applies, and the default is shown in grey inside the box.
 
-### NanoGPT
+Quilltap never sends a Max Tokens higher than the model allows. It learns each model's real ceiling from the provider once per session. Your figure stays as you wrote it, but the request is capped.
 
-- A pay-as-you-go gateway seating six hundred models and more at one table — OpenAI's, Anthropic's, Google's, the open-weight houses', and NanoGPT's own `auto-model` maîtres d'hôtel, which choose a model for you — all behind a single key that also serves image generation and embeddings
-- Fetch Models asks the gateway for its current register, so the picker stays honest as the catalogue turns over
-- Routed thinking models stream their deliberations into the Salon's thinking fold (display only — never fed back), just as they would at the front door of their own establishments. A model id wearing the `:thinking` suffix is the reasoning variant of its house and deliberates without being asked
-- **Reasoning Effort** — NanoGPT's one dial for the whole arcade. Any setting other than *None* asks the routed model to reason, from *Minimal* through *XHigh* (NanoGPT translates the scale into each establishment's own dialect); *None* asks it to come straight to the point; and *(model default)* leaves the matter to the model — a `:thinking` id thinks, the rest generally do not. Two candles of caution: not every model shows its working even when it reasons, and reasoning tokens bill as output tokens, so a generous effort on a verbose model makes for a generous invoice
-- Multi-character scenes mind the same etiquette here as everywhere: a profile that will run a thinking turn — by an effort you set, or by a `:thinking` model's own habit — anchors turns in prose rather than with the `[Name]` prefill some reasoning models refuse mid-thought
-- **Enable Prompt Caching** — the OpenAI- and Gemini-routed houses cache repeated context of their own accord, gratis; the Anthropic-routed (Claude) models wait to be asked. Tick this and NanoGPT sets the cache checkpoints itself, so a long chat re-reads its own history at roughly a tenth the usual rate from the second turn onward. Writing the cache carries a modest premium over plain input, so the economy is in the return visits. The bookmarks are kept clear of your newest line, which wears the moment's particulars and is never repeated. Mind the subscription, too: NanoGPT bills an explicitly cached request pay-as-you-go, outside any subscription that would otherwise cover the model. Models routed elsewhere simply pay it no mind
-- **Cache Duration** *(visible only when Prompt Caching is enabled)* — five minutes is the default and the cheapest entry in the ledger (1.25x to write); one hour costs more upfront (2x) but suits the slow, deliberate session that outlives the five-minute window
+Max Tokens and Top P are sent on every kind of reply, including the first reply to a message and regenerated ones. If a profile has a Max Tokens far above what you want to spend, lower it.
 
-- Multiple model sizes (Flash, Pro)
-- Good for vision tasks
-- Competitive pricing
-- Supports real-time APIs
+## The profile checkboxes
 
-### OpenRouter
+- **Set as default profile** marks this profile **Default**. To change the default, tick this box on another profile.
+- **Mark as cheap LLM (for cost-effective tasks)** marks the profile **Cheap**. Quilltap prefers cheap profiles for background work. The **Default Cheap** badge appears on the one Quilltap picks for that. See [Chat Settings: AI Services](chat-settings-ai-services.md) for how background work chooses a profile.
+- **Uncensored-compatible (suitable for dangerous/sensitive content routing)** tells the Concierge that this profile may be used when content would be refused elsewhere. The card shows an **Uncensored** badge. See [The Concierge](the-concierge.md).
+- **Allow tool use** is described in its own section below.
+- **Announce the speaker in multi-character scenes ([Name] prefill)** is described in its own section below.
+- **Supports image attachments (vision input)** is described in its own section below.
+- **Allow web search tool** lets a character use Quilltap's web search tool when this profile is in use. If the provider has its own built-in web search, a second box, **Use provider native web search**, appears.
 
-- Single account, hundreds of models — useful as a backstop when first-party access lapses
-- **Enable Zero Data Retention (ZDR)** — instructs OpenRouter to route only through providers that promise not to store or log your prompts. Worth ticking for sensitive writing.
-- **Use Custom Model ID** — when ticked, the *Model* field becomes a free-text input so you can supply an obscure model identifier that hasn't yet appeared in OpenRouter's fetched list. Untick it to return to the model selector.
-- **Fallback Models** — pick up to two models OpenRouter will fall back to if the primary fails (rate-limited, down for maintenance, etc.). Available only after *Fetch Models* has populated the list.
-- **Prompt caching, the house's own part.** OpenAI, Gemini, DeepSeek, Grok, Moonshot and their kin cache repeated context of their own accord. OpenRouter, however, serves each model from several establishments at once, and a cache kept at one is no use at another; Quilltap now hands OpenRouter a per-character ticket with every call, so each character is shown back to the same establishment from the very first turn and finds the shelf still warm. One caution: if you pin a *provider order* on the profile, OpenRouter honours your order instead and the ticket goes unread.
-- **Enable Prompt Caching** — Claude waits to be asked. Tick this and Quilltap leaves the cache bookmarks itself: after the house rules, after the conversation so far, and after each tool result while a chain of tool calls is under way — but never on your newest line, which arrives wrapped in the moment's particulars and is never seen again. Each turn then re-reads the previous one's history at about a tenth the usual rate. Writing the cache carries a premium (1.25x for five minutes, 2x for the hour), so the economy is in the return visits. Other models pay it no mind
-- **Cache Duration** *(visible only when Prompt Caching is enabled)* — five minutes is the default and the cheapest to write; one hour costs more upfront but suits the slow, deliberate session that outlives the five-minute window
+**Model Class** and **Max Context (tokens)** sit below the checkboxes.
 
-### Local Providers (Ollama)
+- **Model Class** groups models by capability and shows a tier. It is used when Quilltap picks a stand-in from your other profiles (see "Fallback" below). Auto-Configure sets it for you.
+- **Max Context (tokens)** overrides the model's context window, which is the amount of text (the conversation, memories and instructions together) the model can read at once. Leave it blank to use the provider's figure.
 
-- Run models locally on your computer
-- No API costs
-- Set Base URL to your local server
-- Good for privacy-sensitive work
-- **Enable Thinking** — for models of the ruminative persuasion (Qwen3, DeepSeek-R1, and their kin), this checkbox decides whether the model may pace the study before speaking. Ticked, the deliberation streams into the Salon's thinking fold (display only — it is never fed back to any model) and the reply follows once the pacing concludes. Unticked — the default — the model is asked to come straight to the point, which is precisely what you want when the output must be tidy JSON rather than a soliloquy. Models without a contemplative bone in their weights are unaffected either way; should one refuse the instruction outright, Quilltap quietly withdraws it and carries on rather than spoiling the call.
-- **Thinking and multi-character scenes do not mix by default.** An Ollama model opens its deliberation at the very start of its turn — so in a group chat, where Quilltap ordinarily hands the model a turn it has already opened with `[Name]`, the deliberation never happens at all and the reply arrives bare. Untick **Announce the speaker in multi-character scenes** on any Ollama profile whose thinking you actually want to read; the character stays just as firmly pinned to its own turn by the prose instruction that takes its place.
-- Some locally-hosted models mutter their reasoning straight into the reply between `<think>` tags, rather than through any proper channel. Quilltap now recognises these blocks as they stream in, ushers them into the thinking fold where they belong, and keeps them out of the visible message — whichever way the checkbox is set. Certain models are more disreputable still: asked not to think, they think anyway, and the opening tag goes missing in transit, leaving bare rumination with only a closing `</think>` as evidence. Quilltap recognises that dodge too, and the answer emerges unstained.
-- **Max Context is now a genuine instruction, not a polite suggestion.** An Ollama server left to its own devices allocates a modest default window and quietly lops the middle out of any conversation that outgrows it — while telling no one. Set *Max Context* on an Ollama profile and Quilltap now passes it to the server as the actual window to load (`num_ctx`), so the server keeps precisely as much conversation as Quilltap believes it does. Choose a figure your machine's memory can honour — the model's ledger of remembered tokens grows in strict proportion — and note that changing it prompts the server to reload the model on the next call, a one-time pause of a half-minute or so. Leave *Max Context* empty to let the server carry on with its own default, as before.
-- **And Quilltap now packs to the same figure it declares.** Until 4.9 the household kept two sets of books: the window announced to the server came from your *Max Context*, while the budget that decides how much conversation to pack came from a lookup table of known model names — and a model the table had never heard of (any `hf.co/…` tag, any bespoke OpenAI-compatible endpoint) was quietly rationed to 8,192 tokens however generous your setting. The visible symptom was a character with an unaccountably short memory, and a warning in the log to the effect that the conversation was getting long. Both books are now kept by the same clerk: whatever *Max Context* says is what Quilltap budgets against. Anyone running a large local model on an unrecognised tag should find their characters remembering a great deal more of the afternoon than they did.
-- **And everything on the tray is weighed before the conversation is poured.** The character's memories, any knowledge from their stores, Aurora's word about who they are, the morning post, what they carry, the note on who is being spoken of — all of it rides beside your newest message, and as of 4.11 all of it is counted, on every provider and not Ollama alone, *before* Quilltap decides how much earlier conversation will fit. Previously those sections were added after the measuring was done, so a full context could arrive at the model a little over the very limit Quilltap then warned you about. On a generous window you will notice nothing; on a modest one, the warning that the context "may exceed" the model's limit should stop appearing on turns that were packed exactly as intended, and a character with a great deal on their person will simply remember a few fewer lines of the afternoon to make room for it.
-- **Request Timeout (seconds)** — how long Quilltap will stand at the door before concluding that nobody is coming. Five minutes by default, which is ample for a modest model on an idle machine and not remotely ample for a twenty-seven-billion-parameter houseguest being roused from disk to consider a twenty-thousand-token prompt on a machine already busy with other errands. The clock measures only the wait for the *first* word — once the reply begins it may run as long as it likes, and no answer is ever cut off mid-sentence — but rousing the model and reading the prompt both happen in that silence, and on a large model with a generous *Max Context* the silence can run for minutes without anything being wrong. If your turns die with a complaint that the operation was aborted, and the arithmetic says the abort landed at exactly five minutes, this is the field you want; set it to whatever your slowest honest turn requires, with room to spare. Lower it instead if you would rather a wedged server say so promptly. Leave it blank for the default.
-- **Tool use** — the *Allow tool use* checkbox governs, per profile. Newly minted Ollama profiles now start with the box ticked, since modern local models (the Qwen3 line, Llama 3.x, and their contemporaries) handle native function calling perfectly well; untick it for models that can't be trusted with machinery. For models whose template lacks native tool support, the *Tool format* selector's pseudo-tool modes remain at your service.
-- **Thinking Effort** *(appears once Enable Thinking is ticked)* — how long the model may pace the study before it speaks: *Low*, *Medium*, *High*, *Maximum*, or the model's own default. On a machine where every token of rumination is paid for in seconds rather than pennies, this is the single largest lever on how long a turn takes — the difference between a reply over the course of a cigarette and a reply over the course of a cigar. It requires a reasonably modern Ollama and a model whose template understands the notion of effort; where either is absent the model simply thinks as it always did.
-- **Keep Model Loaded** — Ollama shows a model the door after five minutes of idleness, and rousing a large one again costs the better part of a minute on your next message. This dial decides the matter per profile: *Unload immediately* for a small utility model that has no business occupying memory, *5 minutes* / *30 minutes* / *1 hour* for something you mean to return to, or *Keep loaded* to leave the model resident for as long as the server runs. Left on *Server default* — where it starts, and where it stays unless you say otherwise — Quilltap says nothing at all on the subject, and any `OLLAMA_KEEP_ALIVE` you have configured on the server governs undisturbed.
-- **Strict chat templates no longer strangle the conversation at the second turn.** A Qwen model on Ollama would open with a perfectly civil greeting and then never speak again — every subsequent turn refused by the server with a complaint that the system message must come first. Quilltap writes the head of a turn as up to three system blocks (a matter of prompt caching, and of real value on the hosted services), and the Qwen templates — along with several Llama- and Gemma-derived ones — will not hear of more than one. They are now folded into a single block on the way to Ollama, in order and complete.
-- **Sampling** — a second group of fields carrying the settings a model's publisher actually specifies: *Top K*, *Min P*, *Repeat Penalty*, *Presence Penalty*, *Frequency Penalty* and *Seed*. Until 4.9 these could be saved but never sent, so every local model ran at whatever its defaults happened to be, however firmly its publisher recommended otherwise (Qwen3 asks for a Top K of 20 and a Min P of 0; many an instruct model names a repeat penalty). Fill in only what your model's card calls for and leave the rest blank — a blank field is not sent at all, and the model's own default stands.
+## Edit or delete a profile
 
-### OpenAI-Compatible Endpoints (llama-server, vLLM, LM Studio, and kin)
+To edit, click the profile's row on its provider card, or **Edit** in the **By kind** list. Change what you need and click **Update Profile**. A change affects future messages, not earlier ones.
 
-- Point *Base URL* at your server's OpenAI-compatible route — `http://localhost:8080/v1` for `llama-server`, and whatever your runtime advertises otherwise. An API key is optional.
-- **And optional now means offered, as of 4.9.** This is the one provider that keeps a foot in both camps — the unbolted llama.cpp on your own desk, and a hosted service that will not exchange a syllable without a bearer token — and until now Quilltap had only one word for the matter and used it wrongly. Because no key was *required*, the *API Key* field was not shown at all, and **OpenAI-Compatible** was absent from the Add-New-API-Key list besides, so no such key could be brought into existence in the first place. Anyone aiming this provider at Together, Fireworks, Groq, DeepInfra, a vLLM behind a door, or a corporate gateway was answered with a flat 401 and given nothing to do about it. The two questions are now asked separately: the field appears, unstarred, and you may fill it or leave it empty as your endpoint requires. Create the key first — **+ Add → API key** on the OpenAI-Compatible card under **Settings → Connections → Providers**, or **Add an API key** on the **Add a provider** card if it has none yet — and then select it here. A local server that wants no key wants none still — leave the field on *None* and nothing is sent.
-- **Endpoint Options** — a group of provider settings that, until 4.9, this provider had never had at all. *Reasoning Effort* (from *None* through *Extra high*) tells a reasoning model how long it may think; *Top K*, *Min P*, *Repeat Penalty*, *Presence Penalty*, *Frequency Penalty* and *Seed* are the sampling settings your model's publisher specifies; *Reuse Cached Prompt* is an escape hatch for servers that do not already reuse the part of a prompt they have processed before (`llama-server` does, so most people can leave it alone). Everything here is sent only when you fill it in, and an endpoint that does not recognise a setting generally ignores it.
-- **Tool use is now yours to grant.** Because this provider points at an endpoint of unknown character, new profiles start with *Allow tool use* unticked and Prospero falls back to its pseudo-tool formats. If your server does speak native function calling — `llama-server --jinja`, vLLM, LM Studio — tick the box, and Quilltap will send the tool definitions and act on the calls that come back. Should the endpoint prove to have been boasting, the error is shown rather than swallowed.
-- **Strict chat templates no longer strangle the conversation at the second turn.** Certain model templates — the Qwen family most insistently, and a number of Llama- and Gemma-derived ones — will accept a system message only as the very first item on the programme and raise a formal objection to any that follows. Quilltap assembles the head of a turn in up to three separate system blocks, for excellent reasons to do with prompt caching on the hosted services, and the consequence was a chat that greeted you charmingly and then fell silent forever: every turn after the opening was refused outright by the server before a single token was generated. The blocks are now folded into one on their way to a local endpoint, in the order they were written and with nothing left out. The hosted providers keep their three, and their caches with them.
+To delete, switch the **Providers** card to **By kind**, open **Connection Profiles**, and use the delete control on the profile's card. It asks "Delete this profile?" before it deletes. Chats and characters that used the profile will need another profile assigned. The provider's row view does not have a delete button.
 
-### Groq
+## Choose a profile in a chat
 
-- Very fast inference
-- Great for chat over slow connections
-- Good cost/performance ratio
-- Limited to their model selection
+In the Salon, the profile belongs to each character, not to the chat as a whole. You pick a profile when you add a character to a chat, create an NPC (a non-player character you make on the spot), or change a character's profile mid-chat from that character's participant card. A character's own page in Aurora also has a default profile. A change applies to that character's future replies only.
 
-## Managing Multiple Profiles
+In those pickers, profiles you use most for chat are listed first, most calls at the top. Profiles never used for chat follow in the order you set in Settings. The Settings list itself is never reshuffled this way.
 
-### Use Cases
+## Tags
 
-**Fast/Cheap Profile:**
+Tags are labels such as "production", "fast" or "expensive" that help you remember what a profile is for. To add one, open a profile for editing and use the tag editor at the bottom of the form. Tags show on the profile's card. The tag editor appears only when editing an existing profile, so create the profile first.
 
-- Use for basic tasks, brainstorming, drafts
-- Set as default for everyday use
-- Use cheaper, faster models
+## Custom base URLs and local servers
 
-**Quality Profile:**
+For a local or self-hosted server, choose **Ollama** or **OpenAI Compatible** and enter its address in **Base URL**. Examples: `http://localhost:11434` for Ollama on your own computer, and `http://localhost:8080/v1` for `llama-server`. Click **Connect** to check it.
 
-- Use for important work, analysis, complex reasoning
-- More expensive, slower models
-- Better for nuanced tasks
+If you run Quilltap in Docker and Ollama (or another service) on your host computer, you do not need to change the address. Inside Docker, Quilltap swaps `localhost` and `127.0.0.1` in a provider's Base URL for `host.docker.internal`, so `http://localhost:11434` reaches Ollama on your host. On Linux, the container must be started with `--add-host=host.docker.internal:host-gateway` (the Quilltap start scripts do this). If you run Quilltap in a virtual machine you manage yourself, set the `QUILLTAP_HOST_IP` environment variable to the host's address and Quilltap will use it for the same swap.
 
-**Specialized Profile:**
+## Allow tool use
 
-- Code generation with specialized code models
-- Creative writing with models tuned for prose
-- Domain-specific models for technical work
+A tool is something a model can call to do work for you, such as searching, reading a document or generating an image. The **Allow tool use** checkbox is a master switch for a profile. When it is off, no tools are sent to the model with this profile, whatever the chat or project tool settings say.
 
-### Organizing with Tags
+Turn it off when:
 
-Add tags to profiles for easy filtering:
+- A model handles tool calls badly. Some small or local models invent tool calls or produce garbled output.
+- You want to cut cost. Tool descriptions use tokens on every request.
+- You want plain conversation.
 
-1. Edit a profile
-2. Add tags like: "production", "testing", "fast", "expensive"
-3. Tags help you remember each profile's purpose
+A profile with the box off shows a **No Tools** badge. The tool settings dialog in a chat using it explains that tools are switched off at the profile level. Tick the box again and the chat and project settings apply again at once.
 
-> **This actually works now, as of 4.9.** An awkward admission: the labels one attached to a connection profile were being posted to an address at which no clerk had ever sat. Every tag went into the void — the panel showed none however many you added, and the attempt itself returned nothing more helpful than *"Failed to add tag."* The correspondence is now correctly directed, the profile card displays the tag's name rather than the blank lozenge it used to manage, and a tag applied today will still be there tomorrow. Any labels you attempted to attach before this were never recorded and will need attaching again — though the tags themselves were duly created, so you will find them waiting in the suggestions list.
+New profiles start ticked or unticked depending on what the provider says it supports. For OpenAI Compatible, which could point at anything, new profiles start unticked. You know what your server is, so tick it if your server supports native tool calling (`llama-server --jinja`, vLLM and LM Studio all do). Ollama profiles start ticked.
 
-## Allow Tool Use
+## Tool format
 
-The **Allow tool use** checkbox on each connection profile acts as a master switch for all LLM tools. When unchecked, no tools whatsoever — built-in or plugin-provided — will be dispatched to the model when using that profile, regardless of what the per-chat or per-project tool settings say.
+When tool use is allowed, **Tool format** decides how tool calls travel between Quilltap and the model.
 
-This is rather like flipping the main breaker in a fine manor house: it matters not how many individual lamps the servants have switched on if the master circuit has been thrown.
+- **Auto (recommended)** uses the provider's native tool calling for models that support it and Simple JSON for the rest.
+- **Native function calling** forces the provider's own tool protocol. If the model cannot do it, Quilltap falls back to Simple JSON.
+- **Simple JSON (<tool_call>…)** has the model write the call inside a `<tool_call>` block. Quilltap then stops the model at the closing tag so it cannot go on to invent a result. This is meant for smaller and local models without native tool calling.
+- **Text-block ([[TOOL ...]]) — legacy** is an older format kept for compatibility. You rarely need it.
 
-**When you might disable tool use:**
+If you are unsure, leave it on **Auto**.
 
-- **Model compatibility:** Some models, particularly smaller or local models, do not handle tool calls gracefully — they may hallucinate tool invocations or produce garbled output
-- **Cost control:** Tool descriptions consume tokens; disabling them reduces prompt size
-- **Simplicity:** When you simply want pure conversation without the AI reaching for instruments
+## Keep tool results in full for (turns)
 
-**How it works:**
+Below **Tool format** is **Keep tool results in full for (turns)**, set to **3** by default. A tool result, such as a search or a document reading, can be long. After this many of the model's replies, Quilltap shrinks an old result to a one-line note (the tool name, what was asked, and a reminder that the model can ask again). This happens only in what is sent to the model. The full result stays in the transcript and in the Salon.
 
-1. Edit (or create) a connection profile in The Forge
-2. Uncheck **Allow tool use**
-3. Save the profile
+Shrinking keeps long conversations cheaper. But it has a cost with providers that offer prompt caching (a discount for text that repeats exactly from the last request). Each shrink changes earlier history, so the cache is rebuilt from that point at a premium.
 
-Profiles with tool use disabled display a **No Tools** badge on their profile card. When you open the Tool Settings dialog in a chat using such a profile, a notice appears explaining that tools are overridden at the profile level.
+- **0** keeps every result in full. This is kindest to a cached model.
+- **A larger number** such as 10 or 20 shrinks less often and keeps most of the cache's savings.
+- **3** suits models without a cache.
 
-To re-enable tools, simply check the box again. Per-chat and per-project tool settings will resume their normal effect immediately.
+In a room with several characters, the count passes faster than your own turns, because it counts the model's replies. Each character uses their own profile's figure. If a turn falls back to another profile, it keeps the history the first profile built.
 
-**A word on providers that decline to vouch for themselves.** A new profile arrives with the box ticked or unticked according to what its provider claims about tool support — and for an OpenAI-compatible endpoint, which might be anything at all, the claim is a cautious *no*. That is a starting position and never a locked door: the box remains yours to tick, and a great many local servers (`llama-server --jinja`, vLLM, LM Studio) handle native function calling perfectly well. You know what you have pointed Quilltap at; Quilltap does not.
+## Announce the speaker in multi-character scenes
 
-## Tool Format
+When several characters share a chat, each reply must come from one character only, or the model may write for everyone. Quilltap has two ways to enforce that, and the **Announce the speaker in multi-character scenes ([Name] prefill)** checkbox chooses the method for a profile.
 
-When tool use is allowed, the **Tool format** selector beneath the checkbox decides *how* a tool call travels between Quilltap and your model. Different models, you see, have been raised in different households and each has its own customs for the dinner table.
+- **Ticked:** Quilltap starts the reply for the model with the character's name in square brackets, for example `[Marie]`, and the model continues from there. This is the firmer method. Quilltap removes the tag from what you see.
+- **Unticked:** Quilltap adds a sentence to the system prompt (the standing instructions sent with every request) telling the model to respond only as that character. This is gentler, and works with models that refuse a pre-started reply.
 
-There are four settings:
+If a turn falls back to another profile, that profile's own setting applies.
 
-- **Auto** (recommended) — Quilltap glances at the model's pedigree and selects accordingly: native function-calling for the well-bred services (OpenAI, recent Anthropic and Gemini), and the Simple JSON dialect for the more rustic establishments.
-- **Native function calling** — force the provider's own structured tool protocol. Excellent when supported; rather a disaster when not, in which case Quilltap politely falls back to Simple JSON anyway.
-- **Simple JSON** — emit tool calls inside a `<tool_call>{…}</tool_call>` block, paired with a provider-level stop sequence that hard-cuts the model after the closing tag. This is the modern pseudo-tool surface and the post-flip default for non-native models.
-- **Text-block (legacy)** — the older `[[TOOL ...]]content[[/TOOL]]` dialect. Kept for compatibility while the household migrates; you should rarely need to choose it on purpose.
+New profiles start unticked in two cases:
 
-The Simple JSON surface was designed for smaller and local models that lack native function calling but still need to use Quilltap's tools (search, image generation, the wardrobe, and so on). Pairing the familiar JSON shape with a hard stop sequence prevents the most embarrassing failure mode of pseudo-tooling — the model emitting a perfectly valid tool call and then continuing on to invent the result it imagines the tool would have produced.
+- **The model is Claude**, whether reached directly through Anthropic or through OpenRouter, NanoGPT or an OpenAI-compatible proxy. Recent Claude models reject a pre-started reply and return an error on every multi-character turn. The form warns you if you tick it for such a model.
+- **The model reasons before it answers.** DeepSeek's V4 models, for example, reject a pre-started reply. A local Ollama model opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. Setting **Thinking Mode** to **Disabled** (or leaving **Enable Thinking** unticked) brings the default back to ticked.
 
-When in doubt, leave the setting on **Auto**. The keeper of the keys can always rearrange the silverware later.
+An explicit choice from you always wins over these defaults. If your model narrates confusion about the name in the brackets, untick the box.
 
-### Keep tool results in full for (turns)
+A backup or `.qtap` bundle from before the checkbox existed leaves the choice to the default for its provider.
 
-Beneath the Tool format selector sits a small numeric field, **Keep tool results in full for (turns)**, which arrives set to **3**. A search, a reading of a document, a rummage through the Commonplace Book — each comes back as a report, and some reports run to many pages. Rather than carry every page forward forever, Quilltap folds a report down to a single line once that many turns have passed since it arrived: the tool's name, what was asked of it, and a polite note that the model may ask again if it wishes to see the rest. (The fold happens only on the way to the model; the full report stays in the transcript, and the Salon shows it as it always did.)
+As a safety net, Quilltap cuts off a reply that drifts into another character's turn at the first foreign name tag. Chats with only one character use neither method.
 
-Folding keeps a long conversation lean, and for a model that pays full freight on every word it is usually the right economy. But it has a cost of its own with a model that offers a **prompt cache** — Anthropic, chiefly, when *Enable Prompt Caching* is ticked. A cache only helps when the conversation reads exactly as it did last time up to some point, and each fold alters a passage partway up the history; everything after that passage must be cached afresh, at a premium. A busy, tool-happy chat can fold something nearly every turn and so pay that premium nearly every turn.
+## Supports image attachments
 
-- **0** keeps every report in full, forever. Kindest to a cached model, provided your reports are not enormous; the cached copy is read back at a tenth of the price.
-- **A larger number** (ten, say, or twenty) folds less often, which keeps most of the cache's savings while still retiring truly ancient reports.
-- **The default of 3** suits models without a cache, where every carried word is paid in full on every turn.
+The **Supports image attachments (vision input)** checkbox tells Quilltap this profile's model can read images. Models differ even within one provider, so you set it per profile.
 
-The count is in the model's own replies, so in a crowded room with several characters speaking it passes faster than your own turns do. Each character's history is built with their own profile's figure. A turn that fails over to an understudy profile keeps the history its first profile assembled.
+Tick it for vision models such as recent GPT, Claude, Gemini and Grok models, for an OpenRouter profile pointed at a vision-capable model, and for local vision models on Ollama or an OpenAI Compatible endpoint. Leave it unticked for text-only models or if you are unsure.
 
-## Announcing the Speaker in Multi-Character Scenes
-
-When several characters share a room, each reply must be pinned to exactly one of them, or the model will cheerfully write the whole cast's evening for you. Quilltap has two ways of pinning it, and the **Announce the speaker in multi-character scenes ([Name] prefill)** checkbox decides which one this profile uses.
-
-**Ticked** — the turn is handed to the model already opened, with `[Marie]` written at the top of a reply she has not begun. Structurally she cannot be anyone else; the model has no choice but to continue the line it has been handed. The tag never reaches the transcript — Quilltap strips it on the way back. This is the firmer of the two grips, and it is where most profiles begin.
-
-**Unticked** — the same instruction is delivered in prose, appended quietly to the system prompt: *respond as Marie and only Marie, and never label anything with another participant's name.* The conversation is left ending on the user's turn, and the model begins its reply itself. A polite request rather than a hand on the elbow — but some models will not tolerate the hand.
-
-**Should a turn fail over to an understudy**, the understudy is pinned by *its own* profile's setting, not the first profile's. A ticked OpenAI profile may hand its turn to an unticked Anthropic understudy, and the understudy receives the prose instruction rather than the `[Marie]` it would have flatly refused.
-
-**Quilltap unticks it for you in two cases.** A new profile arrives with the box already settled, and it settles it against the prefill when either of these holds:
-
-- **Claude, by whatever door it is reached.** Anthropic's recent models refuse outright to accept a reply that someone else has already started, and will return an error on every multi-character turn — including the very first line of a chat in which you have a character of your own. The refusal travels with the model, so a profile that reaches Claude through a go-between (OpenRouter's `anthropic/claude-…`, NanoGPT, an OpenAI-compatible proxy) is treated exactly as an Anthropic one: new profiles of either sort begin with the box unticked, and you should think twice before ticking it.
-- **Any model that will reason before it answers.** A thinking turn and a turn already opened are poor company. Some providers refuse the request outright — DeepSeek's V4 models reason whether or not you asked them to, and reply to a pre-opened turn with a brusque note about `reasoning_content` and nothing else. Others accept the request and quietly swallow the deliberation instead: a local Ollama model opens its study door at the very start of its turn, so if Quilltap has already opened the turn the door is shut before the model reaches it, and the reply arrives with no thinking whatsoever however firmly you have ticked *Enable Thinking*.
-
-  Quilltap judges this per profile rather than per provider, because the same provider will serve you a ruminative model and a plain one on the same key. Set **Thinking Mode** to *Disabled* (or leave *Enable Thinking* unticked) and the prefill — the firmer grip, and the one a plainer model benefits from most — comes back of its own accord. If you have watched your thinking model take the prefill in its stride, tick the box: an explicit choice outranks Quilltap's, always. A warning appears beneath it, and nothing more.
-
-**One case is left to your judgement:**
-
-- **Models that get suspicious.** A certain sort of model will spend a paragraph of its reply working out whether `[Marie]` was an instruction to it or a slip left behind by whoever spoke last. If you see the model narrating its own confusion about the name in the brackets, untick the box and the question stops being asked.
-
-**Profiles made before all this** were given the prefill by an older rule that only knew about the Anthropic provider. Quilltap corrects them once, on the upgrade, and only where the box could never have worked: a profile genuinely running a thinking turn, and a profile reaching Claude through a go-between other than Anthropic itself — a DeepSeek profile that has been failing every turn since you made it, or an OpenRouter Claude profile the setup wizard made for you, should simply start working. Nothing else is touched, and a box you tick yourself afterwards is never touched again.
-
-**Profiles arriving from an older archive** are settled by the same courtesy. A backup or a `.qtap` bundle made before the checkbox existed carries no opinion about it, and rather than reading that silence as a *yes*, Quilltap leaves the matter open and lets the provider's own good sense decide — which is to say the box stays unticked on an Anthropic profile, where a ticked one would refuse every turn in a crowded room. A box the archive does carry is honoured exactly as it was set.
-
-Either way, Quilltap keeps a structural backstop: a reply that wanders off into another participant's turn is truncated at the first foreign name tag, whichever route pinned it. And single-character chats use neither route — there is only one person who could possibly be speaking.
-
-## Supports Image Attachments
-
-The **Supports image attachments (vision input)** checkbox tells Quilltap that this particular profile's model can read images — photographs, screenshots, diagrams, character portraits, and so forth. Some models see; most do not; a single provider will happily serve both sorts on the same API, so the distinction must be made at the profile level rather than by guessing from the provider's name on the door.
-
-**When to tick the box:**
-
-- You're configuring a known vision model — GPT‑4o, Claude Sonnet or Opus, Gemini 1.5+, Grok 2 Vision, and their descendants.
-- You've pointed an **OpenRouter** profile at a vision‑capable model ID (`openai/gpt-4o`, `anthropic/claude-sonnet-4-5`, and so on).
-- You're running a local vision model through **Ollama** (LLaVA, MiniCPM‑V, Llama 3.2 Vision) or an **OpenAI Compatible** endpoint whose backing model handles images. Tick it freely: the box now states an intention rather than issuing an instruction, and Quilltap will not act on it further than the plumbing permits (see *Two questions, not one*, below).
-
-**When to leave it unticked:**
-
-- The model is purely textual (GPT‑3.5, Claude Instant, most 7B local models).
-- You're unsure. When unticked, Quilltap routes any image the user attaches through your configured *Image Description Profile* (set in Chat settings), which produces a written description using whichever other profile *is* ticked. The conversation continues as if the image had been typed out in words — imperfect, but serviceable, and it never sends image bytes to a model that will baulk.
-
-**What happens under the hood:** every bit of Quilltap that asks "can this profile see pictures?" — the Salon's attachment handler, the wardrobe image analyzer, the Aurora wizard's *Describe from image* step, the *Image Description Profile* dropdown in Chat settings — consults this checkbox. Existing installs were seeded automatically: profiles on OpenAI, Anthropic, Google, and Grok had the box pre‑ticked to match their prior behaviour; everything else starts unticked, so users who want vision on OpenRouter or Ollama must opt in explicitly.
+When it is unticked, images you attach are sent to your **Image Description Profile** (set in Chat Settings), which writes a text description that the conversation uses instead. When it is ticked, images go to the model itself. Several places check this box, including the Salon's attachment handling, the wardrobe image analyzer, and the **Describe from image** step in Aurora's character wizard.
 
 ### Most images per request
 
-Once the box is ticked, a small companion field appears beneath it: **Most images per request**, which arrives set to **4**. It is the largest number of pictures this profile will be handed in a single request, and it exists because a number of otherwise perfectly sighted models have a firm rule about the size of the portfolio they will look at. Offer one of them six and it does not glance at four and ignore two; it slams the door on the lot, and the character's turn fails with it.
+When the box is ticked, **Most images per request** appears, set to **4** by default (the limit is 1 to 50). Some models refuse a request that has too many pictures, and the whole turn fails. A turn can collect more pictures than you might expect: your attachments, anything you sent while the character was away, and each portrait or backdrop the Lantern has painted since the character last spoke.
 
-A Salon turn can gather more pictures than one might suppose. Your own attachments, anything you sent while the character was out of the room, and every portrait and backdrop the Lantern has painted since that character last spoke all queue up for the same turn. They are seated in strict order of precedence: what you attached this very turn first, then what you sent while the character was away, then the Lantern's work — and within each party, the newest first. When the queue is longer than the cap, the front of it is sent whole and the rest are described in words, the same way a profile without vision is served. A picture the Lantern painted is described for free, from the very prompt that made it, so nothing is lost but the brushwork.
+When there are more than the limit, Quilltap sends the highest priority ones and describes the rest in words. Priority is: what you attached this turn, then what you sent while the character was away, then Lantern images, newest first within each group. A Lantern image is described for free, from the prompt that made it. A picture that cannot be described cheaply, such as a vault portrait with no prompt on file, is left out with the note "[image omitted: over the request budget]".
 
-There is a second limit beside the head-count, and it is about weight rather than number. However many pictures the cap allows, one request will carry no more than about three megabytes of them all told (four in the encoded form the providers receive), because certain gateways will refuse a parcel that heavy outright and take the whole turn down with it. The same order of precedence decides who travels when the luggage runs out. A picture left behind for either reason is described; one that cannot be described without a fresh and costly look — a portrait kept in a character's vault, say, with no painting prompt on file — is left out with a short note, *[image omitted: over the request budget]*, so that the model knows something was there rather than nothing at all.
+There is also a total size limit per request, about 3 MB of images (4 MB once encoded), because some gateways reject a large request outright. The same priority order decides which pictures travel. If a turn falls back to another profile, that profile's limits apply.
 
-The cap follows the model, not the chat. If a profile fails and its understudy takes the turn, the understudy's own cap applies, and the weight limit and the question of whether it can see at all are put to it afresh.
+Raise the number for a model that handles many images and lower it for a model that handles only one.
 
-Leave it at 4 unless you know your model's appetite: raise it for a model that will happily look at a dozen, lower it for one that will only look at one.
+### Pictures are shrunk for the trip
 
-### Two questions, not one
+Images sent to a model are made smaller first. Quilltap scales the copy it sends so its longest side is about 1,024 pixels and compresses it to roughly 500 KB or less. Models shrink images on arrival anyway, so little visible detail is lost, and it avoids "request too large" failures from providers such as NanoGPT. Your stored originals, exports and backups are never changed.
 
-The checkbox answers *can this model read pictures?* There is a second question underneath it — *can Quilltap's connector for this provider actually put an image on the wire?* — and for a while nobody was asking it.
+### When the model can see but the connector cannot send
 
-They are not the same question, and for a handful of providers the answers differ. NanoGPT and Z.AI both serve genuinely vision-capable models; until recently only one of the two connectors knew how to send a picture. The DeepSeek and OpenAI‑Compatible connectors still cannot, and neither can Ollama's, however capable the model behind them may be.
+Two things must both be true for a picture to reach a model: the model can see, and Quilltap's connector for that provider can send images. Quilltap checks both and uses whichever answer is more cautious.
 
-A third possibility, rarer and more vexing still, is a connector that *can* send a picture but has neglected to say so. **OpenRouter** was in precisely this position: its connector has forwarded images competently for some time, while the paperwork it files with Quilltap on startup still declared the old abstinence. Quilltap, reading the paperwork rather than the deed, routed every OpenRouter image to the description fallback and — with a straight face — refused an OpenRouter profile the post of describer in the very sentence that recommended OpenRouter for the job. The declaration has been corrected and now takes its list of formats directly from the connector that does the sending, so the two can no longer fall out of step. If your describer or your vision profile sits on OpenRouter, it will simply begin receiving the pictures themselves; nothing needs re-ticking.
+- Model sees and connector sends: the image goes to the model. This covers OpenAI, Anthropic, Google, Grok, OpenRouter, Z.AI and NanoGPT.
+- Model sees but connector cannot send: Quilltap uses the description fallback, as if the box were unticked. This covers DeepSeek, OpenAI Compatible and Ollama.
+- Model cannot see: description fallback.
 
-Formerly the checkbox was taken as the whole answer, with an unhappy result: ticking it on such a profile switched off the description fallback *and* handed the bytes to a connector that quietly discarded them. The model received no picture and no notice that there had been one, and — models being obliging creatures — wrote a confident paragraph about it regardless.
+A profile whose connector cannot send images is also not offered as an **Image Description Profile**.
 
-Both questions are now asked, and the profile is served by whichever answer is the more pessimistic:
+## Fallback: naming an understudy
 
-- **Model sees, connector sends** → the image goes to the model whole. (OpenAI, Anthropic, Google, Grok, OpenRouter, Z.AI, and NanoGPT.)
-- **Model sees, connector cannot** → the description fallback is used, exactly as though the box were unticked. Nothing is silently lost. (DeepSeek, OpenAI‑Compatible, Ollama.)
-- **Model does not see** → the description fallback, as always.
+Providers fail sometimes: a key is rejected, a rate limit applies, a service is down. Each profile can name a fallback so a reply still arrives. In the form, the **Fallback** section sits below **Model Class**.
 
-The same care is taken over the *Image Description Profile* itself: a profile whose connector cannot send images is no longer eligible to be your describer, since a describer that never receives the picture will describe one it has imagined.
+- **Understudy** is any of your other API profiles. Courier profiles are not offered. The default is "(None — the call simply fails)".
+- **Draft a stand-in from the company when both named players are indisposed** lets Quilltap make one more attempt with a profile of the same model class or better, preferring a different provider. It is off by default, because it spends money at a provider you did not choose for that call. Set **Model Class** on your profiles so this choice is well informed. Without a class, only your other unclassified profiles qualify.
 
-You need do nothing about any of this. Tick the box when the model can see; Quilltap will decline to be reckless with it.
+If the understudy has no API key, the form shows a warning, and the understudy is skipped until a key is added.
 
-### A travelling portrait packs light
+## How fallback works
 
-A picture bound for a model is not the picture in your album, and it was high time somebody said so.
+When a call fails for an availability reason, Quilltap tries, in order:
 
-The Lantern and Aurora now produce work of genuinely handsome resolution — a portrait arrives at 1024 by 1536 and something near two megabytes, which is exactly what one wants hanging in the gallery. What one does *not* want is two megabytes of it strapped to the outside of a telegram. Encoded for transit an image swells by a third again, and a turn that has collected a fresh portrait or two since its character last spoke may present itself at the provider's door carrying four and a half megabytes of luggage. Certain providers — NanoGPT among them — take one look and decline the whole party at the threshold: *Request Entity Too Large*, and not another word. The turn fails, the chain stops, and the message names a size without naming what was oversized.
+1. The profile itself.
+2. Its understudy.
+3. One drafted stand-in, if allowed.
 
-Quilltap now packs a travelling case. Any image on its way to a model is quietly reduced to a thousand-odd pixels on its longest side and compressed until it fits comfortably under half a megabyte, and no single turn may carry more than two megabytes of pictures in total. Should a turn somehow have collected more than that, the most recent are the ones that travel — a portrait painted five minutes ago being rather more to the point than the one it replaced.
+That is at most three attempts. If all fail, the Salon says who was asked and how each declined.
 
-Models, it turns out, are not connoisseurs. They downsample everything on arrival regardless, so a portrait trimmed this way arrives carrying every particular one could wish for: the face, the expression, the cut of the coat, the small print on a sign in the background. In practice the wire cost falls by a factor of twenty or more and nothing whatever is noticed at the far end.
+Chains do not continue: the understudy's own understudy is not used, so two profiles can name each other with no loop. A fallback applies to one call only. Your next message tries the profile you chose again.
 
-**Your own images are untouched.** The reduction happens to the travelling copy alone, which is discarded the moment the request is answered. What sits in the gallery, in a character's album, in your exports and in your backups is the full-resolution original, at full quality, exactly as it was generated. Nothing is re-saved, and nothing needs re-generating.
+Where an understudy replied, the message's label in the transcript shows a short list under the avatar of every profile asked, in order. Failed ones are struck through, and the one that answered is at the bottom. Hover a line for the profile, how it was chosen and what happened. A reply with no list had no trouble.
 
-## The Understudies: Fallback
+Some details:
 
-Every performer, however reliable, is occasionally indisposed. A key is refused,
-a rate limit descends without warning, a provider goes dark on a Tuesday
-afternoon for reasons it declines to share. Before this, that was the end of the
-matter: the call failed, and you were left staring at an error where a reply
-ought to have been.
+- An understudy that cannot see is skipped for a turn that carries an image.
+- Tools are re-formatted for the understudy's provider, so tool-using chats can fail over between providers.
+- An understudy that would need a different tool arrangement than the one built into this turn's prompt (native versus prompt-taught) is skipped, and the list marks it.
+- If the Concierge flagged the content or already rerouted it to an uncensored profile, an automatically drafted stand-in must be marked **Uncensored-compatible**. An understudy you name yourself is always honored.
+- Background work (titles, memory extraction, summaries) uses the same chain when it runs through a connection profile. Background failures are quiet; only chats show errors. See [Chat Settings: AI Services](chat-settings-ai-services.md) for the **Allow a Similar-Tier Stand-In** option that covers background jobs which do not use a profile.
 
-Now each connection profile may name an **understudy**, and the show goes on.
+### What triggers a fallback
 
-### How the chain is walked
+A fallback fires for problems another provider could fix: a rejected key, a rate limit, a network failure, a model that no longer exists, a server error, an empty reply, a moderation refusal, and a provider that goes silent. For that last case, Quilltap waits up to four minutes for the first word of a streamed reply and up to two minutes between words after that. Past that, it gives up on the profile and moves on. There is no limit on the total length of an answer, and a thinking model's reasoning counts as words.
 
-Should a call through a profile fail outright, Quilltap tries, in order:
+It does not fire for a prompt that is too long for the model (it has its own recovery, and another provider would refuse the same prompt) or for a model that does not support tools (Quilltap retries the same profile without tools instead).
 
-1. **The profile itself** — the performer you cast.
-2. **Its understudy** — the profile named in the *Fallback* section.
-3. **One stand-in drafted from the company**, if you have permitted it.
+## The Courier transport
 
-Three attempts, and no more. If none of them can produce a reply, the call fails
-in earnest and the Salon says who was asked and how each one declined.
+A profile with **Transport** set to **The Courier (manual / clipboard)** makes no API calls. Quilltap prepares each request as Markdown for you to copy to an outside chat program (a desktop app or web page) and paste the reply back. You need no API key. The form shows:
 
-Chains do not go on forever. When profile A falls back to profile B, *B's own
-understudy is not consulted* — so you may cheerfully have A name B and B name A
-without setting anything spinning. It simply stops.
+- **Which LLM will you carry to? (informational)**, a free-text note that appears on the placeholder message so you remember where to paste. Quilltap does not call or check it.
+- **Set as default profile** and **Mark as cheap LLM** checkboxes.
+- **Delta mode after first turn**. After the character's first paste-back in a chat, only what is new since the last reply is rendered. The outside LLM remembers the rest. A full-context version stays available on the message if the outside conversation loses track.
 
-Nor is the arrangement sticky. A successful fallback applies to that one call and
-no other: your next message tries the profile you actually chose, so a passing
-outage heals itself without you having to go and undo anything.
+Courier profiles have no tools, web search or image uploads. They cannot be used as an understudy. Memories, character details, scene state and wardrobe are still included in the prompt. See [The Courier](the-courier.md) for the full workflow.
 
-And the transcript now keeps a record of it. Where an understudy stood in, the
-reply's placard becomes a short list beneath the avatar — every profile that was
-asked, in the order asked, the ones that could not oblige struck through and
-marked, the one that answered plain at the bottom. Hover any line and it names
-the profile, what it was, how it came to be asked, and what became of it. A reply
-with no list under it had no trouble at all.
+## The providers at a glance
 
-### Naming an understudy
+Click **Fetch Models** on any profile to see the models your account can use right now. Providers retire and add models often, so the list is the safest guide.
 
-Open a profile for editing and find the **Fallback** section, just below Model
-Class.
+- **Anthropic** (Claude): needs an API key. Accepts images, PDFs and plain text files directly.
+- **OpenAI** (GPT and the o-series): needs a key. Accepts images only. The model list includes every GPT from version 4 onward and every o-series model, so new generations appear without a Quilltap update.
+- **Google Gemini**: needs a key. Accepts images only. **Fetch Models** lists the models that can chat. It has no extra options, only the shared fields above.
+- **Grok (xAI)**: needs a key. Accepts images only.
+- **DeepSeek**: needs a key. Does not accept attachments at all, so images are described in words.
+- **Z.AI (GLM)**: needs a key. Accepts images on its vision models.
+- **NanoGPT** and **OpenRouter**: gateways that reach many models from different companies with one key.
+- **Ollama**: runs models on your own computer. No key.
+- **OpenAI Compatible**: any server that follows the OpenAI format, such as `llama-server`, vLLM, LM Studio, Together, Fireworks or Groq. A key is optional.
 
-- **Understudy** — any of your other profiles. Courier profiles are not offered,
-  for the obvious reason that a request you carry across the room by hand cannot
-  step in at a moment's notice.
-- **Draft a stand-in from the company** — when ticked, and when both named
-  players have failed, Quilltap may make one further attempt with a profile of
-  the same standing or better, preferring a different provider than the one that
-  just failed. Off by default: a drafted stand-in spends money at a provider you
-  did not choose for that call.
+Under **Provider**, the form's "Non-image attachments" line tells you how the chosen provider handles documents. Where a provider does not take a file directly, Quilltap puts the text of a text file into the message.
 
-The stand-in is chosen by **Model Class**, so a profile with none set is rather
-harder to cast for — only your other unclassified profiles are eligible. Setting
-Model Class on your profiles makes the choice a great deal better informed.
+## Provider options: Anthropic
 
-If you name an understudy that has no API key yet, you'll see a gentle note
-rather than a refusal. Keys may arrive later; the understudy is simply skipped
-until one does.
+Anthropic's current models take no Temperature or Top P, so only **Max Tokens** is yours to set. Anthropic profiles show these extra options:
 
-One further courtesy: on a turn carrying an image, an understudy that cannot
-see is passed over. The picture has already been packed into the request, and
-handing it to a model with no eyes would be refused at the door — so the turn
-goes to the next candidate rather than being spent on a certainty.
+- **Enable Prompt Caching** lets Anthropic discount the unchanging parts of the prompt when they repeat on later calls. It is off by default. It is worth turning on for long chats where the system prompt and tools repeat each turn.
+- **Cache Strategy** (shown when caching is on) is **System message only** or **System + tools + conversation (recommended)**. The second also caches earlier conversation, so savings grow each turn. Quilltap leaves the newest message out, because it carries details that change every turn. The same settings apply to the Brahma Console, `@Brahma` and the Scenario Builder.
+- **Cache Duration** (shown when caching is on) is **5 minutes (1.25x write cost)** by default or **1 hour (2x write cost)**. The clock runs between calls. If you often take more than five minutes to write a reply, choose the hour so the cache is not cold on every turn.
+- **Enable Extended Thinking** lets the model reason before answering. The reasoning is shown in the chat for display only and is never sent back to any model.
+- **Thinking Budget (tokens)** (shown when thinking is on) caps the tokens spent thinking. The minimum is 1024 and the default 4096. Quilltap raises Max Tokens above the budget if needed. Only models that accept a fixed budget use it. Newer Claude models decide for themselves how long to think, and Quilltap asks them for a summary of the reasoning to display.
 
-Tools travel properly with the understudy, too. Each provider expects the
-character's instruments laid out in its own particular fashion, and an
-understudy from another house is now handed them in *its* fashion rather than
-the one the original performer was used to — so a chat with tools switched on
-fails over between providers as readily as one without. An understudy who
-answers by reaching straight for a tool, without a word of prose first, is
-taken at their word: the tool is used and the scene continues, exactly as it
-would have for the performer you cast.
+## Provider options: OpenAI and Grok
 
-One case is still passed over. Some models are taught their tools in the prompt
-itself rather than handed them natively, and the prompt for this turn was
-written for whichever arrangement the profile you cast prefers. An understudy
-who would need the *other* arrangement is skipped, and the reply's list marks
-them so, rather than being sent a set of instructions meant for someone else.
+OpenAI profiles have these options:
 
-### What counts as an indisposition
+- **Verbosity** (GPT-5 and newer) sets how brief or detailed answers are: **Low**, **Medium** or **High**. **(model default)** omits the setting. Older models ignore it.
+- **Reasoning Effort** (o-series and GPT-5 and later) sets how much hidden thinking happens before the reply: **Minimal**, **Low**, **Medium** or **High**. Other models ignore it. Background tasks always use Low, so a profile set to High does not spend its whole budget on chores.
+- **Show Reasoning Summary** asks for a summary of the model's thinking to show in chat, for display only. OpenAI does not always return one, so nothing may appear.
 
-A fallback fires for problems of *availability*: a rejected key, a rate limit, a
-network failure, a model that no longer exists, a provider returning a 500, an
-empty reply, a moderation refusal — and, since 4.10, a provider that simply
-stops talking.
+OpenAI caches repeated prompt text on its own, with no switch to set. Quilltap places the cache markers itself, after the standing instructions and after each earlier line of the conversation, but never on your newest message while it still carries changing details.
 
-That last deserves a word. A provider may accept your request, acknowledge it
-handsomely, and then say nothing whatever — not a refusal, not an error, merely
-an open line and an unbroken silence. Formerly Quilltap would wait on such a
-line indefinitely, there being nothing in the acknowledgement to suggest
-anything was amiss. It now keeps a discreet watch on the clock: a stream is
-allowed four minutes to produce its first word, and two minutes between words
-thereafter, which is generous even for the most ruminative of thinking models.
-Past that, the line is abandoned and the understudy called for, exactly as
-though the provider had said no outright.
+Grok profiles have **Show Reasoning Summary** for reasoning Grok models.
 
-Do not fear for a long answer: the allowance is *between* words, never on the
-total. A model may hold forth for an hour without troubling the watch, and a
-thinking model's deliberations count as words for this purpose.
+## Provider options: DeepSeek and Z.AI
 
-It pointedly does **not** fire for problems that would recur identically
-elsewhere:
+**DeepSeek:**
 
-- **A prompt too long for the model** — this has its own recovery, and a
-  second provider would refuse the same prompt for the same reason.
-- **A model that does not support tools** — already retried on the same profile
-  with the tools set aside, which is the better answer.
+- **Thinking Mode** is **(model default)**, **Enabled** or **Disabled**. DeepSeek's V4 models reason by default, so **(model default)** means thinking is on. While it is on, DeepSeek ignores temperature, top P and the repetition penalties, so Quilltap leaves them out of the request.
+- **Reasoning Effort** is **High** or **Max**, and only matters when thinking is on. Lower OpenAI-style values count as High.
 
-### In dangerous territory
+**Z.AI (GLM models):**
 
-If the Concierge has flagged the content, or has already rerouted the call to an
-uncensored profile, any stand-in *drafted automatically* must itself be marked
-suitable for dangerous content. There would be little sense in routing around one
-refusal straight into another.
+- **Thinking Mode**: GLM models reason by default, and the reasoning appears in the Salon's thinking section (display only, never sent back). Choose **Disabled** for plain replies with no thinking section. **(model default)** follows Z.AI, which currently means enabled.
+- **Reasoning Effort** (glm-5.2 and newer) is **(model default)**, **Minimal**, **High** or **Max**, and sets how hard the model thinks while thinking is on. Z.AI's own scale is coarse, so low and medium count as High and xhigh counts as Max. Unless you disable thinking or pick a level, Quilltap sends High for these models, to avoid runaway thinking costs. Effort is not a hard cap: thinking tokens still count against Max Tokens.
 
-An understudy you name yourself is always honoured — that choice is yours to
-make.
+## Provider options: NanoGPT and OpenRouter
 
-### Background work
+Both are gateways: one account and key that reach many models from different companies.
 
-The same arrangement covers the cheap-LLM tasks that run out of sight: titling,
-memory extraction, summarising, scene tracking and the rest. When those run
-through a connection profile, that profile's chain applies. When they don't —
-a local model, or a route Quilltap assembled on the spot — see the *Allow a
-Similar-Tier Stand-In* option in [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md#cheap-llm-configuration).
+**NanoGPT:**
 
-Background work fails quietly, as it always has. Only chats speak up.
+- **Fetch Models** loads the gateway's current model list. Models whose ID ends in `:thinking` reason without being asked, and their reasoning shows in the thinking section.
+- **Reasoning Effort** asks routed models to reason, from **Minimal** to **XHigh**. **None** asks the model to answer directly. **(model default)** leaves it to the model. Not every model shows its reasoning, and reasoning tokens bill as output, so a high effort on a wordy model costs more.
+- **Enable Prompt Caching** matters for Claude models routed through NanoGPT. Others cache by themselves. Cached requests are billed pay-as-you-go even if a subscription would otherwise cover the model.
+- **Cache Duration** (shown when caching is on): 5 minutes (1.25x write cost, default) or 1 hour (2x).
 
-## Connection Profile Limitations
+**OpenRouter:**
 
-### What affects availability
+- **Enable Zero Data Retention (ZDR)** routes only through providers that promise not to store or log prompts. Worth ticking for sensitive writing.
+- **Use Custom Model ID** turns **Model** into a free-text box for a model that is not in the fetched list.
+- **Fallback Models (max 2)** names up to two models OpenRouter tries if the main one fails. It is available after **Fetch Models** has loaded the list.
+- **Enable Prompt Caching** and **Cache Duration** work as for NanoGPT, for Claude models. Quilltap marks cache points after the standing instructions, after the conversation so far and after each tool result, never on your newest message.
+- OpenRouter serves one model from several companies, and a cache at one is no use at another. Quilltap sends a per-character ticket so each character keeps going to the same one. If you set a provider order on the profile, OpenRouter follows your order and ignores the ticket.
 
-- **Missing API Key:** If the key is deleted, profile can't be used
-- **Account quota exceeded:** If your provider account is out of credits, connections fail
-- **Rate limits:** Some providers throttle rapid requests
-- **Model discontinued:** If your provider retires a model, update your profile
-- **Network issues:** Requires internet to reach provider
+## Provider options: Ollama
 
-### Attachment Support
+Ollama runs models on your own computer: no API costs, and your text stays on your machine. Set **Base URL** to your server, typically `http://localhost:11434`. Ollama profiles show these options:
 
-Different providers handle attachments differently, and — more importantly — so do different *models* within a single provider. A single OpenRouter account can point at GPT‑4o (which cheerfully eats images) or at a purely textual model (which will politely decline). Quilltap therefore treats **image upload** as a per‑profile toggle rather than a per‑provider assumption.
+- **Enable Thinking** lets reasoning models (Qwen3, DeepSeek-R1 and similar) think before answering. The thinking appears in the thinking section. It is off by default, so the model answers directly, which is best when you need clean output such as JSON. Reasoning that a model leaks into its reply as `<think>` tags is moved to the thinking section either way.
+- **Thinking Effort** (shown when thinking is on) is **Model default**, **Low**, **Medium**, **High** or **Maximum**. On a local machine this is the biggest lever on how long a turn takes. It needs a recent Ollama and a model that understands effort levels.
+- **Announce the speaker in multi-character scenes**: untick it on any Ollama profile whose thinking you want to read in a group chat. Otherwise the pre-started reply closes the thinking door and none appears.
+- **Keep Model Loaded** is **Server default**, **Unload immediately**, **5 minutes**, **30 minutes**, **1 hour** or **Keep loaded**. By default Ollama unloads a model after five minutes idle, and reloading a large one can take about half a minute. **Server default** sends no instruction, so your `OLLAMA_KEEP_ALIVE` setting applies.
+- **Request Timeout (seconds)** is how long Quilltap waits for the first word before giving up. The default is 300 (five minutes). Loading a large model and reading a long prompt both happen before the first word. If turns fail with "operation was aborted" at exactly five minutes, raise this. Once the reply starts, it can run as long as it needs.
+- **Sampling** fields: **Top K**, **Min P**, **Repeat Penalty**, **Presence Penalty**, **Frequency Penalty** and **Seed**. Fill in only what the model's publisher recommends (Qwen3, for example, asks for a Top K of 20 and a Min P of 0). A blank field is not sent.
 
-**Image attachments** — every profile now carries a *Supports image attachments (vision input)* checkbox. Tick it on any profile whose model can accept images, whether that's a first‑party OpenAI/Anthropic/Google/Grok profile or an OpenRouter/Ollama/OpenAI‑compatible profile pointed at a vision‑capable model (LLaVA on Ollama, GPT‑4o through OpenRouter, and so forth). When the box is ticked, chat messages with image attachments are sent straight to the model; when it is not, the Salon falls back to the configured *Image Description Profile* in Chat settings, which generates a text description using whichever other profile *does* have the box ticked.
+Also on an Ollama profile:
 
-**Documents and text files** — PDF and plaintext support still follows provider capabilities, as those vary little from model to model:
+- **Max Context (tokens)** is sent to the server as the context window to load. Without it, Ollama uses a small default window and silently drops the middle of long conversations. Choose a figure your computer's memory can handle. Changing it makes the server reload the model on the next call, a pause of about half a minute. Quilltap uses the same figure to decide how much conversation to include, so an unrecognized model tag is no longer limited to 8,192 tokens.
+- Everything added to a turn beyond the conversation itself (memories, store knowledge, character details, mail, items carried) is counted against the context window before the conversation is added. A character with a lot to carry will remember slightly fewer lines of the chat rather than overflow the model's limit.
+- Some chat templates (Qwen, and several Llama- and Gemma-based ones) accept only one system message. Quilltap merges its system blocks into one for Ollama and OpenAI Compatible endpoints, in order and complete.
 
-- **Anthropic:** PDFs and plain text supported natively.
-- **OpenAI, Google, Grok:** no native document support; text files are inlined into the message for profiles that don't accept them natively.
-- **Ollama, OpenRouter, OpenAI Compatible:** no native document support.
+## Provider options: OpenAI Compatible
 
-Check your provider's documentation for the exact list of supported file types and size limits on the model you've chosen.
+Use this provider for `llama-server`, vLLM, LM Studio, Together, Fireworks, Groq, DeepInfra, a company gateway, or any server that follows the OpenAI API format.
 
-## Troubleshooting Connection Profiles
+- Set **Base URL** to the server's OpenAI-compatible address, for example `http://localhost:8080/v1` for `llama-server`.
+- The **API Key** is optional. A local server needs none, so leave it on "None — the endpoint needs no key". A hosted service needs a key. Create it first with **+ Add**, then **API key** on the OpenAI Compatible card (or **Add an API key** on the **Add a provider** card if it has none yet), then select it in the profile.
+- **Endpoint Options** are sent only when you fill them in. They are **Reasoning Effort** (from **None** to **Extra high**), **Top K**, **Min P**, **Repeat Penalty**, **Presence Penalty**, **Frequency Penalty**, **Seed**, and **Reuse Cached Prompt**, which is for servers that do not reuse already-processed prompt text on their own (`llama-server` does, so most people leave it alone). An endpoint that does not know a setting usually ignores it.
+- **Allow tool use** starts unticked. Tick it if your server supports native tool calling. If the endpoint turns out not to, the error is shown.
 
-### Test failed: Invalid API key
+## If something goes wrong
 
-**Solution:**
+### Connect says the API key is invalid
 
-- Open the provider's card and check its key is there — and press **Test** on it
-- Verify the key is still valid with your provider
-- Delete and re-add the key from the provider's website
+Open the provider's card, find the key and click **Test**. Check with the provider that the key is still active, or delete it and add a fresh one from the provider's website.
 
-### Test failed: Model not found
+### The model is not found
 
-**Solution:**
+The provider may have retired the model. Click **Fetch Models** and choose one from the current list, then click **Update Profile**.
 
-- Use "Fetch Models" to get current available models
-- Your provider may have deprecated the model
-- Select a different model that's currently available
+### Save is refused or the name is rejected
 
-### Connection works but chats are slow
+Check for a duplicate profile name. For hosted providers, check that an API key is chosen under the correct provider.
 
-**Causes:**
+### Replies are slow
 
-- Model is slow for your use case
-- Provider is experiencing issues
-- Network connection is slow
+The model may be slow, the provider may be busy, or your network may be slow. Try a faster model or another provider. For a local Ollama model, check **Request Timeout (seconds)**, **Thinking Effort** and **Keep Model Loaded**.
 
-**Solutions:**
+### A character's turn fails in a group chat with a Claude model
 
-- Try a faster model
-- Use a different provider
-- Use a "cheap" profile for fast responses
+Untick **Announce the speaker in multi-character scenes ([Name] prefill)** on that profile.
 
-### Can't add a profile (greyed-out menu entry)
+### A character's reply says it cannot see my picture
 
-**Reason:** On a provider's card, an **+ Add** entry is greyed out when the provider cannot do that kind of work — *Connection profile* on a search-only provider, *Image profile* on one that paints nothing, *API key* on one that takes no key.
+Check that **Supports image attachments (vision input)** is ticked and the model is a vision model. If the provider is DeepSeek, OpenAI Compatible or Ollama, Quilltap describes the picture in words instead, which is expected.
 
-**Solution:**
+### A character is not using tools
 
-- Pick a provider that offers what you want, or add one with the **Add a provider** card
-- A hosted provider needs a key before its profile can connect: add one with **+ Add → API key** first
+Check that **Allow tool use** is ticked, that the profile does not show **No Tools**, and that the chat's tool settings allow the tool. For a local model, try **Simple JSON** in **Tool format**.
+
+### A profile I deleted is still in a chat
+
+Chats and characters that used a deleted profile need another one chosen.
+
+### Common limits
+
+A profile cannot be used if its API key is deleted, your account is out of credit, the provider is rate limiting you, or the provider has retired the model. Quilltap needs an internet connection to reach hosted providers.
 
 ## In-Chat Settings Access
 
-Characters with help tools enabled can read your configured connection profiles during a conversation using the `help_settings` tool with `category: "connections"`. This returns each profile's name, provider, model, and configuration --- but never your API keys or credentials. Ask a help-tools-enabled character something like "What connection profiles do I have?" and it will produce the list.
+Characters with help tools enabled can read your configured connection profiles during a conversation using the `help_settings` tool with `category: "connections"`. This returns each profile's name, provider, model, and configuration, but never your API keys or credentials. Ask a help-tools-enabled character something like "What connection profiles do I have?" and it will produce the list.
 
 ## In-Chat Navigation
 
@@ -706,9 +452,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=connection-profiles")`
 
-## Related Settings
+## Related Pages
 
-- [API Keys](api-keys-settings.md) — Store credentials for connection profiles
-- [Chat Settings](chat-settings.md) — Configure which profile is used by default
-- **Image Profiles** — Separate configuration for image generation
-- **Embedding Profiles** — Separate configuration for semantic search
+- [API Keys](api-keys-settings.md) — store the keys that profiles use
+- [Setup Wizard](setup-wizard.md) — set up a key, model and profile in one guided pass
+- [Chat Settings](chat-settings.md) — general chat defaults
+- [Chat Settings: AI Services](chat-settings-ai-services.md) — which profile runs background work and image descriptions
+- [The Courier](the-courier.md) — carrying requests to an outside LLM by hand
+- [The Concierge](the-concierge.md) — what happens when a model refuses

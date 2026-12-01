@@ -43,7 +43,7 @@ import {
 } from '@/lib/services/dangerous-content/image-failover';
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
-import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
+import { decodeProviderImage, makeLoggedImageAttempt, type ImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow, type StoredImageBytes } from '@/lib/files/generated-file-row';
 import {
   postLanternImageNotification,
@@ -53,7 +53,7 @@ import {
   composeRetryRouteTrail,
   resolveImageRetryUnderstudy,
 } from '@/lib/services/dangerous-content/retry-uncensored';
-import { isUncensoredImageProfile, type ImageUnderstudy } from '@/lib/services/dangerous-content/understudy';
+import { isUncensoredImageProfile, resolveUncensoredTextUnderstudy, type ImageUnderstudy } from '@/lib/services/dangerous-content/understudy';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import { figureGenderPrefix } from '@/lib/characters/pronoun-gender';
 import type { Character, ImageProfile } from '@/lib/schemas/types';
@@ -217,6 +217,9 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   //   With an uncensored desk (and the Concierge on duty) it is routed there
   //   below; without one the ordinary painter gets it as written and a
   //   refusal is answered by the post-hoc failover, not by a draped sheet.
+  //
+  // A cleaned scene that the moderated painter refuses anyway is crafted
+  // again, candidly, for the understudy the failover asks (step 10).
   //
   // "Try uncensored" (`payload.forceUncensored`) puts the Concierge's
   // uncensored understudy in the painter's chair for this one job, whatever
@@ -449,7 +452,10 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   }
 
   // Extract appearances and apply the Concierge sanitization
-  let resolvedAppearances = appearanceResult?.appearances ?? null;
+  // As written, before the Concierge cleans them: a refused scene re-crafted
+  // for the uncensored understudy (step 10) is described from these.
+  const appearancesAsWritten = appearanceResult?.appearances ?? null;
+  let resolvedAppearances = appearancesAsWritten;
   if (resolvedAppearances && resolvedAppearances.length > 0) {
     try {
       resolvedAppearances = await sanitizeAppearancesIfNeeded(
@@ -479,8 +485,8 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   }
 
   // Build character descriptions from resolved appearances (or fall back to simple logic)
-  const characterDescriptions = validCharacters.map(char => {
-    const resolved = resolvedAppearances?.find(a => a.characterId === char!.id);
+  const describeCharacters = (appearances: typeof resolvedAppearances) => validCharacters.map(char => {
+    const resolved = appearances?.find(a => a.characterId === char!.id);
 
     // Derive a gender prefix from standard pronouns so image generators know
     // the character's sex ('' for a non-humanoid character).
@@ -517,6 +523,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       description: descParts.join('. '),
     };
   });
+  const characterDescriptions = describeCharacters(resolvedAppearances);
 
 
   // 9. Resolve default aesthetics (lantern=scene, aurora=figures) and the Ariel
@@ -710,8 +717,8 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // handed a portrait to render, putting them back in the frame by the side
   // door. A character absent here may still be enumerated when genuinely
   // unaffiliated with the chat, which is what this scan is for.
-  // Held for the moderation-reroute path below, which re-crafts the prompt and
-  // must re-run this same enrichment on the replacement.
+  // Held for the failover re-craft below, which re-runs this same enrichment
+  // on the replacement prompt.
   let nonParticipantCharacters: Awaited<ReturnType<typeof repos.characters.findByUserId>> = [];
   try {
     const excludedIds = new Set(payload.characterIds);
@@ -756,28 +763,138 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   //
   // A refusal is retried once on an uncensored understudy while the Concierge
   // is on duty, in any chat that is not Locked (the chokepoint asks
-  // `failoverAllowed` against the current state). The
-  // old gate (bug 133) barred that for a chat still Monitored (now Moderated), on the ground that a refusal should not "promote" the chat.
-  // That concern belongs to the chat *switch*, not to a retry that resends the
-  // same prompt to a provider that will take it: the prompt is never
-  // re-crafted here, so a moderated chat's concealed prompt stays concealed.
+  // `failoverAllowed` against the current state).
+  //
+  // A prompt crafted for a moderated painter — concealment guidance, cleaned
+  // appearances — is not what the understudy should paint: it takes the scene
+  // as written. So when the concealed prompt is refused and the chokepoint
+  // asks the understudy, the prompt is crafted again, candidly, from the
+  // appearances as written (`recraftForUnderstudy`). An already-candid prompt
+  // (an Unmoderated chat, an uncensored profile, "Try uncensored") is resent
+  // as it is. The refusal changes this one picture's prompt and nothing else:
+  // the chat's state is the ledger's and `applyConciergeFlip`'s business.
   //
   // Backgrounds default to landscape; the shared builder maps that onto each
   // profile's own size / aspect ratio / prompt wording and attaches its LoRAs
   // and residual options. Natural style works better for ambient backgrounds,
   // so it is fixed.
-  const attemptBackground = makeLoggedImageAttempt({
-    userId: job.userId,
-    logType: 'IMAGE_GENERATION',
-    prompt: finalPrompt!,
-    primaryProfileId: imageProfile.id,
-    chatId: payload.chatId,
-    params: {
-      overrides: { n: 1, style: 'natural' },
-      orientation: 'landscape',
-      logContext: { context: 'background-jobs.story-background', jobId: job.id, chatId: payload.chatId },
-    },
-  });
+  const firstPrompt: string = finalPrompt!;
+  const promptWasConcealed = !uncensoredImageTarget;
+
+  /**
+   * The candid prompt for the understudy, or null to resend the concealed one
+   * (every crafter failed, timed out or came back empty — a draped picture
+   * beats none). The desk's image-prompt crafter writes it, or the cheap LLM;
+   * if that one declines, the uncensored text understudy is asked once.
+   */
+  const recraftForUnderstudy = async (understudy: ImageProfile): Promise<string | null> => {
+    const craftCandidly = (selection: CheapLLMSelection) => craftStoryBackgroundPrompt(
+      {
+        sceneContext,
+        characters: describeCharacters(appearancesAsWritten),
+        provider: understudy.provider,
+        sceneAesthetic,
+        characterAesthetic,
+        depictionGuidelines,
+        uncensoredImageTarget: true,
+        ...(knownThings.length > 0 && { knownThings }),
+      },
+      selection,
+      job.userId,
+      payload.chatId
+    );
+    const firstSelection = uncensoredLLMSelection ?? cheapLLMSelection;
+    logger.info('[StoryBackground] Concealed prompt refused; re-crafting candidly for the uncensored understudy', {
+      context: 'background-jobs.story-background',
+      jobId: job.id,
+      chatId: payload.chatId,
+      understudyProfileId: understudy.id,
+      usesUncensoredPromptProfile: uncensoredLLMSelection !== null,
+    });
+    try {
+      let candid = await craftCandidly(firstSelection);
+      if (!candid.success || !candid.result) {
+        // The crafter demurred (an empty body is how a cheap model declines)
+        // or failed. Ask the uncensored text understudy — the desk's text
+        // profile, else any uncensored-compatible one — before giving up.
+        const textUnderstudy = await resolveUncensoredTextUnderstudy({
+          userId: job.userId,
+          conciergePolicy,
+          exclude: firstSelection.connectionProfileId ? [firstSelection.connectionProfileId] : [],
+        });
+        if (textUnderstudy) {
+          logger.info('[StoryBackground] Candid re-craft came back with nothing; asking the uncensored text understudy', {
+            context: 'background-jobs.story-background',
+            jobId: job.id,
+            chatId: payload.chatId,
+            firstProfileId: firstSelection.connectionProfileId,
+            firstError: candid.error,
+            textUnderstudyProfileId: textUnderstudy.profile.id,
+            textUnderstudyName: textUnderstudy.profile.name,
+          });
+          candid = await craftCandidly(
+            selectionFromProfile(textUnderstudy.profile, { localBaseUrlFallback: true }),
+          );
+        } else {
+          logger.debug('[StoryBackground] No uncensored text understudy to re-craft with', {
+            context: 'background-jobs.story-background',
+            jobId: job.id,
+            chatId: payload.chatId,
+          });
+        }
+      }
+      if (!candid.success || !candid.result) {
+        logger.warn('[StoryBackground] Candid re-craft produced no prompt; resending the concealed one', {
+          context: 'background-jobs.story-background',
+          jobId: job.id,
+          chatId: payload.chatId,
+          error: candid.error,
+          timedOut: candid.timedOut === true,
+        });
+        return null;
+      }
+      const enriched = appendMissingCharacterEnumerations(candid.result, nonParticipantCharacters);
+      logger.debug('[StoryBackground] Candid re-craft ready for the understudy', {
+        context: 'background-jobs.story-background',
+        jobId: job.id,
+        chatId: payload.chatId,
+        promptLength: enriched.prompt.length,
+        enumerationsAdded: enriched.added,
+      });
+      return enriched.prompt;
+    } catch (err) {
+      logger.warn('[StoryBackground] Candid re-craft failed; resending the concealed prompt', {
+        context: 'background-jobs.story-background',
+        jobId: job.id,
+        chatId: payload.chatId,
+        error: getErrorMessage(err),
+      });
+      return null;
+    }
+  };
+
+  // The prompt the answering attempt was sent — what the file and the
+  // Lantern's bubble record.
+  let sentPrompt = firstPrompt;
+  const attemptBackground: ImageAttempt = async (profile, key) => {
+    const isUnderstudy = profile.id !== primaryImageProfile.id;
+    const prompt = (isUnderstudy && promptWasConcealed)
+      ? (await recraftForUnderstudy(profile)) ?? firstPrompt
+      : firstPrompt;
+    sentPrompt = prompt;
+    return makeLoggedImageAttempt({
+      userId: job.userId,
+      logType: 'IMAGE_GENERATION',
+      prompt,
+      primaryProfileId: imageProfile.id,
+      chatId: payload.chatId,
+      params: {
+        overrides: { n: 1, style: 'natural' },
+        orientation: 'landscape',
+        logContext: { context: 'background-jobs.story-background', jobId: job.id, chatId: payload.chatId },
+      },
+    })(profile, key);
+  };
 
   let failover;
   try {
@@ -931,7 +1048,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       height: decoded.height,
       linkedTo,
       generation: {
-        prompt: finalPrompt,
+        prompt: sentPrompt,
         model: activeImageProfile.modelName,
         revisedPrompt: decoded.revisedPrompt,
       },
@@ -981,7 +1098,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     chatId: payload.chatId,
     fileId,
     kind: { kind: 'background' },
-    prompt: finalPrompt,
+    prompt: sentPrompt,
     // A "Try uncensored" backdrop answered first time still says who sent it.
     routeTrail: forcedUnderstudy && failover.trail.length === 0
       ? composeRetryRouteTrail(null, activeImageProfile, 'image')

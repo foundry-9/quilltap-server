@@ -40,7 +40,6 @@ function documentMatch(overrides: Record<string, unknown> = {}) {
     linkId: 'link-1',
     mountPointId: 'mp-1',
     mountPointName: 'Library',
-    mountPointRef: 'Library',
     storeType: 'documents' as const,
     relativePath: 'Notes/manifesto.md',
     fileName: 'manifesto.md',
@@ -121,23 +120,23 @@ describe('documents branch', () => {
       matchedField: 'fileName',
       mountPointId: 'mp-1',
       mountPointName: 'Library',
-      mountPointRef: 'Library',
       storeType: 'documents',
       relativePath: 'Notes/manifesto.md',
       matchPriority: 1,
     });
+    // The link names the store by id, so a bookmark of it survives a rename.
     expect(data.results[0].url).toBe(
       '/workspace?open=document-standalone&scope=document_store' +
-        '&mountPoint=Library&filePath=Notes%2Fmanifesto.md'
+        '&mountPoint=mp-1&filePath=Notes%2Fmanifesto.md'
     );
     expect(data.types).toEqual(['documents']);
     expect(data.countsByType).toEqual({ documents: 1 });
   });
 
-  it('percent-encodes a store reference and path that need it', async () => {
+  it('percent-encodes a path that needs it, and never puts the store name in the link', async () => {
     documentSearch.mockResolvedValue({
       results: [
-        documentMatch({ mountPointRef: 'Ada & Co', relativePath: 'Notes/a b?.md' }),
+        documentMatch({ mountPointName: 'Ada & Co', relativePath: 'Notes/a b?.md' }),
       ],
       totalCount: 1,
     });
@@ -145,7 +144,8 @@ describe('documents branch', () => {
 
     const data = await body(await GET(req({ q: 'manifesto', types: 'documents' }), ctx));
 
-    expect(data.results[0].url).toContain('mountPoint=Ada%20%26%20Co');
+    expect(data.results[0].url).toContain('mountPoint=mp-1');
+    expect(data.results[0].url).not.toContain('Ada');
     expect(data.results[0].url).toContain('filePath=Notes%2Fa%20b%3F.md');
   });
 
@@ -329,5 +329,51 @@ describe("Calliope's conversations", () => {
 
     expect(data.results.map((r) => r.id)).toEqual(['salon-1']);
     expect(searchMessagesGlobal).toHaveBeenCalledWith(['salon-1'], 'lighthouse', 100);
+  });
+});
+
+// ============================================================================
+// Tag results (issue #376)
+// ============================================================================
+
+describe('tag results', () => {
+  const TAG = { id: 'tag-1', name: 'Lighthouse keepers', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+
+  it('links to the tags settings card and counts the characters and chats carrying the tag', async () => {
+    const { ctx } = makeCtx({
+      characters: {
+        findByUserId: jest.fn(async () => [
+          { id: 'c1', name: 'Ada', tags: ['tag-1'] },
+          { id: 'c2', name: 'Bea', tags: ['tag-2'] },
+          { id: 'c3', name: 'Cy', tags: ['tag-1', 'tag-1'] },
+        ]),
+      },
+      chats: {
+        findByUserId: jest.fn(async () => [
+          { id: 'chat-1', title: 'A', chatType: 'salon', participants: [], tags: ['tag-1'] },
+          { id: 'chat-2', title: 'B', chatType: 'salon', participants: [], tags: [] },
+        ]),
+        searchMessagesGlobal: jest.fn(async () => [] as unknown[]),
+      },
+      tags: { findByUserId: jest.fn(async () => [TAG]) },
+    });
+
+    const data = await body(await GET(req({ q: 'lighthouse', types: 'tags' }), ctx));
+
+    expect(data.results).toHaveLength(1);
+    expect(data.results[0]).toMatchObject({
+      type: 'tags',
+      id: 'tag-1',
+      url: '/settings?section=tags',
+      usageCount: 3,
+    });
+  });
+
+  it('reports zero for a tag nothing carries', async () => {
+    const { ctx } = makeCtx({ tags: { findByUserId: jest.fn(async () => [TAG]) } });
+
+    const data = await body(await GET(req({ q: 'lighthouse', types: 'tags' }), ctx));
+
+    expect(data.results[0]).toMatchObject({ usageCount: 0 });
   });
 });

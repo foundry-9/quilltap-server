@@ -7,8 +7,8 @@
  * rendering, anything else as metadata and a download.
  *
  * `DocumentViewer` is the body alone, so the Salon's Document pane can host
- * it; `DocumentViewerModal` puts it in a dialog with Download for the
- * Scriptorium browser.
+ * it; `DocumentViewerModal` puts it in a dialog with Download and Share for
+ * the Scriptorium browser.
  *
  * @module components/document-browser/DocumentViewer
  */
@@ -20,6 +20,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { buildMountFileItemUrl, buildMountFileRawUrl } from '@/components/files/mountBlobUrl'
 import { downloadFetchedFile } from '@/lib/download-utils'
+import { useShare } from '@/hooks/useShare'
 import { showErrorToast } from '@/lib/toast'
 import { mimeTypeForName } from '@/lib/folder-browser/preview-kind'
 import { documentPreviewKind } from '@/lib/folder-browser/document-actions'
@@ -124,7 +125,21 @@ export async function downloadDocument(entry: Pick<ViewableEntry, 'mountPointId'
   }
 }
 
+/** What sharing a store file takes: the bytes Download fetches, under the file's own name. */
+export type ShareableEntry = Pick<ViewableEntry, 'mountPointId' | 'relativePath' | 'fileName' | 'originalMimeType'>
+
+/** The `useShare().shareFile` request for a store file. */
+export function documentShareRequest(entry: ShareableEntry) {
+  return {
+    url: buildMountFileRawUrl(entry.mountPointId, entry.relativePath),
+    filename: entry.fileName,
+    mimeType: entry.originalMimeType || mimeTypeForName(entry.fileName),
+  }
+}
+
 export function DocumentViewerModal({ entry, onClose }: { entry: ViewableEntry | null; onClose: () => void }) {
+  const share = useShare()
+  const canShare = entry !== null && share.canShareFile(entry.fileName, entry.originalMimeType)
   return (
     <BaseModal
       isOpen={entry !== null}
@@ -141,6 +156,15 @@ export function DocumentViewerModal({ entry, onClose }: { entry: ViewableEntry |
               <button type="button" className="qt-button-secondary qt-button-sm" onClick={() => void downloadDocument(entry)}>
                 Download
               </button>
+              {canShare && (
+                <button
+                  type="button"
+                  className="qt-button-secondary qt-button-sm"
+                  onClick={(e) => void share.shareFile(documentShareRequest(entry), e.currentTarget)}
+                >
+                  Share…
+                </button>
+              )}
               <button type="button" className="qt-button-primary qt-button-sm" onClick={onClose}>
                 Close
               </button>

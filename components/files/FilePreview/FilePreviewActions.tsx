@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useCallback } from 'react'
+import { Icon } from '@/components/ui/icon'
 import { FilePreviewActionsProps } from './types'
 
 export default function FilePreviewActions({
@@ -16,6 +17,7 @@ export default function FilePreviewActions({
   onPrevious,
   onNext,
   onDownload,
+  onShare,
   onDelete,
   onMoveToProject,
   onClose,
@@ -91,6 +93,16 @@ export default function FilePreviewActions({
         >
           {'\u2B07\uFE0F'} {/* download arrow */}
         </button>
+        {onShare && (
+          <button
+            onClick={(e) => onShare(e.currentTarget)}
+            className="qt-button qt-button-secondary p-2"
+            title="Share…"
+            aria-label="Share"
+          >
+            <Icon name="share" className="w-4 h-4" />
+          </button>
+        )}
         {canMoveToProject && onMoveToProject && (
           <button
             onClick={onMoveToProject}

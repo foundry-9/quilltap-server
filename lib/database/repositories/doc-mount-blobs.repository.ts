@@ -17,6 +17,10 @@
  * Callers normally use:
  *   - Metadata-only reads (findByFileId, listByMountPoint) — cheap.
  *   - readData() — only when serving bytes to a client or tool.
+ *
+ * Nothing here deletes. A blob leaves with its link, through the link
+ * repository's `removeLinkTx` (`deleteWithGC`, or the document core's
+ * `deleteDocument` above it), which collects the bytes once no link is left.
  */
 
 import { randomUUID } from 'crypto';
@@ -24,8 +28,7 @@ import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { DocMountBlobMetadata, DocMountBlobMetadataSchema } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
-import { clearMountLinks } from '@/lib/mount-index/orphan-store-reaper';
-import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
+import { pathEquals } from './doc-mount-link-projection';
 
 /**
  * Joined view: a blob row with the link metadata callers need to know where
@@ -59,6 +62,21 @@ export interface UpdateExtractedTextInput {
 }
 
 const TABLE = 'doc_mount_blobs';
+
+/**
+ * The blob + link joined view, spelled once: blob metadata (never `data`)
+ * with the link fields that say where it lives. Use with
+ * {@link BLOB_WITH_LINK_FROM}.
+ */
+const BLOB_WITH_LINK_COLUMNS = `
+  b.id, b.fileId, b.sha256, b.sizeBytes, b.storedMimeType,
+  b.createdAt, b.updatedAt,
+  l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
+  l.folderId, l.originalFileName, l.originalMimeType,
+  l.description, l.descriptionUpdatedAt,
+  l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
+  l.lastModified`;
+const BLOB_WITH_LINK_FROM = 'FROM doc_mount_file_links l JOIN doc_mount_blobs b ON b.fileId = l.fileId';
 
 /** Columns the link repository's raw insert and every reader depend on. */
 const REQUIRED_COLUMNS = ['id', 'fileId', 'sha256', 'sizeBytes', 'storedMimeType', 'data', 'createdAt', 'updatedAt'];
@@ -341,44 +359,6 @@ export class DocMountBlobsRepository {
     return found;
   }
 
-  /**
-   * Plain delete by id. After the content/link split, in normal use the
-   * cascade from doc_mount_files (when its last link is removed) handles
-   * cleanup; this is for migration and reconciliation paths.
-   */
-  async delete(id: string): Promise<boolean> {
-    try {
-      const result = this.db().prepare(`DELETE FROM "${TABLE}" WHERE id = ?`).run(id);
-      return result.changes > 0;
-    } catch (error) {
-      logger.warn('Failed to delete blob', {
-        id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return false;
-    }
-  }
-
-  /**
-   * Delete a blob row directly. In normal use the cascade from
-   * doc_mount_files (when its last link is removed) handles cleanup; this
-   * is for migration and reconciliation paths that hold a fileId directly.
-   */
-  async deleteByFileId(fileId: string): Promise<boolean> {
-    try {
-      const result = this.db().prepare(
-        `DELETE FROM "${TABLE}" WHERE fileId = ?`
-      ).run(fileId);
-      return result.changes > 0;
-    } catch (error) {
-      logger.warn('Failed to delete blob by fileId', {
-        fileId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return false;
-    }
-  }
-
   // ============================================================================
   // Joined-view helpers (blob + link metadata)
   // ============================================================================
@@ -395,23 +375,33 @@ export class DocMountBlobsRepository {
     try {
       const db = this.db();
       const row = db.prepare(
-        `SELECT
-           b.id, b.fileId, b.sha256, b.sizeBytes, b.storedMimeType,
-           b.createdAt, b.updatedAt,
-           l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-           l.folderId, l.originalFileName, l.originalMimeType,
-           l.description, l.descriptionUpdatedAt,
-           l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
-           l.lastModified
-         FROM doc_mount_file_links l
-         JOIN doc_mount_blobs b ON b.fileId = l.fileId
-         WHERE l.mountPointId = ? AND LOWER(l.relativePath) = LOWER(?)`
+        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
+         WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
       ).get(mountPointId, relativePath) as DocMountBlobWithLink | undefined;
       return row ?? null;
     } catch (error) {
       logger.warn('Failed to find blob by path', {
         mountPointId,
         relativePath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
+  /**
+   * The blob behind one link, with that link's metadata attached; null when
+   * the link is gone or carries no blob bytes.
+   */
+  async findByLinkId(linkId: string): Promise<DocMountBlobWithLink | null> {
+    try {
+      const row = this.db().prepare(
+        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.id = ?`
+      ).get(linkId) as DocMountBlobWithLink | undefined;
+      return row ?? null;
+    } catch (error) {
+      logger.warn('Failed to find blob by link id', {
+        linkId,
         error: error instanceof Error ? error.message : String(error),
       });
       return null;
@@ -429,18 +419,7 @@ export class DocMountBlobsRepository {
   ): Promise<DocMountBlobWithLink[]> {
     try {
       const db = this.db();
-      const baseSelect = `
-        SELECT
-           b.id, b.fileId, b.sha256, b.sizeBytes, b.storedMimeType,
-           b.createdAt, b.updatedAt,
-           l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-           l.folderId, l.originalFileName, l.originalMimeType,
-           l.description, l.descriptionUpdatedAt,
-           l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
-           l.lastModified
-        FROM doc_mount_file_links l
-        JOIN doc_mount_blobs b ON b.fileId = l.fileId
-        WHERE l.mountPointId = ?`;
+      const baseSelect = `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.mountPointId = ?`;
 
       let rows: DocMountBlobWithLink[];
       if (options.folder !== undefined) {
@@ -476,16 +455,7 @@ export class DocMountBlobsRepository {
     try {
       const likes = extensions.map(() => 'LOWER(l.relativePath) LIKE ?').join(' OR ');
       return this.db().prepare(
-        `SELECT
-           b.id, b.fileId, b.sha256, b.sizeBytes, b.storedMimeType,
-           b.createdAt, b.updatedAt,
-           l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-           l.folderId, l.originalFileName, l.originalMimeType,
-           l.description, l.descriptionUpdatedAt,
-           l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
-           l.lastModified
-         FROM doc_mount_file_links l
-         JOIN doc_mount_blobs b ON b.fileId = l.fileId
+        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
          JOIN doc_mount_points m ON m.id = l.mountPointId
          WHERE m.mountType = 'database'
            AND COALESCE(l.extractionStatus, 'none') = 'none' AND (${likes})
@@ -533,19 +503,7 @@ export class DocMountBlobsRepository {
       ).run(description, now, now, linkId);
 
       // Return the joined view so callers can pick up the new metadata.
-      return db.prepare(
-        `SELECT
-           b.id, b.fileId, b.sha256, b.sizeBytes, b.storedMimeType,
-           b.createdAt, b.updatedAt,
-           l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-           l.folderId, l.originalFileName, l.originalMimeType,
-           l.description, l.descriptionUpdatedAt,
-           l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
-           l.lastModified
-         FROM doc_mount_file_links l
-         JOIN doc_mount_blobs b ON b.fileId = l.fileId
-         WHERE l.id = ?`
-      ).get(linkId) as DocMountBlobWithLink | null;
+      return this.findByLinkId(linkId);
     } catch (error) {
       logger.warn('Failed to update blob description', {
         id,
@@ -587,83 +545,13 @@ export class DocMountBlobsRepository {
         linkId
       );
 
-      return db.prepare(
-        `SELECT
-           b.id, b.fileId, b.sha256, b.sizeBytes, b.storedMimeType,
-           b.createdAt, b.updatedAt,
-           l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-           l.folderId, l.originalFileName, l.originalMimeType,
-           l.description, l.descriptionUpdatedAt,
-           l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
-           l.lastModified
-         FROM doc_mount_file_links l
-         JOIN doc_mount_blobs b ON b.fileId = l.fileId
-         WHERE l.id = ?`
-      ).get(linkId) as DocMountBlobWithLink | null;
+      return this.findByLinkId(linkId);
     } catch (error) {
       logger.warn('Failed to update blob extracted text', {
         id,
         error: error instanceof Error ? error.message : String(error),
       });
       return null;
-    }
-  }
-
-  /**
-   * Delete the link at (mountPointId, relativePath) with GC of the file
-   * row if this was the last link. The blob bytes cascade off the file
-   * row deletion. Returns true when a link was deleted (regardless of
-   * whether the underlying file survived).
-   */
-  async deleteByMountPointAndPath(mountPointId: string, relativePath: string): Promise<boolean> {
-    try {
-      const db = this.db();
-      const link = db.prepare(
-        `SELECT id, fileId FROM doc_mount_file_links
-         WHERE mountPointId = ? AND relativePath = ?`
-      ).get(mountPointId, relativePath) as { id: string; fileId: string } | undefined;
-      if (!link) return false;
-
-      const tx = db.transaction(() => {
-        db.prepare(`DELETE FROM doc_mount_file_links WHERE id = ?`).run(link.id);
-        const remaining = db.prepare(
-          `SELECT COUNT(*) AS count FROM doc_mount_file_links WHERE fileId = ?`
-        ).get(link.fileId) as { count: number };
-        if (remaining.count === 0) {
-          db.prepare(`DELETE FROM doc_mount_files WHERE id = ?`).run(link.fileId);
-        }
-      });
-      tx();
-      return true;
-    } catch (error) {
-      logger.warn('Failed to delete blob by path', {
-        mountPointId,
-        relativePath,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return false;
-    }
-  }
-
-  /**
-   * Bulk delete every link in a mount with its chunks, GC'ing files (and
-   * their blobs) no other store links (`clearMountLinks`, #191). Returns the
-   * number of blob rows removed.
-   */
-  async deleteByMountPointId(mountPointId: string): Promise<number> {
-    try {
-      const db = this.db();
-      // Chunks, links, and only the content no other store links (#191).
-      const cleared = db.transaction(() => clearMountLinks(db, mountPointId))();
-      invalidateMountPoint(mountPointId);
-      const deletedBlobs = cleared.blobs;
-      return deletedBlobs;
-    } catch (error) {
-      logger.warn('Failed to delete blobs by mount point', {
-        mountPointId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return 0;
     }
   }
 }

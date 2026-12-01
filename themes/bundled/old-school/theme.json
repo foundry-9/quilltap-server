@@ -5,7 +5,7 @@
   "id": "old-school",
   "name": "Old School",
   "description": "The original Quilltap default theme preserved as a plugin. Warm slate-blue palette with Inter for UI and EB Garamond for branding and long-form content. Professional, clean, and comfortable for extended sessions.",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "author": "Foundry-9 LLC",
   "license": "MIT",
   "tags": [
@@ -17,7 +17,7 @@
   ],
   "supportsDarkMode": true,
   "tokensPath": "tokens.json",
-  "hooksVersion": 1,
+  "hooksVersion": 2,
   "fonts": [
     {
       "family": "Inter",

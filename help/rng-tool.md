@@ -4,140 +4,91 @@ url: /salon/:id
 
 # Random Number Generator (RNG) Tool
 
-The RNG tool lets you roll dice, flip coins, or randomly select a chat participant. Results appear as permanent messages in the chat, visible to all characters.
+> **[Open this page in Quilltap](/salon)**
 
-## How to Use
+The random number generator, or RNG, rolls dice, flips coins and picks a random person from the chat ("spin the bottle"). Use it for tabletop-style checks, to settle a decision by chance, or to choose who speaks or acts next. The results are saved in the chat as tool messages, so every character can see them.
 
-### Auto-Detection (Default)
+You can trigger it four ways: by writing dice notation or a phrase in a message (automatic detection), with the dice button in the composer (the message box), with slash commands, or by asking a character to roll. Each is described below.
 
-By default, Quilltap automatically detects RNG patterns in both your messages and character responses, executing them automatically. Just type naturally:
+## What it can roll
 
-- "I roll 2d6 for damage" → Quilltap automatically rolls 2d6
-- "Let's flip a coin" → Quilltap flips a coin
-- "Spin the bottle to see who goes next" → Quilltap randomly selects a participant
+- **Dice**: a die with 2 to 1,000 sides, rolled 1 to 100 times, with an optional flat modifier from -1,000 to +1,000 added to the total.
+- **Coin flips**: heads or tails, 1 to 100 flips at a time.
+- **Spin the bottle**: picks a random active character in the chat, 1 to 100 times. This includes your own persona (the character you play as), since you are a participant too. If only one character is in the chat, that character is picked every time. If nobody is active, the result is an error.
 
-**Works on character responses too!** When a character says something like:
+The numbers come from the operating system's secure random generator, so rolls are fair and cannot be predicted.
 
-- *"I roll a d20 to see if I succeed"* → The d20 is actually rolled
-- *"Let me flip a coin to decide"* → A real coin flip happens
-- *"20d2"* → Even creative dice notations are detected and rolled
+## Automatic detection
 
-**Detected patterns:**
+By default, Quilltap looks for dice and coin patterns in your messages and in characters' replies, and rolls them for you. You do not have to do anything special.
 
-- **Dice notation**: `d6`, `2d20`, `3d10`, etc. (1-100 dice, 2-1000 sides)
-- **Coin flips**: "flip a coin" (with up to 3 characters between "flip" and "coin")
-- **Spin the bottle**: "spin the bottle", "spin a bottle"
+- "I roll 2d6 for damage" rolls 2d6.
+- "Let's flip a coin" flips a coin.
+- "Spin the bottle to see who goes next" spins the bottle.
+- A character who writes "I roll a d20 to see if I succeed" gets a real d20 roll.
 
-For your messages, results appear as tool messages before your message. For character responses, results appear as tool messages after the response. Either way, everyone in the chat sees the outcome.
+What it recognizes:
 
-Pascal's own [custom tools](custom-tools.md#words-that-pull-the-lever--triggers) can listen for phrases in just the same way — say the word and the tool is dealt — once you turn on **Auto-Run Custom Tools on Trigger Phrases** in the same Automation settings.
+- **Dice notation**: `d6`, `2d20`, `3d10`, and with a modifier written without spaces, `3d6+2` or `2d10-1`. Counts 1 to 100 and sides 2 to 1,000. Notation outside those limits (such as `d1` or `500d6`) is ignored. `2d6 - 1` with spaces rolls 2d6 and ignores the "- 1".
+- **Coin flips**: the word "flip", then up to three characters, then "coin" ("flip a coin", "flip the coin").
+- **Spin the bottle**: "spin", then up to 50 characters, then "bottle" ("spin the bottle", "spin a bottle").
 
-**Note:** This feature can be disabled in [Settings → Games & Tools](/settings?section=automation) under "Automation" if you prefer to roll only when you press the button yourself, or to discuss dice without executing rolls.
+Where the results appear:
 
-### From the Composer's Dice Button
+- For your messages, the result rows are saved just before your message, so characters see the roll before they read your words.
+- For a character's reply, each result is placed right after the notation that caused it.
+- Regenerating (swiping to another version of) a reply does not roll again for that reply.
 
-1. In the composer's gutter (the slim column of icons to the left of the text field), find the **dice** icon
-2. Click it to open the **RNG dropdown**
-3. Choose a quick option or create a custom roll:
-   - **Roll d6** - Roll a six-sided die
-   - **Roll d20** - Roll a twenty-sided die
-   - **Roll 2d6** - Roll two six-sided dice
-   - **Flip Coin** - Get heads or tails
-   - **Spin the Bottle** - Randomly select a chat participant
-   - **Custom Roll** - Choose any number of sides (2-1000) and rolls (1-100)
+To turn this off, open **Settings**, choose the **Games & Tools** group, find the **Automation** card, and untick **Auto-Detect RNG Calls**. Do this if you want to write about dice without rolling them, or you prefer to roll only when you press a button. The same card holds the settings for custom tools that listen for trigger phrases (see [Custom Tools](custom-tools.md)).
 
-### From the Composer's Slash Commands
+## The dice button
 
-Type `/d6`, `/d20`, `/coin` or `/bottle` at the start of a word in the composer and press Enter: the roll is made and lands as the same pending result the dice button produces, ready to ride along with your next message. `/roll` opens [Run Tool](run-tool.md) on the random-number tool, where you may set the sides and the number of dice. See [Slash Commands](chat-settings-composer.md).
+In the composer, in the slim column of icons beside the text field, click the dice button (its tooltip says "Random number generator").
 
-### Via AI Tool Use
+1. Choose **Roll d6** or **Roll d20**. Use the small up and down arrows next to each to roll several dice at once (1 to 100, so "Roll 3d6").
+2. Or choose **Flip Coin** or **Spin the Bottle**.
+3. Or open **Custom Roll**, enter the number of sides (2 to 1,000) and rolls (1 to 100), and roll.
 
-The AI can also roll dice and flip coins when asked. Just tell the character what you want:
+The result does not go into the chat right away. It appears as a small chip in the composer, and it is posted along with your next message. Click the chip's close button to remove it before you send. If you enter a value outside the limits, the menu shows an error.
 
-- "Roll a d20 for me"
-- "Flip a coin"
-- "Who should go next? Spin the bottle!"
-- "Roll 4d6 for character stats"
+## Slash commands
 
-The AI will use the RNG tool and the result will appear in the chat.
+At the start of a word in the composer, type one of these and press Enter:
 
-## Result Types
+- `/d6`, `/d20`, `/coin` and `/bottle` roll immediately and add the same pending result the dice button makes.
+- `/roll` opens [Run Tool](run-tool.md) on the random-number tool, where you can set the number of sides and dice.
 
-### Dice Rolls
+See [Composer Settings](chat-settings-composer.md) for the full slash-command menu.
 
-Roll any die from 2 to 1000 sides:
+## Asking a character to roll
 
-- **Single roll**: "Rolled a d20: **17**"
-- **Multiple rolls**: "Rolled 3d6: [4, 2, 6] = **12** total"
+A character with the random-number tool can roll when you ask: "Roll a d20 for me", "Flip a coin", "Spin the bottle to see who goes next", "Roll 4d6 for stats". The character uses the `rng` tool with three inputs: `type` (a number of sides, `flip_coin` or `spin_the_bottle`), `rolls` (how many, default 1) and `modifier` (a flat amount added to a dice total, default 0). The tool is on by default. You can switch it off for a chat in **Tools…**; see [Configuring Chat Tools](tools-settings.md).
 
-Common dice:
+## What the results look like
 
-- d4 (4-sided)
-- d6 (6-sided)
-- d8 (8-sided)
-- d10 (10-sided)
-- d12 (12-sided)
-- d20 (20-sided)
-- d100 (percentile)
+- One die: "Rolled a d20: **17**"
+- Several dice: "Rolled 3d6: [4, 2, 6] = **12** total"
+- With a modifier: "Rolled a d20+3: 14 + 3 = **17**"
+- One coin: "Coin flip result: **heads**"
+- Several coins: "Flipped 3 coins: [heads, tails, heads] (2 heads, 1 tails)"
+- One spin: "The bottle points to: **Alice**"
+- Several spins: "Spun the bottle 3 times: [Alice, Bob, Alice]"
 
-### Coin Flips
+Results stay in the chat history, appear in chat exports, and are visible to all characters in a multi-character chat.
 
-Get a random heads or tails result:
+## If something goes wrong
 
-- **Single flip**: "Coin flip result: **heads**"
-- **Multiple flips**: "Flipped 3 coins: [heads, tails, heads] (2 heads, 1 tails)"
+**I mentioned a die in passing and it rolled.** Detection reads all text, including quotes and descriptions. Turn off **Auto-Detect RNG Calls** in the **Automation** card if this happens often.
 
-### Spin the Bottle
+**My message did not roll anything.** Check that **Auto-Detect RNG Calls** is on. Dice need `d` followed by a number with no spaces. Numbers outside 2 to 1,000 sides or 1 to 100 dice are ignored.
 
-Randomly select from all active chat participants (both AI characters and user personas):
+**A character said it rolled but there is no roll.** A character who only describes a roll in words has not rolled anything unless the text matches the patterns above, or the character calls the tool. Ask for the roll again, or use the dice button yourself.
 
-- **Single spin**: "The bottle points to: **Alice**"
-- **Multiple spins**: "Spun the bottle 3 times: [Alice, Bob, Alice]"
+**The dice button is greyed out.** It is disabled while a roll is in progress or while the composer is disabled. Wait a moment and try again.
 
-This includes:
+**Spin the bottle says no active participants.** The chat has no active characters. Add or re-activate someone in the chat's participants.
 
-- All active AI characters
-- User personas
-- Any impersonated characters
-
-## Technical Details
-
-### Security
-
-The RNG uses cryptographically secure random numbers (Node.js `crypto.randomBytes`), ensuring fair and unpredictable results.
-
-### Limits
-
-- **Dice sides**: 2 to 1,000
-- **Number of rolls**: 1 to 100
-
-### Permanent Results
-
-RNG results are saved as tool messages in the chat history. They:
-
-- Remain visible when you return to the chat
-- Are included in chat exports
-- Are visible to all characters in multi-character chats
-
-## Use Cases
-
-### Tabletop Gaming
-
-- Roll dice for RPG checks and combat
-- Determine initiative order
-- Generate random encounters
-
-### Roleplay
-
-- Make character decisions based on chance
-- Determine random events
-- Select which character speaks next
-
-### Games and Fun
-
-- Flip coins for yes/no decisions
-- Play simple games with characters
-- Add randomness to story elements
+**I want a roll the characters cannot see.** Use [Run Tool](run-tool.md) with **Private (whisper)** ticked.
 
 ## In-Chat Navigation
 
@@ -145,8 +96,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/salon/:id")`
 
-## Related Topics
+## Related Pages
 
-- [Tools](tools.md) - Overview of all Quilltap tools
-- [Using Tools in Chat](tools-usage.md) - How tools work during conversations
-- [Chat Participants](chat-participants.md) - Managing characters in chats
+- [Tools](tools.md) — overview of all Quilltap tools
+- [Using Tools in Chat](tools-usage.md) — how tools work during conversations
+- [Run Tool](run-tool.md) — run the RNG tool yourself, including private rolls
+- [Custom Tools](custom-tools.md) — your own dice tables with outcomes and consequences
+- [Chat Participants](chat-participants.md) — managing characters in a chat

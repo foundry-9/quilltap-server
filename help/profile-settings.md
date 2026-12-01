@@ -6,110 +6,59 @@ url: /profile
 
 > **[Open this page in Quilltap](/profile)**
 
-The Profile Settings section lets you customize your personal information and choose how you appear in Quilltap.
+The **Profile Settings** card at the top of your Profile page lets you change your display name, your email address and your profile picture. Open **Profile** (your profile picture in the navigation rail) and choose **Profile** to reach it.
 
-## What You Can Edit
+## Display Name
 
-### Display Name
+The display name is the name Quilltap stores for you. It is shown next to your avatar on the Profile page. Quilltap also uses it as a fallback in places that need a name for you, such as the greeting on the Home page.
 
-Your display name is the name shown throughout Quilltap when you interact with content, create characters, or use features in the application.
+By default it is "Local User" unless the installation was set up with another name.
 
-**How to edit your Display Name:**
+To change it:
 
-1. Go to your Profile page
-2. Look for the **Display Name** field in the Profile Settings section
-3. Click the text field and enter your preferred name (up to 100 characters)
-4. The name is displayed beneath your profile avatar on the profile page
-5. Click **Save Changes** to apply your update
+1. Open the Profile page.
+2. Click the **Display Name** field and type a name. The field accepts up to 100 characters.
+3. Click **Save Changes**.
 
-**Tips for Display Names:**
+The name does not have to be your real name. Spaces, punctuation and emoji are allowed. You can also clear the field and save, which leaves you with no display name.
 
-- You can use any name you prefer - it doesn't have to match your real name
-- Special characters, spaces, and emojis are supported
-- The name is optional - if you leave it blank, your username will be used instead
-- Changes appear throughout the app after you save
+## Email Address
 
-### Email Address
+The email address is stored with your profile. Quilltap does not use it to sign you in, because there is no sign-in. It is optional, and the field says so. Under the default setup it is a placeholder (`user@localhost.localdomain`), and nothing in Quilltap sends email to it.
 
-Your email address can be used for account recovery and may be used for important account notifications.
+To change it:
 
-**How to edit your Email:**
+1. Click the **Email Address** field and type an address.
+2. Click **Save Changes**.
 
-1. Go to your Profile page
-2. Find the **Email Address** field in the Profile Settings section
-3. Click the text field and enter your email address
-4. The email field shows the current email (or "No email set" if none is configured)
-5. Click **Save Changes** to apply your update
+The address must look like a valid email address, or the field can be left empty to store none. Quilltap also refuses an address that is already used by another account on the instance, with the message "Email already in use".
 
-**Tips for Email:**
+## Profile avatar
 
-- Email must be in a valid format (e.g., <user@example.com>)
-- Changing your email doesn't log you out
-- Consider using a reliable email address you have access to
-- An email helps with account recovery if you forget your password
+Your avatar is the picture beside your name at the top of the card. To change it:
 
-### Profile Avatar
+1. Click the pencil button on the picture, or click **Change avatar** under your name.
+2. The **Select Avatar** window opens. Click a picture, then click **Set as Avatar**.
 
-Your profile avatar is the image displayed next to your name throughout the application, helping others recognize you at a glance.
+The new avatar is saved immediately and a message confirms it. There is no need to click **Save Changes**. The full steps, including uploading and generating a new picture, are on [Choosing a Profile Avatar](profile-avatar.md).
 
-**How to change your Avatar:**
+To remove your avatar, open the same window and click **Clear Avatar**. The default user icon returns.
 
-1. Go to your Profile page
-2. In the Profile Settings section, look for the large circular avatar image (or user icon placeholder)
-3. There are two ways to change it:
-   - **Option A:** Click the **Change avatar** button below the avatar display
-   - **Option B:** Click the blue pencil/edit icon in the corner of the avatar circle
-4. A modal window opens showing available avatar images
-5. Browse and select the image you want to use as your profile avatar
-6. The selected image immediately becomes your new avatar
-7. The modal closes automatically and your avatar updates throughout the app
+## Saving
 
-**Avatar Tips:**
+**Save Changes** is greyed out until you edit the name or the email. While it is saving it reads "Saving...". When it succeeds, a message says "Profile updated successfully". When it fails, an error message appears and your edits stay in the fields so you can fix them.
 
-- Avatars are images from your image library in Quilltap
-- Only images you've uploaded or have access to can be used as avatars
-- Your avatar appears in:
-  - Your profile page
-  - User menus in the app interface
-  - Any other places showing account information
-- You can change your avatar as often as you'd like
-- Removing an avatar goes back to the default user icon placeholder
+Name and email are saved together with one click, so you can edit both first. To discard edits you have not saved, reload the page.
 
-## Saving Your Changes
+## If something goes wrong
 
-When you've made any changes to your Display Name or Email Address:
+**Save Changes is greyed out.** You have not changed the name or the email yet.
 
-1. The **Save Changes** button appears in the Profile Settings section
-2. The button is only active when you have unsaved changes
-3. Click **Save Changes** to apply all your updates at once
-4. You'll see a success message confirming your profile was updated
-5. If there's an error (like an invalid email), you'll see an error message
+**An error appears when I save.** The most common cause is an email that is not a valid address, or one that another account already uses. Correct it and try again.
 
-**What happens when saving:**
+**My avatar did not change.** You must click **Set as Avatar** in the window. Just clicking a picture only highlights it. If the old picture stays on screen, reload the page.
 
-- Your changes are sent to the server
-- A confirmation appears: "Profile updated successfully"
-- All changes take effect immediately throughout the app
-- Your profile is now updated with the new information
-
-## Editing Tips
-
-**Making Multiple Changes:**
-
-- You can edit your Display Name and Email at the same time
-- Make all your changes, then click **Save Changes** once to save them all together
-
-**Going Back:**
-
-- If you make changes but want to discard them, just reload the page
-- Your changes won't be saved until you click the **Save Changes** button
-
-**Troubleshooting:**
-
-- **Email validation error:** Make sure your email is in the correct format (<user@example.com>)
-- **Save button is disabled:** This means you haven't made any changes to the fields
-- **Update failed:** Check your internet connection and try again
-- **Avatar won't change:** Make sure you have images in your library; if not, upload some first
+**The avatar window shows no images.** Your image library is empty. Use **Import Image** in that window to add one. See [Choosing a Profile Avatar](profile-avatar.md).
 
 ## In-Chat Navigation
 
@@ -117,8 +66,8 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/profile")`
 
-## Related Topics
+## Related Pages
 
-- [Choosing a Profile Avatar](profile-avatar.md) - Detailed guide on avatar selection and management
-- [Account Information](account-information.md) - Understanding your read-only account details
-- [Your Profile](profile.md) - Overview of the profile page
+- [Your Profile](profile.md) — overview of the Profile page
+- [Choosing a Profile Avatar](profile-avatar.md) — pick, upload or generate a picture
+- [Account Information](account-information.md) — the read-only account details

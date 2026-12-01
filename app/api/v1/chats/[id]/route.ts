@@ -32,6 +32,7 @@
  * POST /api/v1/chats/[id]?action=remove-avatar - Remove avatar override
  * POST /api/v1/chats/[id]?action=add-tool-result - Add tool result message
  * POST /api/v1/chats/[id]?action=queue-memories - Queue memory extraction jobs
+ * POST /api/v1/chats/[id]?action=reextract-memories - Wipe the chat's extracted memories and rebuild them (refuses first)
  * POST /api/v1/chats/[id]?action=extract-memories-dry-run - Stream NDJSON dry-run of per-turn memory extraction (no persistence)
  * POST /api/v1/chats/[id]?action=recall-replay - Replay per-turn memory recall old-path vs new-path (episodic tuning harness)
  * POST /api/v1/chats/[id]?action=rng - Execute random number generator (dice, coin, bottle)
@@ -42,6 +43,7 @@
  * POST /api/v1/chats/[id]?action=inventory-equip - Take up Inventory objects or kits for a character
  * POST /api/v1/chats/[id]?action=inventory-unequip - Set them down
  * POST /api/v1/chats/[id]?action=inventory-reset-defaults - Back to the equipped-by-default set
+ * POST /api/v1/chats/[id]?action=inventory-give - Hand one of a character's own objects to another seated character
  * POST /api/v1/chats/[id]?action=toggle-avatar-generation - Toggle avatar generation
  * POST /api/v1/chats/[id]?action=regenerate-avatar - Regenerate character avatar
  * POST /api/v1/chats/[id]?action=retry-image-uncensored - Redraw a picture (or the story background) on the Concierge's uncensored desk
@@ -55,6 +57,7 @@
  * GET /api/v1/chats/[id]?action=atlas-mentions - Atlas entries named in the chat (cast view): first mention and card
  * POST /api/v1/chats/[id]?action=send-mail - Post a letter as a player-character (The Post Office)
  * GET /api/v1/chats/[id]?action=mailbox&characterId=… - List a player-character's mailbox letters
+ * GET /api/v1/chats/[id]?action=run-tool-choices&tool=…&characterId=…&args=… - The choices Run Tool offers for a built-in tool's parameters
  * PATCH /api/v1/chats/[id]?action=turn - Persist turn state (lastTurnParticipantId)
  */
 

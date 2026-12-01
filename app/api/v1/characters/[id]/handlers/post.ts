@@ -407,7 +407,7 @@ function hydratedPostHandlers(
             await enqueueConversationRender(user.id, {
               chatId: chat.id,
               fullReembed: true,
-            });
+            }, { lane: 'backfill' }); // a rebuild of every chat's archive, not live work
             queued++;
           } catch (err) {
             // Skip chats that already have a pending render job

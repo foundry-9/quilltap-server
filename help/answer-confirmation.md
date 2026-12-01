@@ -2,40 +2,86 @@
 url: /settings?section=answer-confirmation
 ---
 
-# Answer Confirmation — A Quiet Word With the Fact-Checker
+# Answer Confirmation
 
-Now and then a character reaches for something outside their own head: a rifle through the memory drawers, a peek back through the conversation, a consultation with the documents in the Scriptorium, a turn about the wider world by way of a search. Having gathered all that, they compose a reply. Answer Confirmation appoints a second, unhurried reader to glance over that reply *before it lands* and ask a single plain question: does what was written actually square with what was looked up?
+> **[Open this page in Quilltap](/settings?section=answer-confirmation)**
 
-## When the fact-checker stirs
+Answer Confirmation is a fact-check that runs on a character's reply before it is saved. When a character has just looked something up or recalled something from memory, Quilltap asks a second model whether the reply contradicts that material. If it does, the character gets one chance to stand by the reply or correct it. Use it when you want a character's answers about your documents, past chats or the web to stay faithful to what they actually found.
 
-Only when there is genuinely something to check. If a character has consulted their recollections (the Commonplace Book's whisper) or performed an in-scope lookup this turn — a web **search**, a **read of the conversation**, or a **document read** from the Scriptorium — the reader is roused. A reply spun from pure invention and personality, resting on no lookup at all, is left in peace; there is nothing to hold it against, so no fact-checker is summoned, and no marks are made.
+It is **off by default**, because each checked reply costs an extra model call or two.
 
-The check is deliberately narrow. A character is perfectly entitled to add colour, mood, and opinion the references never mentioned — that is the whole art of the thing, and it is never counted against them. Only a genuine contradiction of the record, or a misstatement of what a lookup plainly returned, draws a frown.
+## When a reply is checked
 
-## What happens when something rings false
+A reply is checked only if the character had something to check it against during that turn. That means at least one of these happened:
 
-- **All is consistent.** The reply is kept as written and wears a modest *Vouched* mark.
-- **Something conflicts.** The character's *own* engine — the very same one that wrote the reply — is shown the discrepancies and given a choice. It may **stand by** its words (the reply is kept unchanged, marked *Stood by*, the objections noted), or it may **set them right** (the corrected reply is shown in place, marked *Amended*, with the original tucked away in the record for posterity).
-- **The reader was indisposed** — unreachable, or too slow — or the turn was authored by a human hand (impersonation, where facts may have arrived by some private road we cannot vouch for). The reply is kept as written and marked *Unvetted*: neither blessed nor faulted, simply unconfirmed.
+- The Commonplace Book (a character's long-term memory) supplied recalled memories for the turn.
+- The character ran a web **search**.
+- The character read an earlier conversation with the `read_conversation` tool.
+- The character read a document from a document store with a `doc_read_file`, `doc_grep`, `doc_read_heading`, `doc_read_frontmatter` or `doc_open_document` call.
 
-You will see the first reply arrive live, as always. Should the re-affirmation amend it, you will watch the first answer give way to the corrected one — this visible changing of the guard is a feature, not a flicker. The status bar keeps you company throughout: **Confirming…** while the reader reads, and **Requesting affirmation of questionable results…** while the character reconsiders.
+A reply that rests on none of these is never checked and gets no badge. Listing files or folders does not count.
 
-Every checked reply carries a small badge — *Vouched*, *Amended*, *Stood by*, or *Unvetted*. Rest the pointer on it and a note unfolds above the badge, setting out precisely what looked amiss and, for an amended reply, what was originally written. Where there is something to read, a **click on the badge pins the note open**, so you may take your time over it (and select the text, should you want it elsewhere); **Esc**, or a click anywhere else, dismisses it. A badge reached by keyboard says the same thing aloud. It is metadata, not an alarm: kept quiet by design.
+The check is narrow on purpose. A character may add color, mood and opinion that the sources never mentioned, and that is never counted against them. Only a direct contradiction of the sources, or a misstatement of what a lookup returned, is flagged.
 
-## Switching it on, at three levels
+Some replies are never checked:
 
-The whole apparatus arrives **switched off**, for it adds a round-trip or two to every qualifying turn. Turn it on wherever suits you; the more particular setting always carries the day.
+- Replies written by you while you are speaking as a character (impersonation). They get an **Unvetted** badge, because you may have had facts from somewhere Quilltap cannot see.
+- Replies from characters whose status is silent.
+- Replies in the Brahma Console, in help chats, and in Carina's inline answers. Answer Confirmation covers ordinary Salon chats only.
 
-- **Globally** — Settings → Games & Tools → *Answer Confirmation*. The default for every new chat.
-- **By project** — a project's *Model Behavior* card (in Prospero) offers *Inherit*, *Enabled*, or *Disabled*. Set a project to Enabled and its chats confirm automatically.
-- **By chat** — the **Visibility** panel in the Salon sidebar offers an *Answer Confirmation* control: *Inherit* (defer to the project, then the global default), *On*, or *Off*. A chat's own choice overrules its project and the global default alike.
+## What happens when a reply is checked
 
-## The fine print
+Quilltap first asks your cheap model (see below) whether the reply is consistent with the sources. Then one of these happens:
 
-The consistency check is handled by your configured cheap engine (the same modest workhorse that tends to summaries and memories), so it costs little. The re-affirmation, being a matter of the character standing by their own words, always uses that character's own configured model. The reconsideration runs **at most once** — an amended reply is not sent back round again — so the whole business is bounded to a spare call or two and never loops. Answer Confirmation attends the Salon only; it does not trouble help chats, the Brahma Console, or Carina's inline asides, and it lets silent turns pass unremarked.
+1. **Nothing conflicts.** The reply is kept as written and gets a **Vouched** badge.
+2. **Something conflicts.** The character's own model, the same one that wrote the reply, is shown the problems and asked to decide:
+   - If it stands by the reply, the reply is kept unchanged and gets a **Stood by** badge with the objections attached.
+   - If it corrects the reply, the corrected version replaces the original and gets an **Amended** badge. The original text is kept in the badge's note.
+3. **The check could not run.** The checking model was unavailable or too slow, or no cheap model is set up. The reply is kept as written and gets an **Unvetted** badge.
+
+You see the first draft stream in as usual. If the reply is amended, the draft is replaced by the corrected version. While this happens the status line shows **Confirming…** and, if the character is asked to reconsider, **Requesting affirmation of questionable results…**. A correction is attempted once per reply and is not checked again, so the process cannot loop.
+
+## Reading the badges
+
+Every checked reply carries a small badge: **Vouched**, **Amended**, **Stood by** or **Unvetted**. The badge is information, not an alarm.
+
+- Hover over a badge to see a note explaining what looked wrong. For an amended reply the note also shows what was originally written.
+- Click a badge that has a note to keep the note open, so you can read it or select the text. Press **Esc** or click elsewhere to close it.
+- Badges can be reached with the keyboard, and screen readers read the same text aloud.
+
+## Turning it on
+
+You can set Answer Confirmation at three levels. The most specific setting wins: a chat's own choice overrides its project, and a project's choice overrides the global default.
+
+1. **Globally.** Open **Settings**, go to the **Games & Tools** group, and find the **Answer Confirmation** card. Turn on **Confirm looked-up answers by default**. This applies to every chat that has no more specific setting.
+2. **For a project.** Open the project, expand the **Model Behavior** card, and set **Answer Confirmation** to **Inherit from global**, **Enabled by default** or **Disabled by default**. Chats in that project follow it unless the chat has its own setting.
+3. **For one chat.** In the chat, open the **Chat Sidebar** on the right, expand the **Visibility** drawer, and set **Answer Confirmation** to **Inherit**, **On** or **Off**.
+
+## Cost and models
+
+The consistency check uses your cheap LLM, the same inexpensive model that writes summaries and extracts memories. You choose it in the **Cheap LLM Settings** card (open **Settings** and go to the **Connections** group). If no cheap model is available, the check is skipped and replies get **Unvetted**. The correction step always uses the character's own connection profile, so it costs the same as a normal reply.
+
+For each checked reply expect one extra cheap-model call, plus one full-model call when something conflicts. A reply you cut off with **Stop** is not checked when only the global setting turns the feature on. It is still checked if the chat's or project's own setting is explicitly on. The checking model is given about 25 seconds and the character's reconsideration about a minute. If either runs out, the reply is kept and marked **Unvetted**.
+
+## Common questions
+
+**I turned it on and nothing is badged.** Badges appear only on replies that used recalled memories, a search, a conversation read or a document read. Ordinary conversation is not checked. Also check whether the chat or its project has its own setting set to **Off**.
+
+**Every reply says Unvetted.** The checking model could not run. Make sure a cheap LLM is configured and reachable, and look at the LLM logs for errors (on a character's message, use **View LLM request/response logs** in its action bar).
+
+**A reply changed after I saw it.** That is an amendment. The character's own model decided the first draft contradicted its sources. Hover the **Amended** badge to see the original.
+
+**Can I turn it off for one chat?** Yes. Set **Answer Confirmation** to **Off** in that chat's **Visibility** drawer.
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/settings?section=answer-confirmation")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/settings?section=answer-confirmation")`
+
+## Related Pages
+
+- [Chats](chats.md) — The Salon and how a chat works
+- [Chat Settings](chat-settings.md) — Global chat configuration
+- [The Staff Behind the Scenes](chat-settings-ai-services.md) — The cheap LLM and other background models
+- [Episodic Memory](episodic-memory.md) — How the Commonplace Book recalls memories into a chat

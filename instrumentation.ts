@@ -647,6 +647,20 @@ export async function register() {
             );
             await reconcileStoreNames('boot');
 
+            // Open-document rows name their store by id. Rows written before
+            // that (by name) are pointed at the id here, once, so renaming a
+            // store cannot orphan them. A no-op when every row holds an id.
+            try {
+              const { reconcileChatDocumentStores } = await import(
+                './lib/chat-documents/store-ref'
+              );
+              await reconcileChatDocumentStores('boot');
+            } catch (error) {
+              logger.warn('Chat-document store reconcile failed at boot; rows still open by name', {
+                error: error instanceof Error ? error.message : String(error),
+              });
+            }
+
             // Chained after backfill so newly created vaults (already in the
             // new shape) aren't visited a second time for no reason.
             const { migrateVaultPhysicalFiles } = await import(

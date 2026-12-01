@@ -21,9 +21,11 @@ const EXTERNAL_PACKAGES = [
   // plugin-types external emitted a bare `require('@quilltap/plugin-types')`
   // that only resolved by walking up to a host node_modules.
   // This plugin only uses createSystemPromptPlugin from plugin-utils.
-  // Bundling it (with tree-shaking) avoids pulling in the full plugin-utils
-  // at runtime, which would drag in provider utilities that require 'openai'
-  // — a package not available in standalone/Electron deployments.
+  // Bundling it means the plugin carries what it needs and nothing has to be
+  // resolved from a host node_modules in standalone/Electron deployments.
+  // (Before plugin-utils 3.0.0 the package root also re-exported the
+  // OpenAI-compatible base class, which put the whole OpenAI SDK in this
+  // bundle; that class now has its own entry point.)
   // React (provided by main app)
   'react',
   'react-dom',

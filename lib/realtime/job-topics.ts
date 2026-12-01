@@ -150,6 +150,10 @@ const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
   // Holds never open in the job child (autonomous runs go ahead as rolled);
   // the registry publishes from the parent.
   customToolInterventions: [],
+  // A tool loop in the job child reports over its own IPC message
+  // (`ChildAgentRunMessage`), never through a buffered write; the registry
+  // publishes from the parent.
+  agentRuns: [],
   // Themes are installed and hot-loaded in the parent only
   // (`lib/themes/hot-load.ts`).
   themes: [],

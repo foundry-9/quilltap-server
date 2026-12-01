@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useCallback } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
+import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useChatSettingsMutation } from '@/hooks/useChatSettingsMutation'
@@ -21,6 +22,8 @@ export interface UseRoleplayTemplatesReturn {
   saving: boolean
   defaultSaving: boolean
   error: string | null
+  /** A refused save, shown inside the open modal rather than behind it (#252). */
+  saveError: string | null
   success: string | null
 
   // Modal states
@@ -29,9 +32,6 @@ export interface UseRoleplayTemplatesReturn {
   formData: TemplateFormData
   previewTemplate: RoleplayTemplate | null
   deleteConfirm: string | null
-
-  // Data fetching
-  fetchTemplates: () => Promise<void>
 
   // Modal handlers
   openCreateModal: () => void
@@ -190,6 +190,7 @@ function templateToFormData(template: RoleplayTemplate, name: string): TemplateF
 
 export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
   const [error, setError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -206,18 +207,13 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
 
   // The template list and the default pick, both from the shared cache.
   const queryClient = useQueryClient()
-  const { data: templatesData, isLoading: loading, refetch: refetchTemplates } =
-    useRoleplayTemplatesQuery<RoleplayTemplate>()
+  const { data: templatesData, isLoading: loading } = useRoleplayTemplatesQuery<RoleplayTemplate>()
   const { data: defaultTemplateId = null } = useChatSettingsQuery(
     (settings) => settings.defaultRoleplayTemplateId ?? null,
   )
   const { save: saveChatSettings, saving: defaultSaving } = useChatSettingsMutation()
 
   const templates = templatesData ?? []
-
-  const fetchTemplates = useCallback(async () => {
-    await refetchTemplates()
-  }, [refetchTemplates])
 
   const handleDefaultTemplateChange = async (templateId: string | null) => {
     setError(null)
@@ -234,27 +230,46 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
   }
 
   const openCreateModal = () => {
+    setSaveError(null)
     setEditingTemplate(null)
     setFormData(INITIAL_FORM_DATA)
     setIsModalOpen(true)
   }
 
   const openEditModal = (template: RoleplayTemplate) => {
+    setSaveError(null)
     setEditingTemplate(template)
     setFormData(templateToFormData(template, template.name))
     setIsModalOpen(true)
   }
 
   const closeModal = () => {
+    setSaveError(null)
     setIsModalOpen(false)
     setEditingTemplate(null)
     setFormData(INITIAL_FORM_DATA)
   }
 
+  // Create (no id) or update (an id); either way the shared list is re-read.
+  const saveMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string | null; payload: Record<string, unknown> }) =>
+      apiFetch(id ? `/api/v1/roleplay-templates/${id}` : '/api/v1/roleplay-templates', {
+        method: id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.roleplayTemplates.all }),
+  })
+  const deleteMutation = useMutation({
+    mutationFn: (templateId: string) =>
+      apiFetch(`/api/v1/roleplay-templates/${templateId}`, { method: 'DELETE' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.roleplayTemplates.all }),
+  })
+
   const handleSave = async () => {
     try {
       setSaving(true)
-      setError(null)
+      setSaveError(null)
 
       const payload = {
         name: formData.name,
@@ -266,45 +281,15 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
         markdownAsterisks: formData.markdownAsterisks,
       }
 
-      if (editingTemplate) {
-        // Update existing template
-        const res = await fetch(`/api/v1/roleplay-templates/${editingTemplate.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => null)
-          throw new Error(data?.error || `Failed to update template (${res.status})`)
-        }
-
-        await res.json()
-        await queryClient.invalidateQueries({ queryKey: queryKeys.roleplayTemplates.all })
-        setSuccess('Template updated successfully')
-      } else {
-        // Create new template
-        const res = await fetch('/api/v1/roleplay-templates', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => null)
-          throw new Error(data?.error || `Failed to create template (${res.status})`)
-        }
-
-        const created = await res.json()
-        await queryClient.invalidateQueries({ queryKey: queryKeys.roleplayTemplates.all })
-        setSuccess('Template created successfully')
-      }
+      await saveMutation.mutateAsync({ id: editingTemplate?.id ?? null, payload })
+      setSuccess(editingTemplate ? 'Template updated successfully' : 'Template created successfully')
 
       closeModal()
       setTimeout(() => setSuccess(null), 3000)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
-      setError(message)
+      // The modal stays open, so the refusal is shown there.
+      const message = apiErrorMessage(err, 'An error occurred')
+      setSaveError(message)
       console.error('Error saving roleplay template:', message, err)
     } finally {
       setSaving(false)
@@ -316,21 +301,12 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
       setSaving(true)
       setError(null)
 
-      const res = await fetch(`/api/v1/roleplay-templates/${templateId}`, {
-        method: 'DELETE',
-      })
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => null)
-        throw new Error(data?.error || `Failed to delete template (${res.status})`)
-      }
-
-      await queryClient.invalidateQueries({ queryKey: queryKeys.roleplayTemplates.all })
+      await deleteMutation.mutateAsync(templateId)
       setSuccess('Template deleted successfully')
       setDeleteConfirm(null)
       setTimeout(() => setSuccess(null), 3000)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'An error occurred'
+      const message = apiErrorMessage(err, 'An error occurred')
       setError(message)
       console.error('Error deleting roleplay template:', message, err)
     } finally {
@@ -352,6 +328,7 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
   }, [])
 
   const handleCopyAsNew = (template: RoleplayTemplate) => {
+    setSaveError(null)
     setEditingTemplate(null)
     setFormData(templateToFormData(template, `${template.name} (Copy)`))
     setIsModalOpen(true)
@@ -364,13 +341,13 @@ export function useRoleplayTemplates(): UseRoleplayTemplatesReturn {
     saving,
     defaultSaving,
     error,
+    saveError,
     success,
     isModalOpen,
     editingTemplate,
     formData,
     previewTemplate,
     deleteConfirm,
-    fetchTemplates,
     openCreateModal,
     openEditModal,
     closeModal,

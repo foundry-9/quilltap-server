@@ -15,7 +15,6 @@ import type { TerminalMode } from '../hooks/useTerminalMode'
 
 interface TerminalPaneProps {
   sessionId: string
-  chatId: string
   mode: TerminalMode
   onToggleFocusMode: () => void
   /** Hide the pane but leave the PTY alive (the inline embed becomes interactive again). */
@@ -26,7 +25,6 @@ interface TerminalPaneProps {
 
 export function TerminalPane({
   sessionId,
-  chatId: _chatId,
   mode,
   onToggleFocusMode,
   onHidePane,
@@ -90,7 +88,7 @@ export function TerminalPane({
             onClick={handleKillClick}
             className={`qt-button-icon p-1 qt-text-destructive ${confirmKill ? '' : 'opacity-70 hover:opacity-100'}`}
             title={confirmKill ? 'Click again to confirm: kill terminal and close pane' : 'Kill terminal and close pane'}
-            aria-label="Kill terminal and close pane"
+            aria-label={confirmKill ? 'Click again to confirm: kill terminal and close pane' : 'Kill terminal and close pane'}
           >
             <Icon name="close" className="w-4 h-4" />
           </button>

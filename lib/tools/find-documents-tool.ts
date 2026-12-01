@@ -1,10 +1,11 @@
 /**
  * @fileoverview Tool definition for the research kit's `find_documents`
- * (docs/developer/features/research-kit.md §5.3). Finds files across every
+ * (docs/developer/features/complete/research-kit.md §5.3). Finds files across every
  * store in reach by what they say, what they are called, or both: one ranked
  * entry per distinct file, with up to three matching lines.
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schema is the single source
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schema is the single source
  * of truth: `parameters` is derived via `zodToOpenAISchema(...)` and
  * `validateFindDocumentsInput` is a one-line `safeParse(...).success`
  * delegate. The logic lives in `lib/research/documents.ts` (handler:

@@ -60,7 +60,8 @@ function coerceBoolean(value: unknown, fallback: boolean): boolean {
 
 /**
  * Put a backed-up `doc_mount_points` row back into domain shape: the two
- * pattern columns become `string[]`, `enabled` becomes a boolean.
+ * pattern columns and the former names become `string[]`, `enabled` becomes a
+ * boolean.
  */
 export function coerceDocMountPointRow<T extends Partial<DocMountPoint>>(row: T): T {
   const raw = row as Record<string, unknown>;
@@ -77,6 +78,9 @@ export function coerceDocMountPointRow<T extends Partial<DocMountPoint>>(row: T)
       'doc_mount_points.excludePatterns'
     ),
     enabled: coerceBoolean(raw.enabled, true),
+    // The names the store used to carry. Absent from a backup taken before
+    // stores kept them, which restores as "none".
+    formerNames: coerceStringArray(raw.formerNames, [], 'doc_mount_points.formerNames'),
   };
 }
 

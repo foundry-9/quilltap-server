@@ -2,252 +2,154 @@
 url: /settings?section=api-keys
 ---
 
-# API Keys Settings
+# API Keys
 
 > **[Open this page in Quilltap](/settings?section=api-keys)**
 
-The API keys are Quilltap's ring of brass latchkeys — one for every establishment whose door you mean to knock upon. They live under **Settings → Connections → Providers**, and they live there in the company of everything that uses them: each provider has a card of its own, the provider's keys hang at the top of it, and beneath them sit every profile that walks through that particular door. It is a tidier arrangement than the old one, in which keys and the profiles that depended on them were kept in separate drawers and introduced to one another only by rumour.
+An API key is a secret code that proves to an AI provider (OpenAI, Anthropic, Google and so on) that a request comes from your account. Quilltap does not run an AI model itself. It sends your text to a provider, and the provider needs your key to accept the request and bill your account. This page covers adding, testing, replacing, deleting, exporting and importing keys.
 
-## What Are API Keys?
+Treat a key like a password. Quilltap stores every key encrypted and shows only the last four characters afterward. A key is sent only to the provider it belongs to, when Quilltap makes a request on your behalf.
 
-An API key is a unique credential that authorizes Quilltap to access your account with an AI provider. It's like a password, but specifically for accessing that service's API.
+## Do I need a key?
 
-**Important:** Keep your API keys private. Never share them with others or paste them in public places. Quilltap encrypts every key it holds — that is Saquel Ytzama's department, and he wears his badge on every key row to remind you of it.
+You need one for every cloud provider you use. You do not need one for Ollama, which runs on your own computer, or for the Built-in embeddings. OpenAI-Compatible servers (a local `llama-server`, for example) may or may not need one: add a key only if your endpoint asks for one.
 
-## Finding Your Keys
+Your provider bills you directly for what the key is used for. Quilltap does not add any charge.
 
-1. Click **Settings** (gear icon) on the rail
-2. Choose the **Connections** group and open the **Providers** card
-3. Make sure the view toggle at the top of the card reads **By provider** (the default)
-4. Click a provider's card to open it — its keys are listed first
+## Where keys are
 
-Each provider card's header says, at a glance, how many keys and profiles it is holding, so you can tell an empty cupboard from a full one before you open it.
+Keys live in **Settings**, in the **Connections** group, on the **Providers** card. The card has two views, chosen with the buttons at its top.
 
-### The other way of looking at it: By kind
+- **By provider** (the default) shows one card per provider. Open a provider's card and its keys are listed first, under **Keys**, followed by every profile that uses the provider. The card header says how many keys and profiles it holds.
+- **By kind** shows four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The API Keys list has **+ Add API Key**, **Import** and **Export** buttons.
 
-If you would rather see every key you own in one place — the old-fashioned, all-the-latchkeys-on-one-board view — click **By kind** at the top of the Providers card. The card rearranges itself into the four familiar lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The API Keys list there is the very same list, with the same buttons, plus **Import** and **Export** for the whole ring at once. Quilltap remembers which view you last chose, on this browser, and a link that points straight at the API Keys list (such as the one at the top of this page) opens *By kind* for you with that list already unfolded.
+Quilltap remembers the view you chose, in this browser. The link at the top of this page opens **By kind** with the API Keys list open.
 
-## What a Key Row Shows
+Each key row shows its **label**, its provider with the last four characters of the key (for example `OPENAI • ••••abcd`; a key shorter than 12 characters shows only dots), and **Last used** once it has been used. A **Test** button and a delete button sit on the row.
 
-Whichever view you are in, a key appears the same way:
+## Get a key from a provider
 
-- **Label** — The name you gave the key (e.g., "My OpenAI Account", "Work Account")
-- **Provider and Key Preview** — Which service the key is for, and the last four characters of the key itself, for verification without exposure
-- **Last Used** — When the key was last used to make a request
-- **Test** — Asks the provider whether the key still opens the door
-- **Delete** — Removes the key, after a confirming word
+You get a key from the provider's own website, usually under an "API keys" page of your account. Most providers show the key only once, so copy it straight away. Providers usually require a payment method or prepaid credit before a key will work.
 
-## Adding a Key
+- **OpenAI**: platform.openai.com, API keys.
+- **Anthropic**: console.anthropic.com, API keys.
+- **Google (Gemini)**: aistudio.google.com, **Get API Key**.
+- **Other providers** (Grok, DeepSeek, Z.AI, NanoGPT, OpenRouter): follow the provider's own documentation.
 
-### Step 1: Add the Key to Quilltap
+A chat-app subscription (ChatGPT Plus, Claude Pro and the like) is not an API account. API access is billed separately.
 
-The quickest route is from the provider's own card:
+## Add a key
 
-1. Open the provider's card under **By provider**
-2. Click **+ Add** and choose **API key**
-3. The key form opens with the provider already chosen for you; give the key a **Label**, paste the **API Key**, and click **Create API Key**
+From a provider that already has a card:
 
-For a provider you have never used before — and which therefore has no card yet — use the **Add a provider** card at the very end of the list. **Add an API key** opens the same form with the full provider picker, and **Open the Setup Wizard** walks you through key, models and profiles in one guided promenade. (In *By kind*, the **+ Add API Key** button on the API Keys list does the same as **Add an API key**.)
+1. Open the provider's card in the **By provider** view.
+2. Click **+ Add**, then choose **API key**.
+3. The form opens with the provider already chosen. Type a **Label**, paste the **API Key**, and click **Create API Key**.
+
+For a provider with no card yet, use the **Add a provider** card at the end of the list. **Add an API key** opens the same form with a provider picker. **Open the Setup Wizard** walks you through key, models and profiles together. See [AI Stack Setup Wizard](setup-wizard.md). In the **By kind** view, **+ Add API Key** does the same as **Add an API key**.
 
 The form's fields:
 
-- **Provider** — Select the AI service (OpenAI, Anthropic, Google, Grok, DeepSeek, Z.AI, NanoGPT, OpenRouter, OpenAI-Compatible, etc.). Only providers that can actually carry a key are offered; Ollama, which asks for none, is not among them — and on Ollama's card the **API key** entry of the **+ Add** menu is greyed out for the same reason
-- **Label** — Give this key a memorable name (e.g., "Production Account", "Testing Key")
-- **API Key** — Paste your actual API key from the provider's website
+- **Label** (required): a name you will recognize, for example "Personal OpenAI". It helps when you keep more than one key per provider.
+- **Provider** (required): the list includes only providers that can hold a key. Ollama is not listed because it never needs one.
+- **API Key** (required): paste the key. It is encrypted when saved.
 
-Once a key is saved, Quilltap looks about for any profiles of that provider still waiting for a key and introduces them, announcing each introduction as it goes.
+After the key is saved, Quilltap looks for profiles of that provider that have no working key and links them to the new one. It shows a message for each profile it connects.
 
-### Step 2: Obtain an API Key from the Provider
+## Test a key
 
-Before you can add a key to Quilltap, you need to get one from the provider:
+1. Click **Test** on the key's row.
+2. The result appears under the row: **Key is valid**, an error message such as "Key is invalid", or **Connection failed** if Quilltap could not reach the provider at all.
 
-**For OpenAI:**
+Test a new key right after adding it. An invalid result usually means a typo, an incomplete copy, a revoked key, or an account without credit. **Connection failed** points to your network or a provider outage.
 
-1. Go to platform.openai.com
-2. Log in to your account
-3. Go to API keys section
-4. Click "Create new secret key"
-5. Copy the key (you can only see it once)
-6. Paste it into Quilltap
+## Replace a key
 
-**For Anthropic:**
+You cannot edit a key. To swap in a new one from the provider:
 
-1. Go to console.anthropic.com
-2. Log in to your account
-3. Navigate to API keys
-4. Create a new key
-5. Copy and paste into Quilltap
+1. Add the new key.
+2. Open each profile that used the old key (click its row on the provider's card) and choose the new key. Profiles that already lost their key are linked to a new key of the same provider automatically.
+3. Test the profile.
+4. Delete the old key.
 
-**For Google (Gemini):**
+## Delete a key
 
-1. Go to aistudio.google.com
-2. Click "Get API Key"
-3. Create a new API key
-4. Copy and paste into Quilltap
+1. Click the delete button on the key's row.
+2. Confirm. The prompt reads "Delete this API key?".
 
-**For other providers:** Follow their documentation to obtain an API key, then add it to Quilltap using the steps above.
+Deleting a key does not delete the profiles that used it. Those profiles show a **No API Key** badge, and a notice at the top of Settings says that a profile is missing its key or provider. Choose another key for each profile, or add a new key, to fix it.
 
-## Replacing an API Key
+Deleting a key here does not cancel it with the provider. If the key was exposed, revoke it on the provider's website too.
 
-Keys are not edited in place — a latchkey, once cut, is what it is. When a provider issues you a new key, add the new one, point the profiles that used the old one at it (open each profile from the provider's card and choose the new key), and then delete the old key.
+## Use more than one key per provider
 
-## Deleting an API Key
+You can store several keys for the same provider, for example for separate accounts, for a spare during key rotation, or to keep one project's usage separate. Each profile uses exactly one key, which you choose in the profile. If a provider has only one key, the profile form picks it for you.
 
-To remove a key you no longer need:
+## Back up and restore keys
 
-1. Find the key — on its provider's card, or in the API Keys list under *By kind*
-2. Click **Delete**
-3. A small confirmation appears beside the button
-4. Confirm, and the key is gone
+Export and import work on the whole set of keys, so they are on the **API Keys** list in the **By kind** view.
 
-**Warning:** Deleting a key leaves any profile that was using it without one. Such a profile is flagged with a missing-key badge, and the attention strip at the top of Settings keeps calling your attention to it until you give it another key.
+### Export
 
-## Testing an API Key
+1. Switch the Providers card to **By kind**.
+2. Click **Export** on the API Keys list.
+3. Enter a passphrase of at least 8 characters, enter it again, and click **Export Keys**.
+4. Save the downloaded file.
 
-Before using a key in a connection profile, you can verify it works:
+The file is encrypted with your passphrase. If you forget the passphrase, the file cannot be opened, and Quilltap cannot recover it. Keep the file somewhere safe.
 
-1. Find the key — on its provider's card, or in the API Keys list under *By kind*
-2. Click **Test**
-3. Quilltap sends a verification request to the provider
-4. You'll see the result:
-   - ✓ **Valid** — The key works and can be used
-   - ✗ **Invalid** — The key is incorrect, expired, or has no credits
-   - **Connection failed** — There was a problem reaching the provider at all
+### Import
 
-### Why test a key?
+1. Click **Import** on the API Keys list and choose an export file (a `.json` file).
+2. Enter its passphrase and click **Verify**.
+3. Review the keys that were found. A warning appears if the file's signature could not be verified, for example if it came from another Quilltap instance or was edited. You can still import it.
+4. If any keys in the file already exist (same provider and label), Quilltap asks how to handle duplicates: **Skip duplicates**, **Replace existing**, or **Import as new** (creates new keys with modified labels). This question does not appear when there are no duplicates.
+5. Click the button at the bottom, which reads **Import** followed by the number of keys, for example **Import 3 Keys**.
 
-- **Verify credentials** — Make sure you entered it correctly
-- **Check account status** — Ensure your account has active credits
-- **Troubleshoot** — If a key isn't working, testing reveals the issue
-- **Before using** — Test new keys before adding them to connection profiles
+Imported keys are linked to profiles that were missing a key, as when you add a key by hand.
 
-## Exporting API Keys
+## Supported providers
 
-You can export all your API keys for backup purposes. Exporting and importing work on the whole ring at once, so they live on the API Keys list in the **By kind** view:
+The key form offers these providers:
 
-1. Switch the Providers card to **By kind** and open **API Keys**
-2. Click **Export**
-3. Choose a passphrase; your keys are downloaded as an encrypted file
-4. Store this file securely (it contains sensitive credentials)
+- **OpenAI**
+- **Anthropic**
+- **Google Gemini**
+- **Grok (xAI)**
+- **DeepSeek**
+- **Z.AI (GLM)**
+- **NanoGPT**: one key for many chat, image and embedding models.
+- **OpenRouter**: one key for hundreds of models from many companies.
+- **OpenAI-Compatible**: any service that speaks OpenAI's protocol (Together, Fireworks, Groq, a hosted vLLM, a company gateway). The key is optional.
 
-**Security tip:** Keep exported keys in a secure location. Treat them like passwords.
+Search plugins such as Serper also take a key. Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 
-Key previews show only the last four characters (for example `••••abcd`). New export files are sealed with a stronger key derivation; export files from earlier days still import as ever.
+## If something goes wrong
 
-## Importing API Keys
+**Test says the key is invalid.** Copy the whole key again and watch for stray spaces. Check that the key is for the provider you chose, that it has not been revoked or expired, and that the provider account has credit.
 
-To restore previously exported keys:
+**Test says Connection failed.** Quilltap could not reach the provider. Check your internet connection, any proxy or firewall, and the provider's status page.
 
-1. Switch the Providers card to **By kind**, open **API Keys**, and click **Import**
-2. A dialog asks you to select a file you exported earlier
-3. Choose the file from your computer and give its passphrase
-4. You'll see a list of imported keys and can choose which ones to add
+**A profile says "No API Key".** Its key was deleted or never set. Open the profile and choose a key.
 
-**Note:** Import won't overwrite existing keys — you can choose which to add.
+**I can't find my provider in the list.** Providers come from plugins. If a provider is missing, its plugin may be disabled. Look on the **Plugins** card in the **Data & Maintenance** group.
 
-## Supported Providers
+**My key stopped working after I rotated it.** Add the new key and choose it in the profile, as described under "Replace a key".
 
-Quilltap supports API keys from:
+**I see only four characters of my key.** That is intentional. The full key is never shown again after it is saved. If you lose it, create a new one on the provider's website.
 
-- **OpenAI** — GPT-4, GPT-3.5, and other models
-- **Anthropic** — Claude models
-- **Google** — Gemini models
-- **Grok** — Xai's Grok model
-- **DeepSeek** — DeepSeek models
-- **Z.AI** — GLM models
-- **NanoGPT** — one pay-as-you-go key admitting you to hundreds of chat, image, and embedding models
-- **OpenRouter** — Multi-model routing service
-- **OpenAI-Compatible** — any service speaking the OpenAI dialect: Together, Fireworks, Groq, DeepInfra, a hosted vLLM, a corporate gateway
-- **Other providers** — Custom or provider-specific keys
+**The key form does not list Ollama.** Ollama on your own computer needs no key. Create the profile directly. See [Connection Profiles](connection-profiles.md).
 
-Two provider kinds are absent from that list on purpose. **Ollama** wants no key
-whatever — it is your own machine, and it does not ask you for credentials to
-speak to yourself — so it is not offered here and its connection profiles show
-no key field at all.
+## Keep keys safe
 
-**OpenAI-Compatible** is the peculiar case, and as of 4.9 it is handled
-properly. The same provider serves the unbolted `llama-server` on your desk and
-a hosted endpoint that will not exchange a syllable without a bearer token, so
-a key is neither demanded nor forbidden: create one here if your endpoint wants
-one, and the *API Key* field on the profile — unstarred, since it is optional —
-will offer it. Before 4.9 the provider was missing from this list entirely and
-the field never appeared, which made a hosted OpenAI-compatible service simply
-unusable, 401 after 401, with nothing on the page to explain the omission.
-
-You can also set custom base URLs for self-hosted LLM providers.
-
-## Using API Keys
-
-Once you've added an API key, you use it by:
-
-1. Opening the provider's card and choosing **+ Add → Connection profile** (or an image or embedding profile)
-2. The provider arrives already selected — and if it holds exactly one key, that key is chosen for you too
-3. Choosing a different key, if you keep several
-4. Selecting a model and any provider-specific options
-5. Testing the connection
-6. Using that profile in chats
-
-API keys are never sent out of Quilltap unless they're used to make a request to the provider's service.
-
-## Managing Multiple Keys
-
-You can store multiple keys from the same provider. This is useful for:
-
-- **Multiple accounts** — Different accounts with different quotas
-- **API key rotation** — Keeping an old key while testing a new one
-- **Shared access** — Different keys for different projects
-- **Testing** — Keeping a test key separate from production
-
-## Security Best Practices
-
-- **Never commit keys to git** — Keep keys out of version control
-- **Don't paste in chat** — Avoid sharing keys in Quilltap conversations
-- **Rotate periodically** — Generate new keys and delete old ones
-- **Use labels** — Clear labels help you identify keys by purpose
-- **Test immediately** — Verify new keys work right after adding them
-- **Keep backups secure** — If you export keys, store the file safely
-- **Review regularly** — Check your API keys list for unused or old keys
-
-## Troubleshooting API Keys
-
-### Key validation failed
-
-**Problem:** Testing shows "Invalid" or error message
-
-**Solutions:**
-
-- Double-check you copied the entire key correctly
-- Verify the key hasn't expired (check with your provider)
-- Confirm your account has available credits
-- Make sure you selected the right provider
-
-### Can't find my API key
-
-**Where to look:**
-
-- OpenAI: platform.openai.com/api-keys
-- Anthropic: console.anthropic.com/account/keys
-- Google: aistudio.google.com/app/apikey
-- Other providers: Check their documentation
-
-### Connection profile not working after key update
-
-**Solution:**
-
-- Open the profile from its provider's card and choose the new API key
-- Test the connection profile after making the change
-
-### Multiple keys from same provider
-
-**Which one is used?**
-
-- The Connection Profile you create chooses which key to use
-- You can have different profiles use different keys
-- No key is selected by default — you choose per profile
+- Do not paste a key into a chat or into any file you share.
+- Give each key a clear label, and delete keys you no longer use.
+- Rotate keys now and then, and revoke old ones on the provider's website.
+- Store exported key files as carefully as passwords.
 
 ## In-Chat Settings Access
 
-Characters with help tools enabled can read your configured connection, embedding, and image profiles during a conversation using the `help_settings` tool (with categories `"connections"`, `"embeddings"`, or `"images"` respectively). These reports show which profiles exist and which providers and models they use --- but API keys and credentials are never disclosed, not even partially. Ask a help-tools-enabled character something like "What providers do I have set up?" and it will produce a summary.
+Characters with help tools enabled can read your configured profiles with the `help_settings` tool, using the categories `"connections"`, `"embeddings"` or `"images"`. The results show which profiles exist and which providers and models they use. API keys are never disclosed, not even in part.
 
 ## In-Chat Navigation
 
@@ -255,9 +157,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=api-keys")`
 
-## Related Settings
+## Related Pages
 
-- [Connection Profiles](connection-profiles.md) — Use API keys to create LLM connections
-- [Chat Settings](chat-settings.md) — Configure which connection profile is used by default
-- [Image Generation Profiles](image-generation-profiles.md) — Some image providers also require API keys
-- [Embedding Profiles](embedding-profiles.md) — Cloud-based embeddings need API keys
+- [Connection Profiles](connection-profiles.md) — use a key to set up a chat model
+- [Embedding Profiles](embedding-profiles.md) — cloud embeddings also need a key
+- [Image Generation Profiles](image-generation-profiles.md) — image providers use keys too
+- [Provider Recommendations](provider-recommendations.md) — which providers to use for what
+- [AI Stack Setup Wizard](setup-wizard.md) — guided setup of keys, models and profiles
+- [Plugins](plugins.md) — providers are added by plugins

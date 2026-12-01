@@ -6,386 +6,136 @@ url: /aurora
 
 > **[Open this page in Quilltap](/aurora)**
 
-Characters are the core of roleplaying in Quilltap. They represent personas that you can chat with, each with their own personality, background, and conversation style.
+A character in Quilltap is a persona you can chat with. You describe who they are, choose which AI model plays them, and Quilltap gives that model the description every time they speak. Characters also keep their own memories, wardrobe, photos and files, so they stay consistent from one chat to the next.
 
-## What Are Characters?
+Characters live in Aurora, the part of Quilltap that manages them. Open it by clicking **Characters** at the top of the rail (the strip of buttons down the left edge).
 
-Characters are AI-driven personalities you create and interact with. Each character has:
+## What a Character Is Made Of
 
-- **Identity** — A name, title, and unique personality
-- **Background** — Detailed description, personality traits, and scenario
-- **Configuration** — System prompts that guide how the character behaves
-- **Profile** — Avatar image, tags, and organizational information
-- **Relationships** — Connections to other characters and conversation partners
-- **Chat History** — Record of all conversations with that character
+A character is a set of text fields that are sent to the AI model, plus a few things Quilltap keeps beside them.
 
-Think of characters as personas you can have ongoing conversations with, where the AI maintains consistency with the character's defined personality and background.
+- **Facts.** Name, title, aliases, pronouns, birthday, kind of character and tags.
+- **The Dossier.** Six text fields: identity, description, manifesto, personality, first message and example dialogues.
+- **Prompts.** System prompts, subprompts and scenarios. A system prompt is standing instruction text that goes to the model at the start of every conversation.
+- **Appearance.** A photo gallery, a physical description, a wardrobe and an inventory.
+- **Memories.** The Commonplace Book is the character's long-term memory. Quilltap fills it automatically from your chats, and you can add entries yourself.
+- **A vault.** Every character has a folder of files in the Scriptorium (Quilltap's document library). The character's text fields are stored there as ordinary files.
 
-## Character Types
+Quilltap has no separate "edit mode" for characters. Each character has one page, and every field on it saves itself as you work.
 
-Quilltap supports different character configurations:
+## The Characters Page
 
-### Control Mode
+The Characters page shows a card for every character you have. At the top is a row of buttons:
 
-**LLM-Controlled (Chatbot)**
+| Button | What it does |
+|---|---|
+| **Show Archived** / **Hide Archived** | Shows or hides characters that have been archived. See [Managing Characters](character-management.md). |
+| **Reset Built-in Characters** | Restores Lorian and Riya, the two guides that come with Quilltap. |
+| **Import from SillyTavern** | Imports a character file (PNG or JSON) made for SillyTavern. |
+| **Summon From Lore** | Has an AI build a character from source text such as a wiki page or notes. See [AI Character Import](ai-character-import.md). |
+| **Create Group** | Makes a group of characters. See [Groups](groups.md). |
+| **Create Character** | Opens the New Character form. See [Creating Characters](character-creation.md). |
 
-- The AI generates responses as the character
-- You chat with the character like a conversation partner
-- Best for: Interacting with characters, storytelling, roleplay
-- Default mode for most characters
+Groups appear in their own **Groups** section above the characters.
 
-**User-Controlled (NPCs)**
+### What a Card Shows
 
-- You decide what the character says and does
-- Type responses as if you are the character
-- Other characters respond to your character
-- Best for: Direct character control, collaborative storytelling
-- Labeled as "You Act As Character" in the UI
+Each card shows the avatar, name, title, the number of chats, the connection profile (the AI provider and model) the character uses by default, and the start of their description. A card has:
 
-### Character Categories
+- A star to mark the character a favorite.
+- A monitor icon that lets the character answer @-queries, which are quick one-off questions you put to a character in the middle of a chat (see [Carina](carina.md)).
+- A person icon that switches the character between AI-controlled and played by you.
+- **Chat**, which starts a chat with them.
+- A download icon, which saves the character as a JSON file.
+- A trash icon, which deletes the character. See [Managing Characters](character-management.md).
 
-**Regular Characters**
+Click the name or the card to open the character's page.
 
-- Standard characters you create
-- Can be LLM or user-controlled
-- Organized on the main Characters page
+### How the Cards Are Ordered
 
-**NPCs (Non-Player Characters)**
+The order is fixed. You cannot change it. Cards are sorted by these rules, in this order:
 
-- Ad-hoc characters created on-the-fly in chats
-- Often quick creations for single conversations
-- Can be promoted to regular characters later
-- Marked with "NPC" badge
+1. Archived characters come last.
+2. Non-player characters (NPCs, supporting characters you mark as such) come after regular characters.
+3. Favorites come first.
+4. Characters with more chats come before those with fewer.
+5. Ties are sorted alphabetically.
 
-## Accessing Characters
-
-### Characters Page
-
-1. Click **Characters** on the rail
-2. See list of all your characters
-3. Click a character to open their page
-4. Options to create new, search, filter, and manage
-
-### Quick Access
-
-- **Sidebar** — Recent/favorite characters may appear in sidebar
-- **Search** — Find specific character by name
-- **Filtered View** — Show only certain categories
-
-## Character List View
-
-The Characters page shows all your characters with:
-
-- **Avatar** — Character profile picture
-- **Name** — Character name and title
-- **Description** — Short preview of character
-- **Chat Count** — Number of conversations
-- **Favorite Status** — Star icon for quick identification
-- **Control Mode** — LLM or "You Act As" indicator
-- **Tags** — Organization tags
-- **Action Buttons** — Open, delete, start chat
-
-### Sorting and Organization
-
-Characters are sorted by:
-
-1. **Favorites first** — Starred characters appear at top
-2. **Chat frequency** — Most chatted-with characters first
-3. **NPCs last** — Regular characters before temporary NPCs
-4. **Then alphabetically** — By character name
-
-### Quick Actions
-
-**From character card:**
-
-- **Open** — Go to the character's page, where everything is seen and changed
-- **Chat** — Start new conversation
-- **Favorite/Unfavorite** — Toggle star
-- **Toggle Control Mode** — Switch LLM/User-controlled
-- **Delete** — Remove character
-
-## Understanding Character Attributes
-
-### Identity
-
-- **Name** — What the character is called
-- **Aliases** — Optional alternate names the character goes by (e.g., "Liz", "Lizzy" for "Elizabeth")
-- **Pronouns** — Optional pronouns for the character (e.g., he/him/his, she/her/her, they/them/their). Choose from presets or enter custom pronouns. When set, pronouns are included in system prompts so the LLM uses them correctly, and shown in the header of the character's page.
-- **Title** — Optional subtitle or role (e.g., "Bounty Hunter")
-- **Description** — Long-form narrative about character
-- **Personality** — Key traits and characteristics
-- **Scenarios** — A collection of named scenes, each with a title and content, describing the settings or situations the character may find themselves in. A character may have any number of scenarios, or none at all.
-
-### Conversation Starter
-
-- **First Message** — What the character says when you start chatting
-- **Example Dialogues** — Show character speech patterns and style
-- **System Prompt** — AI instructions on how to behave
-
-### Media
-
-- **Avatar** — Profile picture or icon
-- **Physical Description** — Detailed appearance (optional)
-- **Photos** — Multiple images associated with character (the **Photos** card on **Appearance**)
-
-### Organization
-
-- **Tags** — Categories for grouping characters
-- **Favorite** — Mark as frequently used
-- **NPC Status** — Mark as temporary vs. permanent
-
-### Configuration
-
-- **Default Connection Profile** — Which LLM to use for this character
-- **Image Generation Profile** — For image creation in chats
-- **Default Partner** — The character you play who sits opposite them in a new chat (see [Conversation Partners](character-management.md#conversation-partners))
-- **Default Template** — Roleplay template to use
-
-## Creating Characters
-
-### Quick Create
-
-1. Go to **Characters** page
-2. Click **Create Character** or **+ New Character**
-3. Fill in essential fields (name, description)
-4. Click **Create**
-5. Character created and ready to chat
-
-**Minimal fields needed:**
-
-- Name
-- Description (can be short)
-
-### Detailed Creation
-
-For more control:
-
-1. Click **Create Character**
-2. Fill in the three cards:
-   - **Facts** — name, title, aliases, pronouns, birthday, kind of character
-   - **Dossier** — identity, description, manifesto, personality, first message, example dialogues
-   - **How a chat begins** — a system prompt (saved as their first named prompt, "Default"), an opening scenario (saved as "Opening scene"), and a default connection profile
-3. Click **Create Character**; their page opens, where the avatar, tags and everything else may be added
-
-### Using AI Wizard
-
-For characters with less writing:
-
-1. Create character with name (description auto-generated)
-2. Click **AI Wizard** button
-3. Select which fields to auto-generate
-4. Optionally upload reference image for appearance
-5. Wizard generates content
-6. Review and accept
-7. Character created
-
-See [Creating Characters](character-creation.md) for detailed guide.
+The page has no search box, tag filter, sort menu or bulk selection. To find a character quickly, use the search bar at the top of Quilltap (Cmd+K on Mac, Ctrl+K on Windows and Linux), which finds characters by name or description. See [Search](search.md).
 
 ## The Character's Page
 
-Each character has one page, at `/aurora/<id>`, on which everything about them is both seen and changed. There is no separate edit screen and no **Save** button: every field saves itself (see [Editing Characters](character-editing.md#how-saving-works)). Across the top sits a header with the avatar, name, badges, a line of linked figures, **Start Chat**, the **Generate ▾** menu (AI Wizard, Refine from memories & instructions, Non-Quilltap prompt), the **⋯** menu (Export, Convert to NPC, Archive, Delete) and the favourite **⭐**. Beneath it are six sections:
+Open a character and you see a header and six sections.
 
-### Details
+### The Header
 
-- **Facts** — name, title, aliases, pronouns, birthday (and the age it gives), kind of character, tags
-- **Dossier** — identity, description, manifesto, personality, first message and example dialogues, with `{{char}}` / `{{user}}` tokens and the names they could replace tinted in the editors, and the **Template tools** bar for swapping between them
-- **Progressions** — timed spans the character carries
-- **Vault** — where the character's files live in the Scriptorium, and whether any have gone missing
+The header shows the avatar, name, favorite star, title, pronouns, age (if a birthday is set) and badges for **Roleplay** or **Assistant**, **NPC**, **User-controlled**, **Carina** and **Archived**. Click the avatar to choose a photo, upload one, or generate a portrait.
 
-### Prompts
+A line of figures counts the character's memories, conversations, wardrobe items, photos, scenarios, knowledge files, core files and managed character files. Click a figure to jump to that part of the page.
 
-- **System prompts** — multiple named prompts; the **★** star marks the default
-- **Subprompts** — smaller per-chat instructions
-- **Scenarios** — named scenes, each opened in a dialog; the **★** star marks the default scenario, and an old scene may be archived rather than deleted
+Buttons in the header:
 
-### Appearance
+- **Start Chat** begins a new chat with the character.
+- **Generate** opens a menu with **AI Wizard…**, **Refine from memories & instructions…** and **Non-Quilltap prompt…**. The first two ask an AI model to write or revise text, so they use your connection profile and may cost money with a paid provider. See [Creating Characters](character-creation.md).
+- **⋯** opens a menu with **Export…**, **Convert to NPC** (or **Convert to character**), **Archive…** and **Delete…**.
 
-- **Photos** — the character's gallery: upload, browse, set as avatar, delete
-- **Physical description** — the head-and-shoulders, short, medium, long and complete prompts and the full description, for AI context and image generation
-- **Depiction guidelines** — the character's standing conditions on how they may be shown
-- **Wardrobe** — opens the wardrobe, and holds the wardrobe instructions
-- **Inventory** — opens the inventory, and lists what they carry by default
+### The Six Sections
 
-### Abilities
+**Details** holds the **Facts** card (name, title, aliases, pronouns, birthday, kind of character, tags), the **Dossier** card (the six text fields, with a **Template tools** bar), **Progressions** (time-based facts about the character), the **Vault** card and the **Metadata** card.
 
-- System transparency, Aurora's Core whisper, answering @-queries (Carina), drawing diagrams, the wardrobe and inventory permissions, and whether you play the character yourself or they are an NPC
+**Prompts** holds the character's system prompts, subprompts and scenarios. A system prompt marked with the star is the default. A subprompt is a smaller instruction you can switch on for a single chat. A scenario is a scene description a chat can begin in.
 
-### Chat Defaults
+**Appearance** holds **Photos**, **Physical description**, **Depiction guidelines**, **Wardrobe**, **Inventory** and **The Atlas** cards.
 
-What a new chat with the character begins with:
+**Abilities** holds what the character may do: **System transparency**, **Aurora's Core whisper**, **Can answer @-queries (Carina)**, **Edits their own memories**, drawing diagrams, the wardrobe and inventory permissions, **You play this character** and **Non-player character**.
 
-- Default connection profile (LLM provider)
-- Default conversation partner
-- Image generation profile
-- Timestamp settings
-- Agent mode default
-- Help tools default
+**Chat Defaults** holds what a new chat with the character starts with: connection profile, conversation partner, image generation profile, timestamps, agent mode and help tools.
 
-### History
+**History** holds **Conversations**, **Memories**, **Bulk edits** and the **LLM logs**.
 
-- **Conversations** — every chat with the character; start a new one from here too
-- **Memories** — the character's Commonplace Book:
-  - Memories about this character
-  - Memory details and dates
-  - Search and filter
-  - **Reinforcement count** — shows how many times a memory has been observed (e.g., "x3" badge means the same fact was seen in 3 separate exchanges). Frequently reinforced memories are considered stable knowledge and are better protected when maintenance trims a character to the cap
-  - **Related memories** — memories that are thematically linked are connected together. When a new memory is similar but distinct from an existing one, both are linked for context
-  - **Adding a memory by hand** — a memory you write yourself is filed as **MANUAL** and passes the same doorman as any other. Should the character already hold the very thing you have written *in your own hand* (another MANUAL memory) or in a consolidated digest, no duplicate is made: that memory is reinforced instead, takes whichever importance is the higher, yours or its own, and the confirmation says as much. Should the near-twin be something the character merely picked up in conversation, however, your words are never quietly swallowed by it — yours is filed as a memory of its own, linked to the extracted one so the two are found together. A hand-written memory is never archived or swept away by housekeeping
-  - **Looking is not touching** — opening or reading a memory here does not count as the character recalling it, so a curious glance never props up a memory that would otherwise be eligible for the archive
-  - **Editing a memory** — revise a memory's words and the Commonplace Book re-files it under what it now says, not what it said before: the character finds it, and the doorman weighs new arrivals against it, by the new text. Raise or lower its importance and its standing moves at once. A link you add to a related memory is fastened at both ends (and only to memories of the same character), and an edited consolidated digest is copied afresh into the character's `Commonplace/` notes. Should the embedding service be indisposed when you save new words, nothing is saved at all — the memory keeps its old text and you are told why, rather than left with new words filed under the old ones
-- **Bulk edits** — Search & Replace, and Rename / Replace, each with a preview before anything changes
-- **LLM logs** — folded away at the foot
+[Editing Characters](character-editing.md) explains each field in depth.
 
-## Editing Characters
+## Who Plays a Character
 
-### Editing Basics
+A character is either played by an AI model or by you.
 
-1. Open the character
-2. Go to the section that holds what you want to change
-3. Change it — it saves itself when you pause or leave the field
+- **AI-controlled** is the default. The model writes the character's replies.
+- **User-controlled** means you write the character's lines. Turn on **You play this character** in **Abilities**, or choose **User Acts As Character** as the connection profile in **Chat Defaults**. A character you play can be chosen as your stand-in in other characters' chats.
 
-See [Editing Characters](character-editing.md) for detailed guide.
+A character also has a kind. **Roleplay character** is the default: a person in a story. **Assistant** is a character whose job is to do work for you, such as research or drafting. You choose the kind in the **Facts** card.
 
-### Template Replacement
+## The Character's Memories
 
-Find and replace hard-coded names with placeholders:
+The **Memories** card in **History** lists everything the character remembers. Each entry can be searched, sorted by created date, updated date or importance, and filtered by source (**Auto-generated**, **Manual**, **Consolidated (digests)**), by tier (**Active** or **Archived**) and by **Keystones only**. A keystone is a standing fact that is always remembered in full.
 
-- **{{char}}** — Character name
-- **{{user}}** — Default partner name
-- One click sweeps every prose field on the character — description, personality, first message, example dialogues, every scenario, every system prompt variant, and every physical-description entry (including the image-prompt slots). Structured metadata such as pronouns, aliases, and title is left untouched.
-- Each button shows how many occurrences it will change; the work is saved at once
+- **Add Memory** lets you write an entry. It has a summary, full content, keywords, an importance level and a **Keystone — always remembered** checkbox. Entries you write by hand are never removed by maintenance. If the character already holds the same thing, Quilltap does not file a duplicate. It reinforces the existing memory and tells you so.
+- **Maintenance** tidies a crowded Commonplace Book. Some of its steps ask a model to fold related notes into digests, which costs model calls. See [Memory Maintenance](memory-maintenance.md).
+- Looking at a memory does not count as the character recalling it.
 
-### Rename and Replace Tool
+[Episodic Memory](episodic-memory.md) explains how memories form and how characters recall them.
 
-Replace text across:
+## Changing Names in Bulk
 
-- Character details
-- All system prompts
-- Physical descriptions
-- All chat messages (optionally)
-- Associated memories (content, summary, and keywords)
+The **Template tools** bar in the **Dossier** card swaps a name for a placeholder. `{{char}}` stands for the character's name, and `{{user}}` stands for the name of their default conversation partner. This makes a character reusable: the text keeps working if the name changes or a different partner sits opposite them. Each button shows how many occurrences it will change, and the change saves at once.
 
-Useful for consistency and corrections.
+Two tools in **Bulk edits** change history, and each shows every change before it makes one:
 
-## Character Relationships
+- **Search & Replace** finds text across the character's chats and memories.
+- **Rename / Replace** gives the character a new name everywhere: fields, memories and chats, with aliases replaced too.
 
-### Default Partner
+## Common Questions
 
-Characters can have a default conversation partner:
+**I changed a field. Where is the Save button?** There is none. Each field saves when you pause or leave it. A small status chip in the header reports the save.
 
-- Must be a user-controlled character (someone you control)
-- Used in chat creation defaults
-- Can be overridden per chat
-- Affects template replacement
+**A card says "Archived" and I cannot edit it.** An archived character is read-only. Open their page and click **Rehydrate**. See [Managing Characters](character-management.md).
 
-### Multi-Character Chats
+**A character card has no Chat button.** The character is archived. Rehydrate them first.
 
-Chat with multiple characters:
+**I cannot start a chat, or the character does not reply.** A character needs a connection profile, either their own default (**Chat Defaults**) or one you pick when the chat starts. See [Connection Profiles](connection-profiles.md).
 
-1. Create chat with main character
-2. Add additional characters as conversation participants
-3. Each character responds in turn (if LLM-controlled)
-4. You control user-controlled characters
+**A character is missing from the page.** Check **Show Archived**. Also check the quick-hide control near the foot of the rail: a character is hidden while any of their tags is hidden. See [Organizing Characters](character-organization.md).
 
-## Character Organization
-
-### Tags
-
-Organize characters with tags:
-
-- Assign multiple tags to character
-- Tag colors and styles customizable
-- Filter characters by tag
-- Quick-hide tags to collapse/hide
-
-### Favorites
-
-Mark frequently used characters:
-
-- Click star to favorite
-- Favorites appear first in list
-- Quick visual identification
-
-### Quick-Hide
-
-Hide characters by tag:
-
-- Enable quick-hide for tags
-- Hidden characters collapsed in list
-- Expand to see if needed
-- Good for organizing large libraries
-
-See [Character Organization](character-organization.md) for details.
-
-## Deleting Characters
-
-### Delete Confirmation
-
-1. Open character
-2. Click **Delete** button
-3. Confirmation dialog shows:
-   - What will be deleted
-   - Associated chats
-   - Associated images
-   - Associated memories
-4. Option to cascade delete or keep associated data
-5. Click **Confirm Delete**
-
-### What Gets Deleted
-
-**Always deleted with character:**
-
-- Character profile data
-- All memories associated with character
-- Physical descriptions
-
-**Optional cascade deletion:**
-
-- Exclusive chats (chats with only this character)
-- Exclusive images (images only used by this character)
-
-**Preserved:**
-
-- Shared chats (with multiple characters)
-- Shared images (used by other characters)
-- Conversation history (if keeping chats)
-
-See [Managing Characters](character-management.md) for more details.
-
-## Character Import and Export
-
-### Exporting Characters
-
-Save character for sharing:
-
-1. Go to character
-2. Open the **⋯** menu in the header and choose **Export…**
-3. Character downloads as JSON or PNG file
-4. Can share with other users
-
-**Export formats:**
-
-- **JSON** — Character data in JSON format
-- **PNG** — Image with embedded character data (SillyTavern compatible)
-
-### Importing Characters
-
-Load character created elsewhere:
-
-1. Go to **Characters** page
-2. Click **Import** button
-3. Choose SillyTavern or JSON file
-4. Character created with imported data
-5. Optional: Modify before import
-
-**Compatible formats:**
-
-- SillyTavern PNG
-- SillyTavern JSON
-- Quilltap JSON export
-- Compatible character formats
-
-See [Importing and Exporting Characters](character-import-export.md) for guides.
+**Some of a character's fields look empty or a file is missing.** Open **Details** and look at the **Vault** card. It lists any managed character files that are missing. A missing file is written again the next time you save its field. The vault itself is a folder in the Scriptorium; see [Scriptorium](scriptorium.md).
 
 ## In-Chat Navigation
 
@@ -395,12 +145,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Creating Characters](character-creation.md) — Step-by-step guide to creating new characters with templates and AI Wizard
-- [Editing Characters](character-editing.md) — Modify character details, system prompts, and physical descriptions
-- [Organizing Characters](character-organization.md) — Use tags, favorites, and filtering to manage your character collection
-- [Character Management](character-management.md) — Delete characters, manage relationships, create partnerships, and handle NPCs
-- [Character System Prompts](character-system-prompts.md) — Deep dive into prompt engineering and behavior configuration
-- [Importing and Exporting Characters](character-import-export.md) — Backup, share, and import characters from other sources
-- [Chats](chats.md) — Have conversations with your characters
-- [Tags Customization](tags-customization.md) — Set up organization tags globally
-- [Settings: Chat Settings](chat-settings.md) — Configure default character behavior
+- [Creating Characters](character-creation.md) — the New Character form and the AI Wizard
+- [Editing Characters](character-editing.md) — every field on the character's page
+- [Organizing Characters](character-organization.md) — tags, favorites and quick-hide
+- [Managing Characters](character-management.md) — archive, delete, help tools and partners
+- [Character System Prompts](character-system-prompts.md) — writing system prompts
+- [Importing and Exporting Characters](character-import-export.md) — backup, sharing and import
+- [Chats](chats.md) — talking to your characters
+- [Tags](tags.md) — what tags are and where they are used

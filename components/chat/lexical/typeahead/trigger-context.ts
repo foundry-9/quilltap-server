@@ -11,7 +11,8 @@
 
 import { $getSelection, $isRangeSelection, $isTextNode, type TextNode } from 'lexical'
 
-import { isTriggerOpenerContext } from '@/lib/char-insert/trigger'
+import { isTriggerOpenerContext, openerContextAllows } from '@/lib/char-insert/trigger'
+import type { TriggerConfig } from '@/lib/char-insert/types'
 import { $isInCodeContext } from '../utils/code-context'
 
 /**
@@ -39,8 +40,16 @@ export function $textBeforeCursor(): { node: TextNode; text: string } | null {
  * A trigger at offset 0 of the anchor node is only really at a word opening if
  * nothing is glued to it in the preceding inline run — `**bold**:smi` must not
  * open a menu. The rule itself comes from Tier B rather than being re-derived.
+ *
+ * Pass the profile's `TriggerConfig` when it has one, so a profile that loosens
+ * the rule (`openerContext`, Unicode's `0\deg`) is held to the same rule across
+ * a run boundary as within one. Without it the word-start rule applies.
  */
-export function $isGluedToPreviousRun(node: TextNode, start: number): boolean {
+export function $isGluedToPreviousRun(
+  node: TextNode,
+  start: number,
+  config?: TriggerConfig,
+): boolean {
   if (start !== 0) return false
 
   const previous = node.getPreviousSibling()
@@ -50,5 +59,5 @@ export function $isGluedToPreviousRun(node: TextNode, start: number): boolean {
   const lastChar = previousText[previousText.length - 1]
   if (!lastChar) return false
 
-  return !isTriggerOpenerContext(lastChar)
+  return config ? !openerContextAllows(lastChar, config) : !isTriggerOpenerContext(lastChar)
 }

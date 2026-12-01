@@ -60,7 +60,6 @@ export type { User } from './auth.types';
 // ============================================================================
 export {
   CheapLLMStrategyEnum,
-  EmbeddingProviderEnum,
   CheapLLMSettingsSchema,
   TimestampModeEnum,
   TimestampFormatEnum,
@@ -76,7 +75,6 @@ export {
 
 export type {
   CheapLLMStrategy,
-  EmbeddingProvider,
   CheapLLMSettings,
   TimestampMode,
   TimestampFormat,

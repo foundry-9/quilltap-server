@@ -6,6 +6,7 @@ import { showSuccessToast, showErrorToast } from '@/lib/toast'
 import { showConfirmation } from '@/lib/alert'
 import { downloadImageUrl } from '@/lib/download-utils'
 import { copyImageToClipboard } from '@/lib/clipboard-utils'
+import { useShare } from '@/hooks/useShare'
 import { Icon } from '@/components/ui/icon'
 
 interface ImageModalProps {
@@ -36,6 +37,7 @@ export default function ImageModal({
 }: ImageModalProps) {
   const [isTagging, setIsTagging] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const share = useShare()
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -75,12 +77,13 @@ export default function ImageModal({
     }
   }
 
-  const handleSaveToCharacterGallery = async () => {
-    if (!fileId || !characterId) return
+  /** Keep this chat file in one character's photo album (the AI's or the user's). */
+  const saveToAlbum = async (targetId: string | undefined, albumOwner: string, logLabel: string) => {
+    if (!fileId || !targetId) return
 
     setIsTagging(true)
     try {
-      const res = await fetch(`/api/v1/characters/${characterId}/photos`, {
+      const res = await fetch(`/api/v1/characters/${targetId}/photos`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fileId }),
@@ -91,39 +94,20 @@ export default function ImageModal({
         throw new Error(data.error || 'Failed to save to photo album')
       }
 
-      showSuccessToast(`Saved to ${characterName || 'character'}'s photo album`)
+      showSuccessToast(`Saved to ${albumOwner}'s photo album`)
     } catch (error) {
-      console.error('Failed to save to character gallery:', { error: error instanceof Error ? error.message : String(error) })
+      console.error(`Failed to save to ${logLabel}:`, { error: error instanceof Error ? error.message : String(error) })
       showErrorToast(error instanceof Error ? error.message : 'Failed to save to photo album')
     } finally {
       setIsTagging(false)
     }
   }
 
-  const handleSaveToUserCharacterGallery = async () => {
-    if (!fileId || !userCharacterId) return
+  const handleSaveToCharacterGallery = () =>
+    saveToAlbum(characterId, characterName || 'character', 'character gallery')
 
-    setIsTagging(true)
-    try {
-      const res = await fetch(`/api/v1/characters/${userCharacterId}/photos`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileId }),
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to save to photo album')
-      }
-
-      showSuccessToast(`Saved to ${userCharacterName || 'user character'}'s photo album`)
-    } catch (error) {
-      console.error('Failed to save to user character gallery:', { error: error instanceof Error ? error.message : String(error) })
-      showErrorToast(error instanceof Error ? error.message : 'Failed to save to photo album')
-    } finally {
-      setIsTagging(false)
-    }
-  }
+  const handleSaveToUserCharacterGallery = () =>
+    saveToAlbum(userCharacterId, userCharacterName || 'user character', 'user character gallery')
 
   const handleDelete = async () => {
     if (!fileId) return
@@ -219,6 +203,20 @@ export default function ImageModal({
         >
           <Icon name="copy" className="w-6 h-6" />
         </button>
+        {/* Share button — only where the shell or the browser can share */}
+        {share.canShareFile(filename) && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              void share.shareFile({ url: src, filename }, e.currentTarget)
+            }}
+            className="p-2 qt-bg-overlay-btn hover:qt-bg-overlay-btn rounded-full qt-text-overlay transition-colors"
+            title="Share…"
+            aria-label="Share"
+          >
+            <Icon name="share" className="w-6 h-6" />
+          </button>
+        )}
         {/* Close button */}
         <button
           onClick={(e) => {

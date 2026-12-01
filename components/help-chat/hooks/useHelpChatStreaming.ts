@@ -3,12 +3,15 @@
 /**
  * useHelpChatStreaming
  *
- * Handles Server-Sent Events streaming for help chat messages.
+ * Handles Server-Sent Events streaming for help chat messages: a frame stream
+ * (`lib/chat/stream-frames.ts`), read through the shared agent-stream reader.
  * Simplified from the Salon streaming hooks.
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { getSettingsCard, getSettingsGroup, resolveSettingsHref } from '@/lib/settings/registry'
+import { readFrameStream } from '@/components/agent-stream/parse-agent-stream'
+import type { ToolResultFrame } from '@/lib/chat/stream-frames'
 
 export interface NavigationLink {
   url: string
@@ -24,6 +27,11 @@ interface StreamingState {
   /** Links extracted from help_search results — suggested pages based on search relevance */
   suggestedLinks: NavigationLink[]
   error: string | null
+}
+
+/** A tool result's payload, which the server may have sent as JSON text. */
+function toolResultPayload(frame: ToolResultFrame): unknown {
+  return typeof frame.result === 'string' ? JSON.parse(frame.result) : frame.result
 }
 
 interface UseHelpChatStreamingOptions {
@@ -92,7 +100,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
   const onMessageCompleteRef = useRef(onMessageComplete)
   useEffect(() => { onMessageCompleteRef.current = onMessageComplete }, [onMessageComplete])
 
-  const sendMessage = useCallback(async (content: string, fileIds?: string[], overrideChatId?: string) => {
+  const sendMessage = useCallback(async (content: string, overrideChatId?: string) => {
     const effectiveChatId = overrideChatId || chatId
     if (!effectiveChatId) return
 
@@ -115,7 +123,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
       const res = await fetch(`/api/v1/help-chats/${effectiveChatId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, fileIds }),
+        body: JSON.stringify({ content }),
         signal: abortController.signal,
       })
 
@@ -124,70 +132,57 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
         throw new Error(errorData.error || `HTTP ${res.status}`)
       }
 
-      const reader = res.body?.getReader()
-      if (!reader) throw new Error('No response body')
-
-      const decoder = new TextDecoder()
-      let buffer = ''
       let currentContent = ''
       const collectedLinks: NavigationLink[] = []
       const collectedSuggestions: NavigationLink[] = []
 
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
+      const outcome = await readFrameStream(res, (frame) => {
+        switch (frame.kind) {
+          // Content chunk
+          case 'content': {
+            if (!frame.text) return
+            currentContent += frame.text
+            setState(prev => ({
+              ...prev,
+              isExecutingTools: false,
+              streamingContent: currentContent,
+            }))
+            return
+          }
 
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
+          // Turn start (multi-character)
+          case 'turnStart': {
+            const { participantId } = frame
+            currentContent = '' // Reset for new character
+            setState(prev => ({
+              ...prev,
+              streamingContent: '',
+              streamingParticipantId: participantId,
+            }))
+            return
+          }
 
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          const jsonStr = line.slice(6).trim()
-          if (!jsonStr) continue
-
-          try {
-            const event = JSON.parse(jsonStr)
-
-            // Content chunk
-            if (event.content) {
-              currentContent += event.content
-              setState(prev => ({
-                ...prev,
-                isExecutingTools: false,
-                streamingContent: currentContent,
-              }))
+          // Done event
+          case 'done': {
+            const messageId = frame.messageId
+            currentContent = '' // Reset for potential next character
+            setState(prev => ({
+              ...prev,
+              streamingContent: '',
+            }))
+            if (messageId) {
+              onMessageCompleteRef.current?.(messageId)
             }
+            return
+          }
 
-            // Turn start (multi-character)
-            if (event.turnStart) {
-              currentContent = '' // Reset for new character
-              setState(prev => ({
-                ...prev,
-                streamingContent: '',
-                streamingParticipantId: event.turnStart.participantId,
-              }))
-            }
+          case 'toolResult': {
+            if (!frame.success) return
 
-            // Done event
-            if (event.done) {
-              const messageId = event.messageId
-              currentContent = '' // Reset for potential next character
-              setState(prev => ({
-                ...prev,
-                streamingContent: '',
-              }))
-              if (messageId) {
-                onMessageCompleteRef.current?.(messageId)
-              }
-            }
-
-            // Navigate event (from help_navigate tool) — collect as a link
-            if (event.toolResult && event.toolResult.name === 'help_navigate' && event.toolResult.success) {
+            // Navigate result (from help_navigate tool) — collect as a link
+            if (frame.name === 'help_navigate') {
               try {
-                const result = typeof event.toolResult.result === 'string'
-                  ? JSON.parse(event.toolResult.result)
-                  : event.toolResult.result
+                const result = toolResultPayload(frame) as { url?: string; navigationUrl?: string } | null
                 const navUrl = result?.url || result?.navigationUrl
                 if (navUrl) {
                   const link: NavigationLink = {
@@ -207,14 +202,12 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
             }
 
             // Search results (from help_search tool) — extract URLs as suggested links
-            if (event.toolResult && event.toolResult.name === 'help_search' && event.toolResult.success) {
+            if (frame.name === 'help_search') {
               try {
-                const result = typeof event.toolResult.result === 'string'
-                  ? JSON.parse(event.toolResult.result)
-                  : event.toolResult.result
-                const results = result?.results || result
+                const result = toolResultPayload(frame) as { results?: unknown } | unknown[] | null
+                const results = (result && !Array.isArray(result) ? result.results : undefined) || result
                 if (Array.isArray(results)) {
-                  for (const item of results) {
+                  for (const item of results as Array<{ url?: unknown; title?: string } | null>) {
                     const url = item?.url
                     if (url && typeof url === 'string' && url.startsWith('/')) {
                       // Skip if already in nav links or suggestions
@@ -222,7 +215,7 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
                           !collectedSuggestions.some(l => l.url === url)) {
                         collectedSuggestions.push({
                           url,
-                          label: item.title || labelFromUrl(url),
+                          label: item?.title || labelFromUrl(url),
                         })
                       }
                     }
@@ -236,43 +229,45 @@ export function useHelpChatStreaming({ chatId, onMessageComplete }: UseHelpChatS
                 }
               } catch { /* ignore */ }
             }
-
-            // Status events (tool execution) — clear intermediate content
-            // so the user sees a "working" indicator instead of stale text
-            if (event.status) {
-              currentContent = ''
-              setState(prev => ({
-                ...prev,
-                isExecutingTools: true,
-                streamingContent: '',
-                streamingParticipantId: event.status.participantId || prev.streamingParticipantId,
-              }))
-            }
-
-            // Error
-            if (event.error) {
-              setState(prev => ({
-                ...prev,
-                error: event.error,
-                isStreaming: false,
-              }))
-              return
-            }
-
-            // Chain complete
-            if (event.chainComplete) {
-              setState(prev => ({
-                ...prev,
-                isStreaming: false,
-                streamingContent: '',
-              }))
-              return
-            }
-          } catch {
-            // Ignore parse errors
+            return
           }
+
+          // Status frames (tool execution) — clear intermediate content
+          // so the user sees a "working" indicator instead of stale text
+          case 'status':
+            currentContent = ''
+            setState(prev => ({
+              ...prev,
+              isExecutingTools: true,
+              streamingContent: '',
+            }))
+            return
+
+          // Error
+          case 'error': {
+            const message = frame.message
+            setState(prev => ({
+              ...prev,
+              error: message,
+              isStreaming: false,
+            }))
+            return true
+          }
+
+          // Chain complete
+          case 'chainComplete':
+            setState(prev => ({
+              ...prev,
+              isStreaming: false,
+              streamingContent: '',
+            }))
+            return true
+
+          default:
+            return
         }
-      }
+      })
+      if (outcome === 'stopped') return
 
       // Stream ended normally
       setState(prev => ({

@@ -25,7 +25,8 @@ import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast, showWarningToast } from '@/lib/toast'
-import type { AgentStreamEvent, AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
+import type { AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
+import type { AgentResultFrame } from '@/lib/chat/stream-frames'
 import { AgentRunProgress } from '@/components/agent-stream/AgentRunProgress'
 import { pickToolProfileId } from '@/components/agent-stream/pick-tool-profile'
 import { useAgentStreamRun } from '@/components/agent-stream/useAgentStreamRun'
@@ -74,8 +75,8 @@ interface DoneResult {
   designedBy: string
 }
 
-const readDone = (event: AgentStreamEvent): DoneResult | null => {
-  const proposal = event.proposal as WardrobeDesignResult | undefined
+const readDone = (frame: AgentResultFrame): DoneResult | null => {
+  const proposal = frame.result.proposal as WardrobeDesignResult | undefined
   if (!proposal || typeof proposal !== 'object' || !Array.isArray(proposal.items)) return null
   return {
     proposal: {
@@ -84,7 +85,7 @@ const readDone = (event: AgentStreamEvent): DoneResult | null => {
       reuse: Array.isArray(proposal.reuse) ? proposal.reuse : [],
       notes: typeof proposal.notes === 'string' ? proposal.notes : '',
     },
-    designedBy: [event.provider, event.modelName].filter((part) => typeof part === 'string' && part).join(' • '),
+    designedBy: [frame.provider, frame.modelName].filter((part) => typeof part === 'string' && part).join(' • '),
   }
 }
 

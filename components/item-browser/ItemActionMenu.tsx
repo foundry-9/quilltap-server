@@ -20,6 +20,12 @@
  * Choosing an entry closes the menu, puts focus back on the button (a dialog
  * the action opens restores focus there when it closes), then runs it.
  *
+ * An entry with `children` is a submenu, drilled into in place rather than
+ * flown out beside the menu (which a narrow dialog would clip): choosing it —
+ * or → on it — swaps the list for a *Back* entry and the children; ← or
+ * *Back* returns, with focus on the entry that opened it. Closing the menu
+ * forgets the level.
+ *
  * The button is a ⋮ by default; a `trigger` gives it visible content instead
  * (the Outfit Builder's "Reset…", a garment row's `+` slot picker), keeping
  * every menu behaviour above.
@@ -27,7 +33,7 @@
  * @module components/item-browser/ItemActionMenu
  */
 
-import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useFixedMenu } from '@/hooks/useFixedMenu'
 import { useClickOutside } from '@/hooks/useClickOutside'
 
@@ -35,10 +41,13 @@ export interface MenuEntry {
   /** Stable key; also the entry's `data-action`. */
   key: string
   label: ReactNode
-  onSelect: () => void
+  /** Runs when the entry is chosen. Not called for an entry with `children`. */
+  onSelect?: () => void
   disabled?: boolean
   /** Rendered in the destructive colour (Delete). */
   destructive?: boolean
+  /** A submenu: choosing the entry shows these in its place. */
+  children?: readonly MenuEntryLike[]
 }
 
 export type MenuEntryLike = MenuEntry | false | null | undefined
@@ -97,7 +106,13 @@ export function ItemActionMenu({
   const containerRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const { anchorRef, menuStyle, open, setOpen, close } = useFixedMenu(containerRef, room)
-  const items = presentEntries(entries)
+  const topItems = presentEntries(entries)
+  // The submenu being shown, by its parent's key; only meaningful while open.
+  const [submenuKey, setSubmenuKey] = useState<string | null>(null)
+  const parent = open && submenuKey ? topItems.find((e) => e.key === submenuKey && e.children) ?? null : null
+  const items = parent ? presentEntries(parent.children ?? []) : topItems
+  // Where focus lands when the list changes: an entry's key, or the first enabled one.
+  const focusKeyRef = useRef<string | null>(null)
 
   const closeAndRefocus = useCallback(() => {
     close()
@@ -106,12 +121,28 @@ export function ItemActionMenu({
 
   useClickOutside(containerRef, close, { enabled: open, onEscape: closeAndRefocus, escapeCapture: true })
 
-  // Opening the menu puts focus on its first enabled entry — without
+  const openSubmenu = (key: string): void => {
+    focusKeyRef.current = null
+    setSubmenuKey(key)
+  }
+  const leaveSubmenu = (): void => {
+    focusKeyRef.current = submenuKey
+    setSubmenuKey(null)
+  }
+
+  // Opening the menu (or changing its level) puts focus on its first enabled
+  // entry, or back on the entry a submenu was opened from — without
   // scrolling: the menu is fixed to the viewport, and a scroll the focus
   // provoked in an enclosing pane (a workspace tab) would close it again.
+  const level = parent?.key ?? null
   useEffect(() => {
-    if (open) enabledMenuItems(listRef.current)[0]?.focus({ preventScroll: true })
-  }, [open])
+    if (!open) return
+    const buttons = enabledMenuItems(listRef.current)
+    const wanted = focusKeyRef.current
+    focusKeyRef.current = null
+    const target = (wanted && buttons.find((b) => b.dataset.action === wanted)) || buttons[0]
+    target?.focus({ preventScroll: true })
+  }, [open, level])
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLUListElement>): void => {
     const buttons = enabledMenuItems(listRef.current)
@@ -122,7 +153,20 @@ export function ItemActionMenu({
     else if (event.key === 'ArrowUp') next = at < 0 ? buttons.length - 1 : (at - 1 + buttons.length) % buttons.length
     else if (event.key === 'Home') next = 0
     else if (event.key === 'End') next = buttons.length - 1
-    else if (event.key === 'Tab') {
+    else if (event.key === 'ArrowRight') {
+      const key = (document.activeElement as HTMLElement | null)?.dataset.action
+      if (!parent && key && topItems.some((e) => e.key === key && e.children && !e.disabled)) {
+        event.preventDefault()
+        openSubmenu(key)
+      }
+      return
+    } else if (event.key === 'ArrowLeft') {
+      if (parent) {
+        event.preventDefault()
+        leaveSubmenu()
+      }
+      return
+    } else if (event.key === 'Tab') {
       close()
       return
     }
@@ -131,7 +175,7 @@ export function ItemActionMenu({
     buttons[next].focus({ preventScroll: true })
   }
 
-  if (items.length === 0) return null
+  if (topItems.length === 0) return null
 
   return (
     <div className={containerClassName ? `relative ${containerClassName}` : 'relative'} ref={containerRef}>
@@ -144,10 +188,14 @@ export function ItemActionMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setSubmenuKey(null)
+          setOpen(!open)
+        }}
         onKeyDown={(e) => {
           if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault()
+            setSubmenuKey(null)
             setOpen(true)
           }
         }}
@@ -160,25 +208,60 @@ export function ItemActionMenu({
           style={menuStyle ?? undefined}
           className={`z-30 ${minWidthClass} rounded border qt-border-default qt-bg-popover shadow-md`}
         >
-          <ul ref={listRef} role="menu" aria-label={label} className="divide-y qt-border-default" onKeyDown={onMenuKeyDown}>
-            {items.map((entry) => (
-              <li key={entry.key} role="none">
+          <ul
+            ref={listRef}
+            role="menu"
+            aria-label={parent && typeof parent.label === 'string' ? parent.label : label}
+            className="divide-y qt-border-default"
+            onKeyDown={onMenuKeyDown}
+          >
+            {parent && (
+              <li role="none">
                 <button
                   type="button"
                   role="menuitem"
-                  data-action={entry.key}
+                  data-action="menu-back"
                   tabIndex={-1}
-                  disabled={entry.disabled}
-                  className={`${ENTRY_CLASS}${entry.destructive ? ' qt-text-destructive' : ''}`}
-                  onClick={() => {
-                    closeAndRefocus()
-                    entry.onSelect()
-                  }}
+                  className={`${ENTRY_CLASS} qt-text-secondary`}
+                  onClick={leaveSubmenu}
                 >
-                  {entry.label}
+                  <span aria-hidden="true">‹ </span>Back
                 </button>
               </li>
-            ))}
+            )}
+            {items.map((entry) => {
+              const hasSubmenu = !parent && presentEntries(entry.children ?? []).length > 0
+              return (
+                <li key={entry.key} role="none">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-action={entry.key}
+                    tabIndex={-1}
+                    disabled={entry.disabled}
+                    aria-haspopup={hasSubmenu ? 'menu' : undefined}
+                    className={`${ENTRY_CLASS}${entry.destructive ? ' qt-text-destructive' : ''}${hasSubmenu ? ' flex items-center justify-between gap-2' : ''}`}
+                    onClick={() => {
+                      if (hasSubmenu) {
+                        openSubmenu(entry.key)
+                        return
+                      }
+                      closeAndRefocus()
+                      entry.onSelect?.()
+                    }}
+                  >
+                    {hasSubmenu ? (
+                      <>
+                        <span>{entry.label}</span>
+                        <span aria-hidden="true">›</span>
+                      </>
+                    ) : (
+                      entry.label
+                    )}
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}

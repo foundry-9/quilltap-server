@@ -22,7 +22,7 @@ git diff --name-only "${LAST_TAG}"..HEAD -- '*.ts' '*.tsx' | grep -vE '__tests__
 ## Steps
 
 1. Read the changed modules and look for:
-   - **Duplication** — copy-pasted logic that should be a shared helper, base class, or the existing single source of truth. Watch especially for CLAUDE.md's known chokepoints (query keys in `lib/query/keys.ts`, tool Zod schemas as source of truth, memory-gate deletion path, `applyCharacterFieldUpdates`).
+   - **Duplication** — copy-pasted logic that should be a shared helper, base class, or the existing single source of truth. Watch especially for the known chokepoints in [docs/developer/rules/](../../docs/developer/rules/README.md) (query keys in `lib/query/keys.ts`, tool Zod schemas as source of truth, memory-gate deletion path, `applyCharacterFieldUpdates`).
    - **SRP violations** — functions/components doing several unrelated jobs; split them.
    - **Over-engineering (YAGNI)** — abstractions, options, or config with a single caller and no near-term second one.
    - **Leaky encapsulation** — reaching into another module's internals instead of its public surface.

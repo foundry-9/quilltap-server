@@ -2,82 +2,107 @@
 url: /settings?section=connection-profiles
 ---
 
-# The Courier
+# The Courier: Use Any LLM by Copy and Paste
 
 > **[Open this page in Quilltap](/settings?section=connection-profiles)**
 
-The Courier is Quilltap's manual transport — a connection profile that does not telephone any LLM provider on your behalf. Instead, when one of your characters comes due to speak, the Courier presents you with a tidy bundle of Markdown: everything Quilltap *would* have wired across the æther, neatly arranged so you may carry it, by hand, to whichever obliging engine you fancy. The reply you receive you simply paste back into Quilltap, and the parlour proceeds as if the message had arrived by ordinary post.
+The Courier is a way to use a language model (an LLM, the AI that writes a character's replies) without giving Quilltap an API key (a secret code that lets a program use a provider's service). Instead of calling a provider, Quilltap shows you the whole request as Markdown text. You copy it into any chat app you like, then paste the reply back. Quilltap treats the pasted text as the character's reply.
 
-It is, in short, for those occasions when you would rather not give Quilltap your house key — when you'd prefer to chaperone every conversation past the gate yourself.
+This is a kind of connection profile (a saved choice of provider, model and settings for a character). It is called a transport setting on the profile: **API** means Quilltap calls the provider itself, and **The Courier** means you carry the text by hand.
 
-## Why one might prefer The Courier
+## Why use The Courier
 
-- **No API key in this house, thank you.** Use any LLM you can paste into — Claude desktop, the ChatGPT web parlour, a stoic little local model in LM Studio, a friend's account, a free trial. Quilltap need never know.
-- **Bring your own ceremony.** If you prefer to read each prompt before it goes, edit it, redact it, route it through three different services and pick the best reply — The Courier hands you the reins.
-- **Models Quilltap has never heard of.** The Courier doesn't care which LLM you're using; it merely hands you a Markdown bundle. What you do with it is your own affair.
-- **A holiday for your API budget.** Free tiers, browser-only models, and "I already pay for a Pro subscription" are all serviceable destinations for a Courier.
+- You do not need an API key. You can use a chat app you already pay for, a free web chat, a model running on your own computer, or a friend's account.
+- You can read, edit or redact each prompt before it goes anywhere, or send the same prompt to several models and keep the best reply.
+- It works with any model Quilltap does not know about. Quilltap only produces text and takes text back.
 
-## Setting up a Courier profile
+The cost is effort. Every reply needs a copy and a paste, and the character cannot use any of Quilltap's tools.
 
-1. Open **Settings** (the gear icon), choose the **Connections** group, and open the **Providers** card.
-2. Open the card of any provider you already keep — or, once you have one Courier profile, **The Courier**'s own card at the foot of the list — and choose **+ Add → Connection profile**. (Or switch the Providers card to **By kind**, open **Connection Profiles**, and click **Add Connection Profile**; a link to this page lands you there directly.)
-3. At the top of the form, set **Transport** to **The Courier (manual / clipboard)**. The form will tighten its sleeves and present you with only the fields a Courier actually needs.
-4. Give the profile a **name** that reminds you which destination you intend to carry messages to ("Claude desktop courier", "ChatGPT o3 in the web parlour", "Friday's local Llama", etc.).
-5. In **Which LLM will you carry to?**, type whatever you like — it's purely informational. Quilltap doesn't validate or call it; the label appears on the placeholder bubble so future-you remembers which window to switch to.
-6. Tick **Set as default profile** if you want every new chat to lean on The Courier by default, or **Mark as cheap LLM** and choose it under **User Defined** on the Cheap LLM Settings card if you intend to use it for housekeeping tasks like memory extraction (be warned: every cheap LLM call will also pause for you to paste).
-7. Save.
+## Set up a Courier profile
 
-Once saved, the Courier profile appears on **The Courier**'s own card under *By provider* — apart from the providers who answer the telephone — wearing the Forge's badge, and in the full Connection Profiles list under *By kind*. Its settings — the transport, the destination label, and delta mode — are all in the connection-profile form; open the profile from either place to change them.
+1. Open **Settings** and choose the **Connections** group. Open the **Providers** card.
+2. Open the card of any provider you already have, or **The Courier** card at the bottom of the list if you already have a Courier profile. Click **+ Add** and choose **Connection profile**. Alternatively, switch the Providers card to **By kind**, open the **Connection Profiles** card and add a profile there.
+3. Set **Transport** to **The Courier (manual / clipboard)**. The form shrinks to the fields a Courier profile needs.
+4. Enter a **Name** that reminds you where you will paste, such as "Claude desktop courier" or "Local Llama".
+5. Under **Which LLM will you carry to? (informational)**, type the name of the model or app. It is only a label shown on the waiting message so you remember which window to use. Quilltap does not check it or call it.
+6. Choose the checkboxes you want:
+   - **Set as default profile** makes new chats use this profile.
+   - **Mark as cheap LLM (memory extraction, danger classification, etc.)** is available, but see "Housekeeping tasks" below before using it.
+   - **Delta mode after first turn** is on by default. See the delta mode section below.
+7. Save the profile.
 
-You can attach this profile to any character (per-character default in the character editor) or to any chat participant (in the Participants drawer of the Chat Sidebar of a Salon).
+You can attach the profile to a character in the character editor, or to one participant in a chat from the **Participants** drawer of the chat sidebar. You can use Courier characters and ordinary API-backed characters in the same chat.
 
-## Taking a Courier-bound turn
+The profile appears on **The Courier** card under **By provider**, and in the **Connection Profiles** list under **By kind**. To change its transport, label or delta mode, open the profile from either place. For other profile settings see [Connection Profiles](connection-profiles.md).
 
-When it is the Courier-attached character's turn to speak, the Salon pauses and presents a placeholder bubble in the character's seat:
+## Taking a Courier turn
 
-- The **bundle** appears as a fenced Markdown blob, complete with a **Copy prompt** button. One press whisks the entire bundle to your clipboard.
-- Any **attached files** referenced by prior messages are listed as download links, in case the destination LLM accepts attachments and you wish to bring them along by hand.
-- A **paste textarea** waits for the reply.
-- Two buttons: **Submit reply** carries the paste back into the parlour as the character's spoken turn; **Cancel turn** discards the whole affair and unpauses the chat without a word from the character.
+When it is a Courier character's turn to speak, the Salon pauses and shows a placeholder message in their seat.
 
-While the bubble waits, the chat is gently paused — Quilltap will not auto-fire the next character's turn until you either submit or cancel.
+1. Click **Copy prompt** to copy the whole request. The button shows **Copied** when it works.
+2. Open your chosen LLM app and paste it in.
+3. If the message lists **Referenced attachments**, download any you want to bring along and upload them in that app. Quilltap cannot pass images or files itself.
+4. When the LLM answers, copy its reply.
+5. In Quilltap, paste it under **Paste the reply from your LLM:** and click **Submit reply**. The text becomes the character's message.
 
-## What is — and isn't — in the bundle
+Click **Cancel turn** instead to drop the turn without any reply from the character. **Submit reply** stays disabled until you have pasted something.
 
-In the bundle you will find:
+While the message waits, the chat is paused. Quilltap does not start the next character's turn until you submit or cancel.
 
-- The full system message: the character's manifesto, identity, description, personality, pronouns, aliases, physical descriptions, example dialogues, the chat's roleplay template, project context, and any other instructions Quilltap would normally include.
-- The current **scene state** — who is present, what each present character is wearing — exactly as Quilltap's own staff (Aurora and the Commonplace Book) would whisper it.
-- Any **Commonplace Book** recall from memory for the responding character.
-- The **full conversation** so far, in role order, including system whispers and prior assistant turns.
-- A closing instruction telling the LLM whose turn it is and how to respond.
+## What is in the bundle
 
-You will **not** find:
+The bundle is the same request Quilltap would send to a provider, written as Markdown. It contains:
 
-- **Tools.** The Courier exposes none of Quilltap's tools, because the external LLM has no way to reach back into the parlour. Your character will not be able to update its wardrobe, search the help library, or modify documents during a Courier turn. (The external LLM may, of course, use whatever tools its own host happens to offer — Quilltap is none the wiser.)
-- **Images, in any LLM-readable form.** Attachments are listed as download links so you may save them locally and re-attach in your destination client if it supports the type. Pasting raw image bytes back into the reply is not supported; the reply text is what Quilltap persists.
-- **API keys, base URLs, secrets.** The Courier has none of these.
+- The full system message: the character's identity, personality, pronouns, descriptions, example dialogue, the chat's roleplay template, project context and other standing instructions.
+- The current scene state: who is present and what each character is wearing.
+- Memories recalled from the Commonplace Book (the character's long-term memory) for the responding character.
+- The whole conversation so far, in order, including system messages and earlier replies.
+- A closing instruction saying whose turn it is and how to answer.
 
-## Delta mode (and the full-context fallback)
+It does not contain:
 
-By default, a Courier profile arrives in **delta mode**. The first time a character takes a Courier turn in a given chat, you'll receive the full bundle as described above. From the second turn onward, however, Quilltap notices that your desktop LLM has been keeping its own conversation and elects to travel light: you'll be handed only what is *new* since the last reply — the new user message, any Aurora wardrobe whispers, fresh Commonplace Book recall, the Librarian's announcements, and so forth. The system prompt is omitted, since the LLM already knows who it is.
+- **Tools.** The outside LLM cannot reach back into Quilltap, so during a Courier turn the character cannot change clothes, search the help pages, edit documents or roll dice. Any tools the outside app has of its own are separate.
+- **Images and files as such.** Attachments are listed as download links only. Pasting image data back is not supported. Only the reply text is saved.
+- **API keys or secrets.** A Courier profile has none.
 
-This makes for a markedly shorter bundle on every subsequent turn — particularly welcome for long roleplay scenes where the full prompt would otherwise grow to fortune-teller proportions.
+Token usage is not recorded for Courier turns, because Quilltap has no usage numbers to read.
 
-Should your destination LLM lose the thread — a new conversation in the desktop client, an app restart, a switch from Claude to ChatGPT mid-scene — the bubble offers a graceful pivot: the **Use full context** button in the prompt toolbar swaps the displayed bundle to the full version (which Quilltap obligingly kept on hand). Copy that instead, paste it in, and the LLM is restored to its full briefing.
+## Delta mode
 
-To disable delta mode altogether — perhaps because you switch between clients on every turn — uncheck **Delta mode after first turn** when editing the Courier profile (open it from its provider's card, or from Connection Profiles under *By kind*). Every turn will then arrive as a full bundle.
+By default a Courier profile uses delta mode. The first time a character takes a Courier turn in a chat, you get the full bundle. From the second turn on, you get only what is new since the last reply: the new message and any fresh scene updates or memory recall. The system prompt is left out, because the outside LLM already has it in its own conversation. This makes later bundles much shorter, which helps in long chats.
 
-## Some practical notes
+If the outside LLM loses the thread, for example you opened a new conversation, restarted the app or switched to another model, click **Use full context** at the top of the waiting message (it appears only on a delta bundle). It swaps the shown bundle for the full one. Copy that and paste it so the LLM is fully briefed again. A button then offers **Use delta** to switch back.
 
-- **Don't paste tool calls.** The Courier hasn't told the LLM about Quilltap's tools, so the reply ought to be plain Markdown prose. If you do find yourself pasting JSON, take a moment first; it isn't going anywhere helpful.
-- **Reloading is safe.** A pending Courier turn is persisted to the chat — close the tab, reload, come back tomorrow — the bundle and the paste-back textarea will be waiting just where you left them.
-- **Multi-character chats.** If several participants share a Courier profile, each one's turn will pause for its own paste-back in sequence. You can also mix Courier-bound and ordinary API-bound characters in the same chat.
-- **Memory extraction and danger classification** still fire on Courier turns. If your cheap LLM is itself a Courier profile, you will be asked to paste those, too — most users will prefer a real API-backed profile for the cheap-LLM slot.
-- **Token tracking** is naturally absent. The Courier has no usage numbers to record.
+If you move between apps or conversations on every turn, open the profile and untick **Delta mode after first turn**. Every turn will then be a full bundle.
+
+## Housekeeping tasks
+
+Quilltap also calls a model for background jobs such as extracting memories and classifying content. If a Courier profile is chosen for these, you will be asked to paste for each one. Most people should choose an API-backed profile for these tasks. Open **Settings**, go to the **Connections** group, open the **Cheap LLM Settings** card and choose **User Defined** to pick the profile. See [Connection Profiles](connection-profiles.md).
+
+A Courier profile also cannot be used as the uncensored fallback in The Concierge. See [The Concierge](the-concierge.md).
+
+## Common questions
+
+**I closed the tab with a turn waiting. Is it lost?** No. A waiting Courier turn is saved with the chat. Reload or come back later and the bundle and paste box are where you left them.
+
+**The pasted reply contains JSON or tool calls.** Quilltap did not tell the outside LLM about any tools. The reply should be plain prose. Ask the LLM to answer again in plain text, or edit the reply before submitting.
+
+**The reply looks wrong or the LLM acts as if it doesn't know the story.** You are probably in delta mode and the conversation in the outside app is not the one you started. Click **Use full context** and paste the full bundle.
+
+**Several characters use the same Courier profile.** Each character's turn pauses in turn for its own paste.
+
+**I can't find the Courier setting.** It lives on the connection profile form, as the **Transport** menu at the top. There is no separate Courier page in Settings.
+
+**Memories are not being extracted.** Memory extraction runs after a turn using your cheap LLM profile. If that profile is a Courier profile, it will wait for a paste. Choose an API profile.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=connection-profiles")`
+
+## Related Pages
+
+- [Connection Profiles](connection-profiles.md) — All profile settings
+- [Chat Sidebar](chat-participants.md) — Assign a profile to one participant
+- [The Concierge](the-concierge.md) — Refusal handling and fallbacks

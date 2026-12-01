@@ -13,6 +13,8 @@ import { moveDatabaseDocument, DatabaseStoreError } from '@/lib/mount-index/data
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { statDocument } from './read';
 import { afterDocumentWrite } from './write';
 
@@ -107,7 +109,7 @@ export function computeRenameTarget(currentFilePath: string, newTitle: string): 
 
 /** Where a move landed, as the sweep needs it. */
 interface SweepStore {
-  /** The scope and store name the caller addressed the file through. */
+  /** The scope and store reference the caller addressed the file through. */
   scope: string;
   mountPoint: string | null | undefined;
   /**
@@ -122,27 +124,22 @@ interface SweepStore {
 /**
  * Decide, row by row, whether a `chat_documents` row addresses the store a
  * move happened in. With the store's id in hand, a row's own address is
- * resolved to a store id and compared: a `document_store` row by its store
- * name, a `project` row through its chat's project's official store — so a
- * `project` row from another project's chat is not swept just because it too
- * says `project`. `general` is a filesystem directory with no store id and
- * matches literally, as does every row when the caller has no store id.
- * Lookups are cached for one sweep.
+ * resolved to a store id and compared: a `document_store` row by the store
+ * reference it holds (the store's id, or in an older row its name —
+ * `matchStoreRef`), a `project` row through its chat's project's official
+ * store — so a `project` row from another project's chat is not swept just
+ * because it too says `project`. `general` is a filesystem directory with no
+ * store id and matches literally, as does every row when the caller has no
+ * store id. Lookups are cached for one sweep.
  */
 function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
   const callerMount = store.mountPoint ?? null;
-  const byName = new Map<string, Promise<string | null>>();
   const byChat = new Map<string, Promise<string | null>>();
+  let allStores: Promise<DocMountPoint[]> | null = null;
 
-  const storeIdForName = (name: string) => {
-    const key = name.trim().toLowerCase();
-    let pending = byName.get(key);
-    if (!pending) {
-      pending = repos.docMountPoints.findByName(name)
-        .then(matches => (matches.length === 1 ? matches[0].id : null));
-      byName.set(key, pending);
-    }
-    return pending;
+  const storeIdForRef = async (ref: string): Promise<string | null> => {
+    allStores ??= repos.docMountPoints.findAll();
+    return matchStoreRef(ref, await allStores)?.store.id ?? null;
   };
 
   const storeIdForChatProject = (chatId: string) => {
@@ -164,7 +161,7 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
     if (!store.mountPointId || row.scope === 'general') return literal;
     if (row.scope === 'document_store' && row.mountPoint) {
       if (literal || row.mountPoint === store.mountPointId) return true;
-      return (await storeIdForName(row.mountPoint)) === store.mountPointId;
+      return (await storeIdForRef(row.mountPoint)) === store.mountPointId;
     }
     if (row.scope === 'project') {
       return (await storeIdForChatProject(row.chatId)) === store.mountPointId;
@@ -183,7 +180,7 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
  * so a tracking failure is logged and never thrown. Returns how many rows
  * moved.
  *
- * `mountPoint` is the store name the caller addressed — the resolved store's
+ * `mountPoint` is the store the caller addressed — the resolved store's id or
  * name, never a caller's `self` (bug 256).
  */
 export async function sweepChatDocumentsAfterMove(

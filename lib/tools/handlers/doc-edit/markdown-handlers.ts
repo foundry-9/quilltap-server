@@ -36,6 +36,7 @@ import {
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
+  managedFieldNoteFor,
   publishedMountPoint,
 } from './shared';
 
@@ -90,7 +91,7 @@ export async function handleReadFrontmatter(
   return {
     success: true,
     result,
-    formattedText: `Frontmatter from ${input.path}:\n\n${JSON.stringify(frontmatter, null, 2)}`,
+    formattedText: `Frontmatter from ${input.path}:\n\n${JSON.stringify(frontmatter, null, 2)}` + (await managedFieldNoteFor(resolved, context, 'read')),
   };
 }
 
@@ -148,7 +149,7 @@ export async function handleUpdateFrontmatter(
   return {
     success: true,
     result,
-    formattedText: `${action} frontmatter in ${input.path} (${keyCount} keys, mtime: ${mtime})`,
+    formattedText: `${action} frontmatter in ${input.path} (${keyCount} keys, mtime: ${mtime})` + (await managedFieldNoteFor(resolved, context, 'write')),
   };
 }
 
@@ -194,7 +195,7 @@ export async function handleReadHeading(
     return {
       success: true,
       result,
-      formattedText: `Content under "${'#'.repeat(heading.level)} ${heading.text}" in ${input.path}:\n\n${sectionContent}`,
+      formattedText: `Content under "${'#'.repeat(heading.level)} ${heading.text}" in ${input.path}:\n\n${sectionContent}` + (await managedFieldNoteFor(resolved, context, 'read')),
     };
   } catch (error) {
     return {
@@ -264,7 +265,7 @@ export async function handleUpdateHeading(
     return {
       success: true,
       result,
-      formattedText: `Updated content under "${'#'.repeat(heading.level)} ${heading.text}" in ${input.path} (mtime: ${mtime}). Note: your previous read of this file is now stale.`,
+      formattedText: `Updated content under "${'#'.repeat(heading.level)} ${heading.text}" in ${input.path} (mtime: ${mtime}). Note: your previous read of this file is now stale.` + (await managedFieldNoteFor(resolved, context, 'write')),
     };
   } catch (error) {
     return {

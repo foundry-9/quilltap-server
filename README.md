@@ -8,13 +8,13 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-4.14.1-green.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-4.15.0-green.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
 
 <p align="center">
-  <img src="https://quilltap.ai/images/welcome-to-quilltap-2-8.png" alt="Welcome to Quilltap" />
+  <img src="https://quilltap.ai/images/welcome-to-quilltap-5-0.png" alt="Welcome to Quilltap" />
 </p>
 
 **Website:** [quilltap.ai](https://quilltap.ai) · **Discord:** [Join us](https://discord.gg/fnTPEZDE4) · **Docker:** [foundry9/quilltap](https://hub.docker.com/r/foundry9/quilltap)
@@ -90,7 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/foundry-9/quilltap-server/refs/head
 irm https://raw.githubusercontent.com/foundry-9/quilltap-server/refs/heads/main/scripts/start-quilltap.ps1 | iex
 ```
 
-The scripts auto-detect your platform, set the correct data directory, find local services like Ollama and forward their ports into the container, and bind any filesystem or Obsidian document stores you've set up at their own host paths. (A store added after the container exists needs `--recreate`; the script will tell you.)
+The scripts auto-detect your platform, set the correct data directory, and bind any filesystem or Obsidian document stores you've set up at their own host paths. (A store added after the container exists needs `--recreate`; the script will tell you.)
 
 Or run directly:
 

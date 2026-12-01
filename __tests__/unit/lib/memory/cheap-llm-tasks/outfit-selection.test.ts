@@ -114,7 +114,7 @@ describe('chooseLLMOutfit — response parsing', () => {
   it('would not accept an archived garment even if one leaked into the pool', async () => {
     // Belt-and-braces: pool membership is by id, so a leaked archived item
     // WOULD be accepted here. This case documents that the pool is the only
-    // guard — which is why the filtering lives in `mergeWearablePool` and is
+    // guard — which is why the filtering lives in the wearable pool (`pool.wearable()`) and is
     // pinned end-to-end in `__tests__/unit/lib/wardrobe/archived-never-auditions.test.ts`.
     const leaked = [item('shelved-cape', ['top'], { archivedAt: '2026-02-01T00:00:00.000Z' })];
     const parse = await parserFor(leaked);

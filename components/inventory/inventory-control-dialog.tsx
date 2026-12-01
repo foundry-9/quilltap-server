@@ -17,7 +17,7 @@
  * @module components/inventory/inventory-control-dialog
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { useInventoryDialog } from '@/components/providers/inventory-dialog-provider'
@@ -25,6 +25,7 @@ import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 import { containerOfOrigin, type InventoryContainer } from '@/lib/inventory/container'
+import { inventoryDisplayName } from '@/lib/inventory/resolve'
 import { InventoryRequestError, useChatInventory } from '@/lib/hooks/use-inventory'
 import { InventoryBrowser } from './InventoryBrowser'
 import { CarryingNowPane } from './CarryingNowPane'
@@ -139,6 +140,33 @@ function InventoryControlDialogInner({ initialContainer, chatId, projectId, onCl
     [characterId, chat, requestAlert],
   )
 
+  // Everyone else seated in the chat, by name: who an own object may be handed to.
+  const seated = chat.seatedCharacterIds
+  const recipients = useMemo(
+    () =>
+      characterId
+        ? seated
+            .filter((id) => id !== characterId)
+            .map((id) => ({ id, name: catalogue.characters.find((c) => c.id === id)?.name ?? '' }))
+            .filter((r) => r.name)
+            .sort((a, b) => a.name.localeCompare(b.name))
+        : [],
+    [seated, characterId, catalogue.characters],
+  )
+
+  const give = useCallback(
+    async (item: ResolvedInventoryItem, recipient: { id: string; name: string }) => {
+      if (!characterId) return
+      try {
+        await chat.give(characterId, item.id, recipient.id)
+        showSuccessToast(`${characterName} has handed ${inventoryDisplayName(item)} to ${recipient.name}`)
+      } catch (error) {
+        showErrorToast(describeInventoryRefusal(error, 'The object would not change hands'))
+      }
+    },
+    [characterId, characterName, chat],
+  )
+
   const reset = useCallback(async () => {
     if (!characterId) return
     if (!(await requestConfirmation(`Put back everything ${characterName} carries here and start again from their equipped-by-default objects?`))) return
@@ -174,6 +202,7 @@ function InventoryControlDialogInner({ initialContainer, chatId, projectId, onCl
                 }
               : undefined
           }
+          give={inChat && recipients.length > 0 ? { recipients, onGive: (item, recipient) => void give(item, recipient) } : undefined}
         />
         {inChat && (
           <CarryingNowPane

@@ -1,0 +1,336 @@
+/**
+ * @jest-environment node
+ *
+ * Refactor 4.13 — one delete path for the mount index. Every way a file
+ * leaves a store goes through `removeLinkTx` / `removeLinksTx`
+ * (`doc-mount-file-links.repository.ts`): the link's chunks go explicitly,
+ * a hard-link group left with one member is dissolved, the content row and
+ * its payload are collected only when no link is left, and the mount's chunk
+ * cache is dropped.
+ *
+ * The tables are the ones the repositories mint lazily from their Zod schemas
+ * (`generateDDL`), which carry no foreign keys — the shape fresh installs have
+ * (#189). Nothing here may lean on a cascade.
+ *
+ * Covers:
+ *   - removing a chunked document leaves no chunk rows (#189);
+ *   - two stores share a file; emptying one leaves the other readable (#191);
+ *   - `doc_delete_blob` drops the blob's chunks, dissolves a link group of
+ *     one and invalidates the mount, and refuses a document path.
+ */
+
+import path from 'path';
+import { createHash, randomUUID } from 'crypto';
+
+// Load the real binding by ABSOLUTE root path (see TESTING_GUIDE.md).
+const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
+
+const mockInvalidateMountPoint = jest.fn();
+jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
+  invalidateMountPoint: (...args: unknown[]) => mockInvalidateMountPoint(...args),
+  invalidateAll: jest.fn(),
+  getChunksForMountPoints: jest.fn(),
+  getStats: jest.fn(),
+}));
+
+jest.mock('@/lib/doc-edit', () => {
+  const actual = jest.requireActual('@/lib/doc-edit') as Record<string, unknown>;
+  return {
+    ...actual,
+    getAccessibleMountPoints: jest.fn(),
+    resolveMountPointRef: jest.fn(async (ref: string) => ref),
+  };
+});
+
+jest.mock('@/lib/tools/handlers/doc-edit/shared', () => {
+  const actual = jest.requireActual('@/lib/tools/handlers/doc-edit/shared') as Record<string, unknown>;
+  return {
+    ...actual,
+    collectPeerCharacterIdsForReads: jest.fn(async () => []),
+    actingCharacterIsOpaqueToVaults: jest.fn(async () => false),
+    assertWriteDoesNotTargetPeerVault: jest.fn(async () => undefined),
+    resolveActorOrigin: jest.fn(async () => undefined),
+    docStoreUriFor: jest.fn(async () => 'qtap://Lore/x'),
+  };
+});
+
+jest.mock('@/lib/services/librarian-notifications/writer', () => ({
+  postLibrarianDeleteAnnouncement: jest.fn(),
+  postLibrarianBlobWriteAnnouncement: jest.fn(),
+}));
+
+import { logger } from '@/lib/logger';
+import { getRepositories } from '@/lib/repositories/factory';
+import { getAccessibleMountPoints } from '@/lib/doc-edit';
+import {
+  DocMountFileLinksRepository,
+  removeLinkTx,
+  removeLinksTx,
+} from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
+import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
+import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
+import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
+import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
+import { deleteStoreCascade, emptyStore } from '@/lib/mount-index/delete-store-cascade';
+import { handleDeleteBlob } from '@/lib/tools/handlers/doc-edit/blob-handlers';
+
+const sha = (s: string) => createHash('sha256').update(s, 'utf-8').digest('hex');
+
+const SHARED = '# Lore\nThe same words, in two stores.';
+const MP_A = randomUUID();
+const MP_B = randomUUID();
+const PNG = Buffer.from('not really a png, but bytes all the same');
+
+let db: any;
+let links: DocMountFileLinksRepository;
+let blobs: DocMountBlobsRepository;
+let documents: DocMountDocumentsRepository;
+
+async function writeDoc(mountPointId: string, relativePath: string, content: string) {
+  const { link } = await links.linkDocumentContent({
+    mountPointId,
+    relativePath,
+    fileName: path.posix.basename(relativePath),
+    folderId: null,
+    fileType: 'markdown',
+    content,
+    contentSha256: sha(content),
+    plainTextLength: content.length,
+    fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
+  });
+  return link;
+}
+
+async function writeBlob(mountPointId: string, relativePath: string, data: Buffer = PNG) {
+  const { link } = await links.linkBlobContent({
+    mountPointId,
+    relativePath,
+    fileName: path.posix.basename(relativePath),
+    folderId: null,
+    originalFileName: path.posix.basename(relativePath),
+    originalMimeType: 'application/octet-stream',
+    storedMimeType: 'application/octet-stream',
+    sha256: createHash('sha256').update(data).digest('hex'),
+    data,
+    normalizeImages: false,
+  });
+  return link;
+}
+
+function addChunk(linkId: string, mountPointId: string): string {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO doc_mount_chunks (id, linkId, mountPointId, chunkIndex, content, tokenCount, embedding, createdAt, updatedAt)
+     VALUES (?, ?, ?, 0, 'chunk text', 2, ?, ?, ?)`
+  ).run(id, linkId, mountPointId, Buffer.from([1, 2, 3, 4]), now, now);
+  return id;
+}
+
+const count = (sql: string, ...params: unknown[]): number =>
+  (db.prepare(`SELECT COUNT(*) AS c FROM ${sql}`).get(...params) as { c: number }).c;
+
+function contentOf(linkId: string): string | undefined {
+  const row = db.prepare(
+    `SELECT d.content AS content FROM doc_mount_file_links l
+     JOIN doc_mount_documents d ON d.fileId = l.fileId
+     WHERE l.id = ?`
+  ).get(linkId) as { content: string } | undefined;
+  return row?.content;
+}
+
+const groupOf = (linkId: string): string | null =>
+  (db.prepare('SELECT linkGroupId FROM doc_mount_file_links WHERE id = ?').get(linkId) as { linkGroupId: string | null }).linkGroupId;
+
+beforeEach(async () => {
+  jest.spyOn(logger, 'warn').mockImplementation(() => {});
+  jest.spyOn(logger, 'debug').mockImplementation(() => {});
+  jest.spyOn(logger, 'info').mockImplementation(() => {});
+  mockInvalidateMountPoint.mockClear();
+
+  db = new Database(':memory:');
+  (globalThis as Record<string, unknown>).__quilltapMountIndexDatabase = db;
+  (globalThis as Record<string, unknown>).__quilltapMountIndexDegraded = false;
+
+  links = new DocMountFileLinksRepository();
+  blobs = new DocMountBlobsRepository();
+  documents = new DocMountDocumentsRepository();
+  await new DocMountFilesRepository().findBySha256('seed');
+  await new DocMountFoldersRepository().findByMountPointId('seed');
+  await documents.findByFileId('seed');
+  await new DocMountChunksRepository().findByLinkId('seed');
+  await blobs.findByFileId('seed');
+  await links.findByMountPointId('seed');
+
+  jest.mocked(getRepositories).mockReturnValue({
+    docMountFileLinks: links,
+    docMountBlobs: blobs,
+    docMountDocuments: documents,
+    // The managed-file gates ask whose store this is; here, no one's.
+    characters: { findByStorePointerRaw: async () => null },
+    projects: { findByStorePointerRaw: async () => null },
+    groups: { findByStorePointerRaw: async () => null },
+  } as never);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  try { db.close(); } catch { /* ignore */ }
+  (globalThis as Record<string, unknown>).__quilltapMountIndexDatabase = undefined;
+});
+
+describe('removeLinkTx — the one way a link leaves', () => {
+  it('the generated tables carry no foreign keys (the precondition)', () => {
+    expect(db.prepare('PRAGMA foreign_key_list(doc_mount_chunks)').all()).toEqual([]);
+    expect(db.prepare('PRAGMA foreign_key_list(doc_mount_file_links)').all()).toEqual([]);
+  });
+
+  it('drops the chunks, the link and the content of a chunked document (#189)', async () => {
+    const link = await writeDoc(MP_A, 'gone.md', '# Gone');
+    addChunk(link.id, MP_A);
+    addChunk(link.id, MP_A);
+
+    const removed = db.transaction(() => removeLinkTx(db, link.id))();
+
+    expect(removed).toEqual({ fileId: link.fileId, fileCollected: true, mountPointId: MP_A });
+    expect(count('doc_mount_chunks')).toBe(0);
+    expect(count('doc_mount_file_links')).toBe(0);
+    expect(count('doc_mount_files')).toBe(0);
+    expect(count('doc_mount_documents')).toBe(0);
+  });
+
+  it('answers null for a link that is not there', () => {
+    expect(db.transaction(() => removeLinkTx(db, 'no-such-link'))()).toBeNull();
+  });
+
+  it('dissolves a hard-link group left with one member', async () => {
+    const a = await writeDoc(MP_A, 'a.md', SHARED);
+    const b = await writeDoc(MP_B, 'b.md', SHARED);
+    await links.bindLinkGroup(a.id, b.id);
+    expect(groupOf(b.id)).not.toBeNull();
+
+    const removed = db.transaction(() => removeLinkTx(db, a.id))();
+
+    expect(removed?.fileCollected).toBe(false);
+    expect(groupOf(b.id)).toBeNull();
+    expect(contentOf(b.id)).toBe(SHARED);
+  });
+
+  it('removeLinksTx removes several links and reports each mount touched', async () => {
+    const a = await writeDoc(MP_A, 'one.md', '# One');
+    const b = await writeDoc(MP_B, 'two.md', '# Two');
+    addChunk(a.id, MP_A);
+    addChunk(b.id, MP_B);
+
+    const removed = db.transaction(() => removeLinksTx(db, [a.id, b.id, 'missing']))();
+
+    expect(removed.map(r => r.mountPointId).sort()).toEqual([MP_A, MP_B].sort());
+    expect(removed.every(r => r.fileCollected)).toBe(true);
+    expect(count('doc_mount_chunks')).toBe(0);
+    expect(count('doc_mount_files')).toBe(0);
+  });
+
+  it('deleteWithGC runs it and invalidates the mount', async () => {
+    const link = await writeDoc(MP_A, 'gone.md', '# Gone');
+    addChunk(link.id, MP_A);
+    mockInvalidateMountPoint.mockClear();
+
+    expect(await links.deleteWithGC(link.id)).toEqual({ fileId: link.fileId, fileGC: true });
+
+    expect(count('doc_mount_chunks')).toBe(0);
+    expect(mockInvalidateMountPoint).toHaveBeenCalledWith(MP_A);
+  });
+});
+
+describe('emptying a store keeps content another store links (#191)', () => {
+  async function seedShared() {
+    const a = await writeDoc(MP_A, 'lore.md', SHARED);
+    const b = await writeDoc(MP_B, 'lore.md', SHARED);
+    expect(a.fileId).toBe(b.fileId);
+    addChunk(a.id, MP_A);
+    addChunk(b.id, MP_B);
+    const solo = await writeDoc(MP_A, 'solo.md', '# Mine alone');
+    addChunk(solo.id, MP_A);
+    // A chunk whose mountPointId names this store but whose link is gone.
+    addChunk(randomUUID(), MP_A);
+    return { a, b, solo };
+  }
+
+  it('emptyStore drops this store\'s links, chunks and exclusive content only', async () => {
+    const { a, b, solo } = await seedShared();
+    mockInvalidateMountPoint.mockClear();
+
+    const cleared = emptyStore(MP_A);
+
+    expect(cleared.links).toBe(2);
+    expect(cleared.chunks).toBe(3);
+    expect(count('doc_mount_file_links WHERE mountPointId = ?', MP_A)).toBe(0);
+    expect(count('doc_mount_chunks WHERE mountPointId = ?', MP_A)).toBe(0);
+    expect(count('doc_mount_files WHERE id = ?', solo.fileId)).toBe(0);
+    expect(count('doc_mount_documents WHERE fileId = ?', solo.fileId)).toBe(0);
+    expect(count('doc_mount_files WHERE id = ?', a.fileId)).toBe(1);
+    expect(contentOf(b.id)).toBe(SHARED);
+    expect(count('doc_mount_chunks WHERE linkId = ?', b.id)).toBe(1);
+    expect(mockInvalidateMountPoint).toHaveBeenCalledWith(MP_A);
+  });
+
+  it('the store cascade leaves the other store readable', async () => {
+    const { b } = await seedShared();
+
+    deleteStoreCascade(MP_A);
+
+    expect(contentOf(b.id)).toBe(SHARED);
+    expect(count('doc_mount_chunks WHERE linkId = ?', b.id)).toBe(1);
+    expect(count('doc_mount_chunks WHERE mountPointId = ?', MP_A)).toBe(0);
+  });
+});
+
+describe('doc_delete_blob goes through the one delete path', () => {
+  const STORE = { id: MP_A, name: 'Lore', mountType: 'database' };
+  const ctx = { userId: 'u1', chatId: 'chat-1', characterId: 'c1', projectId: 'p1' };
+
+  beforeEach(() => {
+    jest.mocked(getAccessibleMountPoints).mockResolvedValue([STORE] as never);
+  });
+
+  it('drops the blob\'s chunks, dissolves its group of one and invalidates the mount', async () => {
+    const blob = await writeBlob(MP_A, 'images/Map.bin');
+    const twin = await writeBlob(MP_B, 'images/Map.bin');
+    await links.bindLinkGroup(blob.id, twin.id);
+    addChunk(blob.id, MP_A);
+    mockInvalidateMountPoint.mockClear();
+
+    // A different casing than the stored path still names the same blob.
+    const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'images/map.bin' }, ctx);
+
+    expect(result.success).toBe(true);
+    expect(count('doc_mount_file_links WHERE id = ?', blob.id)).toBe(0);
+    expect(count('doc_mount_chunks WHERE linkId = ?', blob.id)).toBe(0);
+    expect(groupOf(twin.id)).toBeNull();
+    expect(await blobs.readDataByFileId(twin.fileId)).toEqual(PNG);
+    expect(mockInvalidateMountPoint).toHaveBeenCalledWith(MP_A);
+  });
+
+  it('collects the blob bytes when its last link goes', async () => {
+    const blob = await writeBlob(MP_A, 'images/solo.bin');
+
+    const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'images/solo.bin' }, ctx);
+
+    expect(result.success).toBe(true);
+    expect(count('doc_mount_files WHERE id = ?', blob.fileId)).toBe(0);
+    expect(count('doc_mount_blobs WHERE fileId = ?', blob.fileId)).toBe(0);
+  });
+
+  it('refuses a document path and deletes nothing', async () => {
+    const doc = await writeDoc(MP_A, 'Notes/a.md', '# A note');
+    addChunk(doc.id, MP_A);
+
+    const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'Notes/a.md' }, ctx);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/is a document.*doc_delete_file/);
+    expect(contentOf(doc.id)).toBe('# A note');
+    expect(count('doc_mount_chunks WHERE linkId = ?', doc.id)).toBe(1);
+  });
+});

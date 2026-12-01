@@ -61,8 +61,13 @@ export interface PendingIntervention {
   snapshot: RunSnapshot;
   draw: RecordedDraw;
   baseline: CustomToolRunResult;
-  /** The original answer, then one per Re-ask. The last is the answer in use. */
+  /** The original answer, then one per Re-ask. The last is the answer in use. Empty when the run posed none. */
   consults: LlmConsultResult[];
+  /**
+   * The seat that ran the tool (null when there was none), so a Re-ask of a
+   * researched consult reads the conversation the way the run's own did.
+   */
+  callerParticipantId: string | null;
 }
 
 interface Entry {

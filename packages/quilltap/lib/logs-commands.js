@@ -71,6 +71,17 @@ function colorizeLogLine(line) {
   return `${color}${line}${RESET}`;
 }
 
+const DEFAULT_TAIL = 100;
+
+/**
+ * Parse a --tail value. 0 is a real answer (the whole file), so only a value
+ * that is not a non-negative integer falls back to the default (issue #361).
+ */
+function parseTail(value) {
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) || n < 0 ? DEFAULT_TAIL : n;
+}
+
 /**
  * Parse command-line arguments for the logs command.
  */
@@ -80,7 +91,7 @@ function parseFlags(args) {
     instance: '',
     passphrase: '',
     stream: 'combined',
-    tail: 100,
+    tail: DEFAULT_TAIL,
     follow: false,
     grep: '',
     help: false,
@@ -102,7 +113,7 @@ function parseFlags(args) {
     } else if (arg === '--stream') {
       flags.stream = args[++i];
     } else if (arg === '--tail') {
-      flags.tail = parseInt(args[++i], 10) || 100;
+      flags.tail = parseTail(args[++i]);
     } else if (arg === '--grep') {
       flags.grep = args[++i];
     }
@@ -380,4 +391,5 @@ async function logsCommand(args) {
 
 module.exports = {
   logsCommand,
+  parseFlags,
 };

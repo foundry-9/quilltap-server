@@ -6,46 +6,77 @@ url: /settings?section=memory-regenerate
 
 > **[Open this page in Quilltap](/settings?section=memory-regenerate)**
 
-Every so often, a thoughtful proprietor finds themselves staring at the Commonplace Book and wishing — wistfully, regretfully — that the whole charming clutter could be reshelved from scratch. Perhaps the extraction LLM has grown more discerning since the early entries were inscribed; perhaps the gate has been recalibrated; perhaps a small tide of duplicates has washed in from a long-running chat and refused to leave. *Regenerate Memories* is the brass lever that does precisely that: it sweeps every chat-derived memory off the shelves and writes the room afresh, with the current pipeline doing the writing.
+The Commonplace Book is Quilltap's name for a character's long-term memory: short notes that Quilltap writes after each exchange and recalls in later chats. **Regenerate Memories** deletes the memories that came from your chats and writes them again from the chat history, using the extraction pipeline as it works today. Use it when you want old memories rebuilt under new rules. Be aware that it is slow, it calls a language model for every turn of every chat, and it cannot be undone.
 
-It is, by design, a deliberate choice. The button waits behind a confirmation; the work itself runs in the background while you carry on with whatever you were doing.
+## Where to find it
 
-## What It Does
+1. Open **Settings** and go to the **Context & Memory** group.
+2. Scroll below the **Advanced** divider to the **Regenerate Memories** card.
 
-When you press the lever — and confirm — these things happen, in order, for every conversation in the instance:
+To rebuild only one chat, use **Re-extract Memories** instead (see "Rebuilding just one chat" below).
 
-1. **The chat's memories are wiped.** Every Commonplace Book entry tied to that chat is deleted, and its trace is removed from the character's vector store so it cannot resurface in semantic searches.
-2. **The chat is broken back into turns.** Each user message marks the opening of a turn; the assistant replies that follow it, up to the next user message, are the body. The character's greeting, before the first user message, is a turn of its own (and a greeting-only chat is just that one turn), and in an autonomous room — where no user ever speaks — each character's contribution is a turn of its own, exactly as the room recorded them live.
-3. **One extraction job is enqueued per turn.** The current pipeline, with whatever gates and importance signals are presently in force, runs against each turn and writes new entries. The hourly extraction limit, if you have switched it on, does not apply to a rebuild.
-4. **Observations of other characters are gathered again in one sweep.** Under the default extraction setting most of what a character notices about the others in a conversation is collected over stretches of conversation rather than turn by turn (see [Memory Consolidation](memory-maintenance.md#memories-about-others)). The regenerate resets that bookmark for the chat and queues one pass over the whole conversation, read sixty messages at a time from the first page to the last, so those observations are rebuilt along with everything else — the early chapters every bit as thoroughly as the latest.
+## What it does
 
-5. **The episodes are written again from the first page.** The chat's *episodes* — the dated narratives the Book composes as the Librarian folds a chapter away (see [Episodic Memory](episodic-memory.md)) — go out with the wipe, so the Book also sets its episode bookmark back to the beginning and queues one pass over every page the Librarian has folded away, sixty messages at a time, each pass handing the remainder to the next until the folded history has its episodes once more. Pages the Librarian has not yet folded are left for the ordinary course of the chat, as they always are.
+When you click **Delete and regenerate all memories** and then **Yes, regenerate**, Quilltap does the following for every chat:
 
-Manual memories — the ones you typed in yourself, with **MANUAL** as their source — are scoped out of the operation entirely. So are project notes and any other memories that were never tied to a specific chat. The wipe likewise leaves alone the entries that have gone to the archive (the *cold* tier), and any consolidated digest that still has a member to speak for; extraction would never write those back, and pulling a digest from under its members would leave them pointing at an empty shelf. A digest whose members have all departed is swept with the rest. All of these stay exactly as they were, and the per-entry delete in the Commonplace Book remains the way to remove any one of them on purpose.
+1. **Deletes the chat's extracted memories.** It also removes them from the character's search index, so they cannot come back in a search.
+2. **Splits the chat into turns.** Each message from the user begins a turn, and the replies up to the next user message belong to it. The character's greeting before your first message is a turn of its own. In an autonomous room, where no user speaks, each character's contribution is a turn.
+3. **Queues one extraction job per turn.** Each job runs the current extraction rules and writes new memories. The hourly rate limit on the Extraction Grain card does not apply to a rebuild.
+4. **Rebuilds observations of other characters.** Under the default setting, notes about other characters are gathered from stretches of the conversation, not turn by turn. The rebuild resets that bookmark and reads the whole chat from the first message to the last, sixty messages at a time.
+5. **Rebuilds the chat's episodes.** An episode is a short, dated account of an event, written when part of the chat is folded into its summary (see [Memories With Dates and Places](episodic-memory.md)). The rebuild writes them again for every part of the chat that has already been folded. Parts not yet folded are handled in the normal course of the chat.
 
-Memories whose chat has already been deleted (orphans) are also wiped, since nothing remains to regenerate them from. Their vector store entries go with them.
+Memories left over from chats you already deleted are removed too, because nothing remains to rebuild them from.
 
-## What About Dangerous Chats?
+## What it leaves alone
 
-If a chat is **Unmoderated** and an uncensored text profile is available — either named as the *Uncensored text profile* on the Concierge's desk (`/settings?section=uncensored-desk`) or found by marking a connection profile as both *Cheap* and *Uncensored-compatible* — that profile will be used to extract memories from that chat. Other chats use your standard cheap LLM as usual. This routing happens automatically; you don't need to do anything special beyond having the dangerous profile configured.
+These are never deleted by a regenerate:
 
-## How Fast the Sweep Runs
+- **Memories you wrote by hand** (source **Manual**).
+- **Keystones**, which are memories you marked "always remembered".
+- **Digests** that still have source notes behind them. A digest is a summary note that Memory Maintenance writes in place of a cluster of related notes (see [Memory Maintenance](memory-maintenance.md)). A digest whose source notes are all gone is removed.
+- **Archived memories.** These are older notes that maintenance has moved out of everyday recall.
+- Memories that were never tied to a chat, such as project notes.
 
-How many extraction jobs run shoulder-to-shoulder is no longer set here — it is governed by the single **Simultaneous Labours** dial that presides over *every* background errand. You will find it atop the **Tasks Queue** card in the **Data & Maintenance** group of Settings. Nudge it upward when a capable backend can shoulder more at once; leave it at the modest factory setting of four when in doubt. See [Managing Tasks](system-tasks-queue.md) for the full account.
+To remove one of these on purpose, delete it from the character's memory list.
 
-## Watching the Sweep
+## Before you start
 
-While the regeneration is running, the *Mem* badge in the page header shows the queue depth, and the regenerate card itself displays a count of the wipe and extraction jobs still in flight. Both update on a five-second poll. When everything reaches zero, you're done.
+- **Cost.** Every turn of every chat is sent to a model again, and every new note is embedded again. On a large instance with a paid provider this can be a lot of calls. Memory extraction uses your cheap LLM (see [Chat Settings: The Staff Behind the Scenes](chat-settings-ai-services.md)), and embedding uses your default embedding profile, so check what those two cost first.
+- **A connection profile is required.** If you have none, the button reports an error and nothing is deleted. The rebuild uses the profile you named as the default cheap profile, or your first connection profile if none is named.
+- **Unmoderated chats.** A chat set to **Unmoderated** uses an uncensored profile for its extraction. Quilltap picks the profile you named as the uncensored text profile on **The Uncensored Desk** card in **Moderation**, if it is a cheap profile. Otherwise it picks any connection profile marked both cheap and uncensored-compatible. If it finds neither, it uses the standard cheap profile. See [The Concierge](the-concierge.md).
+- **Hand edits to extracted memories are lost.** If you edited an automatic memory, the edit goes with it. Copy anything you want to keep into a manual memory or a keystone first.
+- **Pressing it again restarts the sweep.** If you click the button while a sweep is running, Quilltap cancels the jobs still waiting (including any ordinary memory extraction that has not started) and starts over.
+- **No undo.** Take a backup first if the memories matter (see [Backup & Restore](system-backup-restore.md)).
 
-## When to Use This
+## Watching progress
 
-Reach for the lever when:
+The **Mem** chip in the toolbar shows how many memory jobs are waiting. The card also shows a line such as "In flight: 3 chat wipes, 120 extractions". When everything reaches zero, the rebuild is finished. Memories appear gradually as jobs complete, so a character's memory list will be smaller than before for a while. You can close the page; the work continues.
 
-- The extraction pipeline has changed significantly (new gate, new prompt, new importance heuristic) and the old corpus no longer reflects what the current logic would have produced.
-- A chat or two has accreted obvious junk you'd rather rebuild than prune by hand.
-- You've just imported a large archive and want every chat-derived memory to pass through your current gate's filter rather than the historical one's.
+These jobs run in the lowest-priority lane, so they wait while you are chatting or other jobs are running. How many background jobs run at the same time is set by the **Simultaneous Labours** slider at the top of the **Tasks Queue** card in the **Data & Maintenance** group. The default is 4 and the range is 1 to 32. See [Managing Tasks](system-tasks-queue.md). Raise it if your provider can take more parallel calls.
 
-It is **not** the right tool for routine maintenance — that's what *Maintenance* is for, a few cards up. Regeneration is intentional, somewhat expensive (it pays the LLM costs of every extraction pass over again), and final.
+## Rebuilding just one chat
+
+Open the chat's sidebar, unfold the **Edit Content** card and choose **Re-extract Memories**. You can also click the memory count badge on the chat's card in the Salon list or in the **Conversations** section of a character's **History** tab. Its tooltip reads "Memories: click to delete and re-extract". Quilltap asks you to confirm, then does the same wipe and rebuild for that one chat only. It costs the same kind of model calls as the full version, for one chat. It checks first that a connection profile is available and that the chat has messages. If either check fails, it reports the problem and deletes nothing. The same **Edit Content** card has a **Delete Memories** action that removes a chat's extracted memories without rebuilding them. It is greyed out when the chat has no memories.
+
+## When to use it
+
+Use a full regenerate when:
+
+- The extraction rules have changed in an update and you want your old memories to follow them. For example, older memories may record an agreement that nobody actually accepted, which newer rules avoid.
+- A long-running chat has produced many duplicates or low-quality notes that you would rather rebuild than remove one by one.
+- You imported a large archive and want every memory to pass through today's rules.
+
+Do not use it for routine tidying. That is the job of Memory Maintenance.
+
+## If something goes wrong
+
+**Nothing seems to happen.** Look at the **Mem** chip and the "In flight" line on the card. If both are empty and the character still has no memories, check that you have a connection profile and a working cheap LLM.
+
+**The memory count is lower than before.** Rebuilding takes time, and the new rules may keep fewer notes than the old ones. The hourly rate limit does not apply to a rebuild, but Quilltap still skips near-duplicates and trivial notes.
+
+**The button reports "No connection profiles found".** Add a provider and connection profile first (see [Connection Profiles](connection-profiles.md)).
+
+**Memories are missing from search after a rebuild.** Embeddings are generated as part of extraction. If your embedding provider was down, run the **Repair Missing Embeddings** card in the same **Context & Memory** group (see [Memory Maintenance](memory-maintenance.md)).
 
 ## In-Chat Navigation
 
@@ -53,8 +84,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=memory-regenerate")`
 
-## Related Settings
+## Related Pages
 
-- [Memory Maintenance](memory-maintenance.md) — Routine pruning of low-importance memories as characters approach their cap
-- [Embedding Profiles](embedding-profiles.md) — Regeneration writes new embeddings too, using whichever profile is currently active
-- [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md) — Where the dangerous-compatible profile and cheap-LLM routing are configured
+- [Memory Maintenance](memory-maintenance.md) — routine tidying, digests, the cap and the archive
+- [Episodic Memory](episodic-memory.md) — the dated episodes that a rebuild writes again
+- [Regenerate Conversation Summaries](conversation-summary-regenerate.md) — copies chat summaries into character vaults, which is a different job
+- [Embedding Profiles](embedding-profiles.md) — a rebuild writes new embeddings with the active profile
+- [Chat Settings: The Staff Behind the Scenes](chat-settings-ai-services.md) — the cheap LLM that does the extraction
+- [Managing Tasks](system-tasks-queue.md) — the Simultaneous Labours slider and the job queue

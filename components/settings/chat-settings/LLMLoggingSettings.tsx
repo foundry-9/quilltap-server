@@ -61,23 +61,6 @@ export function LLMLoggingSettingsComponent({
           </div>
         </label>
 
-        {/* Verbose mode toggle */}
-        <label className={`flex items-start gap-3 p-4 border qt-border-default rounded qt-hover-accent cursor-pointer transition-colors ${!loggingSettings.enabled ? 'opacity-50' : ''}`}>
-          <input
-            type="checkbox"
-            checked={loggingSettings.verboseMode}
-            onChange={(e) => onLLMLoggingChange('verboseMode', e.target.checked)}
-            disabled={saving || !loggingSettings.enabled}
-            className="mt-1 qt-checkbox"
-          />
-          <div className="flex-1">
-            <div className="font-medium">Verbose Mode</div>
-            <div className="qt-text-small">
-              Store full message content in logs (requires more storage). When disabled, only summaries are stored.
-            </div>
-          </div>
-        </label>
-
         {/* Retention days input */}
         <div className={`p-4 border qt-border-default rounded ${!loggingSettings.enabled ? 'opacity-50' : ''}`}>
           <div className="flex items-center justify-between">

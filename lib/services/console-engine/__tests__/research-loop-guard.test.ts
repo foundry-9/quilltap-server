@@ -1,5 +1,5 @@
 /**
- * The research kit's four soft guards (docs/developer/features/research-kit.md §8):
+ * The research kit's four soft guards (docs/developer/features/complete/research-kit.md §8):
  * each one's trigger, its wording by variant, and its fire-once rule.
  *
  * @jest-environment node

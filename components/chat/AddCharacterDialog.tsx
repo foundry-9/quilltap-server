@@ -18,6 +18,7 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useConnectionProfilesQuery } from '@/lib/hooks/use-profiles'
+import { orderProfilesByChatUse, resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import Avatar from '@/components/ui/Avatar'
 import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
@@ -29,6 +30,7 @@ import { OutfitSelector } from '@/components/wardrobe'
 import type { OutfitSelection } from '@/components/wardrobe'
 import type { OutfitSelectionMode } from '@/lib/schemas/wardrobe.types'
 import { Icon } from '@/components/ui/icon'
+import { Spinner } from '@/components/ui/Spinner'
 
 interface CharacterOption {
   id: string
@@ -89,13 +91,16 @@ export default function AddCharacterDialog({
   const [isSummonOpen, setIsSummonOpen] = useState(false)
   const [outfitSelection, setOutfitSelection] = useState<OutfitSelection | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  // The character the profile default was last applied for, so a background
+  // refetch never overwrites the operator's own "Controlled By" pick (#274).
+  const defaultedForCharacterRef = useRef<string | null>(null)
 
   // NOTE: Debug logging during render causes React errors because DevConsoleProvider
   // intercepts console calls and triggers setState. Logging should only happen
   // inside useEffect, event handlers, or other non-render contexts.
 
   const { data: charactersData, isLoading } = useCharactersList<CharacterOption>(undefined, { enabled: isOpen })
-  const { data: profilesData, error: profilesError } = useConnectionProfilesQuery<ConnectionProfile>({ enabled: isOpen })
+  const { data: profilesData, error: profilesError } = useConnectionProfilesQuery<ConnectionProfile>({ enabled: isOpen, select: orderProfilesByChatUse })
 
   const characters = useMemo(() => charactersData ?? [], [charactersData])
   const connectionProfiles = useMemo(() => profilesData ?? [], [profilesData])
@@ -112,6 +117,7 @@ export default function AddCharacterDialog({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- modal reset fires only on open; parent renders unconditionally
       setSelectedCharacterId(null)
       setSelectedConnectionProfileId(null)
+      defaultedForCharacterRef.current = null
       setHasHistoryAccess(false)
       setJoinScenario('')
       setSearchTerm('')
@@ -126,23 +132,17 @@ export default function AddCharacterDialog({
   // skipping any character default that no longer exists in the user's profiles.
   useEffect(() => {
     if (!selectedCharacterId) return
+    // Apply the default only when the character changes, or while nothing is chosen yet
+    if (defaultedForCharacterRef.current === selectedCharacterId && selectedConnectionProfileId) return
     const character = characters.find(c => c.id === selectedCharacterId)
-    const characterDefault = character?.defaultConnectionProfileId
-    const characterDefaultExists = characterDefault
-      ? connectionProfiles.some(p => p.id === characterDefault)
-      : false
-    let resolved: string | null = null
-    if (characterDefault && characterDefaultExists) {
-      resolved = characterDefault
-    } else {
-      const userDefault = connectionProfiles.find(p => p.isDefault)
-      resolved = userDefault?.id ?? connectionProfiles[0]?.id ?? null
-    }
+    const resolved = resolveDefaultConnectionProfileId(character, connectionProfiles)
+      ?? connectionProfiles[0]?.id ?? null
     if (resolved) {
+      defaultedForCharacterRef.current = selectedCharacterId
       // eslint-disable-next-line react-hooks/set-state-in-effect -- user-editable local state must re-sync when upstream selectedCharacterId changes (parent renders unconditionally)
       setSelectedConnectionProfileId(resolved)
     }
-  }, [selectedCharacterId, characters, connectionProfiles])
+  }, [selectedCharacterId, selectedConnectionProfileId, characters, connectionProfiles])
 
   // Filter out characters already in the chat and apply search
   const { regularCharacters, npcCharacters } = useMemo(() => {
@@ -332,10 +332,7 @@ export default function AddCharacterDialog({
             >
               {isAdding ? (
                 <>
-                  <svg className="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
+                  <Spinner className="h-4 w-4" />
                   Adding...
                 </>
               ) : (
@@ -350,10 +347,7 @@ export default function AddCharacterDialog({
       >
         {isLoading ? (
           <div className="qt-loading-state py-12">
-            <svg className="animate-spin h-8 w-8 qt-text-brand" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-            </svg>
+            <Spinner className="h-8 w-8 qt-text-brand" />
           </div>
         ) : (
           <div className="space-y-6">
@@ -613,7 +607,7 @@ export default function AddCharacterDialog({
                   How did they join? <span className="qt-text-secondary font-normal">(optional)</span>
                 </label>
                 <p className="qt-text-xs mb-2">
-                  Included in the character&rsquo;s context to explain how they joined the conversation.
+                  The Host tells the newcomer how they came to join &mdash; but only one who arrives without the chat&rsquo;s history. Grant history access above and this note is set aside.
                 </p>
                 <MarkdownLexicalEditor
                   value={joinScenario}

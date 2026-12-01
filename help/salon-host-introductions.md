@@ -2,66 +2,93 @@
 url: /salon/:id
 ---
 
-# Absent Acquaintances
+# Characters Named but Not Present
 
 > **[Open this page in Quilltap](/salon)**
 
-In any properly run Salon, conversation has a way of straying — names crop up that nobody present has actually met, and the company can feel suddenly outnumbered by absent acquaintances. The Host, ever observant, keeps the proceedings honest, and he does it now without so much as clearing his throat in the middle of the conversation.
+In a long chat, people get mentioned who are not in the room: a rival, a relative, a character who stayed behind in an earlier scene. Quilltap keeps track of these named-but-absent characters in two ways. It marks their name for you in the transcript, so you can see who is being talked about. It also gives the character who is about to answer a short private note about who has been named, so the character does not lose track of "she" or "he".
 
-## The Name Chip
+This page covers both, plus the Host's notice when part of the cast is left behind after **Continue Elsewhere**, and how things from the Atlas (places, vehicles and other named objects) are treated.
 
-When a character belonging to your workspace is named in a chat — but is not, at the moment, in it — their name is quietly marked where it *first* appears in the conversation: a soft tint with a dotted rule beneath, like a calling card left on the hall table.
+## The name chip
 
-Rest the pointer on it (or tab to it) and their card appears:
+When a character from your workspace is named in a chat but is not in it, their name is marked the first time it appears in the chat. The mark is a soft tint with a dotted line underneath.
+
+Hover over the chip (or tab to it) to see the character's card:
 
 - **Name**
-- **Also known as** — their aliases
+- **Also known as** (their aliases)
 - **Pronouns**
-- **Identity** — what the world knows of them, or their description where there is no identity
+- **Identity** (what the world knows of them, or their description if they have no identity)
 
-Click the chip to pin the card open, so a long identity can be scrolled and read at leisure; click elsewhere, or press Escape, to put it away.
+Click the chip to keep the card open, so you can scroll a long identity. Click elsewhere or press Escape to close it.
 
-Only the first mention in the whole chat is marked. The name may turn up fifty times thereafter; the chip stays where the acquaintance began. A name inside code, a link or emphasis is passed over in favour of the next plain mention in that message.
+How the chips work:
 
-Should you lose the thread, the **Concepts Named** drawer of the [Chat Sidebar](chat-participants.md) lists everyone the conversation has named who is not in it — portrait, name, and the word they went by — and a click there carries you back to the line where each was first mentioned.
+- Only the first mention in the whole chat is marked. The name can appear fifty more times with no chip.
+- If the first mention in a message is inside code, a link or emphasis, the chip goes on the next plain mention in that message.
+- Names are matched as written, including capitals, so a character named Ember is not marked every time someone mentions embers in a fire.
+- Each chat marks its own first mentions. Nothing carries across chats.
+- The chip disappears once the character is added to the chat.
 
-## What the Characters Are Told
+### Concepts Named
 
-The chip is for *you*. The characters never see it — nor did they ever read a card in the conversation, for a card wedged between a remark and the reply that leaned on it had a habit of making a "she" lose track of whom it meant.
+If you lose track of the first mention, open the chat sidebar and look at the **Concepts Named** card. It lists everyone the chat has named who is not in it, in the order they were first named, each with a portrait, the name, and the word the chat used if it differs from the name. Click a row to jump to the line where they were first mentioned. The card appears only when there is something to list, and it also lists Atlas things (see below).
 
-Instead, on every turn, the Host slips a short, private note to the character about to answer, tucked in after the rest of the turn's notes, which is late enough not to disturb the house's cached preliminaries and early enough to be read:
+## What the characters are told
 
-- **Who is being spoken of.** Everyone named in the last few lines, the most recently named first, each with their pronouns, whether they are in the room, who last named them and the very sentence in which they did. The character answering is left off (it is "you"), and so is whoever wrote the latest line (that is "I"). Anyone on the list who is *not* in the room brings their card along — the very card the chip shows you. Nobody named, no note.
-- **The line being answered.** Your latest message, repeated at the very end, after the scene and the memories have had their say, so that the last thing the character reads is what you actually said. A very long message is repeated by its closing paragraphs only.
+The chip is only for you. Characters never see it. Instead, on every turn, the Host (the staff member who posts system notices in a chat) adds a short private note near the end of the character's prompt. It has two parts.
 
-Neither costs a thing in extra calls to a model, and neither is kept in the chat history. Someone last named longer ago than the last few lines drops off the note until they are named again.
+### Who is being spoken of
 
-## Those Left Behind
+The note lists the characters named in the last six lines of the chat, most recently named first, up to eight people. Each entry gives their pronouns, whether they are in the room, who last mentioned them, and the sentence in which it happened. The character who is answering is left out (that is "you"), and so is whoever wrote the latest line (that is "I"). For anyone who is not in the room, the note includes their card, the same one the chip shows you. If nobody has been named, there is no note.
 
-When a conversation is carried off by **Continue Elsewhere** and someone from the old cast does not make the journey, the Host says so at once. At the end of the carried-over history — just before the new scene begins — he posts a notice:
+Someone who was last named longer ago than the last six lines drops off the note until they are named again.
 
-> *The Host observes that one member of the previous company did not make the journey. This person remained behind in the earlier scene: not in this room, unable to hear what is said here, and unable to answer.*
+### The line being answered
 
-This one *does* stay in the conversation, where the characters read it. The carried-over history keeps every remark the travelling party made *to* the absentee, but none of the absentee's own replies, so without the notice the company would take them for a guest in the room who has gone oddly quiet.
+Your latest message is repeated at the very end of the prompt, after the scene and the memories, so that what the character reads last is what you actually said. If your message is longer than 1,500 characters, only its closing paragraphs are repeated.
 
-## Things, Too
+Neither part costs an extra call to a model, and neither is kept in the chat history.
 
-Places, vehicles, houses and contraptions kept in [the Atlas](atlas.md) are treated in much the same way. A thing's first mention in the chat — very often in the Host's scenario card — wears a chip of its own, told from a person's by its dashed rule; its card shows the thing's picture, its other names, its appearance, what is known of it and the shelf it is kept on. The characters who can reach it are told its particulars by the Commonplace Book, in the private whisper that precedes their turn. Where a word could mean a person or a thing, the person wins: the chip is theirs, and the thing is not called up.
+## When someone is left behind
 
-## Older Conversations
+When you use **Continue Elsewhere** (a button in the chat sidebar) to carry a conversation into a new chat, and someone from the old cast does not come along, the Host posts a notice at the end of the carried-over history, just before the new scene begins. It reads, in part: "one member of the previous company did not make the journey. This person remained behind in the earlier scene: not in this room, unable to hear what is said here, and unable to answer."
 
-Chats from before the chips arrived may hold the Host's old introduction cards. They are kept in the record but no longer shown in the feed, and the characters do not read them; the chip and the private note do that work now.
+This notice stays in the chat, and the characters read it. The carried-over history keeps everything the travelling cast said to the person who stayed, but none of that person's replies. Without the notice, the cast might think a guest in the room had gone quiet.
 
-## What This Doesn't Do
+## Things from the Atlas
 
-- **It doesn't add the character to the chat.** The character remains absent from the participant list. To bring them into the scene, open the **Chat Sidebar** on the right, expand the **Participants** drawer, and use **Add Character** at the bottom. Once they are seated, the chip goes away.
-- **It doesn't mark your own character — wherever you speak.** In an ordinary Salon, your persona is the voice of your messages even when it holds no seat, so it is never "absent". An **autonomous room** is another matter: you are not speaking there at all, so if the cast starts addressing your character, they are treated like any other absent acquaintance.
-- **It doesn't read lowercase.** Names are matched as written, capitals and all, so a character called *Ember* is not marked every time someone mentions the embers of a fire.
-- **It doesn't reach across chats.** Each Salon marks its own first mentions.
-- **Things are matched in any case.** Unlike a person's name, an Atlas word is found in capitals or out of them — *car* finds "the car" and "Car!" — but never inside another word, so "cars" and "carpet" are passed by.
+Places, vehicles, houses and other things kept in [the Atlas](atlas.md) work in much the same way. The first mention of a thing gets its own chip, with a dashed line instead of a dotted one. Its card shows the thing's picture, other names, appearance, what is known about it, and the shelf it is kept on. Characters that can reach the thing are told about it by the Commonplace Book (a character's long-term memory), in the private note before their turn. Where a word could mean either a person or a thing, the person wins.
+
+Atlas words are matched in any case, so "car" finds "the car" and "Car!", but never inside another word, so "cars" and "carpet" are skipped.
+
+## What this does not do
+
+- **It does not add the character to the chat.** To seat them, open the chat sidebar, go to the **Participants** section, and click **Add Character**. The chip goes away once they are seated.
+- **It does not mark your own character.** In an ordinary chat, your character is the voice of your messages even if it has no seat, so it is never treated as absent. An autonomous room is different: nobody speaks as you there, so if the cast talks about your character, it is treated like any other absent character. See [Autonomous Rooms](autonomous-rooms.md).
+
+## Older chats
+
+Chats from before name chips existed may contain the Host's older "introduction" cards. They are kept in the record but are no longer shown in the chat, and the characters do not read them. The chip and the private note replace them.
+
+## If something goes wrong
+
+**A name has no chip.** The character may already be in the chat, or the name may differ in capitalization or spelling from the character's name and aliases. Add the spelling you use as an alias on the character's page. Also check that the name was not first mentioned inside code or a link.
+
+**The chip is on an old message, not the one I'm looking at.** The chip is only on the first mention. Use the **Concepts Named** card to find it.
+
+**A character answers as if it does not know who "she" is.** The person must have been named within the last six lines of the chat to appear in the private note. Name them again, or add an alias that matches how you refer to them.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [Chat Sidebar](chat-participants.md) — the Participants and Concepts Named sections
+- [The Atlas](atlas.md) — named things that are not characters
+- [Autonomous Rooms](autonomous-rooms.md) — chats with no user character
+- [Chats Overview](chats.md) — basic chat features

@@ -142,11 +142,11 @@ export function UncensoredDeskCard({
       <DeskSelect
         id="concierge-uncensored-vision-profile"
         label="Vision profile"
-        help="Describes an attached image when the image-description profile refuses. Must support image attachments."
+        help="Describes an attached image when the image-description profile refuses. Must support image attachments. Nobody is sent for unless you name them here."
         value={settings.uncensoredVisionProfileId}
         profiles={withSelected(compatibleVision, connectionProfiles, settings.uncensoredVisionProfileId)}
         compatibleIds={compatibleIds}
-        emptyOptionLabel="Auto-detect (first uncensored-compatible vision profile)"
+        emptyOptionLabel="None (a refused description stays refused)"
         disabled={disabled}
         onChange={(id) => onUpdate({ uncensoredVisionProfileId: id })}
       />

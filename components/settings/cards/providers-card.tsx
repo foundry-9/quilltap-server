@@ -21,17 +21,8 @@ import { useCallback, useState, useSyncExternalStore } from 'react'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
 import { hostedCardsOf } from '@/lib/settings/registry'
 import { PersonaBadge } from '@/components/settings/PersonaBadge'
-import type { ComponentType } from 'react'
-import { ApiKeysCard, ConnectionProfilesCard, ImageProfilesCard, EmbeddingProfilesCard } from './connections-cards'
+import { SETTINGS_CARD_COMPONENTS } from '@/components/settings/cards'
 import { ProvidersByProvider } from './providers-by-provider'
-
-/** The kind cards this card hosts, keyed by their registry id. */
-const HOSTED_CARD_COMPONENTS: Record<string, ComponentType> = {
-  'api-keys': ApiKeysCard,
-  'connection-profiles': ConnectionProfilesCard,
-  'image-profiles': ImageProfilesCard,
-  'embedding-profiles': EmbeddingProfilesCard,
-}
 
 export type ProvidersView = 'provider' | 'kind'
 
@@ -81,8 +72,15 @@ export function ProvidersCard({ focusCard, focusProvider, highlight }: Providers
   const [storedView, setStoredView] = useStoredView()
   const hosted = hostedCardsOf('providers')
   const focusIsHosted = !!focusCard && hosted.some((c) => c.id === focusCard)
-  // A deep link to a kind card wins until the user picks a view themselves.
+  // A deep link to a kind card wins until the user picks a view themselves — and a new target
+  // (another chip or link arriving while the card is open) wins again (#287).
   const [overridden, setOverridden] = useState(false)
+  const focusKey = `${focusCard ?? ''}|${focusProvider ?? ''}`
+  const [seenFocusKey, setSeenFocusKey] = useState(focusKey)
+  if (focusKey !== seenFocusKey) {
+    setSeenFocusKey(focusKey)
+    setOverridden(false)
+  }
   const forced: ProvidersView | null = focusIsHosted ? 'kind' : focusProvider ? 'provider' : null
   const view: ProvidersView = forced && !overridden ? forced : storedView
 
@@ -120,7 +118,7 @@ export function ProvidersCard({ focusCard, focusProvider, highlight }: Providers
       ) : (
         <div className="space-y-4">
           {hosted.map((card) => {
-            const Body = HOSTED_CARD_COMPONENTS[card.id]
+            const Body = SETTINGS_CARD_COMPONENTS[card.id]
             return (
               <CollapsibleCard
                 key={card.id}

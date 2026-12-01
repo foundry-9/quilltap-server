@@ -13,14 +13,6 @@ import type { ConnectionProfile, ImageProfile } from '@/components/settings/chat
 import type { AttentionChip } from '@/components/settings/AttentionStrip'
 import { SettingsView } from '@/app/settings/SettingsView'
 
-const mockSearch = { current: new URLSearchParams() }
-const mockReplace = jest.fn()
-jest.mock('next/navigation', () => ({
-  useSearchParams: () => mockSearch.current,
-  usePathname: () => '/settings',
-  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
-}))
-
 jest.mock('next/link', () => ({
   __esModule: true,
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -52,9 +44,10 @@ jest.mock('@/components/settings/chat-settings/ChatSettingsProvider', () => ({
 }))
 
 const mockChips = { current: [] as AttentionChip[] }
+const mockChipsReady = { current: true }
 jest.mock('@/components/settings/AttentionStrip', () => ({
   ...jest.requireActual('@/components/settings/AttentionStrip'),
-  useAttentionChips: () => ({ chips: mockChips.current, ready: true }),
+  useAttentionChips: () => ({ chips: mockChips.current, ready: mockChipsReady.current }),
 }))
 
 // Card bodies: the Moderation group's are real; the rest are labelled stubs.
@@ -106,10 +99,11 @@ function currentGroup(): string | null {
   return within(rail()).getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? null
 }
 
+/** Render the page as its workspace tab does: the address arrives as props. */
 async function renderAt(query: string) {
-  mockSearch.current = new URLSearchParams(query)
+  const props = Object.fromEntries(new URLSearchParams(query))
   await act(async () => {
-    renderWithQuery(<SettingsView />)
+    renderWithQuery(<SettingsView {...props} />)
   })
 }
 
@@ -120,7 +114,7 @@ describe('SettingsView', () => {
   beforeEach(() => {
     mockContext.current = makeContext()
     mockChips.current = []
-    mockReplace.mockClear()
+    mockChipsReady.current = true
     mockBackdrop.mockClear()
     scrollIntoView = jest.fn()
     Element.prototype.scrollIntoView = scrollIntoView
@@ -148,12 +142,11 @@ describe('SettingsView', () => {
     ])
   })
 
-  it('opens a group from the rail and writes ?group=', async () => {
+  it('opens a group from the rail', async () => {
     await renderAt('')
     fireEvent.click(within(rail()).getByRole('button', { name: 'Security' }))
     expect(currentGroup()).toBe('Security')
     expect(document.getElementById('encryption-passphrase')).not.toBeNull()
-    expect(mockReplace).toHaveBeenCalledWith('/settings?group=security', { scroll: false })
   })
 
   describe('default group', () => {
@@ -178,6 +171,33 @@ describe('SettingsView', () => {
       expect(currentGroup()).toBe('Connections')
       const strip = screen.getByRole('list', { name: 'Settings that need attention' })
       expect(within(strip).getByRole('link', { name: /missing its key/ })).toHaveAttribute('href', '/settings?section=providers')
+    })
+
+    it('latches the default once the chips are ready and never moves after (#286)', async () => {
+      mockChipsReady.current = false
+      mockChips.current = []
+      let rerender: (ui: React.ReactElement) => void = () => {}
+      await act(async () => {
+        ;({ rerender } = renderWithQuery(<SettingsView />))
+      })
+      expect(currentGroup()).toBe('Connections')
+
+      mockChipsReady.current = true
+      mockChips.current = [{ id: 'concierge-off-duty', label: 'The Concierge is off duty', card: 'on-duty', group: 'moderation' }]
+      await act(async () => rerender(<SettingsView />))
+      expect(currentGroup()).toBe('Moderation')
+
+      // A chip that lights later (a failed task, a finished backfill) leaves the page where it is.
+      mockChips.current = [
+        { id: 'profile-key', label: '“Prim” is missing its key or provider', card: 'providers', group: 'connections' },
+        { id: 'concierge-off-duty', label: 'The Concierge is off duty', card: 'on-duty', group: 'moderation' },
+      ]
+      await act(async () => rerender(<SettingsView />))
+      expect(currentGroup()).toBe('Moderation')
+
+      mockChips.current = []
+      await act(async () => rerender(<SettingsView />))
+      expect(currentGroup()).toBe('Moderation')
     })
 
     it('does not override an explicit address', async () => {

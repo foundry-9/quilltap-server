@@ -13,6 +13,7 @@ import path from 'path';
 import { projectRosterAdmits } from '@/lib/projects/roster-access';
 import {
   resolveDocEditPath,
+  resolveMountPointRef,
   PathResolutionError,
   type DocEditScope,
 } from '@/lib/doc-edit';
@@ -27,6 +28,7 @@ import {
 } from '@/lib/services/librarian-notifications/writer';
 import { ensureDocument, readDocument, viewTargetFor } from '@/lib/documents/core';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
+import { recordedMountPoint, sameStoreRef } from '@/lib/chat-documents/store-ref';
 import {
   logger,
   type DocEditToolContext,
@@ -46,21 +48,27 @@ import {
  * open or the named document isn't currently open.
  */
 async function resolveOpenDocTarget(
-  chatId: string,
+  context: Pick<DocEditToolContext, 'chatId' | 'characterId'>,
   selector: { path?: string; scope?: string; mount_point?: string },
 ): Promise<ChatDocument | null> {
   const repos = getRepositories();
-  const open = await repos.chatDocuments.findOpenForChat(chatId);
+  const open = await repos.chatDocuments.findOpenForChat(context.chatId);
   if (open.length === 0) return null;
   if (!selector.path) {
     // findOpenForChat is oldest-first, so the last entry is the newest open.
     return open[open.length - 1];
   }
+  // A row records its store by id; the caller names it however it likes (its
+  // name, `self`, a name it used to carry). Compare the stores, not the words.
+  const wanted = selector.mount_point === undefined
+    ? undefined
+    : await resolveMountPointRef(selector.mount_point, context.characterId);
+  const stores = wanted === undefined ? [] : await repos.docMountPoints.findAll();
   const match = open.find(
     (d) =>
       d.filePath === selector.path &&
       (selector.scope === undefined || d.scope === selector.scope) &&
-      (selector.mount_point === undefined || (d.mountPoint ?? undefined) === selector.mount_point),
+      (wanted === undefined || sameStoreRef(d.mountPoint, wanted, stores)),
   );
   return match ?? null;
 }
@@ -106,9 +114,12 @@ export async function handleOpenDocument(
   // read gate already blocks characters from opening one; this covers the
   // operator-override path that bypasses the gate.
   let hiddenFromCharacters = false;
-  // What the chat_documents row, the result and the announcement name — the
-  // resolved store, never a reader-relative `self` (bug 256).
+  // What the result and the announcement name — the resolved store, never a
+  // reader-relative `self` (bug 256).
   let storeName = input.mount_point;
+  // What the chat_documents row records: that store's id, so the document
+  // stays open through a rename of the store.
+  let recordedStore = recordedMountPoint(requestedScope, null, input.mount_point);
 
   if (filePath) {
     // Opening an existing file — resolve the path to verify it exists.
@@ -120,6 +131,7 @@ export async function handleOpenDocument(
       await assertCharacterMayRead(resolved, context);
       hiddenFromCharacters = await documentHiddenFromCharacters(resolved.mountPointId, resolved.relativePath);
       storeName = publishedMountPoint(resolved, input.mount_point);
+      recordedStore = recordedMountPoint(requestedScope, resolved, input.mount_point);
       docUri = await uriForResolvedPath(resolved);
       // Open what the operator's Document Mode would open: a file it only
       // views (an image, a PDF) by its view target, anything else — an
@@ -170,6 +182,7 @@ export async function handleOpenDocument(
       // scope and mount_point play no part in choosing the location (#137).
       scope = targetScope;
       storeName = publishedMountPoint(resolved, undefined);
+      recordedStore = recordedMountPoint(targetScope, resolved);
       logger.debug('doc_open_document: created a blank document', {
         chatId: context.chatId,
         filePath,
@@ -188,7 +201,7 @@ export async function handleOpenDocument(
     await repos.chatDocuments.openDocument(context.chatId, {
       filePath,
       scope,
-      mountPoint: storeName,
+      mountPoint: recordedStore,
       displayTitle,
     });
 
@@ -264,7 +277,7 @@ export async function handleCloseDocument(
     // Resolve which open document to close (named by path, or the most recently
     // opened when omitted), then recompute documentMode from what remains so it
     // only returns to 'normal' once the last document closes.
-    const target = await resolveOpenDocTarget(context.chatId, {
+    const target = await resolveOpenDocTarget(context, {
       path: input.path,
       scope: input.scope,
       mount_point: input.mount_point,
@@ -332,7 +345,7 @@ export async function handleDocFocus(
 ): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
   // Resolve which open document this focus targets so the client scrolls the
   // correct pane when several are open. Pass the identity through in the result.
-  const target = await resolveOpenDocTarget(context.chatId, {
+  const target = await resolveOpenDocTarget(context, {
     path: input.path,
     scope: input.scope,
     mount_point: input.mount_point,

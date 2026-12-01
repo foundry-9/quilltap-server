@@ -96,6 +96,7 @@ const GET_ACTIONS = [
   'storyteller-round',
   'group-stores',
   'mailbox',
+  'run-tool-choices',
   'accessible-stores',
   'get-background',
   'gallery',

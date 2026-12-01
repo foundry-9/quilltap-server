@@ -308,6 +308,27 @@ function applyUpdater(
 const autonomousCheckbox = () =>
   screen.getByRole('checkbox', { name: /Make this an autonomous room/i })
 
+describe('NewChatForm no-player warning', () => {
+  const warning = () => screen.queryByTestId('new-chat-no-player-warning')
+
+  it('warns when nobody is set to Play As in an ordinary chat', () => {
+    renderPlayAs([llm(makeChar('a', 'Alice'))])
+    expect(warning()).toBeInTheDocument()
+  })
+
+  it('does not warn once a cast member is set to Play As', () => {
+    renderPlayAs([llm(makeChar('a', 'Alice')), user(makeChar('b', 'Bob'))])
+    expect(warning()).not.toBeInTheDocument()
+  })
+
+  it('does not warn for an autonomous room', () => {
+    renderPlayAs([llm(makeChar('a', 'Alice'))], [], {
+      autonomous: { ...makeState().autonomous, enabled: true },
+    })
+    expect(warning()).not.toBeInTheDocument()
+  })
+})
+
 describe('NewChatForm Play As (in-place)', () => {
   it('lists only cast characters in the dropdown', () => {
     const alice = makeChar('a', 'Alice')

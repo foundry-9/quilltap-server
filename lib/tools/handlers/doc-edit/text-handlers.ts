@@ -40,6 +40,7 @@ import type { DocGrepInput, DocGrepOutput, DocGrepMatch } from '../../doc-grep-t
 import type { DocListFilesInput, DocListFilesOutput, DocFileInfo } from '../../doc-list-files-tool';
 import { isAutomaticImagePath, isOsCruftName } from '@/lib/files/folder-utils';
 import { getRepositories } from '@/lib/repositories/factory';
+import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { readDocument, writeDocument } from '@/lib/documents/core';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
@@ -60,6 +61,7 @@ import {
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
+  managedFieldNoteFor,
   getCharacterBlockedReadPaths,
   publishedMountPoint,
 } from './shared';
@@ -221,7 +223,7 @@ export async function handleReadFile(
   return {
     success: true,
     result,
-    formattedText,
+    formattedText: formattedText + (await managedFieldNoteFor(resolved, context, 'read')),
   };
 }
 
@@ -334,7 +336,7 @@ export async function handleWriteFile(
   return {
     success: true,
     result,
-    formattedText: `File written: ${input.path} (${contentToWrite.length} bytes, mtime: ${mtime})`,
+    formattedText: `File written: ${input.path} (${contentToWrite.length} bytes, mtime: ${mtime})` + (await managedFieldNoteFor(resolved, context, 'write')),
   };
 }
 
@@ -456,7 +458,7 @@ export async function handleStrReplace(
   return {
     success: true,
     result,
-    formattedText: `Replaced text at line ${lineNumber} in ${input.path} (mtime: ${mtime}).${typographyNote} Note: your previous read of this file is now stale — re-read before making further edits.`,
+    formattedText: `Replaced text at line ${lineNumber} in ${input.path} (mtime: ${mtime}).${typographyNote} Note: your previous read of this file is now stale — re-read before making further edits.` + (await managedFieldNoteFor(resolved, context, 'write')),
   };
 }
 
@@ -575,7 +577,7 @@ export async function handleInsertText(
   return {
     success: true,
     result,
-    formattedText: `Inserted text at ${description} (line ${lineNumber}) in ${input.path} (mtime: ${mtime}). Note: your previous read of this file is now stale.`,
+    formattedText: `Inserted text at ${description} (line ${lineNumber}) in ${input.path} (mtime: ${mtime}). Note: your previous read of this file is now stale.` + (await managedFieldNoteFor(resolved, context, 'write')),
   };
 }
 
@@ -810,8 +812,11 @@ export async function handleGrep(
       operatorOverride: context.operatorOverride,
     });
 
+    // The one store the filter means, if any (`matchStoreRef`: its name, its
+    // id, or a name it used to carry). A filter that names none lists nothing.
+    const filteredStore = mountPointFilter ? findStoreByRef(mountPointFilter, mountPoints) : null;
     for (const mp of mountPoints) {
-      if (mountPointFilter && mp.name.toLowerCase() !== mountPointFilter.toLowerCase() && mp.id !== mountPointFilter) {
+      if (mountPointFilter && mp.id !== filteredStore?.id) {
         continue;
       }
       // Hide character_read:false documents from characters (operator
@@ -1036,8 +1041,11 @@ export async function handleListFiles(
       mountPool: context.mountPool,
       operatorOverride: context.operatorOverride,
     });
+    // The one store the filter means, if any (`matchStoreRef`: its name, its
+    // id, or a name it used to carry). A filter that names none lists nothing.
+    const filteredStore = mountPointFilter ? findStoreByRef(mountPointFilter, mountPoints) : null;
     for (const mp of mountPoints) {
-      if (mountPointFilter && mp.name.toLowerCase() !== mountPointFilter.toLowerCase() && mp.id !== mountPointFilter) {
+      if (mountPointFilter && mp.id !== filteredStore?.id) {
         continue;
       }
       // When scope is 'group', skip any mount that is not a group store

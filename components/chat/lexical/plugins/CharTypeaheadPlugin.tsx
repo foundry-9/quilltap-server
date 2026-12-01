@@ -34,7 +34,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { GuardedTypeaheadMenuPlugin } from '../typeahead/GuardedTypeaheadMenuPlugin'
+import {
+  GuardedTypeaheadMenuPlugin,
+  useTypeaheadDismissal,
+} from '../typeahead/GuardedTypeaheadMenuPlugin'
 import type { MenuTextMatch } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import {
   $getSelection,
@@ -112,6 +115,10 @@ export function CharTypeaheadPlugin({
   const [rootElement, setRootElement] = useState<HTMLElement | null>(null)
 
   const enabled = chatSettings?.[profile.settingsKey] ?? true
+
+  // Escape on the menu dismisses its trigger; the menu-free commit below must
+  // honour that too, or `\deg` + Escape + space would still become `° `.
+  const dismissal = useTypeaheadDismissal()
 
   // Refs so the registered command handler never needs re-registering when
   // settings or the dataset arrive — same shape as TextReplacementPlugin.
@@ -197,13 +204,14 @@ export function CharTypeaheadPlugin({
       if (match.closed) return null
 
       // `$$\ph` is a formula being typed, not a request for φ. Checked against
-      // the text BEFORE the trigger, so the trigger's own backslash can never
-      // be mistaken for a delimiter.
-      if (profile.bailInsideMath && isInsideMathSpan(text.slice(0, match.start))) return null
+      // the text through the opener but not the query: a lone opener can never
+      // form a `\(` / `\[` delimiter, and a `$` glued to it (`$\ph`) must still
+      // read as math rather than as a trailing currency sign.
+      if (profile.bailInsideMath && isInsideMathSpan(text.slice(0, match.start + 1))) return null
 
       const current = $textBeforeCursor()
       if (!current) return null
-      if ($isGluedToPreviousRun(current.node, match.start)) return null
+      if ($isGluedToPreviousRun(current.node, match.start, profile.trigger)) return null
 
       if (!indexRef.current) {
         ensureIndex()
@@ -280,8 +288,9 @@ export function CharTypeaheadPlugin({
           const match = findTrigger(`${current.text}${commitKey.probeSuffix}`, profile.trigger)
           if (!match) return null
           if (commitKey.requireClosed && !match.closed) return null
-          if ($isGluedToPreviousRun(current.node, match.start)) return null
-          if (profile.bailInsideMath && isInsideMathSpan(current.text.slice(0, match.start))) {
+          if ($isGluedToPreviousRun(current.node, match.start, profile.trigger)) return null
+          if (dismissal.isDismissed(current.node.getKey(), match.start)) return null
+          if (profile.bailInsideMath && isInsideMathSpan(current.text.slice(0, match.start + 1))) {
             return null
           }
 
@@ -321,7 +330,7 @@ export function CharTypeaheadPlugin({
       },
       COMMAND_PRIORITY_NORMAL,
     )
-  }, [editor, ensureIndex, profile])
+  }, [editor, ensureIndex, profile, dismissal])
 
   if (!enabled) return null
 
@@ -332,6 +341,7 @@ export function CharTypeaheadPlugin({
       onSelectOption={onSelectOption}
       triggerFn={triggerFn}
       menuRenderFn={menuRenderFn}
+      dismissal={dismissal}
       /*
        * CRITICAL, not NORMAL — and this is load-bearing. `KeyboardPlugin`
        * registers KEY_ENTER_COMMAND at COMMAND_PRIORITY_HIGH to submit the

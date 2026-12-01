@@ -45,10 +45,26 @@ beforeEach(() => {
 })
 
 describe('PUT /api/v1/settings/chat — patch schema', () => {
-  it('writes only the key it was sent (no sidebarWidth default rides along)', async () => {
+  it('writes only the key it was sent (no default rides along)', async () => {
     const res = await PUT(req({ avatarDisplayMode: 'NEVER' }))
     expect(res.status).toBe(200)
     expect(mockUpdateForUser.mock.calls[0][1]).toEqual({ avatarDisplayMode: 'NEVER' })
+  })
+
+  it('accepts the instance default time zone, and null to clear it (#378)', async () => {
+    const set = await PUT(req({ timezone: 'America/Chicago' }))
+    expect(set.status).toBe(200)
+    expect(mockUpdateForUser.mock.calls[0][1]).toEqual({ timezone: 'America/Chicago' })
+
+    const cleared = await PUT(req({ timezone: null }))
+    expect(cleared.status).toBe(200)
+    expect(mockUpdateForUser.mock.calls[1][1]).toEqual({ timezone: null })
+  })
+
+  it('refuses a time zone the runtime does not know', async () => {
+    const res = await PUT(req({ timezone: 'Mars/Olympus_Mons' }))
+    expect(res.status).toBe(400)
+    expect(mockUpdateForUser).not.toHaveBeenCalled()
   })
 
   it('answers a non-boolean allowCheapFallback with 400, not 500 (#166)', async () => {
@@ -64,7 +80,6 @@ describe('PUT /api/v1/settings/chat — patch schema', () => {
       cheapLLMSettings: {
         strategy: 'USER_DEFINED',
         fallbackToLocal: true,
-        embeddingProvider: 'OPENAI',
         allowCheapFallback: false,
       },
     })

@@ -48,6 +48,7 @@ jest.mock('@/lib/services/api-key.service', () => ({
 }))
 
 import { GET as GET_, POST as POST_ } from '@/app/api/v1/scenario-builder/route'
+import { encodeFrame } from '@/lib/chat/stream-frames'
 
 // The mocked `createContextHandler` (see above) forwards a second `ctx`
 // argument that the real middleware's public type doesn't expose — it is
@@ -303,8 +304,7 @@ describe('POST /api/v1/scenario-builder?action=build — chatId', () => {
 describe('POST /api/v1/scenario-builder?action=build — streaming', () => {
   it('returns a text/event-stream response whose body carries what runScenarioBuilder enqueued', async () => {
     runBuilder.mockImplementation(async (_opts, controller) => {
-      const encoder = new TextEncoder()
-      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, scenario: 'Rain on the cobbles.' })}\n\n`))
+      controller.enqueue(encodeFrame(new TextEncoder(), { kind: 'agentResult', result: { scenario: 'Rain on the cobbles.' } }))
     })
 
     const res = await POST(req(buildBody(), { action: 'build' }), ctx())

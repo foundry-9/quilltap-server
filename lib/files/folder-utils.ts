@@ -12,8 +12,6 @@
  * @module files/folder-utils
  */
 
-import { logger } from '@/lib/logger';
-import type { FileEntry } from '@/lib/schemas/file.types';
 
 /**
  * Normalize a folder path to ensure proper format.
@@ -102,60 +100,6 @@ export function resolveEffectiveFolderPath(
 }
 
 /**
- * Get the parent folder path.
- *
- * @param path - The folder path
- * @returns Parent folder path, or "/" if already at root
- *
- * @example
- * getParentPath("/documents/reports/") // returns "/documents/"
- * getParentPath("/documents/") // returns "/"
- * getParentPath("/") // returns "/"
- */
-export function getParentPath(path: string): string {
-  const normalized = normalizeFolderPath(path);
-
-  if (normalized === '/') {
-    return '/';
-  }
-
-  // Remove trailing slash, find last slash, return up to and including it
-  const withoutTrailing = normalized.slice(0, -1);
-  const lastSlashIndex = withoutTrailing.lastIndexOf('/');
-
-  if (lastSlashIndex <= 0) {
-    return '/';
-  }
-
-  return withoutTrailing.slice(0, lastSlashIndex + 1);
-}
-
-/**
- * Get the folder name (last segment) from a path.
- *
- * @param path - The folder path
- * @returns The folder name without slashes
- *
- * @example
- * getFolderName("/documents/reports/") // returns "reports"
- * getFolderName("/documents/") // returns "documents"
- * getFolderName("/") // returns ""
- */
-export function getFolderName(path: string): string {
-  const normalized = normalizeFolderPath(path);
-
-  if (normalized === '/') {
-    return '';
-  }
-
-  // Remove trailing slash, split, get last segment
-  const withoutTrailing = normalized.slice(0, -1);
-  const segments = withoutTrailing.split('/').filter(Boolean);
-
-  return segments[segments.length - 1] || '';
-}
-
-/**
  * Get the depth level of a folder path.
  *
  * @param path - The folder path
@@ -175,46 +119,6 @@ export function getFolderDepth(path: string): number {
 
   // Count non-empty segments
   return normalized.split('/').filter(Boolean).length;
-}
-
-/**
- * Extract unique folder paths from a list of files.
- *
- * Returns all unique folder paths including parent folders.
- * For example, if files are in "/documents/reports/", this will
- * return both "/documents/" and "/documents/reports/".
- *
- * @param files - Array of file entries
- * @returns Array of unique folder paths, sorted by depth then alphabetically
- */
-export function listFolders(files: FileEntry[]): string[] {
-  const folders = new Set<string>();
-
-  // Always include root
-  folders.add('/');
-
-  for (const file of files) {
-    const fileFolderPath = normalizeFolderPath(file.folderPath);
-
-    if (fileFolderPath !== '/') {
-      // Add this folder and all parent folders
-      let currentPath = fileFolderPath;
-      while (currentPath !== '/') {
-        folders.add(currentPath);
-        currentPath = getParentPath(currentPath);
-      }
-    }
-  }
-
-  // Sort by depth, then alphabetically
-  return Array.from(folders).sort((a, b) => {
-    const depthA = getFolderDepth(a);
-    const depthB = getFolderDepth(b);
-    if (depthA !== depthB) {
-      return depthA - depthB;
-    }
-    return a.localeCompare(b);
-  });
 }
 
 /**

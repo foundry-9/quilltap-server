@@ -65,8 +65,8 @@ When you use a tool, you actually call it — you do not merely describe calling
  * ordinary brief, so it reaches the console and the `@Brahma` answerer alike.
  * Writing Assistant mode gets BRAHMA_WRITING_ACCURACY_RULE.
  *
- * Design of record: docs/developer/features/roleplay-character-latitude.md §5.9,
- * docs/developer/features/research-kit.md §7.2
+ * Design of record: docs/developer/features/complete/roleplay-character-latitude.md §5.9,
+ * docs/developer/features/complete/research-kit.md §7.2
  */
 export const BRAHMA_ACCURACY_RULE = `Never make up a fact. Facts about the operator's world come from what you read. When the request asks what someone would do, what is missing, or what something should be, reasoning from those facts is the job, and an inference is not an invention. Invent outright only when the operator asks you to — a draft, a name, an example, a piece of fiction. If the record does not hold a fact the answer needs, say so plainly and say where you looked.`
 

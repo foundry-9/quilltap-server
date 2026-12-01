@@ -1,50 +1,6 @@
-import { z } from 'zod';
-import { getFilePath } from '@/lib/api/middleware/file-path';
 import { logger } from '@/lib/logger';
 
-export const moveFileSchema = z.object({
-  folderPath: z.string().optional(),
-  filename: z.string().optional(),
-  projectId: z.uuid().nullable().optional(),
-});
-
-export const promoteFileSchema = z.object({
-  targetProjectId: z.uuid().nullable().optional(),
-  folderPath: z.string().optional(),
-});
-
 export { buildContentDisposition } from '@/lib/api/content-disposition';
-
-export function buildManagedFileResponse(file: any) {
-  return {
-    id: file.id,
-    userId: file.userId,
-    filename: file.originalFilename,
-    filepath: getFilePath(file),
-    mimeType: file.mimeType,
-    size: file.size,
-    category: file.category,
-    projectId: file.projectId,
-    folderPath: file.folderPath,
-    createdAt: file.createdAt,
-    updatedAt: file.updatedAt,
-  };
-}
-
-export function validateFilename(filename: string):
-  | { success: true }
-  | { success: false; error: string } {
-  if (filename.trim().length === 0) {
-    return { success: false, error: 'Filename cannot be empty' };
-  }
-  if (filename.length > 255) {
-    return { success: false, error: 'Filename must be 255 characters or less' };
-  }
-  if (/[<>:"|?*\x00-\x1f/\\]/.test(filename)) {
-    return { success: false, error: 'Filename contains invalid characters' };
-  }
-  return { success: true };
-}
 
 export async function dissociateFileFromAll(fileId: string, file: any, repos: any): Promise<void> {
   const timestamp = new Date().toISOString();

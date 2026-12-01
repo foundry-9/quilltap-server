@@ -75,8 +75,12 @@ beforeEach(() => {
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
     let wardrobeItems: unknown[] = []
-    if (url.startsWith(`/api/v1/characters/${IMOGEN}/wardrobe`)) {
-      wardrobeItems = url.includes('scope=group') ? [] : wardrobe.own
+    if (url.startsWith(`/api/v1/characters/${IMOGEN}/wardrobe?shared=true`)) {
+      // The character vantage is one read of the server's merged pool
+      // (archived included): her own items over the General archetypes.
+      wardrobeItems = [...wardrobe.own, ...wardrobe.general]
+    } else if (url.startsWith(`/api/v1/characters/${IMOGEN}/wardrobe`)) {
+      wardrobeItems = wardrobe.own
     } else if (url.startsWith('/api/v1/wardrobe')) {
       wardrobeItems = wardrobe.general
     }

@@ -1,6 +1,6 @@
 # Refactor 4.13 — Consolidation writes as deltas, and one date stamp and transcript renderer for memory prompts
 
-**Status:** Complete (2026-11-11). Phases 1–6 done; phase 7 struck (decision 1: no column — see §9); decision 3 answered with a startup migration. Originally proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #187. Finishes what the [memory-system refactor](memory-system-refactor.md) recorded as left for its Phase F.
+**Status:** Complete (2026-11-11). Phases 1–6 done; phase 7 struck (decision 1: no column — see §9); decision 3 answered with a startup migration. Originally proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #187. Finishes what the [memory-system refactor](memory-system-refactor.md) recorded as left for its Phase F.
 
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 

@@ -23,6 +23,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { takeRaisedHand, waitForEarlierTurns } from '@/lib/chat/turn-control'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { frameEstablishedFact } from '@/lib/chat/established-fact'
+import { WHISPER_MARK, WHISPER_MARK_SHARED } from '@/lib/chat/context/whisper-privacy'
 import { postHostNudgeAnnouncement } from '@/lib/services/host-notifications/writer'
 import { z } from 'zod'
 
@@ -103,6 +104,7 @@ import { frameNarrator } from '@/lib/chat/opening/narrator-frames'
 import { openBeforeSend } from './open-before-send'
 import { finalizeScriptedOpener } from './message-finalizer.service'
 import { processCharacterTemplates } from '@/lib/templates/processor'
+import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
 
 const logger = createServiceLogger('ChatMessageOrchestrator')
 
@@ -690,7 +692,7 @@ async function processMessage(
     routeVia: dangerState.effectiveProfile.id !== connectionProfile.id ? 'concierge' : 'primary',
   }
 
-  const roleplayTemplate = await getRoleplayTemplate(repos, chat, chatSettings ? { defaultRoleplayTemplateId: chatSettings.defaultRoleplayTemplateId ?? undefined } : null)
+  const roleplayTemplate = await getRoleplayTemplate(repos, chat)
   const imageProfile = imageProfileId ? await repos.imageProfiles.findById(imageProfileId) : null
   const participantCharacters = isMultiCharacter
     ? (await loadAllParticipantData(repos, chat, character)).participantCharacters
@@ -890,12 +892,25 @@ async function processMessage(
         defaultTimestampConfig: chatSettings.defaultTimestampConfig,
       } : null,
       toolInstructions: slate.toolInstructions,
+      whisperToolOffered: slate.toolOffer.kind === 'offered' && slate.toolOffer.names.has('whisper'),
+      // A `#` document reference is a note to a seat that can open the
+      // document itself, and the document handed over to one that cannot.
+      docReadOffered: slate.toolOffer.kind === 'offered' && slate.toolOffer.names.has(DOC_REFERENCE_READ_TOOL),
+      // The operator's words as typed: references are read from these, never
+      // from an attached file's inlined text.
+      newUserContent: isContinueMode ? undefined : content,
       // An established fact reaches the model framed, exactly as the stored
       // row will read from history on every later turn.
+      // A whisper to this character carries the private mark, as the stored
+      // row will in history on every later turn (whisper-privacy.ts).
       newUserMessage: isContinueMode
         ? undefined
         : fileProcessing.messageContentPrefix
-          + (options.isEstablishedFact && content ? frameEstablishedFact(content, { kind: 'seat', voice: 'plain' }) : content),
+          + (options.isEstablishedFact && content
+            ? frameEstablishedFact(content, { kind: 'seat', voice: 'plain' })
+            : content && options.targetParticipantIds?.includes(characterParticipant.id)
+              ? `${options.targetParticipantIds.length > 1 ? WHISPER_MARK_SHARED : WHISPER_MARK} ${content}`
+              : content),
       activeUserParticipantId: speakingAsParticipantId,
       isContinueMode,
       contextCompressionSettings: compressionEnabled ? contextCompressionSettings : null,

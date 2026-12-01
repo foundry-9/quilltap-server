@@ -6,531 +6,97 @@ url: /files
 
 > **[Open this page in Quilltap](/files)**
 
-Learn how to upload files to Quilltap for use in projects, chats, and character profiles.
-
-## File Upload Overview
-
-Uploading files to Quilltap allows you to:
-
-- Store files in your general file library
-- Use files in character profiles (images)
-- Attach files to chat messages
-- Create folders and organize content
-- Give the AI access to files for analysis and processing
+You can add files to Quilltap in several places. Which one you use decides where the file ends up and who can use it. This page lists each way in, what Quilltap does with a file on arrival, and what to check if an upload does not work.
 
-## Where You Can Upload
-
-### General Files Page
-
-Upload to your general file library (accessible in any chat):
-
-1. Open **Library** and choose **Files**
-2. Navigate to desired folder (or stay in root)
-3. Click **Upload** button
-4. Select file(s) from your computer
-5. Files upload to current folder
+## Upload to the General Shelves
 
-### In a Chat
-
-Attach files to individual messages:
-
-1. In chat composer, look for **+ Attach** or **📎** icon
-2. Click to select file(s)
-3. Files appear as attachments below the message
-4. Send message with attachments
+The [Files](files.md) page holds everything that belongs to no project.
 
-**After sending:**
+1. Open **Library** and choose **Files**.
+2. Open the folder that should receive the file, or stay at the top.
+3. Click **Upload here** and choose one or more files.
 
-- Attachments shown in message
-- Can be downloaded from chat
-- Can be promoted to permanent files
+Each file is saved in the folder you were looking at. If a file with the same name is already there, the new file replaces it. A folder holds only one file per name, so rename the new file first if you want to keep both.
 
-**A word on pictures.** An image attached to a chat is quietly shown to a
-describing model shortly after it lands (see [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md#image-description-settings)),
-and the description is filed in three places: on the file's own record, on
-every shelf in the [Scriptorium](scriptorium.md) where those same bytes appear,
-and in the search index — so *"the photograph of the kettle on the windowsill"*
-finds the picture later even though a picture holds no words. Until 4.9.0 only
-the first of the three was reached for any bitmap the house converted to WebP
-on its way in, which was rather a lot of them; converted uploads made before
-that release are repaired on first start.
+The same **Upload here** button is at the bottom of every document store in the [Scriptorium](mount-points.md), and works the same way.
 
-**A word on company.** When several characters share a room, an attachment is
-put before *each* of them in turn, and not merely before whoever happens to
-speak first. Until 4.9.0 the file was unrolled for the opening reply and then,
-with the quiet finality of a butler clearing a plate, taken away again — so the
-second character to speak, and every character on every later turn, was left
-holding your typed words and an empty gesture toward a document nobody would
-show them. The attachment clip in the transcript said otherwise, which is the
-sort of thing that makes a perfectly honest companion look forgetful, and a
-less scrupulous one look inventive. The file is now re-read from the shelf for
-each character who has not yet been shown it — once apiece, not once a turn,
-since even the most engrossing transcript wears out its welcome on the fourth
-reading — and this holds for pictures exactly as it does for prose.
+## Upload to a Project
 
-**A word on manuscripts.** A file you attach is shelved in the chat's project
-store (or, in a chat with no project, in Quilltap Uploads), and the company may
-go and fetch it again with the document tools — `doc_read_file`, `doc_grep`,
-and the house search alike. Markdown, plain text, JSON, PDF and Word documents
-all have their words lifted out the moment they arrive, so a character told
-*"it's `CHANGELOG.md`, in the project"* finds precisely that. Until 4.11.0 the
-house filed every upload as an unread parcel: the clip in the transcript was
-honest, the shelf was honest, and yet a character sent to look found the door
-locked and the catalogue silent on the matter. Uploads shelved before that
-release are read and indexed once, on the first start after it.
+1. Open **Library** and choose **Projects**, then open the project.
+2. Find the **Files** card and click **Upload Files**.
 
-### Character Profiles
+A project's files are saved in the project's own document store, where characters in that project's chats can reach them. See [Project Files](project-files.md).
 
-Upload images for character profiles:
+## Attach a File in a Chat
 
-1. Go to **Characters**
-2. Create or edit a character
-3. Look for **Add Profile Picture** or **Upload Avatar**
-4. Click to select image file
-5. Image set as character profile picture
+In the Salon (the chat screen), the composer has a column of buttons. Two of them add files:
 
-### Projects
+- **Attach file** (the paperclip) uploads a file from your computer. You can also paste or drop a picture into the composer.
+- **Attach file from library** picks a file Quilltap already holds. Choose where to look: **General**, your photo gallery, a project, a group, or any document store. Quilltap posts a note in the chat and attaches the file.
 
-Upload files to a project's file storage:
+A file you attach is also stored as a normal file:
 
-1. Go to **Projects**
-2. Open a specific project
-3. Go to **Files** tab within project
-4. Click **Upload**
-5. Select file(s)
-6. Files stored in project (only accessible in that project)
+- In a chat that belongs to a project, it is saved in that project's store.
+- In a chat with no project, it is saved on the general shelves, in the `chat/` folder.
 
-## File Upload Methods
+You can find, move or delete it afterward from the file browser.
 
-### Method 1: Browse and Select
+The limit for one attached file is 10 MB. There is no restriction on file type. Whether the model can use the file depends on its type. See [Using Files with AI](files-with-ai.md).
 
-The standard file upload method:
+### If the File Already Exists in a Project
 
-1. Click **Upload** button
-2. Your system file browser opens
-3. Navigate to file location
-4. Click file to select it
-5. Click **Open** or **Choose** button
-6. File uploads
+When you attach a file to a project chat and the project already holds one with the same name or the same contents, a **File Already Exists** dialog appears. Choose one:
 
-### Method 2: Multiple File Selection
+- **Replace** deletes the old file and uploads the new one.
+- **Keep Both** uploads the new file under a changed name, such as `file (1).pdf`.
+- **Skip Upload** cancels and keeps the old file.
 
-Upload several files at once:
+### Several Characters in One Chat
 
-1. Click **Upload** button
-2. In file browser, select multiple files:
-   - **Windows/Linux:** Hold `Ctrl` and click each file
-   - **Mac:** Hold `Cmd` and click each file
-   - Or drag-select to highlight multiple files
-3. Click **Open**
-4. All selected files upload together
+When a chat has several characters, Quilltap shows the attachment to each character in turn, once per character.
 
-### Method 3: Drag and Drop
+## Upload for a Character
 
-Quick upload by dragging files:
+Portraits and other character pictures are uploaded from the character's own page in Aurora. They are saved in the character's vault (its private document store). See [Characters](characters.md).
 
-1. Open file browser on your computer (File Explorer, Finder, etc.)
-2. Arrange windows so both are visible
-3. Drag file(s) from file browser onto Quilltap
-4. Drop onto the file browser area or upload zone
-5. File(s) upload automatically
+## What Quilltap Does with a File on Arrival
 
-**Note:** Some browsers or locations may not support drag-and-drop
+- **Pictures are converted.** PNG, JPEG, GIF, HEIC, TIFF and AVIF images are converted to WebP (quality 85) when saved, so `portrait.png` becomes `portrait.webp`. The conversion is lossy: the stored copy is not byte-for-byte the original. WebP files that are already compressed with loss are left alone. Large lossless WebP files (512 KB or more) are re-compressed. SVG and BMP files are kept as they are.
+- **Text is extracted.** Markdown, plain text, JSON, PDF and Word documents have their text extracted when saved. This lets search and the character document tools read them.
+- **Pictures get descriptions.** An image attached to a chat is described in the background shortly after it uploads, by the model you chose under **Image Description** (open **Settings** and go to the **Images** group), or by any connection profile that can read images if you chose none. This happens whichever model the chat uses, and it is one call to a paid model. The description is saved on the file, on every copy of the file in the Scriptorium, and in the search index, so you can find the picture later by what it shows. If the chat's own model cannot see images, the same description is what that model receives in place of the picture. You can read and edit the description with **Edit description…**. See [Searching and Previewing Files](file-search-preview.md).
+- **Files are indexed.** New files are queued for embedding (a numeric fingerprint of the text's meaning). That is how [search](search.md) can find a document by meaning and not only by name. This runs in the background and can take a while for big files.
 
-## Upload Settings
+Quilltap stores any kind of file. If it cannot read a file, it keeps it and offers it for download.
 
-### Choosing Upload Location
+## Which Files Open in the Browser
 
-**In General Files:**
+When you open a stored file directly, the browser displays only images (PNG, JPEG, GIF, WebP, AVIF), PDFs and plain text. Every other type, such as HTML, SVG, XML and scripts, downloads instead. This is a safety measure.
 
-1. Navigate to desired folder first
-2. Click Upload
-3. Files upload to current folder (shown in breadcrumb)
+## If Something Goes Wrong
 
-**In Projects:**
+### The upload was refused
 
-1. Open project
-2. Go to Files tab
-3. Navigate to project folder
-4. Click Upload
-5. Files upload to that project folder
+The error message names the file and gives the reason. A store that is disabled, or in the middle of a conversion, accepts no uploads until it finishes.
 
-**Specifying Folder During Upload:**
+### The attachment is too large
 
-After selecting file(s):
+Chat attachments are limited to 10 MB. Split the file, or upload it to a document store with **Upload here** and let characters read it with the document tools.
 
-1. Some interfaces show folder selector
-2. Choose destination folder from tree
-3. Click **Upload to [folder]**
-4. Files upload to specified location
+### I cannot find the file I uploaded
 
-### File Organization
+It is in the folder you were looking at when you clicked **Upload here**. **Search this store…** looks in all folders. If the file was a picture, look for a `.webp` name.
 
-**Best Practice:**
+### A character cannot see the file
 
-Create a folder structure first, then upload:
+A file on the general shelves is shown to characters only by attaching it to the chat. A file that characters in a project should reach on their own belongs in that project's store. Move it there from its **⋮** menu. See [Using Files with AI](files-with-ai.md).
 
-1. Go to Files page
-2. Create main folders: `/Images/`, `/Documents/`, `/Code/`
-3. Create subfolders: `/Images/Characters/`, `/Images/Items/`
-4. Upload files to appropriate subfolder
+### A very large file is slow to become searchable
 
-### Supported File Types
+Text extraction and indexing take time after the upload finishes. The file is already saved and usable. Only search lags behind.
 
-**Quilltap accepts all common file types:**
+### The picture description is missing or wrong
 
-**Documents:**
-
-- PDF, DOCX, DOC, ODT, RTF
-- PPTX, PPT (presentations)
-- XLSX, XLS, ODS (spreadsheets)
-- CSV, TSV
-
-**Images:**
-
-- JPG/JPEG
-- PNG
-- GIF (animated or static)
-- WebP
-- SVG
-- BMP
-- TIFF
-- ICO
-
-**Text & Code:**
-
-- TXT, MD (Markdown)
-- JSON, XML, YAML
-- JavaScript, TypeScript, Python, Java, C++, C#, Ruby, Go, Rust, PHP, etc.
-- CSS, HTML, SCSS, LESS
-- And many more code languages
-
-**Media:**
-
-- MP3, WAV, FLAC, OGG (audio)
-- MP4, AVI, MOV, WebM, MKV (video)
-- GIF, WebP (animations)
-
-**Archives:**
-
-- ZIP, RAR, 7Z, TAR, GZ, BZ2
-- ISO disk images
-
-**Other:**
-
-- EXE, DLL, SO (if needed for reference)
-- Any other file type
-
-**If Unsupported:**
-
-Quilltap may not be able to preview or process the file, but can still store and serve it. Contact support if you have specific file type needs.
-
-## Upload Progress and Status
-
-### Upload States
-
-**Uploading:**
-
-- Progress bar shows percentage complete
-- Cannot perform other operations while uploading
-- Shows current file name and size
-
-**Completed:**
-
-- Success message appears
-- File shows in file browser immediately
-- Can upload more files
-
-**Failed:**
-
-- Error message explains problem
-- Can retry upload
-- Check file size and type
-
-### Monitoring Upload
-
-During upload:
-
-- Progress percentage displayed (0-100%)
-- Estimated time remaining (sometimes)
-- File name and size shown
-- Cancel button available (if supported)
-
-## File Size Limits
-
-### General Size Information
-
-- **Small files** (< 10 MB) — Upload instantly
-- **Medium files** (10-100 MB) — Upload within seconds
-- **Large files** (100 MB - 1 GB) — May take minutes depending on connection
-- **Very large files** — Check with administrator for limits
-
-### Storage Limits
-
-**Total Storage:**
-
-- Varies by installation and plan
-- Check your account/settings for usage
-- If storage full, must delete files before uploading more
-
-**Individual File:**
-
-- Most files under 1 GB work fine
-- Extremely large files (> 5 GB) may have issues
-- Contact support for very large files
-
-### Speeding Up Uploads
-
-**For slow uploads:**
-
-1. **Check connection** — Use fast WiFi or ethernet
-2. **Close other apps** — Free up bandwidth
-3. **Upload smaller files** — Break large files into multiple
-4. **Upload off-peak** — If on shared connection
-5. **Compress files** — ZIP or compress before uploading
-
-## Organizing During Upload
-
-### Creating Folders Before Upload
-
-**Recommended workflow:**
-
-1. Go to Files page
-2. Create folder structure you want
-3. Navigate to first folder
-4. Upload files for that folder
-5. Navigate to next folder
-6. Upload files for that folder
-
-**Example:** Create `/Research/` folder first, then upload research documents into it
-
-### Sorting Into Folders
-
-**After uploading:**
-
-1. Upload everything to root first
-2. Create folder structure
-3. Use Move operation to sort into folders
-4. Or manually move each file
-
-**Advantage:** Don't worry about folder during upload, organize after
-
-## Tips for Better File Uploads
-
-### Naming Files
-
-**Good names:**
-
-- Descriptive and clear
-- Use dates for versions: `2025-01-31-proposal.docx`
-- Include file type in name: `budget-2025.xlsx`
-- Avoid spaces if possible: `use-hyphens-or_underscores`
-
-**Poor names:**
-
-- `file.txt` (not descriptive)
-- `Document 1.pdf` (vague)
-- `FINAL_v3_UPDATED_REAL (1).docx` (version tracking)
-
-### Using Descriptions
-
-Add descriptions when available:
-
-1. After uploading, right-click file
-2. Click **Edit Details** or **Add Description**
-3. Write what the file contains
-4. Descriptions visible in search and hover
-
-### Batch Organization
-
-**Upload many files:**
-
-1. Create all folders first
-2. Upload all files to root
-3. Sort into folders (use move/rename)
-4. Add descriptions in batch if possible
-
-**Saves time vs. uploading to individual folders**
-
-### Backup Important Files
-
-**Before uploading:**
-
-- Keep backup on your computer
-- Important files should be in version control (Git)
-- Critical data should be backed up externally
-
-**After uploading:**
-
-- Quilltap stores safely
-- Download periodically for backup
-- Use The Forge > File Storage to backup entire library
-
-## Uploading from Different Locations
-
-### From Computer Files
-
-Covered above — use Browse or Drag-and-Drop
-
-### From URL/Web
-
-**If supported:**
-
-1. Some systems support URL import
-2. Paste URL of file online
-3. File downloads and saves to Quilltap
-
-**If not available:**
-
-- Download file to computer first
-- Then upload via standard method
-
-### From Another Service
-
-**Copy-paste content:**
-
-1. Open text file in text editor or view
-2. Copy all content (Ctrl+A, Ctrl+C)
-3. In Quilltap, create new file
-4. Paste content
-5. Save as new file
-
-### From Mobile
-
-If accessing Quilltap on mobile:
-
-1. Tap **Upload** button
-2. Choose file from mobile device
-3. Select from Photos, Files app, etc.
-4. File uploads same as desktop
-
-## Troubleshooting Upload Issues
-
-### Upload fails immediately
-
-**Causes:**
-
-- File too large
-- Unsupported file type
-- Network not connected
-- Storage full
-
-**Solutions:**
-
-- Check file size limits
-- Verify file type supported
-- Check internet connection
-- Delete old files to free space
-
-### Upload starts but stops
-
-**Causes:**
-
-- Network disconnected mid-upload
-- Browser closed or page navigated away
-- Upload timeout
-- Storage issue
-
-**Solutions:**
-
-- Check internet connection
-- Keep page open during upload
-- Try uploading again
-- Try smaller file
-
-### File uploads but doesn't appear
-
-**Causes:**
-
-- Upload still processing
-- Uploaded to wrong folder
-- Page not refreshed
-- Upload partially failed
-
-**Solutions:**
-
-- Wait a moment for processing
-- Check current folder (breadcrumb)
-- Refresh page (Ctrl+R or Cmd+R)
-- Try uploading again
-
-### Can't access uploaded file
-
-**Causes:**
-
-- Wrong permissions
-- File uploaded to wrong location (project vs. general)
-- File deleted
-- Corrupted during upload
-
-**Solutions:**
-
-- Check file location (breadcrumb path)
-- Verify file still exists in file browser
-- If uploading for project, check it's in project folder
-- Re-upload if corrupted
-
-### Large file upload very slow
-
-**Causes:**
-
-- Large file size
-- Slow internet connection
-- Server processing
-- Background tasks
-
-**Solutions:**
-
-- Use faster internet (wired vs. WiFi)
-- Upload off-peak if shared network
-- Compress file before uploading
-- Close other apps using bandwidth
-- Try uploading smaller files first
-
-### "Storage quota exceeded"
-
-**Problem:** Can't upload more files
-
-**Solutions:**
-
-- Delete unnecessary files
-- Archive old files to external drive
-- Download files you don't need to keep
-- Contact administrator for more storage
-- Upgrade plan if applicable
-
-## Security Considerations
-
-### File Privacy
-
-- Files are stored securely in your installation
-- Only you can access your files
-- Files in projects shared with project members
-- General files not shared with other users
-
-### Sensitive Data
-
-**Be careful with:**
-
-- Passwords and API keys (use Settings for these instead)
-- Personal identifying information
-- Financial records
-- Health/medical information
-- Confidential business data
-
-**Best practices:**
-
-- Don't store passwords in text files
-- Encrypt sensitive files before uploading
-- Consider using project privacy settings
-- Review what AI can access
-
-### File Integrity
-
-- Files checked for viruses by server (if enabled)
-- Don't upload files from untrusted sources
-- Verify file integrity if downloading
-- Keep backups of critical files
+A missing description usually means no vision-capable model was available, or the describing model refused or timed out. Open **Settings**, go to the **Images** group and check the **Image Description** card, which must name a connection profile that accepts images (see [Chat Settings: AI Services](chat-settings-ai-services.md)). A picture uploaded straight to the Files page or another store is not described automatically. It gets a description when you attach it to a chat, or when you write one yourself. You can also write the description yourself with **Edit description…**.
 
 ## In-Chat Navigation
 
@@ -538,10 +104,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/files")`
 
-## Related Topics
+## Related Pages
 
-- [File Management](files.md) — Browse and manage uploaded files
-- [Projects](projects.md) — Organize files by project
-- [Characters](characters.md) — Upload character profile pictures
-- [Chats](chats.md) — Attach files to messages
-- [Data Directory](data-directory.md) — Configure storage location
+- [Files](files.md) — the general shelves
+- [Organizing Files](file-organization.md) — folders, moves and copies
+- [Searching and Previewing Files](file-search-preview.md) — finding a file and viewing it
+- [Using Files with AI](files-with-ai.md) — what characters can do with files
+- [The Scriptorium](mount-points.md) — every document store
+- [Project Files](project-files.md) — files that belong to a project

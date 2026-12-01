@@ -86,6 +86,8 @@ describe('chats [id] document actions', () => {
         },
         docMountPoints: {
           refreshStats: jest.fn(),
+          // The stores a recorded reference is named from, for display.
+          findAll: jest.fn().mockResolvedValue([{ id: 'm1', name: 'Notes', formerNames: ['Old Notes'] }]),
         },
       },
     }
@@ -307,6 +309,46 @@ describe('chats [id] document actions', () => {
 
   // --- resolve-document (existence gate for clickable qtap:// links) ---
 
+  it('records the store of an opened document by id, whatever name it was opened under', async () => {
+    const { readDatabaseDocument } = require('@/lib/mount-index/database-store')
+    const { postLibrarianOpenAnnouncement } = require('@/lib/services/librarian-notifications/writer')
+    const chatId = 'chat-1'
+    ctx.repos.chats.findById.mockResolvedValue({ id: chatId, projectId: 'p1', participants: [] })
+    // Opened under a name the store has since given up; it resolves to m1.
+    resolveDocEditPath.mockResolvedValueOnce({
+      mountType: 'database',
+      absolutePath: '',
+      scope: 'document_store',
+      relativePath: 'today.md',
+      mountPointId: 'm1',
+      mountPointName: 'Notes',
+    })
+    ctx.repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue(null)
+    readDatabaseDocument.mockResolvedValueOnce({ content: '# Today', mtime: 42, size: 7 })
+    ctx.repos.chatDocuments.openDocument.mockImplementationOnce(async (_chatId: string, data: any) => ({
+      id: 'doc-1',
+      ...data,
+    }))
+
+    const response = await handleOpenDocument(
+      { json: jest.fn().mockResolvedValue({ filePath: 'today.md', scope: 'document_store', mountPoint: 'Old Notes' }) } as any,
+      chatId,
+      ctx,
+    )
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    // The row holds the id, so it survives the next rename too…
+    expect(ctx.repos.chatDocuments.openDocument).toHaveBeenCalledWith(
+      chatId,
+      expect.objectContaining({ scope: 'document_store', mountPoint: 'm1', filePath: 'today.md' }),
+    )
+    // …the client is handed the id to send back and the name to show…
+    expect(body.document).toMatchObject({ id: 'doc-1', mountPoint: 'm1', mountPointName: 'Notes' })
+    // …and the announcement is given the row's reference to name.
+    expect(postLibrarianOpenAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ mountPoint: 'm1' }))
+  })
+
   function resolveReq(body: Record<string, unknown>) {
     return { json: jest.fn().mockResolvedValue(body) } as any
   }
@@ -334,6 +376,8 @@ describe('chats [id] document actions', () => {
     expect(response.status).toBe(200)
     expect(body.exists).toBe(true)
     expect(body.kind).toBe('document')
+    // The store's id rides along, so the link opens its document by id.
+    expect(body.mountPointId).toBe('m1')
     // The probe must never return the document's bytes.
     expect(readFileWithMtime).not.toHaveBeenCalled()
   })

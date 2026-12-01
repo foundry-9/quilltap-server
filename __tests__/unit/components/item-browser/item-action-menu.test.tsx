@@ -7,6 +7,8 @@
  *  - Escape closes it and returns focus to the ⋮ button;
  *  - an outside click closes it;
  *  - choosing an entry closes the menu and runs it;
+ *  - an entry with children is a submenu drilled into in place: choosing it
+ *    (or →) shows *Back* and the children, ← or *Back* returns;
  *  - a folder row's menu (`ItemFolderRow`) closes on Escape too.
  */
 
@@ -19,6 +21,60 @@ const open = () => fireEvent.click(screen.getByRole('button', { name: 'More acti
 const items = () => screen.getAllByRole('menuitem')
 
 describe('ItemActionMenu', () => {
+  describe('submenus', () => {
+    const give = jest.fn()
+    const entries = [
+      { key: 'edit', label: 'Edit', onSelect: jest.fn() },
+      {
+        key: 'give',
+        label: 'Give to…',
+        children: [
+          { key: 'give-a', label: 'Marcus', onSelect: () => give('Marcus') },
+          { key: 'give-b', label: 'Oldwyn', onSelect: () => give('Oldwyn') },
+        ],
+      },
+    ]
+
+    beforeEach(() => give.mockClear())
+
+    it('drills into the children in place and runs the one chosen', () => {
+      render(<ItemActionMenu entries={entries} />)
+      open()
+      const parent = screen.getByRole('menuitem', { name: /Give to…/ })
+      expect(parent).toHaveAttribute('aria-haspopup', 'menu')
+      fireEvent.click(parent)
+      // Still open, now showing Back and the children.
+      expect(items().map((b) => b.textContent)).toEqual(['‹ Back', 'Marcus', 'Oldwyn'])
+      expect(document.activeElement).toHaveTextContent('Back')
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Oldwyn' }))
+      expect(give).toHaveBeenCalledWith('Oldwyn')
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
+
+    it('→ opens the submenu, ← returns to the entry that opened it', () => {
+      render(<ItemActionMenu entries={entries} />)
+      open()
+      const menu = screen.getByRole('menu')
+      fireEvent.keyDown(menu, { key: 'ArrowDown' })
+      expect(document.activeElement).toHaveTextContent('Give to…')
+      fireEvent.keyDown(menu, { key: 'ArrowRight' })
+      expect(items().map((b) => b.textContent)).toEqual(['‹ Back', 'Marcus', 'Oldwyn'])
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' })
+      expect(items().map((b) => b.textContent)).toEqual(['Edit', 'Give to…›'])
+      expect(document.activeElement).toHaveTextContent('Give to…')
+      expect(give).not.toHaveBeenCalled()
+    })
+
+    it('opens at the top level again after being closed inside a submenu', () => {
+      render(<ItemActionMenu entries={entries} />)
+      open()
+      fireEvent.click(screen.getByRole('menuitem', { name: /Give to…/ }))
+      fireEvent.keyDown(document, { key: 'Escape' })
+      open()
+      expect(items().map((b) => b.textContent)).toEqual(['Edit', 'Give to…›'])
+    })
+  })
+
   it('drops falsy entries and renders nothing when none remain', () => {
     const { container, rerender } = render(<ItemActionMenu entries={[false, null, undefined]} />)
     expect(container).toBeEmptyDOMElement()

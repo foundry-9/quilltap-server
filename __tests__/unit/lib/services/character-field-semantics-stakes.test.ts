@@ -54,7 +54,7 @@ describe('character-field-semantics — the stakes', () => {
     expect(FLATTENING_DRIFT_SIGNAL).toMatch(/Never codify unflappable calm as a trait/)
   })
 
-  // docs/developer/features/roleplay-character-latitude.md §5.4
+  // docs/developer/features/complete/roleplay-character-latitude.md §5.4
   it('the latitude direction writes flaws as working parts and keeps the trust line', () => {
     expect(STORY_LATITUDE_DIRECTION).toMatch(/Flaws and bad motives are written as working parts, not softened/)
     expect(STORY_LATITUDE_DIRECTION).toMatch(/Do not add a conscience, a redemption or a hidden kindness/)

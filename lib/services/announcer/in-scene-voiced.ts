@@ -173,7 +173,7 @@ function buildTranscriptForSeat(
 
   // Whispers this seat is not party to, then the history the seat has access
   // to, then the stretches it was actually present for.
-  let shaped = filterWhisperMessages(played, participant.id)
+  let shaped: MessageWithParticipant[] = filterWhisperMessages(played, participant.id)
   shaped = filterMessagesByHistoryAccess(shaped, participant)
   if (!participant.hasHistoryAccess) {
     const windows = computePresenceWindowsForParticipant(all, participant)
@@ -207,13 +207,7 @@ export async function generateInSceneVoicedLine(
       description: resolvedIdentity.description,
     }
 
-    const roleplayTemplate = await getRoleplayTemplate(
-      repos,
-      chat,
-      chatSettings
-        ? { defaultRoleplayTemplateId: chatSettings.defaultRoleplayTemplateId ?? undefined }
-        : null,
-    )
+    const roleplayTemplate = await getRoleplayTemplate(repos, chat)
 
     // Taboo and standing instructions are style guidance, not payload — the
     // turn path tolerates a failed read and so does this.
