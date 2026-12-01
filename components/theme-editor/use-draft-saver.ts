@@ -131,5 +131,3 @@ export function useDraftSaver(detail: DraftDetail, onConflict: (fresh: DraftDeta
 
   return { queue, flush, saving, current, adopt }
 }
-
-export type DraftSaver = ReturnType<typeof useDraftSaver>

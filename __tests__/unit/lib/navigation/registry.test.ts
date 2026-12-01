@@ -15,8 +15,6 @@ import {
   NAV_TOP,
   findNavItem,
   isNavItemId,
-  navGroupForTabKind,
-  navGroupOfItem,
   navItemTabKinds,
 } from '@/lib/navigation/registry'
 import { ACTION_ACTIVATORS, DESTINATION_ACTIVATORS } from '@/components/layout/left-sidebar/activators'
@@ -86,6 +84,14 @@ describe('navigation registry', () => {
     ]
     for (const id of before) expect(isNavItemId(id)).toBe(true)
   })
+
+  /** The menu an item sits in, or null for a top, pinned or profile item. */
+  const navGroupOfItem = (id: string) =>
+    NAV_GROUPS.find((group) => group.items.some((item) => item.id === id))?.id ?? null
+  /** The menu holding the item that stands for `kind`, or null when none does. */
+  const navGroupForTabKind = (kind: string) =>
+    NAV_GROUPS.find((group) => group.items.some((item) => (navItemTabKinds(item) as readonly string[]).includes(kind)))
+      ?.id ?? null
 
   it('places items as the spec decides', () => {
     expect(navGroupOfItem('scenarios')).toBe('conversations')

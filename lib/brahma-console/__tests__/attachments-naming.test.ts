@@ -7,10 +7,14 @@
 import {
   freeAttachmentName,
   pastedAttachmentName,
-  isDirectlyUnderBrahma,
   sanitizeAttachmentName,
   collectAttachmentIds,
+  BRAHMA_ATTACHMENT_FOLDER,
 } from '../attachments'
+import { isDirectlyUnderFolder } from '@/lib/console-engine/attachments'
+
+/** True when a General-relative path sits directly under `Brahma/`. */
+const isDirectlyUnderBrahma = (p: string) => isDirectlyUnderFolder(BRAHMA_ATTACHMENT_FOLDER, p)
 
 describe('freeAttachmentName', () => {
   it('keeps a free name', () => {
@@ -57,13 +61,9 @@ describe('isDirectlyUnderBrahma', () => {
     expect(isDirectlyUnderBrahma('Brahma/kept/photo.webp')).toBe(false)
     expect(isDirectlyUnderBrahma('Elsewhere/photo.webp')).toBe(false)
     expect(isDirectlyUnderBrahma('Brahma/')).toBe(false)
-    expect(isDirectlyUnderBrahmaSafe('BrahmaX/photo.webp')).toBe(false)
+    expect(isDirectlyUnderBrahma('BrahmaX/photo.webp')).toBe(false)
   })
 })
-
-function isDirectlyUnderBrahmaSafe(p: string) {
-  return isDirectlyUnderBrahma(p)
-}
 
 describe('collectAttachmentIds', () => {
   it('collects message attachments in order, de-duplicated', () => {

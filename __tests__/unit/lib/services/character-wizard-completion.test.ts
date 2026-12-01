@@ -8,8 +8,8 @@
  * by the ceiling is reported as a failed field.
  */
 
+import { REASONING_HEADROOM_TOKENS } from '@/lib/llm/reasoning-headroom'
 import {
-  WIZARD_REASONING_HEADROOM,
   generateField,
   requireCompleteWizardAnswer,
   wizardCompletionBudget,
@@ -17,8 +17,8 @@ import {
 
 describe('wizardCompletionBudget', () => {
   it('adds the reasoning headroom to the answer budget', () => {
-    expect(WIZARD_REASONING_HEADROOM).toBeGreaterThanOrEqual(2000)
-    expect(wizardCompletionBudget(500)).toBe(500 + WIZARD_REASONING_HEADROOM)
+    expect(REASONING_HEADROOM_TOKENS).toBeGreaterThanOrEqual(2000)
+    expect(wizardCompletionBudget(500)).toBe(500 + REASONING_HEADROOM_TOKENS)
   })
 })
 
@@ -54,7 +54,7 @@ describe('generateField', () => {
     const out = await generateField(provider as never, 'key', 'claude-sonnet-5-5', 'ctx', 'prompt', 500)
     expect(out).toBe('A keeper.')
     expect(provider.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ maxTokens: 500 + WIZARD_REASONING_HEADROOM }),
+      expect.objectContaining({ maxTokens: 500 + REASONING_HEADROOM_TOKENS }),
       'key',
     )
   })
