@@ -8,6 +8,10 @@
 
 - Release checklist 11 (backup/restore completeness). No gaps found: the backup dumps whole rows and the restore spreads them, so every new column rides along. Added a "4.15 data-model additions" block to `__tests__/unit/lib/backup/restore-field-fidelity.test.ts` pinning the connection-profile usage ledgers (and an older archive's single total mapped into the chat ledger), `chats.totalCacheReadTokens` / `totalCacheWriteTokens` / `runSpendUSD`, and `chat_settings.timezone` / `composerDocReferences`. `doc_mount_points.formerNames` was already covered by `mount-index-coercion.test.ts`.
 
+#### Release checklist 5: API standard
+
+- Every API route is under `/api/v1/` except the three sanctioned ones (`/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`). All new and changed routes since 4.14.1 use the context middleware and `?action=` dispatch. The two memory-extraction actions in `app/api/v1/chats/[id]/actions/memories.ts` now answer through `successResponse` instead of a hand-built `NextResponse.json`.
+
 #### New Chat warns when you have no character
 
 - The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)
