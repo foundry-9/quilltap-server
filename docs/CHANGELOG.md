@@ -8,9 +8,32 @@
 
 - Release checklist 11 (backup/restore completeness). No gaps found: the backup dumps whole rows and the restore spreads them, so every new column rides along. Added a "4.15 data-model additions" block to `__tests__/unit/lib/backup/restore-field-fidelity.test.ts` pinning the connection-profile usage ledgers (and an older archive's single total mapped into the chat ledger), `chats.totalCacheReadTokens` / `totalCacheWriteTokens` / `runSpendUSD`, and `chat_settings.timezone` / `composerDocReferences`. `doc_mount_points.formerNames` was already covered by `mount-index-coercion.test.ts`.
 
+#### Release checklist 13: CLI docs
+
+- CLI changes since `rel/4.14.1` added no commands or flags; the completion scripts and `--help` text were already current (completion-coverage test passes). `packages/quilltap/README.md` now documents three behavior changes it missed: `instances remove` clears the default when it removes the default instance, `migrations` in an npm-installed CLI reads the list bundled with its release, and `file-verify` reports nothing as evicted off macOS (says so, and adds `detectionSupported` to `--json`).
+
+#### Test: filesystem boundary grep-test
+
+- Added `__tests__/unit/lib/fs-boundary-chokepoint.test.ts`, a ratchet that fails when a module in `lib/`, `app/` or `packages/` (CLI excepted) imports `fs` without being on its allowlist of 83 provider and disk-infrastructure files, or when an allowlisted file stops importing it. Release checklist item 1 audit since `rel/4.14.1` found no violations. Rule recorded in `docs/developer/rules/platform.md`.
+
+#### Plugins rebuilt on plugin-types 2.14.0 and plugin-utils 3.0.1
+
+- Release checklist item 10. All 15 bundled plugins now require `@quilltap/plugin-types` `^2.14.0`; the 14 that use plugin-utils require `@quilltap/plugin-utils` `^3.0.1`. Each got a patch bump (`package.json` and `manifest.json`) and was rebuilt, so the bundles read host services through `readHostServices()`. No behavior change: the globalThis keys are the same.
+- Fresh installs also picked up in-range SDK updates: `openai` 7.65.0 → 7.66.0 (openai, grok, z-ai, deepseek, nanogpt, openai-compatible) and `@openrouter/sdk` 1.5.147 → 1.5.151 (openrouter).
+
 #### Release checklist 5: API standard
 
 - Every API route is under `/api/v1/` except the three sanctioned ones (`/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`). All new and changed routes since 4.14.1 use the context middleware and `?action=` dispatch. The two memory-extraction actions in `app/api/v1/chats/[id]/actions/memories.ts` now answer through `successResponse` instead of a hand-built `NextResponse.json`.
+
+#### Release pass: leftover debug logging pruned
+
+- Removed two per-call browser `console.debug` traces added this cycle: the source-line-to-block result in `app/salon/[id]/components/markdown-source-lines.ts` and the "absorbed re-serialization" note in `app/salon/[id]/hooks/useDocumentMode.ts`. All other logging added since `rel/4.14.1` is deliberate and stays.
+
+#### Tests: regression coverage for fixes since 4.14.1
+
+- Release checklist item 2. Added a regression test for each fix since `rel/4.14.1` that shipped without one. Each fails with its fix reverted: Profile name and email can be cleared (#371), no Export for the Default theme (#377), restore summary says "Connection Profiles" (#373), an out-of-budget autonomous room says "Start" (#356), the chat Export fallback name ends in `.jsonl` (#366), the Default System Prompts plugin reports its package version (#370), the `chat_settings.timezone` migration (#378), and OpenAI usage excludes prompt-cache hits (cd4adb4df).
+- New direct tests for modules that had none: `lib/chat/tool-call-fold.ts`, `lib/services/host-notifications/scenario-kinds.ts`, `app/files/StrayFilesNotice.tsx` and `ComposerDocReferencesSettings.tsx`.
+- With each fix reverted, the tests that came with the other 33 bugfix commits since 4.14.1 fail. No new tests were needed for those.
 
 #### New Chat warns when you have no character
 

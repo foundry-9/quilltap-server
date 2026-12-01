@@ -57,6 +57,5 @@ export function markdownBlockIndexForLine(markdown: string, bodyLine: number): n
   editor.getEditorState().read(() => {
     count = $getRoot().getChildrenSize()
   })
-  console.debug('[markdown-source-lines] Resolved source line to block', { bodyLine, block: Math.max(0, count - 1) })
   return Math.max(0, count - 1)
 }

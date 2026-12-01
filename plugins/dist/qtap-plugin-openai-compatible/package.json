@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-openai-compatible",
-  "version": "1.0.59",
+  "version": "1.0.60",
   "description": "OpenAI-compatible provider plugin for Quilltap",
   "main": "index.js",
   "types": "index.d.ts",
@@ -12,8 +12,8 @@
     "clean": "rm -f index.js"
   },
   "dependencies": {
-    "@quilltap/plugin-types": "^2.13.1",
-    "@quilltap/plugin-utils": "^3.0.0",
+    "@quilltap/plugin-types": "^2.14.0",
+    "@quilltap/plugin-utils": "^3.0.1",
     "openai": "^7.65.0"
   },
   "devDependencies": {
