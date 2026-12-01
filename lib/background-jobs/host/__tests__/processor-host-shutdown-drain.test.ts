@@ -1,0 +1,173 @@
+/**
+ * The job child's part of process shutdown (#411).
+ *
+ * The host used to answer SIGTERM itself: tell the child to stop, and kill it
+ * five seconds later — while the database client, on the same signal, closed
+ * the databases at once. A job that finished during the child's drain sent its
+ * results to a parent with nothing open to write them to. The host is now one
+ * of the process lifecycle's shutdown drains, and the drain resolves only when
+ * the child has gone AND the parent has finished applying what it sent, which
+ * is what lets the teardown close the databases after it.
+ */
+
+import { EventEmitter } from 'events';
+import {
+  CHILD_DRAIN_TIMEOUT_MS,
+  drainJobChildForShutdown,
+  ensureProcessorRunning,
+} from '../processor-host';
+import { stopDispatcher, handleChildJobResult } from '../job-dispatcher';
+
+const mockFork = jest.fn();
+jest.mock('node:module', () => ({
+  createRequire: () => () => ({ fork: (...args: unknown[]) => mockFork(...args) }),
+}));
+jest.mock('../job-dispatcher', () => ({
+  startDispatcher: jest.fn(),
+  stopDispatcher: jest.fn(),
+  dispatcherWake: jest.fn(),
+  getDispatcherSnapshot: jest.fn(() => ({ inFlight: 1 })),
+  handleChildJobResult: jest.fn(),
+}));
+jest.mock('../host-rpc-dispatcher', () => ({ dispatchHostRpc: jest.fn() }));
+jest.mock('../../activity-registry', () => ({
+  applyChildActivityDelta: jest.fn(),
+  resetChildActivity: jest.fn(),
+}));
+jest.mock('@/lib/agent-runs/registry', () => ({
+  applyChildAgentRun: jest.fn(),
+  resetChildAgentRuns: jest.fn(),
+}));
+jest.mock('fs', () => ({
+  __esModule: true,
+  default: { existsSync: () => true },
+  existsSync: () => true,
+}));
+
+type FakeChild = EventEmitter & { killed: boolean; send: jest.Mock; kill: jest.Mock };
+
+function fakeChild(): FakeChild {
+  const child = new EventEmitter() as FakeChild;
+  child.killed = false;
+  child.send = jest.fn();
+  child.kill = jest.fn(() => {
+    child.killed = true;
+    return true;
+  });
+  return child;
+}
+
+/** The child goes away: the process exits, then its IPC channel closes. */
+function childGoesAway(child: FakeChild): void {
+  child.emit('exit', 0, null);
+  child.emit('close', 0, null);
+}
+
+/** Has `promise` settled yet? */
+async function isSettled(promise: Promise<unknown>): Promise<boolean> {
+  let settled = false;
+  void promise.then(() => { settled = true; }, () => { settled = true; });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  return settled;
+}
+
+describe('processor host: the shutdown drain', () => {
+  const savedPepper = process.env.ENCRYPTION_MASTER_PEPPER;
+  let child: FakeChild;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    globalThis.__quilltapJobHost = undefined;
+    globalThis.__quilltapProcessLifecycle = undefined;
+    process.env.ENCRYPTION_MASTER_PEPPER = 'test-pepper';
+    child = fakeChild();
+    mockFork.mockImplementation(() => child);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    globalThis.__quilltapJobHost = undefined;
+    globalThis.__quilltapProcessLifecycle = undefined;
+    if (savedPepper === undefined) delete process.env.ENCRYPTION_MASTER_PEPPER;
+    else process.env.ENCRYPTION_MASTER_PEPPER = savedPepper;
+  });
+
+  it('registers itself with the process lifecycle when the child is spawned, and installs no signal handler', () => {
+    const sigtermBefore = process.listenerCount('SIGTERM');
+
+    ensureProcessorRunning();
+
+    expect([...(globalThis.__quilltapProcessLifecycle?.drains.keys() ?? [])]).toEqual(['background-job child']);
+    expect(globalThis.__quilltapProcessLifecycle?.drains.get('background-job child')).toBe(drainJobChildForShutdown);
+    expect(process.listenerCount('SIGTERM')).toBe(sigtermBefore);
+  });
+
+  it('stops claiming, asks the child to finish, and waits for it to go', async () => {
+    ensureProcessorRunning();
+
+    const drained = drainJobChildForShutdown();
+
+    expect(stopDispatcher).toHaveBeenCalled();
+    expect(child.send).toHaveBeenCalledWith({ type: 'shutdown' });
+    expect(await isSettled(drained)).toBe(false);
+
+    childGoesAway(child);
+    await drained;
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it('waits for the results the child sent to be applied before resolving', async () => {
+    let finishApplying!: () => void;
+    jest.mocked(handleChildJobResult).mockImplementation(
+      () => new Promise<void>((resolve) => { finishApplying = resolve; }),
+    );
+    ensureProcessorRunning();
+
+    const drained = drainJobChildForShutdown();
+    // The last job finishes during the drain: its result arrives, then the child goes.
+    child.emit('message', { type: 'job-result', jobId: 'job-1', ok: true, writes: [] });
+    childGoesAway(child);
+
+    expect(handleChildJobResult).toHaveBeenCalledTimes(1);
+    expect(await isSettled(drained)).toBe(false);
+
+    finishApplying();
+    await drained;
+  });
+
+  it('kills a child that does not finish in time, then still waits for what it sent', async () => {
+    jest.useFakeTimers();
+    let finishApplying!: () => void;
+    jest.mocked(handleChildJobResult).mockImplementation(
+      () => new Promise<void>((resolve) => { finishApplying = resolve; }),
+    );
+    ensureProcessorRunning();
+    child.emit('message', { type: 'job-result', jobId: 'job-1', ok: true, writes: [] });
+
+    const drained = drainJobChildForShutdown();
+    await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS - 1);
+    expect(child.kill).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(1);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+
+    finishApplying();
+    await drained;
+  });
+
+  it('resolves at once when there is no child', async () => {
+    await expect(drainJobChildForShutdown()).resolves.toBeUndefined();
+    expect(stopDispatcher).toHaveBeenCalled();
+  });
+
+  it('does not respawn the child once the drain has begun', async () => {
+    ensureProcessorRunning();
+    const drained = drainJobChildForShutdown();
+    childGoesAway(child);
+    await drained;
+
+    ensureProcessorRunning();
+
+    expect(mockFork).toHaveBeenCalledTimes(1);
+  });
+});

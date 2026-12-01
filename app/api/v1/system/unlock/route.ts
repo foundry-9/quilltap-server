@@ -177,12 +177,26 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
       // Close the app's own handles — main, LLM logs and mount index — through
       // the manager, so the backend and the manager cache both learn that the
       // connection is gone rather than only the client singleton.
-      suspended = await suspendDatabase();
+      const suspension = await suspendDatabase();
+      suspended = suspension.suspended;
+
+      // A handle that failed to close may still be open on its file, and the
+      // conversion replaces the file: a write through that handle would land
+      // in the old one and be lost. Leave every file as it is; Phase -0.5b
+      // converts them at the next start, before anything opens them.
+      const dbPaths = suspension.closeFailures.length > 0
+        ? []
+        : [getSQLiteDatabasePath(), getLLMLogsDatabasePath(), getMountIndexDatabasePath()];
+      if (suspension.closeFailures.length > 0) {
+        unlockLogger.warn('Skipping post-setup encryption: a database did not close cleanly (will convert on next restart)', {
+          closeFailures: suspension.closeFailures,
+        });
+      }
 
       // All three databases, mirroring Phase -0.5b's list. Leaving the mount
       // index out meant document-store bytes sat in plaintext on disk until
       // the next restart.
-      for (const dbPath of [getSQLiteDatabasePath(), getLLMLogsDatabasePath(), getMountIndexDatabasePath()]) {
+      for (const dbPath of dbPaths) {
         if (!fs.default.existsSync(dbPath)) continue;
         const state = getDatabaseEncryptionState(dbPath);
         if (state === 'unknown') {
@@ -493,7 +507,10 @@ async function handleLock(): Promise<NextResponse> {
   // instance exactly the way first-run setup did (bug 64).
   try {
     const { suspendDatabase } = await import('@/lib/database/manager');
-    await suspendDatabase();
+    const { closeFailures } = await suspendDatabase();
+    if (closeFailures.length > 0) {
+      unlockLogger.warn('Not every database closed cleanly during lock', { closeFailures });
+    }
   } catch (closeErr) {
     unlockLogger.warn('Error suspending the database during lock', {
       error: closeErr instanceof Error ? closeErr.message : String(closeErr),

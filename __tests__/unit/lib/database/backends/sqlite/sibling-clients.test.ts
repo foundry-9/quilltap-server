@@ -9,6 +9,9 @@
  *     so; the LLM logs connection issues no `foreign_keys` pragma at all;
  *   - the words in the log lines.
  *
+ * In the forked job child both open read-only and leave the journal mode to
+ * the parent, which is the only writer of either database (#404).
+ *
  * The driver is a recording fake here. What the real driver then reports for
  * those connections is in `sibling-connections-real-sqlite.test.ts`.
  */
@@ -103,10 +106,13 @@ interface FakeDbOptions {
   /** Throw from the pragma whose text starts with this. */
   pragmaThrows?: string;
   closeThrows?: boolean;
+  /** better-sqlite3's flag for a connection opened `{ readonly: true }`. */
+  readonly?: boolean;
 }
 
 function fakeDb(options: FakeDbOptions = {}) {
   return {
+    readonly: options.readonly ?? false,
     pragma: jest.fn((text: string) => {
       mockEvents.push(`pragma:${text}`);
       if (options.pragmaThrows && text.startsWith(options.pragmaThrows)) {
@@ -156,10 +162,9 @@ interface ClientCase {
   logModule: string;
   databaseKey: string;
   degradedKey: string;
-  pathEnv: 'SQLITE_MOUNT_INDEX_PATH' | 'SQLITE_LLM_LOGS_PATH';
   loadConfig: () => SQLiteConfig;
   open: (config: SQLiteConfig) => unknown;
-  close: () => void;
+  close: () => boolean;
   getRaw: () => unknown;
   isDegraded: () => boolean;
   stopCheckpoints: jest.Mock;
@@ -169,6 +174,7 @@ interface ClientCase {
   /** Issued after the pragmas every connection gets. */
   trailingPragmas: string[];
   words: {
+    title: string;
     initializing: string;
     established: string;
     retrying: string;
@@ -185,7 +191,6 @@ const CASES: ClientCase[] = [
     logModule: 'database:mount-index-client',
     databaseKey: '__quilltapMountIndexDatabase',
     degradedKey: '__quilltapMountIndexDegraded',
-    pathEnv: 'SQLITE_MOUNT_INDEX_PATH',
     loadConfig: loadMountIndexConfig,
     open: getMountIndexSQLiteClient,
     close: closeMountIndexSQLiteClient,
@@ -196,6 +201,7 @@ const CASES: ClientCase[] = [
     extraFunctions: [],
     trailingPragmas: ['pragma:foreign_keys = ON'],
     words: {
+      title: 'Mount index',
       initializing: 'Initializing mount index database connection',
       established: 'Mount index database connection established',
       retrying: 'Mount index cold-open failed — retrying',
@@ -210,7 +216,6 @@ const CASES: ClientCase[] = [
     logModule: 'database:llm-logs-client',
     databaseKey: '__quilltapLLMLogsDatabase',
     degradedKey: '__quilltapLLMLogsDegraded',
-    pathEnv: 'SQLITE_LLM_LOGS_PATH',
     loadConfig: loadLLMLogsConfig,
     open: getLLMLogsSQLiteClient,
     close: closeLLMLogsSQLiteClient,
@@ -221,6 +226,7 @@ const CASES: ClientCase[] = [
     extraFunctions: ['function:regexp'],
     trailingPragmas: [],
     words: {
+      title: 'LLM logs',
       initializing: 'Initializing LLM logs database connection',
       established: 'LLM logs database connection established',
       retrying: 'LLM logs cold-open failed — retrying',
@@ -251,11 +257,12 @@ describe.each(CASES)('sibling database client — $name', (c) => {
 
   beforeEach(() => {
     savedEnv = {};
-    for (const key of [...TUNING_ENV, 'SQLITE_MOUNT_INDEX_PATH', 'SQLITE_LLM_LOGS_PATH']) {
+    for (const key of [...TUNING_ENV, 'QUILLTAP_DATA_DIR']) {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env[c.pathEnv] = path.join(tmpDir, `${c.pathEnv}.db`);
+    // The databases live in <base>/data; keep the base in the sandbox.
+    process.env.QUILLTAP_DATA_DIR = tmpDir;
     for (const key of ALL_GLOBAL_KEYS) globals[key] = undefined;
 
     mockDatabaseCtor.mockReset();
@@ -301,14 +308,33 @@ describe.each(CASES)('sibling database client — $name', (c) => {
       expect(mockDatabaseCtor.mock.calls).toEqual([[config.path]]);
     });
 
-    it('opens read-write in the job child too', () => {
+    it('opens read-only in the job child, and leaves the journal mode to the parent', () => {
       process.env.QUILLTAP_JOB_CHILD = '1';
-      mockDatabaseCtor.mockReturnValue(fakeDb());
+      mockDatabaseCtor.mockReturnValue(fakeDb({ readonly: true }));
 
       c.open(config);
 
-      expect(mockDatabaseCtor.mock.calls).toEqual([[config.path]]);
-      expect(mockEvents).toContain('pragma:journal_mode = truncate');
+      expect(mockDatabaseCtor.mock.calls).toEqual([[config.path, { readonly: true }]]);
+      expect(mockEvents).toEqual([
+        'function:qt_text',
+        ...c.extraFunctions,
+        PROBE,
+        ...DEFAULT_PRAGMAS.slice(1),
+        ...c.trailingPragmas,
+      ]);
+      expect(log.debug).toHaveBeenCalledWith(
+        `${c.words.title} database opened read-only in the job child; journal mode left to the parent`,
+      );
+    });
+
+    it('leaves WAL to the parent in the job child too', () => {
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      process.env.SQLITE_WAL_MODE = 'true';
+      mockDatabaseCtor.mockReturnValue(fakeDb({ readonly: true }));
+
+      c.open(c.loadConfig());
+
+      expect(mockEvents.filter((event) => event.startsWith('pragma:journal_mode'))).toEqual([]);
     });
 
     it('applies no key when there is no pepper', () => {
@@ -499,7 +525,7 @@ describe.each(CASES)('sibling database client — $name', (c) => {
       jest.clearAllMocks();
       mockEvents.length = 0;
 
-      c.close();
+      expect(c.close()).toBe(true);
 
       expect(mockEvents).toEqual(['stop-checkpoints', 'shutdown-checkpoint', 'pragma:optimize', 'close']);
       expect(c.stopCheckpoints.mock.calls).toEqual([[]]);
@@ -509,8 +535,8 @@ describe.each(CASES)('sibling database client — $name', (c) => {
       expect(c.getRaw()).toBeNull();
     });
 
-    it('does nothing when nothing is open', () => {
-      c.close();
+    it('does nothing, and reports success, when nothing is open', () => {
+      expect(c.close()).toBe(true);
 
       expect(mockEvents).toEqual([]);
       expect(log.info).not.toHaveBeenCalled();
@@ -527,6 +553,22 @@ describe.each(CASES)('sibling database client — $name', (c) => {
       expect(c.isDegraded()).toBe(true);
     });
 
+    it('skips the shutdown checkpoint and optimize on a read-only connection (the job child)', () => {
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      const db = fakeDb({ readonly: true });
+      mockDatabaseCtor.mockReturnValue(db);
+      c.open(config);
+      jest.clearAllMocks();
+      mockEvents.length = 0;
+
+      c.close();
+
+      expect(mockEvents).toEqual(['stop-checkpoints', 'close']);
+      expect(c.shutdownCheckpoint).not.toHaveBeenCalled();
+      expect(log.info.mock.calls).toEqual([[c.words.closing], [c.words.closed]]);
+      expect(c.getRaw()).toBeNull();
+    });
+
     it('closes even when optimize fails', () => {
       const db = fakeDb({ pragmaThrows: 'optimize' });
       mockDatabaseCtor.mockReturnValue(db);
@@ -540,13 +582,15 @@ describe.each(CASES)('sibling database client — $name', (c) => {
       expect(log.error).not.toHaveBeenCalled();
     });
 
-    it('never throws, and lets go of the handle, when close fails', () => {
+    it('never throws, lets go of the handle, and reports false when close fails', () => {
       mockDatabaseCtor.mockReturnValue(fakeDb({ closeThrows: true }));
       c.open(config);
       jest.clearAllMocks();
 
-      expect(() => c.close()).not.toThrow();
+      let closed: boolean | undefined;
+      expect(() => { closed = c.close(); }).not.toThrow();
 
+      expect(closed).toBe(false);
       expect(log.info.mock.calls).toEqual([[c.words.closing]]);
       expect(log.error.mock.calls).toEqual([[c.words.closeError, { error: 'close failed' }]]);
       expect(globals[c.databaseKey]).toBeUndefined();
@@ -574,10 +618,10 @@ describe('sibling database clients — the LLM logs keying line', () => {
   it('logs at debug that the key was set', () => {
     const saved = {
       pepper: process.env.ENCRYPTION_MASTER_PEPPER,
-      path: process.env.SQLITE_LLM_LOGS_PATH,
+      dataDir: process.env.QUILLTAP_DATA_DIR,
     };
     process.env.ENCRYPTION_MASTER_PEPPER = PEPPER;
-    process.env.SQLITE_LLM_LOGS_PATH = path.join(tmpDir, 'keyed-llm-logs.db');
+    process.env.QUILLTAP_DATA_DIR = path.join(tmpDir, 'keyed');
     globals.__quilltapLLMLogsDatabase = undefined;
     mockDatabaseCtor.mockReset();
     mockDatabaseCtor.mockReturnValue(fakeDb());
@@ -592,8 +636,8 @@ describe('sibling database clients — the LLM logs keying line', () => {
       globals.__quilltapLLMLogsDegraded = undefined;
       if (saved.pepper === undefined) delete process.env.ENCRYPTION_MASTER_PEPPER;
       else process.env.ENCRYPTION_MASTER_PEPPER = saved.pepper;
-      if (saved.path === undefined) delete process.env.SQLITE_LLM_LOGS_PATH;
-      else process.env.SQLITE_LLM_LOGS_PATH = saved.path;
+      if (saved.dataDir === undefined) delete process.env.QUILLTAP_DATA_DIR;
+      else process.env.QUILLTAP_DATA_DIR = saved.dataDir;
     }
   });
 });

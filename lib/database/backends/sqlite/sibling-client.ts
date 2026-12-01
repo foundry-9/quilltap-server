@@ -6,8 +6,11 @@
  * {@link SiblingDatabaseSpec} and export it under the names their callers
  * use.
  *
- * - A singleton read-write connection per database, kept on `globalThis`
- * - WAL or single-file journal, busy timeout, cache and mmap from the config
+ * - A singleton connection per database, kept on `globalThis`: read-write in
+ *   the parent, read-only in the forked job child (the parent is the only
+ *   writer of every database, these two included — #404)
+ * - WAL or single-file journal (set by the parent only), busy timeout, cache
+ *   and mmap from the config
  * - Opened through the cold-open retry ladder
  * - Graceful degradation: if the database cannot be opened the app continues
  *   without it (every `safeQuery` fallback handles this)
@@ -47,9 +50,14 @@ export interface SiblingClient {
   open(config: SQLiteConfig): DatabaseType | null;
   /**
    * Close the sibling's connection: stop periodic checkpoints, run a
-   * TRUNCATE checkpoint, optimize, close. Never throws.
+   * TRUNCATE checkpoint, optimize, close (a read-only connection skips the
+   * checkpoint and the optimize). Never throws.
+   *
+   * @returns false when the close failed (logged): the handle is let go of,
+   *   but may still be open on the file. True when it closed, or nothing was
+   *   open.
    */
-  close(): void;
+  close(): boolean;
 }
 
 export function createSiblingClient(
@@ -64,7 +72,12 @@ export function createSiblingClient(
    * returns a fully configured connection.
    */
   function attemptOpen(config: SQLiteConfig): DatabaseType {
-    const db = new Database(config.path);
+    // The forked job child reads these databases and never writes them: its
+    // writes are buffered and applied by the parent. Opening read-only makes
+    // that a fact rather than a convention — a write that slips past the
+    // buffer fails loudly instead of landing beside the parent's applier.
+    const readOnly = process.env.QUILLTAP_JOB_CHILD === '1';
+    const db = readOnly ? new Database(config.path, { readonly: true }) : new Database(config.path);
     let configured = false;
     try {
       // Key, SQL functions, verify probe. The probe is where a flaky iCloud
@@ -76,7 +89,12 @@ export function createSiblingClient(
 
       // Journal mode defaults to a single-file mode (truncate) for safety on
       // cloud-synced data directories; WAL is opt-in via SQLITE_WAL_MODE=true.
-      if (config.walMode) {
+      // It is a property of the file, which only the parent sets: changing it
+      // takes a write, and a read-only connection reads whatever mode the
+      // parent left.
+      if (readOnly) {
+        log.debug(`${spec.title} database opened read-only in the job child; journal mode left to the parent`);
+      } else if (config.walMode) {
         db.pragma('journal_mode = WAL');
       } else {
         db.pragma(`journal_mode = ${config.journalMode}`);
@@ -149,28 +167,35 @@ export function createSiblingClient(
     close() {
       const db = getRawSiblingDatabase(spec);
       if (!db) {
-        return;
+        return true;
       }
 
       try {
         log.info(`Closing ${spec.label} database connection`);
 
         protection.stopPeriodicCheckpoints();
-        protection.runShutdownCheckpoint(db);
 
-        try {
-          db.pragma('optimize');
-        } catch {
-          // Best-effort
+        if (db.readonly) {
+          log.debug(`Read-only ${spec.label} connection: no shutdown checkpoint or optimize`);
+        } else {
+          protection.runShutdownCheckpoint(db);
+
+          try {
+            db.pragma('optimize');
+          } catch {
+            // Best-effort
+          }
         }
 
         db.close();
         log.info(`${spec.title} database connection closed`);
+        return true;
       } catch (error) {
         log.error(`Error closing ${spec.label} database connection`, {
           error: error instanceof Error ? error.message : String(error),
         });
         // Never throw — shutdown must proceed
+        return false;
       } finally {
         setSiblingDatabase(spec, undefined);
       }

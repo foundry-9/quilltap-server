@@ -68,13 +68,12 @@ interface RawDb {
 
 /**
  * True when this handle must not be written through: a connection opened
- * read-only, or any connection in the forked job child. The child is named
- * outright because its mount-index connection is, at the time of writing, an
- * ordinary read-write one (the mount index is opened the same way in both
- * processes; only the main database gets a read-only handle there), so
- * `db.readonly` alone would let a first-access repair write from the child.
- * Either way the parent is the only writer, and it runs the same first-access
- * work on its own connection.
+ * read-only, or any connection in the forked job child. Every connection the
+ * child opens is read-only (#404: the main database through `child-client.ts`,
+ * the mount index and the LLM logs through `sibling-client.ts`), so
+ * `db.readonly` covers it; the child is still named outright so that a handle
+ * reaching it by some other road cannot be written either. The parent is the
+ * only writer, and it runs the same first-access work on its own connection.
  */
 export function isReadOnlyHandle(db: { readonly?: boolean }): boolean {
   return db.readonly === true || process.env.QUILLTAP_JOB_CHILD === '1';

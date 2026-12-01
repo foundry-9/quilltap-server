@@ -260,27 +260,32 @@ describe('quilltap CLI lock predicate vs. the shared verdict table', () => {
     expect(lockHelpers.HEARTBEAT_FRESH_MS).toBe(fixture.heartbeatFreshMs);
   });
 
+  it('has no rows on which the CLI and the server are allowed to differ', () => {
+    expect(Object.keys(fixture).sort()).toEqual(['about', 'agreed', 'heartbeatFreshMs', 'hostname']);
+  });
+
   it.each(fixture.agreed.map((row) => [row.name, row]))('%s', (_name, row) => {
     expect(assess(row).state).toBe(row.expected);
   });
 
-  it.each(fixture.cliStricterThanServer.map((row) => [row.name, row]))(
-    'deliberately stricter than the server: %s',
-    (_name, row) => {
-      expect(assess(row).state).toBe(row.expected.cli);
-      // Stricter means held where the server would claim, never the reverse.
-      expect(row.expected.cli).not.toBe('stale');
-      expect(row.expected.server).toBe('stale');
-    },
-  );
-
   it('never returns a verdict outside active / suspect / stale, and always says why', () => {
-    for (const row of [...fixture.agreed, ...fixture.cliStricterThanServer]) {
+    for (const row of fixture.agreed) {
       const verdict = assess(row);
       expect(['active', 'suspect', 'stale']).toContain(verdict.state);
       expect(typeof verdict.reason).toBe('string');
       expect(verdict.reason.length).toBeGreaterThan(0);
     }
+  });
+
+  it('says why it calls a reused same-host PID stale', () => {
+    const verdict = lockHelpers.assessLockRecord(
+      { pid: 4242, hostname: fixture.hostname, lastHeartbeat: '2026-06-01T08:00:00.000Z' },
+      { hostname: fixture.hostname, pidAlive: true, looksLikeNode: false, now: new Date('2026-06-01T12:00:00.000Z').getTime() },
+    );
+
+    expect(verdict.state).toBe('stale');
+    expect(verdict.reason).toMatch(/PID 4242 is alive but does not look like a Quilltap process/);
+    expect(verdict.reason).toMatch(/no recent heartbeat/);
   });
 
   it('getLockStatus is that predicate applied to the file on disk', () => {

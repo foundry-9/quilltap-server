@@ -6,6 +6,9 @@
  * - Lock file reading/parsing
  * - PID liveness checks
  * - Lock acquisition (clean, re-entrant, stale claim)
+ * - Re-entry after the OS renames the machine between two acquisitions (#408)
+ * - A same-host PID reused by something that is not Quilltap (#407)
+ * - A live Node-shaped PID under another hostname (#409)
  * - The liveness decision, against the verdict table shared with the CLI
  * - Lock release
  * - Lock override with PID verification
@@ -60,8 +63,19 @@ const mockFs = {
 jest.mock('fs', () => mockFs);
 
 
+/** The hostname the mocked OS reports; a test may rename the machine. */
+let mockHostname = 'test-host';
 jest.mock('os', () => ({
-  hostname: () => 'test-host',
+  hostname: () => mockHostname,
+}));
+
+/**
+ * The process-identity probe (`ps -p <pid> -o comm=` on macOS). Each test
+ * chooses what the lock's PID turns out to be; the default is a Node process.
+ */
+const mockExecFileSync = jest.fn();
+jest.mock('child_process', () => ({
+  execFileSync: (...args: unknown[]) => mockExecFileSync(...args),
 }));
 
 // ============================================================================
@@ -89,6 +103,41 @@ function errno(code: string): NodeJS.ErrnoException {
   return error;
 }
 
+/**
+ * Back the mocked `fs` with a single in-memory lock file, so a test can
+ * acquire more than once and read back exactly what is on "disk".
+ */
+function useInMemoryLock(initial: LockFileContent | null = null): { read: () => LockFileContent | null } {
+  const LOCK = '/mock/data/quilltap.lock';
+  let onDisk: string | null = initial === null ? null : JSON.stringify(initial);
+  const files = new Map<string, string>();
+  let lastOpened = '';
+  (mockFs.readFileSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    if (args[0] !== LOCK || onDisk === null) throw errno('ENOENT');
+    return onDisk;
+  });
+  (mockFs.openSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    lastOpened = args[0] as string;
+    return 42;
+  });
+  (mockFs.writeSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    files.set(lastOpened, args[1] as string);
+  });
+  (mockFs.linkSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    if (onDisk !== null) throw errno('EEXIST');
+    onDisk = files.get(args[0] as string) ?? null;
+  });
+  (mockFs.writeFileSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    files.set(args[0] as string, args[1] as string);
+  });
+  (mockFs.renameSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    onDisk = files.get(args[0] as string) ?? null;
+  });
+  return { read: () => (onDisk === null ? null : (JSON.parse(onDisk) as LockFileContent)) };
+}
+
+const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
+
 function createMockLockContent(overrides?: Partial<LockFileContent>): LockFileContent {
   return {
     pid: 12345,
@@ -111,15 +160,27 @@ describe('Instance Lock Manager', () => {
   let instanceLock: typeof import('@/lib/database/backends/sqlite/instance-lock');
   const originalKill = process.kill;
   const originalEnv = { ...process.env };
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   const LOCK_PATH = '/mock/data/quilltap.lock';
 
   beforeEach(async () => {
     jest.resetModules();
     jest.clearAllMocks();
+    mockHostname = 'test-host';
+    // The probe reads /proc on Linux, which the mocked `fs` would answer with
+    // the lock file. Pin the macOS probe so every platform runs the same test.
+    Object.defineProperty(process, 'platform', { ...originalPlatform, value: 'darwin' });
+    mockExecFileSync.mockReset();
+    mockExecFileSync.mockReturnValue('node\n');
+    // No PID a test does not name is alive: a real probe of an arbitrary PID
+    // would make the result depend on what is running on this machine.
+    process.kill = jest.fn().mockImplementation(() => { throw errno('ESRCH'); }) as typeof process.kill;
     // clearAllMocks keeps implementations. A link or write a test has rigged
-    // to fail must not carry over into the next test's clean acquisition.
-    (mockFs.linkSync as jest.Mock).mockReset();
-    (mockFs.writeSync as jest.Mock).mockReset();
+    // to fail, or an in-memory disk a test has wired up, must not carry over
+    // into the next test.
+    for (const fn of Object.values(mockFs)) {
+      if (typeof fn === 'function') (fn as jest.Mock).mockReset();
+    }
     jest.useFakeTimers();
 
     // Reset env
@@ -148,6 +209,7 @@ describe('Instance Lock Manager', () => {
   afterEach(() => {
     process.kill = originalKill;
     process.env = { ...originalEnv };
+    Object.defineProperty(process, 'platform', originalPlatform);
     jest.useRealTimers();
 
     // Clean up any heartbeat
@@ -546,6 +608,219 @@ describe('Instance Lock Manager', () => {
   });
 
   // ==========================================================================
+  // Acquisition over an existing record: whose it is, and who is alive
+  // ==========================================================================
+
+  describe('acquisition over an existing record', () => {
+    /** The child logger instance-lock.ts logs through, in this test's module registry. */
+    const moduleLogger = () =>
+      (jest.requireMock('@/lib/logger') as { logger: { child: () => Record<'info' | 'debug' | 'warn' | 'error', jest.Mock> } })
+        .logger.child();
+
+    function acquireExpectingRefusal(): import('@/lib/database/backends/sqlite/instance-lock').InstanceLockError {
+      try {
+        instanceLock.acquireInstanceLock(LOCK_PATH);
+      } catch (error) {
+        expect(error).toBeInstanceOf(instanceLock.InstanceLockError);
+        return error as import('@/lib/database/backends/sqlite/instance-lock').InstanceLockError;
+      }
+      throw new Error('acquireInstanceLock did not refuse');
+    }
+
+    describe('the second acquisition of every start-up (#408)', () => {
+      it('re-enters its own lock after the OS renames the machine between the two', () => {
+        process.env.PORT = '3005';
+        const disk = useInMemoryLock();
+
+        instanceLock.acquireInstanceLock(LOCK_PATH); // migrations
+        expect(disk.read()?.hostname).toBe('test-host');
+
+        // Wi-Fi reconnects mid-migration; no heartbeat has rewritten the name.
+        mockHostname = 'renamed-host';
+        jest.setSystemTime(Date.now() + 30_000);
+
+        expect(() => instanceLock.acquireInstanceLock(LOCK_PATH)).not.toThrow(); // SQLiteBackend.connect()
+
+        const record = disk.read()!;
+        expect(record.pid).toBe(process.pid);
+        expect(record.hostname).toBe('renamed-host');
+        expect(record.lastHeartbeat).toBe(new Date().toISOString());
+        expect(record.port).toBe(3005);
+        expect(record.history.at(-1)).toMatchObject({ event: 'acquired' });
+        // ...and it is still the record the heartbeat will recognise as ours.
+        expect(globalThis.__quilltapInstanceLockOwner).toMatchObject({
+          pid: process.pid,
+          startedAt: record.startedAt,
+        });
+      });
+
+      it('refreshes the heartbeat and port of a record left by a dead process with its PID and hostname', () => {
+        // A restarted container whose server was given its predecessor's PID.
+        process.env.PORT = '3007';
+        const disk = useInMemoryLock(createMockLockContent({
+          pid: process.pid,
+          hostname: 'test-host',
+          lastHeartbeat: minutesAgo(60),
+          port: 3001,
+        }));
+
+        instanceLock.acquireInstanceLock(LOCK_PATH);
+
+        const record = disk.read()!;
+        expect(record.lastHeartbeat).toBe(new Date().toISOString());
+        expect(record.port).toBe(3007);
+      });
+
+      it('does not take a record carrying its PID under another hostname for its own', () => {
+        // Two containers on one volume, both running their server as the same PID.
+        const theirs = createMockLockContent({ pid: process.pid, hostname: 'other-container', environment: 'docker' });
+        const disk = useInMemoryLock(theirs);
+
+        const error = acquireExpectingRefusal();
+
+        expect(error.kind).toBe('held');
+        expect(disk.read()).toEqual(theirs);
+        // The PID was never probed: the process at that number here is us.
+        expect(process.kill).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('a same-host PID now held by something that is not Quilltap (#407)', () => {
+      beforeEach(() => {
+        process.kill = jest.fn() as typeof process.kill; // alive
+        mockExecFileSync.mockReturnValue('/bin/sleep\n');
+      });
+
+      it('claims the lock once its heartbeat is old, and says why', () => {
+        const disk = useInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
+
+        instanceLock.acquireInstanceLock(LOCK_PATH);
+
+        const record = disk.read()!;
+        expect(record.pid).toBe(process.pid);
+        expect(record.history.map((h) => h.event)).toEqual(['stale-detected', 'stale-claimed']);
+        expect(record.history[0].detail).toMatch(/PID 4242 is alive but does not look like a Quilltap process/);
+        expect(mockExecFileSync).toHaveBeenCalledWith('ps', ['-p', '4242', '-o', 'comm='], expect.anything());
+        expect(moduleLogger().warn).toHaveBeenCalledWith(
+          'Stale instance lock detected, claiming',
+          expect.objectContaining({ stalePid: 4242 })
+        );
+      });
+
+      it('still refuses while the heartbeat is fresh, offering remedies that work on it', () => {
+        const theirs = createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(1) });
+        const disk = useInMemoryLock(theirs);
+
+        const error = acquireExpectingRefusal();
+
+        expect(error.kind).toBe('held');
+        expect(error.message).toMatch(/PID 4242 .* does not look like Quilltap/);
+        expect(error.message).toMatch(/start again in \d+s/);
+        expect(error.message).toContain('npx quilltap db --lock-override');
+        expect(error.message).not.toMatch(/Kill the other process/);
+        expect(disk.read()).toEqual(theirs);
+      });
+
+      it('keeps the lock held when the probe cannot tell what the process is', () => {
+        mockExecFileSync.mockImplementation(() => { throw new Error('ps timed out'); });
+        useInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
+
+        expect(acquireExpectingRefusal().kind).toBe('held');
+      });
+
+      it('keeps a live Node process held however old its heartbeat', () => {
+        mockExecFileSync.mockReturnValue('next-server (v16.0.0)\n');
+        useInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
+
+        const error = acquireExpectingRefusal();
+
+        expect(error.message).toMatch(/PID 4242 is running on this machine and looks like Quilltap/);
+        expect(error.message).toContain('npx quilltap db --lock-override');
+      });
+    });
+
+    describe('a live Node process under another hostname (#409)', () => {
+      it('holds the lock with a heartbeat six minutes old', () => {
+        process.kill = jest.fn() as typeof process.kill; // alive
+        const theirs = createMockLockContent({ pid: 4242, hostname: 'MacBook-Pro.local', lastHeartbeat: minutesAgo(6) });
+        const disk = useInMemoryLock(theirs);
+
+        const error = acquireExpectingRefusal();
+
+        expect(error.kind).toBe('held');
+        expect(error.message).toMatch(/PID 4242 is running on this machine and looks like Quilltap/);
+        expect(error.message).toContain('the lock records hostname MacBook-Pro.local');
+        expect(disk.read()).toEqual(theirs);
+      });
+
+      it('still claims it once that PID is gone', () => {
+        const disk = useInMemoryLock(createMockLockContent({ pid: 4242, hostname: 'MacBook-Pro.local', lastHeartbeat: minutesAgo(6) }));
+
+        instanceLock.acquireInstanceLock(LOCK_PATH);
+
+        expect(disk.read()?.pid).toBe(process.pid);
+      });
+
+      it('still claims it when the process at that number here is not Quilltap (another PID namespace)', () => {
+        process.kill = jest.fn() as typeof process.kill;
+        mockExecFileSync.mockReturnValue('/sbin/launchd\n');
+        const disk = useInMemoryLock(createMockLockContent({ pid: 1, hostname: '2656f2de3f8a', environment: 'docker', lastHeartbeat: minutesAgo(6) }));
+
+        instanceLock.acquireInstanceLock(LOCK_PATH);
+
+        expect(disk.read()?.pid).toBe(process.pid);
+      });
+    });
+
+    it('refuses a fresh heartbeat under another hostname, naming the override and the wait', () => {
+      useInMemoryLock(createMockLockContent({ pid: 4242, hostname: 'other-host', environment: 'docker', lastHeartbeat: minutesAgo(1) }));
+
+      const error = acquireExpectingRefusal();
+
+      expect(error.message).toMatch(/Docker container, PID 4242 on other-host/);
+      expect(error.message).toMatch(/start again in \d+s/);
+      expect(error.message).toContain('npx quilltap db --lock-override');
+      expect(error.message).not.toContain('--lock-clean');
+    });
+  });
+
+  // ==========================================================================
+  // pidLooksLikeNode
+  // ==========================================================================
+
+  describe('pidLooksLikeNode', () => {
+    it.each([
+      ['node', true],
+      ['next-server (v16.0.0)', true],
+      ['/Applications/Quilltap.app/Contents/MacOS/Quilltap', true],
+      ['Electron', true],
+      ['/bin/sleep', false],
+      ['/sbin/launchd', false],
+    ])('reads %s as %s', (command, expected) => {
+      mockExecFileSync.mockReturnValue(`${command}\n`);
+
+      expect(instanceLock.pidLooksLikeNode(4242)).toBe(expected);
+    });
+
+    it('answers true when it cannot tell', () => {
+      mockExecFileSync.mockImplementation(() => { throw new Error('ps: timed out'); });
+
+      expect(instanceLock.pidLooksLikeNode(4242)).toBe(true);
+    });
+
+    it('asks without a shell', () => {
+      instanceLock.pidLooksLikeNode(4242);
+
+      expect(mockExecFileSync).toHaveBeenCalledWith('ps', ['-p', '4242', '-o', 'comm='], expect.objectContaining({ timeout: 2000 }));
+    });
+
+    it.each([0, -1, 1.5])('answers false, without probing, for %s', (pid) => {
+      expect(instanceLock.pidLooksLikeNode(pid)).toBe(false);
+      expect(mockExecFileSync).not.toHaveBeenCalled();
+    });
+  });
+
+  // ==========================================================================
   // The liveness decision, against the table shared with the CLI
   // ==========================================================================
 
@@ -562,44 +837,65 @@ describe('Instance Lock Manager', () => {
     /** A PID that appears in no row, so no row is a re-entrant acquisition. */
     const ASKING_PID = 990001;
 
-    // The server does not ask whether the PID looks like Node: `looksLikeNode`
-    // is the CLI's input, and the CLI's `suspect` is a kind of held.
+    // The CLI's `suspect` is a kind of held.
     const serverVerdict = (cliState: string) => (cliState === 'stale' ? 'stale' : 'held');
 
+    const facts = (overrides: Partial<import('@/lib/database/backends/sqlite/instance-lock').LockClaimFacts>) => ({
+      hostname: 'test-host',
+      pid: ASKING_PID,
+      ownRecord: false,
+      pidAlive: false,
+      looksLikeNode: false,
+      now: Date.now(),
+      ...overrides,
+    });
+
     const decide = (row: Row) =>
-      instanceLock.decideLockClaim(row.lock as Lock, {
+      instanceLock.decideLockClaim(row.lock as Lock, facts({
         hostname: verdictTable.hostname,
-        pid: ASKING_PID,
         pidAlive: row.pidAlive,
+        looksLikeNode: row.looksLikeNode,
         now: new Date(row.now).getTime(),
-      }).verdict;
+      })).verdict;
 
     it('uses the freshness window the table was written for', () => {
       expect(instanceLock.HEARTBEAT_FRESH_MS).toBe(verdictTable.heartbeatFreshMs);
+    });
+
+    it('has no rows on which the server and the CLI are allowed to differ', () => {
+      expect(Object.keys(verdictTable).sort()).toEqual(['about', 'agreed', 'heartbeatFreshMs', 'hostname']);
     });
 
     it.each(verdictTable.agreed.map((row) => [row.name, row] as const))('%s', (_name, row) => {
       expect(decide(row)).toBe(serverVerdict(row.expected));
     });
 
-    it.each(verdictTable.cliStricterThanServer.map((row) => [row.name, row] as const))(
-      'where the CLI is deliberately stricter: %s',
-      (_name, row) => {
-        expect(decide(row)).toBe(row.expected.server);
-      }
-    );
-
     it('calls a lock with our own PID and hostname re-entrant', () => {
       const lock = createMockLockContent({ pid: ASKING_PID, hostname: 'test-host' }) as Lock;
 
-      const decision = instanceLock.decideLockClaim(lock, {
-        hostname: 'test-host',
-        pid: ASKING_PID,
-        pidAlive: true,
-        now: Date.now(),
-      });
+      expect(instanceLock.decideLockClaim(lock, facts({ pidAlive: true })).verdict).toBe('reentrant');
+    });
 
-      expect(decision.verdict).toBe('reentrant');
+    // #408: the record this process wrote is ours whatever hostname it carries.
+    it('calls our own record re-entrant under any hostname', () => {
+      const lock = createMockLockContent({ pid: ASKING_PID, hostname: 'renamed-host' }) as Lock;
+
+      expect(instanceLock.decideLockClaim(lock, facts({ ownRecord: true })).verdict).toBe('reentrant');
+    });
+
+    // Two containers on one volume can both run their server as PID 7. Our own
+    // PID number under another hostname is not us, and the probe would only
+    // find us, so the heartbeat decides.
+    it('does not count our own PID number under another hostname as ours, or as a live holder', () => {
+      const fresh = createMockLockContent({ pid: ASKING_PID, hostname: 'other-container' }) as Lock;
+      const old = createMockLockContent({
+        pid: ASKING_PID,
+        hostname: 'other-container',
+        lastHeartbeat: new Date(Date.now() - 10 * 60_000).toISOString(),
+      }) as Lock;
+
+      expect(instanceLock.decideLockClaim(fresh, facts({ pidAlive: true, looksLikeNode: true })).verdict).toBe('held');
+      expect(instanceLock.decideLockClaim(old, facts({ pidAlive: true, looksLikeNode: true })).verdict).toBe('stale');
     });
 
     it('reports the facts the caller words its messages from', () => {
@@ -609,13 +905,18 @@ describe('Instance Lock Manager', () => {
       }) as Lock;
 
       expect(
-        instanceLock.decideLockClaim(lock, {
-          hostname: 'test-host',
-          pid: ASKING_PID,
-          pidAlive: false,
-          now: new Date('2026-06-01T12:00:00.000Z').getTime(),
-        })
-      ).toEqual({ verdict: 'held', sameHost: false, heartbeatAgeMs: 60_000 });
+        instanceLock.decideLockClaim(lock, facts({ now: new Date('2026-06-01T12:00:00.000Z').getTime() }))
+      ).toEqual({ verdict: 'held', sameHost: false, heartbeatAgeMs: 60_000, heartbeatFresh: true, heldBy: 'heartbeat' });
+    });
+
+    it.each([
+      ['a live Node-shaped PID', { pidAlive: true, looksLikeNode: true }, 'other-host', 'process'],
+      ['a live PID that is not Quilltap, heartbeat fresh', { pidAlive: true, looksLikeNode: false }, 'test-host', 'unrecognised-process'],
+      ['a fresh heartbeat alone', { pidAlive: false, looksLikeNode: false }, 'other-host', 'heartbeat'],
+    ] as const)('says what holds a held lock: %s', (_label, probe, hostname, heldBy) => {
+      const lock = createMockLockContent({ hostname }) as Lock;
+
+      expect(instanceLock.decideLockClaim(lock, facts(probe)).heldBy).toBe(heldBy);
     });
   });
 
@@ -783,7 +1084,19 @@ describe('Instance Lock Manager', () => {
       expect(error.message).toBe('test message');
       expect(error.lockInfo).toEqual(lockInfo);
       expect(error.lockPath).toBe('/test/path');
+      expect(error.kind).toBe('held');
       expect(error).toBeInstanceOf(Error);
+    });
+
+    it('carries the kind it was given', () => {
+      const error = new instanceLock.InstanceLockError(
+        'unreadable',
+        createMockLockContent() as import('@/lib/database/backends/sqlite/instance-lock').LockFileContent,
+        '/test/path',
+        'unreadable'
+      );
+
+      expect(error.kind).toBe('unreadable');
     });
   });
 

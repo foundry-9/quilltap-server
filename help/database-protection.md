@@ -121,9 +121,14 @@ Two copies of Quilltap writing to the same data directory would corrupt it. Quil
 The lock file is stamped with a "heartbeat" every minute. If the holder has gone away without cleaning up (a crash, a closed laptop), the next startup claims the lock automatically:
 
 - **At once**, when the lock was written on this computer and Quilltap can see that the process that wrote it is gone.
-- **Once the heartbeat is five minutes old**, when the lock was written under a different computer name. That covers a Docker container, another computer sharing the folder, and a Mac whose network name has changed since the lock was written. Quilltap cannot check the old process in those cases, so it goes by the heartbeat.
+- **Once the heartbeat is five minutes old**, when the process number in the lock now belongs to some other program on this computer. After a crash and a restart, the computer can hand the old number to an unrelated program.
+- **Once the heartbeat is five minutes old**, when the lock was written under a different computer name and Quilltap cannot find its process here. That covers a Docker container and another computer sharing the folder.
 
-If a startup is refused when you are sure nothing else is running, the message says how long remains. Waiting is the safest course. If you do not want to wait, see the troubleshooting section below.
+A lock whose process is still running Quilltap (or Node.js) on this computer is never claimed automatically, however old its heartbeat. This covers a Mac whose network name has changed while Quilltap was running, where the "other" computer is really this one.
+
+If Quilltap cannot write the heartbeat (a permissions problem, a full disk, or a synced folder that refuses the write), it records a warning in the log at once, and an error if the problem keeps happening. A heartbeat that stops lets another copy decide this one has gone away.
+
+If a startup is refused when you are sure nothing else is running, the message says what holds the lock and how long remains. Waiting is the safest course. If you do not want to wait, see the troubleshooting section below.
 
 A crash or power loss at the wrong moment can leave the lock file empty or damaged. Quilltap claims such a file at the next startup and writes a warning to the log, as long as the file has sat untouched for five seconds. If the lock file exists but Quilltap cannot read it at all (for example, its permissions were changed), Quilltap refuses to start and says why, because the file may belong to a running copy.
 
@@ -137,7 +142,11 @@ On a brand-new instance, Quilltap adds a starter character or two, a default emb
 
 ### Write-ahead log checkpoints
 
-SQLite records recent changes in a side file (the write-ahead log) and merges them into the main file periodically. Quilltap merges every 5 minutes, again on a clean shutdown, and before creating a backup.
+By default, Quilltap writes each change straight into the database file, so there is nothing to merge. If you turn on write-ahead logging with the environment variable `SQLITE_WAL_MODE=true`, SQLite records recent changes in a side file (the write-ahead log) and merges them into the main file periodically. Quilltap then merges every 5 minutes, again on a clean shutdown, and before creating a backup.
+
+### Stopping cleanly
+
+When Quilltap is told to stop (Ctrl-C, closing the desktop app, or `docker stop`), it gives requests and background jobs already under way up to five seconds to finish. Then it closes the databases and releases the lock. If Quilltap stops because of an unexpected error, it still closes all three databases and releases the lock on the way out. A forced kill or a power cut skips all of this, which is what the stale-lock rules above are for.
 
 ### Durable writes
 
@@ -261,10 +270,16 @@ The restored file must be opened with the key your instance uses, because backup
 ## If something goes wrong
 
 **Quilltap says another instance is running, but nothing is.**
-The usual cause is a lock written under a different computer name (a Docker container, or a Mac whose network name changed). Such a lock counts as held until its heartbeat is five minutes old. Wait a few minutes and start again. To see what Quilltap thinks, run `npx quilltap db --lock-status`. It shows who holds the lock and how old the heartbeat is. Once the heartbeat has gone stale, `npx quilltap db --lock-clean` removes the lock. Before then it refuses with a message like "Lock heartbeat is still fresh". Avoid `--lock-override`. It takes the lock even if another copy is alive, which is exactly the collision the lock prevents.
+First run `npx quilltap db --lock-status`. It shows who holds the lock, how old the heartbeat is, and what Quilltap makes of it:
+
+- **ACTIVE** with a fresh heartbeat, under a different computer name (a Docker container, or another computer sharing the folder): the lock counts as held until its heartbeat is five minutes old. Wait a few minutes and start again.
+- **ACTIVE** naming a process on this computer that is still running: something is using the instance. Look for another Quilltap window, a desktop app, or a `npm run dev` left running, and stop it.
+- **SUSPECT**: the process number in the lock now belongs to some other program, probably after a crash. Quilltap claims the lock by itself once the heartbeat is five minutes old, so waiting is enough.
+
+`npx quilltap db --lock-override` removes the lock whatever its state. It warns first when the lock still looks held. Use it only when you are certain no copy of Quilltap is using the folder, because two copies writing at once is the collision the lock prevents.
 
 **Quilltap says the lock file could not be read.**
-Something is at `data/quilltap.lock` that Quilltap cannot open, most often because of file permissions. Make the file readable by your user account and start again. If you are sure no copy of Quilltap is running, you can delete the file.
+Something is at `data/quilltap.lock` that Quilltap cannot open, most often because of file permissions. The startup screen shows the error Quilltap got when it tried, instead of naming a holder. Make the file readable by your user account and start again. If you are sure no copy of Quilltap is running, you can delete the file.
 
 **Quilltap says the lock file is incomplete and was written moments ago.**
 Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap db --lock-clean` also removes a damaged lock file once it is more than five seconds old.

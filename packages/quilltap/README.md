@@ -213,10 +213,14 @@ Everything that writes to an instance claims `<dataDir>/quilltap.lock` — the s
 
 ### When a lock counts as held
 
-The server and the CLI's writers decide the same way; one table of cases is tested against both.
+The server and the CLI's writers decide the same way, case for case; one table of cases is tested against both.
 
-- **The lock was written on this machine, under the hostname it reports now.** The process decides. If the process that wrote the lock is gone, the lock is stale at once, and the next writer (a server starting, `--write`, `optimize`, `maintenance run`, `restore-key`) claims it. If that process is alive, the lock is held, however old its heartbeat.
-- **The lock was written under another hostname** (a Docker container, another machine sharing the folder, or a Mac whose reported hostname has changed). The process cannot be checked reliably, so the heartbeat decides: the lock is held until its heartbeat is **five minutes** stale. The CLI adds one caution: if the recorded PID is alive on this machine and looks like Node or Quilltap, the lock is held whatever the heartbeat says, because on a Mac whose hostname changed that process is the running server.
+- **The recorded PID is alive on this machine and looks like Node or Quilltap.** The lock is held, under any hostname and however old its heartbeat. On a Mac whose reported hostname has changed, that process is the running server, and a heartbeat can be old while it is asleep or busy.
+- **The lock was written on this machine, under the hostname it reports now, and its process is gone.** The lock is stale at once, and the next writer (a server starting, `--write`, `optimize`, `maintenance run`, `restore-key`) claims it.
+- **The lock was written under this hostname, and its PID is alive but is not Node or Quilltap** — typically a crash, after which the PID went to some other program. The lock is held only until its heartbeat is **five minutes** stale, then claimed like any other stale lock. `--lock-status` calls it SUSPECT until then.
+- **The lock was written under another hostname** (a Docker container, another machine sharing the folder, or a Mac whose reported hostname has changed) and its PID cannot be confirmed here. The heartbeat decides: the lock is held until its heartbeat is **five minutes** stale.
+
+The server writes the heartbeat every minute. If it cannot (permissions, a full disk, a synced or network volume refusing the rename), its log says so with a warning at the first failure and an error from the third in a row, because a heartbeat that stops lets the lock go stale under a live server.
 
 `--lock-status` and `--lock-clean` are more cautious than a writer. They treat any lock with a fresh heartbeat as active, even when its process is gone, and `--lock-clean` will not remove it until the heartbeat is five minutes stale. Cleaning a *live* instance's lock is much the worse failure.
 
@@ -235,7 +239,9 @@ Wait it out, or use --lock-override to force.
 
 When a live process really does hold the lock, it refuses with "Lock is held by a live Quilltap process" instead.
 
-**`--lock-override` exists and is almost never the right answer** — it defeats the protection the lock provides. Reach for `--lock-status` first.
+**`--lock-override` exists and is almost never the right answer** — it defeats the protection the lock provides. Reach for `--lock-status` first. It removes the lock whatever the verdict, and says which it overrode: a stale lock plainly, a held one (`active` or `suspect`) with a warning that its holder may still be writing.
+
+When the server itself refuses to start over a held lock, its message names the remedies that work on that lock — wait for the heartbeat to go stale, stop the holder, or `--lock-override` — and not `--lock-clean`, which refuses every lock the server does.
 
 ### A damaged lock file
 

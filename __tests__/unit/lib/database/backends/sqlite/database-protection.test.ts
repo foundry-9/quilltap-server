@@ -7,7 +7,10 @@
  *     greps for these;
  *   - each database's own `globalThis` interval slot;
  *   - a failed integrity check degrades a sibling database and only that one;
- *     the main database has no degraded flag and sets none.
+ *     the main database has no degraded flag and sets none;
+ *   - the checkpoints run only in WAL mode; outside it (the default
+ *     single-file journal) each is skipped and says so at debug, never
+ *     "completed" (#411).
  */
 
 import * as mainProtection from '@/lib/database/backends/sqlite/protection';
@@ -43,8 +46,17 @@ const INTERVAL_KEYS = [
 
 const globals = globalThis as unknown as Record<string, unknown>;
 
-function mockDb() {
-  return { pragma: jest.fn() };
+/**
+ * A connection in `journalMode` (WAL unless told otherwise). Its `pragma`
+ * answers the journal-mode query itself and hands every other pragma to
+ * `checkpoint`, the mock the checkpoint tests read and steer.
+ */
+function mockDb(journalMode = 'wal') {
+  const checkpoint = jest.fn();
+  const pragma = jest.fn((text: string, ...rest: unknown[]) =>
+    text === 'journal_mode' ? journalMode : checkpoint(text, ...rest),
+  );
+  return { pragma, checkpoint };
 }
 
 interface ProtectionCase {
@@ -73,6 +85,9 @@ interface ProtectionCase {
     backupRunning: string;
     backupCompleted: string;
     backupFailed: string;
+    periodicSkipped: string;
+    shutdownSkipped: string;
+    backupSkipped: string;
   };
 }
 
@@ -102,6 +117,9 @@ const CASES: ProtectionCase[] = [
       backupRunning: 'Running pre-backup WAL checkpoint (PASSIVE)',
       backupCompleted: 'Pre-backup WAL checkpoint completed',
       backupFailed: 'Pre-backup WAL checkpoint failed',
+      periodicSkipped: 'Not starting periodic WAL checkpoints: not in WAL mode',
+      shutdownSkipped: 'Shutdown WAL checkpoint skipped: not in WAL mode',
+      backupSkipped: 'Pre-backup WAL checkpoint skipped: not in WAL mode',
     },
   },
   {
@@ -129,6 +147,9 @@ const CASES: ProtectionCase[] = [
       backupRunning: 'Running mount index pre-backup WAL checkpoint (PASSIVE)',
       backupCompleted: 'Mount index pre-backup WAL checkpoint completed',
       backupFailed: 'Mount index pre-backup WAL checkpoint failed',
+      periodicSkipped: 'Not starting mount index periodic WAL checkpoints: not in WAL mode',
+      shutdownSkipped: 'Mount index shutdown WAL checkpoint skipped: not in WAL mode',
+      backupSkipped: 'Mount index pre-backup WAL checkpoint skipped: not in WAL mode',
     },
   },
   {
@@ -156,6 +177,9 @@ const CASES: ProtectionCase[] = [
       backupRunning: 'Running LLM logs pre-backup WAL checkpoint (PASSIVE)',
       backupCompleted: 'LLM logs pre-backup WAL checkpoint completed',
       backupFailed: 'LLM logs pre-backup WAL checkpoint failed',
+      periodicSkipped: 'Not starting LLM logs periodic WAL checkpoints: not in WAL mode',
+      shutdownSkipped: 'LLM logs shutdown WAL checkpoint skipped: not in WAL mode',
+      backupSkipped: 'LLM logs pre-backup WAL checkpoint skipped: not in WAL mode',
     },
   },
 ];
@@ -252,26 +276,26 @@ describe.each(CASES)('database protection — $name', (c) => {
 
     it('runs a PASSIVE checkpoint every five minutes', () => {
       const db = mockDb();
-      db.pragma.mockReturnValue([{ busy: 0, log: 0, checkpointed: 0 }]);
+      db.checkpoint.mockReturnValue([{ busy: 0, log: 0, checkpointed: 0 }]);
       c.startPeriodicCheckpoints(db as never);
 
       jest.advanceTimersByTime(FIVE_MINUTES_MS - 1);
-      expect(db.pragma).not.toHaveBeenCalled();
+      expect(db.checkpoint).not.toHaveBeenCalled();
 
       jest.advanceTimersByTime(1);
-      expect(db.pragma.mock.calls).toEqual([['wal_checkpoint(PASSIVE)']]);
+      expect(db.checkpoint.mock.calls).toEqual([['wal_checkpoint(PASSIVE)']]);
       expect(log.debug.mock.calls).toEqual([
         [c.words.tickRunning],
         [c.words.tickCompleted, { result: [{ busy: 0, log: 0, checkpointed: 0 }] }],
       ]);
 
       jest.advanceTimersByTime(FIVE_MINUTES_MS);
-      expect(db.pragma).toHaveBeenCalledTimes(2);
+      expect(db.checkpoint).toHaveBeenCalledTimes(2);
     });
 
     it('logs a failed tick and keeps ticking', () => {
       const db = mockDb();
-      db.pragma.mockImplementation(() => {
+      db.checkpoint.mockImplementation(() => {
         throw new Error('database is locked');
       });
       c.startPeriodicCheckpoints(db as never);
@@ -280,7 +304,7 @@ describe.each(CASES)('database protection — $name', (c) => {
       expect(log.error.mock.calls).toEqual([[c.words.tickFailed, { error: 'database is locked' }]]);
 
       jest.advanceTimersByTime(FIVE_MINUTES_MS);
-      expect(db.pragma).toHaveBeenCalledTimes(2);
+      expect(db.checkpoint).toHaveBeenCalledTimes(2);
     });
 
     it('replaces a running interval when started again', () => {
@@ -296,8 +320,8 @@ describe.each(CASES)('database protection — $name', (c) => {
       expect(log.debug.mock.calls).toEqual([[c.words.stopped]]);
 
       jest.advanceTimersByTime(FIVE_MINUTES_MS);
-      expect(first.pragma).not.toHaveBeenCalled();
-      expect(second.pragma).toHaveBeenCalledWith('wal_checkpoint(PASSIVE)');
+      expect(first.checkpoint).not.toHaveBeenCalled();
+      expect(second.checkpoint).toHaveBeenCalledWith('wal_checkpoint(PASSIVE)');
     });
 
     it('stops its interval and says so once', () => {
@@ -313,7 +337,7 @@ describe.each(CASES)('database protection — $name', (c) => {
       expect(log.debug).toHaveBeenCalledTimes(1);
 
       jest.advanceTimersByTime(FIVE_MINUTES_MS);
-      expect(db.pragma).not.toHaveBeenCalled();
+      expect(db.checkpoint).not.toHaveBeenCalled();
     });
 
     it('leaves the other databases’ intervals alone when stopping', () => {
@@ -328,11 +352,11 @@ describe.each(CASES)('database protection — $name', (c) => {
   describe('shutdown checkpoint', () => {
     it('runs TRUNCATE', () => {
       const db = mockDb();
-      db.pragma.mockReturnValue([{ busy: 0, log: 0, checkpointed: 0 }]);
+      db.checkpoint.mockReturnValue([{ busy: 0, log: 0, checkpointed: 0 }]);
 
       c.runShutdownCheckpoint(db as never);
 
-      expect(db.pragma.mock.calls).toEqual([['wal_checkpoint(TRUNCATE)']]);
+      expect(db.checkpoint.mock.calls).toEqual([['wal_checkpoint(TRUNCATE)']]);
       expect(log.info.mock.calls).toEqual([
         [c.words.shutdownRunning],
         [c.words.shutdownCompleted, { result: [{ busy: 0, log: 0, checkpointed: 0 }] }],
@@ -341,7 +365,7 @@ describe.each(CASES)('database protection — $name', (c) => {
 
     it('never throws', () => {
       const db = mockDb();
-      db.pragma.mockImplementation(() => {
+      db.checkpoint.mockImplementation(() => {
         throw new Error('database is locked');
       });
 
@@ -353,11 +377,11 @@ describe.each(CASES)('database protection — $name', (c) => {
   describe('pre-backup checkpoint', () => {
     it('runs PASSIVE', () => {
       const db = mockDb();
-      db.pragma.mockReturnValue([{ busy: 0, log: 0, checkpointed: 0 }]);
+      db.checkpoint.mockReturnValue([{ busy: 0, log: 0, checkpointed: 0 }]);
 
       c.runBackupCheckpoint(db as never);
 
-      expect(db.pragma.mock.calls).toEqual([['wal_checkpoint(PASSIVE)']]);
+      expect(db.checkpoint.mock.calls).toEqual([['wal_checkpoint(PASSIVE)']]);
       expect(log.info.mock.calls).toEqual([
         [c.words.backupRunning],
         [c.words.backupCompleted, { result: [{ busy: 0, log: 0, checkpointed: 0 }] }],
@@ -366,12 +390,75 @@ describe.each(CASES)('database protection — $name', (c) => {
 
     it('never throws', () => {
       const db = mockDb();
-      db.pragma.mockImplementation(() => {
+      db.checkpoint.mockImplementation(() => {
         throw new Error('database is locked');
       });
 
       expect(() => c.runBackupCheckpoint(db as never)).not.toThrow();
       expect(log.error.mock.calls).toEqual([[c.words.backupFailed, { error: 'database is locked' }]]);
+    });
+  });
+
+  describe('outside WAL mode (the default truncate journal)', () => {
+    it('starts no periodic checkpoints, and says so at debug', () => {
+      const db = mockDb('truncate');
+
+      c.startPeriodicCheckpoints(db as never);
+
+      expect(globals[c.intervalKey]).toBeUndefined();
+      expect(log.info).not.toHaveBeenCalled();
+      expect(log.debug.mock.calls).toEqual([[c.words.periodicSkipped, { journalMode: 'truncate' }]]);
+
+      jest.advanceTimersByTime(FIVE_MINUTES_MS * 2);
+      expect(db.checkpoint).not.toHaveBeenCalled();
+    });
+
+    it('stops a periodic interval left from before, all the same', () => {
+      c.startPeriodicCheckpoints(mockDb() as never);
+      jest.clearAllMocks();
+
+      c.startPeriodicCheckpoints(mockDb('delete') as never);
+
+      expect(globals[c.intervalKey]).toBeUndefined();
+      expect(log.debug.mock.calls).toEqual([
+        [c.words.stopped],
+        [c.words.periodicSkipped, { journalMode: 'delete' }],
+      ]);
+    });
+
+    it('skips the shutdown checkpoint and never logs it as completed', () => {
+      const db = mockDb('truncate');
+
+      c.runShutdownCheckpoint(db as never);
+
+      expect(db.checkpoint).not.toHaveBeenCalled();
+      expect(log.info).not.toHaveBeenCalled();
+      expect(log.debug.mock.calls).toEqual([[c.words.shutdownSkipped, { journalMode: 'truncate' }]]);
+    });
+
+    it('skips the pre-backup checkpoint and never logs it as completed', () => {
+      const db = mockDb('truncate');
+
+      c.runBackupCheckpoint(db as never);
+
+      expect(db.checkpoint).not.toHaveBeenCalled();
+      expect(log.info).not.toHaveBeenCalled();
+      expect(log.debug.mock.calls).toEqual([[c.words.backupSkipped, { journalMode: 'truncate' }]]);
+    });
+
+    it('checkpoints as before when the journal mode cannot be read', () => {
+      const db = mockDb();
+      db.pragma.mockImplementation((text: string) => {
+        if (text === 'journal_mode') throw new Error('database is locked');
+        return [{ busy: 0, log: 0, checkpointed: 0 }];
+      });
+
+      c.runShutdownCheckpoint(db as never);
+
+      expect(db.pragma).toHaveBeenCalledWith('wal_checkpoint(TRUNCATE)');
+      expect(log.info).toHaveBeenLastCalledWith(c.words.shutdownCompleted, {
+        result: [{ busy: 0, log: 0, checkpointed: 0 }],
+      });
     });
   });
 });

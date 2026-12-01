@@ -6360,7 +6360,7 @@ Returns the current database key state.
 
 First-run setup: generates encryption pepper, writes `.dbkey` file, and encrypts any existing plaintext databases — main, LLM logs, and mount index.
 
-The conversion replaces the database files, so the handler suspends the database through `suspendDatabase()` (`lib/database/manager.ts`) beforehand and resumes it afterwards. A `200` therefore means the app is usable, not merely that the key was written. Never close the SQLite clients directly here: doing so leaves the backend caching a shut handle and wedges every repository call until restart (bug 64).
+The conversion replaces the database files, so the handler suspends the database through `suspendDatabase()` (`lib/database/manager.ts`) beforehand and resumes it afterwards. A `200` therefore means the app is usable, not merely that the key was written. Never close the SQLite clients directly here: doing so leaves the backend caching a shut handle and wedges every repository call until restart (bug 64). If any database did not close cleanly (`suspendDatabase()` names it in `closeFailures`), the handler converts nothing — a handle still open on a file would write into the replaced copy — and leaves the conversion to the next start (Phase -0.5b); the reopen then normally fails on the still-plaintext files, so the response carries `requiresRestart: true`.
 
 **Request Body**:
 

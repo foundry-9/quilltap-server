@@ -208,17 +208,36 @@ export async function getDatabaseAsync(): Promise<DatabaseBackend> {
  * structured columns would silently start round-tripping as raw strings.
  * Same instance in, same instance out — only the handles are recycled.
  *
- * Pair every call with `resumeDatabase()`.
+ * Pair every call with `resumeDatabase()` when `suspended` is true.
+ *
+ * `closeFailures` names any database whose close failed. Its handle was let
+ * go of but may still be open on the file, so a caller about to replace the
+ * files (encryption conversion) must not: a write through that handle would
+ * land in the replaced file and be lost. The close itself never throws, so the
+ * process teardown that shares it always runs to the end.
  */
-export async function suspendDatabase(): Promise<boolean> {
+export async function suspendDatabase(): Promise<DatabaseSuspension> {
   const backend = getDatabaseBackend();
   if (!backend) {
-    return false;
+    logger.debug('No database backend to suspend');
+    return { suspended: false, closeFailures: [] };
   }
 
-  await backend.disconnect();
-  logger.info('Database suspended (backend retained)');
-  return true;
+  const { closeFailures } = await backend.disconnect();
+  if (closeFailures.length > 0) {
+    logger.warn('Database suspended, but not every database closed cleanly', { closeFailures });
+  } else {
+    logger.info('Database suspended (backend retained)');
+  }
+  return { suspended: true, closeFailures };
+}
+
+/** What `suspendDatabase()` did. */
+export interface DatabaseSuspension {
+  /** A backend was cached and its handles closed; pair with `resumeDatabase()`. */
+  suspended: boolean;
+  /** Databases whose close failed; their files must not be replaced until a restart. */
+  closeFailures: string[];
 }
 
 /**

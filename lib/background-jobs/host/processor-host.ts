@@ -11,7 +11,9 @@
  *   - route IPC messages between the dispatcher (claim loop, write applier)
  *     and the child
  *   - re-emit child log records through the parent's main-thread logger
- *   - send graceful shutdown on SIGTERM / SIGINT and clean up on exit
+ *   - drain the child when the process stops: it is one of the shutdown
+ *     drains the process lifecycle (`lib/process-lifecycle.ts`) waits for
+ *     before the databases close
  *
  * This module is HMR-safe: the live `ChildProcess` and the dispatcher state
  * are stashed on `globalThis`, mirroring the dev-only repository singleton
@@ -35,6 +37,7 @@ import { startDispatcher, stopDispatcher, dispatcherWake, getDispatcherSnapshot,
 import { dispatchHostRpc } from './host-rpc-dispatcher';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
 import { applyChildAgentRun, resetChildAgentRuns } from '@/lib/agent-runs/registry';
+import { registerShutdownDrain } from '@/lib/process-lifecycle';
 
 const log = logger.child({ module: 'jobs:processor-host' });
 
@@ -56,7 +59,13 @@ interface HostState {
   shuttingDown: boolean;
   childCrashed: boolean;
   restartTimestamps: number[];
-  signalHandlersInstalled: boolean;
+  shutdownDrainRegistered: boolean;
+  /**
+   * Parent-side work a child message started and the databases must outlive:
+   * applying a finished job's writes, answering a host-RPC. The shutdown
+   * drain waits for it before the teardown closes the connections.
+   */
+  pendingParentWork: Set<Promise<unknown>>;
   invalidationListeners: Set<(target: 'vectorStore' | 'mountPoint', key: string) => void>;
 }
 
@@ -72,11 +81,24 @@ function getState(): HostState {
       shuttingDown: false,
       childCrashed: false,
       restartTimestamps: [],
-      signalHandlersInstalled: false,
+      shutdownDrainRegistered: false,
+      pendingParentWork: new Set(),
       invalidationListeners: new Set(),
     };
   }
+  // A state object made by an earlier build of this module (dev hot reload)
+  // lacks the newer field.
+  globalThis.__quilltapJobHost.pendingParentWork ??= new Set();
   return globalThis.__quilltapJobHost;
+}
+
+/** Keep `work` in `pendingParentWork` until it settles. */
+function trackParentWork(work: Promise<unknown>): void {
+  const pending = getState().pendingParentWork;
+  pending.add(work);
+  work.finally(() => pending.delete(work)).catch(() => {
+    // The work's own handler logs its failure; this chain only untracks it.
+  });
 }
 
 // ============================================================================
@@ -211,7 +233,7 @@ function spawnChild(): ChildProcess {
     }
   });
 
-  installSignalHandlers();
+  registerChildShutdownDrain();
   return child;
 }
 
@@ -223,12 +245,14 @@ function handleChildMessage(raw: unknown): void {
   const msg = raw as ChildToParentMessage;
   switch (msg.type) {
     case 'job-result':
-      handleChildJobResult(msg).catch(err => {
-        log.error('Failed to apply child job result', {
-          jobId: msg.jobId,
-          error: getErrorMessage(err),
-        });
-      });
+      trackParentWork(
+        handleChildJobResult(msg).catch(err => {
+          log.error('Failed to apply child job result', {
+            jobId: msg.jobId,
+            error: getErrorMessage(err),
+          });
+        }),
+      );
       break;
     case 'log':
       replayLogRecord(msg.record);
@@ -252,15 +276,17 @@ function handleChildMessage(raw: unknown): void {
       applyChildAgentRun(msg);
       break;
     case 'host-rpc':
-      dispatchHostRpc(msg)
-        .then(response => sendToChild(response))
-        .catch(err => {
-          log.error('host-rpc dispatch threw before reply', {
-            method: msg.method,
-            requestId: msg.requestId,
-            error: getErrorMessage(err),
-          });
-        });
+      trackParentWork(
+        dispatchHostRpc(msg)
+          .then(response => sendToChild(response))
+          .catch(err => {
+            log.error('host-rpc dispatch threw before reply', {
+              method: msg.method,
+              requestId: msg.requestId,
+              error: getErrorMessage(err),
+            });
+          }),
+      );
       break;
   }
 }
@@ -283,31 +309,74 @@ function replayLogRecord(record: { level: string; message: string; timestamp: st
 }
 
 // ============================================================================
-// Signal handlers (parent shutdown)
+// Shutdown drain (parent shutdown)
 // ============================================================================
 
-function installSignalHandlers(): void {
+/**
+ * How long the child may take to finish its in-flight jobs before it is
+ * killed. Under the process lifecycle's whole drain window
+ * (`SHUTDOWN_DRAIN_TIMEOUT_MS`, five seconds), so a job that finishes just in
+ * time still has its writes applied before the databases close.
+ */
+export const CHILD_DRAIN_TIMEOUT_MS = 4_000;
+
+/** Resolve true when `promise` settles within `ms`, false when time runs out first. */
+function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise<boolean>(resolve => {
+    const timer = setTimeout(() => resolve(false), ms);
+    promise.then(
+      () => { clearTimeout(timer); resolve(true); },
+      () => { clearTimeout(timer); resolve(true); },
+    );
+  });
+}
+
+/**
+ * Stop the job child for process shutdown: stop claiming, ask the child to
+ * finish its in-flight jobs, wait for it to exit (killing it after
+ * {@link CHILD_DRAIN_TIMEOUT_MS}), then wait for the parent to finish
+ * applying what the child sent back. Resolves only once nothing here will
+ * touch a database again, which is what lets the teardown close them.
+ */
+export async function drainJobChildForShutdown(): Promise<void> {
   const state = getState();
-  if (state.signalHandlersInstalled) return;
-  state.signalHandlersInstalled = true;
+  state.shuttingDown = true;
+  stopDispatcher();
 
-  const onExit = () => {
-    state.shuttingDown = true;
+  const child = state.child;
+  if (child && !child.killed) {
+    // 'close', not 'exit': it fires once the process has exited AND its IPC
+    // channel has closed, so every `job-result` the child sent has been read
+    // and its apply is in `pendingParentWork` by then.
+    const exited = new Promise<void>(resolve => child.once('close', () => resolve()));
+    log.info('Asking the background-job child to finish its jobs before shutdown', {
+      inFlight: getDispatcherSnapshot().inFlight,
+      timeoutMs: CHILD_DRAIN_TIMEOUT_MS,
+    });
     sendToChild({ type: 'shutdown' });
-    stopDispatcher();
-    if (state.child && !state.child.killed) {
-      // Give the child a moment to drain in-flight jobs, then kill.
-      setTimeout(() => {
-        if (state.child && !state.child.killed) {
-          state.child.kill('SIGTERM');
-        }
-      }, 5_000).unref();
+    if (!(await settlesWithin(exited, CHILD_DRAIN_TIMEOUT_MS))) {
+      log.warn('Background-job child did not finish in time; killing it', {
+        timeoutMs: CHILD_DRAIN_TIMEOUT_MS,
+      });
+      child.kill('SIGTERM');
     }
-  };
+  } else {
+    log.debug('No background-job child to drain');
+  }
 
-  process.once('SIGTERM', onExit);
-  process.once('SIGINT', onExit);
-  process.once('beforeExit', onExit);
+  const pending = [...state.pendingParentWork];
+  if (pending.length > 0) {
+    log.debug('Waiting for the parent to finish applying job results', { pending: pending.length });
+    await Promise.allSettled(pending);
+  }
+  log.debug('Background-job child drained for shutdown');
+}
+
+function registerChildShutdownDrain(): void {
+  const state = getState();
+  if (state.shutdownDrainRegistered) return;
+  state.shutdownDrainRegistered = true;
+  registerShutdownDrain('background-job child', drainJobChildForShutdown);
 }
 
 // ============================================================================

@@ -69,8 +69,7 @@ const log = (logger.child as unknown as (context: { module: string }) => ModuleL
 });
 
 const ENV_KEYS = [
-  'SQLITE_MOUNT_INDEX_PATH',
-  'SQLITE_LLM_LOGS_PATH',
+  'QUILLTAP_DATA_DIR',
   'SQLITE_WAL_MODE',
   'SQLITE_BUSY_TIMEOUT',
   'SQLITE_SYNCHRONOUS',
@@ -118,8 +117,8 @@ beforeEach(() => {
     delete process.env[key];
   }
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-readonly-query-'));
-  process.env.SQLITE_LLM_LOGS_PATH = path.join(tmpDir, 'quilltap-llm-logs.db');
-  process.env.SQLITE_MOUNT_INDEX_PATH = path.join(tmpDir, 'quilltap-mount-index.db');
+  // The instance's base directory: the sibling databases open in its data/.
+  process.env.QUILLTAP_DATA_DIR = tmpDir;
   process.env.ENCRYPTION_MASTER_PEPPER = Buffer.alloc(32, 11).toString('base64');
   for (const key of SIBLING_GLOBAL_KEYS) globals[key] = undefined;
   jest.clearAllMocks();

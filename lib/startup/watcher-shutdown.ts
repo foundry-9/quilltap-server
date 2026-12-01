@@ -2,13 +2,13 @@
  * Stop both filesystem watchers when the process is told to stop.
  *
  * Registered beside the watchers' start calls in `instrumentation.ts`. The
- * handler is *prepended* to SIGTERM / SIGINT so it runs before the database
- * shutdown handlers (`setupSQLiteShutdownHandlers`) close the connections: a
- * debounce timer firing after that would reach for a closed database. Both
- * stops close their watches and clear their timers synchronously; the `files/`
- * watcher's deferred deletes are left to the next startup reconciliation,
- * which removes a record whose file is gone, rather than written against a
- * connection that is closing.
+ * handler is *prepended* to SIGTERM / SIGINT so it runs at the signal, before
+ * the process lifecycle's drain (`lib/process-lifecycle.ts`) and well before
+ * its teardown closes the databases: a debounce timer firing after that would
+ * reach for a closed database. Both stops close their watches and clear their
+ * timers synchronously; the `files/` watcher's deferred deletes are left to
+ * the next startup reconciliation, which removes a record whose file is gone,
+ * rather than written against a connection that is closing.
  *
  * @module startup/watcher-shutdown
  */

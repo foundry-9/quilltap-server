@@ -295,6 +295,40 @@ describe('quilltap db --lock-override', () => {
     expect(output).toContain('The other instance may corrupt the database if it is still writing.');
     expect(lockExists()).toBe(false);
   });
+
+  // #410: every lock recorded under another hostname used to read as a dead
+  // holder's, whatever --lock-status said about it.
+  it('warns of a live holder when the lock under another hostname has a fresh heartbeat', () => {
+    writeLock({ hostname: OTHER_NAME, heartbeatAgoMs: 20_000 });
+
+    const { output, status } = run('--lock-override');
+
+    expect(status).toBe(0);
+    expect(output).toMatch(
+      new RegExp(`WARNING: Overriding a lock that is still held — held by local instance on ${OTHER_NAME.replace(/\./g, '\\.')} \\(heartbeat 2[0-3]s ago\\)\\.`)
+    );
+    expect(output).toContain('The other instance may corrupt the database if it is still writing.');
+    expect(output).not.toContain('is no longer running');
+    expect(lockExists()).toBe(false);
+  });
+
+  it('warns of a live holder when a live Quilltap process wrote the lock under another hostname', () => {
+    writeLock({ pid: process.pid, hostname: OTHER_NAME, heartbeatAgoMs: 10 * 60_000 });
+
+    const { output } = run('--lock-override');
+
+    expect(output).toContain(`WARNING: Overriding lock held by live process (PID ${process.pid}, local).`);
+    expect(output).not.toContain('is no longer running');
+  });
+
+  it('calls a lock under another hostname with an old heartbeat and a dead PID stale', () => {
+    writeLock({ hostname: '2656f2de3f8a', environment: 'docker' });
+
+    const { output } = run('--lock-override');
+
+    expect(output).toContain('Overriding stale lock (held by 2656f2de3f8a but no recent heartbeat).');
+    expect(output).not.toContain('WARNING');
+  });
 });
 
 // A live process that is plainly not Node, for the "PID reused" arms.
@@ -309,14 +343,26 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     stranger.kill('SIGKILL');
   });
 
-  it('--lock-status calls it SUSPECT', () => {
+  it('--lock-status calls it SUSPECT while the heartbeat is fresh', () => {
+    writeLock({ pid: stranger.pid, heartbeatAgoMs: 20_000 });
+
+    const { output } = run('--lock-status');
+
+    expect(output).toMatch(
+      /Instance Lock Status: \x1b\[33mSUSPECT\x1b\[0m \(PID alive but does not look like Quilltap — possible PID reuse; heartbeat 2[0-3]s ago\) — will be auto-claimed once the heartbeat is 5 minutes stale/
+    );
+  });
+
+  it('--lock-status calls it STALE once the heartbeat is old: the server claims it (#407)', () => {
     writeLock({ pid: stranger.pid });
 
     const { output } = run('--lock-status');
 
     expect(output).toContain(
-      'Instance Lock Status: \x1b[33mSUSPECT\x1b[0m (PID alive but does not look like Quilltap — possible PID reuse)'
+      'Instance Lock Status: \x1b[33mSTALE (PID alive but does not look like Quilltap, and no recent heartbeat — PID reused)\x1b[0m — will be auto-claimed on next startup'
     );
+    // A reused PID is not a hung server.
+    expect(output).not.toContain('process may be hung');
   });
 
   it('--lock-clean removes it, saying why', () => {
@@ -332,14 +378,30 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     expect(lockExists()).toBe(false);
   });
 
-  it('--lock-override refuses it and leaves the lock', () => {
+  it('--lock-override calls it stale once the heartbeat is old, and removes it', () => {
     writeLock({ pid: stranger.pid });
 
     const { output, status } = run('--lock-override');
 
-    expect(status).toBe(1);
-    expect(output).toContain(`Lock override rejected: PID ${stranger.pid} is alive but does not appear to be`);
-    expect(output).toContain('a Quilltap/Node process. The PID may have been reused. Verify manually.');
-    expect(lockExists()).toBe(true);
+    expect(status).toBe(0);
+    expect(output).toContain(
+      `Overriding stale lock (PID ${stranger.pid} is alive but does not look like a Quilltap process, and the lock has no recent heartbeat — the PID has been reused).`
+    );
+    expect(lockExists()).toBe(false);
+  });
+
+  it('--lock-override warns, then removes it, while the heartbeat is fresh', () => {
+    // It used to refuse here and tell the operator to "verify manually",
+    // leaving no command that would clear the lock (#407, #410).
+    writeLock({ pid: stranger.pid, heartbeatAgoMs: 20_000 });
+
+    const { output, status } = run('--lock-override');
+
+    expect(status).toBe(0);
+    expect(output).toMatch(
+      new RegExp(`WARNING: Overriding a lock whose PID ${stranger.pid} is alive but does not look like a Quilltap process, with a heartbeat only 2[0-3]s old\\.`)
+    );
+    expect(output).toContain('The PID has probably been reused');
+    expect(lockExists()).toBe(false);
   });
 });

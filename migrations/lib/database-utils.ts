@@ -42,21 +42,9 @@ import {
   acquireInstanceLock,
   InstanceLockError,
 } from '../../lib/database/backends/sqlite/instance-lock';
+import { reportInstanceLockConflict } from '../../lib/startup/instance-lock-conflict';
 
 let sqliteDb: DatabaseType | null = null;
-
-/**
- * Get the SQLite database path
- *
- * Uses centralized path resolution from lib/paths.ts
- */
-export function getSQLitePath(): string {
-  if (process.env.SQLITE_PATH) {
-    return process.env.SQLITE_PATH;
-  }
-
-  return getSQLiteDatabasePath();
-}
 
 /**
  * Ensure the SQLite data directory exists
@@ -85,9 +73,14 @@ export function ensureSQLiteDataDir(): void {
  *
  * The lock is deliberately NOT released by `closeSQLite()`: in the server the
  * migration runner closes its connection and the process keeps running under
- * the same lock. Release happens through the normal shutdown handlers, and a
- * process that dies without releasing leaves a same-host lock that the next
- * acquisition reaps as stale.
+ * the same lock. Release happens in the process teardown
+ * (`lib/process-lifecycle.ts`), or in `instrumentation.ts` when start-up exits
+ * before the backend registered one; a process that dies without releasing
+ * leaves a same-host lock that the next acquisition reaps as stale.
+ *
+ * A refusal is reported like the backend's (`reportInstanceLockConflict`), so
+ * it reaches the lock-conflict screen. Start-up normally claims the lock
+ * before this runs (`claimInstanceLockForStartup`), and this re-claims it.
  */
 export function getSQLiteDatabase(): DatabaseType {
   if (sqliteDb) {
@@ -100,19 +93,19 @@ export function getSQLiteDatabase(): DatabaseType {
     acquireInstanceLock(getInstanceLockPath());
   } catch (lockError) {
     if (lockError instanceof InstanceLockError) {
-      logger.error('Cannot run migrations: another instance holds the database lock', {
-        context: 'migrations.database-utils',
-        conflictPid: lockError.lockInfo.pid,
-        conflictHostname: lockError.lockInfo.hostname,
-        conflictStartedAt: lockError.lockInfo.startedAt,
-        conflictEnvironment: lockError.lockInfo.environment,
-        lockPath: lockError.lockPath,
-      });
+      // Logged (with the holder only when there is one) and recorded for the
+      // lock-conflict screen, as the backend's refusal is.
+      reportInstanceLockConflict(lockError, 'run migrations');
     }
     throw lockError;
   }
 
-  sqliteDb = openEncryptedSqlite(getSQLitePath(), { foreignKeys: true });
+  const dbPath = getSQLiteDatabasePath();
+  logger.debug('Opening main database for migration', {
+    context: 'migrations.database-utils',
+    dbPath,
+  });
+  sqliteDb = openEncryptedSqlite(dbPath, { foreignKeys: true });
   return sqliteDb;
 }
 
@@ -181,14 +174,6 @@ export function openMountIndexDbIfPresent(
 }
 
 /**
- * The LLM-logs database path, honouring the same `SQLITE_LLM_LOGS_PATH`
- * override the runtime client uses (`lib/database/config.ts`).
- */
-export function getLlmLogsDbPath(): string {
-  return process.env.SQLITE_LLM_LOGS_PATH || getLLMLogsDatabasePath();
-}
-
-/**
  * Open the LLM-logs database, or return null when the file does not exist yet
  * (created from the Zod-derived DDL on first access). The caller owns the
  * connection and closes it.
@@ -196,7 +181,7 @@ export function getLlmLogsDbPath(): string {
 export function openLlmLogsDbIfPresent(
   opts: OpenEncryptedSqliteOptions = {}
 ): DatabaseType | null {
-  const dbPath = getLlmLogsDbPath();
+  const dbPath = getLLMLogsDatabasePath();
   if (!fs.existsSync(dbPath)) return null;
   logger.debug('Opening LLM-logs database for migration', {
     context: 'migrations.database-utils',

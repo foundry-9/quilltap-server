@@ -8,7 +8,7 @@
  * during the dogfood run of a fresh instance. The handler now recognises it.
  */
 
-import { isClientDisconnectAbort } from '@/lib/database/backends/sqlite/client';
+import { isClientDisconnectAbort } from '@/lib/process-lifecycle';
 
 function errnoError(message: string, code?: string): Error {
   const err = new Error(message) as NodeJS.ErrnoException;

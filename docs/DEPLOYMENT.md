@@ -106,12 +106,13 @@ Only needed when exposing Quilltap on a custom domain. For local use, everything
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SQLITE_PATH` | Path to SQLite database file | `/app/quilltap/data/quilltap.db` |
-| `SQLITE_WAL_MODE` | Enable Write-Ahead Logging | `true` |
+| `SQLITE_WAL_MODE` | `true` switches to Write-Ahead Logging; otherwise each database uses a single-file `truncate` journal, which is safer in cloud-synced data directories | `false` |
 | `SQLITE_BUSY_TIMEOUT` | Max wait for database locks (ms) | `5000` |
-| `SQLITE_FOREIGN_KEYS` | Enforce foreign keys; `false` turns enforcement off (diagnostics only) | `true` |
-| `SQLITE_SYNCHRONOUS` | SQLite `synchronous` pragma (`OFF`, `NORMAL`, `FULL`, `EXTRA`) | SQLite's default for the journal mode |
-| `SQLITE_CACHE_SIZE` | SQLite `cache_size` pragma: positive is pages, negative is KiB (e.g. `-131072` for 128 MiB) | SQLite's default |
+| `SQLITE_FOREIGN_KEYS` | Enforce foreign keys in the main database; `false` turns enforcement off there (diagnostics only, logged as a warning at startup) | `true` |
+| `SQLITE_SYNCHRONOUS` | SQLite `synchronous` pragma, lowercase (`off`, `normal`, `full`, `extra`); applies to all three databases | `full` |
+| `SQLITE_CACHE_SIZE` | SQLite `cache_size` pragma: positive is pages, negative is KiB (e.g. `-131072` for 128 MiB); applies to all three databases | `-64000` (about 64 MB) |
+
+The database files always live in the instance's `data/` directory: `quilltap.db`, `quilltap-llm-logs.db` and `quilltap-mount-index.db`. To keep them somewhere else, move the whole instance and set `QUILLTAP_DATA_DIR` (or `--data-dir` / `--instance`; in Docker, mount the volume at `/app/quilltap`). The old per-file variables `SQLITE_PATH`, `SQLITE_LLM_LOGS_PATH` and `SQLITE_MOUNT_INDEX_PATH` are no longer supported: Quilltap refuses to start when one of them points anywhere but that database's file in `data/`, rather than open a new, empty database, and logs a warning when one names exactly the default file.
 
 ### Cloud-synced data directories (macOS)
 
@@ -352,14 +353,19 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
 mkdir -p "$BACKUP_DIR"
 
-# Backup SQLite database (safe to copy while running due to WAL mode)
-cp "$DATA_DIR/data/quilltap.db" "$BACKUP_DIR/quilltap_$TIMESTAMP.db"
-tar -czf "$BACKUP_DIR/quilltap_$TIMESTAMP.db.tar.gz" \
-  -C "$BACKUP_DIR" "quilltap_$TIMESTAMP.db"
-rm "$BACKUP_DIR/quilltap_$TIMESTAMP.db"
+# Snapshot all three databases (main, LLM logs, mount index). A plain `cp` of
+# a database the server has open can catch it mid-write, whatever the journal
+# mode; `quilltap db backup` takes a consistent online copy (VACUUM INTO) that
+# keeps the encryption, and is safe while the server runs.
+SNAPSHOT="$BACKUP_DIR/quilltap_$TIMESTAMP"
+npx quilltap db backup --data-dir "$DATA_DIR" --out "$SNAPSHOT"
+# The snapshots are encrypted with the instance's key: keep the key with them.
+cp "$DATA_DIR/data/quilltap.dbkey" "$SNAPSHOT/"
+tar -czf "$SNAPSHOT.tar.gz" -C "$BACKUP_DIR" "quilltap_$TIMESTAMP"
+rm -rf "$SNAPSHOT"
 
 # Keep only last 7 days
-find "$BACKUP_DIR" -name "quilltap_*.db.tar.gz" -mtime +7 -delete
+find "$BACKUP_DIR" -name "quilltap_*.tar.gz" -mtime +7 -delete
 
 echo "$(date): Backup completed: $TIMESTAMP" >> "$BACKUP_DIR/backup.log"
 ```

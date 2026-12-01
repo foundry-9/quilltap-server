@@ -40,9 +40,11 @@ export function getMountIndexSQLiteClient(config: SQLiteConfig): DatabaseType | 
  *
  * Stops periodic checkpoints, runs a TRUNCATE checkpoint, optimizes, and
  * closes the connection. Never throws.
+ *
+ * @returns false when the close failed (logged), true otherwise
  */
-export function closeMountIndexSQLiteClient(): void {
-  client.close();
+export function closeMountIndexSQLiteClient(): boolean {
+  return client.close();
 }
 
 /**

@@ -38,7 +38,9 @@
  * The parent process is the only writer of any of these databases; a forked
  * job child reaches the same repositories through a proxy that buffers the
  * writes by repository key (`lib/background-jobs/host/write-partition.ts`
- * routes them by `dbTarget`). Nothing here changes that contract.
+ * routes them by `dbTarget`), over connections opened read-only. On such a
+ * handle the table ensure runs neither the DDL nor either hook: the parent
+ * runs them on its own first access (#404).
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
@@ -50,6 +52,7 @@ import { generateDDL, classifySchemaColumns } from '../schema-translator';
 import { AbstractBaseRepository, RepositoryDbTarget } from './base.repository';
 import { extractErrorMessage } from './safe-query';
 import { findTableShapeProblem } from '../table-shape';
+import { isReadOnlyHandle } from './mount-index-case-repair';
 
 /** The dedicated databases a repository can live in — everything but main. */
 export type DedicatedDbTarget = Exclude<RepositoryDbTarget, 'main'>;
@@ -134,9 +137,25 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
   /**
    * Ensure the table (and the subclass's extras) exist. The flag is set
    * BEFORE `afterTableReady` runs, deliberately — see the class doc.
+   *
+   * On a handle that must not be written — a read-only connection, or any
+   * connection in the job child — it runs nothing: not the generated DDL,
+   * not `onTableEnsured` (the `ALTER TABLE` migrations, repair scans), not
+   * `afterTableReady` (the folder backfill and its `user_version` bump). The
+   * parent, the only writer, runs all three on its own first access.
    */
   private async ensureTable(db: DatabaseType): Promise<void> {
     if (this.tableEnsured) return;
+
+    if (isReadOnlyHandle(db)) {
+      this.tableEnsured = true;
+      logger.debug('Dedicated-database DDL and first-access hooks left to the parent: this handle must not be written', {
+        collection: this.collectionName,
+        dbTarget: this.dbTarget,
+        readonlyConnection: db.readonly === true,
+      });
+      return;
+    }
 
     try {
       const ddlStatements = generateDDL(this.collectionName, this.schema);

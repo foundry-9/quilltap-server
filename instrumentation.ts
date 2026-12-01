@@ -14,6 +14,32 @@
  * @see https://nextjs.org/docs/app/building-your-application/optimizing/instrumentation
  */
 
+/**
+ * Leave after a start-up failure that must not serve: close the migration
+ * layer's connection, run the process teardown (the backend's databases, if it
+ * connected, then the instance lock), release the lock start-up claimed if the
+ * backend never got as far as registering that teardown, and exit 1.
+ */
+async function exitAfterFailedStartup(reason: string): Promise<never> {
+  try {
+    const { closeSQLite } = await import('./migrations/lib/database-utils');
+    closeSQLite();
+  } catch { /* nothing open, or the module never loaded */ }
+  try {
+    const { runProcessTeardown } = await import('./lib/process-lifecycle');
+    runProcessTeardown(reason);
+    const { releaseActiveInstanceLock } = await import('./lib/database/backends/sqlite/instance-lock');
+    // A no-op when the teardown already released it.
+    releaseActiveInstanceLock();
+  } catch (teardownError) {
+    console.error(
+      '[startup] teardown before exit failed:',
+      teardownError instanceof Error ? teardownError.message : String(teardownError),
+    );
+  }
+  process.exit(1);
+}
+
 export async function register() {
   // Only run in Node.js runtime (not Edge Runtime)
   if (process.env.NEXT_RUNTIME === 'nodejs') {
@@ -125,6 +151,18 @@ export async function register() {
 
     try {
       // ================================================================
+      // PHASE -0.9: Refuse retired database path variables (#405)
+      // ================================================================
+      // The per-file database path variables (lib/database/config.ts) no
+      // longer move a database; QUILLTAP_DATA_DIR moves the instance. One
+      // that points elsewhere would have this boot create and migrate an
+      // empty database in the data directory, so stop before anything opens a
+      // database file. The thrown error reaches the startup screen through
+      // the catch at the bottom.
+      const { assertNoRetiredDatabasePathOverrides } = await import('./lib/database/config');
+      assertNoRetiredDatabasePathOverrides();
+
+      // ================================================================
       // PHASE 0: Migrate Legacy Data Files (before any database access)
       // ================================================================
       // This MUST happen before database initialization to copy the actual database
@@ -161,6 +199,19 @@ export async function register() {
 
       // Create directories first
       ensureDataDirectoriesExist();
+
+      // Take the instance lock before anything copies, converts, guards or
+      // migrates a database file. Another instance holding it stops start-up
+      // here with the server left up, so the "Database In Use" screen can say
+      // who; the migration layer and the backend re-claim the same lock later.
+      {
+        const { claimInstanceLockForStartup } = await import('./lib/startup/instance-lock-conflict');
+        if (!(await claimInstanceLockForStartup())) {
+          // The conflict is recorded (phase 'failed'); keep the server alive
+          // for the lock-conflict screen, as the version guard does.
+          return;
+        }
+      }
 
       // On macOS/Windows, check if we need to copy legacy data BEFORE database init
       if (platform === 'darwin' || platform === 'win32') {
@@ -311,7 +362,7 @@ export async function register() {
                 error: convErr instanceof Error ? convErr.message : String(convErr),
               });
               // Fatal — can't proceed with inconsistent encryption state
-              process.exit(1);
+              await exitAfterFailedStartup('main database encryption conversion failed');
             }
           }
         }
@@ -441,7 +492,7 @@ export async function register() {
           migrationsSkipped: migrationResult.migrationsSkipped,
         });
         // Exit with code 1 to prevent container from starting with incompatible data
-        process.exit(1);
+        await exitAfterFailedStartup('migrations failed');
       }
 
       logger.info('Migrations completed successfully', {
@@ -1155,7 +1206,9 @@ export async function register() {
         error: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,
       });
-      // Mark startup as failed but allow server to start
+      // Mark startup as failed but allow server to start. The message is what
+      // the startup screen shows under its headline.
+      startupState.setError(error instanceof Error ? error.message : String(error));
       startupState.setPhase('failed');
       startupProgress.publish({
         rawLabel: 'subsystem:errored',

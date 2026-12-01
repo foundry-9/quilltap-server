@@ -10,16 +10,11 @@
  */
 
 import Database from 'better-sqlite3'
-import path from 'path'
 import fs from 'fs'
 import type { Migration, MigrationResult } from '../types'
 import { logger } from '../lib/logger'
 import { isSQLiteBackend } from '../lib/database-utils'
-import { getDataDir } from '../../lib/paths'
-
-function getLLMLogsDbPath(): string {
-  return process.env.SQLITE_LLM_LOGS_PATH || path.join(getDataDir(), 'quilltap-llm-logs.db')
-}
+import { getLLMLogsDatabasePath } from '../../lib/paths'
 
 function openLogsDb(logsDbPath: string): Database.Database {
   const db = new Database(logsDbPath)
@@ -53,7 +48,7 @@ export const addLLMLogsRequestHashesColumnMigration: Migration = {
     if (!isSQLiteBackend()) {
       return false
     }
-    const logsDbPath = getLLMLogsDbPath()
+    const logsDbPath = getLLMLogsDatabasePath()
     if (!fs.existsSync(logsDbPath)) {
       // Fresh installs create the table from the Zod-derived DDL on first
       // access; the column will be there from the start.
@@ -75,7 +70,7 @@ export const addLLMLogsRequestHashesColumnMigration: Migration = {
 
   async run(): Promise<MigrationResult> {
     const startTime = Date.now()
-    const logsDbPath = getLLMLogsDbPath()
+    const logsDbPath = getLLMLogsDatabasePath()
     let db: Database.Database | null = null
 
     try {

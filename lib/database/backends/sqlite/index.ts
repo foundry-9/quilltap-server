@@ -12,7 +12,6 @@ export {
   getSQLiteClient,
   closeSQLiteClient,
   isSQLiteConnected,
-  setupSQLiteShutdownHandlers,
   withTransaction,
   withImmediateTransaction,
   withExclusiveTransaction,

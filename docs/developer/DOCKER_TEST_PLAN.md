@@ -68,7 +68,7 @@ The image runs with `LOG_OUTPUT=console` by default, so **the server's logs are 
 |---|---|---|---|
 | 3.1 | Host CLI sees the container's lock | `$Q --lock-status` | ACTIVE (docker), hostname = container id, port 3000 |
 | 3.2 | Host CLI refuses writes | `$Q --write "select 1"` | "held by docker instance" refusal |
-| 3.3 | Graceful restart | `docker restart quilltap` | logs show SIGTERM, WAL checkpoints, "Instance lock released"; healthy again in a few seconds |
+| 3.3 | Graceful restart | `docker restart quilltap` | logs show "Shutting down" (SIGTERM), "HTTP server closed", the three databases closing (LLM logs, mount index, main), "Instance lock released"; healthy again in a few seconds. WAL checkpoint lines appear only with `SQLITE_WAL_MODE=true` (otherwise a debug-level "skipped") |
 | 3.4 | Hard kill + start of the same container | `docker kill quilltap; docker start quilltap` | re-entrant acquire (same hostname, PID 1), integrity checks pass |
 | 3.5 | **Recreate** (what `--recreate` does) | `docker rm -f quilltap` then the `docker run` above; watch `docker inspect quilltap --format '{{.RestartCount}}'` | new hostname; should start. **Currently crash-loops for ~4.5 min** — see findings |
 | 3.6 | Host server vs container | with the container up, start a host server on the same instance (`QUILLTAP_DATA_DIR=$V4 npm run dev -- -p 3005`) | host refuses with the "Docker container" lock message; the container is untouched |
@@ -150,7 +150,7 @@ bind-mounted at the same path (`quilltap docs docker-mounts` plans those binds).
 |---|---|---|---|
 | 10.1 | Where logs go | `grep -c '"environment":"production"' $V4/logs/combined.log` | 0 — container logs only to stdout unless `LOG_OUTPUT=file\|both` |
 | 10.2 | Docker log rotation | `docker inspect quilltap --format '{{json .HostConfig.LogConfig}}'` | `json-file` with no `max-size` — grows without bound |
-| 10.3 | Graceful stop | `docker stop quilltap` | SIGTERM handled, checkpoints, lock released, child drained |
+| 10.3 | Graceful stop | `docker stop quilltap` | SIGTERM handled; HTTP server closed and job child drained *before* the databases close; lock released; exit code 0 (1 if the 5 s drain window ran out) |
 | 10.4 | Memory | `docker stats --no-stream quilltap` during an embedding reindex | below the VM's limit; `NODE_OPTIONS=--max-old-space-size=4096` applies to both server and child |
 
 ## 11. iCloud-backed instance

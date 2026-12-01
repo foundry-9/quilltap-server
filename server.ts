@@ -3,6 +3,11 @@ import next from 'next';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Duplex } from 'node:stream';
 import { logger } from './lib/logger';
+import {
+  installProcessLifecycleHandlers,
+  registerShutdownDrain,
+  runProcessTeardown,
+} from './lib/process-lifecycle';
 
 const dev = process.env.NODE_ENV !== 'production';
 // Loopback by default: Quilltap has no login, so listening on every interface
@@ -17,6 +22,12 @@ const moduleLogger = logger.child({ module: 'server' });
 const wss = new WebSocketServer({ noServer: true });
 
 async function main(): Promise<void> {
+  // Stop signals and fatal errors go through one ordered shutdown: drain (this
+  // server's in-flight requests, the job child's in-flight jobs), then close
+  // the databases and release the instance lock, then exit. Installed before
+  // Next starts so a signal during start-up is handled the same way.
+  installProcessLifecycleHandlers();
+
   // Create the HTTP server first so we can hand it to Next; this lets Next
   // attach its own upgrade listener (HMR, dev RSC) at prepare time rather
   // than lazily on the first request.
@@ -29,6 +40,33 @@ async function main(): Promise<void> {
       }
     });
   });
+
+  // The HTTP part of the shutdown drain: close the WebSockets, stop
+  // accepting, and let in-flight requests finish. The databases stay open
+  // until this (and the job child's drain) is done or the drain window ends.
+  registerShutdownDrain('http server', () => new Promise<void>((resolve) => {
+    for (const ws of wss.clients) {
+      try { ws.close(1001, 'server shutting down'); } catch { /* ignore */ }
+    }
+    wss.close();
+
+    // `close` drops the connections idle at this moment; one whose request is
+    // still running goes idle (keep-alive) when it finishes and would hold
+    // the server open until its keep-alive timeout. Sweep those as they come.
+    const sweep = setInterval(() => server.closeIdleConnections(), 250);
+    sweep.unref();
+
+    server.close((err) => {
+      clearInterval(sweep);
+      if (err) {
+        // ERR_SERVER_NOT_RUNNING: a stop before `listen` — nothing to drain.
+        moduleLogger.debug('HTTP server was not listening at shutdown', { error: err.message });
+      } else {
+        moduleLogger.info('HTTP server closed');
+      }
+      resolve();
+    });
+  }));
 
   const app = next({ dev, hostname, port, httpServer: server });
   const handle = app.getRequestHandler();
@@ -113,37 +151,11 @@ async function main(): Promise<void> {
   server.listen(port, hostname, () => {
     moduleLogger.info('Quilltap server listening', { port, hostname, dev });
   });
-
-  let shuttingDown = false;
-  const shutdown = (signal: string): void => {
-    if (shuttingDown) {
-      moduleLogger.warn('Forced exit on second signal', { signal });
-      process.exit(1);
-    }
-    shuttingDown = true;
-    moduleLogger.info('Shutting down', { signal });
-
-    for (const ws of wss.clients) {
-      try { ws.close(1001, 'server shutting down'); } catch { /* ignore */ }
-    }
-    wss.close();
-
-    server.close(() => {
-      moduleLogger.info('HTTP server closed');
-      process.exit(0);
-    });
-
-    setTimeout(() => {
-      moduleLogger.warn('Shutdown timed out, forcing exit');
-      process.exit(1);
-    }, 5000).unref();
-  };
-
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
 main().catch((err) => {
   moduleLogger.error('Server failed to start', {}, err as Error);
+  // Whatever start-up opened (the databases, the instance lock) closes first.
+  runProcessTeardown('server failed to start');
   process.exit(1);
 });

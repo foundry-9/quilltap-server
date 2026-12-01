@@ -20,15 +20,18 @@ jest.mock('@/lib/logger', () => {
   const child = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   return { logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: () => child } }
 })
-jest.mock('@/lib/paths', () => ({ getDataDir: jest.fn(), getMountIndexDatabasePath: jest.fn() }))
+jest.mock('@/lib/paths', () => ({
+  getDataDir: jest.fn(),
+  getSQLiteDatabasePath: jest.fn(),
+  getLLMLogsDatabasePath: jest.fn(),
+  getMountIndexDatabasePath: jest.fn(),
+}))
 jest.mock('@/lib/startup/progress', () => ({
   startupProgress: { setCurrent: jest.fn(), setSubProgress: jest.fn(), publish: jest.fn() },
 }))
 jest.mock('@/migrations/lib/database-utils', () => ({
   isSQLiteBackend: jest.fn(),
   getSQLiteDatabase: jest.fn(),
-  getSQLitePath: jest.fn(),
-  getLlmLogsDbPath: jest.fn(),
   openLlmLogsDbIfPresent: jest.fn(),
   openMountIndexDbIfPresent: jest.fn(),
 }))
@@ -57,8 +60,8 @@ beforeEach(() => {
   ;(paths.getDataDir as jest.Mock).mockReturnValue(dir)
   ;(paths.getMountIndexDatabasePath as jest.Mock).mockReturnValue(path.join(dir, 'mount.db'))
   du.isSQLiteBackend.mockReturnValue(true)
-  du.getSQLitePath.mockReturnValue(path.join(dir, 'main.db'))
-  du.getLlmLogsDbPath.mockReturnValue(path.join(dir, 'llm.db'))
+  ;(paths.getSQLiteDatabasePath as jest.Mock).mockReturnValue(path.join(dir, 'main.db'))
+  ;(paths.getLLMLogsDatabasePath as jest.Mock).mockReturnValue(path.join(dir, 'llm.db'))
   bk.createPhysicalBackup.mockResolvedValue('/b/main')
   bk.createLLMLogsPhysicalBackup.mockResolvedValue(null)
   bk.createMountIndexPhysicalBackup.mockResolvedValue(null)

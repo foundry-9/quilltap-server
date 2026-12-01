@@ -1,9 +1,13 @@
 /**
  * The three per-database config loaders — main, LLM logs, mount index — are
  * one loader with three sets of particulars. This suite pins the particulars
- * (which path variable each honours, its default file, its foreign-keys
- * setting) and everything the three share, value for value, so the loader can
- * be one function without any database's config moving.
+ * (its file in the data directory, its foreign-keys setting) and everything
+ * the three share, value for value, so the loader can be one function without
+ * any database's config moving.
+ *
+ * The files live only in the data directory (#405): QUILLTAP_DATA_DIR moves
+ * them, and the retired per-file variables are refused when they point
+ * anywhere else (`retired-path-overrides.test.ts` covers the rule itself).
  *
  * `config.test.ts` covers the rest of the module and the main loader's
  * individual settings; this file is the side-by-side.
@@ -17,6 +21,7 @@ import {
   loadSQLiteConfig,
   loadLLMLogsConfig,
   loadMountIndexConfig,
+  RetiredDatabasePathOverrideError,
   type SQLiteConfig,
 } from '@/lib/database/config';
 import {
@@ -37,6 +42,7 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() };
 });
 
+/** The retired per-file variables: refused when they point away from data/. */
 const PATH_ENVS = ['SQLITE_PATH', 'SQLITE_LLM_LOGS_PATH', 'SQLITE_MOUNT_INDEX_PATH'] as const;
 const SHARED_ENVS = [
   'SQLITE_WAL_MODE',
@@ -50,7 +56,6 @@ const ALL_ENVS = [...PATH_ENVS, ...SHARED_ENVS, 'QUILLTAP_DATA_DIR'] as const;
 interface LoaderCase {
   name: string;
   load: () => SQLiteConfig;
-  pathEnv: (typeof PATH_ENVS)[number];
   defaultPath: () => string;
   defaultFile: string;
   /** What `foreignKeys` is with nothing set. */
@@ -63,7 +68,6 @@ const CASES: LoaderCase[] = [
   {
     name: 'loadSQLiteConfig (main)',
     load: loadSQLiteConfig,
-    pathEnv: 'SQLITE_PATH',
     defaultPath: getSQLiteDatabasePath,
     defaultFile: 'quilltap.db',
     foreignKeys: true,
@@ -72,7 +76,6 @@ const CASES: LoaderCase[] = [
   {
     name: 'loadLLMLogsConfig',
     load: loadLLMLogsConfig,
-    pathEnv: 'SQLITE_LLM_LOGS_PATH',
     defaultPath: getLLMLogsDatabasePath,
     defaultFile: 'quilltap-llm-logs.db',
     foreignKeys: false,
@@ -81,7 +84,6 @@ const CASES: LoaderCase[] = [
   {
     name: 'loadMountIndexConfig',
     load: loadMountIndexConfig,
-    pathEnv: 'SQLITE_MOUNT_INDEX_PATH',
     defaultPath: getMountIndexDatabasePath,
     defaultFile: 'quilltap-mount-index.db',
     foreignKeys: true,
@@ -126,39 +128,45 @@ describe.each(CASES)('$name', (c) => {
     expect(path.basename(c.load().path)).toBe(c.defaultFile);
   });
 
-  it('honours its own path variable', () => {
-    const custom = path.join(tmpDir, 'elsewhere', 'custom.db');
-    process.env[c.pathEnv] = custom;
-
-    expect(c.load().path).toBe(custom);
+  it('lives in the data directory, under QUILLTAP_DATA_DIR', () => {
+    expect(c.load().path).toBe(path.join(tmpDir, 'data', c.defaultFile));
   });
 
-  it('ignores the other databases’ path variables', () => {
-    for (const other of PATH_ENVS) {
-      if (other !== c.pathEnv) process.env[other] = path.join(tmpDir, `${other}.db`);
-    }
+  it.each(PATH_ENVS)('refuses %s pointing anywhere but its database\'s file in data/', (env) => {
+    process.env[env] = path.join(tmpDir, 'elsewhere', 'custom.db');
+
+    expect(() => c.load()).toThrow(RetiredDatabasePathOverrideError);
+    // Nothing is created for a path it refused.
+    expect(fs.existsSync(path.join(tmpDir, 'elsewhere'))).toBe(false);
+  });
+
+  it('accepts a retired variable that names exactly its default file', () => {
+    process.env.SQLITE_PATH = getSQLiteDatabasePath();
+    process.env.SQLITE_LLM_LOGS_PATH = getLLMLogsDatabasePath();
+    process.env.SQLITE_MOUNT_INDEX_PATH = getMountIndexDatabasePath();
 
     expect(c.load().path).toBe(c.defaultPath());
   });
 
-  it('falls back to the default when its path variable is empty', () => {
-    process.env[c.pathEnv] = '';
+  it('treats an empty retired variable as unset', () => {
+    for (const env of PATH_ENVS) process.env[env] = '';
 
     expect(c.load().path).toBe(c.defaultPath());
   });
 
-  it('creates the database’s directory when it is missing, and says so', () => {
-    const dir = path.join(tmpDir, 'not', 'yet', 'there');
-    process.env[c.pathEnv] = path.join(dir, 'db.sqlite');
+  it('creates the data directory when it is missing, and says so', () => {
+    const base = path.join(tmpDir, 'not', 'yet', 'there');
+    process.env.QUILLTAP_DATA_DIR = base;
 
     c.load();
 
+    const dir = path.join(base, 'data');
     expect(fs.statSync(dir).isDirectory()).toBe(true);
     expect(jest.mocked(logger.info).mock.calls).toEqual([['Creating data directory', { path: dir }]]);
   });
 
   it('says nothing when the directory is already there', () => {
-    process.env[c.pathEnv] = path.join(tmpDir, 'db.sqlite');
+    fs.mkdirSync(path.join(tmpDir, 'data'));
 
     c.load();
 

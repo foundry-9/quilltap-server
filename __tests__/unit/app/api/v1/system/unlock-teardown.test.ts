@@ -100,7 +100,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
     jest.mocked(getDbKeyState).mockReturnValue('resolved' as never);
     jest.mocked(getHasUserPassphrase).mockReturnValue(true);
     jest.mocked(getDatabaseEncryptionState).mockReturnValue('plaintext' as never);
-    jest.mocked(suspendDatabase).mockResolvedValue(true as never);
+    jest.mocked(suspendDatabase).mockResolvedValue({ suspended: true, closeFailures: [] });
     jest.mocked(resumeDatabase).mockResolvedValue({} as never);
   });
 
@@ -136,6 +136,21 @@ describe('bug 64 — unlock route teardown wiring', () => {
         '/data/llm-logs.db',
         '/data/mount-index.db',
       ]);
+    });
+
+    it('converts nothing when a database did not close cleanly', async () => {
+      // A handle whose close failed may still be open on its file; replacing
+      // the file under it would lose whatever it writes next. Phase -0.5b
+      // converts at the next start instead, before anything opens the files.
+      jest.mocked(suspendDatabase).mockResolvedValue({ suspended: true, closeFailures: ['mount index'] });
+
+      const res = await POST(postRequest('setup', { passphrase: '' }));
+      const body = await res.json();
+
+      expect(convertDatabaseToEncrypted).not.toHaveBeenCalled();
+      expect(resumeDatabase).toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(body.pepper).toBe('test-pepper-base64');
     });
 
     it('still hands back the one-time key when the reopen fails', async () => {

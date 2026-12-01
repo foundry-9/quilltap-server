@@ -463,13 +463,15 @@ async function main() {
 // write (`db --write`, `db optimize`, `instances restore-key`, `maintenance
 // run`); nothing in this file probes a PID or measures a heartbeat itself.
 //
-// The arms below word their output from the facts it returns (`alive`,
-// `isNode`, `heartbeatFresh`, ...). In one case they are more cautious than
-// its verdict: a fresh heartbeat over a dead PID recorded under our own
-// hostname. The verdict there is stale — the server and the writers claim
-// such a lock at once — but `--lock-status` shows it as ACTIVE by heartbeat
-// and `--lock-clean` refuses to remove it until the heartbeat has aged out
-// (lock-clean-refusal.test.ts pins that wording).
+// The arms below word their output from the verdict it returns (`state`,
+// `reason`) and the facts behind it (`alive`, `isNode`, `heartbeatFresh`,
+// ...). In one case they are more cautious than its verdict: a fresh heartbeat
+// over a dead PID recorded under our own hostname. The verdict there is stale
+// — the server and the writers claim such a lock at once — but `--lock-status`
+// shows it as ACTIVE by heartbeat and `--lock-clean` refuses to remove it
+// until the heartbeat has aged out (lock-clean-refusal.test.ts pins that
+// wording). `--lock-override` forces whatever the verdict, and words its
+// warning from it.
 const {
   HEARTBEAT_FRESH_MS,
   CORRUPT_LOCK_SETTLE_MS,
@@ -546,20 +548,24 @@ function handleLockCommand(dataDir, opts) {
       return;
     }
 
-    const { sameHost, alive, isNode, heartbeatAgeMs, heartbeatFresh } =
+    const { state, sameHost, alive, isNode, heartbeatAgeMs, heartbeatFresh } =
       assessLock(lock, hostname);
 
     // Status line
     let status;
     if (alive && isNode) {
       status = '\x1b[32mACTIVE\x1b[0m (process confirmed running)';
+    } else if (state === 'suspect') {
+      const ageStr = Math.round(heartbeatAgeMs / 1000) + 's';
+      status = `\x1b[33mSUSPECT\x1b[0m (PID alive but does not look like Quilltap — possible PID reuse; heartbeat ${ageStr} ago)` +
+        ` — will be auto-claimed once the heartbeat is ${describeFreshWindow()} stale`;
     } else if (heartbeatFresh) {
       const ageStr = Math.round(heartbeatAgeMs / 1000) + 's';
       status = `\x1b[32mACTIVE\x1b[0m (${lock.environment || 'unknown'}, heartbeat ${ageStr} ago)`;
-    } else if (alive && !isNode) {
-      status = '\x1b[33mSUSPECT\x1b[0m (PID alive but does not look like Quilltap — possible PID reuse)';
     } else if (!sameHost) {
       status = `\x1b[33mSTALE (${lock.environment || 'unknown'} on ${lock.hostname}, no recent heartbeat)\x1b[0m — will be auto-claimed on next startup`;
+    } else if (alive) {
+      status = '\x1b[33mSTALE (PID alive but does not look like Quilltap, and no recent heartbeat — PID reused)\x1b[0m — will be auto-claimed on next startup';
     } else {
       status = '\x1b[31mSTALE (process dead)\x1b[0m — will be auto-claimed on next startup';
     }
@@ -586,8 +592,10 @@ function handleLockCommand(dataDir, opts) {
       } else {
         heartbeatDisplay = `${Math.round(heartbeatAge / 3600)}h ago`;
       }
-      // Warn if heartbeat is older than 5 minutes (process may be hung)
-      if (alive && heartbeatAge > 300) {
+      // Warn if a Quilltap-shaped holder's heartbeat is older than the
+      // freshness window (process may be hung). A PID that is not Quilltap's
+      // is a reused one, not a hung server.
+      if (alive && isNode && heartbeatAge > Math.round(HEARTBEAT_FRESH_MS / 1000)) {
         heartbeatDisplay = `\x1b[33m${heartbeatDisplay} (stale — process may be hung)\x1b[0m`;
       }
       console.log(`  Heartbeat:    ${heartbeatDisplay}`);
@@ -674,28 +682,32 @@ function handleLockCommand(dataDir, opts) {
     return;
   }
 
-  // --lock-override: forcibly claim the lock
+  // --lock-override: remove the lock whatever its verdict
   if (opts.lockOverride) {
     if (!lock) {
       console.log('No lock file found. Nothing to override.');
       return;
     }
 
-    // Override forces whatever the verdict; the facts only choose the wording,
-    // and stop it when a same-host PID is alive but is not Quilltap's.
-    const { sameHost, alive: pidAlive, isNode } = assessLock(lock, hostname);
-    const alive = sameHost && pidAlive;
+    // Override forces whatever the verdict. The verdict — the same one the
+    // server and the writers act on — only chooses what it warns about.
+    const { state, reason, alive, isNode, heartbeatAgeMs } = assessLock(lock, hostname);
 
-    if (alive) {
-      if (!isNode) {
-        console.error(`Lock override rejected: PID ${lock.pid} is alive but does not appear to be`);
-        console.error('a Quilltap/Node process. The PID may have been reused. Verify manually.');
-        process.exit(1);
+    if (state === 'active') {
+      if (alive && isNode) {
+        console.log(`WARNING: Overriding lock held by live process (PID ${lock.pid}, ${lock.environment || 'unknown'}).`);
+      } else {
+        console.log(`WARNING: Overriding a lock that is still held — ${reason}.`);
       }
-      console.log(`WARNING: Overriding lock held by live process (PID ${lock.pid}, ${lock.environment || 'unknown'}).`);
       console.log('The other instance may corrupt the database if it is still writing.');
+    } else if (state === 'suspect') {
+      console.log(
+        `WARNING: Overriding a lock whose PID ${lock.pid} is alive but does not look like a Quilltap process, ` +
+          `with a heartbeat only ${Math.round(heartbeatAgeMs / 1000)}s old.`
+      );
+      console.log('The PID has probably been reused, but if a Quilltap instance is still writing, it may corrupt the database.');
     } else {
-      console.log(`Overriding stale lock (PID ${lock.pid} is no longer running).`);
+      console.log(`Overriding stale lock (${reason}).`);
     }
 
     // Record override in history
@@ -705,8 +717,8 @@ function handleLockCommand(dataDir, opts) {
       pid: process.pid,
       hostname: hostname,
       timestamp: new Date().toISOString(),
-      detail: `Manual override via CLI (quilltap db --lock-override)` +
-              (alive ? ` — overriding live PID ${lock.pid}` : ` — PID ${lock.pid} was dead`),
+      detail: `Manual override via CLI (quilltap db --lock-override) — ` +
+              (state === 'stale' ? `stale: ${reason}` : `overriding a held lock (${state}): ${reason}`),
     });
 
     // Write final state then remove so next startup gets a clean acquire
@@ -816,7 +828,7 @@ Low-level options (legacy; still supported):
 Instance Lock Commands:
   --lock-status         Show the current instance lock state
   --lock-clean          Remove stale locks (dead processes only)
-  --lock-override       Forcibly claim the lock for this process
+  --lock-override       Remove the lock even if it is still held (warns first)
 
 If a passphrase is required and not provided via --passphrase, the tool
 will check the QUILLTAP_DB_PASSPHRASE environment variable, then prompt

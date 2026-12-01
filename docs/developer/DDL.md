@@ -31,7 +31,7 @@ All three databases live in `<data-dir>/data/`. Alongside them:
 | Windows | `%APPDATA%\Quilltap\` |
 | Docker | `/app/quilltap/` |
 
-Override with `QUILLTAP_DATA_DIR` env var, `--data-dir` CLI flag, or `SQLITE_PATH` / `SQLITE_LLM_LOGS_PATH` / `SQLITE_MOUNT_INDEX_PATH` for individual databases.
+Override with the `QUILLTAP_DATA_DIR` env var or the `--data-dir` / `--instance` CLI flags; that is the only way to move the databases. The per-file variables `SQLITE_PATH` / `SQLITE_LLM_LOGS_PATH` / `SQLITE_MOUNT_INDEX_PATH` are retired (#405): only the server's connections ever honoured them, so migrations, encryption, backups, the instance lock and the CLI used the files in `data/` regardless. Startup now refuses one that points anywhere but its file in `data/` (`assertNoRetiredDatabasePathOverrides` in `lib/database/config.ts`) and warns about one that names exactly that file.
 
 ## Encryption
 

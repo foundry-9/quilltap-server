@@ -15,7 +15,7 @@ const {
   resolveChat,
   resolveProject,
 } = require('./db-helpers');
-const { getLockStatus } = require('./lock-helpers');
+const { getLockStatus, HEARTBEAT_FRESH_MS } = require('./lock-helpers');
 const { decodeText } = require('./text-codec');
 
 // Tables grouped by domain for `db schema` (with-no-arg) overview, and for
@@ -1398,9 +1398,9 @@ function cmdOptimize(args, ctx) {
       ? `Database is currently in use — ${lockStatus.reason}.\n` +
         `Stop the running Quilltap instance before optimizing, then try again.\n` +
         `(See \`quilltap db --lock-status\` for details.)`
-      : `Lock file ${lockStatus.reason}.\n` +
-        `This may be a stale lock from a reused PID. Inspect it with\n` +
-        `\`quilltap db --lock-status\` and clean it up with \`quilltap db --lock-clean\` if safe.`;
+      : `Database lock looks suspect — ${lockStatus.reason}.\n` +
+        `Its PID may have been reused since a crash. The lock is claimed automatically once its\n` +
+        `heartbeat is ${Math.round(HEARTBEAT_FRESH_MS / 60000)} minutes old; try again then. (See \`quilltap db --lock-status\` for details.)`;
     const err = new Error(msg);
     err.locked = true;
     throw err;

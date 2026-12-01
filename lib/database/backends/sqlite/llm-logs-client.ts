@@ -40,9 +40,11 @@ export function getLLMLogsSQLiteClient(config: SQLiteConfig): DatabaseType | nul
  *
  * Stops periodic checkpoints, runs a TRUNCATE checkpoint, optimizes, and
  * closes the connection. Never throws.
+ *
+ * @returns false when the close failed (logged), true otherwise
  */
-export function closeLLMLogsSQLiteClient(): void {
-  client.close();
+export function closeLLMLogsSQLiteClient(): boolean {
+  return client.close();
 }
 
 /**

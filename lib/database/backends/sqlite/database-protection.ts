@@ -11,6 +11,11 @@
  * - A TRUNCATE checkpoint at shutdown, so the `.db` file is self-contained
  * - A PASSIVE checkpoint before a logical backup, so it reads current data
  *
+ * The checkpoints apply only in WAL mode, which is opt-in (`SQLITE_WAL_MODE`);
+ * in the default single-file journal there is no write-ahead log to fold
+ * back. Outside WAL mode each checkpoint is skipped and says so at debug,
+ * rather than logging a "completed" for a checkpoint that did nothing (#411).
+ *
  * Every function takes the connection as a parameter, so this module imports
  * no client and no client's state. What a failed integrity check means for
  * the database is the owner's business: it is told through
@@ -76,20 +81,22 @@ export interface DatabaseProtection {
   /**
    * Run `wal_checkpoint(PASSIVE)` every five minutes. PASSIVE moves pages
    * from the WAL into the database file without blocking readers or writers.
-   * Replaces any interval already running for this database.
+   * Replaces any interval already running for this database. Starts nothing
+   * outside WAL mode.
    */
   startPeriodicCheckpoints(db: DatabaseType): void;
   /** Stop the periodic checkpoints. Safe to call when none are running. */
   stopPeriodicCheckpoints(): void;
   /**
    * Run `wal_checkpoint(TRUNCATE)` for a clean shutdown: every WAL page is
-   * written back and the WAL file cut to zero length. Never throws — a failed
-   * checkpoint must not stop shutdown.
+   * written back and the WAL file cut to zero length. Skipped outside WAL
+   * mode. Never throws — a failed checkpoint must not stop shutdown.
    */
   runShutdownCheckpoint(db: DatabaseType): void;
   /**
    * Run `wal_checkpoint(PASSIVE)` before a logical backup, so a backup that
-   * reads through the repositories sees current data. Never throws.
+   * reads through the repositories sees current data. Skipped outside WAL
+   * mode. Never throws.
    */
   runBackupCheckpoint(db: DatabaseType): void;
 }
@@ -117,6 +124,37 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
   /** The same, starting a log line. */
   const line = (phrase: string) => capitalize(named(phrase));
   const degrades = spec.onIntegrityFailure ? ' — entering degraded mode' : '';
+
+  /**
+   * The connection's journal mode, lower-cased, or null when it cannot be
+   * read. An unreadable mode counts as WAL: the checkpoint then runs and
+   * reports its own failure, as it did before the mode was checked.
+   */
+  function journalModeOf(db: DatabaseType): string | null {
+    try {
+      const mode = db.pragma('journal_mode', { simple: true });
+      if (typeof mode === 'string') return mode.toLowerCase();
+      // Not an answer the driver gives; an unknown mode checkpoints as before
+      // (outside WAL the checkpoint is a harmless no-op).
+      log.debug(`Unreadable ${named('journal mode')}; checkpointing as if in WAL mode`, {
+        journalMode: String(mode),
+      });
+      return null;
+    } catch (error) {
+      log.debug(`Could not read the ${named('journal mode')}; checkpointing as if in WAL mode`, {
+        error: errorMessage(error),
+      });
+      return null;
+    }
+  }
+
+  /** True when a checkpoint has nothing to do: the connection is not in WAL mode. */
+  function skipOutsideWal(db: DatabaseType, skippedLine: string): boolean {
+    const journalMode = journalModeOf(db);
+    if (journalMode === null || journalMode === 'wal') return false;
+    log.debug(skippedLine, { journalMode });
+    return true;
+  }
 
   function stopPeriodicCheckpoints(): void {
     const interval = globalThis[spec.intervalKey];
@@ -156,6 +194,12 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
       // Clear any existing interval (HMR safety)
       stopPeriodicCheckpoints();
 
+      // The journal mode is set once, when the connection opens, so a
+      // connection outside WAL mode never has anything for a tick to do.
+      if (skipOutsideWal(db, `Not starting ${named('periodic WAL checkpoints')}: not in WAL mode`)) {
+        return;
+      }
+
       log.info(`Starting ${named('periodic WAL checkpoints')}`, {
         intervalMs: CHECKPOINT_INTERVAL_MS,
       });
@@ -184,6 +228,7 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
 
     runShutdownCheckpoint(db) {
       try {
+        if (skipOutsideWal(db, line('shutdown WAL checkpoint skipped: not in WAL mode'))) return;
         log.info(`Running ${named('shutdown WAL checkpoint (TRUNCATE)')}`);
         const result = db.pragma('wal_checkpoint(TRUNCATE)');
         log.info(line('shutdown WAL checkpoint completed'), { result });
@@ -197,6 +242,7 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
 
     runBackupCheckpoint(db) {
       try {
+        if (skipOutsideWal(db, line('pre-backup WAL checkpoint skipped: not in WAL mode'))) return;
         log.info(`Running ${named('pre-backup WAL checkpoint (PASSIVE)')}`);
         const result = db.pragma('wal_checkpoint(PASSIVE)');
         log.info(line('pre-backup WAL checkpoint completed'), { result });

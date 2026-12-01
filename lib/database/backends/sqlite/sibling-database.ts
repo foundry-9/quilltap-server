@@ -102,8 +102,9 @@ const SIBLING_DATABASES: readonly SiblingDatabaseSpec[] = [MOUNT_INDEX_DATABASE,
 // ============================================================================
 
 /**
- * The sibling's open read-write handle, or null when it is not open (never
- * initialized, closed, or failed to open).
+ * The sibling's open handle — read-write in the parent, read-only in the job
+ * child — or null when it is not open (never initialized, closed, or failed
+ * to open).
  */
 export function getRawSiblingDatabase(spec: SiblingDatabaseSpec): DatabaseType | null {
   return globalThis[spec.globals.database] ?? null;
@@ -131,7 +132,7 @@ export function setSiblingDegraded(spec: SiblingDatabaseSpec, degraded: boolean)
 }
 
 /**
- * The sibling whose read-write handle this is, or null when it is neither's
+ * The sibling whose handle this is, or null when it is neither's
  * (the main database, a migration's connection, a test's).
  */
 export function siblingSpecForHandle(db: DatabaseType): SiblingDatabaseSpec | null {

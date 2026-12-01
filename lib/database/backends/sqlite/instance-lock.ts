@@ -16,8 +16,10 @@
  *   HostName` is unset, so one Mac reports "MacBook-Pro.local" and "Mac" at
  *   different times, flipping on Wi-Fi reconnect, sleep/wake, VPN and DHCP
  *   renewal. Ownership is decided by the snapshot taken when we wrote the
- *   lock (PID + startedAt); liveness of a foreign lock is decided by
- *   heartbeat freshness. See bug 126.
+ *   lock (PID + startedAt), whatever hostname the record carries. Liveness of
+ *   another record is decided by its PID where that can be checked — alive
+ *   here and looking like Node/Quilltap — and otherwise by heartbeat
+ *   freshness. See bug 126.
  * - A live writer never leaves a half-written file at the lock path: the first
  *   write links a finished temp file into place and every later write renames
  *   one over it. (Where the filesystem has no hard links the first write is an
@@ -40,6 +42,7 @@
  * @module lib/database/backends/sqlite/instance-lock
  */
 
+import { execFileSync } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -107,11 +110,24 @@ export type LockFileRead =
 // Custom Error
 // ============================================================================
 
+/**
+ * Why acquisition refused:
+ * - `held`: a lock record names a live holder, and `lockInfo` is that record.
+ * - `unreadable`: a file is at the lock path but could not be read.
+ * - `incomplete`: the file there is not a lock record yet and was written
+ *   moments ago, so its writer may still be filling it in.
+ *
+ * Only `held` has a holder to name. For the other two `lockInfo` carries
+ * placeholders, and the error's message is the whole account.
+ */
+export type InstanceLockErrorKind = 'held' | 'unreadable' | 'incomplete';
+
 export class InstanceLockError extends Error {
   constructor(
     message: string,
     public readonly lockInfo: LockFileContent,
-    public readonly lockPath: string
+    public readonly lockPath: string,
+    public readonly kind: InstanceLockErrorKind = 'held'
   ) {
     super(message);
     this.name = 'InstanceLockError';
@@ -127,6 +143,8 @@ declare global {
   var __quilltapInstanceHeartbeatInterval: ReturnType<typeof setInterval> | undefined;
   var __quilltapInstanceLockOwner: LockOwnership | undefined;
   var __quilltapInstanceLockShutdownHandler: (() => void) | undefined;
+  /** Heartbeat ticks in a row that failed to write the lock file. */
+  var __quilltapInstanceHeartbeatFailures: number | undefined;
 }
 
 function getActiveLockPath(): string | null {
@@ -176,20 +194,33 @@ function forgetLockOwner(): void {
  * (see the module header), and a hostname change is not evidence of takeover.
  */
 function isStillOurLock(content: LockFileContent): boolean {
-  const owner = getLockOwner();
-  if (!owner) {
+  if (!getLockOwner()) {
     // No snapshot (lock adopted across an HMR boundary) — PID is all we have.
     return content.pid === process.pid;
   }
-  return content.pid === owner.pid && content.startedAt === owner.startedAt;
+  return isRecordWeWrote(content);
+}
+
+/**
+ * Is `content` exactly the record this process last wrote — same PID and same
+ * acquisition timestamp? The strict half of {@link isStillOurLock}, with no
+ * PID-only fallback: acquisition uses this one, because a fresh process that
+ * finds its own PID number under another hostname may be looking at a
+ * different PID namespace (two containers on one volume), not at itself.
+ */
+function isRecordWeWrote(content: LockFileContent): boolean {
+  const owner = getLockOwner();
+  return owner !== null && content.pid === owner.pid && content.startedAt === owner.startedAt;
 }
 
 /**
  * Register the callback that closes database connections when the lock is
- * lost. `client.ts` owns the correct shutdown order and already imports this
- * module, so it registers inward rather than being required outward — a
- * dynamic `require('./client')` here does not survive bundling into the
- * standalone server, which left the database un-checkpointed on exit.
+ * lost. The SQLite backend registers the process teardown
+ * (`lib/process-lifecycle.ts`), which owns the shutdown order: the databases
+ * close in their one order, then the lock is released. It registers inward
+ * rather than being required outward — a dynamic `require('./client')` here
+ * did not survive bundling into the standalone server, which left the
+ * database un-checkpointed on exit.
  */
 export function registerInstanceLockShutdownHandler(handler: () => void): void {
   globalThis.__quilltapInstanceLockShutdownHandler = handler;
@@ -212,10 +243,58 @@ const HEARTBEAT_INTERVAL_MS = 60_000; // 60 seconds
 export const HEARTBEAT_FRESH_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
+ * Failed heartbeat writes in a row before the warning becomes an error. A
+ * heartbeat that stops reaching the file lets the lock age towards
+ * HEARTBEAT_FRESH_MS, after which a process recording another hostname may
+ * claim it while we are still writing; three minutes in, two remain.
+ */
+const HEARTBEAT_FAILURES_BEFORE_ERROR = 3;
+
+/**
+ * Record one failed heartbeat write and say so: a warning at once, an error
+ * once the failures have run long enough to put the lock at risk.
+ */
+function reportHeartbeatWriteFailure(lockPath: string, error: unknown): void {
+  const failures = (globalThis.__quilltapInstanceHeartbeatFailures ?? 0) + 1;
+  globalThis.__quilltapInstanceHeartbeatFailures = failures;
+  const details = {
+    lockPath,
+    consecutiveFailures: failures,
+    heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
+    heartbeatFreshMs: HEARTBEAT_FRESH_MS,
+    error: error instanceof Error ? error.message : String(error),
+  };
+  if (failures >= HEARTBEAT_FAILURES_BEFORE_ERROR) {
+    moduleLogger.error(
+      'Instance lock heartbeat keeps failing to update the lock file — once the lock has gone unrefreshed for the freshness window, another Quilltap process recording a different hostname may take this database while this one is still using it',
+      details
+    );
+  } else {
+    moduleLogger.warn(
+      'Instance lock heartbeat could not update the lock file — keeping the lock and retrying at the next heartbeat',
+      details
+    );
+  }
+}
+
+/** Clear the failed-write count after a heartbeat lands, saying so if it had been failing. */
+function noteHeartbeatWriteSucceeded(lockPath: string): void {
+  const failures = globalThis.__quilltapInstanceHeartbeatFailures ?? 0;
+  if (failures > 0) {
+    moduleLogger.info('Instance lock heartbeat is updating the lock file again', {
+      lockPath,
+      failedBeforeRecovery: failures,
+    });
+  }
+  globalThis.__quilltapInstanceHeartbeatFailures = 0;
+}
+
+/**
  * Close databases and exit after losing the lock.
  *
- * Delegates to the handler `client.ts` registered with us; without one we
- * still exit rather than keep writing to a database another process owns.
+ * Delegates to the handler the SQLite backend registered with us (the process
+ * teardown); without one we still exit rather than keep writing to a database
+ * another process owns.
  */
 function shutdownAfterLockLoss(): void {
   // Short delay so the log entry above reaches disk before we exit.
@@ -309,19 +388,21 @@ export function startLockHeartbeat(lockPath: string): void {
       content.hostname = os.hostname();
       writeLockFile(lockPath, content);
       rememberLockOwner(content);
+      noteHeartbeatWriteSucceeded(lockPath);
 
       moduleLogger.debug('Lock heartbeat updated', { lockPath, lastHeartbeat: content.lastHeartbeat });
     } catch (error) {
-      moduleLogger.debug('Heartbeat: error updating lock file', {
-        lockPath,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      // Permissions, a full disk, a rename refused by a network or synced
+      // volume. The heartbeat is how every other process tells this one is
+      // alive, so a failure here is never quiet.
+      reportHeartbeatWriteFailure(lockPath, error);
     }
   }, HEARTBEAT_INTERVAL_MS);
 
   // Don't prevent process exit (same pattern as checkpoint interval in protection.ts)
   interval.unref();
 
+  globalThis.__quilltapInstanceHeartbeatFailures = 0;
   globalThis.__quilltapInstanceHeartbeatInterval = interval;
   moduleLogger.debug('Lock heartbeat started', { lockPath, intervalMs: HEARTBEAT_INTERVAL_MS });
 }
@@ -642,6 +723,78 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
+/**
+ * Command names a Quilltap server runs under: Node, Electron, the Quilltap
+ * app, or the name Next.js gives its server process. The CLI's
+ * `verifyPidIsNode` (`packages/quilltap/lib/lock-helpers.js`) uses the same.
+ */
+const QUILLTAP_PROCESS_PATTERN = /node|electron|quilltap|next-server/i;
+
+/** Longest a process-identity probe may run before it counts as "cannot tell". */
+const PROCESS_PROBE_TIMEOUT_MS = 2_000;
+
+/**
+ * The command name of the process at `pid`, or null where this platform has
+ * no way to ask. Throws when the probe itself fails.
+ */
+function readProcessCommand(pid: number): string | null {
+  const options = {
+    encoding: 'utf8' as const,
+    timeout: PROCESS_PROBE_TIMEOUT_MS,
+    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+  };
+  switch (process.platform) {
+    case 'linux':
+      return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0] ?? '';
+    case 'darwin':
+      return execFileSync('ps', ['-p', String(pid), '-o', 'comm='], options).trim();
+    case 'win32':
+      return execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], options).trim();
+    default:
+      return null;
+  }
+}
+
+/**
+ * Does the live process at `pid` look like Node/Quilltap? Best effort, and
+ * conservative: whenever it cannot tell, it answers true, so a failed probe
+ * can only keep a lock held, never hand a live holder's lock to someone else.
+ * A PID that is not a positive integer names no process a lock holder could
+ * be, and answers false.
+ *
+ * This is the server's copy of the CLI's `verifyPidIsNode`; the shared
+ * verdict table feeds both rules the answer as `looksLikeNode`.
+ */
+export function pidLooksLikeNode(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    moduleLogger.debug('Instance lock PID is not a process ID — it cannot be a Quilltap process', { pid });
+    return false;
+  }
+
+  let command: string | null;
+  try {
+    command = readProcessCommand(pid);
+  } catch (error) {
+    moduleLogger.debug('Could not identify the process the instance lock names — assuming it may be Quilltap', {
+      pid,
+      platform: process.platform,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return true;
+  }
+  if (command === null) {
+    moduleLogger.debug('No process-identity probe on this platform — assuming the lock\'s PID may be Quilltap', {
+      pid,
+      platform: process.platform,
+    });
+    return true;
+  }
+
+  const looksLikeNode = QUILLTAP_PROCESS_PATTERN.test(command);
+  moduleLogger.debug('Identified the process the instance lock names', { pid, command, looksLikeNode });
+  return looksLikeNode;
+}
+
 // ============================================================================
 // Lock Acquisition & Release
 // ============================================================================
@@ -734,9 +887,9 @@ function corruptLockMayStillBeWritten(lockPath: string): boolean {
 
 /**
  * Lock details to carry on an InstanceLockError when the lock file could not
- * be read, so there is no record to report. Callers and the lock-conflict
- * screen read `lockInfo` unconditionally; the error's message says what
- * actually happened.
+ * be read, so there is no record to report. Callers read `lockInfo`
+ * unconditionally; the error's `kind` says these are placeholders, and its
+ * message says what actually happened.
  */
 function unreadableLockInfo(): LockFileContent {
   const now = new Date().toISOString();
@@ -758,11 +911,20 @@ function unreadableLockInfo(): LockFileContent {
 
 /**
  * What this process may do about a lock another record already holds:
- * - `reentrant`: it is our own (same PID, same hostname) — take it again.
+ * - `reentrant`: it is our own — take it again.
  * - `held`: someone live has it — refuse.
  * - `stale`: its holder is gone — claim it.
  */
 export type LockClaimVerdict = 'reentrant' | 'held' | 'stale';
+
+/**
+ * What made a `held` lock held, so the refusal can say the right thing:
+ * - `process`: its PID is alive here and looks like Node/Quilltap.
+ * - `unrecognised-process`: its PID is alive here and recorded under our
+ *   hostname, but does not look like Quilltap; only a fresh heartbeat holds it.
+ * - `heartbeat`: its PID cannot be confirmed here; a fresh heartbeat holds it.
+ */
+export type LockHeldBy = 'process' | 'unrecognised-process' | 'heartbeat';
 
 /** Everything `decideLockClaim` needs to know about the world. */
 export interface LockClaimFacts {
@@ -771,11 +933,18 @@ export interface LockClaimFacts {
   /** The PID of the process asking. */
   pid: number;
   /**
-   * Whether the lock's PID is alive on this machine. Only consulted when the
-   * lock records our hostname; under any other name the PID may belong to
-   * another PID namespace and is not looked at.
+   * Whether the lock is the very record this process wrote: the PID and
+   * acquisition timestamp it remembered when writing it. Such a lock is ours
+   * whatever hostname it carries — the OS may have renamed the machine since.
    */
+  ownRecord: boolean;
+  /** Whether the lock's PID is alive on this machine, under any hostname. */
   pidAlive: boolean;
+  /**
+   * Whether that process looks like Node/Quilltap ({@link pidLooksLikeNode}).
+   * Ignored when the PID is dead.
+   */
+  looksLikeNode: boolean;
   /** The time of asking, in epoch milliseconds. */
   now: number;
 }
@@ -786,20 +955,33 @@ export interface LockClaimDecision {
   sameHost: boolean;
   /** Age of the lock's heartbeat; Infinity when it records none. */
   heartbeatAgeMs: number;
+  /** Whether that heartbeat is younger than HEARTBEAT_FRESH_MS. */
+  heartbeatFresh: boolean;
+  /** What holds a `held` lock; null for any other verdict. */
+  heldBy: LockHeldBy | null;
 }
 
 /**
  * Decide whether an existing lock record is held. Pure: this is the rule, and
  * `acquireInstanceLock` only carries it out.
  *
- * - Same hostname: the PID decides. A dead PID is stale at once, whatever the
- *   heartbeat says; an alive one is held, however old the heartbeat.
- * - Different hostname: this does NOT establish a different machine — it is
- *   equally likely to be this machine under a changed OS hostname (see the
- *   module header), with a live sibling process holding the lock. We cannot
- *   tell the two apart by name and cannot check PID liveness across a PID
- *   namespace, so the heartbeat alone decides, in every environment: fresh
- *   (under HEARTBEAT_FRESH_MS) is held, old or missing is stale.
+ * - Our own record (the one this process wrote, by PID and startedAt), or our
+ *   PID recorded under our hostname: re-entrant.
+ * - The PID is alive here and looks like Node/Quilltap: held, under any
+ *   hostname and however old the heartbeat. A different hostname does NOT
+ *   establish a different machine — it is equally likely to be this machine
+ *   under a changed OS hostname (see the module header), and then that PID is
+ *   the running server, whose heartbeat can be old while it is asleep or busy.
+ * - Same hostname, PID dead: stale at once, whatever the heartbeat says.
+ * - Same hostname, PID alive but not Node/Quilltap: the PID has most likely
+ *   passed to another program since a crash. Held only while the heartbeat is
+ *   fresh (under HEARTBEAT_FRESH_MS), stale after.
+ * - Different hostname, PID not confirmed: we cannot check a process across a
+ *   PID namespace, so the heartbeat decides, in every environment.
+ *
+ * A PID number that is this very process's own says nothing about whoever
+ * wrote the record — the probe would only find us — so it never counts as a
+ * live holder.
  *
  * The CLI's copy of this rule is `assessLockRecord` in
  * `packages/quilltap/lib/lock-helpers.js`; both run against
@@ -813,17 +995,99 @@ export function decideLockClaim(
   const heartbeatAgeMs = existing.lastHeartbeat
     ? facts.now - new Date(existing.lastHeartbeat).getTime()
     : Infinity;
+  // NaN (a heartbeat that is not a date) is not fresh.
+  const heartbeatFresh = heartbeatAgeMs < HEARTBEAT_FRESH_MS;
+  const pidIsAsker = existing.pid === facts.pid;
+  const alive = facts.pidAlive && !pidIsAsker;
+  const looksLikeNode = alive && facts.looksLikeNode;
 
-  let verdict: LockClaimVerdict;
-  if (sameHost && existing.pid === facts.pid) {
-    verdict = 'reentrant';
-  } else if (sameHost) {
-    verdict = facts.pidAlive ? 'held' : 'stale';
-  } else {
-    verdict = heartbeatAgeMs < HEARTBEAT_FRESH_MS ? 'held' : 'stale';
+  const decided = (verdict: LockClaimVerdict, heldBy: LockHeldBy | null = null): LockClaimDecision => ({
+    verdict,
+    sameHost,
+    heartbeatAgeMs,
+    heartbeatFresh,
+    heldBy,
+  });
+
+  if (facts.ownRecord || (sameHost && pidIsAsker)) return decided('reentrant');
+  if (looksLikeNode) return decided('held', 'process');
+  if (sameHost && alive) return heartbeatFresh ? decided('held', 'unrecognised-process') : decided('stale');
+  if (sameHost) return decided('stale');
+  return heartbeatFresh ? decided('held', 'heartbeat') : decided('stale');
+}
+
+/** How a lock's environment reads in a sentence. */
+function environmentLabel(environment: EnvironmentType | string | undefined): string {
+  if (environment === 'electron') return 'Electron app';
+  if (environment === 'docker') return 'Docker container';
+  return 'local server';
+}
+
+/** A heartbeat age for a sentence: "82s ago", or "never" when none was recorded. */
+function describeHeartbeatAge(heartbeatAgeMs: number): string {
+  return Number.isFinite(heartbeatAgeMs) ? `${Math.round(heartbeatAgeMs / 1000)}s ago` : 'never';
+}
+
+/** Seconds until a heartbeat of this age goes stale (at least one). */
+function secondsUntilStale(heartbeatAgeMs: number): number {
+  return Math.max(1, Math.ceil((HEARTBEAT_FRESH_MS - heartbeatAgeMs) / 1000));
+}
+
+/** Why a lock `decideLockClaim` called stale is stale, for the log and the lock's history. */
+function describeStaleLock(existing: LockFileContent, decision: LockClaimDecision, pidAlive: boolean): string {
+  const heartbeat =
+    `last heartbeat: ${existing.lastHeartbeat || 'never'}, age: ${describeHeartbeatAge(decision.heartbeatAgeMs)}`;
+  if (!decision.sameHost) {
+    return `Lock from ${existing.hostname} (${existing.environment}) has no recent heartbeat (${heartbeat})`;
+  }
+  if (pidAlive) {
+    return `PID ${existing.pid} is alive but does not look like a Quilltap process, and the lock has no ` +
+      `recent heartbeat (${heartbeat}) — the PID has been reused`;
+  }
+  return `PID ${existing.pid} is no longer running`;
+}
+
+/**
+ * The refusal for a lock `decideLockClaim` called held, naming only remedies
+ * that work on it. `npx quilltap db --lock-clean` is not among them: it
+ * refuses every lock the server refuses, and once a lock is stale the next
+ * start-up claims it anyway.
+ */
+function describeHeldLock(existing: LockFileContent, decision: LockClaimDecision, hostname: string): string {
+  const env = environmentLabel(existing.environment);
+  const heartbeat = describeHeartbeatAge(decision.heartbeatAgeMs);
+  const freshWindowMinutes = HEARTBEAT_FRESH_MS / 60_000;
+  const status = 'npx quilltap db --lock-status';
+  const override = 'npx quilltap db --lock-override';
+
+  if (decision.heldBy === 'process') {
+    const recorded = decision.sameHost
+      ? ''
+      : `; the lock records hostname ${existing.hostname}, and this machine now reports ${hostname}`;
+    return `Another Quilltap instance (${env}, PID ${existing.pid}${recorded}) is already using this database: ` +
+      `PID ${existing.pid} is running on this machine and looks like Quilltap. ` +
+      `Started at ${existing.startedAt}; last heartbeat ${heartbeat}. ` +
+      `Stop that instance and start again. If PID ${existing.pid} is not Quilltap after all (another Node or ` +
+      `Electron program can be given a crashed server's PID), \`${override}\` clears the lock; ` +
+      `\`${status}\` shows who holds it.`;
   }
 
-  return { verdict, sameHost, heartbeatAgeMs };
+  if (decision.heldBy === 'unrecognised-process') {
+    return `The instance lock names PID ${existing.pid} (${env}), which is running on this machine but does not ` +
+      `look like Quilltap. Its heartbeat is only ${Math.max(0, Math.round(decision.heartbeatAgeMs / 1000))}s ` +
+      `old, so a Quilltap instance ` +
+      `may have stopped moments ago and its PID passed to another program. Quilltap claims such a lock by itself ` +
+      `once its heartbeat is ${freshWindowMinutes} minutes old: start again in ` +
+      `${secondsUntilStale(decision.heartbeatAgeMs)}s, or, if no other Quilltap instance is using this data, ` +
+      `clear it now with \`${override}\`.`;
+  }
+
+  return `Another Quilltap instance (${env}, PID ${existing.pid} on ${existing.hostname}) ` +
+    `is already using this database (last heartbeat ${heartbeat}). ` +
+    `If no other instance is running, this machine's hostname may have changed ` +
+    `since the lock was taken (now: ${hostname}); start again in ` +
+    `${secondsUntilStale(decision.heartbeatAgeMs)}s, once the lock has gone stale, ` +
+    `or clear it now with \`${override}\`. \`${status}\` shows who holds it.`;
 }
 
 /**
@@ -887,7 +1151,8 @@ export function acquireInstanceLock(lockPath: string): void {
         `Fix what is stopping the read (for a permissions error, make the file readable by this user) ` +
         `and start again. If no other instance is running, the lock file can be removed.`,
         unreadableLockInfo(),
-        lockPath
+        lockPath,
+        'unreadable'
       );
     }
 
@@ -903,7 +1168,8 @@ export function acquireInstanceLock(lockPath: string): void {
           `a file left behind by a crash is claimed once it has sat untouched for ` +
           `${CORRUPT_LOCK_SETTLE_MS / 1000} seconds.`,
           unreadableLockInfo(),
-          lockPath
+          lockPath,
+          'incomplete'
         );
       }
       claimCorruptLock(lockPath, read.reason);
@@ -928,92 +1194,80 @@ export function acquireInstanceLock(lockPath: string): void {
  */
 function acquireOverExistingLock(lockPath: string, existing: LockFileContent): void {
   const hostname = os.hostname();
-  // The PID is only probed when the lock records our hostname; see LockClaimFacts.
-  const pidAlive = existing.hostname === hostname && isPidAlive(existing.pid);
-  const { verdict, sameHost, heartbeatAgeMs } = decideLockClaim(existing, {
+  const ownRecord = isRecordWeWrote(existing);
+  // The PID is probed under any hostname (a hostname change is not a change of
+  // machine) — except our own PID, where the probe would only find us.
+  const probe = !ownRecord && existing.pid !== process.pid;
+  const pidAlive = probe && isPidAlive(existing.pid);
+  const looksLikeNode = pidAlive && pidLooksLikeNode(existing.pid);
+  const decision = decideLockClaim(existing, {
     hostname,
     pid: process.pid,
+    ownRecord,
     pidAlive,
+    looksLikeNode,
     now: Date.now(),
   });
   moduleLogger.debug('Instance lock decision', {
     lockPath,
-    verdict,
-    sameHost,
+    ...decision,
+    ownRecord,
     pidAlive,
-    heartbeatAgeMs,
+    looksLikeNode,
     lockPid: existing.pid,
     lockHostname: existing.hostname,
+    ourHostname: hostname,
   });
 
-  // Re-entrant: same PID on same host (HMR or repeated init)
-  if (verdict === 'reentrant') {
-    const updated = addHistoryEntry(existing, 'acquired', 'Re-entrant acquisition (same PID)');
-    updated.startedAt = new Date().toISOString();
-    updated.environment = detectEnvironmentType();
-    updated.processTitle = process.title;
-    updated.processArgv0 = process.argv[0] || '';
-    writeLockFile(lockPath, updated);
-    rememberLockOwner(updated);
-    setActiveLockPath(lockPath);
-
-    moduleLogger.debug('Instance lock re-acquired (same PID)', {
-      lockPath,
-      pid: process.pid,
-    });
-    startLockHeartbeat(lockPath);
+  if (decision.verdict === 'reentrant') {
+    reenterOwnLock(lockPath, existing, ownRecord);
     return;
   }
 
-  // Same host but PID is dead — definitively stale
-  if (verdict === 'stale' && sameHost) {
-    claimStaleLock(lockPath, existing, `PID ${existing.pid} is no longer running`);
+  if (decision.verdict === 'stale') {
+    claimStaleLock(lockPath, existing, describeStaleLock(existing, decision, pidAlive));
     return;
   }
 
-  // Different hostname, heartbeat old or missing — the holder is gone.
-  if (verdict === 'stale') {
-    claimStaleLock(
-      lockPath,
-      existing,
-      `Lock from ${existing.hostname} (${existing.environment}) has no recent heartbeat ` +
-      `(last: ${existing.lastHeartbeat || 'never'}, age: ${Math.round(heartbeatAgeMs / 1000)}s)`
-    );
-    return;
-  }
+  // Held. Claiming it would corrupt the database of what may be a live holder
+  // on this very machine — the exact outcome this module exists to prevent.
+  throw new InstanceLockError(describeHeldLock(existing, decision, hostname), existing, lockPath, 'held');
+}
 
-  // Held under a different hostname: a fresh heartbeat. Claiming it would
-  // corrupt the database of what may be a live sibling on this very machine —
-  // the exact outcome this module exists to prevent.
-  if (!sameHost) {
-    const envLabel = existing.environment === 'docker' ? 'Docker container'
-      : existing.environment === 'electron' ? 'Electron app'
-      : 'local server';
-
-    throw new InstanceLockError(
-      `Another Quilltap instance (${envLabel}, PID ${existing.pid} on ${existing.hostname}) ` +
-      `is already using this database (last heartbeat ${Math.round(heartbeatAgeMs / 1000)}s ago). ` +
-      `If no other instance is running, this machine's hostname may have changed ` +
-      `since the lock was taken (now: ${hostname}); wait ` +
-      `${Math.ceil((HEARTBEAT_FRESH_MS - heartbeatAgeMs) / 1000)}s for the lock to go stale, ` +
-      `or use the lock override to force access.`,
-      existing,
-      lockPath
-    );
-  }
-
-  // Lock is held by a live, different process on the same host
-  const envLabel = existing.environment === 'electron' ? 'Electron app'
-    : existing.environment === 'docker' ? 'Docker container'
-    : 'local server';
-
-  throw new InstanceLockError(
-    `Another Quilltap instance (${envLabel}, PID ${existing.pid}) is already using this database. ` +
-    `Started at ${existing.startedAt}. ` +
-    `Kill the other process or use the lock override to force access.`,
+/**
+ * Take our own lock again: HMR, the second acquisition every start-up makes
+ * (migrations, then the backend), or a restarted container whose server was
+ * given its predecessor's PID. Everything the record says about its holder is
+ * rewritten as of now — the heartbeat and port included, which a restarted
+ * process would otherwise inherit from the dead one until its first tick.
+ */
+function reenterOwnLock(lockPath: string, existing: LockFileContent, ownRecord: boolean): void {
+  const now = new Date().toISOString();
+  const updated = addHistoryEntry(
     existing,
-    lockPath
+    'acquired',
+    ownRecord ? 'Re-entrant acquisition (this process\'s own record)' : 'Re-entrant acquisition (same PID)'
   );
+  updated.pid = process.pid;
+  updated.hostname = os.hostname();
+  updated.startedAt = now;
+  updated.lastHeartbeat = now;
+  updated.environment = detectEnvironmentType();
+  updated.processTitle = process.title;
+  updated.processArgv0 = process.argv[0] || '';
+  applyListeningPort(updated);
+  writeLockFile(lockPath, updated);
+  rememberLockOwner(updated);
+  setActiveLockPath(lockPath);
+
+  moduleLogger.debug('Instance lock re-acquired', {
+    lockPath,
+    pid: process.pid,
+    ownRecord,
+    recordedHostname: existing.hostname,
+    hostname: updated.hostname,
+  });
+  startLockHeartbeat(lockPath);
 }
 
 /**

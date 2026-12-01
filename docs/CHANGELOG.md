@@ -4,6 +4,26 @@
 
 ### 4.16-dev
 
+#### Fixes: instance lock, database startup and shutdown (#404–#411)
+
+**Instance lock**
+
+- **A lock left by a crash whose PID now belongs to another program no longer blocks startup forever** (#407). The server probes the process (`ps`, `/proc` or `tasklist`, no shell); a live PID that is not Node or Quilltap holds the lock only until its heartbeat is five minutes stale. The CLI calls that state SUSPECT, then STALE.
+- **The server no longer refuses its own lock when the hostname changes during startup** (#408). A lock is ours when it carries this process's PID and `startedAt`, whatever the hostname. Re-entry refreshes `lastHeartbeat`, hostname and `port`.
+- **A live server's lock is no longer claimed after its heartbeat goes stale under another hostname** (#409). A live Node/Quilltap PID holds the lock under any hostname, however old the heartbeat; the server and the CLI now agree on every row of the shared verdict table. A failed heartbeat write logs a warning at once and an error from the third failure in a row.
+- **Lock reports tell the truth** (#410). `quilltap db --lock-override` words its output from the lock's verdict and warns on an active or suspect lock instead of calling every foreign-host lock dead; it no longer refuses a reused PID. An unreadable or half-written lock file now shows its own message on the "Database In Use" screen instead of "PID 0". Refusal messages name the remedies that work on that lock and no longer suggest `--lock-clean` or killing a process.
+- The "Database In Use" screen now appears on a cold start. Startup claims the lock before encryption conversion and migrations, and records a refusal instead of retrying for ten seconds and exiting. A half-written lock file is waited on for up to six seconds.
+- `--lock-override`'s help text says it removes the lock; it said it claimed it.
+
+**Database startup and shutdown**
+
+- **The job child no longer writes the mount index or LLM logs, or does the parent's startup work** (#404). It opens both read-only, and skips integrity checks, checkpoint timers, physical backups, retention, and table DDL hooks.
+- **`SQLITE_PATH`, `SQLITE_MOUNT_INDEX_PATH` and `SQLITE_LLM_LOGS_PATH` are retired** (#405). Only the server connection honored them; migrations, encryption, profile re-apply, the Almanack and the CLI used the default files. Startup now refuses, with the reason on the startup screen, when one points anywhere but its database's file in `data/`; one naming exactly that file logs a deprecation warning. Use `QUILLTAP_DATA_DIR`, `--data-dir` or `--instance`. The hand copies in the migration helpers and five LLM-logs migrations are gone.
+- **`SQLITE_FOREIGN_KEYS=false` now turns foreign-key enforcement off on the main database** (#406), with a startup warning. The driver is built with enforcement on, so sending no pragma left it on. `docs/DEPLOYMENT.md` now gives the real defaults for `SQLITE_WAL_MODE` (off), `SQLITE_SYNCHRONOUS` (`full`) and `SQLITE_CACHE_SIZE` (`-64000`), and its backup script uses `quilltap db backup` and copies the `.dbkey`.
+- **Shutdown drains before it closes** (#411). New `lib/process-lifecycle.ts` owns SIGTERM, SIGINT and the fatal handlers: in-flight HTTP requests and the job child's jobs (and the parent's application of their writes) get up to five seconds, then one teardown closes LLM logs, mount index and main, and releases the lock. Each step is caught, so a failed close never skips the lock release, and a closed backend no longer reopens itself. Uncaught exceptions and failed startups run the same teardown. Checkpoints outside WAL mode log as skipped.
+- Every fatal startup error now appears on the startup screen.
+- First-run setup leaves encryption to the next restart when a database fails to close; converting under a still-open handle could lose its writes.
+
 #### Docs: developer doc file names normalized
 
 - Renamed three files in `docs/developer/` to the upper-case, underscore style the others there use: `docker-test-plan.md` to `DOCKER_TEST_PLAN.md`, `FILE-SYSTEM-IMPLEMENTATION.md` to `FILE_SYSTEM_IMPLEMENTATION.md` and `DEAD-CODE-REPORT.md` to `DEAD_CODE_REPORT.md`. Contents unchanged. Updated the references: the update-documentation index, release checklist 6 and `DEVELOPMENT.md`'s release list.

@@ -37,6 +37,10 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   InstanceLockError: MockInstanceLockError,
 }));
 
+jest.mock('@/lib/startup/instance-lock-conflict', () => ({
+  reportInstanceLockConflict: jest.fn(),
+}));
+
 jest.mock('@/lib/paths', () => ({
   getSQLiteDatabasePath: jest.fn(() => '/tmp/quilltap-test/data/quilltap.db'),
   getDataDir: jest.fn(() => '/tmp/quilltap-test/data'),
@@ -78,9 +82,12 @@ async function loadSubject() {
     logger: { error: jest.Mock };
   };
   const DatabaseCtor = jest.requireMock('better-sqlite3') as unknown as jest.Mock;
+  const { reportInstanceLockConflict } = jest.requireMock('@/lib/startup/instance-lock-conflict') as {
+    reportInstanceLockConflict: jest.Mock;
+  };
   const { getSQLiteDatabase } = await import('@/migrations/lib/database-utils');
 
-  return { acquireInstanceLock, logger, DatabaseCtor, getSQLiteDatabase };
+  return { acquireInstanceLock, logger, DatabaseCtor, getSQLiteDatabase, reportInstanceLockConflict };
 }
 
 describe('migrations getSQLiteDatabase — instance lock', () => {
@@ -103,26 +110,41 @@ describe('migrations getSQLiteDatabase — instance lock', () => {
     expect(lockOrder).toBeLessThan(openOrder);
   });
 
-  it('refuses to open the database when another instance holds the lock', async () => {
-    const { acquireInstanceLock, logger, getSQLiteDatabase } = await loadSubject();
+  it('refuses to open the database when another instance holds the lock, and reports the conflict', async () => {
+    const { acquireInstanceLock, getSQLiteDatabase, reportInstanceLockConflict } = await loadSubject();
 
+    const refusal = new MockInstanceLockError(
+      {
+        pid: 1,
+        hostname: '2656f2de3f8a',
+        startedAt: '2026-08-12T20:28:57.017Z',
+        environment: 'docker',
+      },
+      '/tmp/quilltap-test/data/quilltap.lock',
+    );
     acquireInstanceLock.mockImplementation(() => {
-      throw new MockInstanceLockError(
-        {
-          pid: 1,
-          hostname: '2656f2de3f8a',
-          startedAt: '2026-08-12T20:28:57.017Z',
-          environment: 'docker',
-        },
-        '/tmp/quilltap-test/data/quilltap.lock',
-      );
+      throw refusal;
     });
 
     expect(() => getSQLiteDatabase()).toThrow(MockInstanceLockError);
     expect(openedPaths).toEqual([]);
-    expect(logger.error).toHaveBeenCalledWith(
-      'Cannot run migrations: another instance holds the database lock',
-      expect.objectContaining({ conflictPid: 1, conflictEnvironment: 'docker' }),
-    );
+    // On a cold start this is the first open, so the refusal must reach the
+    // lock-conflict screen, not only the log.
+    expect(reportInstanceLockConflict).toHaveBeenCalledWith(refusal, 'run migrations');
+  });
+
+  it('opens the main database in the data directory, whatever SQLITE_PATH says', async () => {
+    // The retired override is refused at startup (and by the config loaders);
+    // the migration layer never reads it.
+    const saved = process.env.SQLITE_PATH;
+    process.env.SQLITE_PATH = '/somewhere/else.db';
+    try {
+      const { getSQLiteDatabase } = await loadSubject();
+      getSQLiteDatabase();
+      expect(openedPaths).toEqual(['/tmp/quilltap-test/data/quilltap.db']);
+    } finally {
+      if (saved === undefined) delete process.env.SQLITE_PATH;
+      else process.env.SQLITE_PATH = saved;
+    }
   });
 });

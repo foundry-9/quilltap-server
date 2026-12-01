@@ -10,9 +10,11 @@
  *   - opened with `{ readonly: true }`
  *   - skips journal-mode and WAL pragmas (read-only sessions don't write the
  *     journal anyway, and changing the journal mode requires a write lock)
- *   - does not start the instance-lock heartbeat or shutdown handlers
- *     (`acquireInstanceLock` / `setupSQLiteShutdownHandlers` are guarded by
- *     `QUILLTAP_JOB_CHILD === '1'` and become no-ops in this process)
+ *   - does not start the instance-lock heartbeat or the process's stop
+ *     handlers (`acquireInstanceLock` / `installProcessLifecycleHandlers` are
+ *     guarded by `QUILLTAP_JOB_CHILD === '1'` and become no-ops in this
+ *     process), and `SQLiteBackend.connect()` runs none of the parent's upkeep
+ *     here (integrity checks, checkpoints, backups)
  *   - takes the SQLCipher key from `ENCRYPTION_MASTER_PEPPER`, which the
  *     parent writes into env before forking
  */
@@ -22,6 +24,7 @@ import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
 import { applySqlcipherKey } from './sqlcipher-key';
 import { registerTextCodecFunction } from './text-codec-function';
+import { applyMainForeignKeySetting } from './client';
 
 let readonlyDatabase: DatabaseType | null = null;
 
@@ -47,9 +50,8 @@ export function getReadonlyChildSQLiteClient(config: SQLiteConfig): DatabaseType
   applySqlcipherKey(db);
   registerTextCodecFunction(db);
 
-  if (config.foreignKeys) {
-    db.pragma('foreign_keys = ON');
-  }
+  // The same foreign-key rule as the parent's connection, `OFF` included.
+  applyMainForeignKeySetting(db, config);
   db.pragma(`busy_timeout = ${config.busyTimeout}`);
   db.pragma(`cache_size = ${config.cacheSize}`);
   db.pragma('mmap_size = 268435456');

@@ -33,6 +33,7 @@ import {
 import { runMountIndexIntegrityCheck } from '@/lib/database/backends/sqlite/mount-index-protection';
 import { runLLMLogsIntegrityCheck } from '@/lib/database/backends/sqlite/llm-logs-protection';
 import { loadMountIndexConfig, loadLLMLogsConfig, type SQLiteConfig } from '@/lib/database/config';
+import { getMountIndexDatabasePath, getLLMLogsDatabasePath } from '@/lib/paths';
 
 // The client modules import the bare driver name, which the unit config maps
 // to a stub; hand them the real binding by absolute path (TESTING_GUIDE.md).
@@ -57,8 +58,7 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/utils/sleep', () => ({ sleepSync: jest.fn() }));
 
 const ENV_KEYS = [
-  'SQLITE_MOUNT_INDEX_PATH',
-  'SQLITE_LLM_LOGS_PATH',
+  'QUILLTAP_DATA_DIR',
   'SQLITE_WAL_MODE',
   'SQLITE_BUSY_TIMEOUT',
   'SQLITE_SYNCHRONOUS',
@@ -70,7 +70,8 @@ const ENV_KEYS = [
 
 interface ConnectionCase {
   name: string;
-  pathEnv: 'SQLITE_MOUNT_INDEX_PATH' | 'SQLITE_LLM_LOGS_PATH';
+  /** The database's file in the data directory. */
+  dbPath: () => string;
   loadConfig: () => SQLiteConfig;
   open: (config: SQLiteConfig) => DatabaseType | null;
   close: () => void;
@@ -83,7 +84,7 @@ interface ConnectionCase {
 const CASES: ConnectionCase[] = [
   {
     name: 'mount index',
-    pathEnv: 'SQLITE_MOUNT_INDEX_PATH',
+    dbPath: getMountIndexDatabasePath,
     loadConfig: loadMountIndexConfig,
     open: getMountIndexSQLiteClient,
     close: closeMountIndexSQLiteClient,
@@ -94,7 +95,7 @@ const CASES: ConnectionCase[] = [
   },
   {
     name: 'LLM logs',
-    pathEnv: 'SQLITE_LLM_LOGS_PATH',
+    dbPath: getLLMLogsDatabasePath,
     loadConfig: loadLLMLogsConfig,
     open: getLLMLogsSQLiteClient,
     close: closeLLMLogsSQLiteClient,
@@ -124,7 +125,9 @@ describe.each(CASES)('sibling connection on the real driver — $name', (c) => {
       delete process.env[key];
     }
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-sibling-real-'));
-    process.env[c.pathEnv] = path.join(tmpDir, 'sibling.db');
+    // The instance's base directory; the database lives in its data/.
+    process.env.QUILLTAP_DATA_DIR = tmpDir;
+    fs.mkdirSync(path.join(tmpDir, 'data'));
     process.env.ENCRYPTION_MASTER_PEPPER = Buffer.alloc(32, 9).toString('base64');
     for (const key of GLOBAL_KEYS) globals[key] = undefined;
   });
@@ -157,7 +160,7 @@ describe.each(CASES)('sibling connection on the real driver — $name', (c) => {
     expect(db.pragma('temp_store', { simple: true })).toBe(2); // MEMORY
 
     db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)');
-    const header = fs.readFileSync(process.env[c.pathEnv] as string).subarray(0, 15).toString('latin1');
+    const header = fs.readFileSync(c.dbPath()).subarray(0, 15).toString('latin1');
     expect(header).not.toBe('SQLite format 3');
   });
 
@@ -193,13 +196,32 @@ describe.each(CASES)('sibling connection on the real driver — $name', (c) => {
     }
   });
 
-  it('is read-write in the job child as well', () => {
-    process.env.QUILLTAP_JOB_CHILD = '1';
+  it('is read-only in the job child, reading what the parent wrote (#404)', () => {
+    // The parent opens (and creates) the file first, as it does at start-up.
+    const parent = open();
+    parent.exec("CREATE TABLE t (body TEXT); INSERT INTO t VALUES ('from the parent')");
+    c.close();
 
+    process.env.QUILLTAP_JOB_CHILD = '1';
     const db = open();
 
-    expect(db.readonly).toBe(false);
-    expect(() => db.exec('CREATE TABLE written_in_child (id INTEGER)')).not.toThrow();
+    expect(db.readonly).toBe(true);
+    expect(db.prepare('SELECT body FROM t').get()).toEqual({ body: 'from the parent' });
+    expect(db.prepare("SELECT qt_text('plain words') AS text").get()).toEqual({ text: 'plain words' });
+    expect(() => db.exec('CREATE TABLE written_in_child (id INTEGER)')).toThrow(/readonly/i);
+    expect(() => db.prepare("INSERT INTO t VALUES ('from the child')").run()).toThrow(/readonly/i);
+  });
+
+  it('closes a read-only job-child handle without a checkpoint failure', () => {
+    open();
+    c.close();
+    process.env.QUILLTAP_JOB_CHILD = '1';
+    const db = open();
+
+    c.close();
+
+    expect(db.open).toBe(false);
+    expect(c.getRaw()).toBeNull();
   });
 
   it('passes its integrity check without degrading', () => {
@@ -224,7 +246,7 @@ describe.each(CASES)('sibling connection on the real driver — $name', (c) => {
   });
 
   it('degrades, rather than throwing, on a file it cannot read', () => {
-    fs.writeFileSync(process.env[c.pathEnv] as string, Buffer.alloc(8192, 0x58));
+    fs.writeFileSync(c.dbPath(), Buffer.alloc(8192, 0x58));
 
     expect(c.open(c.loadConfig())).toBeNull();
 

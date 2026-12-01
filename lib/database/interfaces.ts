@@ -320,6 +320,19 @@ export interface DatabaseCollection<T = unknown> {
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 /**
+ * What a `disconnect()` closed.
+ */
+export interface DisconnectReport {
+  /**
+   * The databases whose close failed (`'main'`, `'LLM logs'`, `'mount
+   * index'`). Their handles are let go of but may still be open on the files,
+   * so nothing should replace those files until the process restarts. Empty
+   * when every close succeeded.
+   */
+  closeFailures: string[];
+}
+
+/**
  * Main database backend interface
  * Implemented by SQLite
  */
@@ -339,9 +352,10 @@ export interface DatabaseBackend {
   connect(): Promise<void>;
 
   /**
-   * Disconnect from the database
+   * Disconnect from the database. Never rejects; what failed to close is
+   * named in the report.
    */
-  disconnect(): Promise<void>;
+  disconnect(): Promise<DisconnectReport>;
 
   /**
    * Check if connected

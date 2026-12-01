@@ -17,6 +17,11 @@
  *   - The heartbeat. Any read error at all was "the lock file disappeared", and
  *     the server shut itself down.
  *
+ * Also here, because they are about real files and real processes:
+ *   - a lock whose PID now belongs to a program that is not Quilltap (#407);
+ *   - a heartbeat that cannot write the lock file, which used to be logged
+ *     only at debug (#409).
+ *
  * instance-lock.test.ts beside this file covers the decision logic against a
  * mocked `fs`; this one uses the filesystem, because the defects were about
  * what is actually on disk.
@@ -24,6 +29,7 @@
  * Guards: lib/database/backends/sqlite/instance-lock.ts
  */
 
+import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -248,6 +254,8 @@ describe('acquireInstanceLock: a lock file that is not a lock record', () => {
 
     expect(thrown).toBeInstanceOf(InstanceLockError);
     expect((thrown as Error).message).toMatch(/incomplete and was written moments ago/);
+    // No holder to name: the lock-conflict screen shows the message instead.
+    expect((thrown as InstanceLockError).kind).toBe('incomplete');
     // Untouched: still the other writer's to finish.
     expect(fs.readFileSync(lockPath, 'utf8')).toBe('');
     expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
@@ -265,6 +273,7 @@ describe('acquireInstanceLock: a lock file that cannot be read', () => {
 
     expect(thrown).toBeInstanceOf(InstanceLockError);
     const error = thrown as InstanceLockError;
+    expect(error.kind).toBe('unreadable');
     expect(error.message).toMatch(/could not be read/i);
     expect(error.message).toMatch(cause);
     expect(error.message).toContain(lockPath);
@@ -374,5 +383,135 @@ describe('lock heartbeat: a tick that cannot make sense of the lock file', () =>
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
+  });
+});
+
+// A failed heartbeat write lets the lock age towards the point where a
+// process recording another hostname may claim it. It was logged at debug,
+// so at the default level nothing showed until the other process had taken
+// the database (#409).
+const canDenyWrite = process.platform !== 'win32' && process.getuid?.() !== 0;
+(canDenyWrite ? describe : describe.skip)('lock heartbeat: a tick that cannot write the lock file', () => {
+  let exitSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+  });
+
+  afterEach(() => {
+    // Writable again, so the outer afterEach can remove the directory.
+    fs.chmodSync(dir, 0o700);
+  });
+
+  const tick = (): void => {
+    jest.advanceTimersByTime(60_000);
+  };
+
+  const heartbeatWarnings = () =>
+    moduleLogger.warn.mock.calls.filter(([message]) => /heartbeat could not update the lock file/i.test(String(message)));
+  const heartbeatErrors = () =>
+    moduleLogger.error.mock.calls.filter(([message]) => /heartbeat keeps failing/i.test(String(message)));
+
+  it('warns at the first failure and raises an error once failures run on', () => {
+    acquireInstanceLock(lockPath);
+    const acquired = readLock();
+    fs.chmodSync(dir, 0o500); // read-only: the temp file for the rewrite cannot be created
+
+    tick();
+
+    expect(heartbeatWarnings()).toHaveLength(1);
+    expect(heartbeatWarnings()[0][1]).toEqual(expect.objectContaining({ lockPath, consecutiveFailures: 1 }));
+    expect(heartbeatErrors()).toHaveLength(0);
+
+    tick();
+    tick();
+
+    expect(heartbeatErrors()).toHaveLength(1);
+    expect(heartbeatErrors()[0][1]).toEqual(expect.objectContaining({ lockPath, consecutiveFailures: 3 }));
+    // A failing write is not a lost lock: no shutdown, and the record is untouched.
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(readLock()).toEqual(acquired);
+  });
+
+  it('starts counting again once a heartbeat lands', () => {
+    acquireInstanceLock(lockPath);
+    fs.chmodSync(dir, 0o500);
+    tick();
+    tick();
+
+    fs.chmodSync(dir, 0o700);
+    tick();
+
+    expect(moduleLogger.info).toHaveBeenCalledWith(
+      'Instance lock heartbeat is updating the lock file again',
+      expect.objectContaining({ lockPath, failedBeforeRecovery: 2 })
+    );
+
+    fs.chmodSync(dir, 0o500);
+    tick();
+
+    // One new failure after a recovery is a warning, not the third in a row.
+    expect(heartbeatErrors()).toHaveLength(0);
+    expect(heartbeatWarnings().at(-1)?.[1]).toEqual(expect.objectContaining({ consecutiveFailures: 1 }));
+  });
+});
+
+// The reported case: the server stopped without releasing its lock, and its
+// PID now belongs to an unrelated program. Every start used to refuse,
+// naming remedies that did not fit (#407).
+(process.platform === 'win32' ? describe.skip : describe)('acquireInstanceLock: a PID now held by a program that is not Quilltap', () => {
+  let stranger: ChildProcess;
+
+  beforeAll(() => {
+    stranger = spawn('sleep', ['3600'], { stdio: 'ignore' });
+  });
+
+  afterAll(() => {
+    stranger.kill('SIGKILL');
+  });
+
+  function writeLockFor(pid: number, heartbeatAgoMs: number): string {
+    const content = JSON.stringify({
+      pid,
+      hostname: os.hostname(),
+      startedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+      lastHeartbeat: new Date(Date.now() - heartbeatAgoMs).toISOString(),
+      environment: 'local',
+      processTitle: 'node',
+      processArgv0: process.argv[0],
+      history: [],
+    });
+    fs.writeFileSync(lockPath, content);
+    return content;
+  }
+
+  it('claims the lock when the heartbeat is an hour old, logging a stale claim', () => {
+    writeLockFor(stranger.pid!, 3_600_000);
+
+    acquireInstanceLock(lockPath);
+
+    const lock = readLock();
+    expect(lock.pid).toBe(process.pid);
+    expect(lock.history.map((h) => h.event)).toEqual(['stale-detected', 'stale-claimed']);
+    expect(moduleLogger.warn).toHaveBeenCalledWith(
+      'Stale instance lock detected, claiming',
+      expect.objectContaining({ lockPath, stalePid: stranger.pid })
+    );
+  });
+
+  it('still refuses while the heartbeat is fresh', () => {
+    const theirs = writeLockFor(stranger.pid!, 30_000);
+
+    let thrown: unknown;
+    try {
+      acquireInstanceLock(lockPath);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(InstanceLockError);
+    expect((thrown as InstanceLockError).kind).toBe('held');
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
   });
 });

@@ -164,6 +164,16 @@ process.on('disconnect', () => {
   process.exit(0);
 });
 
+// Ctrl-C in a terminal sends SIGINT to the whole process group, this child
+// included. Dying on it would drop the jobs in flight before the parent could
+// ask for them: the parent's shutdown drain sends `shutdown`, waits for the
+// results and applies their writes before it closes the databases. So the
+// child leaves SIGINT to the parent. It still stops on SIGTERM (the parent's
+// kill once the drain runs out of time) and when the IPC channel closes.
+process.on('SIGINT', () => {
+  log.debug('Ignoring SIGINT: the parent process orchestrates shutdown', { inFlight: state.inFlight });
+});
+
 // ============================================================================
 // Job execution
 // ============================================================================

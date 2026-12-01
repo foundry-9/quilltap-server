@@ -57,6 +57,8 @@ Reasons to do this: store data on another drive, keep it in a folder that is bac
 
 `QUILLTAP_DATA_DIR` is ignored in Docker. The container always uses `/app/quilltap`, so choose the location with the volume mount instead.
 
+The three databases always live in the `data/` folder of the data directory. Older versions of Quilltap also accepted `SQLITE_PATH`, `SQLITE_MOUNT_INDEX_PATH` and `SQLITE_LLM_LOGS_PATH` to place one database file somewhere else, but parts of Quilltap ignored them, so they are no longer supported. If one of them points anywhere other than the database's own file in `data/`, Quilltap refuses to start and its startup screen says which variable to remove. To keep your data, move the file into `data/` (or move the whole data directory and point `QUILLTAP_DATA_DIR` at it), then unset the variable.
+
 Do not run one data directory from two copies of Quilltap at once. The folder is locked while an instance uses it. Putting a data directory inside a cloud-sync folder such as iCloud or Dropbox is risky: files that are only partly downloaded can make the databases unreadable. Keep the live folder on a local disk and sync copies of your backups instead.
 
 ## Docker

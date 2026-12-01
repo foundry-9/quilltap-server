@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 // ============================================================================
 // Is this lock held?
@@ -50,32 +50,27 @@ function isPidAlive(pid) {
   }
 }
 
+/** Command names a Quilltap server runs under; the server's probe uses the same. */
+const QUILLTAP_PROCESS_PATTERN = /node|electron|quilltap|next-server/i;
+
 /**
  * Does this PID look like a Node/Quilltap process (best effort)? Conservative:
- * answers true whenever it cannot tell.
+ * answers true whenever it cannot tell. The server's copy is
+ * `pidLooksLikeNode` in lib/database/backends/sqlite/instance-lock.ts.
  */
 function verifyPidIsNode(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  const probe = { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'pipe'] };
   try {
     if (process.platform === 'linux') {
-      try {
-        const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-        const cmd = cmdline.split('\0')[0] || '';
-        return /node|electron|quilltap|next-server/i.test(cmd);
-      } catch {
-        return true;
-      }
+      const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+      return QUILLTAP_PROCESS_PATTERN.test(cmdline.split('\0')[0] || '');
     }
     if (process.platform === 'darwin') {
-      const output = execSync(`ps -p ${pid} -o comm=`, {
-        encoding: 'utf8', timeout: 2000, stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
-      return /node|electron|quilltap|next-server/i.test(output);
+      return QUILLTAP_PROCESS_PATTERN.test(execFileSync('ps', ['-p', String(pid), '-o', 'comm='], probe).trim());
     }
     if (process.platform === 'win32') {
-      const output = execSync(`tasklist /FI "PID eq ${pid}" /NH`, {
-        encoding: 'utf8', timeout: 2000, stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
-      return /node|electron|quilltap|next-server/i.test(output);
+      return QUILLTAP_PROCESS_PATTERN.test(execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], probe).trim());
     }
     return true;
   } catch {
@@ -87,18 +82,19 @@ function verifyPidIsNode(pid) {
  * THE predicate. Pure: every fact about the outside world comes in as an
  * argument, which is what lets the shared verdict table drive it.
  *
- * The rule, which is the server's:
- *   - Same hostname: the PID decides. Dead means stale at once, whatever the
- *     heartbeat says. Alive means held; `suspect` is our label for an alive PID
- *     that does not look like Node/Quilltap (the PID may have been reused).
- *   - Different hostname: held while the heartbeat is fresh, in ANY
+ * The rule, which is the server's, case for case:
+ *   - The PID is alive here and looks like Node/Quilltap: active, under any
+ *     hostname and however old the heartbeat. On a Mac whose hostname has
+ *     flipped that PID is the running server, and a heartbeat can be old while
+ *     the process is asleep or busy.
+ *   - Same hostname, PID dead: stale at once, whatever the heartbeat says.
+ *   - Same hostname, PID alive but not Node/Quilltap: the PID has most likely
+ *     been reused since a crash. `suspect` (held) while the heartbeat is
+ *     fresh, stale once it is not.
+ *   - Different hostname otherwise: held while the heartbeat is fresh, in ANY
  *     environment, not only Docker.
- * And one place where we are deliberately stricter than the server: under a
- * different hostname a PID that is alive here and looks like Node/Quilltap
- * also counts as held, however old the heartbeat. On a Mac whose hostname has
- * flipped that PID is the running server, and a heartbeat can be old while the
- * process is asleep or busy. The table pins this as the one known difference.
  *
+
  * @param {object} lock  The parsed lock record.
  * @param {{ hostname: string, pidAlive: boolean, looksLikeNode: boolean, now: number }} facts
  *   `hostname` is the name this machine reports now; `pidAlive` whether
@@ -124,10 +120,19 @@ function assessLockRecord(lock, { hostname, pidAlive, looksLikeNode, now }) {
     if (!alive) {
       return verdict('stale', `PID ${lock.pid} is no longer running`);
     }
-    if (!isNode) {
-      return verdict('suspect', `PID ${lock.pid} is alive but does not look like a Quilltap process`);
+    if (isNode) {
+      return verdict('active', `held by PID ${lock.pid} on this host`);
     }
-    return verdict('active', `held by PID ${lock.pid} on this host`);
+    if (heartbeatFresh) {
+      return verdict(
+        'suspect',
+        `PID ${lock.pid} is alive but does not look like a Quilltap process, and its heartbeat is still fresh`,
+      );
+    }
+    return verdict(
+      'stale',
+      `PID ${lock.pid} is alive but does not look like a Quilltap process, and the lock has no recent heartbeat — the PID has been reused`,
+    );
   }
 
   if (isNode) {
@@ -509,8 +514,9 @@ function acquireWriteLock(dataDir) {
     if (status.state === 'active') {
       lines.push('Stop the running Quilltap instance before opening the database read-write.');
     } else {
-      lines.push('This may be a stale lock from a reused PID. Inspect it with');
-      lines.push('`quilltap db --lock-status` and clean it with `quilltap db --lock-clean` if safe.');
+      // `--lock-clean` refuses a fresh heartbeat, and a suspect lock has one.
+      lines.push('Its PID may have been reused since a crash. The lock is claimed automatically once its');
+      lines.push(`heartbeat is ${Math.round(HEARTBEAT_FRESH_MS / 60000)} minutes old; try again then.`);
     }
     lines.push('(See `quilltap db --lock-status` for details.)');
     const err = new Error(lines.join('\n'));

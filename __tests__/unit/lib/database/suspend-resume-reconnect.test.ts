@@ -59,15 +59,20 @@ jest.mock('@/lib/database/backends/sqlite/protection', () => ({
   stopPeriodicCheckpoints: jest.fn(),
   runShutdownCheckpoint: jest.fn(),
 }));
+// Each sibling's close runs its shutdown checkpoint; without these the close
+// threw before `db.close()` and left the handle open (now reported as a
+// failed close).
 jest.mock('@/lib/database/backends/sqlite/llm-logs-protection', () => ({
   runLLMLogsIntegrityCheck: jest.fn(),
   startLLMLogsPeriodicCheckpoints: jest.fn(),
   stopLLMLogsPeriodicCheckpoints: jest.fn(),
+  runLLMLogsShutdownCheckpoint: jest.fn(),
 }));
 jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
   runMountIndexIntegrityCheck: jest.fn(),
   startMountIndexPeriodicCheckpoints: jest.fn(),
   stopMountIndexPeriodicCheckpoints: jest.fn(),
+  runMountIndexShutdownCheckpoint: jest.fn(),
 }));
 jest.mock('@/lib/database/backends/sqlite/physical-backup', () => ({
   createPhysicalBackup: jest.fn().mockResolvedValue(undefined),
@@ -92,12 +97,13 @@ const TestRowSchema = z.object({
 
 describe('bug 64 — database suspend/resume across encryption setup', () => {
   let tmpDir: string;
+  let savedDataDir: string | undefined;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-bug64-'));
-    process.env.SQLITE_PATH = path.join(tmpDir, 'quilltap.db');
-    process.env.SQLITE_LLM_LOGS_PATH = path.join(tmpDir, 'llm-logs.db');
-    process.env.SQLITE_MOUNT_INDEX_PATH = path.join(tmpDir, 'mount-index.db');
+    // The instance's base directory: all three databases live in its data/.
+    savedDataDir = process.env.QUILLTAP_DATA_DIR;
+    process.env.QUILLTAP_DATA_DIR = tmpDir;
     _resetForTesting();
   });
 
@@ -109,9 +115,8 @@ describe('bug 64 — database suspend/resume across encryption setup', () => {
       /* already down */
     }
     _resetForTesting();
-    delete process.env.SQLITE_PATH;
-    delete process.env.SQLITE_LLM_LOGS_PATH;
-    delete process.env.SQLITE_MOUNT_INDEX_PATH;
+    if (savedDataDir === undefined) delete process.env.QUILLTAP_DATA_DIR;
+    else process.env.QUILLTAP_DATA_DIR = savedDataDir;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -122,8 +127,8 @@ describe('bug 64 — database suspend/resume across encryption setup', () => {
     expect(getRawLLMLogsDatabase()).not.toBeNull();
     expect(getRawMountIndexDatabase()).not.toBeNull();
 
-    const suspended = await suspendDatabase();
-    expect(suspended).toBe(true);
+    const suspension = await suspendDatabase();
+    expect(suspension).toEqual({ suspended: true, closeFailures: [] });
 
     // All three, not just main + logs. The mount index holds every
     // database-backed document store's bytes; leaving it open while its file
@@ -184,6 +189,32 @@ describe('bug 64 — database suspend/resume across encryption setup', () => {
     expect(() => backend.getCollection('bug64_rows')).not.toThrow();
     await expect(backend.rawQuery('SELECT 1')).resolves.toBeDefined();
     expect(getRawDatabase()).not.toBeNull();
+  });
+
+  it('names a database whose close failed, so nobody replaces its file', async () => {
+    await initializeDatabase();
+    const main = getRawDatabase()!;
+    const realClose = main.close.bind(main);
+    main.close = () => {
+      throw new Error('close trouble');
+    };
+
+    try {
+      // The close never throws (the process teardown shares it), so the
+      // failure has to come back as a value: the handle may still be open on
+      // the file, and encryption conversion must not swap the file under it.
+      await expect(suspendDatabase()).resolves.toEqual({ suspended: true, closeFailures: ['main'] });
+      expect(getRawDatabase()).toBeNull();
+    } finally {
+      realClose();
+    }
+
+    await resumeDatabase();
+    expect(getRawDatabase()).not.toBeNull();
+  });
+
+  it('reports nothing suspended when no backend was ever opened', async () => {
+    await expect(suspendDatabase()).resolves.toEqual({ suspended: false, closeFailures: [] });
   });
 
   it('does not reopen while suspended — the files are being swapped', async () => {

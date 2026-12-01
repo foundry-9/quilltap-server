@@ -12,7 +12,7 @@ Moving the processor into a child process means the HTTP event loop is free rega
 
 ```
 ┌─ main (HTTP + Next.js) ──────────────────────┐         ┌─ child (jobs) ───────────────────┐
-│ - Encrypted RW connection (sole writer)      │         │ - Encrypted READONLY connection  │
+│ - Encrypted RW connections (sole writer)     │         │ - Encrypted READONLY connections │
 │ - instance lock holder                       │         │ - vectorStoreManager (warm)      │
 │ - vectorStoreManager (warm, for chat reads)  │  ◄IPC►  │ - mount-chunk cache (warm)       │
 │ - mount-chunk cache (warm, for chat reads)   │         │ - all 18 handlers                │
@@ -21,7 +21,7 @@ Moving the processor into a child process means the HTTP event loop is free rega
 └──────────────────────────────────────────────┘         └──────────────────────────────────┘
 ```
 
-The parent owns the only RW SQLite connection, the instance lock at `<dataDir>/data/quilltap.lock`, and the only file logger. The child opens its own readonly encrypted connection using the same `ENCRYPTION_MASTER_PEPPER` from inherited environment.
+The parent owns the only read-write SQLite connections (main, mount index, LLM logs), the instance lock at `<dataDir>/data/quilltap.lock`, and the only file logger. The child opens its own read-only encrypted connection to each of the three databases, using the same `ENCRYPTION_MASTER_PEPPER` from inherited environment. Connecting the backend in the child does nothing else: no integrity checks, no checkpoint timers, no startup backups or retention pass, no journal-mode pragma and no process handlers — all of that is the parent's (#404). A dedicated-database repository first reached in the child runs no DDL and neither first-access hook (`onTableEnsured`, `afterTableReady`); the parent runs them on its own first access.
 
 ## IPC protocol
 
@@ -43,7 +43,7 @@ Child → parent:
 | `status` | `{ inFlight, completedSinceLast, ... }` | Periodic snapshot for `getProcessorStatus()` |
 | `activity` | `{ kind, delta }` | Fire-and-forget mirror of an in-flight activity span (`lib/background-jobs/activity-registry.ts`) so the toolbar chips cover inline work done *inside* a job handler — a Concierge classification during scene tracking, an embedding minted mid-handler. `delta` is `1`/`-1` for the live count or `'blip'` for a completed span. The parent keeps this mirror separate from its own counts and zeroes it whenever the child exits, so an unpaired delta from a crash self-heals. A handler is attributed to its *own* kind without a count (the job row already is the count), so same-kind work inside collapses rather than double-counting. |
 | `agent-run` | `{ event: 'update', run }` or `{ event: 'end', id }` | Fire-and-forget mirror of a tool loop running *inside* a job handler — an autonomous room's Carina answerer, inline Brahma, or a custom tool's researched consult (`lib/agent-runs/registry.ts`). `update` carries the whole run as it stands (who is at work, its tool calls so far, the tail of its reasoning), sent when the run opens and at most every 300 ms after; `end` drops it. The parent keeps mirrored runs apart from its own, publishes the `agentRuns` realtime topic for the run's scope, and drops every mirrored run when the child exits, so a crash cannot leave a log showing. Never a buffered write: a log is not data. |
-| `shutdown-ack` | `{}` | Child's acknowledgement that it has drained in-flight jobs and is exiting; lets the parent resolve its shutdown promise instead of waiting on the kill timeout. |
+| `shutdown-ack` | `{}` | Child's acknowledgement that it has drained in-flight jobs and is exiting. Logged by the parent; the shutdown drain waits for the child process itself to close (see [Process shutdown](#process-shutdown)). |
 | `host-rpc` | `{ requestId, method, args }` | Synchronous request for an RW operation the child cannot perform on its readonly connection. The parent runs it immediately (outside the per-job buffered-writes transaction) and replies with `host-rpc-response`. Methods (see the `switch` in `host/host-rpc-dispatcher.ts`): `uploadFile`, `writeCharacterAvatarToVault`, `writeLanternBackgroundToMountStore`, `writeConversationSummaryToVaults`, `removeConversationSummariesFromVaults`, `startScheduledAutonomousRun`, and the memory writers that must read and write the real rows at once — `admitMemory`, `countRecentAdmissions`, `foldNearDuplicates` and `applyConsolidation`. The first five are file-storage / vault writes whose server-computed return values (`storageKey`/`blobId`/`linkId`) the buffered-write proxy cannot model; `startScheduledAutonomousRun` is an *ordering* bridge (see its note in the handler audit) — it must commit `currentRunId` on the parent's RW connection *before* the turn job it enqueues becomes claimable. Side-effects committed here are **not** rolled back if the job's later buffered writes fail; periodic file reconciliation cleans up orphan blobs. See `host/host-rpc-dispatcher.ts` and `child/host-rpc-client.ts`. |
 
 ## Job lifecycle
@@ -232,6 +232,10 @@ The analogous image-bridge writers `writeCharacterAvatarToVault` / `writeLantern
 **Service-level methods** (called directly on child, not routed through the repository proxy): `reapplyEmbeddingProfile`, `enqueue*`, `post*Notification`, `post*Whisper`, `createSystemEvent`, `createContextSummaryEvent`, `createMemoryExtractionEvent`. Enqueue helpers append a `backgroundJobs.create` write to the batch; system-event helpers append the corresponding events table write.
 
 **Built-in RPC methods** (provided by the parent applier, not by any repository): `__finalizeFile` (deferred-file-write rename + cleanup-on-rollback).
+
+## Process shutdown
+
+The child is one of the drains the process lifecycle (`lib/process-lifecycle.ts`) waits for before the databases close. On SIGTERM or SIGINT the parent's `drainJobChildForShutdown` (`host/processor-host.ts`) stops the claim loop, sends `shutdown`, and waits for the child's `close` event (process exited and IPC channel closed, so every `job-result` it sent has been read), killing it with SIGTERM after `CHILD_DRAIN_TIMEOUT_MS` (4 s). It then waits for the parent-side work those messages started (applying each job's writes, answering host-RPCs) before it resolves. Only then — or when the lifecycle's 5-second drain window runs out — does the teardown close the three databases and release the instance lock (#411). The child ignores SIGINT, which a terminal's Ctrl-C sends to the whole process group, so its jobs are drained through the parent rather than cut off; it still exits on SIGTERM and when the IPC channel closes.
 
 ## Crash and restart policy
 

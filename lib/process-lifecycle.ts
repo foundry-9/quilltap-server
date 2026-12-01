@@ -1,0 +1,398 @@
+/**
+ * How the server process stops.
+ *
+ * This module owns the stop signals (SIGTERM, SIGINT) and the fatal handlers
+ * (`uncaughtException`, `unhandledRejection`), and every way out runs the same
+ * steps in the same order:
+ *
+ *   1. **Drain.** Every registered drain runs, all at once: the HTTP server
+ *      stops accepting and lets in-flight requests finish (`server.ts`); the
+ *      job child finishes its in-flight jobs and the parent applies their
+ *      writes (`processor-host.ts`). The phase ends when every drain has
+ *      settled or after {@link SHUTDOWN_DRAIN_TIMEOUT_MS}, whichever is first.
+ *   2. **Teardown.** The databases close in their one order and the instance
+ *      lock is released: the function the SQLite backend registered with
+ *      {@link registerDatabaseTeardown}. It runs once and never throws.
+ *   3. **Exit.** Code 0 when every drain finished in time, 1 otherwise.
+ *
+ * A second stop signal cuts the drain short. A fatal error skips the drain
+ * altogether (the process's state is no longer to be trusted), and so does the
+ * instance-lock heartbeat when it finds the lock taken; both run the teardown
+ * at once and exit 1.
+ *
+ * Before this module the database client closed the databases and deleted the
+ * lock file the moment the signal arrived, while `server.ts` let requests run
+ * on for five seconds and the job host gave its child five more: a request in
+ * that window reopened the main database with no lock held, and a job that
+ * finished during the child's drain had nowhere to write (#411).
+ *
+ * The forked job child never installs these handlers: the parent tells it when
+ * to stop, over IPC.
+ *
+ * Light on purpose — it imports only the logger — because `server.ts` imports
+ * it, and the standalone build bundles `server.ts` into a file of its own. That
+ * copy and the one inside Next's server bundles are two module instances in one
+ * process, so every piece of state lives on `globalThis`.
+ *
+ * @module process-lifecycle
+ */
+
+import { logger } from '@/lib/logger';
+
+const log = logger.child({ module: 'process-lifecycle' });
+
+/**
+ * How long the drain phase may take before the teardown runs regardless.
+ * The five seconds `server.ts` has always allowed in-flight requests.
+ */
+export const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
+
+/** Work that must finish before the databases close. Should not reject; a rejection is logged. */
+export type ShutdownDrain = () => Promise<void>;
+
+/** Closes the databases and releases the instance lock. Must not throw; a throw is logged. */
+export type DatabaseTeardown = (reason: string) => void;
+
+// ============================================================================
+// State (on globalThis: two module instances share it — see the module doc)
+// ============================================================================
+
+interface ProcessLifecycleState {
+  drains: Map<string, ShutdownDrain>;
+  teardown: DatabaseTeardown | null;
+  handlersInstalled: boolean;
+  shuttingDown: boolean;
+  tornDown: boolean;
+}
+
+declare global {
+  var __quilltapProcessLifecycle: ProcessLifecycleState | undefined;
+}
+
+function getState(): ProcessLifecycleState {
+  globalThis.__quilltapProcessLifecycle ??= {
+    drains: new Map(),
+    teardown: null,
+    handlersInstalled: false,
+    shuttingDown: false,
+    tornDown: false,
+  };
+  return globalThis.__quilltapProcessLifecycle;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// ============================================================================
+// Registration
+// ============================================================================
+
+/**
+ * Register work that must finish before the databases close. A drain
+ * registered again under the same name replaces the earlier one.
+ */
+export function registerShutdownDrain(name: string, drain: ShutdownDrain): void {
+  getState().drains.set(name, drain);
+  log.debug('Shutdown drain registered', { name });
+}
+
+/**
+ * Register the teardown: close every database and release the instance lock.
+ * One slot; the SQLite backend fills it each time it connects in the parent.
+ */
+export function registerDatabaseTeardown(teardown: DatabaseTeardown): void {
+  getState().teardown = teardown;
+  log.debug('Database teardown registered');
+}
+
+// ============================================================================
+// The steps
+// ============================================================================
+
+/**
+ * Run the registered teardown, once per process. Never throws. Called by
+ * every way out: after the drain, on a fatal error, on a second signal, on
+ * lock loss, and by `server.ts` when it fails to start.
+ */
+export function runProcessTeardown(reason: string): void {
+  const state = getState();
+  if (state.tornDown) {
+    log.debug('Process teardown already ran', { reason });
+    return;
+  }
+  state.tornDown = true;
+
+  const teardown = state.teardown;
+  if (!teardown) {
+    log.debug('No database teardown registered; nothing to close', { reason });
+    return;
+  }
+
+  log.debug('Running process teardown', { reason });
+  try {
+    teardown(reason);
+  } catch (error) {
+    log.error('Process teardown threw', { reason, error: errorMessage(error) });
+  }
+}
+
+/**
+ * Run every registered drain at once and wait for all of them, up to
+ * `timeoutMs`. A drain that rejects is logged and counts as finished.
+ *
+ * @returns true when every drain finished in time
+ */
+async function runDrains(timeoutMs: number): Promise<boolean> {
+  const drains = [...getState().drains];
+  if (drains.length === 0) {
+    log.debug('No shutdown drains registered');
+    return true;
+  }
+
+  const pending = new Set(drains.map(([name]) => name));
+  const all = Promise.all(
+    drains.map(async ([name, drain]) => {
+      const startedAt = Date.now();
+      log.debug('Shutdown drain started', { name });
+      try {
+        await drain();
+        log.debug('Shutdown drain finished', { name, ms: Date.now() - startedAt });
+      } catch (error) {
+        log.warn('Shutdown drain failed', { name, error: errorMessage(error) });
+      } finally {
+        pending.delete(name);
+      }
+    }),
+  );
+
+  // Not unref'd: the deadline must fire even if nothing else holds the loop open.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutMs);
+  });
+  const outcome = await Promise.race([all.then(() => 'drained' as const), deadline]);
+  clearTimeout(timer);
+
+  if (outcome === 'timeout') {
+    log.warn('Shutdown timed out, forcing exit', { timeoutMs, pending: [...pending] });
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The graceful way out: drain, tear down, exit. What a stop signal runs.
+ * A second call while the first is draining forces the exit at once.
+ */
+export async function shutDownGracefully(reason: string): Promise<void> {
+  const state = getState();
+  if (state.shuttingDown) {
+    log.warn('Forced exit on second signal', { signal: reason });
+    exitNow(`forced: ${reason}`);
+    return;
+  }
+  state.shuttingDown = true;
+  log.info('Shutting down', { signal: reason });
+
+  const drained = await runDrains(SHUTDOWN_DRAIN_TIMEOUT_MS);
+  runProcessTeardown(reason);
+  log.debug('Exiting after shutdown', { reason, exitCode: drained ? 0 : 1 });
+  process.exit(drained ? 0 : 1);
+}
+
+/**
+ * The way out with no drain: tear down at once and exit 1. A fatal error,
+ * a second stop signal, a shutdown that failed.
+ */
+function exitNow(reason: string): void {
+  runProcessTeardown(reason);
+  process.exit(1);
+}
+
+// ============================================================================
+// Fatal-error handlers
+// ============================================================================
+
+/**
+ * What an uncaught exception does: keep running for the kinds a single request
+ * can cause, otherwise close the databases and exit.
+ */
+export function handleUncaughtException(error: Error): void {
+  if (isClientDisconnectAbort(error)) {
+    log.warn('Client hung up mid-request (recovered, server kept alive)', {
+      error: error.message,
+      code: (error as NodeJS.ErrnoException).code,
+    });
+    return;
+  }
+  if (isRecoverableContentParseError(error)) {
+    log.warn('Uncaught content-parse error (recovered, server kept alive)', {
+      error: error.message,
+      stack: error.stack,
+    });
+    return;
+  }
+  log.error('Uncaught exception, closing the databases and exiting', {
+    error: error.message,
+    stack: error.stack,
+  });
+  exitNow('uncaught exception');
+}
+
+/**
+ * What an unhandled rejection does: keep running for transient network and
+ * content-parse failures, otherwise close the databases and exit.
+ */
+export function handleUnhandledRejection(reason: unknown): void {
+  // Transient network errors from outbound fetch() calls (LLM providers,
+  // image APIs, etc.) can surface here if a stream body consumer doesn't
+  // catch them. These are recoverable — log and continue rather than
+  // taking the whole server down over a Cloudflare socket hiccup.
+  if (isRecoverableNetworkRejection(reason)) {
+    log.warn('Unhandled network rejection (recovered, server kept alive)', {
+      reason: reason instanceof Error ? reason.message : String(reason),
+      code: (reason as NodeJS.ErrnoException | undefined)?.code,
+      cause: reason instanceof Error && reason.cause
+        ? (reason.cause instanceof Error ? reason.cause.message : String(reason.cause))
+        : undefined,
+    });
+    return;
+  }
+
+  // SyntaxError from JSON.parse on transient/malformed network content
+  // (e.g. an LLM provider returning an empty or truncated streaming chunk)
+  // is recoverable in the same way — the offending request fails, but the
+  // server should keep running long enough for the next one to succeed.
+  if (isRecoverableContentParseError(reason)) {
+    const err = reason as SyntaxError;
+    log.warn('Unhandled content-parse rejection (recovered, server kept alive)', {
+      reason: err.message,
+      stack: err.stack,
+    });
+    return;
+  }
+
+  log.error('Unhandled rejection, closing the databases and exiting', {
+    reason: errorMessage(reason),
+    stack: reason instanceof Error ? reason.stack : undefined,
+  });
+  exitNow('unhandled rejection');
+}
+
+// ============================================================================
+// Installation
+// ============================================================================
+
+/**
+ * Install the stop-signal and fatal-error handlers, once per process. Called by
+ * `server.ts` before Next starts, and by the SQLite backend when it connects
+ * (so a process started some other way still closes its databases). Does
+ * nothing in the forked job child.
+ */
+export function installProcessLifecycleHandlers(): void {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+    log.debug('Not installing process lifecycle handlers in the job child; the parent stops it over IPC');
+    return;
+  }
+
+  const state = getState();
+  if (state.handlersInstalled) return;
+  state.handlersInstalled = true;
+
+  const onSignal = (signal: NodeJS.Signals) => {
+    shutDownGracefully(signal).catch((error) => {
+      // shutDownGracefully does not reject; this is the last guard before a
+      // stop signal could leave the process running with nothing closed.
+      log.error('Shutdown failed', { signal, error: errorMessage(error) });
+      exitNow(`shutdown failed: ${signal}`);
+    });
+  };
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+  process.on('uncaughtException', handleUncaughtException);
+  process.on('unhandledRejection', handleUnhandledRejection);
+
+  log.debug('Process lifecycle handlers installed', { pid: process.pid });
+}
+
+// ============================================================================
+// Recoverable-error classification
+// ============================================================================
+
+const RECOVERABLE_NETWORK_CODES = new Set([
+  'UND_ERR_SOCKET',
+  'UND_ERR_CLOSED',
+  'UND_ERR_ABORTED',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH',
+  'UND_ERR_RES_CONTENT_LENGTH_MISMATCH',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ECONNABORTED',
+  'EPIPE',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+]);
+
+function isRecoverableNetworkRejection(reason: unknown): boolean {
+  if (!(reason instanceof Error)) return false;
+
+  const code = (reason as NodeJS.ErrnoException).code;
+  if (code && RECOVERABLE_NETWORK_CODES.has(code)) return true;
+
+  const cause = (reason as Error & { cause?: unknown }).cause;
+  if (cause instanceof Error) {
+    const causeCode = (cause as NodeJS.ErrnoException).code;
+    if (causeCode && RECOVERABLE_NETWORK_CODES.has(causeCode)) return true;
+  }
+
+  // Undici throws `TypeError: terminated` when a streaming fetch body is
+  // cut off mid-flight. The error itself has no `code`, but its `cause`
+  // is usually a SocketError with UND_ERR_SOCKET (handled above). Match
+  // the bare message as a fallback for older undici versions.
+  if (reason.name === 'TypeError' && reason.message === 'terminated') {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Node destroys an incoming request with `Error('aborted')`, code
+ * `ECONNRESET`, when the browser goes away before the request finished — a
+ * page reload, a closed tab, a navigation that cancels in-flight fetches.
+ * When that error escapes the request's own promise chain (a body stream
+ * nobody is reading any more, a socket handed off for an upgrade) it lands
+ * here as an uncaughtException, and exiting over it took the whole server
+ * down on an ordinary reload. It is the client's request that failed, never
+ * the server's state, so it is always safe to keep running.
+ */
+export function isClientDisconnectAbort(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message === 'aborted' &&
+    (error as NodeJS.ErrnoException).code === 'ECONNRESET'
+  );
+}
+
+/**
+ * `JSON.parse` on a truncated/empty network response throws a `SyntaxError`
+ * that often surfaces here when an LLM provider hangs up mid-stream and the
+ * SDK's stream iterator is processing chunks from a fire-and-forget context
+ * (cleanup callbacks, abort handlers, log writers). These should fail the
+ * specific request, not the whole server. Anchored on `JSON.parse` in the
+ * stack so it stays narrow — a real source-level SyntaxError won't match.
+ */
+function isRecoverableContentParseError(reason: unknown): boolean {
+  return (
+    reason instanceof SyntaxError &&
+    typeof reason.stack === 'string' &&
+    reason.stack.includes('JSON.parse')
+  );
+}

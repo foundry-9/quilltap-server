@@ -5,19 +5,19 @@
  *
  *   - the order: LLM logs before the mount index, on the way up and on the
  *     way down, and both before the main database closes;
- *   - failure policy: the main database throws, a sibling never does — it is
- *     logged and the other sibling still gets its turn;
+ *   - failure policy: opening the main database throws, a sibling never does
+ *     — it is logged and the other sibling still gets its turn; no close ever
+ *     throws, and the instance lock is released whatever came before it;
  *   - the log lines an operator sees when a sibling fails;
- *   - that nothing in the sequence is skipped in the job child (the callees
- *     decide what they do there, not `connect()`).
+ *   - that the job child only opens the databases: none of the parent's
+ *     upkeep (integrity checks, checkpoints, backups, retention) and no
+ *     process teardown runs there (#404);
+ *   - that the process teardown is this backend's own close, in the same
+ *     order as `disconnect()`, and leaves nothing to reopen (#411).
  */
 
 import { SQLiteBackend } from '@/lib/database/backends/sqlite/backend';
-import {
-  getSQLiteClient,
-  closeSQLiteClient,
-  setupSQLiteShutdownHandlers,
-} from '@/lib/database/backends/sqlite/client';
+import { getSQLiteClient, closeSQLiteClient } from '@/lib/database/backends/sqlite/client';
 import { runIntegrityCheck, startPeriodicCheckpoints } from '@/lib/database/backends/sqlite/protection';
 import {
   createPhysicalBackup,
@@ -38,7 +38,16 @@ import {
   runMountIndexIntegrityCheck,
   startMountIndexPeriodicCheckpoints,
 } from '@/lib/database/backends/sqlite/mount-index-protection';
-import { acquireInstanceLock, releaseActiveInstanceLock } from '@/lib/database/backends/sqlite/instance-lock';
+import {
+  acquireInstanceLock,
+  releaseActiveInstanceLock,
+  registerInstanceLockShutdownHandler,
+} from '@/lib/database/backends/sqlite/instance-lock';
+import {
+  installProcessLifecycleHandlers,
+  registerDatabaseTeardown,
+  runProcessTeardown,
+} from '@/lib/process-lifecycle';
 import { loadLLMLogsConfig, loadMountIndexConfig, type SQLiteConfig } from '@/lib/database/config';
 import { logger } from '@/lib/logger';
 
@@ -62,7 +71,6 @@ jest.mock('@/lib/database/backends/sqlite/client', () => ({
   getSQLiteClient: jest.fn(),
   closeSQLiteClient: jest.fn(),
   isSQLiteConnected: jest.fn(),
-  setupSQLiteShutdownHandlers: jest.fn(),
 }));
 jest.mock('@/lib/database/backends/sqlite/protection', () => ({
   runIntegrityCheck: jest.fn(),
@@ -93,7 +101,13 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
 jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   acquireInstanceLock: jest.fn(),
   releaseActiveInstanceLock: jest.fn(),
+  registerInstanceLockShutdownHandler: jest.fn(),
   InstanceLockError: class InstanceLockError extends Error {},
+}));
+jest.mock('@/lib/process-lifecycle', () => ({
+  installProcessLifecycleHandlers: jest.fn(),
+  registerDatabaseTeardown: jest.fn(),
+  runProcessTeardown: jest.fn(),
 }));
 
 const MAIN_CONFIG = { path: '/data/quilltap.db' } as SQLiteConfig;
@@ -108,7 +122,9 @@ const mountIndexDb = { name: 'mount-index' };
 const collaborators = {
   acquireInstanceLock: jest.mocked(acquireInstanceLock),
   getSQLiteClient: jest.mocked(getSQLiteClient),
-  setupSQLiteShutdownHandlers: jest.mocked(setupSQLiteShutdownHandlers),
+  registerDatabaseTeardown: jest.mocked(registerDatabaseTeardown),
+  registerInstanceLockShutdownHandler: jest.mocked(registerInstanceLockShutdownHandler),
+  installProcessLifecycleHandlers: jest.mocked(installProcessLifecycleHandlers),
   runIntegrityCheck: jest.mocked(runIntegrityCheck),
   startPeriodicCheckpoints: jest.mocked(startPeriodicCheckpoints),
   createPhysicalBackup: jest.mocked(createPhysicalBackup),
@@ -143,6 +159,9 @@ const healthyAnswers: Record<string, unknown> = {
   getMountIndexSQLiteClient: mountIndexDb,
   runMountIndexIntegrityCheck: true,
   createMountIndexPhysicalBackup: Promise.resolve(null),
+  closeLLMLogsSQLiteClient: true,
+  closeMountIndexSQLiteClient: true,
+  closeSQLiteClient: true,
 };
 
 const calls: string[] = [];
@@ -157,7 +176,9 @@ function record(name: string, behaviour: () => unknown = () => healthyAnswers[na
 const CONNECT_SEQUENCE = [
   'acquireInstanceLock',
   'getSQLiteClient',
-  'setupSQLiteShutdownHandlers',
+  'registerDatabaseTeardown',
+  'registerInstanceLockShutdownHandler',
+  'installProcessLifecycleHandlers',
   'runIntegrityCheck',
   'startPeriodicCheckpoints',
   'createPhysicalBackup',
@@ -173,8 +194,21 @@ const CONNECT_SEQUENCE = [
   'createMountIndexPhysicalBackup',
 ];
 
-const LLM_LOGS_STEPS = CONNECT_SEQUENCE.slice(6, 11);
-const MOUNT_INDEX_STEPS = CONNECT_SEQUENCE.slice(11, 16);
+const LLM_LOGS_STEPS = CONNECT_SEQUENCE.slice(8, 13);
+const MOUNT_INDEX_STEPS = CONNECT_SEQUENCE.slice(13, 18);
+
+/**
+ * The job child's whole connect: open main and the two siblings, nothing
+ * else. (The lock call is a no-op there; the lock module decides that.)
+ */
+const CHILD_CONNECT_SEQUENCE = [
+  'acquireInstanceLock',
+  'getSQLiteClient',
+  'loadLLMLogsConfig',
+  'getLLMLogsSQLiteClient',
+  'loadMountIndexConfig',
+  'getMountIndexSQLiteClient',
+];
 
 /** Let the fire-and-forget backup promises settle. */
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -231,12 +265,35 @@ describe('SQLiteBackend.connect — the sibling databases', () => {
     expect(collaborators.createMountIndexPhysicalBackup.mock.calls).toEqual([[mountIndexDb]]);
   });
 
-  it('runs the same sequence in the job child', async () => {
+  it('only opens the databases in the job child: no upkeep, no backups, no teardown (#404)', async () => {
     process.env.QUILLTAP_JOB_CHILD = '1';
+    const backend = new SQLiteBackend(MAIN_CONFIG);
+
+    await backend.connect();
+    await settle();
+
+    expect(calls).toEqual(CHILD_CONNECT_SEQUENCE);
+    expect(backend.state).toBe('connected');
+    expect(collaborators.getLLMLogsSQLiteClient.mock.calls).toEqual([[LLM_LOGS_CONFIG]]);
+    expect(collaborators.getMountIndexSQLiteClient.mock.calls).toEqual([[MOUNT_INDEX_CONFIG]]);
+    expect(mockError).not.toHaveBeenCalled();
+    expect(mockInfo).toHaveBeenLastCalledWith('SQLite backend connected read-only in the job child', {
+      path: MAIN_CONFIG.path,
+    });
+  });
+
+  it('carries on past a sibling that fails to open in the job child', async () => {
+    process.env.QUILLTAP_JOB_CHILD = '1';
+    record('getLLMLogsSQLiteClient', () => {
+      throw new Error('sibling trouble');
+    });
 
     await new SQLiteBackend(MAIN_CONFIG).connect();
 
-    expect(connectCalls()).toEqual(CONNECT_SEQUENCE);
+    expect(calls).toEqual(CHILD_CONNECT_SEQUENCE);
+    expect(mockError.mock.calls).toEqual([
+      ['Failed to initialize LLM logs database — logs will be unavailable', { error: 'sibling trouble' }],
+    ]);
   });
 
   it('does not connect twice', async () => {
@@ -349,41 +406,162 @@ describe('SQLiteBackend.disconnect — the sibling databases', () => {
   it('closes the LLM logs, then the mount index, then main, then lets go of the lock', async () => {
     const backend = await connected();
 
-    await backend.disconnect();
+    await expect(backend.disconnect()).resolves.toEqual({ closeFailures: [] });
 
     expect(calls).toEqual(DISCONNECT_SEQUENCE);
     expect(backend.state).toBe('disconnected');
     expect(mockError).not.toHaveBeenCalled();
-    expect(mockInfo.mock.calls).toEqual([['SQLite backend disconnected']]);
+    expect(jest.mocked(logger.warn)).not.toHaveBeenCalled();
+    expect(mockInfo.mock.calls).toEqual([['SQLite backend disconnected', { closeFailures: [] }]]);
   });
 
   it.each([
-    ['closeLLMLogsSQLiteClient', 'Error closing LLM logs database during disconnect'],
-    ['closeMountIndexSQLiteClient', 'Error closing mount index database during disconnect'],
+    ['closeLLMLogsSQLiteClient', 'LLM logs'],
+    ['closeMountIndexSQLiteClient', 'mount index'],
+    ['closeSQLiteClient', 'main'],
+  ])('names the database when %s reports a failed close', async (failingStep, name) => {
+    const backend = await connected();
+    record(failingStep, () => false);
+
+    await expect(backend.disconnect()).resolves.toEqual({ closeFailures: [name] });
+
+    // Every step still runs; the lock is released all the same.
+    expect(calls).toEqual(DISCONNECT_SEQUENCE);
+    expect(jest.mocked(logger.warn)).toHaveBeenCalledWith('Some SQLite databases did not close cleanly', {
+      reason: 'disconnect',
+      closeFailures: [name],
+    });
+  });
+
+  it.each([
+    ['closeLLMLogsSQLiteClient', 'Error closing LLM logs database'],
+    ['closeMountIndexSQLiteClient', 'Error closing mount index database'],
   ])('logs and carries on when %s throws', async (failingStep, message) => {
     const backend = await connected();
     record(failingStep, () => {
       throw new Error('close trouble');
     });
 
-    await expect(backend.disconnect()).resolves.toBeUndefined();
+    await expect(backend.disconnect()).resolves.toEqual({
+      closeFailures: [failingStep === 'closeLLMLogsSQLiteClient' ? 'LLM logs' : 'mount index'],
+    });
 
     expect(calls).toEqual(DISCONNECT_SEQUENCE);
-    expect(mockError.mock.calls).toEqual([[message, { error: 'close trouble' }]]);
+    expect(mockError.mock.calls).toEqual([[message, { reason: 'disconnect', error: 'close trouble' }]]);
     expect(backend.state).toBe('disconnected');
   });
 
-  it('throws when the main database will not close, having closed both siblings', async () => {
+  it('still releases the lock when the main database close throws', async () => {
     const backend = await connected();
     record('closeSQLiteClient', () => {
       throw new Error('main close trouble');
     });
 
-    await expect(backend.disconnect()).rejects.toThrow('main close trouble');
+    await expect(backend.disconnect()).resolves.toEqual({ closeFailures: ['main'] });
 
-    expect(calls).toEqual(['closeLLMLogsSQLiteClient', 'closeMountIndexSQLiteClient', 'closeSQLiteClient']);
+    expect(calls).toEqual(DISCONNECT_SEQUENCE);
     expect(mockError.mock.calls).toEqual([
-      ['Error disconnecting SQLite backend', { error: 'main close trouble' }],
+      ['Error closing the main database', { reason: 'disconnect', error: 'main close trouble' }],
     ]);
+    expect(backend.state).toBe('disconnected');
+  });
+});
+
+describe('SQLiteBackend — the process teardown (#411)', () => {
+  const TEARDOWN_SEQUENCE = [
+    'closeLLMLogsSQLiteClient',
+    'closeMountIndexSQLiteClient',
+    'closeSQLiteClient',
+    'releaseActiveInstanceLock',
+  ];
+
+  /** Connect, then hand back the teardown `connect()` registered. */
+  async function connectedTeardown(): Promise<{ backend: SQLiteBackend; teardown: (reason: string) => void }> {
+    const backend = new SQLiteBackend(MAIN_CONFIG);
+    await backend.connect();
+    await settle();
+    calls.length = 0;
+    jest.mocked(logger.info).mockClear();
+    const registered = jest.mocked(registerDatabaseTeardown).mock.calls;
+    expect(registered).toHaveLength(1);
+    return { backend, teardown: registered[0][0] };
+  }
+
+  it('registers its own close as the teardown, before any upkeep starts', async () => {
+    await new SQLiteBackend(MAIN_CONFIG).connect();
+
+    expect(registerDatabaseTeardown).toHaveBeenCalledTimes(1);
+    expect(installProcessLifecycleHandlers).toHaveBeenCalledTimes(1);
+    expect(calls.indexOf('registerDatabaseTeardown')).toBeLessThan(calls.indexOf('runIntegrityCheck'));
+  });
+
+  it('closes in the same order as disconnect(): the LLM logs, the mount index, main, then the lock', async () => {
+    const { backend, teardown } = await connectedTeardown();
+
+    teardown('SIGTERM');
+
+    expect(calls).toEqual(TEARDOWN_SEQUENCE);
+    expect(backend.state).toBe('disconnected');
+    expect(mockError).not.toHaveBeenCalled();
+  });
+
+  it('releases the lock even when closing the main database throws', async () => {
+    const { teardown } = await connectedTeardown();
+    record('closeSQLiteClient', () => {
+      throw new Error('main close trouble');
+    });
+
+    expect(() => teardown('SIGTERM')).not.toThrow();
+
+    expect(calls).toEqual(TEARDOWN_SEQUENCE);
+    expect(releaseActiveInstanceLock).toHaveBeenCalledTimes(1);
+    expect(mockError.mock.calls).toEqual([
+      ['Error closing the main database', { reason: 'SIGTERM', error: 'main close trouble' }],
+    ]);
+  });
+
+  it.each([
+    ['closeLLMLogsSQLiteClient', 'Error closing LLM logs database'],
+    ['closeMountIndexSQLiteClient', 'Error closing mount index database'],
+  ])('closes the rest and releases the lock when %s throws', async (failingStep, message) => {
+    const { teardown } = await connectedTeardown();
+    record(failingStep, () => {
+      throw new Error('close trouble');
+    });
+
+    expect(() => teardown('uncaught exception')).not.toThrow();
+
+    expect(calls).toEqual(TEARDOWN_SEQUENCE);
+    expect(mockError.mock.calls).toEqual([[message, { reason: 'uncaught exception', error: 'close trouble' }]]);
+  });
+
+  it('does not reopen the main database once torn down', async () => {
+    const { backend, teardown } = await connectedTeardown();
+    teardown('SIGTERM');
+    calls.length = 0;
+    jest.mocked(getSQLiteClient).mockClear();
+    // The handle the backend held is shut, as the real close leaves it.
+    mainDb.open = false;
+
+    try {
+      expect(() => backend.getCollection('characters')).toThrow('SQLite backend not connected');
+      await expect(backend.rawQuery('SELECT 1')).rejects.toThrow('SQLite backend not connected');
+      expect(getSQLiteClient).not.toHaveBeenCalled();
+      expect(jest.mocked(logger.warn)).not.toHaveBeenCalledWith(
+        'SQLite handle was closed out-of-band — reopening',
+        expect.anything(),
+      );
+    } finally {
+      mainDb.open = true;
+    }
+  });
+
+  it('points the instance-lock heartbeat’s lock-loss exit at the same teardown', async () => {
+    await new SQLiteBackend(MAIN_CONFIG).connect();
+
+    const [handler] = jest.mocked(registerInstanceLockShutdownHandler).mock.calls[0];
+    handler();
+
+    expect(runProcessTeardown).toHaveBeenCalledWith('instance lock lost');
   });
 });
