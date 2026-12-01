@@ -1035,5 +1035,13 @@ module.exports = [
   {
     "id": "add-chat-settings-timezone-v1",
     "description": "Chat settings: the timezone column the instance default time zone never had"
+  },
+  {
+    "id": "collapse-duplicate-provider-models-v1",
+    "description": "Provider models: one row per (provider, modelType, modelId, baseUrl), unique-indexed (#414)"
+  },
+  {
+    "id": "collapse-duplicate-chat-documents-v1",
+    "description": "Chat documents: one row per document per chat, the store compared through COALESCE (#414)"
   }
 ];

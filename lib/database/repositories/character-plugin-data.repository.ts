@@ -54,7 +54,9 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
 
   /**
    * Create or update plugin data for a character/plugin combination.
-   * If an entry already exists for the character+plugin pair, it replaces the data.
+   * If an entry already exists for the character+plugin pair, it replaces the
+   * data. The read is strict and a lost race on the (characterId, pluginName)
+   * unique constraint resolves to the winning row (#414).
    * @param characterId The character ID
    * @param pluginName The plugin name
    * @param data The JSON data to store
@@ -65,22 +67,13 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
     pluginName: string,
     data: unknown
   ): Promise<CharacterPluginData> {
-    const existing = await this.findByCharacterAndPlugin(characterId, pluginName);
-
-    if (existing) {
-      const updated = await this.update(existing.id, { data });
-      if (!updated) {
-        throw new Error(`Failed to update plugin data for ${pluginName} on character ${characterId}`);
-      }
-      return updated;
-    }
-
-    const created = await this.create({
-      characterId,
-      pluginName,
-      data,
+    const { row, created } = await this.upsertByKey({
+      key: { characterId, pluginName },
+      create: () => ({ characterId, pluginName, data }),
+      update: () => ({ data }),
     });
-    return created;
+    logger.debug('Character plugin data saved', { characterId, pluginName, entryId: row.id, created });
+    return row;
   }
 
   /**

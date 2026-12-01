@@ -4933,9 +4933,14 @@ Get memories with filtering.
 - `chatId` - Filter by chat
 - `messageId` - Filter by message
 
-With `characterId` (and `limit`, which switches on pagination) these narrow the list:
+With `characterId` these narrow and order the list:
 `source` (`AUTO` | `MANUAL` | `CONSOLIDATED` — digests), `tier` (`hot` | `cold`; omitted lists both,
-an unknown value is ignored), `search`, `minImportance`, `sortBy`, `sortOrder`, `offset`.
+an unknown value is ignored), `search`, `minImportance`, `sortBy`, `sortOrder`, `limit`, `offset`.
+`sortBy` is one of `createdAt` (default), `updatedAt`, `importance`, `reinforcedImportance`,
+`reinforcementCount`, `lastAccessedAt`, `occurredAt`; an unknown value is a 400. `limit` (1-200)
+pages the list and `offset` skips rows; without `limit` every matching row is returned (`offset` is
+ignored). Filtering and sorting are identical with and without `limit`, and `totalCount` is the number of
+matching rows.
 
 Every row also carries `tier` (`hot` active / `cold` archived), `supersededById` (the digest that
 replaced an archived row, else `null`), `consolidatedFrom` (the member ids a digest was folded from)

@@ -144,22 +144,42 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
   }
 
   /**
-   * Upsert a vocabulary record (create or update by profile ID)
+   * Upsert a vocabulary record (create or update by profile ID). The read is
+   * strict and a lost race on the `profileId` unique constraint resolves to
+   * the winning row (#414).
    */
   async upsertByProfileId(
     profileId: string,
     data: Omit<TfidfVocabulary, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<TfidfVocabulary> {
-    const existing = await this.findByProfileId(profileId);
+    const { row, created } = await this.upsertByKey({
+      key: { profileId },
+      find: () => this.findByProfileIdStrict(profileId),
+      create: () => ({ ...data, profileId }),
+      update: () => ({ ...data, profileId }),
+    });
+    logger.debug('TF-IDF vocabulary saved', {
+      context: 'TfidfVocabularyRepository.upsertByProfileId',
+      profileId,
+      vocabularyId: row.id,
+      created,
+    });
+    return row;
+  }
 
-    if (existing) {
-      const updated = await this.update(existing.id, data);
-      if (!updated) {
-        throw new Error(`Failed to update vocabulary for profile ${profileId}`);
-      }
-      return updated;
-    }
-
-    return this.create(data);
+  /**
+   * {@link findByProfileId} without the fallback: null only when the profile
+   * has no vocabulary; a failed read throws. Unvalidated, like the other reads
+   * here, so a row an older build wrote can still be found and refitted.
+   */
+  private async findByProfileIdStrict(profileId: string): Promise<TfidfVocabulary | null> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        return (await collection.findOne({ profileId })) ?? null;
+      },
+      'Error finding TF-IDF vocabulary by profile ID (strict)',
+      { context: 'TfidfVocabularyRepository.findByProfileIdStrict', profileId }
+    );
   }
 }

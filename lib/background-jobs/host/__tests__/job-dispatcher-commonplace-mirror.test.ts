@@ -121,7 +121,7 @@ describe('Commonplace mirror after a consolidation job (bug 208)', () => {
     await handleChildJobResult({ type: 'job-result', jobId: job.id, ok: true, writes } as never);
     await flush();
 
-    expect(repos.backgroundJobs.markFailed).toHaveBeenCalledWith('job-fail', expect.stringContaining('disk full'));
+    expect(repos.backgroundJobs.markFailed).toHaveBeenCalledWith('job-fail', expect.stringContaining('disk full'), 1);
     expect(repos.backgroundJobs.markCompleted).not.toHaveBeenCalled();
     expect(mirrorCommonplaceAfterCommit).not.toHaveBeenCalled();
   });
@@ -136,7 +136,7 @@ describe('Commonplace mirror after a consolidation job (bug 208)', () => {
     await flush();
 
     expect(mainDb.calls).toEqual(['BEGIN IMMEDIATE', 'COMMIT']);
-    expect(repos.backgroundJobs.markCompleted).toHaveBeenCalledWith('job-ok');
+    expect(repos.backgroundJobs.markCompleted).toHaveBeenCalledWith('job-ok', 1);
     expect(mirrorCommonplaceAfterCommit).toHaveBeenCalledWith('MEMORY_MAINTENANCE', job.payload, writes);
   });
 

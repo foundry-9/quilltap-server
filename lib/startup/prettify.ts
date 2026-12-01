@@ -239,6 +239,8 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-profile-fallback-fields-v1': 'Teaching each connection the name of its understudy',
   'recompute-chat-last-message-at-v1': 'Re-reading each conversation to find when a soul last actually spoke in it…',
   'collapse-duplicate-folders-v1': 'Sweeping up the duplicate folders that crept into the filing cabinet…',
+  'collapse-duplicate-provider-models-v1': 'Striking the twice-printed names from the catalogue of models, each to its proper address…',
+  'collapse-duplicate-chat-documents-v1': 'Returning the second copies of each open manuscript to the stacks, one to a chat…',
   'realign-file-entry-sha256-v1': 'Matching each picture to its fingerprint, so nothing goes missing on the shelves…',
   'realign-file-entry-sha256-v2': 'Taking fresh fingerprints of the conjured portraits, lest a cherished likeness be swept out with the rubbish…',
   'add-route-trail-message-column-v1': 'Pinning the call sheet to every reply, so you may see who was asked…',

@@ -4,6 +4,15 @@
 
 ### 4.16-dev
 
+#### Fixes: repositories and background jobs (#412–#416, #418)
+
+- **The stuck-job sweep no longer re-dispatches a job that is still running** (#412). It skips the dispatcher's in-flight jobs, and `markCompleted` / `markFailed` compare-and-set on `PROCESSING` and the claimed `attempts`, so a superseded attempt's result cannot change the row. The job child echoes `attempts` on every result.
+- **Reads documented as strict now throw** (#413). Memory-extraction cursor reads and image-profile lookups go through `findByFilterOrThrow` / `findOneByFilterOrThrow` instead of wrapping a lenient finder. Text-replacement `bulkReplace` validates first, then counts, deletes and inserts in one transaction, and keeps the order given.
+- **Find-then-create upserts have a unique index and a race-safe write behind them** (#414). New `upsertByKey` on the base repository (strict read, then update or create, serialized per key in-process, re-reading the winner on a unique-constraint loss) backs provider models, chat documents, plugin config, character plugin data, conversation annotations, TF-IDF vocabulary and group members. Provider models keep `baseUrl` in their key, so a model without one no longer wipes a stored base URL. Migrations `collapse-duplicate-provider-models-v1` and `collapse-duplicate-chat-documents-v1` merge existing duplicates and add unique indexes that compare a NULL `baseUrl` / `mountPoint` through `COALESCE`. Renaming a chat document onto a path the chat already has replaces the older row.
+- **Prompt templates no longer re-run the built-in seed on every read** (#415). The seed runs once at startup, after the system-prompt registry, and again after a plugin install or uninstall.
+- **`delete_annotation` in an autonomous room reports the delete it makes** (#416). It checks for the annotation first instead of reading a buffered write's return value. A buffered `create*` whose second argument is not an options object keeps it. A new grep test fails when job-reachable handler code branches on a write's return.
+- **`GET /api/v1/memories` without `limit` honors all seven sort keys** (#418). The legacy unpaginated path is gone; both cases sort in SQL.
+
 #### Fixes: instance lock, database startup and shutdown (#404–#411)
 
 **Instance lock**

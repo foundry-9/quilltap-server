@@ -25,6 +25,7 @@ export interface DefaultableProfileOptions {
   /**
    * What `findByName` / `findDefault` do when the read itself fails:
    * rethrow (`'throw'`) or answer as though nothing was found (`'null'`).
+   * Either way the failure is logged once, by the base finder.
    */
   onFinderFailure: 'throw' | 'null';
 }
@@ -41,26 +42,34 @@ export abstract class DefaultableProfileRepository<
     this.onFinderFailure = options.onFinderFailure;
   }
 
-  /** One profile matching `filter`, under this repository's finder-failure rule. */
-  private findOneProfile(
-    filter: Record<string, unknown>,
-    errorMessage: string,
-    context: Record<string, unknown>
-  ): Promise<T | null> {
-    const read = async () => (await this.findOneByFilter(filter as TypedQueryFilter<T>)) ?? null;
-    return this.onFinderFailure === 'null'
-      ? this.safeQuery(read, errorMessage, context, null)
-      : this.safeQuery(read, errorMessage, context);
+  /**
+   * One profile matching `filter`, under this repository's finder-failure
+   * rule. `'throw'` reads through the strict finder: the ordinary one answers
+   * null for a failed read before any wrapper could rethrow it, which made the
+   * two rules behave alike (#413).
+   */
+  private async findOneProfile(filter: Record<string, unknown>): Promise<T | null> {
+    logger.debug(`Finding ${this.noun}`, { ...filter, onFinderFailure: this.onFinderFailure });
+    const typed = filter as TypedQueryFilter<T>;
+    if (this.onFinderFailure === 'throw') {
+      return (await this.findOneByFilterOrThrow(typed)) ?? null;
+    }
+    return this.safeQuery(
+      async () => (await this.findOneByFilter(typed)) ?? null,
+      `Error finding ${this.noun}`,
+      filter,
+      null
+    );
   }
 
   /** Find a user's profile by name. */
   async findByName(userId: string, name: string): Promise<T | null> {
-    return this.findOneProfile({ userId, name }, `Error finding ${this.noun} by name`, { userId, name });
+    return this.findOneProfile({ userId, name });
   }
 
   /** Find a user's default profile. */
   async findDefault(userId: string): Promise<T | null> {
-    return this.findOneProfile({ userId, isDefault: true }, `Error finding default ${this.noun}`, { userId });
+    return this.findOneProfile({ userId, isDefault: true });
   }
 
   /** Clear `isDefault` on every profile a user has, so a new default stands alone. */

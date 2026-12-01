@@ -842,8 +842,10 @@ CREATE TABLE "chat_documents" (
 );
 
 CREATE INDEX "idx_chat_documents_chatId" ON "chat_documents" ("chatId");
-CREATE UNIQUE INDEX "idx_chat_documents_unique" ON "chat_documents" ("chatId", "filePath", "scope", "mountPoint");
+CREATE UNIQUE INDEX "idx_chat_documents_identity" ON "chat_documents" ("chatId", "filePath", "scope", COALESCE("mountPoint", '')); -- 4.16 (collapse-duplicate-chat-documents-v1), replacing idx_chat_documents_unique
 ```
+
+**One row per document per chat.** The unique index compares the store through `COALESCE`: `mountPoint` is NULL for the project and general scopes, and the index it replaced (`idx_chat_documents_unique`, on the bare column) let SQLite treat those NULLs as distinct, so two opens at once could each insert a row (#414). `collapse-duplicate-chat-documents-v1` kept one row per document (the open one, else the most recently touched; a missing display title taken from a duplicate) before building the index. Every open goes through `ChatDocumentsRepository.openDocument` (`upsertByKey`: a strict read, opens of one document serialized, a lost race resolved to the winning row), and an `update` that moves a row onto a path its chat already has a row for removes that older row first, so a rename or move cannot trip the index.
 
 Tracks which documents are open in each chat's Document Mode. `isActive = 1`
 means the document is currently open; **several rows per chat may be active at
@@ -1880,7 +1882,10 @@ CREATE TABLE "provider_models" (
 CREATE INDEX "idx_provider_models_createdAt" ON "provider_models" ("createdAt" DESC);
 CREATE INDEX "idx_provider_models_modelType" ON "provider_models" ("modelType");
 CREATE INDEX "idx_provider_models_provider" ON "provider_models" ("provider");
+CREATE UNIQUE INDEX "idx_provider_models_identity" ON "provider_models" ("provider", "modelType", "modelId", COALESCE("baseUrl", '')); -- 4.16 (collapse-duplicate-provider-models-v1)
 ```
+
+**A cache keyed by provider + model type + model id + base URL.** A model fetched from a local server's address (Ollama, LM Studio) is a different row from the same model id fetched without one; a missing base URL is stored as NULL, never `''`, and is its own key. Every write goes through `ProviderModelsRepository.upsertModel` / `upsertModelsForProvider` (`upsertByKey`, base URL always in the filter) — the model fetch, backup restore and `.qtap` import alike. `collapse-duplicate-provider-models-v1` cleared blank base URLs to NULL and NULL model types to `'chat'`, then kept the most recently refreshed row of each key (a missing context window or output limit taken from a duplicate) before building the index (#414). Nothing references a provider model by id.
 
 ### plugin_configs
 

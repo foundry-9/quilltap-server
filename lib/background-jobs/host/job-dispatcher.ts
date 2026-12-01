@@ -231,7 +231,7 @@ function dispatchJob(job: BackgroundJob): void {
     // Child is gone — return the job to PENDING and let the next claim retry.
     state.inFlight.delete(job.id);
     log.warn('Child unavailable; marking job failed for retry', { jobId: job.id });
-    void getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable');
+    void getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable', job.attempts);
     publishRealtime('jobs');
   }
 }
@@ -256,7 +256,20 @@ function armWakeTimer(scheduledAt: string): void {
 export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<void> {
   const state = getState();
   const job = state.inFlight.get(msg.jobId);
-  state.inFlight.delete(msg.jobId);
+  // The attempt the child ran: the one the dispatcher claimed (and tracked),
+  // unless the message names another. A result from a different attempt than
+  // the tracked one is stale; it must neither drop the live copy's tracking
+  // nor change the row (the repository compare-and-sets on the attempt).
+  const claimedAttempts = msg.attempts ?? job?.attempts;
+  if (job && claimedAttempts !== undefined && claimedAttempts !== job.attempts) {
+    log.warn('Result for a stale job attempt; keeping the live attempt tracked', {
+      jobId: msg.jobId,
+      resultAttempts: claimedAttempts,
+      trackedAttempts: job.attempts,
+    });
+  } else {
+    state.inFlight.delete(msg.jobId);
+  }
 
   const repos = getRepositories();
 
@@ -265,7 +278,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     log.warn('Job failed in child', { jobId: msg.jobId, type: job?.type, error: errorMessage });
     // Best-effort cleanup of staged files left behind by the failed handler.
     cleanupStagingDirs(msg.writes, msg.jobId);
-    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage);
+    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts);
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
     pumpClaim().catch(err => log.error('Post-fail claim error', { error: getErrorMessage(err) }));
@@ -274,7 +287,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
 
   try {
     await applyWritesAtomically(msg.jobId, msg.writes, job?.type);
-    await repos.backgroundJobs.markCompleted(msg.jobId);
+    await repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts);
     log.info('Job completed', { jobId: msg.jobId, type: job?.type, writeCount: msg.writes.length });
     publishRealtime('jobs');
     // Entity hints for the state this job's work just changed. The handler ran
@@ -301,7 +314,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
       error: errorMessage,
     });
     cleanupStagingDirs(msg.writes, msg.jobId);
-    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage);
+    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts);
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
   }
@@ -1133,9 +1146,12 @@ async function resetOrphanedJobs(): Promise<void> {
 
 export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<number> {
   const repos = getRepositories();
-  const count = await repos.backgroundJobs.resetStuckJobs(timeoutMinutes);
+  // A job the dispatcher still tracks has a live handler in the child: slow,
+  // not stuck. Sweeping it would re-dispatch it and run it twice (#412).
+  const inFlightIds = [...getState().inFlight.keys()];
+  const count = await repos.backgroundJobs.resetStuckJobs(timeoutMinutes, inFlightIds);
   if (count > 0) {
-    log.info('Reset stuck jobs', { count, timeoutMinutes });
+    log.info('Reset stuck jobs', { count, timeoutMinutes, inFlight: inFlightIds.length });
   }
   return count;
 }

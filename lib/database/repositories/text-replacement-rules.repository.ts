@@ -16,6 +16,9 @@ import {
   TextReplacementRuleInput,
 } from '@/lib/schemas/text-replacement.types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { runAtomicallyOnMainDb } from './main-db';
+import { documentToRow } from '../backends/sqlite/json-columns';
+import type { TypedQueryFilter } from '../interfaces';
 
 /**
  * Thrown when a create or update would produce a duplicate `(fromText,
@@ -88,7 +91,8 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
         const updateData = { ...data };
         delete updateData.id;
 
-        const existing = await this._findById(id);
+        // Strict: a failed read must not answer "no such rule" (a 404).
+        const existing = await this.findOneByFilterOrThrow({ id } as TypedQueryFilter<TextReplacementRule>);
         if (!existing) return null;
 
         const nextFromText = updateData.fromText ?? existing.fromText;
@@ -119,7 +123,10 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
   /**
    * Replace the entire rule list in one shot (used by the import path). Drops
    * everything currently stored and inserts the supplied rules. Conflicts
-   * within the input are detected before any writes happen.
+   * within the input are detected, and every new row is validated, before
+   * any writes happen; the delete and the inserts then run in one
+   * transaction, so a failure part-way leaves the old list as it was rather
+   * than half-replaced or doubled (#413).
    */
   async bulkReplace(rules: TextReplacementRuleInput[]): Promise<TextReplacementRule[]> {
     return this.safeQuery(
@@ -135,19 +142,34 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
           seen.set(key, true);
         }
 
-        const existing = await this._findAll();
-        for (const row of existing) {
-          await this._delete(row.id);
-        }
+        // Each rule a millisecond after the last, so the list reads back in
+        // the order given among rules that share a sortOrder.
+        const base = Date.now();
+        const created = rules.map((r, i) => {
+          const at = new Date(base + i).toISOString();
+          return this.validate({ ...r, id: this.generateId(), createdAt: at, updatedAt: at });
+        });
 
-        const created: TextReplacementRule[] = [];
-        for (const r of rules) {
-          const row = await this._create(r);
-          created.push(row);
-        }
+        // Ensures the table exists before the raw transaction.
+        await this.getCollection();
+        const before = runAtomicallyOnMainDb('Text replacement rules', (db) => {
+          const { count } = db
+            .prepare(`SELECT COUNT(*) AS count FROM "${this.collectionName}"`)
+            .get() as { count: number };
+          db.prepare(`DELETE FROM "${this.collectionName}"`).run();
+          for (const rule of created) {
+            const row = documentToRow(this.toPersistedRow(rule) as unknown as Record<string, unknown>);
+            const columns = Object.keys(row);
+            db.prepare(
+              `INSERT INTO "${this.collectionName}" (${columns.map((c) => `"${c}"`).join(', ')}) ` +
+                `VALUES (${columns.map(() => '?').join(', ')})`,
+            ).run(...Object.values(row));
+          }
+          return count;
+        });
 
         logger.info('Text replacement rules bulk-replaced', {
-          before: existing.length,
+          before,
           after: created.length,
         });
 
@@ -166,7 +188,10 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
     caseSensitive: boolean,
     excludeId: string | null,
   ): Promise<void> {
-    const all = await this._findAll();
+    // Strict: a failed read must not look like "no rule has this text" and
+    // let a duplicate in.
+    const all = await this.findByFilterOrThrow({} as TypedQueryFilter<TextReplacementRule>);
+    logger.debug('Checked text replacement rules for a conflict', { fromText, caseSensitive, rules: all.length });
     const conflict = all.find((row) => {
       if (excludeId && row.id === excludeId) return false;
       if (row.caseSensitive !== caseSensitive) return false;

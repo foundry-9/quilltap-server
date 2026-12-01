@@ -64,14 +64,23 @@ export async function executeDeleteAnnotationTool(
 
     const { message_index } = parsed;
 
-    // Attempt to delete the annotation
-    const deleted = await repos.conversationAnnotations.deleteAnnotation(
+    // Whether there is anything to delete is answered by a read, never by the
+    // delete's return: in the job child (an autonomous room's turn) the delete
+    // is only buffered and hands back the synthetic `undefined`, which read as
+    // "nothing found" for an annotation the batch then removed (#416).
+    const existing = await repos.conversationAnnotations.findByMessageIndex(
       context.chatId,
       message_index,
       context.characterName
     );
 
-    if (!deleted) {
+    if (!existing) {
+      logger.debug('Delete annotation tool found no annotation to remove', {
+        context: 'delete-annotation-handler',
+        chatId: context.chatId,
+        characterName: context.characterName,
+        messageIndex: message_index,
+      });
       return {
         success: false,
         message_index,
@@ -79,6 +88,20 @@ export async function executeDeleteAnnotationTool(
         error: 'No annotation found for this message.',
       };
     }
+
+    // The outcome is reported from the read above; the return is not consulted.
+    await repos.conversationAnnotations.deleteAnnotation(
+      context.chatId,
+      message_index,
+      context.characterName
+    );
+    logger.debug('Delete annotation tool removed the annotation it found', {
+      context: 'delete-annotation-handler',
+      chatId: context.chatId,
+      characterName: context.characterName,
+      messageIndex: message_index,
+      annotationId: existing.id,
+    });
 
     logger.info('Delete annotation tool completed', {
       context: 'delete-annotation-handler',

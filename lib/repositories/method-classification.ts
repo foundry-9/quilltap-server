@@ -186,8 +186,17 @@ export function classifyRepositoryMethod(repoKey: string, methodName: string): R
  * synchronously. If the proxy generates one ID for the synthetic return
  * but lets the parent's real `create` invent a *different* ID, the
  * subsequent update fails ("not found"). So when we generate the ID we
- * write it back into args[0] before buffering — the buffered write now
- * has the same ID the handler is using.
+ * write it into the options object (args[1]) before buffering — the
+ * buffered write now has the same ID the handler is using.
+ *
+ * Only a missing second argument or an options object is filled. A second
+ * argument of any other kind (`createBoundToStore`'s mount point id) is left
+ * exactly as the caller passed it, and no id is minted for the result: none
+ * could reach the parent's insert.
+ *
+ * Every other write — an update, a delete, an `openDocument` — returns
+ * `undefined`. A caller in the child must not branch on it; it reads first
+ * instead (`delete_annotation`, #416).
  */
 export function syntheticWriteResult(methodName: string, args: unknown[]): unknown {
   if (methodName.startsWith('create') && !methodName.startsWith('createBatch')) {
@@ -198,12 +207,18 @@ export function syntheticWriteResult(methodName: string, args: unknown[]): unkno
     // Inject the synthetic ID into args[1] so the parent's real `_create`
     // uses the same ID we just handed back to the caller.
     const data = (args[0] && typeof args[0] === 'object') ? args[0] as Record<string, unknown> : {};
-    const options = (args[1] && typeof args[1] === 'object') ? args[1] as Record<string, unknown> : {};
+    const now = new Date().toISOString();
+    const second = args[1];
+    if (second !== undefined && second !== null && (typeof second !== 'object' || Array.isArray(second))) {
+      // Not an options object: overwriting it with `{ id }` would buffer a
+      // different call from the one the caller made (#416).
+      return { createdAt: now, updatedAt: now, ...data };
+    }
+    const options = (second && typeof second === 'object') ? second as Record<string, unknown> : {};
     if (typeof options.id !== 'string') {
       options.id = (typeof data.id === 'string') ? data.id : crypto.randomUUID();
       args[1] = options;
     }
-    const now = new Date().toISOString();
     return { id: options.id, createdAt: now, updatedAt: now, ...data };
   }
   if (methodName.startsWith('upsert')) {

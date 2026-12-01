@@ -27,6 +27,7 @@ import { createRepositories, getRepositories } from '@/lib/database/repositories
 import {
   METHOD_OVERRIDES,
   classifyRepositoryMethod,
+  syntheticWriteResult,
 } from '@/lib/repositories/method-classification';
 import {
   __resetProxyCacheForTesting,
@@ -74,17 +75,19 @@ const PARENT_ONLY_ON_EVERY_REPOSITORY: Record<string, string> = {
 };
 
 /**
- * `create*` methods whose second argument is not free for the buffering
- * proxy to fill. `syntheticWriteResult` writes `{ id }` into `args[1]` of every
- * buffered `create*` (bar `createBatch*`) so the parent's insert uses the id
- * the caller was handed; here that would land on something else, or on
- * nothing. A new entry says why the method is safe as it stands, or where it
- * runs.
+ * `create*` methods whose second argument is not an options object the
+ * buffering proxy can fill. `syntheticWriteResult` writes `{ id }` into an
+ * absent or object `args[1]` of a buffered `create*` (bar `createBatch*`) so
+ * the parent's insert uses the id the caller was handed. A second argument of
+ * another kind is left alone (#416), but then no id the caller is handed can
+ * reach the insert; an object one the method ignores, or overrides, gets the
+ * same result. A new entry says why the method is safe as it stands, or where
+ * it runs.
  */
 const CREATE_SECOND_ARGUMENT_EXCEPTIONS: Record<string, string> = {
-  'characters.createBoundToStore': 'second argument is the mount point id; restore only, in the parent',
-  'projects.createBoundToStore': 'second argument is the mount point id; restore only, in the parent',
-  'groups.createBoundToStore': 'second argument is the mount point id; restore only, in the parent',
+  'characters.createBoundToStore': 'second argument is the mount point id, left alone in the child, where no id can reach the insert; restore only, in the parent',
+  'projects.createBoundToStore': 'second argument is the mount point id, left alone in the child, where no id can reach the insert; restore only, in the parent',
+  'groups.createBoundToStore': 'second argument is the mount point id, left alone in the child, where no id can reach the insert; restore only, in the parent',
   'connections.createApiKey': 'takes the row alone and mints its own id; API-key routes only, in the parent',
   'docMountBlobs.create': 'takes one input object and ignores a second argument; linkBlobContent mints the ids',
   'memoryExtractionCursors.create': 'derives its id from (chat, pass), and a filled-in id would replace it; jobs move cursors with setCursor',
@@ -328,5 +331,33 @@ describe('buffered create shape', () => {
   it('keeps the exception list to methods that exist', () => {
     const missing = Object.keys(CREATE_SECOND_ARGUMENT_EXCEPTIONS).filter((fqn) => !byFqn.has(fqn));
     expect(missing).toEqual([]);
+  });
+
+  describe('syntheticWriteResult', () => {
+    it('writes the id it hands back into an options object, or supplies one', () => {
+      const withOptions: unknown[] = [{ name: 'Lore' }, { skipValidation: true }];
+      const made = syntheticWriteResult('create', withOptions) as { id: string };
+      expect(withOptions[1]).toEqual({ skipValidation: true, id: made.id });
+
+      const without: unknown[] = [{ name: 'Lore' }];
+      const minted = syntheticWriteResult('create', without) as { id: string };
+      expect(without[1]).toEqual({ id: minted.id });
+    });
+
+    it('leaves a second argument that is not an options object exactly as given (#416)', () => {
+      // createBoundToStore(data, mountPointId, options): overwriting the mount
+      // point id with `{ id }` would have buffered a different call.
+      const args: unknown[] = [{ name: 'Ada' }, 'mount-1', { id: 'char-1' }];
+      const result = syntheticWriteResult('createBoundToStore', args) as Record<string, unknown>;
+      expect(args).toEqual([{ name: 'Ada' }, 'mount-1', { id: 'char-1' }]);
+      // No id is minted: none the caller saw could reach the parent's insert.
+      expect(result.id).toBeUndefined();
+      expect(result.name).toBe('Ada');
+    });
+
+    it('returns nothing for a write that is neither a create nor an upsert', () => {
+      expect(syntheticWriteResult('deleteAnnotation', ['chat-1', 3, 'Ada'])).toBeUndefined();
+      expect(syntheticWriteResult('openDocument', ['chat-1', { filePath: 'a.md', scope: 'general' }])).toBeUndefined();
+    });
   });
 });

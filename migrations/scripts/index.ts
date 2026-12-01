@@ -497,6 +497,10 @@ import { addCalliopeThemeDraftFieldMigration } from './add-calliope-theme-draft-
 import { addFileGenerationModerationColumnMigration } from './add-file-generation-moderation-column-v1';
 // Dynamic backgrounds: chat_settings.dynamicBackgrounds (the page-background collage)
 import { addDynamicBackgroundsSettingsFieldMigration } from './add-dynamic-backgrounds-settings-field-v1';
+// Provider models: one row per (provider, modelType, modelId, baseUrl), unique-indexed (#414)
+import { collapseDuplicateProviderModelsMigration } from './collapse-duplicate-provider-models-v1';
+// Chat documents: one row per document per chat, the store compared through COALESCE (#414)
+import { collapseDuplicateChatDocumentsMigration } from './collapse-duplicate-chat-documents-v1';
 
 /**
  * All available migrations.
@@ -1028,6 +1032,10 @@ export const migrations: Migration[] = [
   addAutonomousRunSpendMigration,
   // Chat settings: the timezone column the instance default time zone never had
   addChatSettingsTimezoneMigration,
+  // Provider models: duplicates collapsed, then a unique index on the model key (#414)
+  collapseDuplicateProviderModelsMigration,
+  // Chat documents: duplicates collapsed, then the store compared through COALESCE (#414)
+  collapseDuplicateChatDocumentsMigration,
 ];
 
 export {
@@ -1513,5 +1521,7 @@ export {
   dropChatSettingsSidebarWidthMigration,
   addAutonomousRunSpendMigration,
   addChatSettingsTimezoneMigration,
+  collapseDuplicateProviderModelsMigration,
+  collapseDuplicateChatDocumentsMigration,
 };
 

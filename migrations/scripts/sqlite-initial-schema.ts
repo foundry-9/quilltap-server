@@ -148,7 +148,10 @@ export const SQLITE_TABLES = [
     )`,
     indexes: [
       `CREATE INDEX IF NOT EXISTS "idx_chat_documents_chatId" ON "chat_documents" ("chatId")`,
-      `CREATE UNIQUE INDEX IF NOT EXISTS "idx_chat_documents_unique" ON "chat_documents" ("chatId", "filePath", "scope", "mountPoint")`,
+      // One row per document per chat. COALESCE because the project and
+      // general scopes carry no store, and SQLite treats NULLs as distinct
+      // (collapse-duplicate-chat-documents-v1 replaced the old index, #414).
+      `CREATE UNIQUE INDEX IF NOT EXISTS "idx_chat_documents_identity" ON "chat_documents" ("chatId", "filePath", "scope", COALESCE("mountPoint", ''))`,
     ],
   },
   // Terminal sessions (in-chat terminal feature: session metadata and transcripts)
@@ -590,6 +593,9 @@ export const SQLITE_TABLES = [
     indexes: [
       `CREATE INDEX IF NOT EXISTS "idx_provider_models_provider" ON "provider_models" ("provider")`,
       `CREATE INDEX IF NOT EXISTS "idx_provider_models_modelType" ON "provider_models" ("modelType")`,
+      // One row per model key; a missing base URL is its own key
+      // (collapse-duplicate-provider-models-v1, #414).
+      `CREATE UNIQUE INDEX IF NOT EXISTS "idx_provider_models_identity" ON "provider_models" ("provider", "modelType", "modelId", COALESCE("baseUrl", ''))`,
     ],
   },
   // Projects

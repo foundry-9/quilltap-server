@@ -90,7 +90,7 @@ function newJob(repo: BackgroundJobsRepository, overrides: Record<string, unknow
 describe('finished jobs are reaped (#194)', () => {
   it('every path to DEAD stamps completedAt, so the reaper takes the row', async () => {
     const repo = new BackgroundJobsRepository();
-    const exhausted = await newJob(repo, { attempts: 3 });
+    const exhausted = await newJob(repo, { attempts: 3, status: 'PROCESSING' });
     const cancelled = await newJob(repo);
 
     await repo.markFailed(exhausted.id, 'boom');
@@ -113,7 +113,7 @@ describe('finished jobs are reaped (#194)', () => {
     const pending = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e1' } });
     const processing = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e2' } });
     await repo.update(processing.id, { status: 'PROCESSING' });
-    const finished = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e3' } });
+    const finished = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e3' }, status: 'PROCESSING' });
     await repo.markCompleted(finished.id);
     const otherType = await newJob(repo);
 
@@ -130,7 +130,7 @@ describe('finished jobs are reaped (#194)', () => {
 
   it('a retry is not finished: FAILED with attempts left keeps completedAt null', async () => {
     const repo = new BackgroundJobsRepository();
-    const job = await newJob(repo, { attempts: 1 });
+    const job = await newJob(repo, { attempts: 1, status: 'PROCESSING' });
     await repo.markFailed(job.id, 'transient');
     const after = await repo.findById(job.id);
     expect(after?.status).toBe('FAILED');

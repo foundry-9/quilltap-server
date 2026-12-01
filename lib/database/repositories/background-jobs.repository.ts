@@ -39,6 +39,19 @@ export interface QueueStats {
 export const USER_JOBS_DEFAULT_LIMIT = 100;
 
 /**
+ * Filter for a job the caller still owns: PROCESSING and, when the claimed
+ * attempt is known, still on it. The compare-and-set behind `markCompleted`
+ * and `markFailed`.
+ */
+function claimedFilter(id: string, attempts?: number): TypedQueryFilter<BackgroundJob> {
+  return {
+    id,
+    status: 'PROCESSING',
+    ...(attempts !== undefined ? { attempts } : {}),
+  } as TypedQueryFilter<BackgroundJob>;
+}
+
+/**
  * Background Jobs Repository
  * Implements CRUD operations and queue-specific methods for background jobs.
  */
@@ -436,22 +449,30 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * Mark a job as completed
+   * Mark a job as completed.
+   *
+   * Compare-and-set: the row must still be PROCESSING and, when `attempts` is
+   * given (the value the dispatcher claimed), still on that attempt. A stale
+   * attempt's completion — the row was swept and re-claimed meanwhile — finds
+   * no match and changes nothing.
    */
-  async markCompleted(id: string): Promise<BackgroundJob | null> {
+  async markCompleted(id: string, attempts?: number): Promise<BackgroundJob | null> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
 
         const updated = await collection.findOneAndUpdate(
-          { id },
+          claimedFilter(id, attempts),
           { $set: { status: 'COMPLETED', completedAt: now, updatedAt: now } },
           { returnDocument: 'after' }
         );
 
         if (!updated) {
-          logger.warn('Background job not found for completion', { jobId: id });
+          logger.warn('Background job not PROCESSING on the claimed attempt; completion ignored', {
+            jobId: id,
+            attempts,
+          });
           return null;
         }
 
@@ -465,20 +486,27 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * Mark a job as failed with retry scheduling
+   * Mark a job as failed with retry scheduling.
+   *
+   * Compare-and-set like {@link markCompleted}: only a row still PROCESSING
+   * on the claimed `attempts` (when given) is changed.
    */
-  async markFailed(id: string, errorMessage: string): Promise<BackgroundJob | null> {
+  async markFailed(id: string, errorMessage: string, attempts?: number): Promise<BackgroundJob | null> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
 
         // First get the current job to check attempts
-        const currentJob = await this.findById(id);
-        if (!currentJob) {
-          logger.warn('Background job not found for failure marking', { jobId: id });
+        const currentRaw = await collection.findOne(claimedFilter(id, attempts));
+        if (!currentRaw) {
+          logger.warn('Background job not PROCESSING on the claimed attempt; failure ignored', {
+            jobId: id,
+            attempts,
+          });
           return null;
         }
+        const currentJob = this.validate(currentRaw);
 
         // Calculate next retry time with exponential backoff
         // 30s, 60s, 120s, 240s (capped at 5 minutes)
@@ -489,7 +517,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         const newStatus = currentJob.attempts >= currentJob.maxAttempts ? 'DEAD' : 'FAILED';
 
         const updated = await collection.findOneAndUpdate(
-          { id },
+          claimedFilter(id, currentJob.attempts),
           {
             $set: {
               status: newStatus,
@@ -895,29 +923,35 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
    * attempts left goes back to FAILED for a retry; one at its last attempt
    * goes to DEAD (stamped finished, so the reaper takes it) — FAILED at max
    * attempts is never claimed again and never reaped.
+   *
+   * `excludeIds` are the jobs the dispatcher still has in flight: a job whose
+   * handler is alive is slow, not stuck, and must not be re-dispatched.
    */
-  async resetStuckJobs(timeoutMinutes: number = 10): Promise<number> {
+  async resetStuckJobs(timeoutMinutes: number = 10, excludeIds: readonly string[] = []): Promise<number> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
         const cutoff = new Date(Date.now() - timeoutMinutes * 60 * 1000).toISOString();
         const now = this.getCurrentTimestamp();
         const lastError = `Timed out after ${timeoutMinutes} minutes`;
+        const notInFlight = excludeIds.length > 0 ? { id: { $nin: [...excludeIds] } } : {};
 
         const dead = await collection.updateMany(
           {
             status: 'PROCESSING',
             startedAt: { $lt: cutoff },
+            ...notInFlight,
             $expr: { $gte: ['$attempts', '$maxAttempts'] },
-          },
+          } as TypedQueryFilter<BackgroundJob>,
           { $set: { status: 'DEAD', lastError, updatedAt: now, completedAt: now } }
         );
         const retry = await collection.updateMany(
           {
             status: 'PROCESSING',
             startedAt: { $lt: cutoff },
+            ...notInFlight,
             $expr: { $lt: ['$attempts', '$maxAttempts'] },
-          },
+          } as TypedQueryFilter<BackgroundJob>,
           { $set: { status: 'FAILED', lastError, updatedAt: now } }
         );
 
@@ -926,6 +960,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
           logger.warn('Reset stuck processing jobs', {
             failedForRetry: retry.modifiedCount,
             dead: dead.modifiedCount,
+            skippedInFlight: excludeIds.length,
           });
         }
         return count;

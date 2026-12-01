@@ -102,6 +102,11 @@ export interface ChildWritePayload {
 export interface ChildJobResultMessage {
   type: 'job-result';
   jobId: string;
+  /**
+   * The `attempts` value the dispatched job carried. Optional: when absent the
+   * parent uses the attempt it tracked in flight.
+   */
+  attempts?: number;
   ok: boolean;
   writes: ChildWritePayload[];
   /**

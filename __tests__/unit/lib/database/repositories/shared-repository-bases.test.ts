@@ -36,30 +36,32 @@ function stub<T extends object>(repo: T, names: string[]): Stubbed {
   return mocks
 }
 
-const PRIMITIVES = ['findOneByFilter', 'findByFilter', '_create', '_update', '_delete', 'updateMany', 'deleteMany']
+const PRIMITIVES = ['findOneByFilter', 'findOneByFilterOrThrow', 'findByFilter', '_create', '_update', '_delete', 'updateMany', 'deleteMany']
 
 describe('DefaultableProfileRepository', () => {
   beforeEach(() => jest.clearAllMocks())
 
+  // The finder each binding reads through: image profiles rethrow a failed
+  // read, so they read strictly; embedding profiles answer null (#413).
   describe.each([
-    ['image profile', () => new ImageProfilesRepository()],
-    ['embedding profile', () => new EmbeddingProfilesRepository()],
-  ] as const)('%s binding', (noun, make) => {
+    ['image profile', () => new ImageProfilesRepository(), 'findOneByFilterOrThrow'],
+    ['embedding profile', () => new EmbeddingProfilesRepository(), 'findOneByFilter'],
+  ] as const)('%s binding', (noun, make, finder) => {
     it('finds by name and by default with the user in the filter', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
-      db.findOneByFilter.mockResolvedValue({ id: 'p1' })
+      db[finder].mockResolvedValue({ id: 'p1' })
 
       expect(await repo.findByName('u1', 'Mine')).toEqual({ id: 'p1' })
-      expect(db.findOneByFilter).toHaveBeenLastCalledWith({ userId: 'u1', name: 'Mine' })
+      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', name: 'Mine' })
 
       expect(await repo.findDefault('u1')).toEqual({ id: 'p1' })
-      expect(db.findOneByFilter).toHaveBeenLastCalledWith({ userId: 'u1', isDefault: true })
+      expect(db[finder]).toHaveBeenLastCalledWith({ userId: 'u1', isDefault: true })
     })
 
     it('answers null when nothing matches', async () => {
       const repo = make()
-      stub(repo, PRIMITIVES).findOneByFilter.mockResolvedValue(undefined)
+      stub(repo, PRIMITIVES)[finder].mockResolvedValue(undefined)
       expect(await repo.findByName('u1', 'Nobody')).toBeNull()
       expect(await repo.findDefault('u1')).toBeNull()
     })
@@ -104,7 +106,7 @@ describe('DefaultableProfileRepository', () => {
 
   it('image profile finders rethrow a failed read', async () => {
     const repo = new ImageProfilesRepository()
-    stub(repo, PRIMITIVES).findOneByFilter.mockRejectedValue(new Error('disk'))
+    stub(repo, PRIMITIVES).findOneByFilterOrThrow.mockRejectedValue(new Error('disk'))
     await expect(repo.findByName('u1', 'Mine')).rejects.toThrow()
     await expect(repo.findDefault('u1')).rejects.toThrow()
   })

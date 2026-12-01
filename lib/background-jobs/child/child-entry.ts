@@ -21,12 +21,12 @@ import { getHandler } from '../handlers';
 import { runWithJobScope, flushPendingWrites, takeJobResult, getChildRepositoriesProxy } from './child-repositories-proxy';
 import {
   ParentToChildMessage,
-  ChildJobResultMessage,
   ChildShutdownAckMessage,
   ChildStatusMessage,
   isParentToChildMessage,
 } from '../ipc-types';
 import { handleHostRpcResponse } from './host-rpc-client';
+import { buildJobResultMessage } from './job-result-message';
 import { startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
 import { runAttributedToJob } from '../activity-registry';
@@ -182,7 +182,7 @@ async function runJob(job: BackgroundJob): Promise<void> {
   if (state.shuttingDown) {
     // Parent should not be sending jobs after a shutdown was requested,
     // but if it does, surface a failure rather than silently dropping.
-    sendJobResult(job.id, false, [], 'Child is shutting down');
+    sendJobResult(job, false, [], 'Child is shutting down');
     return;
   }
 
@@ -200,14 +200,14 @@ async function runJob(job: BackgroundJob): Promise<void> {
       // and mirrors up to the parent.
       await runAttributedToJob(activityKindForJobType(job.type), () => handler(job));
       const writes = flushPendingWrites();
-      sendJobResult(job.id, true, writes, undefined, undefined, takeJobResult());
+      sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
     });
     state.completedSinceLastStatus++;
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     const stack = err instanceof Error ? err.stack : undefined;
     log.warn('Job handler threw', { jobId: job.id, type: job.type, error: errorMessage });
-    sendJobResult(job.id, false, [], errorMessage, stack);
+    sendJobResult(job, false, [], errorMessage, stack);
     state.failedSinceLastStatus++;
   } finally {
     state.inFlight--;
@@ -217,22 +217,26 @@ async function runJob(job: BackgroundJob): Promise<void> {
   }
 }
 
+/**
+ * Send `job`'s result to the parent. The message echoes the attempt the job
+ * was dispatched with, so the parent can tell a stale attempt's result from
+ * the live one's (#412).
+ */
 function sendJobResult(
-  jobId: string,
+  job: BackgroundJob,
   ok: boolean,
   writes: ReturnType<typeof flushPendingWrites>,
   errorMessage?: string,
   stack?: string,
   result?: unknown,
 ): void {
-  const msg: ChildJobResultMessage = {
-    type: 'job-result',
-    jobId,
+  const msg = buildJobResultMessage(job, {
     ok,
     writes,
-    ...(result !== undefined ? { result } : {}),
+    result,
     ...(errorMessage ? { error: { message: errorMessage, stack } } : {}),
-  };
+  });
+  log.debug('Sending job result', { jobId: job.id, attempts: job.attempts, ok, writes: writes.length });
   trySend(msg);
 }
 

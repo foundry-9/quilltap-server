@@ -15,6 +15,7 @@ import {
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
+import { logger } from '@/lib/logger';
 
 /**
  * Conversation Annotations Repository
@@ -75,38 +76,30 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
   /**
    * Insert or update an annotation.
    * Uses the unique constraint on chatId+messageIndex+characterName.
-   * If an existing annotation is found, it is updated; otherwise a new one is created.
+   * If an existing annotation is found, it is updated; otherwise a new one is
+   * created. The read is strict and a lost race on the constraint resolves
+   * to the winning row (#414).
    *
    * @param input The annotation input data
    * @returns Promise<ConversationAnnotation> The created or updated annotation
    */
   async upsert(input: ConversationAnnotationInput): Promise<ConversationAnnotation> {
-    return this.safeQuery(
-      async () => {
-        const existing = await this.findOneByFilter({
-          chatId: input.chatId,
-          messageIndex: input.messageIndex,
-          characterName: input.characterName,
-        } as TypedQueryFilter<ConversationAnnotation>);
-
-        if (existing) {
-
-          const updated = await this._update(existing.id, {
-            content: input.content,
-            sourceMessageId: input.sourceMessageId,
-          } as Partial<ConversationAnnotation>);
-
-          if (!updated) {
-            throw new Error(`Failed to update annotation ${existing.id}`);
-          }
-          return updated;
-        }
-
-        return this._create(input as Omit<ConversationAnnotation, 'id' | 'createdAt' | 'updatedAt'>);
-      },
-      'Error upserting conversation annotation',
-      { chatId: input.chatId, messageIndex: input.messageIndex, characterName: input.characterName }
-    );
+    const { row, created } = await this.upsertByKey({
+      key: { chatId: input.chatId, messageIndex: input.messageIndex, characterName: input.characterName },
+      create: () => input as Omit<ConversationAnnotation, 'id' | 'createdAt' | 'updatedAt'>,
+      update: () => ({
+        content: input.content,
+        sourceMessageId: input.sourceMessageId,
+      } as Partial<ConversationAnnotation>),
+    });
+    logger.debug('Conversation annotation saved', {
+      chatId: input.chatId,
+      messageIndex: input.messageIndex,
+      characterName: input.characterName,
+      annotationId: row.id,
+      created,
+    });
+    return row;
   }
 
   /**

@@ -38,7 +38,7 @@ Child → parent:
 
 | Type | Payload | Purpose |
 |------|---------|---------|
-| `job-result` | `{ id, ok, writes, result?, error? }` | Job finished; `writes` is the batched list of repository write calls accumulated during the handler run (`{ method, args }[]`); `result` is whatever the handler handed back with `setJobResult` (the maintenance job's summary), read by the commit hooks only after the batch lands |
+| `job-result` | `{ jobId, attempts, ok, writes, result?, error? }` | Job finished; `attempts` echoes the attempt the job was dispatched with, so the parent can tell a stale attempt's result (one that outlived a requeue) from the live one's and the repository can compare-and-set on it (#412) — every result is built by `buildJobResultMessage` (`child/job-result-message.ts`); `writes` is the batched list of repository write calls accumulated during the handler run (`{ method, args }[]`); `result` is whatever the handler handed back with `setJobResult` (the maintenance job's summary), read by the commit hooks only after the batch lands |
 | `log` | `{ record }` | Forwards a log record to the parent's file transport (single writer; no rotation races) |
 | `status` | `{ inFlight, completedSinceLast, ... }` | Periodic snapshot for `getProcessorStatus()` |
 | `activity` | `{ kind, delta }` | Fire-and-forget mirror of an in-flight activity span (`lib/background-jobs/activity-registry.ts`) so the toolbar chips cover inline work done *inside* a job handler — a Concierge classification during scene tracking, an embedding minted mid-handler. `delta` is `1`/`-1` for the live count or `'blip'` for a completed span. The parent keeps this mirror separate from its own counts and zeroes it whenever the child exits, so an unpaired delta from a crash self-heals. A handler is attributed to its *own* kind without a count (the job row already is the count), so same-kind work inside collapses rather than double-counting. |
@@ -51,7 +51,7 @@ Child → parent:
 1. Parent's claim loop calls `repos.backgroundJobs.claimNextJob()` against its RW connection.
 2. Parent posts `{ type: 'job', ... }` to the child.
 3. Child runs the handler. The handler imports `getRepositories()`, which returns a proxy in the child runtime: read methods hit the readonly DB directly; write methods append `{ method, args }` to a per-job buffer in `AsyncLocalStorage` and return a synthetic result synchronously.
-4. Child posts `{ type: 'job-result', ok, writes }` when the handler resolves.
+4. Child posts `{ type: 'job-result', jobId, attempts, ok, writes }` when the handler resolves.
 5. Parent applies the batch, **partitioned by target database** (see [Per-database partitioned apply](#per-database-partitioned-apply) below), then marks the job COMPLETED. If a partition the job depends on throws, the parent marks FAILED with the error and lets the existing retry policy in `lib/database/repositories/background-jobs.repository.ts` handle requeueing.
 
 ## Concurrency
@@ -84,6 +84,8 @@ A FAILED job keeps its priority and returns to its lane when its backoff expires
 ## Batched writes and read-your-writes
 
 Writes are batched at job end. The proxy resolves write calls immediately with **client-generated IDs** (string UUIDs via `crypto.randomUUID()`, matching the existing schema convention — every Quilltap table uses string UUIDs). Subsequent reads inside the same handler cannot see those uncommitted rows. If a handler genuinely needs read-your-writes within a single job, the handler must be restructured to compute everything from in-memory state before flushing.
+
+**What a buffered write returns.** `syntheticWriteResult` (`lib/repositories/method-classification.ts`) answers a `create*` with an echo of its data and the id the proxy minted into its options (the second argument), an `upsert*` with an echo, and every other write with `undefined`. A `create*` whose second argument is not an options object (`createBoundToStore`'s mount point id) is left alone and gets no minted id, rather than having that argument overwritten (#416). So a handler reachable from a job never decides anything on a write's return: it reads first and reports from the read, as `delete_annotation` does with `findByMessageIndex` (#416). `__tests__/unit/lib/repositories/job-write-return-chokepoint.test.ts` parses `lib/tools/handlers/` and `lib/background-jobs/handlers/` and fails when the return of a repository write other than a `create*` / `upsert*` feeds a condition, directly or through a variable.
 
 One table gets genuine read-your-writes: a character's equipped outfit. Each buffered `wardrobeWear.commitEquippedOutfit` records its `nextSlots` in a per-job overlay keyed `chatId:characterId`, and `chats.getEquippedOutfitForCharacter` answers from that overlay before the snapshot. Without it, two outfit changes in one autonomous turn computed from the same stale baseline and the parent's whole-slot replay kept only the last (bug 179). The overlay dies with the job scope; the parent still replays every commit against the true prior state, so the wear ledger is unaffected. The outfit history follows the same rule: `wardrobeHistory.settle` is a write override, buffered whole and replayed in the parent *after* the turn's `commitEquippedOutfit`, so its read of the live slots sees the turn's final state; `findEntries` in the child answers from the snapshot.
 

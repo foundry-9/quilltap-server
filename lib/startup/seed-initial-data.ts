@@ -62,6 +62,18 @@ export async function seedInitialData(): Promise<void> {
       });
     }
 
+    // Built-in prompt templates: reconcile once per process, after the
+    // system-prompt registry was initialized by plugin startup. Reads of the
+    // repository no longer seed; plugin install/uninstall re-seed explicitly.
+    try {
+      await repos.promptTemplates.seedSamplePrompts();
+    } catch (promptError) {
+      logger.error('Failed to seed built-in prompt templates', {
+        context,
+        error: promptError instanceof Error ? promptError.message : String(promptError),
+      });
+    }
+
     // Is this actually a first startup? Probe with countOrThrow, never with a
     // find: the find* family returns [] on *any* failure, so a database that
     // is merely unreachable (another instance holding the instance lock, a

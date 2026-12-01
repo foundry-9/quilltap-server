@@ -9,7 +9,7 @@
 
 import { logger } from '@/lib/logger';
 import { ProviderModelSchema, type ProviderModel, type ModelType } from '@/lib/schemas/types';
-import { AbstractBaseRepository } from './base.repository';
+import { AbstractBaseRepository, type UpsertByKeyResult } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
@@ -45,65 +45,35 @@ export class ProviderModelsRepository extends AbstractBaseRepository<ProviderMod
   }
 
   /**
-   * Find a specific model by provider, modelId, and model type
+   * Find a specific model by its key: provider, model id, model type and base
+   * URL. The base URL is part of the key — a model fetched from a local
+   * server's address is a different row from the same model id fetched
+   * without one — so a missing base URL matches only a row stored without
+   * one, never any row of that model id (#414).
    */
   async findByProviderAndModelId(
     provider: string,
     modelId: string,
     modelType: ModelType = 'chat',
-    baseUrl?: string
+    baseUrl?: string | null
   ): Promise<ProviderModel | null> {
+    const key = modelKey(provider, modelId, modelType, baseUrl);
     return this.safeQuery(
-      async () => {
-        const query: Record<string, unknown> = { provider, modelId, modelType };
-        if (baseUrl) {
-          query.baseUrl = baseUrl;
-        }
-
-        const model = await this.findOneByFilter(query as TypedQueryFilter<ProviderModel>);
-
-        if (!model) {
-          return null;
-        }
-        return model;
-      },
+      async () => (await this.findOneByFilter(key as TypedQueryFilter<ProviderModel>)) ?? null,
       'Error finding provider model by provider and modelId',
-      { provider, modelId, modelType, baseUrl },
+      key,
       null
     );
   }
 
   /**
-   * Upsert a model (create or update based on provider + modelType + modelId + baseUrl)
+   * Upsert a model by its key (provider + modelType + modelId + baseUrl). An
+   * empty base URL is stored as none, the way the unique index compares it.
    */
   async upsertModel(
     data: Omit<ProviderModel, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<ProviderModel> {
-    return this.safeQuery(
-      async () => {
-        // Check if model exists
-        // Convert null to undefined for the baseUrl parameter
-        const existing = await this.findByProviderAndModelId(
-          data.provider,
-          data.modelId,
-          data.modelType ?? 'chat',
-          data.baseUrl ?? undefined
-        );
-
-        if (existing) {
-          const updated = await this.update(existing.id, data);
-          if (!updated) {
-            throw new Error('Failed to update existing provider model');
-          }
-          return updated;
-        }
-
-        // Create new model
-        return await this.create(data);
-      },
-      'Error upserting provider model',
-      { provider: data.provider, modelId: data.modelId, modelType: data.modelType, baseUrl: data.baseUrl }
-    );
+    return (await this.upsertModelByKey(data)).row;
   }
 
   /**
@@ -122,61 +92,67 @@ export class ProviderModelsRepository extends AbstractBaseRepository<ProviderMod
     modelType: ModelType = 'chat',
     baseUrl?: string
   ): Promise<{ created: number; updated: number }> {
-    return this.safeQuery(
-      async () => {
-        let created = 0;
-        let updated = 0;
+    let created = 0;
+    let updated = 0;
 
-        for (const modelData of models) {
-          try {
-            const existingBefore = await this.findByProviderAndModelId(
-              provider,
-              modelData.modelId,
-              modelType,
-              baseUrl
-            );
-
-            await this.upsertModel({
-              provider,
-              modelId: modelData.modelId,
-              modelType,
-              displayName: modelData.displayName || modelData.modelId,
-              baseUrl: baseUrl || null,
-              contextWindow: modelData.contextWindow || null,
-              maxOutputTokens: modelData.maxOutputTokens || null,
-              deprecated: modelData.deprecated || false,
-              experimental: modelData.experimental || false,
-            });
-
-            // Determine if it was created or updated
-            if (existingBefore) {
-              updated++;
-            } else {
-              created++;
-            }
-          } catch (modelError) {
-            logger.warn('Failed to upsert individual model', {
-              provider,
-              modelId: modelData.modelId,
-              modelType,
-              error: modelError instanceof Error ? modelError.message : String(modelError),
-            });
-          }
-        }
-
-        logger.info('Bulk upsert completed for provider', {
+    for (const modelData of models) {
+      try {
+        const result = await this.upsertModelByKey({
           provider,
+          modelId: modelData.modelId,
           modelType,
-          baseUrl,
-          totalModels: models.length,
-          created,
-          updated,
+          displayName: modelData.displayName || modelData.modelId,
+          baseUrl: baseUrl || null,
+          contextWindow: modelData.contextWindow || null,
+          maxOutputTokens: modelData.maxOutputTokens || null,
+          deprecated: modelData.deprecated || false,
+          experimental: modelData.experimental || false,
         });
+        if (result.created) {
+          created++;
+        } else {
+          updated++;
+        }
+      } catch (modelError) {
+        logger.warn('Failed to upsert individual model', {
+          provider,
+          modelId: modelData.modelId,
+          modelType,
+          error: modelError instanceof Error ? modelError.message : String(modelError),
+        });
+      }
+    }
 
-        return { created, updated };
-      },
-      'Error bulk upserting models for provider',
-      { provider, modelType, baseUrl, modelCount: models.length }
-    );
+    logger.info('Bulk upsert completed for provider', {
+      provider,
+      modelType,
+      baseUrl,
+      totalModels: models.length,
+      created,
+      updated,
+    });
+
+    return { created, updated };
   }
+
+  /** The upsert behind both public entry points, saying whether it created the row. */
+  private async upsertModelByKey(
+    data: Omit<ProviderModel, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<UpsertByKeyResult<ProviderModel>> {
+    const key = modelKey(data.provider, data.modelId, data.modelType ?? 'chat', data.baseUrl);
+    const row = { ...data, modelType: key.modelType, baseUrl: key.baseUrl };
+    return this.upsertByKey({
+      key,
+      create: () => row,
+      update: () => row,
+    });
+  }
+}
+
+/**
+ * A model's key as the unique index compares it: provider, model type, model
+ * id and base URL, with an empty or missing base URL as none.
+ */
+function modelKey(provider: string, modelId: string, modelType: ModelType, baseUrl?: string | null) {
+  return { provider, modelType, modelId, baseUrl: baseUrl || null };
 }

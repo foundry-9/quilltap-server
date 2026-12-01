@@ -8,6 +8,7 @@
 
 import { PluginConfig, PluginConfigSchema } from '@/lib/schemas/types';
 import { UserOwnedBaseRepository } from './base.repository';
+import { logger } from '@/lib/logger';
 
 /**
  * Plugin Configuration Repository
@@ -37,7 +38,9 @@ export class PluginConfigRepository extends UserOwnedBaseRepository<PluginConfig
   }
 
   /**
-   * Update config for a user/plugin combination (creates if not exists)
+   * Update config for a user/plugin combination (creates if not exists).
+   * One row per (userId, pluginName): the read is strict and a lost race on
+   * the unique constraint resolves to the winning row (#414).
    * @param userId The user ID
    * @param pluginName The plugin name
    * @param config The configuration values to set
@@ -52,28 +55,21 @@ export class PluginConfigRepository extends UserOwnedBaseRepository<PluginConfig
     config: Record<string, unknown>,
     enabled?: boolean
   ): Promise<PluginConfig> {
-    const existing = await this.findByUserAndPlugin(userId, pluginName);
-
-    if (existing) {
-      // Merge the new config with existing config
-      const mergedConfig = {
-        ...existing.config,
-        ...config,
-      };
-      const updated = await this.update(existing.id, {
-        config: mergedConfig,
+    const { row, created } = await this.upsertByKey({
+      key: { userId, pluginName },
+      create: () => ({
+        userId,
+        pluginName,
+        config,
         ...(enabled !== undefined && { enabled }),
-      });
-      if (!updated) {
-        throw new Error(`Failed to update plugin config for ${pluginName}`);
-      }
-      return updated;
-    }
-    return this.create({
-      userId,
-      pluginName,
-      config,
-      ...(enabled !== undefined && { enabled }),
+      }),
+      // Merge the new config over the stored one.
+      update: (existing) => ({
+        config: { ...existing.config, ...config },
+        ...(enabled !== undefined && { enabled }),
+      }),
     });
+    logger.debug('Plugin config saved', { userId, pluginName, configId: row.id, created });
+    return row;
   }
 }

@@ -247,6 +247,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   /**
    * Find memories for a character with pagination support.
    * Returns a page of memories and the total count matching the filter.
+   * With no `limit` the page is every matching row from `offset` on, under
+   * the same filter and sort.
    *
    * @param characterId The character ID
    * @param options Pagination, sorting, and filtering options
@@ -255,7 +257,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   async findByCharacterIdPaginated(
     characterId: string,
     options: {
-      limit: number
+      /** Page size; omitted returns every matching row from `offset` on. */
+      limit?: number
       offset: number
       sortBy?: string
       sortOrder?: 'asc' | 'desc'
@@ -294,9 +297,13 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         if (!search) {
           // No search term: SQL counts and pages, so a page reads only its own rows.
           const totalCount = await this.count(filter);
-          const memories = limit > 0
-            ? await this.findByFilter(filter, { sort, limit, skip: offset })
-            : [];
+          let memories: Memory[];
+          if (limit === undefined) {
+            const all = await this.findByFilter(filter, { sort });
+            memories = offset > 0 ? all.slice(offset) : all;
+          } else {
+            memories = limit > 0 ? await this.findByFilter(filter, { sort, limit, skip: offset }) : [];
+          }
           logger.debug('Paged memories in SQL', { characterId, limit, offset, totalCount, returned: memories.length });
           return { memories, totalCount };
         }
@@ -311,7 +318,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         );
 
         const totalCount = allMatching.length;
-        const memories = allMatching.slice(offset, offset + limit);
+        const memories = allMatching.slice(offset, limit === undefined ? undefined : offset + limit);
 
         return { memories, totalCount };
       },

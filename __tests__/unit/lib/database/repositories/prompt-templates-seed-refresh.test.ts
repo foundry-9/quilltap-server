@@ -183,3 +183,37 @@ describe('PromptTemplatesRepository built-in seeding', () => {
     });
   });
 });
+
+describe('reads do not seed (#415)', () => {
+  it('findAll, findAllForUser and findById run the built-in reconcile zero times', async () => {
+    const rows = [builtInRow('old text')];
+    makeCollection(rows);
+    shipped('revised text');
+    const repo = new PromptTemplatesRepository();
+    const seed = jest.spyOn(repo, 'seedSamplePrompts');
+
+    await repo.findAll();
+    await repo.findAll();
+    await repo.findAll();
+    await repo.findAllForUser('user-1');
+    await repo.findById(ROW_ID);
+
+    expect(seed).not.toHaveBeenCalled();
+    // A read never rewrites a built-in row.
+    expect(rows[0].content).toBe('old text');
+  });
+
+  it('an explicit seed still reconciles once per call', async () => {
+    const rows = [builtInRow('old text')];
+    const collection = makeCollection(rows);
+    shipped('revised text');
+    const repo = new PromptTemplatesRepository();
+
+    await repo.seedSamplePrompts();
+    await repo.findAll();
+    await repo.findAll();
+
+    expect(collection.updateOne).toHaveBeenCalledTimes(1);
+    expect(rows[0].content).toBe('revised text');
+  });
+});

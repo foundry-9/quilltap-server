@@ -30,10 +30,16 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   // ============================================================================
 
   /**
-   * Seed built-in sample prompts from prompts/ directory if they don't exist
-   * Called automatically on first access
+   * Reconcile the built-in prompt rows with the shipped prompts: insert the
+   * missing, refresh the changed, prune the retired.
+   *
+   * Never called from a read. It runs once per process from `seedInitialData`
+   * (after the system-prompt registry is initialized), and again from the
+   * plugin install / uninstall routes when the registry is rebuilt. Parent
+   * process only: it writes, and the job child's connection is read-only.
    */
   async seedSamplePrompts(): Promise<void> {
+    logger.debug('Seeding built-in prompt templates');
     if (this.seedingPromise) {
       return this.seedingPromise;
     }
@@ -193,9 +199,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   async findById(id: string): Promise<PromptTemplate | null> {
     return this.safeQuery(
       async () => {
-        // Ensure built-in templates are seeded
-        await this.seedSamplePrompts();
-
         return this._findById(id);
       },
       'Error finding prompt template by ID',
@@ -210,9 +213,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   async findAll(): Promise<PromptTemplate[]> {
     return this.safeQuery(
       async () => {
-        // Ensure built-in templates are seeded
-        await this.seedSamplePrompts();
-
         const templates = await this._findAll();
         return templates;
       },
@@ -240,9 +240,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   async findAllForUser(userId: string): Promise<PromptTemplate[]> {
     return this.safeQuery(
       async () => {
-        // Ensure built-in templates are seeded
-        await this.seedSamplePrompts();
-
         const templates = await this.findByFilter({
           $or: [
             { isBuiltIn: true },
