@@ -1,6 +1,6 @@
 # Field-Aware Guidance for In-Chat Writes to Managed Fields
 
-**Status:** complete. Implemented 2026-11-29 (4.15-dev) and closed the same day by the operator; see §7 for what was built and the operator's decisions. Not yet checked in a running instance: §5 step 1 was settled by reading the code and by unit tests, not on V4test. Written 2026-08-22; rewritten 2026-11-29 against the code as it stood. Split out of [prompt-person-consistency](prompt-person-consistency.md) §4.3 and §10.5, which name the gap and deliberately leave it.
+**Status:** complete. Implemented 2026-11-29 (4.15-dev) and closed the same day by the operator; see §7 for what was built and the operator's decisions. Not yet checked in a running instance: §5 step 1 was settled by reading the code and by unit tests, not on V4test. Written 2026-08-22; rewritten 2026-11-29 against the code as it stood. Split out of prompt-person-consistency §4.3 and §10.5, which name the gap and deliberately leave it.
 
 ## 1. The gap
 
@@ -54,7 +54,3 @@ Operator's decisions: a character may rewrite her own scenarios; she gets field 
 - **Not done:** §5 step 1, the live check on V4test.
 
 Tests: `__tests__/unit/lib/tools/handlers/doc-edit-managed-field-gates.test.ts`.
-
-## 8. Link back
-
-Parent design and rationale: [complete/prompt-person-consistency.md](prompt-person-consistency.md) §4.3 and §10.5.

@@ -429,7 +429,7 @@ In development, logs are written to `logs/combined.log` and `logs/error.log`. Us
    - KISS
    - YAGNI
 5. Ensure that API endpoints adhere to the `/api/v{version}/{entityname}` standard (currently `/api/v1/{entityname}`), with only these non-versioned exceptions: `/api/health`, `/api/plugin-routes/[...path]`, and `/api/themes/*`.
-6. Run a test for dead code and refactor that out. Use `npx knip` if it's helpful. We have a [dead code report](DEAD-CODE-REPORT.md) (in the same directory) and that should be updated.
+6. Run a test for dead code and refactor that out. Use `npx knip` if it's helpful. We have a [dead code report](DEAD_CODE_REPORT.md) (in the same directory) and that should be updated.
 7. Ensure that the debug logging we always create for new work has been removed unless we still need it.
 8. Verify that new UI components that were created adhere to the standard of using `qt-*` theme utility classes
 9. As much as possible, plugins should be self-contained or use `plugin-types` and `plugin-utils` to access Quilltap internals; even distributed plugins in `plugins/dist/` should use these, since these plugins are models to independent plugin developers

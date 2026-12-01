@@ -3,7 +3,7 @@
 **Status:** Implemented 2026-11-18, all six phases — see §12 "As built" and §13 "Live evaluation". The evaluation found that invented answers were not remembered; the stated-particulars change to the memory extractor (§13.3) was added the same day and verified. **Complete** 2026-11-29. The Brahma accuracy rules were reworded on 2026-11-19 by the research kit (§5.9).
 **Scope:** quilltap-server. A fixed "playing your part" section sent to every roleplay character on every Salon turn; a kind-aware recall rule in the three tool-rules builders; one new generator direction and one new Optimizer drift signal for roleplay characters; edits to the `MODERN_ROLEPLAY` sample prompt; the same latitude for a roleplay character answering a Carina query; one accuracy sentence in the Brahma Console's brief. No schema change, no migration, no new table, no `.qtap` export change.
 **Non-scope:** assistant characters (every prompt they receive stays byte-identical, as Salon speakers and as Carina answerers); the Help chat, Calliope, the Scenario Builder and the other one-shot loops; the Brahma Console beyond the one sentence in §5.9; users' own prompt copies and character vaults (never touched); the Concierge and anything a provider refuses (§5.2.3); recall ranking and retention (the extractor was first out of scope and then changed, §13.3); a "what's on your mind" mechanism (deferred, §9).
-**Related:** [character-kind-and-roleplay-defaults.md](character-kind-and-roleplay-defaults.md) (the kind flag, the policy table and the stakes direction this spec extends), [prompt-trust-and-anti-committee.md](prompt-trust-and-anti-committee.md) and [prompt-trust-the-probation.md](prompt-trust-the-probation.md) (the trust safeguards this spec must not undo), [prompt-person-consistency.md](prompt-person-consistency.md) (identity-stack versioning), [salon-inform.md](salon-inform.md) and [deus-ex-machina.md](deus-ex-machina.md) (what outranks a character's own account), [carina.md](carina.md) (inline queries).
+**Related:** [prompt-trust-the-probation.md](prompt-trust-the-probation.md) (the trust safeguards this spec must not undo) and [deus-ex-machina.md](deus-ex-machina.md) (what outranks a character's own account).
 
 ## 1. The problem
 
@@ -345,7 +345,7 @@ A2, A4, B4, C2, D2, D4 and D5 are the regression fixtures. Any failure there blo
 - `lib/services/chat-message/answer-confirmation.service.ts` (tests only)
 - `plugins/dist/qtap-plugin-default-system-prompts/prompts/MODERN_ROLEPLAY.md`, its `package.json` and `manifest.json`
 - `help/character-system-prompts.md`, `help/prompts.md`, `help/character-system-transparency.md`, `help/memory-playing-a-character.md`, `help/agent-mode.md`, `help/character-optimizer.md`, `help/carina.md`, `help/brahma-console.md`
-- `docs/CHANGELOG.md`, `docs/developer/features/ROADMAP.md`, `docs/developer/features/complete/character-kind-and-roleplay-defaults.md` (amendment note), `CLAUDE.md`, `.claude/commands/update-documentation.md`
+- `docs/CHANGELOG.md`, `docs/developer/features/ROADMAP.md`, `character-kind-and-roleplay-defaults.md` (amendment note), `CLAUDE.md`, `.claude/commands/update-documentation.md`
 
 ## 12. As built (2026-11-18)
 

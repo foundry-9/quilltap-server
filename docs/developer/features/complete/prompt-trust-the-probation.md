@@ -3,7 +3,6 @@
 **Status:** Implemented (2026-11-01) in 4.12-dev, all parts. See §15 "As built" for the places where the code differs from the text below. **Complete** 2026-11-29.
 **Scope:** quilltap-server. The shared generator directions in `lib/services/character-field-semantics.ts`; the 21 shipped sample prompts in the `default-system-prompts` plugin; the multi-character `GROUP_SCENE_DISCIPLINE` block; the Commonplace Book turn extractor (SELF and OTHER bodies, the shared instruction blocks) and the consolidation binder. No schema change, no migration, no new table, no `.qtap` export change.
 **Non-scope:** users' own prompt copies and character vaults (never touched); the roleplay templates; retention (`protection`) scoring — only recall ranking changes (§9.6); the anti-committee rules themselves, which stand as written.
-**Related:** [complete/prompt-trust-and-anti-committee.md](prompt-trust-and-anti-committee.md) (the predecessor; this spec reuses its two-tier design and its chokepoints), [complete/inner-circle-recall.md](inner-circle-recall.md) (the importance rubric and work ceiling Part 4 must respect), [complete/memory-system-refactor.md](memory-system-refactor.md) (admission and maintenance doors).
 
 ## 1. The problem
 

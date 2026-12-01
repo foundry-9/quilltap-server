@@ -258,5 +258,4 @@ are readable.
 The child never publishes. `publishRealtime` is a no-op when `QUILLTAP_JOB_CHILD=1`, so shared modules
 that run on both sides — `queue-service`, `activity-registry` — need no guard of their own. A handler's
 changes reach the socket through the parent: the write batch here, `topicsForCompletedJob(job.type,
-job.payload)` on `markCompleted`, and `applyChildActivityDelta` for the mirrored activity spans. Full
-design: [features/complete/realtime-updates.md](features/complete/realtime-updates.md).
+job.payload)` on `markCompleted`, and `applyChildActivityDelta` for the mirrored activity spans.

@@ -66,17 +66,33 @@ Note the release version (e.g., `4.1.0`) — you'll need it for all remaining st
 
 ### Step 2: Fix changelog for release branch
 
-The changelog should list changes under the release version heading. If there's an `x.y-dev` heading, rename it to `x.y.0`. Ensure the format matches:
+`docs/CHANGELOG.md` holds only the current release line and anything newer. Older sections live in `docs/changes/`, one file per minor version, each holding that minor's releases newest first (`CHANGELOG_V4.14.md` has `### 4.14.1`, then `### 4.14.0`). A minor release is when the previous line moves out:
+
+1. Rename the `x.y-dev` heading to `x.y.0`.
+2. Move every `###` section below it out of `docs/CHANGELOG.md` and into `docs/changes/CHANGELOG_VX.Y.md` for that section's own minor version, so a `### 4.0.2` section goes to `CHANGELOG_V4.0.md`. Move the text exactly as it is. If the file doesn't exist yet, start it with this header:
+
+   ```markdown
+   # Quilltap Changelog vX.Y
+
+   ## Historical Changes
+
+   ```
+
+   If it does exist, insert the moved sections under `## Historical Changes` in version order, newest first.
+3. A bugfix-line heading that was never tagged (`git tag -l X.Y.Z` prints nothing) holds fixes merged from `bugfix` into main that ship in this release instead. Move it with its own minor version like the rest, and add one line under its heading: `Never released on its own; these fixes shipped in NEWRELEASE.`
+
+Afterwards `docs/CHANGELOG.md` has a single version heading, the release:
 
 ```markdown
+# Quilltap Changelog
+
+## Recent Changes
+
 ### 4.1.0
 
-- feat: Description of feature
-- fix: Description of fix
+#### Description of a change
 
-### 4.0.0
-
-- (previous release entries)
+- What changed and why
 ```
 
 ### Step 3: Write release notes
@@ -86,7 +102,7 @@ Create `docs/releases/NEWRELEASE.md` following the release notes instructions ab
 ### Step 4: Commit and tag the release
 
 ```bash
-git add package.json package-lock.json README.md docs/releases/NEWRELEASE.md
+git add package.json package-lock.json README.md docs/CHANGELOG.md docs/changes/ docs/releases/NEWRELEASE.md
 git commit --no-verify -m "release: NEWRELEASE"
 git tag -s -m "NEWRELEASE" NEWRELEASE
 ```
@@ -143,10 +159,12 @@ Add a new dev heading above the release heading:
 - (entries from the release)
 ```
 
+The older sections already moved to `docs/changes/` in the release commit (Step 2), and the merge in Step 5 brought that into main.
+
 ### Step 8: Commit main
 
 ```bash
-git add package.json package-lock.json README.md
+git add package.json package-lock.json README.md docs/CHANGELOG.md
 git commit --no-verify -m "dev: started NEWDEVVERSION development"
 ```
 
@@ -236,6 +254,8 @@ Note the release version (e.g., `4.0.2`) — you'll need it for all remaining st
 
 Ensure the changelog has changes listed under the release version heading (e.g., `### 4.0.2`). This should already be correct from the bugfix branch.
 
+Nothing moves to `docs/changes/` for a patch release. `docs/CHANGELOG.md` keeps the whole current line (`4.0.0`, `4.0.1`, `4.0.2`, …) until the next minor release moves it out (the `main` flow's Step 2).
+
 ### Step 3: Write release notes
 
 Create `docs/releases/NEWRELEASE.md` following the release notes instructions above (bugfix style — brief prose about what was fixed). This file must be committed as part of the release commit.
@@ -243,7 +263,7 @@ Create `docs/releases/NEWRELEASE.md` following the release notes instructions ab
 ### Step 4: Commit and tag the release
 
 ```bash
-git add package.json package-lock.json README.md docs/releases/NEWRELEASE.md
+git add package.json package-lock.json README.md docs/CHANGELOG.md docs/releases/NEWRELEASE.md
 git commit --no-verify -m "release: NEWRELEASE"
 git tag -s -m "NEWRELEASE" NEWRELEASE
 ```
@@ -264,7 +284,7 @@ git merge --no-ff release -m "merge: NEWRELEASE back into main"
 This brings the release commit and tag into main's history; the `rel/` anchor placed below is the base for "since this release" ranges. Expect conflicts here — main has been moving forward on its dev branch while the bugfix was prepared. Resolve them as follows:
 
 - **package.json, package-lock.json, README.md**: keep main's version (the in-progress dev version, e.g. `4.1.0-dev.N`). Do not downgrade main to the bugfix release version.
-- **docs/CHANGELOG.md**: keep both sets of entries — main's new dev-cycle entries above the bugfix entries.
+- **docs/CHANGELOG.md**: keep both sets of entries — main's dev-cycle section first, then this bugfix release's section, then the rest of the current line (e.g. `### 4.1-dev`, `### 4.0.2`, `### 4.0.1`, `### 4.0.0`). Nothing in `docs/changes/` conflicts: only a minor release from `main` moves sections there.
 - **Code conflicts**: resolve case-by-case. The bugfix change is usually the intended fix; if the dev branch already supersedes it, prefer the dev version.
 
 Commit the merge resolution before moving on. Then place the anchor tag on the merge-back commit (now at `main`'s HEAD):

@@ -14,7 +14,7 @@ Status: **implemented** in 4.14-dev (2026-11-18); **verified** 2026-11-29. Writt
 - The instructions field is a plain textarea, not the Markdown editor.
 - The wizard's model list marks the default profile only; there is no "the usual choice" suffix.
 
-Aurora designs an outfit from a written brief. The operator says what they want ("what a Pan Am stewardess wore in 1968", "something for Mara to wear to the funeral in chapter nine"); Aurora reads what the instance already knows, looks up what it does not, and proposes pieces and an outfit for review. It is the third sibling of the [Scenario Builder](scenario-builder.md) (the Host), [New Entry from Lore](atlas.md#10-new-entry-from-lore-414-dev-2026-11-17) (Brahma) and Import from Image, and is built from their parts.
+Aurora designs an outfit from a written brief. The operator says what they want ("what a Pan Am stewardess wore in 1968", "something for Mara to wear to the funeral in chapter nine"); Aurora reads what the instance already knows, looks up what it does not, and proposes pieces and an outfit for review. It is the third sibling of the Scenario Builder (the Host), New Entry from Lore (Brahma) and Import from Image, and is built from their parts.
 
 ---
 
@@ -238,7 +238,7 @@ Query key: `queryKeys.wardrobe.designDefaults`. The run itself is not cached.
 - **Export, backup, schema, migrations, DDL.** Nothing: no new stored field. Created pieces are ordinary wardrobe files.
 - **Realtime.** Nothing new: the creates already publish `wardrobe`.
 - **Help.** `help/wardrobe.md`: a new section *Import from Instructions* after *Import from Image*, house voice: what to write, the two checkboxes and what each lets Aurora do, what "out of reach" means and how to mend it (a search-provider plugin, **Allow web search** on the profile, URL patterns for curl), that searches go to the search provider, review / revise / import, reused pieces, and that nothing is stitched until **Import Selected**. Keep the page's `url` and In-Chat Navigation as they are. Cross-link from `help/scenario-builder.md` and `help/atlas.md` under Related Pages.
-- **Docs.** `docs/developer/API.md` (the two actions); a short "Import from instructions" section appended to [wardrobe-refactor.md](wardrobe-refactor.md) pointing here; `docs/CHANGELOG.md` (plain voice); the one-shot loop's caller list in `one-shot-loop.ts`'s header comment; README feature line if the wardrobe's is specific enough to need it.
+- **Docs.** `docs/developer/API.md` (the two actions); a short "Import from instructions" section appended to `wardrobe-refactor.md` pointing here; `docs/CHANGELOG.md` (plain voice); the one-shot loop's caller list in `one-shot-loop.ts`'s header comment; README feature line if the wardrobe's is specific enough to need it.
 - **CLAUDE.md.** One sentence in the wardrobe chokepoint bullet: a wardrobe proposal from a model is parsed only by `parseWardrobeProposal` and imported only by `useProposalImport`.
 
 ## 9. Out of scope, and open questions

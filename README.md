@@ -244,7 +244,7 @@ Quilltap is a single Next.js 16 application (App Router) serving both the UI and
 - [API Reference](docs/developer/API.md)
 - Theme guide: [THEME_DEVELOPMENT.md](docs/developer/THEME_DEVELOPMENT.md) (tokens: [THEME_TOKENS.md](docs/developer/THEME_TOKENS.md), hooks: [THEME_HOOKS.md](docs/developer/THEME_HOOKS.md))
 - Plugin guides: [Providers](docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md) · [Templates](docs/developer/TEMPLATE_PLUGIN_DEVELOPMENT.md) · [Tools](docs/developer/TOOL_PLUGIN_DEVELOPMENT.md) · [Search](docs/developer/SEARCH_PLUGIN_DEVELOPMENT.md)
-- [Prompt Architecture](docs/developer/PROMPT_ARCHITECTURE.md) · [Memory Management](docs/developer/features/complete/memory_management.md) · [Database Architecture](docs/developer/DATABASE_ABSTRACTION.md) · [Image Generation](docs/developer/IMAGE_GENERATION.md)
+- [Prompt Architecture](docs/developer/PROMPT_ARCHITECTURE.md) · [Database Architecture](docs/developer/DATABASE_ABSTRACTION.md) · [Image Generation](docs/developer/IMAGE_GENERATION.md)
 - [Deployment Guide](docs/DEPLOYMENT.md) — production setup with SSL and reverse proxies
 - [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/developer/features/ROADMAP.md)
 

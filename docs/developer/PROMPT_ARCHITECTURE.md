@@ -53,7 +53,7 @@ On Anthropic, step 7 is impossible (Sonnet 4.6+ rejects a trailing `assistant` m
 
 1. `## Character Identity` — "You are {{char}}. Everything that follows defines who you are…"
 2. **Base system prompt** — the participant's `selectedSystemPromptId`, falling back to the character's `isDefault` prompt, falling back to nothing.
-2a. `## Additional Instructions` — the participant's `selectedSubpromptIds`, resolved from the character vault's `Subprompts/*.md` by the compiler and rendered as `### <title>` blocks under the wrapper "The following also apply to you in this conversation." Omitted entirely when none are selected, so the output for an unselected seat is byte-identical and no version bump was needed. Design: [character-subprompts](features/complete/character-subprompts.md).
+2a. `## Additional Instructions` — the participant's `selectedSubpromptIds`, resolved from the character vault's `Subprompts/*.md` by the compiler and rendered as `### <title>` blocks under the wrapper "The following also apply to you in this conversation." Omitted entirely when none are selected, so the output for an unselected seat is byte-identical and no version bump was needed.
 3. `## Character Manifesto` — `character.manifesto`, under the wrapper "The following you hold as true about yourself, without question."
 4. `## Character Personality` — `character.personality`, under the wrapper "The following is what you know about yourself. Others do not see it unless you show them."
 5. `## Character Aliases` — "You also go by: …"
@@ -63,7 +63,7 @@ On Anthropic, step 7 is impossible (Sonnet 4.6+ rejects a trailing `assistant` m
 
 Joined with `\n\n`. `{{char}}`, `{{user}}`, `{{scenario}}`, `{{persona}}` are resolved **here**, at compile time.
 
-Every block addresses the character in the second person — same register as the preamble — and the author-carried fields (3, 4, 8) get referent-fixing wrappers rather than any policing of the author's own person. Outward-facing renderers (§8's identity cards, Host whispers) stay third person: their referent is someone other than the reader. Design: [prompt-person-consistency](features/complete/prompt-person-consistency.md). **Any edit that changes this function's output must bump `IDENTITY_STACK_BUILDER_VERSION` (same file) and register a golden in `__tests__/unit/cache-determinism/system-prompt.test.ts`** — CI fails in both directions if you forget (see §6).
+Every block addresses the character in the second person — same register as the preamble — and the author-carried fields (3, 4, 8) get referent-fixing wrappers rather than any policing of the author's own person. Outward-facing renderers (§8's identity cards, Host whispers) stay third person: their referent is someone other than the reader. **Any edit that changes this function's output must bump `IDENTITY_STACK_BUILDER_VERSION` (same file) and register a golden in `__tests__/unit/cache-determinism/system-prompt.test.ts`** — CI fails in both directions if you forget (see §6).
 
 ### What is deliberately *not* in the stack
 
@@ -118,7 +118,7 @@ Compiler failures never propagate: a cache write that fails logs and returns, an
 
 Two independent mechanisms:
 
-- **Cache key** (`lib/llm/cache-key.ts`) — `quilltap:char:<characterId>:v<N>`, keyed per **character**, not per chat, because the persona block is what forms the prefix. Providers apply it differently: `prompt_cache_key` (OpenAI, Grok), `user_id` (DeepSeek's real KV isolation), `user` (OpenAI-compatible, Z.AI, OpenRouter), ignored (Anthropic, Ollama, Curl). Bump `PROMPT_CACHE_STRUCTURE_VERSION` when the *structure* changes — tool-schema shape, system-prompt layout, persona-block format — not for wording edits. Design: [per-character-prompt-caching.md](features/complete/per-character-prompt-caching.md).
+- **Cache key** (`lib/llm/cache-key.ts`) — `quilltap:char:<characterId>:v<N>`, keyed per **character**, not per chat, because the persona block is what forms the prefix. Providers apply it differently: `prompt_cache_key` (OpenAI, Grok), `user_id` (DeepSeek's real KV isolation), `user` (OpenAI-compatible, Z.AI, OpenRouter), ignored (Anthropic, Ollama, Curl). Bump `PROMPT_CACHE_STRUCTURE_VERSION` when the *structure* changes — tool-schema shape, system-prompt layout, persona-block format — not for wording edits.
 - **Content breakpoints** (Anthropic) — `ContextMessage.cacheControl` marks the first surviving Librarian summary whisper in the selected history, so system + tools stay hot across summary folds and only the summary-and-after re-prefills.
 - **Conversation breakpoints** (Anthropic plugin, `applyHistoryBreakpoints`) — with the `system_and_long_context` strategy the tail breakpoint goes on the message *before* the final one, never on the final message: block 6 carries that turn's trailing sections, which the next turn's copy of the same message no longer has, so a breakpoint there writes an entry no request can read. In a tool loop the same rule caches each step for the next. Arrays of 20+ messages also get a stepped mid-history breakpoint, placed only if the four-breakpoint limit allows after tools, system and the summary head.
 - **Explicit breakpoints** (OpenAI plugin, `cache-breakpoints.ts`, gpt-5.6+) — these models reuse a prefix only at a cache boundary, and the implicit one lands after block 6, so history was never read back. OpenAI looks a prefix up only at boundaries marked in the current request and writes only the latest four, so the plugin sends `prompt_cache_options: { mode: 'explicit' }` and marks every stable boundary: the end of the leading developer block and every later user/developer message and `function_call_output` (latest 48). Block 6 is marked only inside a tool loop. Older models keep implicit caching and `prompt_cache_retention: '24h'`.
@@ -181,7 +181,7 @@ On continue / nudge / chained autonomous turns (and swipes) there is no new user
 
 ### 9a. Character progressions
 
-A **progression** is a named span of time on a character — a gestation, a recharging weapon, a fuse — stored under the reserved `progressions` key in the vault's `metadata.json`. Every prompted turn, the engine derives elapsed / remaining / percent from `Date.now()`, decides from the entry's own cadence whether *this* turn mentions it, and renders a second-person line. Design of record: [features/character-progressions.md](features/complete/character-progressions.md); user documentation: `help/character-progressions.md`.
+A **progression** is a named span of time on a character — a gestation, a recharging weapon, a fuse — stored under the reserved `progressions` key in the vault's `metadata.json`. Every prompted turn, the engine derives elapsed / remaining / percent from `Date.now()`, decides from the entry's own cadence whether *this* turn mentions it, and renders a second-person line. User documentation: `help/character-progressions.md`.
 
 Three properties matter to this document:
 
@@ -231,7 +231,7 @@ interface CharacterSystemPrompt {
 
 Selection order per participant: participant `selectedSystemPromptId` → the prompt flagged `isDefault` → none. Prompts are synced into the character's vault (`managed-fields.ts` → `buildSystemPromptFile`), edited under `/settings?tab=prompts` (`components/settings/prompts/`), and served by `/api/v1/characters/[id]/prompts`.
 
-Starter prompts come from `SYSTEM_PROMPT` plugins, loaded by `lib/plugins/system-prompt-registry.ts` and addressed as `pluginShortName/promptName`. The bundled set ships in `plugins/dist/qtap-plugin-default-system-prompts/prompts/` as `MODEL_CATEGORY.md` (`CLAUDE_COMPANION.md`, `GPT5_ROMANTIC.md`, `GENERIC_COMPANION.md`, …). Every bundled prompt carries a shared "Whose story it is" block (narration as fact, explicit consent, no committee); all but `MODERN_GENERAL.md` add a trust disposition, and the Ollama pair carry a compact version ([prompt-trust-and-anti-committee.md](features/complete/prompt-trust-and-anti-committee.md)). `__tests__/unit/plugins/default-system-prompts-content.test.ts` reads the shipped `.md` files and asserts that content, so an edit to a bundled prompt must keep it passing. Third-party collections: [System Prompt Plugin Development Guide](./SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md).
+Starter prompts come from `SYSTEM_PROMPT` plugins, loaded by `lib/plugins/system-prompt-registry.ts` and addressed as `pluginShortName/promptName`. The bundled set ships in `plugins/dist/qtap-plugin-default-system-prompts/prompts/` as `MODEL_CATEGORY.md` (`CLAUDE_COMPANION.md`, `GPT5_ROMANTIC.md`, `GENERIC_COMPANION.md`, …). Every bundled prompt carries a shared "Whose story it is" block (narration as fact, explicit consent, no committee); all but `MODERN_GENERAL.md` add a trust disposition, and the Ollama pair carry a compact version. `__tests__/unit/plugins/default-system-prompts-content.test.ts` reads the shipped `.md` files and asserts that content, so an edit to a bundled prompt must keep it passing. Third-party collections: [System Prompt Plugin Development Guide](./SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md).
 
 ## 12. The public identity card
 
@@ -300,8 +300,4 @@ It deliberately omits `personality` and `manifesto`, the private vantage points,
 ## 16. See also
 
 - [SYSTEM_FLOWCHARTS.md](SYSTEM_FLOWCHARTS.md) — turn-level flow diagrams
-- [features/complete/per-character-prompt-caching.md](features/complete/per-character-prompt-caching.md)
-- [features/complete/commonplace-whisper-overhaul.md](features/complete/commonplace-whisper-overhaul.md)
-- [features/complete/carina.md](features/complete/carina.md)
-- [features/complete/taboo.md](features/complete/taboo.md)
 - [SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md](./SYSTEM_PROMPT_PLUGIN_DEVELOPMENT.md)

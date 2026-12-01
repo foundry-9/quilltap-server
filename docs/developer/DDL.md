@@ -132,7 +132,7 @@ npx quilltap db --lock-override
 
 ### Querying via the Brahma `run_sql` tool
 
-The **Brahma Console** can also query these databases from inside a running instance, via the read-only `run_sql` tool. It picks one of the three databases per call (`main` / `llm-logs` / `mount-index`), runs a single read-only statement against the server's already-open, decrypted handle, and returns rows as JSON. It is read-only (writes and schema changes are rejected at the tool layer), so it never needs `--write` and never claims the instance lock. The same schema in this document is the contract it queries against; no schema change is involved. See [brahma-sql-access](features/complete/brahma-sql-access.md) for the tool contract, guard layers, and the SQL prompt the model is given.
+The **Brahma Console** can also query these databases from inside a running instance, via the read-only `run_sql` tool. It picks one of the three databases per call (`main` / `llm-logs` / `mount-index`), runs a single read-only statement against the server's already-open, decrypted handle, and returns rows as JSON. It is read-only (writes and schema changes are rejected at the tool layer), so it never needs `--write` and never claims the instance lock. The same schema in this document is the contract it queries against; no schema change is involved.
 
 ---
 
@@ -548,7 +548,6 @@ shared General coat worn by five characters is one file and five rows.
   orphans no list ever joins.
 - Exported in `.qtap` bundles as `wardrobe_wear` records and included in backups.
 - DDL single source: `lib/database/backends/sqlite/wardrobe-wear-stats-ddl.ts`.
-  Design of record: `docs/developer/features/complete/wardrobe-wear-ledger.md`.
 
 ### chat_wardrobe_history
 
@@ -597,7 +596,6 @@ next real change appends at `max + 1`. Unbounded; nothing prunes or renumbers.
   and rendered "(archived)" / "(no longer exists)".
 - Exported in `.qtap` bundles as `wardrobe_history` records and included in backups.
 - DDL single source: `lib/database/backends/sqlite/chat-wardrobe-history-ddl.ts`.
-  Design of record: `docs/developer/features/complete/wardrobe-outfit-history.md`.
 
 ### chat_avatar_timeline
 
@@ -636,7 +634,6 @@ Salon bubble is drawn with the avatar in force when it was written
 - Exported in `.qtap` bundles as `avatar_timeline` records and included in backups
   (`data/avatar-timeline.json`).
 - DDL single source: `lib/database/backends/sqlite/chat-avatar-timeline-ddl.ts`.
-  Design of record: `docs/developer/features/complete/salon-avatar-timeline.md`.
 
 ### outfit_presets — REMOVED in 4.5
 
@@ -1496,7 +1493,7 @@ CREATE INDEX "idx_files_userId" ON "files" ("userId");
 
 `mimeType`/`size` were brought into line by `repair-files-mime-and-size-from-mount-blob-v1`, which deliberately left `sha256` alone on the grounds that it was load-bearing for dedup; that carve-out was bug 117, and `realign-file-entry-sha256-v1` closes it by reading each row's hash back out of the mount blob its `storageKey` names. `recompress-oversized-mount-blobs-v1` (4.10) originally rewrote only `sha256` after re-encoding a blob, which left rows claiming PNG/JPEG at the old size; it now writes all three, and `repair-files-mime-and-size-from-mount-blob-v2` mends instances that ran the first version.
 
-`generationKey` is the avatar configuration cache key: one image per character per configuration, looked up before the avatar job spends a Concierge classification call or an image call. It hashes the generation prompt (itself already the canonical serialization of the character's appearance, resolved outfit and art direction, since `buildCharacterAvatarPrompt` is pure) together with the provider-side shape the prompt does not carry — provider, image profile id and the full `buildImageGenParams` output. `lib/image-gen/avatar-cache.ts` is the only thing that derives or looks up a key; a call site that computes its own is a second format, and the two drift. Binding is last-write-wins, which is what makes the regenerate button a reroll for that configuration. Rows predating the cache carry a lower-fidelity `v: 0` key over `(generationModel, generationPrompt)` alone, assigned by `collapse-duplicate-avatar-rolls-v1`; the `v` discriminator inside the hashed payload keeps the two formats from ever colliding. Null on every file that is not a cached avatar. Design of record: [avatar-configuration-cache](features/complete/avatar-configuration-cache.md).
+`generationKey` is the avatar configuration cache key: one image per character per configuration, looked up before the avatar job spends a Concierge classification call or an image call. It hashes the generation prompt (itself already the canonical serialization of the character's appearance, resolved outfit and art direction, since `buildCharacterAvatarPrompt` is pure) together with the provider-side shape the prompt does not carry — provider, image profile id and the full `buildImageGenParams` output. `lib/image-gen/avatar-cache.ts` is the only thing that derives or looks up a key; a call site that computes its own is a second format, and the two drift. Binding is last-write-wins, which is what makes the regenerate button a reroll for that configuration. Rows predating the cache carry a lower-fidelity `v: 0` key over `(generationModel, generationPrompt)` alone, assigned by `collapse-duplicate-avatar-rolls-v1`; the `v` discriminator inside the hashed payload keeps the two formats from ever colliding. Null on every file that is not a cached avatar.
 
 `generationModeration` records whether a generated picture came from an uncensored provider, and how it got there. `moderated`: an ordinary profile drew it. `uncensored-profile`: the profile chosen was itself uncensored (marked uncensored-compatible, or the Concierge's image desk). `uncensored-routed`: the Concierge sent the call to an uncensored profile before it ran (an Unmoderated chat, a pre-screen verdict, a "retry uncensored"). `uncensored-failover`: an ordinary profile refused and the uncensored understudy drew it. It is derived only by `generationModerationOf` (`lib/services/dangerous-content/image-failover.ts`), which every `generateImageWithConciergeFailover` outcome carries as `moderation`; callers pass it to `createGeneratedFileRow`. Only avatars, story backgrounds and the image tool / dialog record it — wardrobe, Inventory and Atlas pictures leave it null. `isUncensoredGeneration` (`file.types.ts`) is the yes/no reading. Not backfilled: the route an older picture took was never recorded.
 

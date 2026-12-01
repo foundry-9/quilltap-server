@@ -1958,7 +1958,7 @@ Delete a system prompt.
 
 ### Character Subprompts
 
-Subprompts are short, optional instructions stored as Markdown files in the character vault's root-level `Subprompts/` folder (frontmatter `title`, body = the instruction). A chat chooses which are in play per seat via `participants[].selectedSubpromptIds` (see chat creation and `update-participant`). The `subpromptId` is the file name without `.md`. Design: [character-subprompts](features/complete/character-subprompts.md).
+Subprompts are short, optional instructions stored as Markdown files in the character vault's root-level `Subprompts/` folder (frontmatter `title`, body = the instruction). A chat chooses which are in play per seat via `participants[].selectedSubpromptIds` (see chat creation and `update-participant`). The `subpromptId` is the file name without `.md`.
 
 #### `GET /api/v1/characters/[id]/subprompts`
 
@@ -2471,7 +2471,7 @@ Remove a photo from the gallery. `[linkId]` is the `doc_mount_file_links.id` ret
 
 ### Character Avatar Rolls
 
-The avatar configuration cache, per character: one stored portrait per configuration of outfit, provider, image profile and model. Membership is `files.generationKey IS NOT NULL` plus the character's id in `files.tags` — never a path, since rolls live at `character-avatars/…` (pre-vault), `images/history/…` (since), or `photos/…` (once kept). Backed by `lib/photos/avatar-rolls-service.ts`; design of record: [avatar-configuration-cache.md](features/complete/avatar-configuration-cache.md).
+The avatar configuration cache, per character: one stored portrait per configuration of outfit, provider, image profile and model. Membership is `files.generationKey IS NOT NULL` plus the character's id in `files.tags` — never a path, since rolls live at `character-avatars/…` (pre-vault), `images/history/…` (since), or `photos/…` (once kept). Backed by `lib/photos/avatar-rolls-service.ts`.
 
 #### `GET /api/v1/characters/[id]/avatar-rolls`
 
@@ -2986,7 +2986,7 @@ Hard-stop the chat's open Salon stream(s) (`lib/chat/turn-control.ts`). A room w
 
 A chat whose `turnMode` is `'turns'` chains its ordinary rotation only until the cycle closes (every present character seat has spoken or passed once), then ends the stream with `chainComplete` reason `turn_complete` (`paused: false`) after queueing memory extraction; the operator's next post, or a continue-mode send, runs the next cycle.
 
-A chat whose `turnMode` is `'storyteller'` (set with `PUT /api/v1/chats/[id]` and a top-level `"turnMode": "rotation" | "turns" | "storyteller"` beside `chat`; it is patch-only and written by `ChatsRepository.setTurnMode`, and leaving storyteller mode closes any open round) opens a **round** on every public operator post, instead of drawing a reply. The ordinary send (`POST /api/v1/messages?chatId=`) records the post and then streams the round: a `storytellerRound` frame (the board), one `storytellerBid` frame per seat as each bid lands, `roundOpen { roundId }`, and `chainComplete` reason `round_open`. Bids still out after 45 s land on the round row and reach the board through the `storytellerRounds` realtime topic. A whisper or an `@Name:` query opens no round; a continue-mode send (Nudge) runs one turn with no chain. `chats.storytellerInviteFilter` (boolean, on the `chat` object) weights invitations by talkativeness. Design of record: `docs/developer/features/complete/storyteller-mode.md`.
+A chat whose `turnMode` is `'storyteller'` (set with `PUT /api/v1/chats/[id]` and a top-level `"turnMode": "rotation" | "turns" | "storyteller"` beside `chat`; it is patch-only and written by `ChatsRepository.setTurnMode`, and leaving storyteller mode closes any open round) opens a **round** on every public operator post, instead of drawing a reply. The ordinary send (`POST /api/v1/messages?chatId=`) records the post and then streams the round: a `storytellerRound` frame (the board), one `storytellerBid` frame per seat as each bid lands, `roundOpen { roundId }`, and `chainComplete` reason `round_open`. Bids still out after 45 s land on the round row and reach the board through the `storytellerRounds` realtime topic. A whisper or an `@Name:` query opens no round; a continue-mode send (Nudge) runs one turn with no chain. `chats.storytellerInviteFilter` (boolean, on the `chat` object) weights invitations by talkativeness.
 
 ##### `GET /api/v1/chats/[id]?action=storyteller-round`
 
@@ -3769,7 +3769,7 @@ A failed run posts **no Pascal message** — the failure is announced by Prosper
 
 #### Operator intervention — held runs
 
-When a tool marked intervenable is reached by a model's `run_custom` or a trigger phrase (and `customToolIntervention` is on in chat settings), the run is dealt and then **held** inside the turn until the operator settles it. These actions read and resolve the holds (`app/api/v1/chats/[id]/custom-tools/interventions.ts`; design of record [features/complete/pascal-operator-intervention.md](features/complete/pascal-operator-intervention.md)). The final run is always recomputed on the server from the frozen snapshot, never taken from the client, and an override naming a field the tool's author hid is a `400`.
+When a tool marked intervenable is reached by a model's `run_custom` or a trigger phrase (and `customToolIntervention` is on in chat settings), the run is dealt and then **held** inside the turn until the operator settles it. These actions read and resolve the holds (`app/api/v1/chats/[id]/custom-tools/interventions.ts`). The final run is always recomputed on the server from the frozen snapshot, never taken from the client, and an override naming a field the tool's author hid is a `400`.
 
 - `GET ?action=interventions` — `{ holds: [...] }`, this chat's pending holds, oldest first. Each hold carries `id`, `tool`, `title`, `characterName`, `entrance`, `triggerPhrase?`, `createdAt`, `eligible` (which overrides fit the run), `hasCharacter` and the visible parts of the definition. A run view (`baseline.run`, and every `preview.run`) lists `effects` as `{ index, kind, label, fired, skipped?, value?, items?, log?, title?, content? }`, where `kind` is `write` / `wardrobe` / `inventory` / `log` / `file`; a filing carries its rendered `title` and `content` and a `label` naming its store and folder. `llm` is absent, and `llmSkipped: true` set, when the run posed no consult because nothing in it reads the answer; `consults` is then empty until a Re-ask.
 - `POST ?action=intervention-preview` — `{ id, overrides }`. Recomputes the run under the overrides and writes nothing. Answers `{ preview: { run, staleAnswer, promptNow?, clampedParams, warnings } }`.
@@ -4108,7 +4108,7 @@ Load the messages, with attachments resolved, and `proposals: ProposalView[]` ju
 
 ### Scenario Builder
 
-The Host researches a place and time and drafts a cast-agnostic starting scene. A run is ephemeral: no chat, no messages, no participant — the only durable trace is the LLM log rows typed `SCENARIO_BUILDER`. It runs in the parent process inside the route (never a background job). See `lib/services/scenario-builder/` and [features/complete/scenario-builder.md](features/complete/scenario-builder.md).
+The Host researches a place and time and drafts a cast-agnostic starting scene. A run is ephemeral: no chat, no messages, no participant — the only durable trace is the LLM log rows typed `SCENARIO_BUILDER`. It runs in the parent process inside the route (never a background job). See `lib/services/scenario-builder/`.
 
 #### `POST /api/v1/scenario-builder?action=build`
 
@@ -4361,8 +4361,7 @@ Returns the list of photo-album targets the Salon's Save-Image dialog can offer 
 Every image that exists in one conversation, whatever produced it, and a save
 that works on all of them. Backed by the single enumerator in
 `lib/photos/chat-gallery.ts` — nothing else re-derives "which images are in
-this chat". Design of record:
-[salon-chat-gallery.md](features/complete/salon-chat-gallery.md).
+this chat".
 
 #### `GET /api/v1/chats/[id]?action=gallery`
 
@@ -6506,7 +6505,7 @@ Marks migration warnings as acknowledged. Call after displaying notifications to
 
 ### System Navigation
 
-The navigation registry (`lib/navigation/registry.ts`) as the Electron shell reads it, to build a native menu bar. Unauthenticated, like startup-status: the listing is static and carries no user data. Design of record: [navigation-menus.md](features/complete/navigation-menus.md); what the shell must implement: [navigation-menus-shell-contract.md](features/complete/navigation-menus-shell-contract.md).
+The navigation registry (`lib/navigation/registry.ts`) as the Electron shell reads it, to build a native menu bar. Unauthenticated, like startup-status: the listing is static and carries no user data.
 
 #### `GET /api/v1/system/navigation`
 
@@ -8115,7 +8114,7 @@ Returns deployment information. This endpoint is unauthenticated as it is needed
 
 #### `GET /api/v1/system/home`
 
-Returns the home dashboard payload for the workspace home tab, built by the shared `home-data` service (`lib/services/home-data.service.ts`). See `docs/developer/features/complete/tabbed-workspace.md`.
+Returns the home dashboard payload for the workspace home tab, built by the shared `home-data` service (`lib/services/home-data.service.ts`).
 
 ```jsonc
 {
@@ -8152,7 +8151,7 @@ There is no "continue last" chat id: the resume card is the newest chat quick-hi
 
 ### System Dynamic Backgrounds
 
-The collage painted behind the home, project and character pages when `chatSettings.dynamicBackgrounds.enabled` is on. Everything about pools, eligibility, layout and composition is `lib/dynamic-backgrounds/`; the route parses and serves. The query is a strict schema: `scope` is `home` | `project` | `character`; `id` (UUID) is required for `project` / `character` and refused for `home`; `orientation` is `landscape` (default, 1920×1080) or `portrait` (1080×1920). Any other parameter — including any attempt to pass the uncensored rule — is a `400`, as is an unknown `?action=`. See `docs/developer/features/complete/dynamic-backgrounds.md`.
+The collage painted behind the home, project and character pages when `chatSettings.dynamicBackgrounds.enabled` is on. Everything about pools, eligibility, layout and composition is `lib/dynamic-backgrounds/`; the route parses and serves. The query is a strict schema: `scope` is `home` | `project` | `character`; `id` (UUID) is required for `project` / `character` and refused for `home`; `orientation` is `landscape` (default, 1920×1080) or `portrait` (1080×1920). Any other parameter — including any attempt to pass the uncensored rule — is a `400`, as is an unknown `?action=`.
 
 #### `GET /api/v1/system/dynamic-backgrounds?scope=…&id=…&orientation=…`
 
