@@ -198,6 +198,11 @@ function removeInstance(name) {
     throw new Error(`Unknown instance "${name}".`);
   }
   delete registry.instances[key];
+  // A default that names a removed instance would send every flagless command
+  // to the platform default without a word (issue #360).
+  if (registry.defaultInstance === key) {
+    registry.defaultInstance = null;
+  }
   writeInstances(registry);
   return key;
 }

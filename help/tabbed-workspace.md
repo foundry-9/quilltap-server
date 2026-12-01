@@ -6,176 +6,105 @@ url: /workspace
 
 > **[Open this page in Quilltap](/workspace)**
 
-The Tabbed Workspace is the parlour in which your whole establishment may be
-arranged to taste. Rather than shuttling from one room to the next and forever
-losing your place, you keep several surfaces open at once as **tabs** — and, when
-the occasion calls for it, you may throw the room open into **two side-by-side
-panes**, the better to keep a conversation murmuring along on the left while you
-consult a character's dossier on the right.
+The Tabbed Workspace lets you keep several parts of Quilltap open at once as tabs, and split the screen into two side-by-side panes. For example, you can keep a chat running on the left while you read a character's page on the right. Switching tabs does not close anything: a chat that is still replying keeps replying in the background, and you keep your place.
 
-## The lay of the land
+## How it is laid out
 
-- **Tabs** sit in a slim strip along the top of each pane. Each tab is a single
-  open surface — a Salon conversation, the characters gallery (Aurora), a
-  project (Prospero), the Scriptorium, Settings, and so on.
-- **Panes.** The workspace begins as a single pane filling the width. Drag a tab
-  toward the centre and release, and the room divides into a **left** and a
-  **right** pane, each with its own tabs.
-- **The home tab** is always there to welcome you back; closing the very last
-  tab simply returns you to it.
+- **Tabs** sit in a strip at the top of each pane. Each tab is one open screen: a chat, the Characters screen, a project, the Scriptorium (document stores), Settings, the Brahma Console and so on.
+- **Panes.** The workspace starts as one pane that fills the window. You can split it into a **left** pane and a **right** pane, each with its own tabs and its own tab strip.
+- **The Home tab** is the dashboard. When you close the last open tab, Quilltap opens a fresh Home tab so the workspace is never empty.
+- **The rail** is the column of buttons at the left edge of the screen. It is how you open things. See [The Rail and Its Menus](navigation.md).
 
-## What you can do
+## Opening things
 
-- **Open a surface** by clicking its icon in the slim rail on the far left. It
-  opens — or, if already open, comes to the front — in whichever pane you last
-  had your hand in.
-- **Start or open a conversation** and it takes up residence in its own Salon
-  tab, streaming away undisturbed even as you wander to other tabs and back. Your
-  draft text and your place in the scrollback are kept faithfully.
-- **Call up a character's dossier** by clicking their name in a conversation's
-  header; their detail view opens in its own tab (each character keeps their own)
-  rather than sweeping you away from the room you were in.
-- **Reorder tabs** by dragging them along their strip.
-- **Move a tab between panes** by dragging it onto the other pane's strip.
-- **Split the workspace** by dragging a tab onto the centre of an undivided
-  pane; **resize** the two panes by dragging the divider between them (a
-  double-click restores the even split), and **rejoin** them by gathering every
-  tab back into one pane.
-- **Close a tab** with the small ✕ on its right. Close the last one and the home
-  tab reappears. A document tab with words not yet filed saves them first, and
-  should the save be refused it stays open, edits and all, rather than let them
-  fall through the floorboards — whether you reach for the ✕, **Delete** or the
-  keyboard shortcut.
+- **Open a screen from the rail.** Click a rail button, or open a menu and choose a row. The screen opens as a tab in the pane you used most recently. If it is already open, Quilltap brings that tab to the front instead of opening a second copy.
+- **Open a conversation.** Starting or opening a chat puts it in its own tab. It keeps streaming while you look at other tabs. Your draft text and your scroll position are kept.
+- **Open a character's page.** Click the character's name in a chat's header. The character's page opens in its own tab (each character has one) and your chat stays where it is.
 
-Your arrangement — which tabs are open, in which pane, in what order, and how the
-split is set — is remembered between visits.
+## Moving, splitting and closing tabs
 
-## Always the latest word
+- **Reorder tabs** by dragging them along the strip.
+- **Move a tab to the other pane** by dragging it onto that pane's tab strip.
+- **Split the workspace** by dragging a tab while the workspace is a single pane. A drop area appears, labelled **Release here to split the workspace**. Drop the tab there, and it moves to a new right pane.
+- **Resize the panes** by dragging the divider between them. Double-click the divider to return to an even split.
+- **Rejoin the panes** by moving all the tabs back into one pane.
+- **Close a tab** with the small X on its right. A document tab with unsaved changes saves them first. If the save is refused, the tab stays open with your changes still in it. This applies to the X, the **Delete** key and the keyboard shortcut.
 
-A tab you return to does not sit about reciting yesterday's news. The moment you
-bring one back to the front, it quietly sends for fresh figures — the home tab
-re-counts your conversations, projects, and characters; the characters gallery
-learns of any rechristening the instant you step back into it; project pages,
-the Scriptorium, Files, Photos, and their kin all do likewise. The refresh
-happens discreetly behind the page you're looking at, so nothing blinks or
-vanishes while the new intelligence arrives. Live company is left undisturbed:
-a streaming conversation, an open terminal, or a document mid-edit is never
-interrupted by this housekeeping, and a form you are halfway through filling in
-keeps every word you've typed.
+Your arrangement (which tabs are open, which pane they are in, their order and the split position) is remembered. It is saved in your browser for this instance, so a different browser or a different device starts with its own layout.
 
-## A few turns of the wrist (keyboard shortcuts)
+## Keyboard shortcuts
 
-For those who prefer to keep their hands upon the keys, the workspace answers to a
-small set of commands. Each is held with **Ctrl + Alt** (or **⌘ + Alt** on a Mac),
-so as never to tread upon your browser's own bindings — and each politely stands
-aside while you are typing in a field:
+Shortcuts use **Ctrl+Alt** on Windows and Linux, and **Cmd+Alt** on a Mac. They do not work while you are typing in a text field, so they never interfere with the message box.
 
-- **Ctrl/⌘ + Alt + → / ←** — step to the next or previous tab in the pane you last
-  touched (it wraps neatly around the ends).
-- **Ctrl/⌘ + Alt + 1 … 9** — leap straight to the first, second, ninth tab.
-- **Ctrl/⌘ + Alt + W** — close the tab presently in view.
-- **Ctrl/⌘ + Alt + \\** — throw the room into two panes (sending the current tab to
-  the right), or, if already divided, gather it back into one.
+| Keys | What it does |
+|---|---|
+| Ctrl/Cmd + Alt + Right or Left arrow | Go to the next or previous tab in the pane you last used. It wraps around at the ends. |
+| Ctrl/Cmd + Alt + 1 to 9 | Go to the first through ninth tab in that pane. |
+| Ctrl/Cmd + Alt + W | Close the current tab (with the same save-first safety as the X). |
+| Ctrl/Cmd + Alt + \\ | Split the workspace by moving the current tab to a new right pane, or rejoin the panes if already split. Splitting needs at least two tabs in the pane, so one is left behind. |
 
-The tab strip itself also takes the keyboard's orders. **Tab** onto a pane's
-strip and you land on the tab in view; from there **← / →** walk along the row
-(wrapping at the ends), **Home** and **End** jump to the first and last, and
-**Delete** closes the tab you are standing on — the keyboard's answer to the
-little ✕, which is there for the mouse alone.
+The tab strip also works from the keyboard. Press **Tab** to focus the strip, which puts the focus on the current tab. Then use **Left** and **Right** arrows to move along the tabs (they wrap around), **Home** and **End** to jump to the first and last tab, and **Delete** to close the focused tab. The X button is for mouse use only. If many tabs fill a strip, it scrolls to keep the current tab visible.
 
-Should a great many tabs crowd a single strip, it scrolls of its own accord to
-keep the one you are reading in plain sight.
+## Tabs refresh when you return to them
 
-## The Chat Sidebar in close quarters
+When you bring a tab back to the front, many screens quietly reload their data so they are not out of date. The Home tab recounts your chats, projects and characters. The Characters screen picks up renamed characters. Project pages, the Scriptorium, Files, Photos and similar screens do the same. The refresh happens behind the page, so nothing flickers or disappears.
 
-When a conversation is squeezed into a narrow pane, its sidebar grows considerate:
-rather than crowding the talk, it tucks itself away to a slim ribbon of avatars and,
-when you call it forth, **floats over** the conversation as an overlay. A click
-anywhere outside it — or a tap of **Escape** — sends it back to its ribbon. Give the
-pane room to breathe and the sidebar returns to its ordinary, settled manners.
+These are left alone, so a refresh never interrupts live work: chats, terminals, documents you are editing, the Brahma Console, the character creation form and the setup wizard. A form you are partway through keeps everything you have typed. A chat tab keeps itself current the whole time it is open, so a reply that arrived while you were elsewhere is already there. See [Chats](chats.md).
 
-## A word on dress (themes)
+## Chats and their companion tabs
 
-Every bundled theme wears the workspace in its own colours — the Madman's Box runs
-its tabs and dividers in cool phosphor cyan, the Great Estate in gold leaf, and so
-on — so the active tab, the pane divider, and the drop-zones always look of a piece
-with the rest of the establishment.
+A chat can have companion tabs that are linked to it:
 
-## Conversations and their companions
+- **The terminal** (see [Ariel](ariel.md)). A live command line for the chat.
+- **Documents** (Document Mode). A full editor for a working document. You can have several documents open at once, each in its own tab. The **Open Document** button in the chat's message toolbar is always available, so you can open another whenever you need to. Each document keeps its own place and unsaved changes, and saves independently. Closing a document's tab closes only that document.
 
-A conversation may summon companions, each of which opens as its **own tab**
-linked to the chat:
+Drag a companion tab to the other pane to put it beside its chat. Closing the chat's tab also closes its companions. When you reopen a chat, every document you had open returns to its own tab, except any whose file has since been deleted.
 
-- **The Terminal (Ariel)** — a live shell, should your work call for one.
-- **Document Mode (the Librarian)** — a full editor for a working document. You
-  may keep **several documents open at once**, each in its own tab; the
-  **Open Document** button in the composer never goes into hiding, so you can
-  call up another volume whenever the work demands it. Each document keeps its
-  own place, its own unsaved changes, and saves itself quite independently of the
-  rest. Close a document's tab and that document alone is set down — its
-  companions read on undisturbed.
+When a character uses `doc_focus` to point out a passage, it knows which of your open documents to use. If it names a line number, that is the line in the file as written, counted from 1 and including any frontmatter (the block of settings at the top of a Markdown file). The pane goes to the same place whether the document is open as formatted Markdown, or as JSON or CSS in the code editor. If the character names both a passage and a line number, the passage wins and the line number is only a fallback.
 
-Drag any of them to the opposite pane to set it beside the conversation it
-belongs to. Closing the conversation's tab dismisses its companions along with
-it.
+## Opening a document without a chat
 
-When you reopen a conversation, every document you had open returns to its tab,
-just as you left it (save any whose file has since been spirited away). And
-should a character ask to draw your eye to a passage — by way of the Librarian's
-`doc_focus` — it knows precisely which of your open documents to point at.
+You can edit a document with no chat attached.
 
-## Document Mode without a conversation
+1. Open **Library** and choose **Open Document…**. The same **Open Document** dialog as in the chat toolbar appears. With no chat to limit it, it searches everywhere: every character vault, every document store, Quilltap General, and your recent documents from all chats.
+2. Choose a document, or start a new blank one.
+3. It opens as a standalone document tab.
 
-Not every manuscript wants an audience. Open **Library** and choose
-**Open Document…**, and you are given the very same Open Document dialog you know
-from the composer — save that, having no conversation to defer to, it looks
-**everywhere** from the start: every character vault, every document store, the
-general library, and your recent documents across all conversations.
+The editor is the same as in a chat: formatted or source Markdown, autosave, renaming by clicking the title, and a delete button in the document's toolbar that deletes the file. The difference is that no chat is attached, so the Librarian posts no announcements and no character is told when you open, edit, rename or delete the document. Saving is just as safe. Text typed while a save is under way is saved right after it. If a save is refused, the tab will not close or rename until your changes are saved.
 
-Choose a volume — or a fresh blank page — and it opens as a **standalone
-document tab**, attached to no chat at all. The editor is the same in every
-particular: rich or source Markdown, autosave, rename by clicking the title,
-the little trash-can for dismissals. The one difference is discretion itself:
-with no conversation attached, **the Librarian makes no announcements and no
-character is told** of your openings, scribblings, renamings, or erasures. The
-work is entirely between you and the page. It saves with the same care, too:
-words typed while a save is under way follow directly behind it, and should a
-save be refused, the tab declines to close or rename until your changes are
-safely filed, keeping them where you left them.
+If you pick a file that is already open, its existing tab comes to the front rather than opening a copy. Standalone document tabs are remembered between visits and reopen their files. Each document you open this way is added to the recent documents list used by the dialog.
 
-Pick the same file twice and the workspace politely brings its existing tab
-forward rather than opening a second copy; standalone tabs are likewise
-remembered between visits, reopening their files just as you left them. Each
-volume you open this way is entered into the same roll of recent documents the
-dialog consults, so it stands ready for a quick reopening next time — whether
-from the rail or from within a conversation.
+## Chat sidebar in a narrow pane
 
-## Old addresses, faithfully forwarded
+When a chat is squeezed into a narrow pane (under about 640 pixels wide), its sidebar shrinks to a thin strip of avatars. Open it and the sidebar floats over the chat as an overlay. Click anywhere outside it, or press **Escape**, to return it to a strip. Give the pane more room and the sidebar goes back to its normal fixed place.
 
-Every address of the old, one-room-at-a-time establishment still answers the
-bell — and each now shows you in through the workspace rather than leaving you
-on the doorstep. Bookmark a conversation, a project, a document store, a
-character's dossier, or even the all-chats list (`/salon`), and calling on that
-address opens the proper tab, drilled straight down to the very thing you
-bookmarked. The address for starting a new chat (`/salon/new`) raises the
-familiar New Chat dialog over the workspace, and a terminal's old full-page
-address seats the conversation and its terminal side by side as tabs.
+## Old links and bookmarks
 
-## A conversation left in a background tab
+Every address from before the workspace still works, and each now opens in the workspace. A bookmark to a chat, project, document store, character page or the chat list (`/salon`) opens the right tab, already showing the item you bookmarked. The address for starting a new chat (`/salon/new`) opens the **New Chat** dialog over the workspace. An old full-page terminal address opens the chat and its terminal side by side as tabs.
 
-A tab you are not looking at is not asleep; it is merely out of the room. A chat
-tab keeps itself current the whole time it is open, so a reply written while you
-were reading something else is waiting in place when you return, rather than the
-tab being frozen at the hour you left it. See
-[The Room Keeps Itself Current](chats.md#the-room-keeps-itself-current).
+## Help and the Wardrobe
 
-## A note on the Help and the Wardrobe
+Help stays a floating window so it can follow you from tab to tab and take you to the right page. The Wardrobe opens as a full tab when you open it from the rail, for browsing and editing. When you open it from inside a chat, it keeps its dialog form so it can change what that character is wearing now.
 
-This Help remains a floating window, so it may follow you wherever you roam and
-send you straight to the page you need. The **Wardrobe** opens as a roomy tab
-when summoned from the rail (for browsing and tailoring), but keeps its
-familiar dialog when opened from within a conversation, where it can change what
-a character is presently wearing.
+## Themes
+
+The workspace follows your theme. Tabs, dividers and drop areas use the active theme's colors.
+
+## If something goes wrong
+
+**A tab I opened is not visible.** It may be in the other pane. Look at both tab strips. Opening a screen from the rail uses the pane you used last.
+
+**The workspace is all one pane and I want two.** Drag a tab to start a split, or press Ctrl/Cmd + Alt + \\ with at least two tabs open.
+
+**The other pane is empty.** Drag a tab across, or open something from the rail. Moving all tabs out of a pane rejoins the panes.
+
+**My tabs are different on another computer or browser.** The layout is stored per browser, not in your instance.
+
+**A tab will not close.** It is a document with changes that could not be saved. Fix the problem (such as a file you no longer have access to) and close it again. Your text stays in the tab until it is saved.
+
+**A keyboard shortcut does nothing.** Shortcuts are turned off while the cursor is in a text field. Click outside the field first. Also check that you are holding Ctrl or Cmd together with Alt.
+
+**A chat tab seems stuck behind another.** Each tab stays running while hidden. Switch back to it to see its latest state. Chat tabs update continuously.
 
 ## In-Chat Navigation
 
@@ -183,7 +112,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/workspace")`
 
-## Related Topics
+## Related Pages
 
-- [Ariel — Terminal Mode](/help/ariel.md)
-- [The Brahma Console](/help/brahma-console.md)
+- [The Rail and Its Menus](navigation.md) — The rail, and what each menu opens
+- [Ariel](ariel.md) — Terminals in a chat, including Terminal Mode
+- [Brahma Console](brahma-console.md) — The Console as a tab or a floating window
+- [Chats](chats.md) — How a chat keeps itself current in a background tab

@@ -12,6 +12,7 @@ import { ListNode, ListItemNode } from '@lexical/list'
 import { LinkNode } from '@lexical/link'
 import { CodeNode, CodeHighlightNode } from '@lexical/code'
 import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
+import { DocumentReferenceNode } from './nodes/DocumentReferenceNode'
 
 export const COMPOSER_NODES: ReadonlyArray<Klass<LexicalNode>> = [
   HeadingNode,
@@ -24,4 +25,5 @@ export const COMPOSER_NODES: ReadonlyArray<Klass<LexicalNode>> = [
   TableNode,
   TableCellNode,
   TableRowNode,
+  DocumentReferenceNode,
 ]

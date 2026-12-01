@@ -4,79 +4,198 @@ url: /custom-tools
 
 # Pascal's Workbench
 
-> **[Open Pascal's Workbench](/custom-tools)**
+> **[Open this page in Quilltap](/custom-tools)**
 
-A [custom tool](custom-tools.md) is a modest JSON document, and hand-writing JSON is a fine occupation for a certain sort of evening — but the format is strict, and one misspelled comparator will see your contrivance slide off the table with nothing but an apologetic badge to mark its passing. **Pascal's Workbench** is the fitting room: a visual editor where contrivances are built, inspected, proved against ten thousand imaginary evenings, and filed wherever they ought to live — with never an invalid file written, because the form simply cannot produce one.
+Pascal's Workbench is a visual editor for custom tools. A custom tool is a small JSON file that defines a dice roll (or other random draw), a table of outcomes, and optional consequences such as changing a character's outfit. Characters can call the tool in a chat, a trigger phrase can run it, and you can run it yourself from the composer. You can write these files by hand (see [Custom Tools](custom-tools.md) for the file format), but the Workbench builds a valid file for you and lets you test it before any chat uses it. Its form cannot write an invalid file.
 
-Find it by opening **Objects** and choosing **Pascal's Workbench**, from **Settings → Games & Tools → Custom Tools**, from the composer's custom-tools dialog (the little wrench beside each listed tool, and *New contrivance…* at its foot), or from any `Tools/*.tool.json` file's row in the Scriptorium.
+Pascal is Quilltap's name for the dice-and-games side of the program. When a custom tool runs, "Pascal" announces the result in the chat.
+
+## Where to find it
+
+- Open **Objects** in the main menu and choose **Pascal's Workbench**.
+- In **Settings**, open the **Games & Tools** group, find the **Custom Tools** card, and click **Open Pascal's Workbench**.
+- In a chat, open the custom-tools dialog from the composer (the message box). Each tool in the list has an "Open on Pascal's Workbench" button, and **New contrivance…** at the bottom starts a new tool.
+- In the Scriptorium (Quilltap's document stores), a `Tools/*.tool.json` file has an **Open in Pascal's Workbench** row action.
+
+The Workbench works even when the **Custom tools** setting is off. That setting only controls whether models are offered the tools and whether the composer shows its button.
 
 ## The library
 
-The Workbench opens on the library: **every definition in every enabled store, face up** — which is deliberately not what the chat popup shows you. The popup deals a resolved roster, with nearer tiers shadowing farther ones and broken files tucked behind badges; the library is the authoring surface, so nothing hides. Each card shows the tool's title and name, the store it lives in, badges for what that store is attached to (the General store, a project, a group, a character's vault, or nothing at all), and its vital statistics — disabled, gated, whispered, dice or range, **read** or **write**, so many parameters, so many outcomes.
+The Workbench opens on the library, a list of every custom tool in every enabled document store. Unlike the chat's tool list, it hides nothing: if two stores define the same name, or a file is broken, you see it here.
 
-The **read** / **write** badge is the tool's *effect*, worked out from the definition rather than declared: a tool that only rolls and announces is a **read**, and one with any side effect — a value written, a garment worn, an object picked up, a line logged — is a **write**. Consulting an oracle and posting the outcome are reporting, not side effects. In [Storyteller Mode](storyteller-mode.md) a character must bid *Lookup* to run a read tool and *Act* to run a write one, and its bid shows each tool's effect.
+Use **Search by name, title, or description…** to filter, and tick **Group by store** to sort the cards under their store names. Click **New contrivance** to start a new tool.
 
-A name defined in more than one store is flagged — *this name is defined in 3 places* — with a reminder of the order of precedence: the roller's own vault, then group, then project, then global, nearest winning. (Another character's vault is no tier at all: its tools are dealt to its owner alone.) The library cannot tell you which one a given chat will deal, because that depends on who is rolling; it can only point out the collision.
+Each card shows the tool's title, its name, its description and a row of badges:
 
-Files that would not read appear too, prominently, wearing the loader's own explanation verbatim. Opening one lands you in **repair mode** (below), which is precisely where you fix it.
+- The store it lives in, plus what that store is attached to (a project, a group, a character's vault, the General store, or nothing).
+- **disabled**, **gated**, **whisper**, **oracle**, and **✦ N phrases** (it listens for trigger phrases). A small hand icon next to the title means the tool holds each roll for you.
+- The roll type (**range**, **dice** or **object dice**), the number of parameters and outcomes.
+- **read** or **write**, the tool's effect. A tool that only rolls and announces is a read. A tool with any side effect (a value written, an outfit changed, an object picked up, a log line) is a write. In [Storyteller Mode](storyteller-mode.md) a character must bid Lookup to run a read tool and Act to run a write tool.
+- **this name is defined in N places**, when the same name exists in several stores.
 
-From the library you may open a contrivance, duplicate it (a copy, opened unsaved, ready to be filed elsewhere), delete its file, or reveal its store in the Scriptorium.
+Each card also has buttons to open, duplicate (a copy opens unsaved, ready to save elsewhere) and delete the file. Delete asks you to confirm and removes the file for good. **reveal in Scriptorium** opens the store.
 
-## The workbench proper
+## Tools that will not load
 
-The editor is a form column beside a proving bench. Everything in the form corresponds to something in the [file format](custom-tools.md) — and the bench's **exact-bytes preview** shows the JSON your form is writing as you work, which is the pleasantest way yet devised to learn the hand-format.
+A file that fails to read appears under **Cards that would not read**, with the loader's explanation. Click **Repair** to open it in repair mode (described below). A store can seat at most 64 tools in one chat's roster. If a store holds more, the library says so, and the extras are left out when a chat is set up.
 
-- **Title and name.** The title is optional finery; leave it blank and the placeholder shows what the name would be dressed up as. Typing a title first suggests a name (`Force the Lock` → `force_the_lock`) until you hand-edit the name, whereupon it stops presuming. The name field simply will not hold an illegal character.
-- **Trigger phrases.** Words that, said by anyone in a chat, run the tool with its defaults — only while that chat's **Auto-Run Custom Tools on Trigger Phrases** setting is on. Type a phrase and press Enter (or **Add**); each sits as a chip with its own ×. Up to eight, three to eighty characters apiece, matched as plain text in any case — see [Words that pull the lever](custom-tools.md#words-that-pull-the-lever--triggers). Should one of the tool's own outcome messages, its chip label or its oracle prompt quote a trigger, the Workbench raises a warning beside it: a character who repeats Pascal's line aloud will set the tool off again. The library marks a listening tool with a small **✦ N phrases** badge.
-- **Who may reach for it.** At the top of the recipe, a question asked before any of the machinery below it: *Anyone*, *Only show if…*, or *Do not show if…*. The latter two take conditions on the invoking character's [fact sheet](character-editing.md), their timed [progressions](character-progressions.md), or what they carry — an **inventory state** (equipped, carried, reachable or absent, from a four-way select), an **inventory count**, or an **inventory aggregate** over everything in a scope — pick the subject, then a key (for the Inventory, an object named plainly; a gate has no parameters to fill a `{{…}}`), a comparator, and a literal. Between each pair of chips sits a small **AND / OR** toggle: tests on one line must all hold, and clicking a toggle to *OR* starts a new line beneath a hairline — *Tests on one line must all hold; any line that holds opens the door.* A character who passes no line is never offered the tool at all: the model is not told it exists and the composer's run dialog does not list it. There are no parameter or state references here, because the question is settled before there is a roll to have parameters for. Switching between the three modes keeps your conditions intact, since turning *only if* into *not if* is the commonest edit there is. See [Who may reach for it at all](custom-tools.md#who-may-reach-for-it-at-all) for what a missing key does — briefly, it never matches, which makes *Only show if* the cautious choice and *Do not show if* the permissive one.
-- **Parameters.** Up to eight, each with a type, a required default (a bare invocation must still roll), an optional description, and bounds for the numeric sorts. **Renaming** a parameter rewrites every reference — roll fields, conditions, message placeholders — in one stroke. **Deleting** one does no such favour: you are shown every place it is used, and each reference breaks loudly for you to resolve, which is the honest way round.
-- **The roll.** Range, dice, or **From an object** — the dice an [Inventory](inventory.md) object names in its metadata (`sword.metadata.damage`), with dice of your own to fall back on when the roller has no such object or it names no dice. The range form's four fields — min, max, multiplier, offset — each toggle between a literal number and a reference to a numeric parameter, and a running sentence beneath narrates the whole arrangement: *"Draws uniformly in [0, 1), then ×20, then +bonus, rounded."* The dice form validates notation as you type and echoes what it parsed.
-- **The consulted oracle.** The switch that gives the tool an [LLM consult](custom-tools.md#asking-an-oracle): a prompt — posed to your cheap utility model after every roll, taking the same placeholders a message does — and your own error line for when no answer comes. Each outcome row gains an optional **brief** while the switch is on: the verdict that row means, in your words, which the prompt may quote as `{{outcome.brief}}` — see [When the table, not the oracle, decides](custom-tools.md#when-the-table-not-the-oracle-decides). Use it when the roll settles the result and the oracle only narrates; the Workbench warns when a prompt asks the model to compare numbers itself, and when a row the prompt reads a brief from has none. A prompt that quotes `{{outcome.…}}` while some row tests the oracle's answer is refused (the table cannot be dealt before the question). Both are required while the switch is on; switch it off and the fields keep their contents dormant, like the roll form's unused half. An optional **answer cap** trims what the oracle may say — leave it blank for the default eight thousand characters, set it low for a verdict, or high (to a hundred thousand) for an oracle whose answer is the whole point.
-- **The outcome table.** An ordered cascade, checked top to bottom, first row whose every condition holds wins. Conditions are chips — a subject (the value, the raw roll, a parameter, a key on the invoking character's [fact sheet](character-editing.md), a field of one of their timed [progressions](character-progressions.md), an **Inventory state** or **Inventory count** for an object they may carry, an **Inventory aggregate** over everything they carry, or — when the oracle is on — the consult's answer or its success), a comparator, and an operand — joined by the same **AND / OR** toggle the gate has, so a row may be won by any of several lines of conditions. A duplicate subject-and-comparator is refused only within one line; the next line may ask again. A key you are *typing* is never refused on the way — on the road to `hp_max` it must pass through `hp`, and the Workbench lets it, merely remarking on the duplicate (and declining to save) until the key has moved on. An Inventory state takes = or ≠ against a four-way select (equipped, carried, reachable, absent); its object may be named outright or by template, `{{params.weapon}}`. An **Inventory aggregate** takes a key written `<scope>.<field>` — `equipped.names`, `owned.metadata.toolAbilities`, `equipped.metadata.toolVersion.max` — and an **Insert key…** menu beside the box that fills in the scope and field for you, leaving only the metadata key to type. It offers every comparator, and says beside the chip when a pairing cannot work: ordering a list wants a fold (`.min`, `.max`, `.sum`, `.count`), and a count or a fold holds no text. A metadata key that itself ends in a fold word earns a gentle warning that it will be read as the fold. See [Asking about everything they carry](custom-tools.md#asking-about-everything-they-carry--inventoryaggregate) for the scopes and fields in full. The final row is pinned: it reads *otherwise*, it cannot be moved or deleted, and so the format's mandatory catch-all simply cannot be violated. Metadata subjects take any key you care to type (the sheet is the character's vocabulary, not the file's) and offer every comparator, with the gentle reminder that an ordering test against a key that holds a string declines the row at run time — fail-soft, never an error. A **progress** subject is keyed `<identifier>.<field>` — `cannon.complete`, `pregnancy.percent` — and declines the same way for a character who carries no such progression, which is most of them. The consult's answer behaves the same way: order it and it matches only when the answer reads as a number. Text takes the two substring comparators besides — *contains* and *doesn't contain* — offered wherever the subject is (or might turn out to be) a string, looking for a fragment you type or for the contents of a string parameter; searches of the consult's answer are indifferent to case, as its equality already is.
-- **Side effects.** What a run leaves behind once the deal is done, in order. Each row has a **Kind**: *Write a value* (a target such as `state.encounter.count` or `metadata.lockpick`, and a number, a true/false, or an expression) or *Change the outfit* (an **Action** — wear, take off, or clear a slot — a short list of **Items** by title or id, and the **Mode** and **Slot** where the action wants them; `{{params.x}}` in an item lets a parameter choose the garment), or *Log line* (a template written to [the Log](the-log.md), with the same placeholders as an outcome's message), or *Change the inventory* (an **Action** — equip, unequip, or pick up — up to eight objects by id, title or name, and for a pick-up whether to **equip it at once**). An inventory row's **Choose…** opens a picker over the same vantage's Inventory, each object with its picture and its shelf; archetypes are marked, and only they may be picked for *pick up* — the other two actions grey them out. Switching a row's kind keeps whatever you typed in the other half until you save, so a change of heart costs nothing. You need not remember a garment's exact title: the **Choose…** button beside each item opens a picker over the wardrobe, outfits above and garments below sorted by slot, each with its picture, its slot badges, the wardrobe it hangs in and — the one thing the Salon never needed to tell you — *who can reach it from there* (only that character, the members of a group, the chats in a project, or everyone). Click one and the item is filled in. A filled item then shows as a little card of the same particulars, so a saved tool reads as plainly as it was written; a templated item (`{{params.garment}}`) keeps its text box and is marked *chosen at run time*, and a name the wardrobe cannot find keeps its text box under a polite *not in Imogen's reach* — a note, never an error, since another character may yet roll it. When the action layers into one slot, any slot your chosen garments do not cover is marked *(not covered)*. The picker writes the garment's **title** by default, which names whichever garment of that name is nearest when the tool runs; switch it (or a card's *by title* / *by id* toggle) to **id** when you want this exact garment and no other. Each row may fire on every run or only on a given outcome; a richer hand-written condition is kept verbatim behind a badge. See [Recording consequences](custom-tools.md#recording-consequences--side-effects) and [Dressing and undressing](custom-tools.md#dressing-and-undressing).
-  - **Whose wardrobe?** (And whose pockets — the inventory rows browse from the very same vantage.) A tool has nobody in particular until somebody rolls it, so the side-effects card browses from a vantage — *Browsing Imogen's wardrobe* — chosen at its head. It opens on the obvious answer: a tool kept in a character's vault opens on that character (the only one who can run it), a tool in a group's or project's store opens on that store's shared wardrobe, and a tool in the General store on Quilltap General. A character's vantage shows what *that* character can reach — their own wardrobe, their groups', and Quilltap General; another character rolling the tool will see their own. The vantage is a lens for you alone and is never written into the file. (The project tier is left out of a character's lens, the Workbench having no chat; when the tool lives in a project's store, the hint says so.)
-- **Who announces it.** Beside *Reveal the odds* and the *Results* menu sits **The character announces it**. Ticked, the character who rolled delivers the outcome under their own name and face rather than Pascal — see [Letting the character say it](custom-tools.md#letting-the-character-say-it--announceascharacter).
-- **Taking a hand.** Beside the same ticks sits **Let me take a hand in each roll**, off for a new tool. Ticked, every run a character or a trigger phrase reaches is held for you before Pascal announces it — see [Taking a Hand in the Deal](custom-tools.md#taking-a-hand-in-the-deal--intervention). While it is on, a small hand appears beside each field the hold dialog could show — each parameter, the roll and its value, the oracle's prompt and answer, the outcome, message and verdict, each consequence, and the title, chip label, whisper and announcer. Click a hand to hide that field from the dialog (the hand is struck through, a line drawn smartly across its palm); click again to show it. Untick the master and the hands vanish, though your choices are kept for next time. The library marks an intervenable tool with the same small hand. The proving bench never holds a roll.
-- **Messages.** Each outcome's message takes placeholders — `{{value}}`, `{{roll}}`, `{{dice}}`, `{{character}}` (the roller's name), `{{params.x}}`, `{{metadata.key}}`, `{{progress.id.field}}`, `{{inventory.sword.title}}`, `{{now}}`, and `{{llm}}` when the oracle is on — via the *Insert value* menu or your own typing. The menu answers the keyboard as a proper menu should: opening it puts you on its first entry, the arrow keys (and Home and End) move between entries, and Escape — or Tab, or a click elsewhere — closes it and returns you to the button. A typo'd placeholder gets a warning, not a veto: the runtime leaves unknown placeholders as written, so the Workbench merely raises an eyebrow. `{{metadata.…}}` is never called unknown — those keys live on characters, not in the file.
+## Which tool wins when names collide
+
+When several stores define a tool with the same name, a chat uses the nearest one: the rolling character's own vault first, then their groups' stores, then the project's stores, then the General store. A tool in another character's vault is available only to that character. The library cannot tell you which one a given chat will use, because that depends on who is rolling. It only warns you about the collision.
+
+## The editor
+
+Click a card (or **New contrivance**) to open the editor. The form is on the left. The **Form** and **JSON** switch at the top changes between the form and a raw JSON editor, and the dice button hides or shows the proving bench (the test panel on the right, described below). **Library** returns to the list. A dot next to the title means unsaved changes.
+
+The form has these parts, from top to bottom: the tool itself, who may reach for it, parameters, the roll, the oracle, side effects, and the outcome table. Each is described below. Press **Save** to write the file. **Save As…** writes a copy to another store and leaves the original alone.
+
+## The tool itself
+
+- **Title** is optional. If you leave it blank, Quilltap shows the name in title case. Up to 80 characters.
+- **Chip label** is optional text that names each run on its chip and in the announcement heading. It can use placeholders such as `{{value}}` and `{{params.name}}`. Up to 160 characters.
+- **Name** is the tool's identity: lowercase, starting with a letter, 1 to 64 characters. Typing a title first suggests a name until you edit the name yourself.
+- **Description** (up to 500 characters) says what the tool does in the story. A model reads it to decide when to use the tool, so write it for the model.
+- **Disabled (tombstone)** hides this name from this store and from every farther store. Use it to switch off a tool you inherit from a wider store.
+- **Reveal the odds**: when off, models see only the name, description and parameters, not the numbers behind the table.
+- **Results** chooses **announced publicly** or **whispered** as the default for new runs.
+- **The character announces it**: the character who rolled delivers the outcome under their own name instead of Pascal.
+- **Let me take a hand in each roll**: each run started by a character or a trigger phrase is held for your approval before it is announced. See the section on intervention below.
+
+## Trigger phrases
+
+Trigger phrases are words that run the tool with its default parameters when anyone says them in a chat. Type a phrase and press Enter (or click **Add**). You can add up to 8, each 3 to 80 characters. Matching is plain text and ignores case.
+
+Triggers only work in a chat where **Auto-Run Custom Tools on Trigger Phrases** is on (Settings, **Games & Tools**, **Automation** card). If an outcome message, a chip label or an oracle question quotes one of the tool's own phrases, the Workbench warns you. A character who repeats the message aloud would run the tool again.
+
+## Who may reach for it
+
+This section decides which characters are offered the tool at all. A character who does not pass is never told the tool exists, and the composer's dialog does not list it for them. Choose one of three modes:
+
+- **Anyone**: every character in the chat.
+- **Only show if…**: only characters whose details pass the tests.
+- **Do not show if…**: hide the tool from characters who pass.
+
+Each test (called a condition) reads the invoking character's fact sheet (the `metadata.json` in their vault, see [the character fact sheet](character-editing.md)), a timed progression (see [Progressions](character-progressions.md)), or what they carry. Click **add condition**, then choose a subject (**metadata**, **progress**, **inventory state**, **inventory count** or **inventory aggregate**), a key, a comparator and a value. Between two conditions is an **AND / OR** toggle. Conditions on one line must all hold, and any line that holds opens the door. Switching between the three modes keeps your conditions.
+
+If the character does not have the key, the test never matches. This makes **Only show if…** the cautious choice (a character with no sheet never gets the tool) and **Do not show if…** the permissive one (they still get it). Gates cannot use parameters, because no roll exists yet.
+
+## Parameters
+
+Parameters are values a run can be given, such as a bonus or a difficulty. A tool can have up to 8. Click the add button in the **Parameters** card, then set:
+
+- A **name** (lowercase, same rules as the tool name) and a **type**: number, integer, string or boolean.
+- A **default**. Every parameter needs one, so a run with no input can still roll.
+- A **min** and **max** for number and integer types.
+- An optional description of what the parameter means in the story.
+
+Use a parameter in a roll field, a condition or a message as `{{params.name}}`. Renaming a parameter updates every place that uses it. Deleting one does not rewrite those places, so any that remain are flagged for you to fix.
+
+## The roll
+
+The roll card has three forms, chosen with the **Range**, **Dice** and **From an object** switch.
+
+- **Range** draws a random number between **Min** and **Max** (defaults 0 and 1), multiplies it by **Multiplier** (default 1), adds **Offset** (default 0), and rounds it if **Round the final value** is ticked. Each of the four fields can be a number or a reference to a numeric parameter. A sentence under the fields spells out the whole calculation.
+- **Dice** takes dice notation such as `3d6+2`. The form checks the notation as you type and tells you what it understood. Dice carry their own modifier, so the range fields do not apply.
+- **From an object** reads the dice from an Inventory object's metadata, for example `sword.metadata.damage`, with fallback dice (such as `1d4`) for when the rolling character has no such object or the object names no dice. See [The Inventory](inventory.md).
+
+## The consulted oracle
+
+The oracle lets a tool ask a language model a question after the roll. Tick **Consult an LLM** to turn it on, then fill in:
+
+- **The question**: up to 4,000 characters, sent to your cheap utility model (the inexpensive model Quilltap uses for small background jobs). It can use `{{value}}`, `{{roll}}`, `{{dice}}`, `{{params.name}}` and `{{metadata.key}}`. Ask for an answer in a shape your table can test, such as one word or a number.
+- **When the oracle is silent**: your own line, used as the answer if the model fails to reply.
+- **Answer cap**: how many characters of the answer to keep. Blank means 8,000. The maximum is 100,000.
+
+The answer becomes `{{llm}}` in messages and a subject in the outcome table, along with a **Consult succeeded** test. A run of an oracle tool makes one paid model call, unless nothing in that run would use the answer, in which case the oracle is not asked.
+
+**Research** decides whether the oracle looks things up before it answers. It has three settings:
+
+- **No research** (the default): one question to your cheap utility model, which knows only what the question says.
+- **This chat's stores**: the oracle first searches the document stores that the character who ran the tool can already read, then answers.
+- **The whole instance**: the oracle searches everything in your instance, including every character's vault and your other conversations. The Workbench shows a warning when you choose this, because whatever the oracle finds can appear in its answer, and the answer is posted into the chat.
+
+A researched oracle also reads the recent conversation in the chat it is run from. It uses the engine chosen for `@Brahma` in the Salon instead of the cheap utility model, makes several model calls per run, and can take up to 5 minutes. [Custom Tools](custom-tools.md) explains what each setting can read.
+
+When the oracle is on, each outcome row gets an optional **brief**: a note saying what that row means. Your question can quote it as `{{outcome.brief}}`. Use this when the table decides the result and the oracle only narrates it. The Workbench warns you if a question asks the model to compare numbers itself, or if a row that the question reads a brief from has none. A question that quotes `{{outcome.…}}` while some row tests the oracle's answer is refused, because the table cannot be chosen before the question is answered.
+
+## Side effects
+
+Side effects are what a run does besides announcing a result. They apply in order, after the outcome is chosen, on the server, so a model cannot fudge them. Click **Add effect** (up to 16). Each effect has a **Kind**, and each can apply **every run** or only for a chosen outcome state.
+
+- **Write a value** sets a target such as `state.encounter.count` or `metadata.lockpick` to a number, a true/false, or an expression. Expressions can use + − × ÷, parentheses and the same `{{…}}` references as a message. A string in an expression must be quoted.
+- **Change the outfit** wears, takes off, or clears a slot for the rolling character. You list up to 8 wardrobe items by title or id. A `{{params.garment}}` reference lets a parameter choose the item. **Mode** and **Slot** appear for actions that need them.
+- **Change the inventory** equips, unequips or picks up up to 8 objects for the rolling character. For pick up, you can tick **equip it at once**. Only archetypes can be picked up.
+- **Enter a log line** writes a line to [the Log](the-log.md), using the same placeholders as an outcome message.
+- **File a document** writes a Markdown document into a document store. Choose the **Store** (**The chat's project**, **The rolling character's vault** or **Quilltap General**), type the **Folder** exactly as it should be named (no placeholders; it is created if missing), and give a **Title** and **Content**, which use the same placeholders as a log line. Put `{{llm}}` in **Content** to file the oracle's answer. Quilltap names the file from the date and the title and never overwrites an existing file. This is how a researched oracle's answers are kept so that later runs agree with them.
+
+The **Choose…** button opens a picker over the wardrobe or Inventory, showing pictures, slots and who can reach each item. By default the picker writes an item's title. Use the **by title** / **by id** (or **by name** / **by id**) toggle on an item to pin an exact one. An item the character cannot find is skipped, and the remaining items still apply. See [Wardrobe](wardrobe.md) and [The Inventory](inventory.md).
+
+A tool has nobody in particular until someone rolls it. So the side-effects card has a "Browsing … wardrobe" selector (or "inventory", or both) that picks the viewpoint of one character or one shared wardrobe or store. It starts on the obvious choice: the character whose vault holds the tool, or the shared store the tool lives in. This only changes what you browse while editing. It is never saved in the file.
+
+## The outcome table
+
+The outcome table maps the roll to what Pascal announces. Rows are checked from top to bottom, and the first row whose conditions hold wins. Click **Add outcome** (up to 32). The last row, **otherwise**, is fixed in place and cannot be moved or deleted, so the table always has an answer.
+
+Each row has:
+
+- **Conditions**, joined by the same **AND / OR** toggle as the gate. A condition is a subject, a comparator and a value. Subjects are **Value** (the final number), **Raw roll** (before the multiplier and offset), a parameter, **Metadata…** (a key on the character's fact sheet), **progress** (written `identifier.field`, such as `cannon.complete`), an inventory state, count or aggregate, and, when the oracle is on, the oracle's answer or **Consult succeeded**.
+- A **state**: success, partial, failure or info. It colors the announcement.
+- A **message**, with placeholders added from the **Insert value** menu or typed by hand. Placeholders you can use include `{{value}}`, `{{roll}}`, `{{dice}}`, `{{character}}` (the roller's name), `{{params.x}}`, `{{metadata.key}}`, `{{progress.id.field}}`, `{{inventory.sword.title}}`, and `{{llm}}` when the oracle is on. A message can be up to 1,000 characters. A mistyped placeholder gets a warning, not an error.
+
+Comparators are >, ≥, <, ≤, =, ≠, and for text, **contains** and **doesn't contain**. A test against a missing key, or an ordering test (such as ≥) against text, skips that row without an error. For inventory aggregate conditions, the key is written `<scope>.<field>`, and the **Insert key…** menu fills in the scope and field. See [Custom Tools](custom-tools.md) for the scopes.
+
+## Taking a hand in each roll
+
+Tick **Let me take a hand in each roll** and every run started by a character or a trigger phrase is held for you before Pascal announces it. A small hand icon then appears beside each field the hold dialog could show (parameters, the roll, the oracle's question and answer, the outcome, the message, each effect, and so on). Click a hand to hide that field from the dialog. The hold dialog itself is described in [Custom Tools](custom-tools.md). A held roll waits for you indefinitely. To let chats run unattended, switch off **Hold intervenable rolls for me** in the **Automation** card in Settings.
 
 ## The proving bench
 
-The right-hand panel is where a contrivance earns its place at the table. Everything it does runs **server-side through the very same machinery a live chat uses** — the bench cannot drift from the real thing, and it posts nothing to any chat.
+The proving bench is the panel beside the form, shown while you are in Form mode. It tests the tool on the server with the same code a live chat uses, and it posts nothing to any chat. It has these cards:
 
-- **Test roll.** Set the parameters (the same form the composer's run dialog uses), roll, and see a faithful miniature of Pascal's bubble — plus a debug line the real bubble never shows: the raw draw, the final value, *which row of your cascade won* (the row flashes in the form — this is the moment the cascade clicks), and any fact-sheet keys the winning row consulted.
-- **The fact sheet.** Metadata-gated rows need somebody's sheet to read, and `progress` conditions read the `progressions` key inside that same sheet. Lend the bench one: **pick a character** (their real `metadata.json`, hydrated fresh — the honest "what would happen if Imogen rolled this") or **hand-type a sheet** as a JSON object, for testing keys no character carries yet. Supply nothing and every metadata test declines, exactly as for an unattributed manual roll — the bench says so rather than letting you wonder. When the tool is gated, the card also reports whether this sheet **would have been offered the tool at all** — and, for a gate of several lines, which line opened it (*passed on line 2*) — a hand-typed one is answered as you type; a character's own sheet lives on the server, so that verdict arrives with your next roll. Either way the bench still deals: a gate decides who is offered a contrivance, not whether its author may test one they are holding.
+- **The proving bench**: set the parameters, optionally tick **Roll privately**, and click **Roll**. You see a small copy of Pascal's announcement plus a debug line with the raw draw, the final value, and which outcome row won (that row flashes in the form).
+- **The fact sheet**: tests on metadata and progress need a character's sheet. Pick a character (their real `metadata.json`) or type a JSON object by hand. With no sheet, every metadata test skips its row, exactly as it would for a roll nobody made. For a gated tool, the card also tells you whether this sheet would be offered the tool and which line of the gate passed. A hand-typed sheet is checked as you type, and a picked character's verdict arrives with your next roll. If your sheet has a `progressions` block, the card lists what each progression works out to right now.
+- **Mock state**: a JSON object standing in for the chat's saved state, for tools that read `$state` values. Without it, each such reference uses its fallback.
+- **Mock inventory**: pretend the rolling character carries certain objects. Each row has an object reference, a state (equipped, carried, reachable or absent), an optional count of equipped copies and optional metadata as a JSON object. Inventory conditions and gates read these rows. Metadata that is not a valid JSON object is marked in red and the bench will not roll until you fix it. The bench cannot tell whether an object really exists.
+- **The oracle**, shown only when the tool consults one: **Scripted answer** (you type what the oracle says), **Silence** (the consult fails and your error line is used) or **Ask it live** (a real, paid consult per roll, single rolls only). For a researched oracle, a live consult runs the full research, but the bench has no conversation for it to read. With **This chat's stores**, the bench searches what the character chosen in the fact sheet can read, and the consult fails with your error line if no character is chosen. When a roll lands on an outcome that does not use the answer, the bench reports that the consult was not posed.
+- **The audit**: **Deal ten thousand hands** runs 10,000 draws with the current settings and shows what share each outcome row won. It never asks the oracle live, so it uses your scripted answer or silence. A row that never wins is flagged, but check why before assuming a bug: a row gated on metadata is expected to show nothing under an empty sheet.
+- **Side effects, dry**: under a test roll, every effect the run would have applied is listed, and none is applied. A document that would be filed is listed with its store, folder and title, and no file is written. If a character is chosen in the fact sheet, wardrobe effects tell you what they would find, such as which garment would be worn or that an item is not in that character's reach.
+- **The exact bytes**: the JSON that **Save** would write, updated as you edit. It is a good way to learn the file format.
 
-  Type a `progressions` block into a hand-written sheet and the card lists what
-  it **derives to at this very moment** — `cannon.percent`, `cannon.complete`,
-  `cannon.remaining` — ticking as you watch. It saves working out from two ISO
-  timestamps in your head what a condition is about to read.
-- **Mock inventory.** What the rolling character carries, as the bench pretends it: rows of an object reference and its state — equipped, carried, reachable or absent — with, if you like, how many of its kind are equipped, and a line beneath for its **metadata**, as a JSON object (`{"toolVersion": 3, "toolAbilities": ["suppress"]}`; blank is `{}`). Aggregate tests read that metadata — an equipped row is counted in every scope, a carried one in *owned* and *reachable*, a reachable one in *reachable* alone, and an equipped row with a count stands for that many copies. Metadata that is not a JSON object of plain values (or lists of them) is marked in red, and the bench declines to roll until it is mended. Inventory conditions and gates read these rows, so you can prove a sword-swinging table without a sword-swinging character; a reference no row names reads as absent. Leave it empty and there is no bag at all, and every inventory test declines, exactly as for a run nobody made. The bench cannot tell whether an object exists, so `{{inventory.…}}` fields render as written and `$inventory` falls back.
-- **The oracle.** When the tool consults one, a card lets you **script its answer**, script a **silence** (the run shows your error line — the one path every such table must survive), or — for single rolls only — **ask it live**, spending one real cheap-model call to hear what the actual oracle says. The debug line beneath a test roll reports what the consult returned, and why, when it failed.
-- **The audit.** *Deal ten thousand hands* runs ten thousand draws with the current parameters and fact sheet and charts what share each outcome took. A finished audit, like a finished test roll, keeps the row names it was dealt against: delete or reorder a row afterwards and the old result still points at the row that won, not at whatever now stands in its place. The audit never asks the oracle live — ten thousand hands must not mean ten thousand paid consults — so it deals against your scripted answer, or silence. A row that can win yet carries no brief, while the prompt reads `{{outcome.brief}}`, is flagged in red. A row that never fired is flagged — with the honest caveat that reachability depends on the parameters, the sheet, and the scripted answer you supplied: a metadata-gated row showing nought under an empty sheet is working as designed, not broken.
-- **Side effects, dry.** Beneath a test roll, every effect the run would have applied is listed — `→ state.count = 3 (would write)`, `→ wardrobe: wear “Cloak of Night” (would attempt)`, `→ inventory: equip “Excalibur” (would attempt)` — and nothing is applied. Seat a character in the fact sheet (*Pick a character* — the same character the side-effects card is browsing) and a wardrobe effect says what it would have found, through the very lookup a live chat uses: `→ wardrobe: wear Cloak of Night (Top · Shared · Quilltap General) (would apply)`, or `… “Cloak of Nite” — not in Imogen's reach (would skip)`, or the archived and slot refusals in the table's own words. With nobody in the chair the bench can only render which garment the effect names, so it says *would attempt*.
-- **The exact bytes.** The JSON that Save would write, live. The form's teaching surface.
+## JSON mode and repair mode
 
-## JSON mode, and repair mode
+The **JSON** switch replaces the form with a plain JSON editor that validates as you type. To go back to the form, the JSON must be valid. Keys that this version of Quilltap does not recognize are kept untouched when you save.
 
-The **Form ⇄ JSON** switch swaps the form for a plain JSON editor, validated as you type. Returning to the form requires the JSON to validate — the form cannot hold an invalid document. Keys this build doesn't recognize (a future format's `persist`, say) are noted and **carried through untouched**; the Workbench never strips what it doesn't understand.
+If a file cannot be read, it opens in repair mode: JSON only, with the loader's complaint shown, and the form locked until the file validates. You can save a file that is still broken. Quilltap asks "Save it broken?" first, because the file was already broken on disk, and the tool stays off the table until it validates.
 
-Opening a file that will not parse or validate lands in **repair mode**: JSON only, the loader's complaint displayed, the form locked until the document comes right. You may save a still-broken file — with an explicit *"Save it broken?"* — because the file was already broken on disk, and refusing a partial repair would only chase you back to the raw editor.
+## Saving: where the tool lives
 
-## Where shall Pascal keep it?
+When you save a new tool (or use **Save As…**), the window "Where shall Pascal keep this contrivance?" asks for a store. The store decides who can use the tool:
 
-Saving a new contrivance (or *Save As…*) asks where it should live, and the choices are a geography lesson in shadowing:
+- **The General Store**: every chat and every character.
+- **Projects**: chats in that project.
+- **Groups**: every member of the group.
+- **Character vaults**: that character only, and it shadows the same name from any farther store.
+- **Other stores**: stores attached to nothing. The tool does nothing until the store is linked.
 
-- **The General store** — every chat, every character.
-- **A project's stores** — chats in that project.
-- **A group's stores** — every member of the group.
-- **A character's vault** — that character only, shadowing every farther tier.
-- **Other stores** — attached to nothing; inert until linked.
-
-A store already holding a tool of the same name is a blocked choice (two files with one name in one store would both be refused at deal time), with a one-click *open the existing one instead*. The same name in a *different* store is merely noted — nearest tier wins, as ever.
+If a store already holds a tool with the same name, that choice is blocked, and **Open the existing one instead** is offered. Two files with one name in one store would both be refused. The same name in a different store is only noted, because the nearest store wins.
 
 ## The file on disk
 
-The Workbench writes tidy, minimal JSON: `$schema` first, keys in their canonical order, defaults omitted — a hand-written minimal file re-saved through the form stays minimal. New files are named `Tools/<name>.tool.json`; renaming a tool offers to rename its file to match (the new file is written before the old is removed, so no failure can lose the definition). If the file changed on disk while you had it open, saving offers the civilized choice: take theirs, or press yours — and the same question is asked before a rename removes the old file, so a rename never quietly discards someone else's edits. Save stays shut while a rename is under way. A link of the form `/custom-tools?new=1&mount=<store id>` opens a fresh contrivance already bound for that store: the save dialog opens with it chosen.
+The Workbench writes tidy JSON with default values left out. New files are saved as `Tools/<name>.tool.json` in the chosen store. If you rename a tool, Quilltap asks whether to rename the file to match. The new file is written before the old one is removed. If the file changed on disk while you had it open, saving asks whether to **Reload theirs** or **Overwrite with mine**. A link of the form `/custom-tools?new=1&mount=<store id>` opens a fresh tool aimed at that store.
+
+## If something goes wrong
+
+**The tool I saved does not appear in a chat.** Check that **Custom tools** is on in Settings (**Games & Tools**). Then check that the tool's store is linked to the chat's project or group (or is the General store or the character's vault), that the tool is not marked **disabled**, and that a **gated** tool passes for that character. Open the library: if the file is under **Cards that would not read**, repair it.
+
+**Save is greyed out.** The draft has errors. The Workbench shows each one beside the field. A repair-mode file can still be saved, after the confirmation.
+
+**A trigger phrase does nothing.** Turn on **Auto-Run Custom Tools on Trigger Phrases** in Settings, **Games & Tools**, **Automation**. Phrases need exact words, but case does not matter.
+
+**The bench says every metadata test failed.** You have not given it a fact sheet. Pick a character or type one.
+
+**A character cannot use a write tool in Storyteller Mode.** Write tools need an Act bid. A tool with any side effect, including **File a document**, is a write tool. See [Storyteller Mode](storyteller-mode.md).
+
+**A live researched consult on the bench returns my error line.** With **This chat's stores**, choose a character in the fact sheet first. Otherwise check that the engine for `@Brahma` has an API key and can use tools (Settings, **Games & Tools**, **Brahma Console**).
 
 ## In-Chat Navigation
 
@@ -84,11 +203,13 @@ Characters with help tools enabled can navigate directly to the Workbench:
 
 `help_navigate(url: "/custom-tools")`
 
-## Related
+## Related Pages
 
-- **[Custom Tools — Pascal's Table](custom-tools.md)** — the file format itself, tiers and shadowing, whispered rolls, and the composer's run dialog. Hand-authoring remains fully supported; the Workbench is sugar.
-- **[The character fact sheet](character-editing.md)** — the `metadata.json` that metadata conditions read.
-- **[Progressions](character-progressions.md)** — the timed spans a `progress` condition asks after, and a `progress.` effect adjusts.
-- **The Scriptorium** — the document stores your `Tools/` folders live in.
-- **[The Log](the-log.md)** — where a *Log line* effect writes.
-- **[The Inventory](inventory.md)** — Pascal's other charge: the things characters carry.
+- [Custom Tools](custom-tools.md) — the file format, triggers, the composer's run dialog and the hold dialog
+- [Editing Characters](character-editing.md) — the fact sheet that metadata conditions read
+- [Progressions](character-progressions.md) — the timed spans that progress conditions read
+- [The Inventory](inventory.md) — the objects that characters carry
+- [Wardrobe](wardrobe.md) — the garments that outfit effects change
+- [The Log](the-log.md) — where a log-line effect writes
+- [The Scriptorium](scriptorium.md) — the document stores that hold the `Tools/` folders
+- [Storyteller Mode](storyteller-mode.md) — how read and write effects limit what characters may run

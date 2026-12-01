@@ -5,6 +5,7 @@ import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import type { FullJobDetail } from './types'
 import { isHeldForNextTurn } from '@/lib/schemas/job.types'
 import { jobStatusColor } from './job-status'
+import { laneDisplayForPriority } from '@/lib/background-jobs/job-lanes'
 import { Spinner } from '@/components/ui/Spinner'
 
 interface TaskDetailsProps {
@@ -24,6 +25,7 @@ export function TaskDetails({
   onDelete,
   formatDate,
 }: TaskDetailsProps) {
+  const lane = laneDisplayForPriority(job.priority)
   return (
     <BaseModal
       isOpen={isOpen}
@@ -85,8 +87,8 @@ export function TaskDetails({
             </div>
           </div>
           <div>
-            <span className="qt-text-xs">Priority</span>
-            <div className="font-medium">{job.priority}</div>
+            <span className="qt-text-xs">Lane</span>
+            <div className="font-medium" title={lane?.title}>{lane?.label ?? '—'}</div>
           </div>
           <div>
             <span className="qt-text-xs">Attempts</span>

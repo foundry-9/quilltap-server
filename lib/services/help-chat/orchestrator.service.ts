@@ -57,7 +57,6 @@ import {
 } from '@/lib/services/chat-message/memory-trigger.service'
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
-import { legacyFrameEncoder } from '@/lib/chat/stream-frames'
 import { profileParams } from '@/lib/llm/cheap-llm'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
@@ -72,8 +71,8 @@ export async function handleHelpChatMessage(
   userId: string,
   options: HelpChatSendOptions
 ): Promise<ReadableStream<Uint8Array>> {
-  // This route's client reads the pre-4.12 untagged-bag SSE shape.
-  const encoder = legacyFrameEncoder()
+  // Frames (`lib/chat/stream-frames.ts`) through the Salon's encoders.
+  const encoder = new TextEncoder()
 
   return new ReadableStream({
     async start(controller) {

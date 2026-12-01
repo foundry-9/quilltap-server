@@ -18,6 +18,7 @@ import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureLinkGroupColumn } from './mount-index-case-repair';
+import { pathEquals } from './doc-mount-link-projection';
 
 /**
  * Joined view: a document row with the link metadata callers need to know
@@ -36,6 +37,21 @@ export interface DocMountDocumentWithLink extends DocMountDocument {
   /** Set when this link is part of a deliberate hard-link group. */
   linkGroupId: string | null;
 }
+
+/**
+ * The document + link joined view, spelled once: the document row, the link
+ * fields that say where it lives, and the content row's fileType. Use with
+ * {@link DOCUMENT_WITH_LINK_FROM}.
+ */
+const DOCUMENT_WITH_LINK_COLUMNS = `
+  d.id, d.fileId, d.content, d.contentSha256, d.plainTextLength,
+  d.createdAt, d.updatedAt,
+  l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
+  l.folderId, l.lastModified, l.linkGroupId,
+  f.fileType`;
+const DOCUMENT_WITH_LINK_FROM = `FROM doc_mount_file_links l
+  JOIN doc_mount_documents d ON d.fileId = l.fileId
+  JOIN doc_mount_files f ON f.id = l.fileId`;
 
 export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<DocMountDocument> {
   constructor() {
@@ -104,8 +120,8 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
    * themselves are no longer indexed by path. Returns the document content
    * with link metadata attached.
    *
-   * Case-insensitive on relativePath (matches the legacy lookup the
-   * vault-driven overlays depend on for `manifesto.md` vs `Manifesto.md`).
+   * Case-insensitive on relativePath (`pathEquals`, the store's NOCASE rule:
+   * the vault-driven overlays depend on `manifesto.md` finding `Manifesto.md`).
    */
   async findByMountPointAndPath(
     mountPointId: string,
@@ -115,16 +131,8 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
       null,
       async (db) => {
         const row = db.prepare(
-          `SELECT
-             d.id, d.fileId, d.content, d.contentSha256, d.plainTextLength,
-             d.createdAt, d.updatedAt,
-             l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-             l.folderId, l.lastModified, l.linkGroupId,
-             f.fileType
-           FROM doc_mount_file_links l
-           JOIN doc_mount_documents d ON d.fileId = l.fileId
-           JOIN doc_mount_files f ON f.id = l.fileId
-           WHERE l.mountPointId = ? AND LOWER(l.relativePath) = LOWER(?)
+          `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
+           WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}
            LIMIT 1`
         ).get(mountPointId, relativePath) as DocMountDocumentWithLink | undefined;
         return row ?? null;
@@ -149,17 +157,9 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
       async (db) => {
         const placeholders = mountPointIds.map(() => '?').join(',');
         return db.prepare(
-          `SELECT
-             d.id, d.fileId, d.content, d.contentSha256, d.plainTextLength,
-             d.createdAt, d.updatedAt,
-             l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-             l.folderId, l.lastModified, l.linkGroupId,
-             f.fileType
-           FROM doc_mount_file_links l
-           JOIN doc_mount_documents d ON d.fileId = l.fileId
-           JOIN doc_mount_files f ON f.id = l.fileId
+          `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.mountPointId IN (${placeholders})
-             AND LOWER(l.relativePath) = LOWER(?)`
+             AND ${pathEquals('l.relativePath')}`
         ).all(...mountPointIds, relativePath) as DocMountDocumentWithLink[];
       },
       'Error finding documents by mount point IDs and path',
@@ -193,15 +193,7 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
       async (db) => {
         const placeholders = mountPointIds.map(() => '?').join(',');
         const rows = db.prepare(
-          `SELECT
-             d.id, d.fileId, d.content, d.contentSha256, d.plainTextLength,
-             d.createdAt, d.updatedAt,
-             l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-             l.folderId, l.lastModified, l.linkGroupId,
-             f.fileType
-           FROM doc_mount_file_links l
-           JOIN doc_mount_documents d ON d.fileId = l.fileId
-           JOIN doc_mount_files f ON f.id = l.fileId
+          `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.mountPointId IN (${placeholders})
              AND LOWER(l.relativePath) LIKE ?`
         ).all(...mountPointIds, `${prefixLower}%`) as DocMountDocumentWithLink[];
@@ -241,15 +233,7 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
       async (db) => {
         const contains = wanted.map(() => 'instr(d.content, ?) > 0').join(' OR ');
         const rows = db.prepare(
-          `SELECT
-             d.id, d.fileId, d.content, d.contentSha256, d.plainTextLength,
-             d.createdAt, d.updatedAt,
-             l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-             l.folderId, l.lastModified, l.linkGroupId,
-             f.fileType
-           FROM doc_mount_file_links l
-           JOIN doc_mount_documents d ON d.fileId = l.fileId
-           JOIN doc_mount_files f ON f.id = l.fileId
+          `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE LOWER(l.relativePath) LIKE ?
              AND (${contains})`
         ).all(`${prefixLower}%`, ...wanted) as DocMountDocumentWithLink[];
@@ -273,51 +257,12 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
       [],
       async (db) => {
         return db.prepare(
-          `SELECT
-             d.id, d.fileId, d.content, d.contentSha256, d.plainTextLength,
-             d.createdAt, d.updatedAt,
-             l.id AS linkId, l.mountPointId, l.relativePath, l.fileName,
-             l.folderId, l.lastModified, l.linkGroupId,
-             f.fileType
-           FROM doc_mount_file_links l
-           JOIN doc_mount_documents d ON d.fileId = l.fileId
-           JOIN doc_mount_files f ON f.id = l.fileId
+          `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.mountPointId = ?`
         ).all(mountPointId) as DocMountDocumentWithLink[];
       },
       'Error finding documents by mount point ID',
       { mountPointId }
-    );
-  }
-
-  /**
-   * Bulk delete every document row associated with the given mount point's
-   * links that no OTHER mount also links (#191 — content rows are shared
-   * across stores by design, and deleting a shared one leaves the other
-   * store's link reading "not found"). Cascade from
-   * doc_mount_files only fires when the file's last link goes away —
-   * the deleteByMountPointId on docMountFileLinks handles that cleanup.
-   * Kept here as a convenience for code that wants to clear documents
-   * without going through the link table.
-   */
-  async deleteByMountPointId(mountPointId: string): Promise<number> {
-    return this.withRawDb(
-      0,
-      async (db) => {
-        const res = db.prepare(
-          `DELETE FROM doc_mount_documents
-           WHERE fileId IN (
-             SELECT DISTINCT fileId FROM doc_mount_file_links WHERE mountPointId = ?
-           )
-           AND fileId NOT IN (
-             SELECT fileId FROM doc_mount_file_links WHERE mountPointId <> ?
-           )`
-        ).run(mountPointId, mountPointId);
-        return res.changes;
-      },
-      'Error deleting documents by mount point ID',
-      { mountPointId },
-      'rethrow'
     );
   }
 }

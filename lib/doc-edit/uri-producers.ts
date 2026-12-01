@@ -24,7 +24,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { formatScopedUri, formatDocStoreUri, docStoreAuthority } from './qtap-uri';
+import { formatScopedUri, formatDocStoreUri } from './qtap-uri';
 // Type-only — erased at compile time, so no runtime dependency on path-resolver.
 import type { ResolvedPath } from './path-resolver';
 
@@ -144,33 +144,4 @@ async function collectAmbiguousStoreNames(): Promise<Set<string>> {
     // Degraded mount index — leave the ambiguity set empty.
   }
   return ambiguous;
-}
-
-/**
- * The bare-reference sibling of {@link buildDocStoreUriResolver}: hands back a
- * synchronous `refForMount` that yields the store **name**, or its **UUID**
- * when the name is ambiguous or reserved. Used where the consumer wants an
- * addressable store reference rather than a full `qtap://` URI — the global
- * search bar's document results, whose click targets and deep links carry
- * `mountPoint=<ref>`.
- *
- * Like every producer here, it never yields `self` (see the module note).
- */
-export async function buildDocStoreRefResolver(): Promise<{
-  refForMount(mountPointName: string, mountPointId: string): string;
-}> {
-  const ambiguous = await collectAmbiguousStoreNames();
-  return {
-    refForMount(mountPointName, mountPointId) {
-      try {
-        return docStoreAuthority({
-          mountPointName,
-          mountPointId,
-          nameIsAmbiguous: !mountPointName || ambiguous.has(mountPointName.trim().toLowerCase()),
-        });
-      } catch {
-        return mountPointId;
-      }
-    },
-  };
 }

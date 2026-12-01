@@ -162,7 +162,6 @@ async function fetchCategorySettings(
         avatarDisplayMode: settings?.avatarDisplayMode || null,
         avatarDisplayStyle: settings?.avatarDisplayStyle || null,
         tagStyles: settings?.tagStyles || null,
-        sidebarWidth: settings?.sidebarWidth || null,
         dynamicBackgrounds: settings?.dynamicBackgrounds || null,
       }
     }

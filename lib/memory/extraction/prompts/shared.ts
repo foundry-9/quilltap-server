@@ -162,7 +162,7 @@ export const AGREEMENTS_INSTRUCTION_BLOCK = `AGREEMENTS, PROPOSALS, AND CONDITIO
  * apology-accepted or forgiveness had no rule at all, so a character's book
  * filled with hurts and no resolutions. A repair is a hinge, scored no lower
  * than what it repairs — and, like assent, never manufactured.
- * See docs/developer/features/prompt-trust-the-probation.md §9.1.
+ * See docs/developer/features/complete/prompt-trust-the-probation.md §9.1.
  */
 export const REPAIRS_INSTRUCTION_BLOCK = `REPAIRS AND RESOLUTIONS — a repair is a hinge
 - When this exchange resolves an earlier hurt or conflict — an apology

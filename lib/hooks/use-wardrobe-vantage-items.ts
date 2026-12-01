@@ -4,14 +4,14 @@
  * The wardrobe a Workbench vantage looks at.
  *
  * A thin switch over the two loaders the wardrobe dialog already uses: a
- * character vantage reads `useCharacterWardrobeItems` (the character's own
- * vault, their groups', and Quilltap General — no project tier, because the
- * Workbench has no chat, exactly as `loadToolPool` resolves a run in a chat
- * with no project); a container vantage reads `useWardrobeContainerItems`.
- * Archived items are always included, flagged, so a reference to a retired
- * garment still resolves and can say so.
+ * character vantage reads `useCharacterWardrobeItems` (the server's merged
+ * pool: the character's own vault, their groups', and Quilltap General — no
+ * project tier, because the Workbench has no chat, exactly as `loadToolPool`
+ * resolves a run in a chat with no project); a container vantage reads
+ * `useWardrobeContainerItems`. Archived items are always included, flagged,
+ * so a reference to a retired garment still resolves and can say so.
  *
- * Both loaders key through `queryKeys.wardrobe.list`, so this adds no query
+ * Both loaders key under `queryKeys.wardrobe.lists`, so this adds no query
  * key, no route and no polling site.
  *
  * Design of record: docs/developer/features/complete/pascal-wardrobe-effect-picker.md §3.5

@@ -104,7 +104,7 @@ export default function ConnectionProfilesTab() {
         <div className="qt-alert-warning mb-6">
           <p className="font-medium">No API keys found</p>
           <p className="qt-text-small">
-            Add an API key in the &quot;API Keys&quot; tab before creating a connection profile.
+            Add an API key on the Providers card, in the Connections group, before creating a connection profile.
           </p>
         </div>
       )}

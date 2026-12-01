@@ -6,192 +6,74 @@ url: /settings?group=data-maintenance
 
 > **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-**Settings** (`/settings`) is your command center for managing and maintaining your Quilltap system. The **Data & Maintenance** group provides utilities for backing up your data, importing/exporting, monitoring tasks, and managing your system's capabilities.
+The **Data & Maintenance** group in Settings holds the tools for looking after your Quilltap instance: backing it up, moving data in and out, watching background work, reading logs, and producing a system report. This page is a map of what is there and where to find the related tools that live elsewhere.
 
-## Accessing Settings
+## Open the group
 
-Navigate to **Settings** in Quilltap at `/settings` or through your app's navigation menu, then open the **Data & Maintenance** group in the left rail. The page displays several utility cards, each providing different system management features.
+1. Choose **Settings** on the rail.
+2. Choose **Data & Maintenance** in the list of groups.
 
-## Available Tools
+Each tool is a card in this group. Cards open and close; open the one you want.
 
-### 1. Backup & Restore
+## The cards in this group
 
-**Purpose:** Create full backups of your Quilltap data and restore from previous backups.
+### Plugins
 
-**What it does:**
+Install, enable and remove plugins, which add providers, themes and other features. See [Plugins](plugins.md).
 
-- Creates complete snapshots of all your data (characters, chats, memories, files, settings)
-- Stores backups securely
-- Allows you to restore your entire system from a backup
-- Lists all available backups with creation dates and file sizes
+### Backup & Restore
 
-**When to use it:**
+Create a full backup of your data, list the backups you have, and restore from one. Backups include characters, chats, memories, files and settings. Make one before a big change, before an upgrade, or before you try something experimental. See [Backup & Restore](system-backup-restore.md).
 
-- Before making major system changes
-- Regular scheduled backups for data protection
-- Before trying experimental features
-- To recover data if something goes wrong
+### Import / Export
 
-For detailed instructions, see [Backup & Restore](system-backup-restore.md).
+Export characters, chats, memories and templates to a file, and import them again. Use it to move data between instances, share a character, or keep a copy of part of your data. Import can also read SillyTavern files. See [Import & Export Data](system-import-export.md).
 
-### 2. Import / Export
+### LLM Logging
 
-**Purpose:** Transfer your data in and out of Quilltap in native format.
+Settings for recording the requests Quilltap sends to model providers: whether logging is on, whether to keep full message text, and how many days to keep logs. Logging is on by default and keeps logs for 30 days. See [LLM Logs](system-llm-logs.md).
 
-**What it does:**
+### LLM Logs
 
-- **Export:** Save your data (characters, chats, memories, templates) to files
-- **Import:** Load data from export files back into Quilltap
-- Supports conflict resolution when importing (replace, keep, merge)
-- Can include or exclude memories during export/import
+A viewer for those records: each call to a provider, with its token counts, estimated cost and status. Use it to find out why a model gave a strange answer, where your tokens are going, or what a provider returned when something failed. See [LLM Logs](system-llm-logs.md).
 
-**When to use it:**
+### Tasks Queue
 
-- Sharing data with others
-- Migrating between instances
-- Backing up specific data (not everything)
-- Transferring characters or chats to another system
+Shows the background work (memory extraction, titles, summaries, indexing, image generation) that is running or waiting, and lets you pause or delete tasks and set how many run at once. See [Managing Tasks](system-tasks-queue.md).
 
-For detailed instructions, see [Import & Export Data](system-import-export.md).
+### The Almanack (System Report)
 
-### 3. Memory Maintenance
+Compiles a Markdown report of your whole instance: version, platform, databases, plugins, providers, settings and usage. It is the right thing to attach to a bug report. See [The Almanack](the-almanack.md).
 
-**Purpose:** Fold repeated memories into one, consolidate related notes into digests, and keep each character under the cap. It lives in the Context & Memory group of Settings, as the **Maintenance** card; the old Near-Duplicate Folding tool is now the first step of its round.
+## Related tools in other groups
 
-**How to use it:** press **Run maintenance…**, choose a character or *Every character*, tick the steps, and press **Dry run** to see what each would do — the folding and cap steps can be rehearsed across every character at once and cost nothing, as no model is consulted. **Run for real** queues the round in the background.
+Some maintenance tools are not in this group:
 
-**When to use it:**
+- **Maintenance** card, in the **Context & Memory** group. It folds duplicate memories, consolidates related ones, and keeps each character within its memory limit. Choose **Run maintenance…**, pick a character or every character, tick the steps, and use **Dry run** to see what would change before you choose **Run for real**. See [Memory Maintenance](memory-maintenance.md).
+- **Data Retention** card, in the **Context & Memory** group. It sets how long a quiet chat keeps its regenerable working data. See [Data Retention](data-retention.md).
+- **Delete All Data**, in the **Security** group. It permanently erases everything in the instance. See [Deleting Your Data](system-delete-data.md).
+- **Data Directory**, on the **Profile** page. It shows where Quilltap keeps your files on disk. See [Data Directory](data-directory.md).
+- **Encryption Passphrase** and **Auto-Lock**, in the **Security** group. See [Database Protection](database-protection.md).
 
-- After importing large character exports that may contain duplicates
-- Before switching on automatic maintenance for the first time on an instance with a long history
-- After changing embedding providers (which may cause duplicate entries)
+## Routine care
 
-For the whole round, the switches and the ledger, see [Memory Maintenance](memory-maintenance.md).
+1. **Back up regularly.** Weekly is a reasonable habit, and always before a major change. Keep a copy somewhere other than the machine Quilltap runs on. Now and then, test that a backup restores.
+2. **Before a big change** (an upgrade, a large import, switching embedding providers), create a backup, check that the **Tasks Queue** shows nothing important still running, and compile an **Almanack** so you have a record of your setup.
+3. **Watch for failures.** If a background task fails, a chip appears on the Settings page and takes you to the **Tasks Queue**. Failed tasks usually point to a model provider problem; the **LLM Logs** show the details.
 
-### 4. Tasks Queue
+## Common questions
 
-**Purpose:** Monitor and manage background jobs (memory extraction, analysis, processing).
+**Where is Delete All Data?**
+In the **Security** group, not here. It is kept apart on purpose.
 
-**What it does:**
+**Where do I find Memory Maintenance?**
+In the **Context & Memory** group, as the **Maintenance** card.
 
-- Shows all background tasks currently running or queued
-- Displays task progress and estimated completion time
-- Lists failed tasks with error information
-- Allows pausing and resuming tasks
-- Shows memory usage and system load
+**Is there an account to delete?**
+No. Quilltap has one user per instance and no login. Delete All Data erases the instance's data.
 
-**Common tasks:**
-
-- Memory extraction (analyzing chat messages for important information)
-- Character analysis
-- File processing
-- Import operations
-
-For detailed instructions, see [Managing Tasks](system-tasks-queue.md).
-
-### 5. The Almanack (System Report)
-
-**Purpose:** Compile a comprehensive compendium of your entire establishment — formerly the Capabilities Report.
-
-**What it does:**
-
-- Records the machine, the three databases, the backups and the migration state
-- Documents every plugin, provider, model, API key and theme
-- Takes the census of the main database — chats, memories, characters, every feature dial
-- Tours the Scriptorium: document stores, blobs, character vaults, wardrobe, custom tools, mail, photographs
-- Lists the ten busiest characters, every project and every group
-- Reads the LLM logs for per-type and per-profile usage, latency and prompt-cache figures
-
-**When to use it:**
-
-- Troubleshooting system issues
-- Documenting your setup
-- Sharing configuration details with support
-- Planning system upgrades
-
-For detailed instructions, see [The Almanack](the-almanack.md).
-
-### 6. LLM Logs
-
-**Purpose:** View detailed logs of all AI interactions and model calls.
-
-**What it does:**
-
-- Displays recent LLM (Language Model) logs
-- Shows each API call to AI providers
-- Lists tokens used and estimated costs
-- Shows success/failure status
-- Allows viewing detailed log information
-
-**When to use it:**
-
-- Debugging AI responses
-- Understanding token usage
-- Reviewing cost estimates
-- Troubleshooting provider issues
-
-For detailed instructions, see [LLM Logs](system-llm-logs.md).
-
-### 7. Delete All Data
-
-**Purpose:** Permanently delete your entire Quilltap account and all associated data.
-
-**Warning:** This action is irreversible and will delete:
-
-- All characters
-- All chats and messages
-- All memories
-- All files
-- All settings and profiles
-- All backups
-
-**When to use it:**
-
-- Completely resetting your account
-- Uninstalling Quilltap and removing all traces
-- Starting completely fresh
-
-For detailed instructions, see [Deleting Your Data](system-delete-data.md).
-
-## Quick Start Guide
-
-**For data safety:**
-
-1. Go to **Settings** (`/settings?group=data-maintenance`)
-2. Click **Backup & Restore**
-3. Create a backup
-
-**To transfer data:**
-
-1. Go to **Settings** (`/settings?group=data-maintenance`)
-2. Click **Import / Export**
-3. Choose Export to save your data
-
-**To monitor system:**
-
-1. Go to **Settings** (`/settings?group=data-maintenance`)
-2. Check **Tasks Queue** for active jobs
-3. View **LLM Logs** for recent activity
-
-## Safety & Best Practices
-
-**Regular Backups:**
-
-- Create backups weekly or before major changes
-- Store backups in a safe location
-- Test restore functionality occasionally
-
-**Before System Changes:**
-
-- Create a backup
-- Check Tasks Queue to ensure no jobs are running
-- Note your current configuration by compiling an Almanack
-
-**Monitoring System Health:**
-
-- Check Tasks Queue regularly to ensure jobs complete successfully
-- Review LLM Logs if experiencing issues
-- Compile an Almanack periodically to document your setup
+**Why is my database file not smaller after I delete things?**
+Deleting frees space inside the database file but does not shrink the file. See [Data Retention](data-retention.md) for how to compact it.
 
 ## In-Chat Navigation
 
@@ -199,11 +81,12 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?group=data-maintenance")`
 
-## Related Topics
+## Related Pages
 
-- [Backup & Restore](system-backup-restore.md) - Detailed backup and restore guide
-- [Import & Export Data](system-import-export.md) - Moving data in and out of Quilltap
-- [Managing Tasks](system-tasks-queue.md) - Background job management
-- [The Almanack](the-almanack.md) - The full system report
-- [LLM Logs](system-llm-logs.md) - AI interaction logging and troubleshooting
-- [Deleting Your Data](system-delete-data.md) - Account and data deletion
+- [Backup & Restore](system-backup-restore.md) — creating and restoring backups
+- [Import & Export Data](system-import-export.md) — moving data in and out of Quilltap
+- [Managing Tasks](system-tasks-queue.md) — background task management
+- [The Almanack](the-almanack.md) — the full system report
+- [LLM Logs](system-llm-logs.md) — AI interaction logging and troubleshooting
+- [Deleting Your Data](system-delete-data.md) — erasing the instance
+- [Settings](settings.md) — overview of every Settings group

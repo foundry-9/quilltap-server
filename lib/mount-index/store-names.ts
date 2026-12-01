@@ -81,9 +81,101 @@ export interface StoreRename {
   reason: 'live-vault' | 'retired-vault' | 'collision';
 }
 
-const lower = (name: string): string => name.trim().toLowerCase();
+/**
+ * Fold a store name for comparison. Names are one case-insensitive namespace,
+ * so every "is this the same name?" question goes through here.
+ */
+export function foldStoreName(name: string): string {
+  return name.trim().toLowerCase();
+}
 
-const byAge = <T extends { createdAt: string; id: string }>(a: T, b: T): number =>
+const lower = foldStoreName;
+
+// ---------------------------------------------------------------------------
+// Former names
+//
+// A store keeps the names it used to carry, so an address written before a
+// rename (`qtap://Old Name/notes.md` in a chat, a `mount_point` a character
+// remembers) still reaches it — see `matchStoreRef` in `store-ref.ts`. Three
+// rules keep that fallback from ever guessing:
+//
+//  1. A name some store holds NOW is nobody's former name. The current holder
+//     always wins the address.
+//  2. A former name belongs to one store: the last to give it up.
+//  3. A store's own current name is not among its former names.
+//
+// {@link planFormerNames} is those rules as a pure function. The repository's
+// create / rename chokepoints apply it; nothing else writes the column.
+// ---------------------------------------------------------------------------
+
+/** Just enough of a store row to keep its former names. */
+export interface FormerNameRow {
+  id: string;
+  name: string;
+  formerNames?: ReadonlyArray<string> | null;
+}
+
+/** Trim, drop blanks, and keep the first of any names that fold alike. */
+export function cleanFormerNames(names: ReadonlyArray<unknown> | null | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of names ?? []) {
+    if (typeof raw !== 'string') continue;
+    const name = raw.trim();
+    const key = foldStoreName(name);
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+  a.length === b.length && a.every((value, i) => value === b[i]);
+
+/**
+ * Work out every store's former names once `renames` are applied, under the
+ * three rules above. `stores` is every store as stored now; a rename that only
+ * changes capitals gives up no name. Returns the stores whose list changes
+ * (id → the new list, oldest first) — empty when nothing does, so a caller
+ * with no renames can use it to repair rows that drifted from the rules.
+ */
+export function planFormerNames(
+  stores: ReadonlyArray<FormerNameRow>,
+  renames: ReadonlyArray<{ id: string; to: string }> = [],
+): Map<string, string[]> {
+  const lists = new Map<string, string[]>();
+  const currentName = new Map<string, string>();
+  for (const store of stores) {
+    lists.set(store.id, cleanFormerNames(store.formerNames));
+    currentName.set(store.id, store.name);
+  }
+
+  for (const rename of renames) {
+    const from = currentName.get(rename.id);
+    if (from === undefined) continue;
+    currentName.set(rename.id, rename.to);
+    const gaveUp = foldStoreName(from);
+    if (gaveUp === foldStoreName(rename.to)) continue;
+    // Rule 2: the name leaves every other store's list and joins this one's,
+    // as its newest entry.
+    for (const [id, list] of lists) {
+      const kept = list.filter((name) => foldStoreName(name) !== gaveUp);
+      lists.set(id, id === rename.id ? [...kept, from.trim()] : kept);
+    }
+  }
+
+  // Rules 1 and 3: nothing held now is a former name.
+  const heldNow = new Set(Array.from(currentName.values(), foldStoreName));
+  const changed = new Map<string, string[]>();
+  for (const store of stores) {
+    const next = lists.get(store.id)!.filter((name) => !heldNow.has(foldStoreName(name)));
+    if (!sameList(next, store.formerNames ?? [])) changed.set(store.id, next);
+  }
+  return changed;
+}
+
+const byAge =<T extends { createdAt: string; id: string }>(a: T, b: T): number =>
   a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
 /**

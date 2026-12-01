@@ -18,6 +18,7 @@ import {
   emptyActivityCounts,
   type ActivityKind,
 } from '@/lib/background-jobs/activity-kinds';
+import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 
 /**
  * Statistics about the job queue
@@ -236,12 +237,71 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         }
 
         const validated = this.validate(result);
-        logger.info('Claimed job', { jobId: validated.id, type: validated.type, attempts: validated.attempts });
+        logger.info('Claimed job', {
+          jobId: validated.id,
+          type: validated.type,
+          attempts: validated.attempts,
+          priority: validated.priority,
+          lane: laneForPriority(validated.priority),
+        });
         return validated;
       },
       'Error claiming next job',
       {},
       null
+    );
+  }
+
+  /**
+   * Queued rows (PENDING, FAILED, PAUSED) whose `priority` is none of the
+   * given lane values, for the start-up re-ranking pass
+   * (`normalizeJobPriorities`). Rows are returned unvalidated — id, type and
+   * payload only — so a row whose type this build no longer knows is the
+   * caller's to skip rather than a read failure.
+   */
+  async findQueuedOffLane(
+    lanePriorities: readonly number[],
+  ): Promise<Array<{ id: string; type: string; payload: Record<string, unknown> }>> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const rows = await collection.find({
+          status: { $in: ['PENDING', 'FAILED', 'PAUSED'] },
+          priority: { $nin: [...lanePriorities] },
+        } as TypedQueryFilter<BackgroundJob>);
+        logger.debug('Read queued jobs whose priority is not a lane', { found: rows.length });
+        return rows.map(row => {
+          const raw = row as { id: string; type: string; payload?: unknown };
+          const payload = raw.payload && typeof raw.payload === 'object' ? (raw.payload as Record<string, unknown>) : {};
+          return { id: raw.id, type: raw.type, payload };
+        });
+      },
+      'Error finding queued jobs whose priority is not a lane',
+      {}
+    );
+  }
+
+  /**
+   * Set one priority on many jobs (the start-up re-ranking pass). Parent
+   * only. Returns how many rows changed.
+   */
+  async setPriorityForIds(ids: readonly string[], priority: number): Promise<number> {
+    if (ids.length === 0) return 0;
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const now = this.getCurrentTimestamp();
+        // One statement: the translator binds a long `$in` as a single parameter.
+        const result = await collection.updateMany(
+          { id: { $in: [...ids] } } as TypedQueryFilter<BackgroundJob>,
+          { $set: { priority, updatedAt: now } }
+        );
+        const modified = result.modifiedCount;
+        logger.debug('Set priority on queued jobs', { priority, requested: ids.length, modified });
+        return modified;
+      },
+      'Error setting priority on queued jobs',
+      { priority, count: ids.length }
     );
   }
 
@@ -690,48 +750,6 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
       'Error deleting background jobs by types/statuses',
       { types, statuses },
       0,
-    );
-  }
-
-  /**
-   * Cancel all non-completed jobs of a given type.
-   * Used during re-embed to clear stale EMBEDDING_GENERATE jobs before
-   * enqueuing fresh ones.  Includes PROCESSING jobs which may be orphaned
-   * after a server restart.
-   */
-  async cancelByType(type: BackgroundJobType): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        const now = this.getCurrentTimestamp();
-        const result = await collection.updateMany(
-          {
-            type,
-            status: { $in: ['PENDING', 'FAILED', 'PROCESSING'] },
-          } as TypedQueryFilter<BackgroundJob>,
-          {
-            $set: {
-              status: 'DEAD',
-              lastError: 'Superseded by new reindex',
-              updatedAt: now,
-              completedAt: now,
-            },
-          }
-        );
-
-        if (result.modifiedCount > 0) {
-          logger.info('Cancelled background jobs by type', {
-            context: 'BackgroundJobsRepository.cancelByType',
-            type,
-            cancelledCount: result.modifiedCount,
-          });
-        }
-
-        return result.modifiedCount;
-      },
-      'Error cancelling background jobs by type',
-      { type },
-      0
     );
   }
 

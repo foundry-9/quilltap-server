@@ -113,8 +113,8 @@ export function CharactersCard({
           <h4 className="qt-label qt-text">Allow Any Character</h4>
           <p className="qt-text-xs qt-text-secondary">
             {project.allowAnyCharacter
-              ? 'Every character may use the project files and shared wardrobe.'
-              : 'Only roster characters may use the project files and shared wardrobe.'}
+              ? 'Every character may use the project files, the shared wardrobe and the project\u2019s Inventory shelf.'
+              : 'Only roster characters may use the project files, the shared wardrobe and the project\u2019s Inventory shelf.'}
           </p>
         </div>
         <button

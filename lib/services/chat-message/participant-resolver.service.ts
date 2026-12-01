@@ -286,46 +286,28 @@ export async function loadAllParticipantData(
 
 
 /**
- * Get roleplay template for a chat, with fallback to user default
+ * Get the roleplay template a chat runs on.
+ *
+ * The chat's own `roleplayTemplateId` is the whole answer: a null means "No
+ * Template", whether the operator chose it or the chat never had one. The
+ * project and global defaults are applied once, when a chat is created
+ * (`lib/chat/opening/defaults.ts`) or imported, never on a reply — inheriting
+ * on null here overwrote an explicit "No Template" on the next turn (#368).
  */
 export async function getRoleplayTemplate(
   repos: ReturnType<typeof getRepositories>,
   chat: ChatMetadataBase,
-  chatSettings: { defaultRoleplayTemplateId?: string } | null
 ): Promise<{ systemPrompt: string } | null> {
-  let roleplayTemplateId = chat.roleplayTemplateId
-
-  // If chat doesn't have a template set (older or imported chat), inherit the
-  // first available default: project default (for project chats) > user/global default.
-  if (roleplayTemplateId === undefined || roleplayTemplateId === null) {
-    let inheritedTemplateId: string | null | undefined
-    let inheritedSource: 'project' | 'user' = 'user'
-
-    if (chat.projectId) {
-      const project = await repos.projects.findById(chat.projectId)
-      if (project?.defaultRoleplayTemplateId) {
-        inheritedTemplateId = project.defaultRoleplayTemplateId
-        inheritedSource = 'project'
-      }
-    }
-    if (!inheritedTemplateId) {
-      inheritedTemplateId = chatSettings?.defaultRoleplayTemplateId
-      inheritedSource = 'user'
-    }
-
-    if (inheritedTemplateId) {
-      // Persist the inherited default onto the chat so it sticks for future runs.
-      await repos.chats.update(chat.id, { roleplayTemplateId: inheritedTemplateId })
-      roleplayTemplateId = inheritedTemplateId
-    }
-  }
-
-  if (!roleplayTemplateId) {
+  if (!chat.roleplayTemplateId) {
     return null
   }
 
-  const roleplayTemplate = await repos.roleplayTemplates.findById(roleplayTemplateId)
+  const roleplayTemplate = await repos.roleplayTemplates.findById(chat.roleplayTemplateId)
   if (!roleplayTemplate) {
+    logger.debug('Chat points at a roleplay template that no longer exists', {
+      chatId: chat.id,
+      roleplayTemplateId: chat.roleplayTemplateId,
+    })
     return null
   }
 

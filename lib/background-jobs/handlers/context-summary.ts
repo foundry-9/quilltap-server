@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { generateContextSummary } from '@/lib/chat/context-summary';
 import { throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
 import { enqueueChatDangerClassification } from '../queue-service';
+import { laneOfJob } from '../job-lanes';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import type { ContextSummaryPayload } from '../queue-service';
 
@@ -89,7 +90,8 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
           chatId: payload.chatId,
           connectionProfileId: payload.connectionProfileId,
         },
-        { priority: -2 }
+        // Same request, same lane: a scan's summary classifies in backfill.
+        { lane: laneOfJob(job) }
       );
     }
   } catch (chainError) {

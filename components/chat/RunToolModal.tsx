@@ -6,17 +6,28 @@
  * Two-phase modal for user-initiated tool execution:
  * Phase 1: Tool selection from available tools list
  * Phase 2: Parameter form + execute button
+ *
+ * For a built-in tool the form's fields are filled from lists wherever the
+ * house knows what a field may be — the character's own objects, the others
+ * at the table, the letters in a postbox, the files in a store. The server
+ * resolves them for the character the tool runs as
+ * (`?action=run-tool-choices`); choosing another character asks again, and
+ * so does changing a field another list depends on.
  */
 
-import { useState, useEffect, useCallback, useMemo, useId } from 'react'
+import { useState, useEffect, useCallback, useMemo, useId, useRef, useLayoutEffect } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { Icon } from '@/components/ui/icon'
 import JsonSchemaForm from '@/components/chat/JsonSchemaForm'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { showErrorToast } from '@/lib/toast'
 import { apiFetch, apiErrorMessage, ApiFetchError } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { runBuiltInTool, cleanArgs } from '@/components/chat/run-tool-request'
+import { buildArguments, schemaDefaults, type ObjectSchema } from '@/components/chat/run-tool/schema-model'
+import type { ToolFormChoices } from '@/lib/tools/operator-form/types'
+import { toolFormFields, toolFormLabels } from '@/lib/tools/operator-form/fields'
 import type { AvailableTool } from '@/app/api/v1/tools/route'
 import type { Participant } from '@/app/salon/[id]/types'
 import { Spinner } from '@/components/ui/Spinner'
@@ -49,6 +60,21 @@ const CATEGORY_INFO: Record<string, { label: string; icon: string }> = {
   pascal: { label: "Pascal's Custom Tools", icon: '🎲' },
   shell: { label: 'Shell', icon: '💻' },
   plugin: { label: 'Plugin', icon: '🔌' },
+  wardrobe: { label: 'Wardrobe', icon: '👗' },
+  inventory: { label: 'Inventory', icon: '🎒' },
+  documents: { label: 'Documents', icon: '📄' },
+  photos: { label: 'Photos', icon: '🖼️' },
+  log: { label: 'Log', icon: '📓' },
+}
+
+const NO_CHOICES: ToolFormChoices = {}
+const NOTHING_PENDING: ReadonlySet<string> = new Set()
+
+/** The tool's parameters as an object schema, or null when it declares none. */
+function parameterSchema(tool: AvailableTool | null): ObjectSchema | null {
+  const params = tool?.parameters as { properties?: unknown } | undefined
+  if (!params || typeof params !== 'object' || !params.properties || typeof params.properties !== 'object') return null
+  return Object.keys(params.properties as Record<string, unknown>).length > 0 ? (params as ObjectSchema) : null
 }
 
 export default function RunToolModal({
@@ -80,23 +106,22 @@ export default function RunToolModal({
   // Stable identifier for the default character (avoids array ref in useEffect deps).
   // The enriched participant doesn't expose a top-level characterId, only `character.id`.
   const defaultCharacterId = activeCharacters[0]?.character?.id || null
+  // Read through a ref so a roster change while open never re-runs the reset (#291)
+  const defaultCharacterIdRef = useRef(defaultCharacterId)
+  useLayoutEffect(() => {
+    defaultCharacterIdRef.current = defaultCharacterId
+  }, [defaultCharacterId])
+  const activeCharacterIds = useMemo(
+    () => activeCharacters.map(p => p.character?.id).filter((v): v is string => Boolean(v)),
+    [activeCharacters]
+  )
 
   const handleSelectTool = useCallback((tool: AvailableTool) => {
     if (tool.available === false) return
     setSelectedTool(tool)
     // Pre-populate defaults from schema
-    const defaults: Record<string, unknown> = {}
-    if (tool.parameters && typeof tool.parameters === 'object') {
-      const params = tool.parameters as { properties?: Record<string, { default?: unknown }> }
-      if (params.properties) {
-        for (const [key, prop] of Object.entries(params.properties)) {
-          if (prop.default !== undefined) {
-            defaults[key] = prop.default
-          }
-        }
-      }
-    }
-    setFormValues(defaults)
+    const schema = parameterSchema(tool)
+    setFormValues(schema ? schemaDefaults(schema) : {})
     setFormValid(false)
   }, [])
 
@@ -111,7 +136,7 @@ export default function RunToolModal({
     setSelectedTool(null)
     setSearchQuery('')
     setFormValues({})
-    setSelectedCharacterId(defaultCharacterId)
+    setSelectedCharacterId(defaultCharacterIdRef.current)
     setIsPrivate(false)
 
     // Fresh on every open (staleTime 0), through the same cache entry the
@@ -148,13 +173,79 @@ export default function RunToolModal({
         showErrorToast('Failed to load available tools')
       })
       .finally(() => setLoading(false))
-  }, [isOpen, chatId, defaultCharacterId, requestedToolId, requestNonce, handleSelectTool, queryClient])
+  }, [isOpen, chatId, requestedToolId, requestNonce, handleSelectTool, queryClient])
+
+  // Keep the speaker valid as the roster changes: fill it when unset, or when
+  // the chosen character is no longer active. A still-active pick is left alone.
+  useEffect(() => {
+    if (!isOpen) return
+     
+    setSelectedCharacterId(prev =>
+      prev && activeCharacterIds.includes(prev) ? prev : defaultCharacterIdRef.current
+    )
+  }, [isOpen, activeCharacterIds])
 
   const handleBack = useCallback(() => {
     setSelectedTool(null)
     setFormValues({})
     setFormValid(false)
   }, [])
+
+  const schema = useMemo(() => parameterSchema(selectedTool), [selectedTool])
+  // What a run would send: empty fields left out, per the form's own rules.
+  const runArguments = useMemo(
+    () => (schema ? buildArguments(schema, formValues) : cleanArgs(formValues)),
+    [schema, formValues],
+  )
+
+  // The lists the house can offer for this tool's fields, for the character it
+  // runs as. `deps` carries the values some list was computed from (the store
+  // a file list is for), so changing one asks again — and nothing else does.
+  const [dependsOn, setDependsOn] = useState<string[]>([])
+  const deps = useMemo(() => {
+    const picked: Record<string, unknown> = {}
+    for (const key of dependsOn) if (formValues[key] !== undefined && formValues[key] !== '') picked[key] = formValues[key]
+    return Object.keys(picked).length > 0 ? JSON.stringify(picked) : ''
+  }, [dependsOn, formValues])
+  // The fields of this tool the house keeps a list for (`fields.ts`), among those the schema declares.
+  const listedPaths = useMemo(() => {
+    if (!schema || selectedTool?.source !== 'built-in') return []
+    return Object.keys(toolFormFields(selectedTool.id)).filter((path) => path.split(/[[.]/)[0] in schema.properties)
+  }, [schema, selectedTool])
+  const fieldLabels = useMemo(
+    () => (selectedTool?.source === 'built-in' ? toolFormLabels(selectedTool.id) : undefined),
+    [selectedTool],
+  )
+  const choicesToolId = isOpen && selectedTool && listedPaths.length > 0 ? selectedTool.id : null
+  const choicesQuery = useQuery({
+    queryKey: queryKeys.tools.choices(chatId, choicesToolId ?? '', selectedCharacterId, deps),
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ action: 'run-tool-choices', tool: choicesToolId as string })
+      if (selectedCharacterId) params.set('characterId', selectedCharacterId)
+      if (deps) params.set('args', deps)
+      const data = await apiFetch<{ fields?: ToolFormChoices }>(`/api/v1/chats/${chatId}?${params.toString()}`, { signal })
+      return data?.fields ?? NO_CHOICES
+    },
+    enabled: choicesToolId !== null,
+    // The lists are of this moment (what is carried, what is open); never reuse an old answer.
+    staleTime: 0,
+    gcTime: 0,
+    // Keep the lists on screen while a dependent one reloads — but never another tool's or character's.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[3] === choicesToolId && previousQuery?.queryKey[4] === selectedCharacterId ? previous : undefined,
+  })
+  const choices = choicesToolId ? choicesQuery.data ?? NO_CHOICES : NO_CHOICES
+  // Until the lists arrive, their fields say so rather than pose as text boxes.
+  const pendingChoices = useMemo(
+    () => (choicesToolId !== null && choicesQuery.isLoading ? new Set(listedPaths) : NOTHING_PENDING),
+    [choicesToolId, choicesQuery.isLoading, listedPaths],
+  )
+
+  useEffect(() => {
+    const next = Array.from(new Set(Object.values(choices).flatMap((c) => c.dependsOn ?? []))).sort()
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- derived from the server's answer; settles in one pass
+    setDependsOn((prev) => (prev.length === next.length && prev.every((key, i) => key === next[i]) ? prev : next))
+  }, [choices])
 
   const handleExecute = useCallback(async () => {
     if (!selectedTool) return
@@ -163,7 +254,7 @@ export default function RunToolModal({
     try {
       await runBuiltInTool(chatId, {
         toolName: selectedTool.id,
-        arguments: cleanArgs(formValues),
+        arguments: runArguments,
         characterId: selectedCharacterId,
         private: isPrivate,
       })
@@ -175,7 +266,7 @@ export default function RunToolModal({
     } finally {
       setExecuting(false)
     }
-  }, [selectedTool, formValues, chatId, selectedCharacterId, isPrivate, onToolExecuted, onClose])
+  }, [selectedTool, runArguments, chatId, selectedCharacterId, isPrivate, onToolExecuted, onClose])
 
   // Group tools by category
   const filteredTools = tools.filter(t => {
@@ -194,13 +285,7 @@ export default function RunToolModal({
   }, {})
 
   // Check if the selected tool has a valid schema for the form
-  const hasSchema = !!(selectedTool?.parameters &&
-    typeof selectedTool.parameters === 'object' &&
-    (selectedTool.parameters as { properties?: unknown }).properties &&
-    Object.keys((selectedTool.parameters as { properties: Record<string, unknown> }).properties).length > 0)
-
-  // JSON preview of the arguments a run would send
-  const cleanPreviewArgs = cleanArgs(formValues)
+  const hasSchema = schema !== null
 
   const title = selectedTool
     ? `Run Tool: ${selectedTool.name}`
@@ -261,6 +346,9 @@ export default function RunToolModal({
       showCloseButton
       footer={footer}
     >
+      {/* `ask_carina` and a researching custom tool run a tool loop of their
+          own; show its work while the run is out. */}
+      {executing && <AgentRunLog scope={chatId} variant="header" />}
       {loading ? (
         <div className="qt-loading-state">
           <Spinner className="h-6 w-6 qt-text-secondary" />
@@ -346,11 +434,21 @@ export default function RunToolModal({
           {activeCharacters.length > 0 && (
             <div className="border-t qt-border pt-3">
               <label htmlFor={`${id}-character`} className="block text-sm font-medium qt-text mb-1">Run as character</label>
+              <p className="text-xs qt-text-secondary mb-1.5">
+                The tool acts for this character: the lists below are theirs — their own objects, wardrobe, letters and reach.
+              </p>
               <select
                 id={`${id}-character`}
                 className="qt-input w-full text-sm"
                 value={selectedCharacterId || ''}
-                onChange={(e) => setSelectedCharacterId(e.target.value || null)}
+                onChange={(e) => {
+                  setSelectedCharacterId(e.target.value || null)
+                  // What was picked from the last character's lists is not this one's to use.
+                  const listed = new Set(Object.keys(choices).map((path) => path.split(/[[.]/)[0]))
+                  if (listed.size > 0) {
+                    setFormValues((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !listed.has(key))))
+                  }
+                }}
               >
                 {activeCharacters.map(p => (
                   <option key={p.id} value={p.character?.id || ''}>
@@ -381,19 +479,20 @@ export default function RunToolModal({
           </div>
 
           {/* Parameter form */}
-          {hasSchema ? (
+          {schema ? (
             <>
-              <div className="border-t qt-border pt-3">
+              <div className="border-t qt-border pt-3" aria-busy={pendingChoices.size > 0}>
                 <h4 className="text-sm font-medium qt-text mb-3">Parameters</h4>
                 <JsonSchemaForm
-                  schema={selectedTool.parameters as {
-                    type: string
-                    properties: Record<string, any>
-                    required?: string[]
-                  }}
+                  // A fresh form per tool: its row and filter state must not carry over.
+                  key={selectedTool.id}
+                  schema={schema}
                   values={formValues}
                   onChange={setFormValues}
                   onValidChange={setFormValid}
+                  choices={choices}
+                  pendingChoices={pendingChoices}
+                  labels={fieldLabels}
                 />
               </div>
 
@@ -403,7 +502,7 @@ export default function RunToolModal({
                   Arguments preview {formValid ? '(valid)' : '(incomplete)'}
                 </summary>
                 <pre className="mt-2 text-xs qt-bg-muted p-2 rounded overflow-x-auto font-mono max-h-32">
-                  {JSON.stringify(cleanPreviewArgs, null, 2)}
+                  {JSON.stringify(runArguments, null, 2)}
                 </pre>
               </details>
             </>

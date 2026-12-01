@@ -6,13 +6,25 @@ url: /settings?section=capabilities-report
 
 > **[Open this page in Quilltap](/settings?section=capabilities-report)**
 
-The Capabilities Report has been renamed, expanded, and given a proper spine. It is now **[The Almanack](the-almanack.md)** — the same dossier of your establishment, brought up to date with the parts of the application the old report had never learned to look at, and considerably enlarged in the process.
+The Capabilities Report is now called **The Almanack**. It is the same feature, expanded to cover more of Quilltap, and this page exists so old links and bookmarks still lead somewhere useful. For the full guide, see [The Almanack](the-almanack.md).
 
-This page remains so that old links and old bookmarks arrive somewhere sensible rather than nowhere at all.
+## Where to find it
 
-**→ [Read The Almanack's documentation](the-almanack.md)**
+1. Choose **Settings** on the rail.
+2. Open the **Data & Maintenance** group.
+3. Open the card titled **The Almanack (System Report)**.
 
-Everything you knew still holds: you will find it in the same place (Settings → Data & Maintenance → The Almanack), the button still compiles a comprehensive report of your system, previous editions are still listed, viewable, downloadable and deletable, and the result is still designed to be safe to share in a bug report. What is new is the coverage — the Scriptorium, the dramatis personae, the wire records — and a progress bar that names the phase it is working on rather than spinning at you.
+## What stayed the same
+
+- **Compile the Almanack** builds a report of your system.
+- Earlier reports are listed under **Previous Editions**, where you can view, download or delete them.
+- The report is built to be safe to share in a bug report. It contains counts and names but never message, document or memory contents, and never API keys.
+
+## What changed
+
+- It now covers the document stores (the Scriptorium), characters, projects, groups, and LLM usage from the logs, as well as the machine and its settings.
+- The progress bar names the phase it is working on instead of just spinning.
+- Reports download as Markdown files.
 
 ## In-Chat Navigation
 
@@ -20,7 +32,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=capabilities-report")`
 
-## Related Topics
+## Related Pages
 
-- [The Almanack](the-almanack.md) - What this feature is now called, and what it contains
-- [System Tools](system-tools.md) - Overview of all system tools
+- [The Almanack](the-almanack.md) — what this feature is called now, and what it contains
+- [System Tools](system-tools.md) — overview of the Data & Maintenance group

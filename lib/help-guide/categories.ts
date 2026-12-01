@@ -66,7 +66,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
   {
     id: 'files',
     label: 'Files',
-    documents: ['files', 'file-uploads', 'file-organization', 'file-search-preview', 'files-with-ai'],
+    documents: ['files', 'file-uploads', 'file-organization', 'file-search-preview', 'sharing', 'files-with-ai'],
   },
   {
     id: 'memory-search',

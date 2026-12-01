@@ -317,6 +317,37 @@ describe('the roster description and effects', () => {
     expect(text).toContain('what they are wearing, or what they carry')
   })
 
+  it('says nothing of research, reach or filing: what scene models see is unchanged', () => {
+    const RESEARCHED = {
+      name: 'archive_query',
+      description: 'Put a question to the Archive.',
+      llm: { research: 'instance', prompt: 'SECRET PROMPT: answer as the Archive.', errorMessage: 'Static.' },
+      effects: [
+        {
+          when: { llm: { ok: true } },
+          file: { store: 'project', folder: 'Archive Answers', title: 'An answer', content: '{{llm}}' },
+        },
+      ],
+      outcomes: [{ when: true, message: '{{llm}}', state: 'info' }],
+    }
+    const text = buildRunCustomDescription([entry(define(RESEARCHED))])
+    // The one line every consulting tool gets, for either mode.
+    expect(text).toContain('Consults a separate model; outcomes may test its answer.')
+    expect(text).not.toMatch(/research/i)
+    expect(text).not.toContain('instance')
+    expect(text).not.toContain('SECRET PROMPT')
+    expect(text).not.toContain('Archive Answers')
+    expect(text).not.toMatch(/fil(e|es|ing)\b/i)
+    // A tool whose only effects are filings gets no side-effects line at all, never an empty one.
+    expect(text).not.toMatch(/Side effects:/)
+
+    // Beside a write, the line still lists the write and nothing about the filing.
+    const mixed = buildRunCustomDescription([
+      entry(define({ ...RESEARCHED, effects: [...RESEARCHED.effects, { target: 'state.asked', value: 1 }] })),
+    ])
+    expect(mixed).toMatch(/^\s*Side effects: writes state\.asked$/m)
+  })
+
   it('hides the side-effects line entirely under revealOdds: false', () => {
     const text = buildRunCustomDescription([entry(define({ ...WITH_EFFECTS, revealOdds: false }))])
     expect(text).not.toContain('Side effects')

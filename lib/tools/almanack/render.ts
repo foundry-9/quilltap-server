@@ -1113,8 +1113,7 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
   push(`- **Log entries**: ${data.wireRecords.totalEntries.toLocaleString()}`);
   push(`- **Prompt tokens**: ${data.wireRecords.tokenUsage.promptTokens.toLocaleString()}`);
   push(`- **Completion tokens**: ${data.wireRecords.tokenUsage.completionTokens.toLocaleString()}`);
-  push(`- **Total tokens**: ${data.wireRecords.tokenUsage.totalTokens.toLocaleString()}`);
-  push(`- **Verbose mode**: ${yesNo(data.wireRecords.verboseMode)}`, '');
+  push(`- **Total tokens**: ${data.wireRecords.tokenUsage.totalTokens.toLocaleString()}`, '');
 
   push('### Requests by Type', '');
   if (data.wireRecords.byType.length === 0) {

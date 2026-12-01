@@ -82,6 +82,13 @@ export const REALTIME_TOPICS = [
    */
   'customToolInterventions',
   /**
+   * Tool loops with no stream of their own (a Carina answerer, Brahma
+   * consulted inline, a custom tool's researched consult), scoped by the run's
+   * scope — a *chat* id, or `workbench`: a run opened, moved or ended. The log
+   * re-reads the scope's runs (`lib/agent-runs/registry.ts`).
+   */
+  'agentRuns',
+  /**
    * The installed theme list changed (an install, including a theme draft's).
    * A draft install also bumps the draft's version, so the drafts re-read too.
    */

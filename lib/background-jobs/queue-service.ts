@@ -6,7 +6,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { BackgroundJobType, type BackgroundJob, type BackgroundJobStatus } from '@/lib/schemas/types';
+import { BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus } from '@/lib/schemas/types';
 import { HELD_UNTIL_NEXT_TURN, isHeldForNextTurn } from '@/lib/schemas/job.types';
 import { logger } from '@/lib/logger';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
@@ -17,6 +17,15 @@ import { ACTIVITY_KINDS, emptyActivityCounts, type ActivityKind } from './activi
 import { getActivityCounts, getActivityStartTotals } from './activity-registry';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
+  JOB_LANES,
+  LANE_PRIORITY,
+  laneForJob,
+  memoryExtractionPassOf,
+  priorityForLane,
+  type JobLane,
+  type MemoryExtractionPass,
+} from './job-lanes';
+import {
   COMPLETED_JOB_RETENTION_DAYS,
   DEAD_JOB_RETENTION_DAYS,
   retentionCutoff,
@@ -26,8 +35,8 @@ import {
  * Options for creating a job
  */
 export interface EnqueueJobOptions {
-  /** Higher priority jobs are processed first (default: 0) */
-  priority?: number;
+  /** Run in this lane instead of the job's default. See job-lanes.ts for when. */
+  lane?: JobLane;
   /** Maximum number of retry attempts (default: 3) */
   maxAttempts?: number;
   /** When the job should become eligible to run (default: now) */
@@ -112,16 +121,8 @@ export interface MemoryExtractionPayload {
   foldEpisodeCatchup?: boolean;
 }
 
-/** The grain a MEMORY_EXTRACTION job runs at. */
-export type MemoryExtractionPass = 'turn' | 'other-fold' | 'episode-fold';
-
-/** A payload's grain, reading the pre-Phase-D flags of rows still in the queue. */
-export function memoryExtractionPassOf(payload: MemoryExtractionPayload): MemoryExtractionPass {
-  if (payload.pass) return payload.pass;
-  if (payload.foldEpisodeCatchup) return 'episode-fold';
-  if (payload.foldOtherCatchup) return 'other-fold';
-  return 'turn';
-}
+// The grain lives with the lane table, which ranks an extraction by it.
+export { memoryExtractionPassOf, type MemoryExtractionPass };
 
 /**
  * Payload for a Carina memory-extraction job.
@@ -437,11 +438,7 @@ export async function enqueueChatDangerClassification(
     absorbs: 'pending',
     scope: 'chatId',
     label: 'ChatDangerClassification',
-  }, {
-    // Lower priority than interactive tasks
-    priority: options?.priority ?? -1,
-    ...options,
-  });
+  }, options);
 }
 
 /**
@@ -458,11 +455,7 @@ export async function enqueueSceneStateTracking(
     absorbs: 'pending',
     scope: 'chatId',
     label: 'SceneStateTracking',
-  }, {
-    // Lower priority than interactive tasks
-    priority: options?.priority ?? -1,
-    ...options,
-  });
+  }, options);
 }
 
 /**
@@ -480,11 +473,7 @@ export async function enqueueConversationRender(
     absorbs: 'pending',
     scope: 'chatId',
     label: 'ConversationRender',
-  }, {
-    // Lower priority than interactive tasks
-    priority: options?.priority ?? -1,
-    ...options,
-  });
+  }, options);
 }
 
 /**
@@ -570,6 +559,43 @@ export async function enqueueDeduped<P extends object>(
 }
 
 /**
+ * Build a job row ready to insert. The only place a `priority` is written
+ * into a job row: it is the lane's value — `options.lane` when the caller
+ * names one, otherwise the lane job-lanes.ts gives this type and payload.
+ * Every insert path (`enqueueJob` and the `createBatch` callers) uses it.
+ */
+export function newJobRow(
+  userId: string,
+  type: BackgroundJobType,
+  payload: Record<string, unknown>,
+  options?: EnqueueJobOptions,
+): Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> {
+  const defaultLane = laneForJob(type, payload);
+  const lane = options?.lane ?? defaultLane;
+  if (lane !== defaultLane) {
+    logger.debug('Background job lane overridden', {
+      context: 'background-jobs.queue',
+      type,
+      lane,
+      defaultLane,
+    });
+  }
+  return {
+    userId,
+    type,
+    status: 'PENDING',
+    payload,
+    priority: priorityForLane(lane),
+    attempts: 0,
+    maxAttempts: options?.maxAttempts ?? 3,
+    lastError: null,
+    scheduledAt: options?.scheduledAt?.toISOString() ?? new Date().toISOString(),
+    startedAt: null,
+    completedAt: null,
+  };
+}
+
+/**
  * Enqueue a single background job
  */
 export async function enqueueJob(
@@ -579,23 +605,11 @@ export async function enqueueJob(
   options?: EnqueueJobOptions
 ): Promise<string> {
   const repos = getRepositories();
-  const now = new Date().toISOString();
+  const row = newJobRow(userId, type, payload, options);
 
-  const job = await repos.backgroundJobs.create({
-    userId,
-    type,
-    status: 'PENDING',
-    payload,
-    priority: options?.priority ?? 0,
-    attempts: 0,
-    maxAttempts: options?.maxAttempts ?? 3,
-    lastError: null,
-    scheduledAt: options?.scheduledAt?.toISOString() ?? now,
-    startedAt: null,
-    completedAt: null,
-  });
+  const job = await repos.backgroundJobs.create(row);
 
-  logger.info('Background job enqueued', { jobId: job.id, type, userId });
+  logger.info('Background job enqueued', { jobId: job.id, type, userId, lane: options?.lane ?? laneForJob(type, payload) });
 
   // Tell every open tab the queue moved. The bus coalesces, so a batch of
   // enqueues arrives as one hint rather than one per job.
@@ -854,7 +868,7 @@ export interface CharacterHeadShouldersBackfillPayload {
  *
  * Dedupes on the character against PENDING and PROCESSING jobs (`'active'`):
  * the job fills a prompt the character lacks, and a second run would only
- * find it filled. Background priority (-1). Generation is idempotent, so
+ * find it filled. Generation is idempotent, so
  * retries are harmless — callers may raise `maxAttempts` so a cold job child
  * (provider not yet ready) retries instead of giving up.
  */
@@ -867,7 +881,7 @@ export async function enqueueCharacterHeadShouldersBackfill(
     key: p => p.characterId,
     absorbs: 'active',
     label: 'HeadShouldersBackfill',
-  }, { ...options, priority: options?.priority ?? -1 });
+  }, options);
 }
 
 /**
@@ -1026,7 +1040,7 @@ export async function enqueueAutonomousRoomScheduleTick(
     key: () => 'tick',
     absorbs: 'pending',
     label: 'AutonomousRoomScheduleTick',
-  }, { ...options, maxAttempts: options?.maxAttempts ?? 1, priority: options?.priority ?? -1 });
+  }, { ...options, maxAttempts: options?.maxAttempts ?? 1 });
   return jobId;
 }
 
@@ -1039,39 +1053,23 @@ export interface EmbeddingGenerateEnqueueResult {
 }
 
 /**
- * Default priorities for embedding entity types.
- * Chat-related embeddings (memories, conversation chunks) run before
- * batch operations (document mount chunks, help docs) so that chat
- * responsiveness is never blocked by background indexing.
- */
-const EMBEDDING_ENTITY_PRIORITIES: Record<EmbeddingGeneratePayload['entityType'], number> = {
-  MEMORY: 10,
-  CONVERSATION_CHUNK: 10,
-  HELP_DOC: 0,
-  MOUNT_CHUNK: 0,
-};
-
-/**
  * Enqueue an embedding generate job. A queued job for the same entity
  * absorbs the request; a running one does not (`'pending'`): it may have read
  * the entity's text before the change that prompted this request. Its write
  * is conditional on that text still being current, so the two cannot leave a
- * stale vector behind.
- * Priority defaults based on entity type: chat-related types (MEMORY,
- * CONVERSATION_CHUNK) get higher priority than batch types.
+ * stale vector behind. The lane follows the entity type (job-lanes.ts).
  */
 export async function enqueueEmbeddingGenerate(
   userId: string,
   payload: EmbeddingGeneratePayload,
   options?: EnqueueJobOptions
 ): Promise<EmbeddingGenerateEnqueueResult> {
-  const priority = options?.priority ?? EMBEDDING_ENTITY_PRIORITIES[payload.entityType] ?? 0;
   return enqueueDeduped(userId, 'EMBEDDING_GENERATE', payload, {
     key: p => p.entityId,
     absorbs: 'pending',
     scope: 'entityId',
     label: 'EmbeddingGenerate',
-  }, { ...options, priority });
+  }, options);
 }
 
 /**
@@ -1104,23 +1102,11 @@ export async function enqueueEmbeddingGenerateMany(
     logger.debug('Embedding batch: every entity already has a job', { requested: payloads.length });
     return [];
   }
-  const now = new Date().toISOString();
   const jobIds = await repos.backgroundJobs.createBatch(
-    fresh.map((payload) => ({
-      userId,
-      type: 'EMBEDDING_GENERATE' as const,
-      status: 'PENDING' as const,
-      payload: payload as unknown as Record<string, unknown>,
-      priority: options?.priority ?? EMBEDDING_ENTITY_PRIORITIES[payload.entityType] ?? 0,
-      attempts: 0,
-      maxAttempts: options?.maxAttempts ?? 3,
-      lastError: null,
-      scheduledAt: options?.scheduledAt?.toISOString() ?? now,
-      startedAt: null,
-      completedAt: null,
-    }))
+    fresh.map((payload) => newJobRow(userId, 'EMBEDDING_GENERATE', payload as unknown as Record<string, unknown>, options))
   );
   logger.info('Embedding generate batch enqueued', {
+    lane: options?.lane ?? 'by entity type',
     requested: payloads.length,
     queued: jobIds.length,
     alreadyQueued: payloads.length - fresh.length,
@@ -1140,11 +1126,7 @@ export async function enqueueEmbeddingRefit(
   payload: EmbeddingRefitPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REFIT', payload as unknown as Record<string, unknown>, {
-    // Refit is lower priority than individual generates
-    priority: options?.priority ?? -1,
-    ...options,
-  });
+  return enqueueJob(userId, 'EMBEDDING_REFIT', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1155,11 +1137,7 @@ export async function enqueueEmbeddingReindexAll(
   payload: EmbeddingReindexAllPayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REINDEX_ALL', payload as unknown as Record<string, unknown>, {
-    // Reindex is lower priority
-    priority: options?.priority ?? -1,
-    ...options,
-  });
+  return enqueueJob(userId, 'EMBEDDING_REINDEX_ALL', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1172,11 +1150,7 @@ export async function enqueueEmbeddingReapplyProfile(
   payload: EmbeddingReapplyProfilePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  return enqueueJob(userId, 'EMBEDDING_REAPPLY_PROFILE', payload as unknown as Record<string, unknown>, {
-    // Re-apply runs once and is purely local; default priority -1 like reindex.
-    priority: options?.priority ?? -1,
-    ...options,
-  });
+  return enqueueJob(userId, 'EMBEDDING_REAPPLY_PROFILE', payload as unknown as Record<string, unknown>, options);
 }
 
 /**
@@ -1202,11 +1176,7 @@ export async function enqueueStoryBackgroundGeneration(
     absorbs: 'pending',
     scope: 'chatId',
     label: 'StoryBackground',
-  }, {
-    // Lower priority than interactive tasks
-    priority: options?.priority ?? -1,
-    ...options,
-  });
+  }, options);
 }
 
 /**
@@ -1243,7 +1213,6 @@ export async function enqueueMemoryExtractionBatch(
   }
 
   const repos = getRepositories();
-  const now = new Date().toISOString();
 
   const jobs = entries.map((entry) => {
     const turnOpenerMessageId =
@@ -1252,33 +1221,23 @@ export async function enqueueMemoryExtractionBatch(
       typeof entry === 'object' && entry !== null ? entry.extractionAnchorMessageId ?? null : null;
     const extractAfterMessageId =
       typeof entry === 'object' && entry !== null ? entry.extractAfterMessageId ?? null : null;
-    return {
-      userId,
-      type: 'MEMORY_EXTRACTION' as const,
-      status: 'PENDING' as const,
-      payload: {
-        chatId,
-        turnOpenerMessageId,
-        extractionAnchorMessageId,
-        ...(extractAfterMessageId ? { extractAfterMessageId } : {}),
-        connectionProfileId,
-        // Every batch rebuilds history (queue-memories, SillyTavern import).
-        backfill: true,
-      },
-      priority: options?.priority ?? 0,
-      attempts: 0,
-      maxAttempts: options?.maxAttempts ?? 3,
-      lastError: null,
-      scheduledAt: options?.scheduledAt?.toISOString() ?? now,
-      startedAt: null,
-      completedAt: null,
-    };
+    return newJobRow(userId, 'MEMORY_EXTRACTION', {
+      chatId,
+      turnOpenerMessageId,
+      extractionAnchorMessageId,
+      ...(extractAfterMessageId ? { extractAfterMessageId } : {}),
+      connectionProfileId,
+      // Every batch rebuilds history (queue-memories, SillyTavern import),
+      // which also puts it in the backfill lane.
+      backfill: true,
+    }, options);
   });
 
   const jobIds = await repos.backgroundJobs.createBatch(jobs);
 
   logger.info('Memory extraction batch enqueued', {
     chatId,
+    lane: options?.lane ?? 'backfill',
     jobCount: jobIds.length,
   });
 
@@ -1526,7 +1485,7 @@ export async function enqueueWardrobeOutfitAnnouncement(
     absorbs: 'pending',
     scope: 'chatId',
     label: 'WardrobeAnnouncement',
-  }, { scheduledAt, priority: -1 });
+  }, { scheduledAt });
   logger.info(result.isNew ? '[WardrobeAnnouncement] Announcement job enqueued' : '[WardrobeAnnouncement] Pending announcement reused', {
     context: 'background-jobs.queue',
     chatId: payload.chatId,
@@ -1548,4 +1507,47 @@ export async function cleanupFinishedJobs(): Promise<{ completed: number; dead: 
   const completedOlderThan = retentionCutoff(COMPLETED_JOB_RETENTION_DAYS);
   const deadOlderThan = retentionCutoff(DEAD_JOB_RETENTION_DAYS);
   return repos.backgroundJobs.cleanupOldJobsByStatus(completedOlderThan, deadOlderThan);
+}
+
+/**
+ * Re-rank queued rows whose `priority` is not a lane value: rows an older
+ * build stamped 10, 0, -1 or -2, or a lane a later release retired. Each takes
+ * the default lane of its type and payload. A row already on a lane value is
+ * never touched, so a `lane` override is never undone. Runs once when the
+ * dispatcher starts, in the parent, before the first claim; normally it finds
+ * nothing and writes nothing. Returns how many rows it re-ranked.
+ */
+export async function normalizeJobPriorities(): Promise<number> {
+  const repos = getRepositories();
+  const lanePriorities = JOB_LANES.map(lane => LANE_PRIORITY[lane]);
+  const rows = await repos.backgroundJobs.findQueuedOffLane(lanePriorities);
+
+  const idsByLane = new Map<JobLane, string[]>();
+  let skipped = 0;
+  for (const row of rows) {
+    // A type this build no longer knows is not this pass's concern.
+    if (!BackgroundJobTypeEnum.safeParse(row.type).success) {
+      skipped++;
+      continue;
+    }
+    const lane = laneForJob(row.type as BackgroundJobType, row.payload);
+    const ids = idsByLane.get(lane);
+    if (ids) ids.push(row.id);
+    else idsByLane.set(lane, [row.id]);
+  }
+
+  let changed = 0;
+  const perLane: Partial<Record<JobLane, number>> = {};
+  for (const [lane, ids] of idsByLane) {
+    const count = await repos.backgroundJobs.setPriorityForIds(ids, priorityForLane(lane));
+    perLane[lane] = count;
+    changed += count;
+  }
+
+  if (changed > 0) {
+    logger.info('Re-ranked queued jobs into lanes', { context: 'background-jobs.queue', changed, perLane, skipped });
+  } else {
+    logger.debug('No queued jobs needed re-ranking', { context: 'background-jobs.queue', found: rows.length, skipped });
+  }
+  return changed;
 }

@@ -10,6 +10,10 @@
  * else under a non-core folder — Scenarios, Knowledge, Tools, lore, files, and
  * whatever she makes — is hers to use.
  *
+ * The same module answers which vault files are *managed* — read back as one of
+ * the character's fields — for the guidance and the peer-vault gate
+ * (`classifyVaultManagedFile`, `isPeerVaultClosedToWrites`).
+ *
  * Pure and client-safe. The doc-tool gates (`lib/doc-edit/path-resolver.ts`,
  * `lib/tools/handlers/doc-edit/shared.ts`) are the callers; nothing else should
  * re-derive the rule.
@@ -17,7 +21,7 @@
  * @module characters/vault/core-guard
  */
 
-import { CHARACTER_PROMPTS_FOLDER } from './paths';
+import { CHARACTER_PROMPTS_FOLDER, CHARACTER_SCENARIOS_FOLDER } from './paths';
 
 /**
  * Root folders of a character vault that an opaque character may neither read
@@ -96,5 +100,61 @@ export function ownVaultCoreRefusal(relativePath: string): string {
     `"${shown}" is part of the core of your own vault, which is closed to you: its root-level files ` +
     `and the ${CHARACTER_VAULT_CORE_FOLDERS.join(', ')} folders. ` +
     `Work in a folder of your own (Scenarios, Knowledge, Tools, or one you create) instead.`
+  );
+}
+
+// ============================================================================
+// Managed files — the files Quilltap reads back as one of the character's fields
+// ============================================================================
+
+/**
+ * What a vault path is, when it is one Quilltap reads back as a field of the
+ * character: a root-level file, a system prompt (`Prompts/*.md`) or a scenario
+ * (`Scenarios/*.md`). `rootFile` is the lower-cased file name; the field text
+ * for it is `managedFieldGuidance` (`lib/services/character-field-semantics.ts`).
+ */
+export type VaultManagedFile =
+  | { kind: 'root-file'; rootFile: string }
+  | { kind: 'prompt' }
+  | { kind: 'scenario' };
+
+const PROMPTS_FOLDER_KEY = CHARACTER_PROMPTS_FOLDER.toLowerCase();
+const SCENARIOS_FOLDER_KEY = CHARACTER_SCENARIOS_FOLDER.toLowerCase();
+
+/**
+ * The one answer to "is this a character vault's managed file, and which one".
+ * Null for anything else (a folder path, a file in an open folder, a
+ * non-Markdown file in `Prompts/` or `Scenarios/`). Scenarios are open to the
+ * owner under the core guard and still managed: they are read back as hers.
+ */
+export function classifyVaultManagedFile(relativePath: string): VaultManagedFile | null {
+  const segments = ownVaultPathSegments(relativePath);
+  if (segments.length === 0) return null;
+  if (segments.length === 1) return { kind: 'root-file', rootFile: segments[0].toLowerCase() };
+  const folder = segments[0].toLowerCase();
+  const isMarkdown = segments[segments.length - 1].toLowerCase().endsWith('.md');
+  if (folder === PROMPTS_FOLDER_KEY && isMarkdown) return { kind: 'prompt' };
+  if (folder === SCENARIOS_FOLDER_KEY && isMarkdown) return { kind: 'scenario' };
+  return null;
+}
+
+/**
+ * True when the operation at this path would change what makes ANOTHER
+ * character who she is: the core of her vault ({@link isOwnVaultCorePath}) or
+ * anything in her `Scenarios/` folder. No character may write there, whatever
+ * brought the vault into reach.
+ */
+export function isPeerVaultClosedToWrites(relativePath: string, operation: 'file' | 'folder'): boolean {
+  if (isOwnVaultCorePath(relativePath, operation)) return true;
+  const [first] = ownVaultPathSegments(relativePath);
+  return first !== undefined && first.toLowerCase() === SCENARIOS_FOLDER_KEY;
+}
+
+/** The refusal a character hears on a write into another character's core. */
+export function peerVaultCoreRefusal(ownerName: string, relativePath: string): string {
+  const shown = relativePath === '' ? '(the vault root)' : relativePath;
+  return (
+    `"${shown}" is part of ${ownerName}'s own character, and only ${ownerName} or the operator may change it. ` +
+    `You may read it; you may not write, move or delete it. Nothing was changed, and retrying will not help.`
   );
 }

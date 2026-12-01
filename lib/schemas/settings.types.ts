@@ -43,8 +43,6 @@ export type ContextCompressionSettings = z.infer<typeof ContextCompressionSettin
 export const CheapLLMStrategyEnum = z.enum(['USER_DEFINED', 'PROVIDER_CHEAPEST', 'LOCAL_FIRST']);
 export type CheapLLMStrategy = z.infer<typeof CheapLLMStrategyEnum>;
 
-export const EmbeddingProviderEnum = z.enum(['SAME_PROVIDER', 'OPENAI', 'LOCAL']);
-export type EmbeddingProvider = z.infer<typeof EmbeddingProviderEnum>;
 
 export const CheapLLMSettingsSchema = z.object({
   /** Strategy for selecting the cheap LLM provider */
@@ -55,8 +53,6 @@ export const CheapLLMSettingsSchema = z.object({
   defaultCheapProfileId: UUIDSchema.nullable().optional(),
   /** Whether to fall back to local models if available */
   fallbackToLocal: z.boolean().default(true),
-  /** Provider for generating embeddings */
-  embeddingProvider: EmbeddingProviderEnum.default('OPENAI'),
   /**
    * Whether a cheap-LLM route with no connection profile behind it — a
    * pure-local Ollama pick, or a provider-cheapest synthesis — may have a
@@ -546,8 +542,6 @@ export type TokenDisplaySettings = z.infer<typeof TokenDisplaySettingsSchema>;
 export const LLMLoggingSettingsSchema = z.object({
   /** Whether LLM request/response logging is enabled (default: true) */
   enabled: z.boolean().default(true),
-  /** Whether to store full messages in logs (default: false for storage efficiency) */
-  verboseMode: z.boolean().default(false),
   /** Number of days to retain logs, 0 = forever (default: 30) */
   retentionDays: z.number().min(0).max(365).default(30),
 });
@@ -837,7 +831,6 @@ export const ChatSettingsSchema = z.object({
     strategy: 'PROVIDER_CHEAPEST',
     fallbackToLocal: true,
     allowCheapFallback: false,
-    embeddingProvider: 'OPENAI',
   }),
   /** Profile ID to use for image description fallback (when provider doesn't support images) */
   imageDescriptionProfileId: UUIDSchema.nullable().optional(),
@@ -854,8 +847,6 @@ export const ChatSettingsSchema = z.object({
     allowUncensored: false,
     refreshMinutes: DYNAMIC_BACKGROUND_REFRESH_DEFAULT,
   }),
-  /** Sidebar width in pixels (256-512, default: 256) */
-  sidebarWidth: z.number().min(256).max(512).default(256).optional(),
   /** Default timestamp configuration for new chats */
   defaultTimestampConfig: TimestampConfigSchema.default({
     mode: 'NONE',
@@ -894,7 +885,6 @@ export const ChatSettingsSchema = z.object({
   /** LLM logging settings for tracking API calls */
   llmLoggingSettings: LLMLoggingSettingsSchema.default({
     enabled: true,
-    verboseMode: false,
     retentionDays: 30,
   }),
   /** Auto-detect RNG patterns (dice rolls, coin flips) in user messages and execute them automatically (default: true) */
@@ -924,6 +914,8 @@ export const ChatSettingsSchema = z.object({
   composerUnicode: z.boolean().default(true),
   /** Whether `/` at the start of a word opens the slash-command menu in the Salon composer (default: true). Document Mode never has it. The gutter buttons and the sidebar's Run Tool are NOT gated by this — an explicit button press is never a surprise. */
   composerSlashCommands: z.boolean().default(true),
+  /** Whether `#` followed by part of a file name opens the document menu in the Salon composer and the Document Mode rich editor (default: true). Only the typed trigger is gated: a reference already in the text still shows as a chip, and still reaches the model when sent. */
+  composerDocReferences: z.boolean().default(true),
   /** What happens to a line typed while impersonating a character — see `ImpersonationVoiceModeEnum` (default: 'off'). Replaced the 4.10-dev boolean `impersonationVoiceRewrite`. */
   impersonationVoiceMode: ImpersonationVoiceModeEnum.default('off'),
   /** Master switch for user-defined word-boundary text replacements in the Salon composer and Document Mode rich editor (default: true). Rule list lives in the text_replacement_rules table. */

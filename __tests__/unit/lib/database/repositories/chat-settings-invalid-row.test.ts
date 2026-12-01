@@ -106,19 +106,19 @@ describe('ChatSettingsRepository — a stored row with a refused value (#120)', 
   })
 
   it('clears or defaults a refused optional field rather than keeping its value', async () => {
-    const coll = fakeCollection([{ ...INVALID_ROW, cheapLLMSettings: undefined, imageDescriptionProfileId: 'nope', sidebarWidth: 9999 }])
+    const coll = fakeCollection([{ ...INVALID_ROW, cheapLLMSettings: undefined, imageDescriptionProfileId: 'nope', avatarDisplayMode: 'SOMETIMES' }])
     const repo = repoOver(coll)
 
     const settings = await repo.findByUserId(USER_ID)
     expect(settings?.imageDescriptionProfileId).toBeNull()
-    expect(settings?.sidebarWidth).toBe(256)
+    expect(settings?.avatarDisplayMode).toBe('ALWAYS')
   })
 
   it('prefers the newest valid row when duplicates exist', async () => {
     const newer = {
       ...INVALID_ROW,
       id: '33333333-3333-4333-8333-333333333333',
-      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true, allowCheapFallback: false, embeddingProvider: 'OPENAI' },
+      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true, allowCheapFallback: false },
       composerEmoji: false,
       updatedAt: '2026-02-01T00:00:00.000Z',
     }

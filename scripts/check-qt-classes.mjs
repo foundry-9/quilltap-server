@@ -105,6 +105,7 @@ const MARKERS = {
   'qt-doc-vertical-pane-bottom': 'position marker on a styled qt-doc-vertical-pane',
   'qt-code-editor-tooltip-line': 'one message line inside the styled tooltip',
   'qt-mention-typeahead-listbox': 'anchor on the mention menu (styled as qt-typeahead-menu)',
+  'qt-doc-reference-typeahead-listbox': 'anchor on the document-reference menu (styled as qt-typeahead-menu)',
   'qt-diagram-lightbox-root': 'portal root for the diagram lightbox',
   'qt-qtap-doc': 'base of qt-qtap-doc--inert; a live link is styled as a link',
   'qt-lexical-token': 'base of the Lexical code-highlight token map; each kind carries the colour',

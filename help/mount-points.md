@@ -2,194 +2,232 @@
 url: /scriptorium
 ---
 
-# The Scriptorium
+# The Scriptorium: Document Stores
 
-Consider, if you will, the predicament of the well-read conversationalist who possesses an impressive private library but cannot consult it during discussion. The document mount point system corrects this unfortunate oversight by allowing you to point Quilltap at directories full of documents — your notes, your research, your accumulated wisdom filed away in Markdown, PDF, Word, or plain text — and have their contents indexed, chunked, embedded, and made searchable alongside your memories and conversation history.
+> **[Open this page in Quilltap](/scriptorium)**
 
-## How It Works
+A document store is a shelf of files that Quilltap indexes so your characters can find and read them. You can point Quilltap at a folder on your computer (for example, a folder of notes or an Obsidian vault), or you can keep the files inside Quilltap itself. Quilltap splits each text document into pieces, creates an embedding for each piece, and makes the pieces searchable next to your characters' memories and past conversations. An embedding is a list of numbers that captures what a passage means, so a search can match ideas and not only exact words.
 
-A mount point is simply a filesystem path — a directory on your machine (or perhaps an Obsidian vault, if you are the sort of person who maintains such things) that contains documents you wish your AI collaborators to be able to reference. When you create a mount point, Quilltap scans the directory, converts each supported document to plain text, divides that text into semantically coherent chunks, and generates embeddings for each chunk using your configured embedding profile.
+The Scriptorium is the screen that manages all of your stores. To open it, open **Library** and choose **The Scriptorium**. Quilltap also creates some stores for itself: one for each character (the character's vault), one for each project's files, and a general store called Quilltap General.
 
-### Store Backends
+## Before you start
 
-- **Filesystem** — A directory on your own drive, scanned and watched in the traditional manner
-- **Obsidian Vault** — A filesystem store with sensible defaults for the Obsidian sort of person (hidden `.obsidian` folders are politely ignored)
-- **Database-backed** — An entirely self-contained store that lives inside Quilltap's own encrypted `quilltap-mount-index.db` rather than on disk. Choose this when you want a portable, tamper-resistant reference shelf that travels with your data directory and needs no filesystem path at all. The usual ChaCha20-Poly1305 encryption and the 24-hour physical backup sweep apply automatically. Folders are tracked as first-class entities within the store, enabling reliable path resolution and hierarchy management.
+Indexing needs an embedding profile, which tells Quilltap which model to use to make embeddings. If you have not set one up, files still appear in a store but are not searchable by meaning. See [Embedding Profiles](embedding-profiles.md).
 
-### Supported Formats
+Creating embeddings may use a paid provider, depending on the profile you chose. A large folder means many embedding calls the first time it is indexed. A local embedding model costs nothing per call.
 
-For filesystem and Obsidian stores:
+## The three kinds of store
 
-- **Markdown** (`.md`) — Syntax is stripped; the text beneath remains
-- **Plain text** (`.txt`) — Used as-is, because sometimes simplicity is its own reward
-- **PDF** (`.pdf`) — Text is extracted; images and formatting are, regrettably, left behind
-- **Word documents** (`.docx`) — The raw text is pulled from the elaborate XML machinery within
+When you add a store, you choose a **Type**:
 
-Database-backed stores accept a wider palette than their filesystem cousins. Markdown, plain text, JSON, and JSONL live as native text in `doc_mount_documents`. PDFs and Word documents are stored in their original binary glory alongside a plain-text extraction used for embedding and searching. Bitmap images (PNG, JPEG, GIF, TIFF, HEIC, HEIF, AVIF) are transcoded to WebP on upload; already-WebP uploads are stored as-is. Any *other* file type — zip archives, audio, video, obscure proprietary formats, the sort of binaries one keeps "just in case" — can be uploaded too. They arrive in the store as blobs with no text representation, ready for a future converter to derive text from them; they will not appear in embedding searches until such a converter exists, but they travel with the store, survive backups, and can be referenced or downloaded at will.
+- **Filesystem**: a folder on your computer. Quilltap reads the files where they are and watches the folder for changes.
+- **Obsidian Vault**: a filesystem store meant for an Obsidian vault. The form's default exclude patterns skip `.obsidian`, `.git`, `.trash` and `node_modules`, so Obsidian's own settings folder is not indexed. The same defaults are filled in for a plain filesystem store.
+- **Database-backed**: the files live inside Quilltap's own encrypted mount-index database, with no folder on disk. They are included in Quilltap backups and travel with your data directory. Choose this when you want the store to be self-contained.
 
-### Unified Uploads and the Blob Layer
+You can convert a store from one kind to the other later. See "Converting between filesystem and database storage" below.
 
-Every document store — regardless of backend — may hold binary assets. The **Upload here** button at the foot of a store's file browser is the one-stop entrance for *anything*: Markdown, images, PDFs, Word documents, or arbitrary binaries, delivered into whichever folder you are presently browsing. On a database-backed store everything uploaded is indexed and listed; on a filesystem store the file is written to disk and indexed when it is of a kind the store reads (Markdown, text, PDF, Word and the like) — anything else lands on disk but stays off the list, as the scanner would leave it. Every file, uploaded or scanned, then appears in the browser described below under [Browsing a Store](#browsing-a-store).
+## Add a store
 
-For PDF and DOCX uploads, Quilltap extracts the plain text at the moment of ingestion, files it alongside the original bytes, chunks it, and enqueues embedding jobs — which means your AI collaborators can search the *contents* of PDFs in the same breath as your Markdown notes, without you having to pre-convert anything. When a character calls `doc_read_file` on a PDF or DOCX in a database-backed store, they receive the extracted text with a small note indicating the content was derived from the binary (the original bytes remain available separately through the blob endpoint).
+1. Open **Library** and choose **The Scriptorium**.
+2. Click **Add Document Store**.
+3. Enter a **Name**. Names are unique across all stores, and capital letters do not count (see "Store names" below).
+4. Choose **Contents**: **Documents** (notes, references, research) or **Character** (character sheets and related material). The default is **Documents**.
+5. Choose the **Type**.
+6. For a filesystem or Obsidian store, choose the **Path**: the absolute path of the folder. The folder picker helps you find it.
+7. For a filesystem or Obsidian store, optionally change **Include Patterns** and **Exclude Patterns**. These are comma-separated patterns. The defaults are `*.md, *.txt, *.pdf, *.docx` to include and `.git, node_modules, .obsidian, .trash` to exclude.
+8. Click **Add Store**.
 
-Reference a blob from any Markdown document in the same store with a relative path:
+Quilltap scans the folder and starts indexing. A database-backed store starts empty. Add files with **Upload here** (see "Browsing a store").
 
-```markdown
-![A portrait of the distinguished Dr Aubergine](images/aubergine.webp)
-```
+### The Character option
 
-When the document is rendered in a chat with Document Mode open, the image loads from the mount point's blob API endpoint — no public URLs, no off-machine hosting.
+A database-backed store marked **Character** is filled with the standard layout of a character's vault: the usual character files (such as `identity.md`, `personality.md` and `properties.json`) and folders (such as `Prompts`, `Scenarios` and `Wardrobe`). Existing files are never overwritten, so changing a populated store to **Character** only fills in what is missing. A filesystem or Obsidian store marked **Character** is left alone, because Quilltap assumes you pointed it at a vault you already have.
 
-### Change Detection
+Quilltap creates a vault for every character automatically, named `<Character Name> Character Vault`. You do not need to create these yourself. See [Characters](characters.md).
 
-Quilltap keeps your document stores current through two complementary mechanisms. On each startup, a full sweep reconciles every file against its SHA-256 checksum — new files are ingested, modified files are re-chunked, and files that have vanished from the directory have their records quietly removed. While the server is running, a filesystem watcher stands quietly at attention behind each enabled filesystem store: the moment a file is saved, moved, or deleted by any program on your machine, the watcher notices, updates the index, and enqueues a fresh embedding job — generally within a second or two of the change. Any Scriptorium browser you have open on that store, or Document Mode's picker, refreshes its listing at the same moment, so a file saved in another program appears without a reload. You need not lift a finger, and you need not restart the server.
+## The store cards
 
-The startup sweep of filesystem stores runs *after* the house has opened its doors, not before: Quilltap's loading screen waits only for the database-backed stores (character vaults, project and group stores, Quilltap General), and a large directory carries on indexing in the background while you go about your business.
+Each store appears as a card showing its name, its path (or "Database-backed — no path"), badges, the file count, the total size and when it was last scanned. For a database-backed store, the file count and size update a couple of seconds after files are added, changed or deleted, including the files Quilltap writes into a new character's vault.
 
-#### Files Resting in the Cloud
+Badges:
 
-If a filesystem store lives in a folder synced by iCloud Drive (on macOS) or OneDrive (on Windows), the provider may have quietly packed some files off to the cloud, leaving only a placeholder on your drive. Quilltap leaves such placeholders strictly alone. Reading one would oblige the provider to fetch it back, and a whole `Documents` folder fetched one file at a time is the work of an afternoon, if not a fortnight. A file already in the index keeps its entry while it is away; a file never indexed waits until it comes home. Open it, or choose *Keep Downloaded* in Finder or File Explorer, and the watcher indexes it the moment it arrives.
+- **Documents** or **Character**: the Contents setting.
+- **Filesystem**, **Obsidian** or **Database**: the type.
+- **Embedded**: every chunk has an embedding. A figure such as **60% embedded** means embedding is still in progress.
+- **Scanning**, **Converting** or **Deconverting**: Quilltap is working on the store.
+- **Error** or **Conversion error**: hover over the badge to read the message.
+- **Disabled**: the store is switched off.
 
-The watcher asks the operating system to report changes for the whole directory at once, so even a store of many thousands of files costs the server next to nothing to keep an eye on. A folder dragged into the store has every document in it indexed; a folder dragged out has every document it held struck from the index.
+The buttons on a card are **Scan**, **Convert** (or **Deconvert**), an edit (pencil) button and a delete (trash can) button. Click the card itself to open the store and browse its files. The buttons are greyed out while a scan or conversion is running.
 
-Should you find yourself storing documents on a network share where the usual filesystem events are unreliable, set the environment variable `QUILLTAP_WATCHER_POLLING=1` to switch the watcher into a polite polling mode that works universally at the cost of a little extra CPU. Quilltap also falls back to polling on its own when a filesystem declines to report changes at all.
+## Edit or switch off a store
 
-Database-backed stores, having no filesystem to watch, rely instead on an in-process event bridge: every write performed through the `doc_*` tools or the mount-point API is captured at the moment of its arrival and the embedding scheduler is nudged accordingly. The "Scan Now" button on a database-backed store re-emits a write event for each document, which has the practical effect of re-chunking and re-embedding the entire store — useful when you have changed your embedding profile and wish to rebuild the index.
+Click the pencil on a card, or click **Edit** on a store's own page. The dialog changes only the fields you change, so renaming a disabled store leaves it disabled.
 
-### Chunking
+- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched.
+- **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
+- **Name**, **Contents**, **Type** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
 
-Documents are divided into chunks of approximately 800 to 1,200 tokens each, with a 200-token overlap between consecutive chunks to prevent important context from falling into the cracks between segments. The chunking algorithm respects paragraph boundaries where possible and tracks heading context, so each chunk knows what section of the document it belongs to.
+Renaming a store is safe. See "Renaming a store" below for what keeps working.
 
-## Managing Document Stores
+Switching a store to **Database-backed** in this dialog drops its path. To move the files themselves into the database, use **Convert** instead.
 
-Document stores are managed from the **Scriptorium** page, reached by opening **Library** and choosing **The Scriptorium**. From there you can:
+## Delete a store
 
-- **Add** a document store by providing a name and filesystem path
-- **Classify** each store with a *Contents* label — **Documents** (the default; notes, references, research) or **Character** (character sheets and allied Aurora material). This classification sits alongside the mount type and can be changed at any time from the edit dialog. When a *database-backed* store is created — or flipped — with the **Character** classification, Quilltap lays in a preset scaffold to save you the trouble of carving the furniture yourself: five blank Markdown files (`identity.md`, `description.md`, `personality.md`, `physical-description.md`, `example-dialogues.md`), two seeded JSON files (`properties.json` for `pronouns`, `aliases`, `title`, `firstMessage`, and `talkativeness`, and `physical-prompts.json` for the appearance-prompt quartet), and seven empty folders (`Prompts`, `Scenarios`, `Wardrobe`, `Outfits`, `lore`, `images`, `files`). Existing files are never overwritten, so flipping a populated store to Character simply fills in whatever gaps remain. On each startup, Quilltap also sweeps through every Aurora character that isn't yet linked to a vault, conjures one in the Scriptorium named `<Character Name> Character Vault`, and pours the character's existing identity / description / personality / physical-description / example-dialogues / pronouns / aliases / title / first-message / talkativeness / wardrobe / scenarios / system-prompts into the freshly scaffolded files and folders. The link is recorded on the character (as `characterDocumentMountPointId`) so the sweep never duplicates its work
-- **Edit** settings including name, path, mount type, contents classification, include/exclude patterns, and enabled status. The dialog opens on the store's own settings and sends only what you change, so renaming a disabled Obsidian vault leaves it disabled and an Obsidian vault. Empty a pattern field to clear its patterns. A character's own vault keeps its name, its *Character* classification and its database backing; rename the character to rename the vault
-- **View** file counts, total size, chunk counts, and scan status at a glance on each store's card
-- **Scan** a store to discover new, modified, or deleted files — click the Scan button on any store's card or detail page
-- **Convert** a filesystem or Obsidian store *to* database-backed, or **Deconvert** a database-backed store *back* to filesystem — more on this most civilized piece of magic below
-- **Delete** a store, which removes all indexed data (the original files on disk are never touched)
-- **Browse** a store's files and folders by clicking through to its detail page — see [Browsing a Store](#browsing-a-store)
+Click the trash can on a card and confirm. Quilltap removes the store's index, chunks and embeddings. For a filesystem or Obsidian store, the files on your disk are never touched.
 
-You may also manage document stores through the API at `/api/v1/mount-points` if you prefer the programmatic approach.
+For a database-backed store, the files are held in the database and are not on your disk, so deleting the store deletes your only copy. The confirmation text mentions files on disk, but a database-backed store has none. Convert or export the store first if you want to keep the files.
 
-### One Name Per Shelf, and Casing Doesn't Count
+## Supported file types
 
-A library in which *Lore* and *lore* are two different rooms is a library designed by a prankster, and the Scriptorium will have none of it. Names here are compared without regard to capitalization, and no two things at the same level may share one:
+Filesystem and Obsidian stores index four kinds of file:
 
-- **Store names are unique.** A store's name is its address — in every `qtap://` link and every request a character makes of the Scriptorium — so no two stores may ever answer to the same one, not even dressed in different capitals. Attempting to create or rename a store to a name another already holds is politely declined, and you will be asked to choose another; a restored backup or an imported bundle whose stores would collide with yours brings them in under a discreet ` (2)`, ` (3)`, and so on. Stores Quilltap conjures on its own behalf (project file stores and the like) do the same.
-- **A character's vault wears the character's name.** The vault a character presently keeps is always called `<Character Name> Character Vault`, and follows the character through any change of name; to rename the vault, rename the character, for the Scriptorium will decline to rename it on its own. Only when two characters share a name does the second take a ` (2)`.
-- **Old vaults are retired, not discarded.** A vault no character keeps any longer — one left behind by a restore, by a vault conjured afresh, or by a character who has since been deleted — keeps every page it holds but is retired under the name `<Character Name> Version <date and time> Store` (for instance `Tester Version 2026-10-09T164506Z Store`, the moment it was first made, in UTC), so the plain name is free for the vault in service. Quilltap tidies these names at every start, after a restore or import, and whenever a character is renamed or deleted. A retired vault you have renamed to something of your own is left as you named it.
-- **Folders and files within a database-backed store follow the same rule.** Sibling folders may not differ only by casing, nor may two files at the same path. Writing to `lore/notes.md` when a `Lore` folder already exists simply files the note in `Lore`, keeping the folder's original capitalization; saving over `Notes.md` as `notes.md` updates the existing document rather than minting a shadow copy.
-- **Changing only the capitalization of a name is always allowed.** Renaming `notes.md` to `Notes.md`, or `lore` to `Lore`, does exactly what you intend — no spurious "destination already exists" objections.
-- **Existing collisions are tidied automatically — and re-checked at every opening.** Should an older library arrive carrying such duplicates, or should some enterprising soul introduce them by rummaging in the database directly, the inspection that runs each time Quilltap starts will find them: the newer of the two is renamed with a ` (2)` suffix (subfolders and files moving with it), and a note of the correction is made in the logs.
+- Markdown (`.md`): the markup is removed and the text is indexed.
+- Plain text (`.txt`).
+- PDF (`.pdf`): Quilltap extracts the text. Images and layout are not used.
+- Word documents (`.docx`): Quilltap extracts the text.
 
-Filesystem and Obsidian stores defer to your operating system's own opinions about casing, as they always have.
+Database-backed stores accept more:
 
-### Converting Between Backends
+- Markdown, plain text, JSON and JSONL files are kept as editable text.
+- PDF and Word files are kept as the original file plus an extracted text copy, which is what gets indexed and searched.
+- Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded. WebP images are kept as they are.
+- When a character reads a PDF or Word file with `doc_read_file`, it receives the extracted text with a note saying the text was taken from the original file.
+- Any other file type can be uploaded. It is stored as is, with no text, so it does not appear in searches. It is still backed up and can be downloaded.
 
-Every store card sports a small button for changing its mind about where it keeps its things. Should you decide, mid-career, that your sprawling vault of research notes deserves the encrypted sanctuary of the mount-index database — or, on the contrary, that your database-backed store ought to be let out for a walk on the filesystem — the Scriptorium will oblige without losing so much as a single embedding.
+On a filesystem store, **Upload here** writes the file to disk. If the file is not one of the four indexed kinds, it stays on disk but does not appear in the store's list.
 
-- **Convert** (on filesystem or Obsidian stores) reads every indexed file from disk and tucks its contents inside the encrypted `quilltap-mount-index.db`. Markdown, plain-text, JSON, and JSONL files land in `doc_mount_documents`, while PDFs, Word documents, images, and arbitrary binaries become blobs in the universal blob layer — PDFs and DOCX files gain their extracted-text representation during the move so semantic search keeps working. Your original files are never deleted — they stay on disk as you left them, and you may dispose of them at your leisure afterwards.
-- **Deconvert** (on database-backed stores) asks you for a fresh target directory — one that either doesn't exist or is entirely empty — and writes every document and blob out to disk at the same relative paths they occupied inside the database. The store then switches to filesystem-backed and the live watcher begins its polite surveillance of the new home.
+## How Quilltap keeps a store current
 
-In both directions, the existing chunks and their embeddings are **preserved exactly as they are**, so there is no tedious re-embedding to endure, no degradation of the semantic index, and no sudden surge in your embedding-provider bill. Because the underlying `doc_mount_files` rows and their chunk children are kept in place and only the `source` column flips, a store that has been indexed once stays indexed forever — even as its bytes slide back and forth between disk and database.
+Quilltap uses two mechanisms:
 
-A small caveat attends the image transcoding pipeline: blobs uploaded as PNG, JPEG, and similar formats are stored as WebP, so a later Deconvert will round-trip those images as `.webp` rather than the format they originally arrived in. This is by design, and the conversion dialog will remind you of it.
+- **At startup**, it compares every file with a stored checksum. New files are indexed, changed files are re-chunked, and files that disappeared are removed from the index. Database-backed stores finish before the loading screen ends. Filesystem stores are checked in the background afterward, so a large folder does not delay startup.
+- **While Quilltap runs**, a watcher notices when a file in an enabled filesystem store is saved, moved or deleted by any program. The index updates within a second or two. Open store pages refresh by themselves.
 
-### Project Links
+If a change is not picked up, click **Scan** on the store's card. On a database-backed store's own page the same button is named **Re-chunk**. It re-chunks and re-embeds every document, which is what you want after changing your embedding profile.
 
-A single mount point can be linked to multiple projects, and a project can reference multiple mount points. This many-to-many arrangement means you need only index your research directory once, then make it available to whichever projects require it — like a shared reference shelf in a well-organized office.
+Files are cut into chunks of roughly 800 to 1,200 tokens, with 200 tokens of overlap between neighbors. Chunks follow paragraph boundaries where possible and remember which heading they sit under. A token is a small piece of text, about four characters.
 
-### Project File Stores (automatic, per project)
+## Files stored in the cloud
 
-In earlier incarnations of Quilltap, each project kept its attached files as a scattered assortment of loose documents in a folder on disk — a perfectly serviceable arrangement for a shorter correspondence, but hardly fit for a library with pretensions. On first startup after this update, Quilltap quietly promotes every such folder to a proper database-backed document store of its very own, with a name along the lines of *Project Files: Your Project Name*. The files are gathered up and tucked safely inside the encrypted `quilltap-mount-index.db`, the new store is linked to the project that owned them, and the original directory is renamed with a `_doc_store_archive` suffix as a courtesy — proof, should you ever need it, that nothing was lost in the shuffle.
+If a filesystem store is inside a folder synced by iCloud Drive (macOS) or OneDrive (Windows), the provider may replace some files with placeholders that are downloaded on demand. Quilltap does not read placeholders, because reading them would force the provider to download them all. A file that was indexed before it went to the cloud keeps its index entry. A file that was never indexed waits.
 
-You may dispose of those archived directories at your leisure once you have verified the new stores look correct in the Scriptorium. For the moment, the old file-management pages elsewhere in Quilltap continue to list the legacy entries (a further round of tidying will wire them through to the new stores in a future update), so if you wish to browse, read, or hand files to a character straight away, pop open the Scriptorium and find the *Project Files* store by that name. As with any other database-backed store, the *Scan Now* button will chunk and embed the freshly imported text files so semantic search catches up with the new arrangement.
+To index such a file, open it or tell the provider to keep it downloaded (**Keep Downloaded** in Finder, or the equivalent keep-on-device option in File Explorer). The watcher indexes it when it arrives.
 
-From this version forward, new writes into a project's file area — story backgrounds minted by The Lantern, character avatars spun up by the wardrobe, and any file a character or a user uploads with a project in context — are deposited **directly** into that project's linked document store rather than onto disk. The old `<filesDir>/{projectId}/` directory is no longer created, nor consulted: every generated image and uploaded blob arrives at the same encrypted table, alongside your notes, as though it had always belonged there. A small internal reference (`mount-blob:{mountPointId}:{blobId}`) keeps the legacy file APIs and preview routes pointing at the correct bytes, so thumbnails, downloads, and in-chat galleries behave exactly as before — only tidier beneath the floorboards. The `project_info` tool, when consulted by a character, now reports the linked store's name and counts in its `get_info` reply, so your collaborators know precisely which shelf their project's files have been placed upon.
+## Network drives and unreliable file events
 
-Completing the loop: the *Files* card on every project detail page — and, by extension, the *Browse All Files* modal it opens — now reads, uploads to, and deletes from the linked document store directly rather than going through the legacy file API. Opening that card on a project with a linked store will show the very same collection of bytes as the matching *Project Files* entry in the Scriptorium, rendered in the familiar grid or list layout you have always enjoyed. Folder navigation is driven by the file paths themselves (so `images/portrait.webp` appears tidily in a folder called `images`), and uploads drop into whichever folder you are currently browsing. A small subset of controls — *Sync filesystem*, orphan cleanup, *New Folder*, and *Move to project* — are politely hidden in this mode, as they only apply to the old on-disk model; folders appear the moment you upload a file into a new path. You should find the experience indistinguishable from before, except that what you see is now, at last, a faithful view of the underlying document store.
+Some network shares do not report file changes. Quilltap falls back to polling by itself when a filesystem refuses to report changes. To force polling, set the environment variable `QUILLTAP_WATCHER_POLLING=1` before starting Quilltap. Polling works everywhere but uses a little more CPU.
 
-## A Word on Containers
+## Browsing a store
 
-Should you run Quilltap in Docker, a small but consequential fact of container life applies: the container can see only those parts of your machine that were expressly handed to it when it was built. Database-backed stores are untroubled by this — they reside within the encrypted `quilltap-mount-index.db`, which travels inside your data directory and is passed through as a matter of course. Filesystem and Obsidian stores, however, point at whatever corner of your drive you please, and unless that corner has been introduced to the container, it does not exist there at all.
+Click a card to open the store's page. It shows counts, include and exclude patterns, the last scan error if there was one, and a file browser.
 
-The symptom is a peculiarly convincing one. The store lists its folders and files quite cheerfully, because that listing is drawn from the index kept in Quilltap's own database; it is only when you ask for the actual bytes — reading a document, or creating a folder — that the absence makes itself known. Quilltap will now tell you so in as many words rather than leaving you to puzzle over a failure that names a directory five levels above the one you asked for.
+The browser has a breadcrumb path at the top, then folders (empty ones too), then the files in the current folder. Click a folder to enter it, or click a part of the breadcrumb to go back. Type in **Search this store…** to list every file whose path matches. Folders step aside while you search, and each result shows its folder under the name.
 
-The remedy is arranged for you. The start script consults your document stores before it builds the container and passes each filesystem store through at its own path, so that a store's location means the same thing inside the container as out. To see what it intends to pass through:
+Two buttons, **List** and **Pictures**, switch the layout. **List** shows one row per file. **Pictures** shows large tiles, with images shown as thumbnails, which helps you find a picture you remember by sight. Quilltap remembers your choice and uses it in every store browser, including the picker behind the Salon's **Attach file from library** button.
 
-```
-quilltap docs docker-mounts --instance <name>
-```
+Click a file name to open it in a read-only viewer: images and PDFs as themselves, Markdown rendered, plain text as text and Word documents as a reading copy (headings, lists, tables and links survive; finer typography does not). Other files show their details and a **Download** button. You cannot change a file from the viewer.
 
-The one inconvenience worth committing to memory: these passages can only be arranged when a container is *created*, never afterward. A filesystem store added to a container already running is therefore invisible until the container is rebuilt — which the start script will notice and mention, and which you may perform at your convenience:
+### Upload and create
 
-```
-npm run start:docker -- --recreate
-```
+- **Upload here** (at the bottom of the browser) uploads one or more files into the folder you are viewing.
+- **New folder** (in the folder bar) creates a folder. You can also move or upload a file into a new path.
+- **Select** turns on checkboxes. Tick files, then choose **Move…**, **Copy…** or **Delete**.
 
-The start script now bids the old container a proper farewell before it builds the new one: it stops it gracefully, so the departing server hands back its claim on your data before it goes. (A container dispatched without ceremony, by `docker rm -f` or `docker kill`, leaves that claim behind, and its successor must wait some five minutes for it to lapse. If you rebuild by hand, `docker stop` first.)
+### The ⋮ menu
 
-There is a second, quieter trap, and Quilltap now refuses to walk into it. Inside a container, any path that was *not* passed through — `/tmp`, say, or a folder you have just invented — still accepts files with every appearance of good faith. They are written into the container's own private quarters, and when the container is next rebuilt they are swept away with the rest of the furniture. Since a **Deconvert** removes the database's copy once it has written the files out, deconverting into such a place would leave your store's only copy in a room scheduled for demolition. Deconvert and sync therefore decline any destination that does not lie on a bind mount, and say so plainly. Choose a folder inside your data directory (`/app/quilltap/…`) or inside a store that was passed through from your machine.
+Every file has a ⋮ menu. Which items appear depends on the store and the file:
 
-When the Scriptorium's folder picker opens inside a container, it begins at the data directory (`/app/quilltap`) rather than a home directory the container does not possess.
+- **Open** and **Download**.
+- **Rename**: edit the name in place, press Enter to keep it or Escape to cancel.
+- **Move to…** and **Copy to…**: choose a store and a folder. You can make a **New folder…** in the chooser.
+- **Hard link to…**: see "Hard links" below.
+- **Where else this appears…** and **Unlink from its twins**: only on a hard-linked file.
+- **Edit description…**: the searchable description or transcript of an image, PDF or Word file in a database-backed store.
+- **Open in Pascal's Workbench**: only for a custom tool definition in the `Tools` folder. See [Pascal's Workbench](pascals-workbench.md).
+- **Delete**.
 
-Rebuilding disturbs nothing you own: your data directory and your document stores are passed through from the host, and only the container itself is replaced. Should you prefer to make these arrangements by hand, `--no-store-mounts` will stay the script's hand entirely.
+Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside. Deleting a folder deletes what is inside it, after a confirmation. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address.
 
-## Browsing a Store
+A disabled store, or a store in the middle of a conversion, offers only viewing and downloading.
 
-A store's detail page lays out its contents the way the Wardrobe and the Inventory lay out theirs: a breadcrumb across the top, the folders of the present level as rows (empty ones included), then the files that sit directly inside. Click a folder to step into it and a crumb to step back out. Type in **Search this store…** and the folders politely stand aside while every file whose path matches is listed, each with the folder it lives in written beneath its name.
+## Store names and capitalization
 
-**List or Pictures.** Beside the search box sit two buttons, **List** and **Pictures**. **List** is the ledger described above: one slim row per file, name and size and date in a neat column. **Pictures** throws open the gallery doors instead, laying the folder out as a wall of large square tiles — every image shows itself in full colour, while documents and folders wear a handsome generic emblem — with each file's name and date lettered across the foot of its tile like a brass plaque beneath a portrait. It is the view for the moment when you are hunting one particular likeness among several hundred and remember it rather better by its face than by `2026-10-09T18-26-57.png`. The ⋮ menu perches on each tile's upper corner and **Select** puts a checkbox on each, so nothing is lost by the change of scenery. Whichever you choose is remembered by this browser and applies to every store's file browser, including the one in the Salon's **Attach file from library** picker.
+Quilltap treats capitals as irrelevant when comparing names, so `Lore` and `lore` count as the same name.
 
-**Looking at a file.** Click a file's name and it opens, read-only, in a viewer suited to its kind: images and PDFs as themselves, Markdown rendered and plain text shown as text, and Word documents (`.docx`) rendered as a reading copy — headings, emphasis, lists, tables and links survive the journey, though finer typography does not. Anything else offers its particulars and a **Download** button. Nothing in the viewer can alter the file.
+- **Store names are unique.** A store's name is used in `qtap://` addresses and in character tool calls, so two stores cannot share one. Quilltap refuses a duplicate name and asks you to choose another. A restored backup or imported bundle that would collide brings its stores in as `Name (2)`, `Name (3)` and so on.
+- **A character's vault is always named for the character.** The vault in use is called `<Character Name> Character Vault`, and the name follows the character through a rename. If two characters share a name, the second vault gets `(2)`. The vault still answers to its old name afterwards, unless another character's vault now has that name.
+- **Retired vaults keep their contents.** A vault that no character uses (left behind by a restore, or by a deleted character) is renamed `<Character Name> Version <date and time> Store`, with the time in UTC. A retired vault you renamed yourself keeps your name.
+- **Folders and files inside a database-backed store follow the same rule.** Two sibling folders cannot differ only in capitals, and neither can two files. Saving `lore/notes.md` when a `Lore` folder exists files the note in `Lore`.
+- **You can change only the capitals of a name.** Renaming `notes.md` to `Notes.md` works as you expect.
+- **Existing duplicates are fixed at startup.** The newer of two clashing names gets a `(2)` suffix and the fix is written to the log.
 
-**The ⋮ menu on a file** offers, as the store permits:
+Filesystem and Obsidian stores follow your operating system's own rules about capitals.
 
-- **Open** and **Download**
-- **Rename** — in place, on the row; press Enter to keep the new name or Escape to think better of it
-- **Move to…** and **Copy to…** — choose a store (this one or any other that will take it) and a folder within it, making a **New folder…** on the spot if the right one does not exist yet
-- **Hard link to…** — the same file at a second address (see [Hard Links Between Shelves](#hard-links-between-shelves)); offered only where a link can succeed
-- **Where else this appears…** and **Unlink from its twins** — on a hard-linked file
-- **Edit description…** — the searchable description or transcript of an image, PDF or Word document in a database-backed store
-- **Open in Pascal's Workbench** — on a custom tool's definition in `Tools/`
-- **Delete**
+## Renaming a store
 
-**The ⋮ menu on a folder** offers **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside it, to this store or another. Folder names pay no heed to capitals — `notes` and `Notes` are the same shelf in every store — so a move addressed in either casing brings the whole index along with it, and any document you have open in the Salon under that folder follows to its new address rather than being left calling at the old one. Deleting a folder deletes what is inside it too, after a confirmation that says so in as many words; on a filesystem store it declines if the folder holds files the store does not index, so nothing on your disk vanishes unseen.
+You can rename any store except a character's own vault. Click the pencil on its card, change **Name** and click **Save Changes**. To rename a vault, rename the character: the vault's name follows.
 
-**Several at once.** **Select** puts a checkbox on every file; tick what you like and **Move…**, **Copy…** or **Delete** them together.
+Nothing that points at the store needs fixing afterwards. Quilltap tracks each store by an internal ID that never changes, not by its name. After a rename:
 
-The menus keep to what a store can actually do: a disabled store, or one partway through a conversion, offers viewing and downloading and nothing more. And the page keeps itself current — a file a character writes, or one you add from another window, appears without your reaching for Reload.
+- Documents that are open in Document Mode stay open, and the **Recent** list still opens them.
+- Open document tabs in the workspace reopen their documents the next time you load the page.
+- Links from projects and groups to the store are unchanged. So is a project's own store: it remains the project's store whatever you call it.
+- Search results, scenarios, custom tools and the Console's context keep pointing at the same store.
 
-## Hard Links Between Shelves
+A store also keeps the names it used to have. An address written under an old name still reaches the store. This covers:
 
-As of this revision, a single file in a database-backed document store may inhabit more than one shelf at a time. Imagine the Lantern paints a moody backdrop for your story and deposits the resulting `.webp` into its private gallery; later your character Friday decides she rather likes that very portrait and wishes to keep a copy in her own vault under a different name. In days past, this required minting an entirely new copy of the bytes — duplicate storage, duplicate embedding work, duplicate everything. No longer. The Scriptorium now treats each file's bytes as a single, content-addressable item, and each visible location of it (mount + path) as a hard link in the venerable filesystem sense. Two consumers may point at the same image without copying it; either may rewrite its description or re-extract its caption without disturbing the other; and when the last link to a file is withdrawn, the bytes themselves are politely retired.
+- `qtap://` addresses in chat messages, including document references made with `#` in the composer (see [Composer settings](chat-settings-composer.md)).
+- `qtap://` links you wrote inside documents.
+- A character that names the store by its old name in a tool call, because it read that name earlier in the chat. The tool's reply gives the current name.
+- A store name passed to the `quilltap docs` and `quilltap sync` commands. The command prints a note saying which store the old name now belongs to.
 
-Between database-backed stores a link may cross from any store to any other. Filesystem and Obsidian stores keep their files on disk, where a link is the operating system's own hard link; there it is offered only within the one store, since a link between two stores may need to cross from one disk to another, which no filesystem permits. A link never crosses between the two kinds of store — copy instead. Make one from a file's ⋮ menu with **Hard link to…**, or with `quilltap docs link`.
+When a store has former names, the **Edit Document Store** dialog lists them under **Name**, after the word "Formerly".
 
-### One File, Two Shelves — And It Stays That Way
+An old name stops working in one case: when you give that name to another store. A name always belongs to the store that has it now. From then on, an address written under that name opens the store that currently holds the name, and the first store no longer answers to it. If the file is not in that store, the link shows as not found. If you rename a store back to a name it used to have, that name is simply its name again.
 
-A link made deliberately — from the ⋮ menu or with `quilltap docs link` — now behaves as any reader of the old filesystems would expect: the two shelf-marks name **one** document. Amend it at either address and the amendment appears at both, immediately and without ceremony. Search results, character context, and the extracted text on both sides are brought up to date together; only the private annotations — a description you wrote for one shelf, a caption the machinery extracted for the other — remain each location's own business, as they always have.
+Text already in a chat is not rewritten, so a character may go on using the old name it read there. That works: the old name still reaches the store, and each tool reply gives the store's current name.
 
-Do note the distinction between a link and a coincidence. Because Quilltap files bytes by their fingerprint, two documents that happen to be *identical* — two empty files, two copies of the same boilerplate heading — occupy a single shelf beneath the floorboards purely by economy. Those are **not** linked, and editing one leaves the other entirely undisturbed. Only a link you asked for is a link. The browser marks a linked file **Hard-linked**, and its **Where else this appears…** lists every address it answers to; `quilltap docs ls --links` reports this honestly: the count beside a file is the number of deliberate links to it, not the number of unrelated documents that happen to weigh the same.
+## Converting between filesystem and database storage
 
-A copy (`quilltap docs copy`) is likewise its own document from the moment you make it, notwithstanding that it economises on storage until one side or the other is amended.
+You can move a store between the two kinds of storage without losing its search index.
 
-Should you dissolve a link — with **Unlink from its twins**, which leaves that address keeping its present contents as a document of its own, or by deleting one of its addresses — the survivor reverts to being an ordinary, unaccompanied document. And when a revision leaves an old set of bytes with no shelf-mark at all pointing to it, those bytes are now retired promptly rather than lingering in the cellar — a small housekeeping oversight, corrected, which also sweeps up whatever had accumulated there before.
+- **Convert** (filesystem or Obsidian store): reads every indexed file from disk and stores it in the encrypted database. Text files become editable documents. PDFs, Word files, images and other files become stored files. Your original files stay on disk, and you can delete them yourself afterward.
+- **Deconvert** (database-backed store): asks for a target folder, which must be empty or not exist yet. Quilltap writes every file to that folder at the same relative path, then switches the store to filesystem storage and starts watching the folder.
 
-## Searching Documents
+In both directions the existing chunks and embeddings are kept, so there is no re-embedding and no extra embedding cost. The one visible change is images: the database stores images as WebP, so a Deconvert writes them out as `.webp` files, not in the format you uploaded.
 
-Document chunks appear as a new source type in the unified search tool. When a character searches using the `search` tool, document results appear alongside memories and conversation history, ranked by semantic relevance. Each result includes the source file name, the mount point it belongs to, and the heading context (if the document used headings), so you always know precisely where a piece of information came from.
+The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes.
 
-To search only documents, specify `sources: ["documents"]` in the search tool call. To search everything (the default), simply omit the sources parameter.
+## Hard links
 
-## Per-Document Discretion: `embed`, `character_read`, `character_write`
+A file in a database-backed store can have more than one address, called a hard link. All the addresses are the same file. Edit it at one and the change appears at all of them, including in search results and in what characters see. Quilltap stores the bytes once, so a link costs no extra space and no extra embedding.
 
-Not every manuscript on your shelves is meant for every pair of eyes. A Markdown document may carry, in the YAML frontmatter at its very head, three small instructions that govern how Quilltap and your characters may treat it:
+To make one, open a file's ⋮ menu and choose **Hard link to…**. The command line has `quilltap docs link` for the same job.
+
+- Between database-backed stores, you can link a file to any store.
+- In filesystem and Obsidian stores, a link is a real operating-system hard link. It is only offered within the same store.
+- A link never crosses between a filesystem store and a database store. Copy the file instead.
+
+A linked file shows a **Hard-linked** badge. **Where else this appears…** lists every address. A description you write for one address stays with that address. Only content is shared.
+
+**Unlink from its twins** makes that address an independent document that keeps the current content. Deleting one address leaves the other address as an ordinary file. Quilltap removes the underlying bytes when the last address is gone.
+
+Two files that happen to have identical content are not linked. Quilltap saves space by storing identical bytes once, but editing one of them does not change the other. A copy (`quilltap docs copy`, or **Copy to…**) is likewise independent from the moment you make it.
+
+## Project stores
+
+A store can be linked to many projects, and a project can use many stores. Index a research folder once, then link it to each project that needs it. To link a store to a project, open the project and use the **Link Document Store** control in its **The Scriptorium** card.
+
+Every project also has its own file store named `Project Files: <project name>`. Story backgrounds, generated images and files uploaded in a project chat are saved in it. The **Files** card on the project page and the **Browse All Files** window show the contents of this same store, so a file you see in one place is the same file in the other. See [Project Files](project-files.md).
+
+## How characters search your stores
+
+Characters search stores with the `search` tool, which looks at stores they can reach and returns results next to memories and past conversations. Each result names the file, the store and, if the document uses headings, the heading it sits under. A character can limit a search to documents only. See [The Scriptorium: Conversations and Search](scriptorium.md) for the options.
+
+## Per-document rules for characters
+
+A Markdown file can carry three settings in its frontmatter (the block between `---` lines at the top) that control what characters may do with it:
 
 ```yaml
 ---
@@ -199,50 +237,74 @@ character_write: false
 ---
 ```
 
-Each flag **defaults to true** — which is to say, in the absence of any instruction a document is freely indexed, freely read, and freely amended, exactly as before. You need only declare a flag when you wish to withhold a privilege. The values are agreeably forgiving: you may write them bare (`false`) or quoted (`"false"`), in any case you please, and `no`, `0`, and `off` are all understood to mean the same thing.
+Each setting defaults to `true`. Write one only when you want to turn something off. Values may be written bare or quoted, in any capitalization, and `no`, `0` and `off` also mean false.
 
-- **`embed: false`** keeps the document out of the embedding pipeline entirely, and — should it already have been embedded — quietly erases its vectors. The text remains on the shelf for direct reading, but the document will never again surface as a semantic-search hit. Useful for a volume you wish to keep on hand without it colouring every retrieval.
-- **`character_read: false`** draws the curtain: no character may read the document through the `doc_` tools, it is omitted from `doc_list_files` and `doc_grep`, and it will never appear in a character's semantic recall. A character who goes looking for it is told, quite simply, that no such file exists — so a protected manuscript cannot even be *probed for* by name.
-- **`character_write: false`** sets the document under glass: a character may not write to it, replace text within it, insert into it, revise its frontmatter or headings, move it, rename it, or delete it. Nor may a character spirit it away by deleting or relocating the folder that contains it — such an attempt fails outright, naming the protected volume.
+- **`embed: false`** keeps the document out of search. Any embeddings it already had are deleted. Characters can still read it if they open it directly.
+- **`character_read: false`** hides the document from characters entirely. It is left out of `doc_list_files` and `doc_grep`, never appears in a character's search or recall, and a character who asks for it is told that no such file exists.
+- **`character_write: false`** stops characters from editing, moving, renaming or deleting the document. They also cannot delete or move a folder that contains it.
 
-A word on how the three relate: **`character_read` is the master switch.** A volume a character may not read is, of necessity, one they can neither search for nor amend — so setting `character_read: false` quietly carries the other two false along with it, whatever they may say. You need not write all three to seal a document away; `character_read: false` alone suffices to remove it from your characters' sight, their searches, and their pens at a stroke. The finer-grained pair come into their own only when reading is permitted: a document that characters may *read* but not *embed* (a large reference they should open deliberately rather than have surface in every search), or one they may read but not *write* (a canon you keep authoritative).
+`character_read` is the master switch. When it is `false`, the other two are treated as `false` too, so one line is enough to seal a document away.
 
-Crucially, **these flags govern your characters, never you.** The human at the desk — in Document Mode, the Open-Document picker, or the Brahma Console — sees and edits every document regardless of what its frontmatter says. The flags are the means by which you, the proprietor, keep certain volumes for your own consultation while leaving the rest of the library open to your characters.
+These settings apply to characters only. You can always see and edit every document yourself, in Document Mode, the Open Document picker and the Brahma Console. Only Markdown files have frontmatter, so other file types are always available to characters. To change a setting, edit the frontmatter and save. Quilltap reads it again on the next index.
 
-Only Markdown documents carry frontmatter, so only they may bear these instructions; other formats (PDFs, plain text, and the like) remain fully accessible as before. And because the flags are read afresh each time a document is re-indexed, the way to change a document's discretion is simply to edit its frontmatter — at the desk, or directly on disk in your editor of choice — and let the Scriptorium take note on its next pass.
+## Keeping a store in step with a folder
 
-## Mirroring a Store to a Directory
+For a database-backed store, `quilltap sync` can mirror it with an ordinary folder on your computer. You can then edit chapters in your own editor and have the changes carried into Quilltap, and the other way around. See [Keeping a Store and a Directory in Step](cli-sync.md) for the full details. Two rules matter whenever you look inside such a folder:
 
-A database-backed store may be kept in step with an ordinary directory on disk
-by way of `quilltap sync` — edit a chapter in your own text editor, and the
-next run carries it into the store; edit it here, and the next run carries it
-back out. The full account lives in
-[Keeping a Store and a Directory in Step](cli-sync.md), but two conventions
-are worth knowing wherever document stores are discussed, because you will
-meet both the moment you look inside such a directory.
+- **Anything that starts with a dot is ignored in both directions.** A file or folder whose name starts with `.`, or that sits beneath one, is never read, copied or deleted on either side. Your `.git` folder stays out of the store. The one exception is `.quilltap-sync.json`, a small record the sync keeps so it can tell a new file from a deleted one. It never enters the store.
+- **A description travels beside its file.** An image or PDF description is kept on disk in a file named after the whole file plus `.description.md`, so `harbour.png` has `harbour.png.description.md`. Edit that file to change the description, or delete it to clear the description. Descriptions of text documents are not mirrored this way, because a text file's content is its own description.
 
-**Anything beginning with a dot is invisible to the sync, in both
-directions.** A file or folder whose name starts with `.` — or that sits
-anywhere beneath one — is never read, never copied, and never deleted, on
-either side. Your `.git` directory and your editor's scratch files stay out of
-your store; a dot-named file in your store stays off your disk. The single
-exception is `.quilltap-sync.json`, a small record the verb keeps in the
-directory of what the last run left on both sides. It is what allows the sync
-to tell "this file is new here" from "this file was deleted there", it never
-enters the store, and `--no-manifest` makes the verb disregard it.
+## Running Quilltap in Docker
 
-**A binary's description travels beside it.** An image or PDF that carries a
-description keeps it, on disk, in a small Markdown file named after the whole
-file with `.description.md` appended — so `harbour.png` is accompanied by
-`harbour.png.description.md`. Edit that file and the caption changes in the
-store; delete it and the caption is cleared. Text documents' descriptions are
-not mirrored this way, on the reasonable grounds that a Markdown file's
-contents are already its own description.
+A Docker container can see only the folders that were shared with it when it was created. Database-backed stores are always fine, because they live in your data directory. Filesystem and Obsidian stores point at folders elsewhere on your machine, so those folders must be shared with the container.
+
+If a folder is not shared, the symptom is confusing. The store lists its folders and files normally, because that listing comes from Quilltap's index. Reading a document or creating a folder then fails.
+
+The `start:docker` script checks your stores before it creates the container and shares each filesystem store at the same path inside and outside the container. To see what it will share:
+
+```
+quilltap docs docker-mounts --instance <name>
+```
+
+Sharing can only be set up when a container is created. If you add a filesystem store to a container that is already running, it stays invisible until you recreate the container:
+
+```
+npm run start:docker -- --recreate
+```
+
+Your data directory and stores are on the host, so recreating the container does not affect them. The script stops the old container cleanly. If you stop it with `docker rm -f` or `docker kill`, the new container may wait about five minutes for the old one to release its claim on your data. If you recreate a container by hand, run `docker stop` first. To prevent the script from sharing store folders, pass `--no-store-mounts`.
+
+Inside a container, a path that was not shared still accepts files, but they live in the container and are lost when it is recreated. Because **Deconvert** removes the database's copy after writing, Quilltap refuses to deconvert (or sync) into a folder that is not shared from the host. Choose a folder inside your data directory (`/app/quilltap/…`) or inside a shared store. The folder picker starts at `/app/quilltap` in a container.
+
+## If something goes wrong
+
+**My files are listed but not found by search.** Check that the store card shows **Embedded**. A percentage means embedding is still running. If you have no embedding profile, or the provider is unreachable, nothing is embedded. See [Embedding Profiles](embedding-profiles.md). After you change profiles, click **Re-chunk** (database-backed) or **Scan** to rebuild.
+
+**A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds, that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
+
+**A file in a Docker store lists but will not open.** The folder was not shared with the container. See "Running Quilltap in Docker" above.
+
+**A button is greyed out.** A scan or conversion is running. Wait for the badge to clear.
+
+**I cannot rename a store or Quilltap says the name is taken.** Names are unique and capitals do not count. Choose another name. To rename a character's vault, rename the character.
+
+**A link written before I renamed a store opens a different store, or nothing.** Another store has since been given the old name, so the name now belongs to that store. Rename that store to something else, or rewrite the link with the first store's current name. See "Renaming a store" above.
+
+**A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
+
+**Convert failed.** Hover over **Conversion error** on the card for the reason. Your original files are unchanged, so you can try again.
 
 ## In-Chat Navigation
 
-To navigate to The Scriptorium:
+Characters with help tools enabled can navigate directly to this page:
 
-```
-help_navigate(url: "/scriptorium")
-```
+`help_navigate(url: "/scriptorium")`
+
+## Related Pages
+
+- [The Scriptorium: Conversations and Search](scriptorium.md) — conversation records, the search tool and Document Mode
+- [Shared Character Vaults](shared-character-vaults.md) — letting characters read each other's vaults
+- [Document Editing Tools](document-editing-tools.md) — the `doc_*` tools characters use on stores
+- [Embedding Profiles](embedding-profiles.md) — how text is turned into searchable embeddings
+- [Keeping a Store and a Directory in Step](cli-sync.md) — mirror a store with a folder
+- [Project Files](project-files.md) — the files card on a project

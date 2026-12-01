@@ -20,6 +20,11 @@ import { UUIDSchema, TimestampSchema } from './common.types';
 export const DocMountPointSchema = z.object({
   id: UUIDSchema,
   name: z.string().min(1),           // Display name for the mount point
+  // Names this store used to carry, oldest first, so an address written
+  // before a rename still reaches it (`matchStoreRef`). Kept by the
+  // repository's create / rename chokepoints under the rules in
+  // `lib/mount-index/store-names.ts`; nothing else writes it.
+  formerNames: z.array(z.string()).default([]),
   // Absolute filesystem path. Required for filesystem/obsidian; empty string for database-backed stores.
   basePath: z.string().default(''),
   mountType: z.enum(['filesystem', 'obsidian', 'database']).default('filesystem'),

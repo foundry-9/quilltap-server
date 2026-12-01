@@ -2,8 +2,9 @@
  * Character Wardrobe — collection endpoint.
  *
  * GET  /api/v1/characters/[id]/wardrobe                     — the character's own vault items
- * GET  /api/v1/characters/[id]/wardrobe?scope=group         — the group tier of their wearable pool,
- *                                                             each item tagged with its group
+ * GET  /api/v1/characters/[id]/wardrobe?shared=true         — their whole wearable pool, merged on the
+ *                                                             server (own > group > project > General);
+ *                                                             `projectId` or `chatId` names the project tier
  * POST /api/v1/characters/[id]/wardrobe                     — create an item in the vault
  * GET  /api/v1/characters/[id]/wardrobe?action=instructions — read `Wardrobe/instructions.md`
  * POST /api/v1/characters/[id]/wardrobe?action=instructions — write (or clear) it

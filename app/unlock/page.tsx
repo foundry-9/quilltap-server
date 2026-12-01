@@ -148,10 +148,12 @@ export default function UnlockPage() {
             className="qt-input w-full p-2"
             disabled={loading || attempts >= 3}
             onKeyDown={(e) => e.key === 'Enter' && handleUnlock()}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${fieldId}-error` : undefined}
             autoFocus
           />
         </div>
-        {error && <p className="qt-alert qt-alert-error text-sm">{error}</p>}
+        {error && <p id={`${fieldId}-error`} role="alert" className="qt-alert qt-alert-error text-sm">{error}</p>}
         <button
           onClick={handleUnlock}
           disabled={loading || attempts >= 3}

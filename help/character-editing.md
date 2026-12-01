@@ -6,227 +6,192 @@ url: /aurora/:id
 
 > **[Open this page in Quilltap](/aurora)** — then choose a character
 
-Every character in Quilltap keeps a single residence: one page, reached by clicking the character anywhere in Aurora, on which they may be both admired and amended. There is no separate "view" and "edit", no mode to enter, no grand **Save** button to remember at the end of the evening. You simply change a thing, and the thing stays changed — rather like a well-run household, in which the staff tidy up after you before you have quite finished making the mess.
+Each character has one page in Aurora (Quilltap's character area). You view and edit everything about the character there: their facts, prompts, appearance, abilities, chat defaults, and history. There is no separate view mode or edit mode and no **Save** button for the page as a whole. Changes save automatically as you make them.
 
-## Reaching the Page
+This page explains the layout, how saving works, and what each field is for.
 
-- From **Aurora** (`/aurora`), click any character's card or row
-- From anywhere else that mentions a character — a group's roster, the home page, a search result — follow the link
+## Open a character's page
 
-Old bookmarks to a character's "view" or "edit" page still work; they are quietly redirected to the right section of the one page.
+- In **Aurora**, click a character's card or row.
+- From anywhere else that mentions a character (a group, the home page, a search result), click the link.
 
-## The Header
+Old bookmarks to a character's separate view or edit pages still work. They redirect to the matching section of the one page.
 
-Across the top, holding its place as you scroll, sits the character's calling card:
+## The header
 
-- **The avatar**, as tall as the header itself — the largest the portrait appears anywhere short of opening it in a picture viewer — is a menu: **Choose from photos…** (pick from the character's gallery), **Upload…**, or **Generate portrait…** (which opens the [Wardrobe](wardrobe.md) dialog, where portraits are painted in whatever the character happens to be wearing; each one is filed among the character's photos, and becomes the avatar once you pick it through **Choose from photos…**).
-- **The name**, and beneath it the **title**, **pronouns**, **age** (when they have a birthday), a **Roleplay** or **Assistant** badge, and badges for **NPC**, **User-controlled**, **Carina** and **Archived** when any of those is so.
-- **Alias chips** and **group chips**. Group membership is arranged on the group's own page; each chip carries a **Manage ↗** link there.
-- **A line of figures** — memories, conversations, wardrobe items, inventory objects (and how many of them are carried by default), archetypes and kits, photos, scenarios, knowledge, core files, character files — every one of them a link to the place it counts. Memories and conversations lead to **History**, opening the list in question; wardrobe opens the Wardrobe; the four inventory figures open the Inventory; photos lead to **Appearance**, with the album opened; scenarios to **Prompts**; knowledge and core open the vault in the Scriptorium; character files lead to the **Vault** card on **Details**.
-- **Start Chat** — the one primary button.
-- **Generate ▾** — the three errands that write *into* the character with an LLM: **AI Wizard…**, **Refine from memories & instructions…** (the [Character Optimizer](character-optimizer.md)), and **Non-Quilltap prompt…** (the [external prompt generator](character-external-prompt.md)).
-- **⋯** — the matters of life and estate: **Export…**, **Convert to NPC** (or **Convert to character**), **Archive…**, **Delete…**.
-- **⭐** — marks the character a favourite in the lists.
-- **The save chip** — the one place that reports how your edits are faring (see [How Saving Works](#how-saving-works)).
+The header stays at the top as you scroll. It shows:
 
-An **archived** character's page is shown read-only, with **Rehydrate** standing where **Start Chat** would be. Nothing may be changed until they are brought back.
+- **← Back to Characters**, which returns to the Aurora list.
+- **The avatar.** Click it for a menu: **Choose from photos…** (pick from the character's gallery), **Upload…**, or **Generate portrait…** (opens the [Wardrobe](wardrobe.md) dialog, where portraits are painted in whatever the character is wearing). A generated portrait is filed with the character's photos. To make it the avatar, choose it with **Choose from photos…**.
+- **The name**, then the **title**, **pronouns**, **age** (only if you set a birthday), and a **Roleplay** or **Assistant** badge. Extra badges appear for **NPC**, **User-controlled**, **Carina**, and **Archived** when they apply.
+- **Alias and group chips.** Group membership is changed on the group's own page (see [Groups](groups.md)). Hover a group chip to see its **Manage ↗** link.
+- **A line of counts:** memories, conversations, wardrobe items, inventory objects (and how many are carried by default), archetypes, kits, photos, scenarios, knowledge, core, and character files. Each count is a link to the place where those things live.
+- **Start Chat**, the main button. It begins a new chat with this character.
+- **Generate ▾**, a menu of three actions that use an AI model to write into the character: **AI Wizard…**, **Refine from memories & instructions…** (see [Character Optimizer](character-optimizer.md)), and **Non-Quilltap prompt…** (see [Non-Quilltap Prompt Generator](character-external-prompt.md)). These calls go to your connected provider and may cost money.
+- **⋯**, a menu with **Export…**, **Convert to NPC** (or **Convert to character**), **Archive…**, and **Delete…**.
+- **The star** marks the character as a favorite in lists.
+- **The save chip.** It shows whether your edits are saved. See the next section.
 
-## The Six Sections
+An archived character's page is read-only. **Rehydrate** replaces **Start Chat**. Click it to restore the character from the archive before you change anything.
 
-Beneath the header lie six sections, each a tab. Every one has its own address, so you may bookmark or share a link straight to it: `/aurora/<id>?section=details`, and so forth.
+## The six sections
 
-| Section | The question it answers | What lives there |
-|---|---|---|
-| **Details** | Who are they? | Facts, the Dossier (with Template tools), Progressions, the Vault |
-| **Prompts** | What are they told, and on what stage? | System prompts, Subprompts, Scenarios |
-| **Appearance** | What do they look like, and what do they wear? | Photos, Physical description, Depiction guidelines, Wardrobe, Inventory |
-| **Abilities** | What may they do, see and be? | Trust & perception, Tools & talents, Wardrobe & inventory, Control |
-| **Chat Defaults** | How does a new chat with them begin? | Connection profile, partner, image profile, timestamps, agent mode, help tools |
-| **History** | What has happened to them? | Conversations, Memories, Bulk edits, LLM logs |
+Below the header are six sections, shown as tabs. Each has its own address, such as `/aurora/<id>?section=details`, so you can bookmark or share a link to it.
 
-## How Saving Works
+| Section | What it covers |
+|---|---|
+| **Details** | Facts, Dossier (the character's main text fields), Progressions, Vault, Metadata |
+| **Prompts** | System prompts, Subprompts, Scenarios |
+| **Appearance** | Photos, Physical description, Depiction guidelines, Wardrobe, Inventory, Atlas |
+| **Abilities** | Trust and perception, Tools and talents, Wardrobe and inventory permissions, Control |
+| **Chat Defaults** | What a new chat with this character starts with |
+| **History** | Conversations, Memories, Bulk edits, LLM logs |
 
-The rule of the house is short: **a control saves itself, and only a dialog has a Save button.**
+## How saving works
 
-- **Selects, toggles, stars and tag chips** save the moment you change them.
-- **Short text** — name, title, an alias, pronouns, birthday — saves when you leave the field or press **Enter**.
-- **Prose** — the Dossier fields and the physical description — saves after about a second and a half of quiet while you type, and again when you leave the field. It never saves on every keystroke.
-- **Anything still pending** is sent when you switch to another tab or leave the page.
-- **Dialogs** — a system prompt, a subprompt, a scenario, a progression, a memory — keep their own **Save** buttons, as dialogs should.
+A control saves itself, and only a dialog has a **Save** button.
 
-There is no edit mode, no **Save Character** button, and no **Cancel**. The chip in the header keeps you informed:
+- **Dropdowns, checkboxes, stars, and tag chips** save the moment you change them.
+- **Short text** (name, title, an alias, pronouns, birthday) saves when you click out of the field or press **Enter**.
+- **Long text** (the Dossier fields and physical description) saves after about a second and a half without typing, and again when you click out of the field. It does not save on every keystroke.
+- **Anything still waiting** is sent when you switch sections or leave the page.
+- **Dialogs** (a system prompt, subprompt, scenario, progression, memory, or `metadata.json`) have their own **Save** button.
 
-- **All changes saved** — the ledger balances.
-- **Editing — saved when you leave the field** — you are mid-sentence; nothing is lost.
-- **Saving…** — the clerk is at the counter.
-- **Could not save *Field* — Retry** — something went amiss. Your text stays exactly where you left it, the field is outlined, and **Retry** sends it again. Quilltap never quietly throws your words away.
+The save chip in the header tells you what is happening:
 
-**The name is required.** Empty the Name field and it is not saved; it shows an error until you give the character something to be called.
+- **All changes saved**: everything is stored.
+- **Editing — saved when you leave the field**: you are mid-edit, and nothing is lost.
+- **Saving…**: a save is in progress.
+- **Could not save *Field* — Retry**: something failed. Your text stays in the field, the field is outlined, and **Retry** sends it again. Quilltap does not throw your text away.
 
-**Undoing a slip.** While you are still in a field, your editor's ordinary undo (Cmd+Z or Ctrl+Z) works as you would expect. Once a change has been saved there is no version history, so for a major rewrite it is prudent to copy the old text somewhere safe first — or to remember that every field is also a file in the character's vault, which you may keep under your own version control if you are that sort of person.
+**The name is required.** If you empty the Name field, it is not saved and shows an error until you enter a name.
 
-## Details
+### Undo and version history
 
-### Who Is Being Spoken To
+While you are still in a field, your browser's normal undo (Cmd+Z on Mac, Ctrl+Z on Windows and Linux) works. After a change is saved, Quilltap keeps no version history. Before a big rewrite, copy the old text somewhere safe. Every field is also a file in the character's vault, so you can also keep a copy of the vault files yourself (see the Vault section below).
 
-Before putting pen to any field, pause for one question of etiquette: *who will be reading this?* Every field is delivered to somebody, and the graceful thing is to address that somebody directly.
+## Who each field is written to
 
-- **Fields only the character themselves ever reads** — the Manifesto, the Personality, the System Prompts — are written *to* the character, as one might leave instructions for a trusted colleague. Written as: *You do not lie to Charlie, not even kindly.* / *You keep your worry behind your teeth. You have never once asked for help first.* / *You are Ariadne. You answer plainly and you never flatter.*
-- **Fields only *other* characters ever read** — the Identity and the Description — are written *about* the character, from the outside, as an observer would put it. Written as: *Ariadne is a research librarian at the Athenaeum, known for finding what others gave up on.* / *She finishes other people's sentences, then apologises for it.*
-- **Physical Descriptions** are addressed to no one at all — bare descriptive phrases, because the very same text is handed to the image generators, which want nouns, not sentences about "you". Written as: *auburn hair cut short; grey eyes; a scar across the left knuckle*.
-- **Scenarios** are scene text, addressed to nobody — a stage set, not a letter. Written as: *The reading room is empty at this hour, rain against the high windows.*
-- **Example Dialogues** need no such fuss — the `{{char}}:` / `{{user}}:` format carries the shape on its own.
+Every field is read by someone, and it works best when you write to that reader. The wrong voice is a common reason a character behaves oddly.
 
-The assembled system prompt addresses the character directly throughout, and each field's wrapper makes its vantage point plain — so text written for the right reader lands exactly where it should. An empty field shows its hint and a "Written as:" worked example as a placeholder, so the reminder is right where you are about to write.
+- **Fields only the character reads** (Manifesto, Personality, System Prompts, Subprompts) are written to the character, as "you." Example: "You do not lie to Charlie, not even kindly."
+- **Fields other characters read** (Identity and Description) are written about the character, as an observer would. Example: "Ariadne is a research librarian at the Athenaeum, known for finding what others gave up on."
+- **Physical Descriptions** are plain descriptive phrases with no "you" and no full sentences, because the same text goes to image generators. Example: "auburn hair cut short; grey eyes; a scar across the left knuckle".
+- **Scenarios** are scene text, addressed to no one. Example: "The reading room is empty at this hour, rain against the high windows."
+- **Example Dialogues** use `{{char}}:` and `{{user}}:` lines, and that format sets the voice by itself.
 
-### The Facts Card
+An empty field shows a hint and a worked example as placeholder text, so the reminder is right where you write.
 
-**Name**
+## Details: the Facts card
 
-- Required. Used everywhere the system refers to the character
-- Saved when you leave the field; an empty name is refused with an error rather than saved
-- For a rename that should also sweep through memories and old conversations, use **Rename / Replace** on **History** instead (see [Bulk Edits](#bulk-edits))
+**Name** is required. It is used everywhere the character is named. To rename the character across their memories and old chats too, use **Rename / Replace** on **History** (see below).
 
-**Title**
+**Title** is your private label for the character, such as "the protagonist" or "the rival." It is optional and is not shown to other characters.
 
-- Your private label for the character — your own framing, not a public title. Think "the protagonist", "the rival", "the one who keeps borrowing the cat"
-- Optional, never shown to other characters
+**Aliases** are other names the character answers to. Type one and press **Enter**. Aliases appear under the name in the header.
 
-**Aliases**
+**Pronouns** can be a preset (**He/Him/His**, **She/Her/Her**, **They/Them/Their**, **It/It/Its**), **Custom** (three boxes for subject, object, and possessive), or **Not set**. When set, pronouns are put into the character's prompts so the model uses them correctly.
 
-- Other names the character answers to, added as chips. They appear beneath the name in the header
+**Birthday** is optional. Choose a real date with the date picker (a future date is not allowed). Once set:
 
-**Pronouns**
+- The character has a definite age, recalculated every day. It goes up a year on each birthday with no further editing.
+- The age appears in the header and beside the picker.
+- Wherever other characters are given this character's identity, Quilltap states the age first, so you do not need to write an age in the Identity text.
+- The age is based on the real calendar, not on a chat's story date, so a birthday means the same thing in every chat. A person born on 29 February turns a year older on 1 March in years that have no 29 February.
 
-- Choose a preset or enter your own. When set, they are included in system prompts so the LLM uses them correctly, and shown in the header
+Leave the birthday empty and the character's age is whatever your text says. Click **Clear** to remove a birthday.
 
-**Birthday**
+**Kind of character** has two choices:
 
-- Optional. A real date of birth, chosen from the date picker and kept as `YYYY-MM-DD`
-- Set one and the character has a definite age, reckoned afresh every day — a year older on each birthday, with nobody lifting a finger. The card shows the age beside the picker, and the header shows it beside their pronouns
-- Leave it empty and their age is whatever the prose says, as it always was
-- Counted on the wall clock and the instance calendar, never a chat's story date: a birthday belongs to the character in every room at once. Someone born on 29 February turns a year older on 1 March in ordinary years
-- Clear it with the **Clear** button beside the picker
+- **Roleplay character** (the default) is a person inside the story, with their own stakes. They react to events and act on them.
+- **Assistant** is a helper whose job is doing work for you, such as research, drafting, or bookkeeping.
 
-**Kind of character**
+The choice affects how the character is played, not what they are in the story. A ship's computer who lives in the scene is still a roleplay character. With [Agent Mode](agent-mode.md) on, a roleplay character uses tools as actions in the scene and still answers in story prose. An assistant researches, verifies, and delivers a finished report.
 
-- **Roleplay character** (the default) is a player in the drama: a person inside the story, with stakes of their own, who feels what happens and acts on it
-- **Assistant** is a member of the staff: a capable aide whose business is doing work for you, such as research, drafting or keeping the books
-- The choice is about how the character is *performed*, not what they are in the story. A ship's mind or a household automaton who lives in the scene is still a roleplay character
-- With [Agent Mode](agent-mode.md) on, a roleplay character uses their tools as things they do in the scene and still answers in prose; an assistant researches, verifies and delivers a finished report
-- A roleplay character is also handed, on every turn, a short standing note on how a person in a story is played: they may **supply plausible particulars** where nothing on record gainsays them (what the clerk said, how the afternoon went, what they did while out of everyone's sight); they are played **as written, warts included** (the timid may quail, the suspicious may act on it, the scoundrel pursues the scheme); and **their own troubles come into the room with them**. What you narrate, the conversation itself, their memories and anything a tool truly returned all outrank an invention, and their own system prompt outranks the note. See [Sample Prompts](prompts.md) for the full particulars
-- An assistant receives no such note. It gets the facts right and says so plainly when it does not know
-- Every character begins as a roleplay character, including every character made before the choice existed
+A roleplay character also gets a short standing note on each turn about how to play a person in a story: the character may supply plausible small details where nothing on record contradicts them, is played as written (flaws included), and brings their own troubles into the room. What you narrate, the conversation, the character's memories, and real tool results all outrank the character's inventions. Their system prompt outranks the note. An assistant gets no such note and is instructed to say plainly when it does not know. Every character is a roleplay character until you change it. See [Sample Prompts](prompts.md) for details.
 
-**Tags**
+**Tags** are chips you add or remove; each change saves at once. See [Tags](tags.md).
 
-- Add or remove tags as chips; each change saves at once. See [Tags](tags.md)
+## Details: the Dossier card
 
-### The Dossier Card
+The Dossier has six Markdown text fields. In them, `{{char}}` and `{{user}}` placeholders (and the character's own name and default partner's name) are highlighted so you can see where they are. The formatting toolbar sticks to the top as you scroll through a long field.
 
-Six Markdown editors, and the editors *are* the view: a filled field reads as handsome prose, an empty one shows its hint as an invitation. Inside them, `{{char}}` and `{{user}}` tokens — and the character's own name and their default partner's — are tinted, so you can see at a glance where a token stands or might stand.
+**Identity** is what a stranger could know on sight or by reputation: name, station, occupation, public reputation. Keep out private habits and inner motives. Quilltap puts the character's age (if you set a birthday), public progressions, and pronouns ahead of this text wherever other characters are told who someone is, such as the Host's introduction when a character joins a room, a card for someone mentioned but absent, and Carina's answerer. Do not repeat those facts here.
 
-Should a field run longer than the window, its formatting toolbar declines to be left behind: scroll down through a long passage and the row of buttons clings to the top of whatever you are scrolling, so bold, headings and the rest are always within reach. The same courtesy is extended by every Markdown editor in Quilltap — the Atlas, the wardrobe, scenarios, prompts and the like.
+**Description** is how acquaintances perceive the character: behavior, mannerisms, speech habits. It is not for physical looks (use **Appearance → Physical description**) and not for inner thoughts (use Personality). It can run to several paragraphs.
 
-**Identity**
+**Manifesto** holds the basic truths the character is built on. Every other field should agree with it. Only the character reads it, so address them directly: "You believe the strong protect the weak. You have never broken a promise." It is saved in the vault as `manifesto.md`.
 
-- The shallow first impression — what a stranger could know on sight or by reputation. Name, station, occupation, public reputation, the signifying outward facts
-- Useful for someone considering whether to hail the character across a crowded room. Never private mannerisms, never inner motivation
-- Examples: "Detective Sarah Jones, of the Yard, known for closing unclosable cases"; "Old Tom the baker, three doors down, makes the best cinnamon buns in Whitechapel"
-- Wherever others are given the character's identity — the Host's introduction when they join a room, the card for someone mentioned but absent, Carina's answerer, and the identity a tool looks up — Quilltap first sets down what it already knows for certain: their **age** (when they have a birthday), their **public progressions**, and their **pronouns**. Your Identity text follows. There is no need to repeat those facts in the prose, and every reason not to: the prose will not age, and the reckoned figures will
+**Personality** is what the character knows about themselves, the inner drivers of how they speak and act. Other characters do not see it unless the character reveals it. Address the character directly.
 
-**Description**
+**First Message** is the character's opening line in a new chat. Write it in their voice, and keep it short (one or two sentences) unless the story needs more.
 
-- How acquaintances perceive the character — behaviour, mannerisms, frequent verbal patterns. Things an interlocutor notices
-- NOT physical appearance — that lives under **Appearance → Physical description**. NOT internal monologue — that lives under Personality
-- Can be lengthy and supports multiple paragraphs
-- Example: "Speaks slowly, weighs every word twice. Tends to drum two fingers on the table when stalling for time."
+**Example Dialogues** are sample exchanges in `{{char}}:` and `{{user}}:` form. Add examples that show the voice you want, and remove ones that no longer fit. An empty field is valid and means "no examples."
 
-**Manifesto**
+## Details: template tools
 
-- The basic tenets — the most important facts of the character's existence. The axiomatic core that every other field (identity, description, personality, physical, dialogues) should remain consistent with
-- Not a vantage point — nobody "sees" the Manifesto; it is the load-bearing truth the character is built on. Foundational, declarative, contradiction-resistant
-- Synced to the character vault as `manifesto.md` (vault path lookups are case-insensitive, so a hand-named `Manifesto.md` is matched too)
-- Only the character themselves ever reads it, so address them directly
-- Example: "You are fundamentally incapable of betrayal. You believe the strong protect the weak. You have never broken a promise."
+Quilltap understands two placeholders. `{{char}}` stands for whichever character is speaking, and `{{user}}` stands for the person they are talking to. If you write a character with placeholders instead of fixed names, you can use that character with a different conversation partner and they will address the new person correctly.
 
-**Personality**
+The Dossier card has a **Template tools** bar. A button appears only when it has something to do, and shows the number of occurrences in parentheses:
 
-- What the character knows about themselves — the internal driver of their speech and behaviour. Other characters don't see it unless they share it
-- Distinct from Description (outward) and Identity (public surface). This is the inner life
-- Only the character themselves ever reads it, so address them directly
-- Example: "You believe you've never deserved any of what's happened to you, and you operate on a slow, simmering resentment you'd never admit to"
+- **Name → `{{char}}`** replaces the character's own name with the placeholder. The button shows the character's actual name, such as "Ariadne → `{{char}}`".
+- **Partner → `{{user}}`** does the same for the character's default conversation partner, and shows that partner's name. It only appears if you picked a partner on **Chat Defaults**.
+- **`{{char}}` → Name** puts the character's name back in place of the placeholder.
+- **`{{user}}` → name…** opens a dialog with a list of your user-controlled characters. Choose one and every `{{user}}` becomes that character's name. The character you are editing is not on the list, and the button does not appear if you have no other user-controlled character.
 
-**First Message**
+Each tool changes the whole character: Dossier text, every scenario, the first message, example dialogues, every system prompt, and the physical description text and image prompts. The change is saved immediately. If nothing needs replacing, you see "No replacements needed."
 
-- The opening greeting
-- Update it for variety or a different campaign, and keep it in the character's voice
+## Details: progressions, vault, and metadata
 
-**Example Dialogues**
+**Progressions** are timed spans a character carries, such as a pregnancy, a recharging weapon, or a sentence being served. See [Progressions](character-progressions.md).
 
-- Sample conversations in `{{char}}:` / `{{user}}:` form
-- Add examples, prune the ones that no longer fit, sharpen the ones that weren't clear
+**The Vault card** is read-only. It names the character's vault, links to it in the Scriptorium, and shows counts for the **Core**, **Knowledge**, **Scenarios**, **Subprompts**, and **Mail** folders. It also says how many of the character's managed files are present and lists any that are missing. A missing file is written again the next time its field is saved.
 
-### Template Tools
+**The Metadata card** lists the keys in the character's `metadata.json` fact sheet and has an **Edit metadata.json…** button. The button opens the file as JSON in a dialog with its own **Save**. The content must be a JSON object (`{ … }`). Anything else is refused with a reason and nothing is saved. The `progressions` key is reserved: a file that contains it is refused, because progressions are edited on the Progressions card, and the editor leaves that key alone when you save. The button is greyed out until the character has a vault.
 
-Quilltap's roleplay machinery understands two travelling tokens — `{{char}}`, which stands in for whichever character is speaking, and `{{user}}`, which stands in for the person they are addressing. A character authored with these tokens rather than hard-coded names travels gracefully: lend them to a new conversation partner and they greet the newcomer by the correct name without a word of editing.
+## The character's vault
 
-The Dossier card carries a small **Template tools** bar. Each button appears only when it has honest work to do, with the number of affected occurrences in parentheses:
-
-- **Name → `{{char}}`** — swaps every literal occurrence of the character's *own name* for the `{{char}}` token.
-- **Partner → `{{user}}`** — does the same for the name of the character's **default conversation partner**. It keeps its peace unless a partner has been appointed on **Chat Defaults**.
-- **`{{char}}` → Name** — the reverse errand: bakes the character's own name back into the prose wherever `{{char}}` appears.
-- **`{{user}}` → name…** — opens a small dialog bearing a dropdown of your **user-controlled characters**. Choose one, and every `{{user}}` token is replaced with that character's name. (The character you are looking at is, sensibly, kept off its own list.)
-
-Every one of these sweeps reaches the *entire* dossier — identity, description, manifesto, personality, every scenario, the first message, the example dialogues, all of the character's system prompts, and the physical-description prose and image prompts. The work is saved at once and the page refreshed, so the counts and buttons settle to reflect the new state of affairs.
-
-### Progressions
-
-Timed spans the character carries — a gestation, a recharging weapon, a sentence being served — each with its own card and dialog. See [Progressions](character-progressions.md).
-
-### The Vault Card
-
-A read-only card, and the first door from the character's page into their vault. It names the vault (a link into the Scriptorium), counts what sits in its **Core**, **Knowledge**, **Scenarios**, **Subprompts** and **Mail** folders, and reports how many of the character's managed files are present — naming any that have gone missing. Nothing on this card writes; it is there so that you know where everything lives.
-
-### The Metadata Card
-
-Lists the keys you have filed in the character's `metadata.json` fact sheet, and offers **Edit metadata.json…**, which opens the sheet as JSON in a dialog of its own with a proper **Save** (the one kind of Save this page keeps — see [How Saving Works](#how-saving-works)). Whatever you write must be a JSON object; anything else is politely refused with the reason, and nothing is saved. The reserved `progressions` key is kept out of the editor altogether and carried across untouched when you save, so the Progressions card's work is never trampled. The button stays dim until the character has a vault.
-
-### Living Properties from the Scriptorium
-
-Each character carries a private vault in the Scriptorium — a small database-backed document store seeded at creation with your character's identity, personality, wardrobe, and a small, tidy cluster of files that mirror the fields on the character's page. Those files are the character: the version you see in chats, on the roster, in image prompts, and in every other corner of the application comes straight from the vault, and every save from the page — or from an import, an API call, or the Optimizer — is written back into the matching file.
-
-**The files and what each one governs:**
+Each character has a private vault in the Scriptorium (see [The Scriptorium](scriptorium.md)). A vault is a small document store that holds files mirroring the fields on the character's page. The page and the vault are the same data: every save on the page updates the matching file, and edits you make to a file in the Scriptorium show up on the page.
 
 | Vault file | What it holds |
 |---|---|
-| `properties.json` | **pronouns**, **birthday**, **aliases**, **title**, **first message**, **talkativeness**, **kind** (`roleplay` or `assistant`), and the outfit and diagram settings |
-| `metadata.json` | The character's **fact sheet** — a flat object of keys you invent yourself, answering to no field on the page. See the note below. |
-| `identity.md` | **Identity** (the surface, outside-view prose field) |
-| `description.md` | **Description** (the acquaintance-view prose field) |
-| `manifesto.md` | **Manifesto** (the axiomatic-core, load-bearing-truth prose field) |
-| `personality.md` | **Personality** (the inward, self-knowledge prose field) |
-| `example-dialogues.md` | **Example Dialogues** (style samples for the LLM) |
-| `physical-description.md` | The **Full Description** of the character's physical description |
-| `physical-prompts.json` | The **head-and-shoulders / short / medium / long / complete** prompts of the physical description (JSON with `headAndShoulders`, `short`, `medium`, `long`, `complete` keys), plus the **Humanoid** setting as `humanoid` (`true` or `false`; absent reads as `true`) |
-| `Prompts/*.md` | The character's **System Prompts** — one file per named variant, with YAML frontmatter carrying `id`, `name` (required) and an optional `isDefault: true` |
-| `Scenarios/*.md` | The character's **Scenarios** — one file per scene, with the first `# heading` as the title and the body beneath as the context. A YAML frontmatter block above the heading carries the scene's `id`, and may add `description` and `archived: true` |
-| `Wardrobe/*.md` | The character's **Wardrobe Items** — one Markdown file per garment, with frontmatter carrying `title`, `types`, an optional `imagePrompt`, an optional `componentItems` list (for a composite ensemble), `appropriateness`, the `default` and `replace` flags, and timestamps; the body beneath is the freeform description |
+| `properties.json` | Pronouns, birthday, aliases, title, first message, kind (`roleplay` or `assistant`), and other settings |
+| `metadata.json` | The fact sheet (see below) |
+| `identity.md`, `description.md`, `manifesto.md`, `personality.md` | The matching Dossier fields |
+| `example-dialogues.md` | Example Dialogues |
+| `physical-description.md` | The Full Description |
+| `physical-prompts.json` | The shorter physical prompts, plus the **Humanoid** setting |
+| `Prompts/*.md` | System prompts, one file each |
+| `Scenarios/*.md` | Scenarios, one file each |
+| `Subprompts/*.md` | Subprompts, one file each (see [Character Subprompts](character-subprompts.md)) |
+| `Wardrobe/*.md` | Wardrobe items, one file each |
 
-Edit any of these files in the Scriptorium, save, reload the character, and the new values appear throughout the app without any further ceremony. Should `properties.json` — the keystone — go missing or turn unreadable, the character cannot be loaded until it is repaired; Quilltap would rather tell you than quietly present a hollow likeness. See [When the Vault Is in Disarray](#when-the-vault-is-in-disarray), below.
+### Prompt and scenario files
 
-**A note on `Prompts/` and `Scenarios/`.** Each file is one prompt or one scene, and each is written on its own: saving a prompt touches that prompt's file and no other, and a file of your own in either folder — a draft without frontmatter, a scene whose body you have not yet written — is never swept away by a save. Prompt files require YAML frontmatter naming them; a file that lacks frontmatter (or a `name` field) is quietly skipped while its siblings carry on. Scenario files want a `# Scenario Title` at the top, though if one is missing Quilltap will use the filename (without the `.md`) rather than drop the file entirely. Each prompt and scene carries its own `id` in its frontmatter, so renaming one — in the page or in the Scriptorium — keeps its identity: a chat that chose that prompt, or a character whose default scenario it is, still finds it afterwards. A file written by hand without an `id` takes one from its place in the vault, and is given it in writing the next time it is saved.
+Saving a prompt or scenario changes only that file. Files you add yourself are never deleted by a save.
 
-## When the Vault Is in Disarray
+- A prompt file needs YAML frontmatter with an `id` and a `name`, and may add `isDefault: true`. A file without frontmatter or without a `name` is skipped, and the others still load.
+- A scenario file starts with a `# Title` heading, followed by the scene text. If the heading is missing, Quilltap uses the file name as the title. Frontmatter may carry an `id`, a `description`, and `archived: true`.
+- Each prompt and scenario keeps its `id`, so renaming one, on the page or in the Scriptorium, does not break a chat that uses it. A file written by hand without an `id` is given one the next time it is saved.
 
-Should a character's vault fall into a state Quilltap cannot read — `properties.json` missing, or present but no longer valid JSON, or holding a value it will not accept (a talkativeness of nought, say) — the character's page shows, in place of the character, an inventory of the vault: each of its principal papers, whether it is there, whether it reads, and, for one that does not, the reason in plain words.
+### Wardrobe files
 
-- **Missing papers** — `properties.json` or `metadata.json` — may be restored with the **Restore** button, which lays down a fresh copy at its factory settings and touches nothing else whatever.
-- **Papers that are present but will not read** are never rewritten on your behalf. They hold the character's only copy of what they say, and a well-meaning repair that wrote defaults over them would cost you the character. Open the vault in the [Scriptorium](mount-points.md), mend the file by hand (the inventory tells you what is wrong with it), and press **Look again**.
+Each file in `Wardrobe/` is one item. The frontmatter has a `title`, a `types` list (one or more of `top`, `bottom`, `footwear`, `accessories`, `hair`), and optional fields, such as `imagePrompt` (a short phrase sent to image generators in place of the title), `appropriateness`, and a `default` flag. The body is a free-form description. A `hair` item is a hairstyle (a braid, an updo, a wig). The hair's color and length belong in the physical description.
 
-The character still appears in Aurora's list while their papers are in this state, so you can always reach the inventory; it is only their own page (and conversations that would need their settings) that waits on the repair. The same discretion governs Quilltap at start-up: it will furnish a missing `properties.json` or `metadata.json`, but a present file it cannot read is reported — in the log and in the [Almanack](the-almanack.md) — and left exactly as it was found.
+A composite item is an outfit that bundles other items. It adds a `componentItems` list of item slugs (the lowercase, hyphenated title, such as `blue-tweed-jacket`) and may set `replace: true`, which empties the slots it covers when worn. A bundle that contains itself is cut to avoid a loop, with a log note, and the item itself is kept. The old `Outfits/` folder is no longer read. To add an item by hand, drop a `.md` file into `Wardrobe/` with `title:` and `types:`. Quilltap fills in the `id` and timestamps. Items with `archived: true` are hidden from the usual lists.
 
-**A note on `metadata.json` — the fact sheet.** Every other file in the vault answers to some field on the character's page. `metadata.json` answers to nothing at all: it is a single JSON object of whatever keys you care to invent, and Quilltap has not the faintest opinion about any of them.
+## When the vault is damaged
+
+If a character's `properties.json` is missing, is not valid JSON, or holds a value Quilltap will not accept, the character's page shows a vault inventory instead of the character. It lists each main file, whether it exists and reads correctly, and the reason when it does not.
+
+- **Missing files** (`properties.json` or `metadata.json`) can be recreated with the **Restore** button. It writes fresh default copies and touches nothing else.
+- **Files that exist but cannot be read** are never overwritten automatically, because they hold the only copy of the character's data. Open the vault in the [Scriptorium](mount-points.md), fix the file by hand using the reason shown, and click **Look again**.
+
+The character still appears in the Aurora list while the vault is damaged, so you can always reach the inventory. At startup, Quilltap creates a missing `properties.json` or `metadata.json` but only reports a file it cannot read, in the log and in the [Almanack](the-almanack.md), and leaves it as it was.
+
+## The metadata.json fact sheet
+
+`metadata.json` is a place for facts about the character that no field on the page covers. Quilltap does not interpret your keys. Any JSON value is allowed, as long as the file is an object:
 
 ```json
 {
@@ -237,93 +202,34 @@ The character still appears in Aurora's list while their papers are in this stat
 }
 ```
 
-Booleans, numbers, strings, lists, nested objects — any JSON value is welcome, and no schema is imposed on any of it; the only general rule is that the file must hold an **object** (a `{ … }`), not a list or a bare value.
+- **What it is for.** [Custom tools](custom-tools.md) can read it. For example, an outcome table can check `hasAnsibleAccess`, so the same locked door opens for one character and not for another.
+- **One reserved key.** `progressions` holds the character's timed spans. Quilltap checks its shape, and the Progressions card edits it. An entry Quilltap cannot read is dropped by itself, and the rest of the file is untouched. All other keys are yours.
+- **You are the only author.** No generator, including character creation and the Optimizer, writes to this file.
+- **It is not part of any prompt.** The raw sheet is never sent to a model. The one exception is the derived report from `progressions` (for example, "you are 20 weeks along"). The stored timestamps are never shown.
+- **It is an ordinary vault file.** A character with **System transparency** on can read and edit it with the document tools, along with other characters at the same table. A character with it off cannot see it. See [System Transparency](character-system-transparency.md).
+- **A missing or unreadable file is not a fault.** A character without the file has an empty sheet. New characters start with `{}`. If the file cannot be parsed, it reads as empty and a warning goes to the log.
+- **The page saves only the keys you changed.** The Metadata card and the Progressions card each save their own keys, merged on the server, so they do not overwrite each other or keys added by a tool.
 
-There is now exactly **one reserved key**: `progressions`, which holds the
-character's timed spans — a gestation, a recharging weapon — and *is* checked
-for shape. See **[Progressions](character-progressions.md)** for what goes in
-it and the editor that spares you writing it by hand. Every other key remains
-entirely yours, as it always was; an entry under `progressions` that Quilltap
-cannot read is dropped by itself, leaving the rest of your sheet undisturbed.
+## Prompts: system prompts
 
-A few points of etiquette worth knowing:
+A system prompt tells the AI model how to play the character. A character can have several, each with a name. Add, preview, import, edit, or delete them on the **System prompts** card. The **star** beside a prompt makes it the default. Clicking another prompt's star moves the default to it. See [Character System Prompts](character-system-prompts.md).
 
-- **You are the only author.** No generation system will ever write here — not character creation, not summoning from lore, not the optimizer. Nothing invents a fact about your character behind your back, and nothing tidies away a key you meant to keep.
-- **It is not a prompt field.** The raw fact sheet is never injected into any character's context. A model does not read your character's clearance level merely by being your character; it must go and look, like anyone else. The single sanctioned exception is the reserved `progressions` key, whose *derived* report — "you are 20 weeks along" — is the whole purpose of that key; the stored timestamps themselves are still never shown.
-- **It is an ordinary vault file for all that.** A character with **system transparency** enabled may read — and edit — `metadata.json` through the `doc_*` tools, their own and their tablemates', exactly as with any other document in the vault. An opaque character cannot see it at all: like every root-level file in her own vault, it is part of the locked core (see [System Transparency](character-system-transparency.md)). No new permissions, no special cases.
-- **Its absence is not a fault.** Characters created before the fact sheet existed simply have no such file, and Quilltap reads that as an empty sheet rather than a broken vault. New characters are seeded with `{}`. Should the file ever fail to parse — a comma out of place at midnight — the sheet reads as empty for that reading and a warning goes to the log; the rest of your character is entirely undisturbed.
-- **The page saves only the keys you changed.** The Metadata card and the Progressions card each send just their own keys, merged into the sheet on the server, so neither can undo the other's work, nor a key a character or a custom tool added in the meantime. (A whole-object `metadata` write through the API still replaces the sheet entire; editing the file by hand does exactly what you'd expect.)
-- **The editing desk depends on the key.** Progressions have their own card on **Details**, described in [Progressions](character-progressions.md). Everything else is edited on the **Metadata** card, just below the Vault card on **Details** (see [The Metadata Card](#the-metadata-card)) — or, if you prefer, by opening the vault in the Scriptorium and writing the JSON directly.
+To edit a prompt, open **Prompts**, click the prompt's pencil button, make your changes, and click **Save** in the dialog.
 
-**What it is for.** The fact sheet exists so that [custom tools](custom-tools.md) may consult it: an outcome table can branch on `hasAnsibleAccess`, so the same lock opens for the character carrying the key and stays shut for everyone else. Anything else you file there is yours to use as you see fit.
+Tips for writing one:
 
-**A note on example dialogues.** An *empty* `example-dialogues.md` is a perfectly valid state — it means "no examples," and Quilltap treats it accordingly.
+- Start from the existing prompt and refine it instead of replacing it.
+- Be specific about voice, values, and limits, and avoid contradicting yourself.
+- Keep each prompt under about 500 words. A long, tangled prompt makes behavior less predictable.
+- If the character has distinct modes ("when speaking to allies," "when alone"), give each mode its own prompt and keep the core personality the same across them. In a chat, switch prompts from the participant's card. The default is used when nobody picks.
 
-**A note on the wardrobe.** The whole of the character's wardrobe keeps to a single folder, `Wardrobe/`, which holds one Markdown file per item — garments and grand ensembles alike. The frontmatter carries the `title`, the `types` list (one or more of `top`, `bottom`, `footwear`, `accessories`, `hair`), an optional `imagePrompt` (the Portrait Cue: a short, literal phrase whispered to the portraitist and the Lantern *in place of* the title, since the prose description below is written for human eyes and never reaches the easel), an optional `appropriateness` tag, the `default` flag, and the timestamps; the body of the file is the freeform description, written however you please. A `hair` item is a *hairdo* — a braid, an updo, a wig — and not the hair itself, whose colour and length belong to the physical description.
-
-A **composite** — an ensemble bundling other items, such as a "Rain Outfit" of raincoat, jeans, and boots — is an ordinary wardrobe file with one addition: a `componentItems` list naming its pieces, where each entry is an item *slug* (the kebab-cased title, e.g. `blue-tweed-jacket`) and a raw UUID is accepted as a fallback for pieces the slug map can't place. A composite may also carry `replace: true`, meaning that donning it first empties the slots it designates rather than layering atop what is already worn. Should you contrive a circular bundle — an ensemble that, by some route, contains itself — Quilltap declines to chase its own tail: the offending item's component list is emptied and a note goes to the log, though the item itself survives unharmed, your hand-edits being too precious to discard wholesale. A component naming something that isn't in the vault is likewise dropped from that one list, with a warning, and the rest of the bundle proceeds undisturbed.
-
-The old `Outfits/` folder of saved presets is **retired**. Composites do that work now, and Quilltap no longer reads that folder at all — any stale `Outfits/*.md` files still lying about are simply ignored.
-
-Adding a new item, then, is as easy as dropping a fresh `.md` file into `Wardrobe/` with `title:` and `types:` in the frontmatter; the system fills in the `id` and timestamps on its next sync. Items marked with `archived: true` (or carrying a non-null `archivedAt`) are filtered out of the normal list. The Salon sidebar, the wardrobe tools the LLM reaches for, and every other consumer read their lists from this folder.
-
-## Prompts
-
-### System Prompts
-
-System prompts tell the AI exactly how to behave. A character may keep several, each with its own name, and each opened, previewed, imported, edited or deleted from the **System prompts** card. The **★ star** beside a prompt is the one and only control for which prompt is the default — click another prompt's star and the honour passes to it at once. See [Character System Prompts](character-system-prompts.md) for the full particulars.
-
-**Example:**
-
-```
-You are Captain Vex, a hardened pirate captain with a hidden code of honor.
-You speak with a pirate dialect, dropping g's (talkin', fightin'). You're
-strategic and cunning but never harm innocents. You're intensely loyal to
-your crew. Respond always in character as Captain Vex, maintaining this
-perspective and personality.
-```
-
-**Editing one:**
-
-1. Open **Prompts**
-2. Click the prompt's pencil to open its dialog
-3. Make your changes
-4. Click **Save** in the dialog
-
-**Tips:**
-
-- Start with the existing prompt; enhance rather than replace
-- Keep it focused on key behaviours
-- Be specific about communication style
-- Avoid contradictions
-
-### System Prompt Structure
-
-Well-organized system prompts have this structure:
-
-```
-1. Identity: You are [Character Name], [Basic Description]
-
-2. Personality: [Key traits, how they think and feel]
-
-3. Communication: You speak [in what style/accent/tone]
-
-4. Values/Priorities: [What matters to them, what drives them]
-
-5. Constraints: [What they wouldn't do, boundaries]
-
-6. Instructions: [How to respond, maintain character, etc.]
-```
-
-### Example System Prompt Refinements
-
-**Original (basic):**
+A well-organized prompt covers identity, personality, communication style, values, constraints, and how to respond. Compare:
 
 ```
 You are a detective. Act like a detective.
 ```
 
-**Refined (better):**
+with:
 
 ```
 You are Detective Sarah Chen, a 15-year veteran homicide detective.
@@ -333,256 +239,171 @@ You have dark humor about your work. You ask probing questions and
 notice small details others miss. Stay in character as Sarah always.
 ```
 
-### Multiple System Prompts
+## Prompts: subprompts and scenarios
 
-If your character has different modes, create a prompt for each — "When speaking to allies…", "When speaking to enemies…", "When alone…". You can switch between them in a chat from the participant card, and the starred one is used whenever nobody says otherwise.
+**Subprompts** are short, optional instructions you turn on per chat. See [Character Subprompts](character-subprompts.md).
 
-### Subprompts
+**Scenarios** are named scenes, each with a title and Markdown text. A character can have any number of them, such as one for the tavern and one for the road.
 
-Smaller, per-chat instructions kept on their own card. See [Subprompts](character-subprompts.md).
-
-### Scenarios
-
-- A collection of named scenes, each with a title and descriptive content
-- A character may accumulate any number of scenarios as their story progresses — one for the tavern, one for the road, one for that regrettable business in Marseille
-- **+ Add Scenario** opens a dialog with a title and a Markdown body; the pencil on a row opens the same dialog, filled in; the bin removes the scenario for good
-- The **★ star** on a row makes that scenario the default — the one a new chat with this character opens on unless you pick another. Click the star again to withdraw the honour
-- **Archive** a scenario that has served its turn rather than deleting it. It stays on the card, wearing a small **Archived** badge and offering **Restore**, but it withdraws from the Starting Scenario drop-down wherever chats are begun — the new-chat form and the Salon's own picker alike — until somebody there ticks **Show archived**. Conversations already playing out in that scene are untouched, since the text was woven in at their creation. Marseille need not be forgotten; it need merely be put away
-- Deleting the default scenario leaves the character with no default, rather than pointing at a scene that no longer exists
+- Click **+ Add Scenario** to open a dialog with a title and a body. Both are required before you can save. The pencil on a row opens the same dialog. The bin deletes the scenario.
+- The **star** on a row makes it the default scenario, which a new chat opens on unless you pick another. Click it again to clear the default.
+- **Archive** a scenario you are done with instead of deleting it. It stays on the card with an **Archived** badge and a **Restore** button, but it disappears from the starting-scenario drop-downs in chats until someone ticks **Show archived**. Existing chats that already used it are not affected.
+- If you delete the default scenario, the character has no default until you star another.
 
 ## Appearance
 
-### Photos
+**Photos.** The character's gallery. You can upload pictures, set one as the avatar, and delete pictures. The **Photo Album**, **Avatar Rolls**, and **Wardrobe Pictures** parts start collapsed with their counts. See [Character Gallery](character-gallery.md).
 
-The character's photo gallery: upload pictures, browse them, set one as the avatar, delete what you no longer want. The **Photo Album** arrives folded shut, as do the **Avatar Rolls** and **Wardrobe Pictures** beneath it, each showing its count; click a heading to open it. The header's photo figure opens the album for you. See [Character Gallery](character-gallery.md).
+**Depiction guidelines** are the character's own rules about how they may be shown in story backgrounds and other generated images. They are mandatory constraints sent to the image prompt writer whenever the character appears, but they never apply to plain avatars. The guidelines are stored as `depiction-guidelines.md` in the vault and save as you write. See [Image Aesthetics](image-aesthetics.md).
 
-### Physical Description
+**Wardrobe.** **Open wardrobe** opens the [Wardrobe](wardrobe.md) dialog, where you make, wear, and paint items. The card shows what is within the character's reach (their own items, items from their groups, and Quilltap General items) and holds their dressing instructions. Permission to dress themselves is on **Abilities**.
 
-A character has exactly one physical description — so it wants neither a name nor a note on when to wear it, and has neither. It helps the AI understand the character's appearance, keep it consistent across conversations, and give the image generators something accurate to paint from. There is no **Save** button on this card: each text field saves itself as the Dossier fields do, and **Humanoid** saves the moment you tick or untick it. **Clear** (behind a confirmation) empties the description entirely — the full description and every image prompt — leaving only the **Humanoid** setting as it was.
+**Inventory.** **Open inventory** shows the objects the character carries. The card lists what they carry when they arrive in a chat. See [Inventory](inventory.md). Permission to manage it is on **Abilities**.
 
-**Humanoid, or Otherwise**
+**The Atlas.** **Open atlas** shows a private atlas of things only this character knows about, such as a hidden room. When one is mentioned in a chat, only this character is told what is written there. See [The Atlas](atlas.md).
 
-Above the prompts sits a **Humanoid** checkbox, ticked by default. Untick it for a character who has no body to speak of — no head, no shoulders, no limbs — such as a clockwork of interlocking spheres or a drifting lattice of light. Once it is unticked:
+## Appearance: physical description
 
-- **Avatars** are painted with the whole of the creature's form in frame rather than a head-and-shoulders crop, and the portraitist is told plainly that there is no head, face, neck, shoulders, torso or limbs to be had and nothing is to be anthropomorphised. The avatar takes its description from the **Medium** prompt (then Long, Short, Complete, Full); the Head & Shoulders prompt is ignored, and the overnight errand that writes one for each character passes this character by.
-- **Pronouns stop deciding the figure.** A non-humanoid "he" is no longer painted as "a man"; every image prompt calls it a non-humanoid entity instead.
-- **Wardrobe pictures** show any worn item resting upon the creature's form — never a full-length figure standing on legs it hasn't got.
-- **The Lantern's scenes** and **the image tool** carry the same instruction for this character whenever it appears among a cast.
-- **In chat**, the character's own Physical Appearance section reminds it that it has no humanoid body, lest it shrug shoulders it does not possess.
-- **The Character Optimizer** will not suggest a Head & Shoulders prompt for it, nor give any variant a body part it lacks.
+A character has exactly one physical description. It helps the AI keep the character's looks consistent and gives image generators something accurate to paint. The card has no **Save** button. Text fields save as the Dossier fields do, and **Humanoid** saves when you click it.
 
-The setting lives in the vault's `physical-prompts.json` as `"humanoid": false`; a file without the key reads as humanoid. Regenerating the descriptions with the AI Wizard or the Optimizer leaves the setting as you left it.
+**Clear** (it asks you to confirm with **Remove** or **Keep**) empties the whole description: the full text and every prompt. It leaves the **Humanoid** setting as it was.
 
-**The prompt variants**
+Each prompt box shows a character counter:
 
-**Head & Shoulders** (used for avatars)
+- **Head & Shoulders** (500 characters) is used for avatars. Describe only what a head-and-shoulders crop shows: face, hair, expression, neckline, visible upper clothing. Do not include anything below the shoulders. Describe hair color, length, and texture here. A deliberate style (a braid, an updo, a wig) belongs in the wardrobe's hair slot, so the character can change it without a rewrite.
+- **Short Prompt** (350), **Medium Prompt** (500), **Long Prompt** (750), and **Complete Prompt** (1,000) are increasingly detailed versions.
+- **Full Description** has no limit. It is the complete free-form account, from which you can write the shorter ones.
 
-- The prompt the avatar generator reaches for first, since an avatar is a head-and-shoulders crop
-- Describe only what such a crop reveals: face, hair, expression, neckline, and any visible upper attire — never the chest, waist, hips, legs, or other anatomy below the shoulders
-- **Hair, but not hairdressing.** Its colour, length, and texture belong here; a deliberate *style* — a braid, an updo, a wig — belongs in the wardrobe's [Hair slot](wardrobe.md) instead, so the character may put it up and take it down without you rewriting their person
-- Keeping it above the collar also keeps image-provider moderation from balking at a portrait it would otherwise refuse
-- Example: "Young woman, glossy jet-black wavy hair from a center part, deep brown almond eyes, warm wheatish skin, high cheekbones, a warm closed-lipped smile, pearl stud earrings, open collar of a deep-wine field shirt"
+The counters guide you, and they do not block saving. Keeping the Head & Shoulders prompt above the collar also helps avoid image providers refusing a portrait.
 
-**Short Description** (1 sentence) — a quick visual reference. Example: "Tall woman with dark red hair and green eyes"
+### Humanoid
 
-**Medium Description** (2–3 sentences) — balanced detail. Example: "Tall woman with long dark red hair, sharp green eyes, pale skin. Wears practical leather clothing." (The braid she usually wears it in is a wardrobe Hair item, not part of her person.)
+The **Humanoid** checkbox is on by default. Turn it off for a character without a head, shoulders, or limbs, such as a clockwork of spheres or a drifting lattice of light. When it is off:
 
-**Long Description** (1 paragraph) — detailed, good for image generation.
+- Avatars show the whole form, not a head-and-shoulders crop. The image prompt says there is no head, face, neck, shoulders, torso, or limbs, and nothing should be made human. The avatar uses the Medium prompt first (then Long, Short, Complete, and Full), and ignores Head & Shoulders.
+- Pronouns no longer decide the figure. A non-humanoid "he" is not painted as a man.
+- Wardrobe pictures show worn items on the creature's form, not a standing figure.
+- The Lantern's scenes and the image tool carry the same instruction for this character.
+- In chat, the character's own appearance section reminds it that it has no humanoid body.
+- The Character Optimizer will not suggest a Head & Shoulders prompt.
 
-**Complete Description** (2–3 paragraphs) — very detailed, for generating many variations.
-
-**Full Description** (extensive) — the complete freeform account, from which the shorter prompts above may be written.
-
-### Depiction Guidelines
-
-The Ariel Clause: the character's standing conditions on how they may be shown, kept as `depiction-guidelines.md` in their vault and saved as you write. See [Image Aesthetics](image-aesthetics.md).
-
-### Wardrobe
-
-**Open wardrobe** brings up the [Wardrobe](wardrobe.md) dialog, where items are made, worn and painted. The card also holds the character's **wardrobe instructions** and a summary of what is within their reach — their own items, their groups', and Quilltap General's. Whether they dress themselves, create outfits, or choose their own opening outfit is settled on **Abilities**.
-
-### Inventory
-
-**Open inventory** brings up the objects the character carries, and the card lists what they carry by default when they arrive in a chat. Whether they may manage it themselves is settled on **Abilities**.
+The setting is stored in `physical-prompts.json` as `"humanoid": false`. A file without the key counts as humanoid. Regenerating descriptions with the AI Wizard or Optimizer leaves it as it was.
 
 ## Abilities
 
-Every switch about the character's powers, in four cards, each saving the moment you change it. Where a setting may **Inherit**, the option tells you what it presently resolves to, so you need not go hunting through Settings to find out.
+The **Abilities** section has four cards. Every control saves when you change it. Where a drop-down offers **Inherit**, the option shows what it currently resolves to, such as "Inherit — currently enabled." The other choices are **Enabled** and **Disabled** (or the labels on that control).
 
-- **Trust & perception** — **System transparency** (see [System Transparency](character-system-transparency.md)) and **Aurora's Core whisper** (inherit, always or never).
-- **Tools & talents** — **Can answer @-queries (Carina)** (see [Carina](carina.md)), **Edits their own memories** (below) and **Draws diagrams**, with its **Drawing style** of **Hand-drawn** (the default) or **Clean**, greyed out but remembered while the pen is withheld (see [Diagrams](diagrams.md)).
-- **Wardrobe & inventory** — **Dresses themselves**, **Creates outfits**, **Chooses own opening outfit**, **Manages inventory**.
-- **Control** — **You play this character** (the character is user-controlled: you speak for them) and **Non-player character** (an NPC).
+**Trust & perception**
+
+- **System transparency** controls whether the character can verify how Quilltap works. When it is off, the character cannot use the `self_inventory` tool, cannot see announcements from system staff (the Lantern, Aurora, the Librarian, and so on), and cannot reach any character vault, including their own, through the document tools. It overrides chat-level and project-level settings for those three things. When it is on, those settings apply. See [System Transparency](character-system-transparency.md).
+- **Aurora's Core whisper** (**Inherit**, **Always offered**, **Never offered**) controls whether Aurora reminds the character of their own `Core/` vault folder from time to time. A chat can still turn it off for itself. See [Core Whisper](core-whisper.md).
+
+**Tools & talents**
+
+- **Can answer @-queries (Carina)** lets other chats call the character with `@Name` to answer a quick question using their personality and tools, without joining the conversation. See [Carina](carina.md).
+- **Edits their own memories** is off by default. See the next section.
+- **Draws diagrams** lets the character draw diagrams in the Salon. Its **Drawing style** is **Hand-drawn** (the default) or **Clean**, and is greyed out but remembered while drawing is off. See [Diagrams](diagrams.md).
+
+**Wardrobe & inventory**
+
+- **Dresses themselves**: whether the character may change their outfit mid-conversation with the wardrobe tools.
+- **Creates outfits**: whether the character may make new wardrobe items mid-conversation. Requires tool use.
+- **Let this character choose their opening outfit**: whether the character picks what to wear when a chat starts.
+- **Manages inventory**: whether the character may see, pick up, equip, put down, make, and give away their objects with the inventory tools. Requires tool use.
+
+**Control**
+
+- **You play this character**: you write this character's lines, and they can be the partner in other characters' chats. Their own default partner no longer applies.
+- **Non-player character**: an NPC is a supporting player. They are listed after the main characters in Aurora and are left off the home page's character shelf. Their chat behavior does not change.
 
 ### Edits their own memories
 
-Off unless you turn it on. When on, the character is handed two instruments for their own Commonplace Book (see [Episodic Memory](episodic-memory.md)): **`read_memory`**, which takes down one memory by its id (each memory a `search` turns up now shows its **Memory ID**), and **`edit_memory`**, which puts it back revised. The character may mend the text or the summary, change the keywords it is found by, decide it matters more or less than first supposed, say whom it is about, and link it to their other memories. A revised text is re-indexed at once, so the next search finds it as it now reads.
+When this is on, the character gets two tools for their own Commonplace Book (the character's long-term memory; see [Episodic Memory](episodic-memory.md)): `read_memory`, which opens one memory by its id (a memory search shows each result's **Memory ID**), and `edit_memory`, which saves a revised version. The character can fix the text or summary, change keywords, raise or lower the memory's importance, say whom it is about, and link it to other memories. A revised memory is indexed again immediately, so the next search finds the new wording.
 
-A few rules hold firm. A character may only ever touch their **own** memories. A **keystone** (see [Recall Relevance](memory-recall-relevance.md#keystones-facts-set-in-stone)) — a standing fact you have set in stone — is left strictly alone; only you may change one. The setting is quite apart from **System transparency**: a character may be trusted with the pencil without being shown the workings of the house, or the reverse. And, like every tool, it asks for a connection profile that permits tool use; it also works from an autonomous room.
+Rules that always hold:
+
+- A character can only change their own memories.
+- A **keystone** (a fact you pinned in place, see [Recall Relevance](memory-recall-relevance.md)) cannot be changed by the character. Only you can edit it.
+- The setting is separate from **System transparency**.
+- The connection profile must allow tool use. The setting also works in autonomous rooms.
 
 ## Chat Defaults
 
-The settings a new chat with the character begins with — exactly what the New Chat dialog fills in for you, each saved on change:
+These settings are what the New Chat dialog fills in for this character. Each saves when you change it.
 
-- **Connection profile** — which LLM speaks for them, or **User Acts As Character**
-- **Conversation partner** — the default `{{user}}` (greyed out, with a note, while you play the character yourself)
-- **Image generation profile**
-- **Timestamps**
-- **Agent mode** default
-- **Help tools** default
+- **Connection profile**: the provider and model a new chat starts on. Choose **User Acts As Character** to play the character yourself. A chat can choose another profile.
+- **Conversation partner**: the user-controlled character who stands in for you in a new chat. It is greyed out while you play this character yourself.
+- **Image generation profile**: the image profile chats with this character use. Optional.
+- **Timestamps**: whether and how the current time is put into the prompt, for a new chat in which this is the only character.
+- **Agent mode**: whether the model uses tools in several passes and checks its work before answering. See [Agent Mode](agent-mode.md).
+- **Help tools**: whether the character can search Quilltap's own documentation and read instance settings.
+
+The default system prompt and default scenario are not set here. Use the stars on the **Prompts** section.
 
 ## History
 
-- **Conversations** — every chat the character has appeared in, each card bearing a line on where matters stand, taken from the conversation's running summary (the very line the home page's **Where You Left Off** card shows). A conversation too young to have been summarised shows its latest line instead
-- **Memories** — the character's Commonplace Book, each memory opened and saved in its own dialog. See [Memory Maintenance](memory-maintenance.md)
+- **Conversations** lists every chat the character has been in. Each card shows a line on where things stand, taken from the chat's running summary. A chat too new to have a summary shows its latest line.
+- **Memories** is the character's Commonplace Book. You open and save each memory in its own dialog. See [Memory Maintenance](memory-maintenance.md).
+- **Bulk edits** has **Search & Replace** and **Rename / Replace**.
+- **LLM logs** are collapsed at the bottom until you open them. They record the model calls made for this character.
 
-Conversations and Memories both arrive folded shut, their counts beside their headings; click a heading to open the list. Once open, each shows one page at a time — ten conversations, thirty memories — with **← Previous** and **Next →** at the foot and a note of where you stand, rather than growing ever longer as you scroll. A search or filter returns you to the first page.
-- **Bulk edits** — **Search & Replace** and **Rename / Replace**, side by side (below)
-- **LLM logs** — folded away at the foot of the page until you want them
+Conversations and Memories start collapsed, with counts beside the headings. Click a heading to open it. Lists are paged (10 conversations or 30 memories at a time) with **← Previous** and **Next →**. A search or filter takes you back to page one.
 
-### Bulk Edits
+## Bulk edits
 
-Both tools rewrite history, so both open their own dialog and show you a preview before anything is touched.
+Both tools rewrite existing text and show a preview first.
 
-**Search & Replace** finds a word or phrase across the character's chats and memories and replaces it, after showing you what it found.
+**Search & Replace** opens a short wizard. It finds a word or phrase across this character's conversations and, if you tick **Include memories**, their memories. You review the matches before you click **Replace All**.
 
-**Rename / Replace** conducts a wholesale renaming — a careful sweep that follows a name (or any turn of phrase) clear across the character's entire estate.
+**Rename / Replace** is a full rename. One pass covers the character's own fields (name, title, identity, description, manifesto, personality, scenarios, first message, example dialogues, aliases, and system prompts), the physical description and its image prompts, every memory, and the titles and message text of every conversation the character is in. Messages written by Quilltap's system staff (the Lantern, Aurora, the Host, and so on) are left alone.
 
-A single sweep visits the character's own dossier (the name itself, title, identity, description, manifesto, personality, every scenario, the first message, the example dialogues, the aliases, and all of the character's system prompts), the physical-description prose together with its short/medium/long/complete image prompts, every one of the character's memories, and — most far-reaching of all — the titles and the actual message bodies of every conversation the character has ever appeared in. Messages authored by the Staff (the Lantern, Aurora, the Host, and their colleagues) are left untouched, since their wording is bookkeeping rather than prose.
-
-**Renaming the character**
+### Rename a character
 
 1. On **History**, under **Bulk edits**, click **Rename / Replace**.
-2. Type the **New Name**. The **Current Name** is shown beside it, fixed, for reference.
-3. Tick **Case sensitive matching** only if the capitalisation must match exactly.
-4. Click **Preview Changes**.
+2. Type the **New Name**. The **Current Name** is shown for reference.
+3. Tick **Case sensitive matching** only if capitalization must match exactly.
+4. Add more replacements if you want (see below).
+5. Click **Preview Changes**.
+6. Read the preview. It shows a count of changes by kind and each `before → after` with context.
+7. Click **Execute N Replacements** and confirm.
 
-**Replacing nicknames, aliases, or any other term**
+The change **cannot be undone**, so check the preview. After it runs, chats whose messages changed are re-indexed in the background so search shows the new wording.
 
-Beneath the rename, the **Additional Replacements** section takes any number of find-and-replace pairs — splendid for nicknames, an old surname, or a wholesale change of setting. Click **Add**, fill in **Find** and **Replace with**, and toggle the **Aa** box on a row that ought to mind its capitals. You may rename the character, supply additional replacements, or both in the one pass.
+### Replace other terms
 
-- Find: "Snips" → Replace with: "Ace" (an outdated nickname)
-- Find: "pirate ship" → Replace with: "airship" (changing the genre)
-- Find: "London" → Replace with: "New York" (changing the setting)
+**Additional Replacements** takes any number of pairs. Click **Add**, fill in **Find** and **Replace with**, and turn on the **Aa** box on a row where case must match. You can rename, add replacements, or do both in one pass. Examples: "Snips" to "Ace" (an old nickname), "pirate ship" to "airship" (a genre change), "London" to "New York" (a setting change).
 
-**Always preview first.** **Preview Changes** commits nothing. It lays out a tally — how many occurrences fall under character fields, descriptions, memories, chat titles, and messages — and a table showing each `before → after`, with surrounding context. Read it over; only then click **Execute *N* Replacements** and confirm the dialog. The change cannot be undone, so the preview is your safety net.
+## Common editing tasks
 
-Once executed, any conversation whose messages were altered is re-indexed for search behind the scenes, so the Scriptorium's archive reflects the new wording rather than the old.
+**The character acts out of character in chats.** Identify the specific behavior. On **Prompts**, open the default system prompt and add a precise instruction, for example "Do not break character to explain yourself." Save and try a new chat. Check that no other field contradicts it.
 
-## Editing Workflow: Common Scenarios
+**Set up a character for a new campaign.** Add a new scenario for the new setting and star it if it should be the default. Keep the old scenarios, since they are still useful for flashbacks. Update the Description if time has passed, add any needed context to the system prompt, revise the physical description if it changed, and test in a new chat.
 
-### Character Acting Wrong in Chats
+**Add relationships.** On **Details**, add a line to Personality or Description, such as "Close relationship with [Name]. Has tension with [Name]." It saves as you type.
 
-1. Identify the specific behaviour
-2. On **Prompts**, open the default system prompt and add a specific instruction:
+**Fix an accent or speech pattern.** Add a communication instruction to the system prompt ("You speak with a Southern accent and drop the g from -ing words"), then add Example Dialogues that show it.
 
-   ```
-   "Do NOT break character to explain yourself. Stay as [Character] always."
-   ```
+**Change the tone.** Adjust Personality and First Message, add Example Dialogues in the new tone, and add one tone instruction to the system prompt.
 
-3. Save the dialog and test in a new chat
+**Handle contradictory traits.** Say so in the prompt and explain the contradiction ("You seem tough but are deeply empathetic. Express both sides naturally").
 
-### Updating a Character for a New Campaign
+**Test your changes.** Click **Start Chat**, try different kinds of conversation, return to the page, adjust, and repeat. Change one thing at a time so you can tell what helped.
 
-1. On **Prompts**, add a new scenario with a title reflecting the new setting — rather than erasing the old one, let the character carry their history with them — and star it if it should be the new default
-2. On **Details**, update the Description if time has passed or circumstances have changed substantially
-3. On **Prompts**, add context about the new period to the system prompt
-4. Optionally, revise the physical description on **Appearance**
-5. Test in a new chat
+## If something goes wrong
 
-The character's previous scenarios remain intact, available for flashbacks, parallel campaigns, or the sort of elaborate timeline shenanigans that make worldbuilders so very pleased with themselves.
+**The save chip says "Could not save."** Check your connection and click **Retry**. Your text is still in the field. If the failure persists, copy the text elsewhere and look at the [Log](the-log.md).
 
-### Adding Relationship Information
+**The page is read-only.** The character is archived. Click **Rehydrate**.
 
-On **Details**, add to the Personality or Description:
+**Changes seem not to apply in a running chat.** Prompts are rebuilt when the chat's character setup changes. Start a new chat to be sure you are testing the latest version.
 
-```
-"Close relationship with [Other Character Name]. Has tension with [Another Character]."
-```
+**The page shows a vault inventory instead of the character.** The vault is damaged. See "When the vault is damaged" above.
 
-It saves as you type.
+**The Metadata card's Edit button is greyed out.** The character has no vault yet. Save any field once and the vault is created.
 
-### Fixing an Accent or Speech Pattern
+**A button in the Template tools bar is missing.** It appears only when there is something to replace. For **Partner → `{{user}}`**, set a default conversation partner on **Chat Defaults** first.
 
-1. On **Prompts**, add a communication instruction to the system prompt:
-
-   ```
-   "You speak with a Southern accent. Drop g's from -ing words (talkin',
-   fightin', walkin'). Use y'all and regional expressions naturally."
-   ```
-
-2. On **Details**, add Example Dialogues showing the accent in action
-3. Test in a new chat
-
-### Making a Character Darker or Lighter
-
-1. On **Details**, adjust the Personality, the First Message if needed, and add Example Dialogues in the new tone
-2. On **Prompts**, add a specific tone instruction:
-
-   ```
-   "Your responses have a dark, cynical tone tinged with dark humor."
-   ```
-
-3. Test in a new chat
-
-## Advanced Editing Techniques
-
-### Layered System Prompts
-
-```
-Core instruction: You are [Character]. You [core trait].
-
-When speaking to allies: [behavior A]
-When speaking to strangers: [behavior B]
-When alone: [behavior C]
-
-Always maintain: [core personality]
-```
-
-### Conflicting Traits
-
-If the character has contradictions, explain them:
-
-```
-You are [Character], someone with seemingly contradictory traits:
-- Appears tough but is deeply empathetic
-- Speaks harshly but acts with kindness
-- Seems confident but battles internal doubt
-
-This contradiction is core to your character. Express both sides naturally.
-```
-
-### Prompt Testing
-
-1. Start a new chat with the character (**Start Chat** in the header)
-2. Try different conversation angles
-3. See whether the behaviour matches your intent
-4. Return to the page, adjust, and try again
-
-## Best Practices
-
-### Do's ✓
-
-- Keep the sections consistent with one another
-- Test changes in chats before you consider them finished
-- Copy the old text somewhere safe before a significant rewrite
-- Use the physical description for visual reference
-- Keep system prompts focused and clear
-
-### Don'ts ✗
-
-- Don't overwrite character details without review
-- Don't create contradictory instructions in a system prompt
-- Don't remove important personality traits accidentally
-- Don't skip the preview before a Rename / Replace
-
-### For Complex Characters
-
-- Keep each system prompt under 500 words
-- Break very long descriptions into multiple sections
-- Use a shorter first message (1–2 sentences)
-- Keep example dialogues focused
-- If the character has distinct modes, give each its own system prompt and keep the core personality consistent across them
+**A character is flat or repeats itself.** Add Example Dialogues in the voice you want, make the Personality specific, and try a stronger model. The [Character Optimizer](character-optimizer.md) can suggest improvements from the character's memories.
 
 ## In-Chat Navigation
 
@@ -590,13 +411,14 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora/:id")`
 
-## Related Topics
+## Related Pages
 
-- [Character Creation](character-creation.md) — Creating new characters
-- [Character System Prompts](character-system-prompts.md) — Deep dive on prompts
-- [Subprompts](character-subprompts.md) — Smaller per-chat instructions
-- [Diagrams](diagrams.md) — Letting a character draw in the Salon
-- [Progressions](character-progressions.md) — Timed spans a character carries, reported each turn
-- [Organizing Characters](character-organization.md) — Tags and management
-- [Chats](chats.md) — Testing character in conversations
-- [Characters Overview](characters.md) — About characters
+- [Character Creation](character-creation.md) — creating new characters
+- [Character System Prompts](character-system-prompts.md) — managing system prompts in depth
+- [Character Subprompts](character-subprompts.md) — short per-chat instructions
+- [Non-Quilltap Prompt Generator](character-external-prompt.md) — a prompt to use the character in another tool
+- [Diagrams](diagrams.md) — letting a character draw in the Salon
+- [Progressions](character-progressions.md) — timed spans a character carries
+- [Organizing Characters](character-organization.md) — tags and management
+- [Chats](chats.md) — testing a character in conversation
+- [Characters Overview](characters.md) — about characters

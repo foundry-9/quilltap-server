@@ -1,0 +1,37 @@
+# API routes and the security boundary
+
+Read before adding or changing an API route, a WebSocket handler, anything that serves bytes, resolves a stored or model-supplied path, or fetches a URL on the server. Part of the [rules index](README.md); the rules that apply to every task are in [CLAUDE.md](../../../CLAUDE.md).
+
+## API architecture
+
+**API routes:** new routes only under `/api/v1/` with the action-dispatch pattern (see below). Use middleware from `@/lib/api/middleware` and helpers from `@/lib/api/responses`.
+
+All new routes live under `/api/v1/`:
+
+- **Collection:** `/api/v1/[resource]` · **Item:** `/api/v1/[resource]/[id]` · **System:** `/api/v1/system/[feature]`
+
+Use the `?action=` query parameter instead of per-action routes:
+
+```ts
+import { createContextHandler, withActionDispatch } from '@/lib/api/middleware';
+
+// POST /api/v1/characters/[id]?action=favorite
+export const POST = createContextHandler<{ id: string }>(
+  withActionDispatch({ favorite: handleFavorite, avatar: handleAvatar }, handleDefaultPost)
+);
+```
+
+- **Context:** `createContextHandler` / `withContext` (`@/lib/api/middleware`)
+- **Action dispatch:** `withActionDispatch` / `withCollectionActionDispatch` for handlers that take `(request, context, params)`; `dispatchAction(req, { verb: () => … }, fallback?)` when the handler has already loaded the entity and its thunks close over it (`@/lib/api/middleware/actions`). **Never read `?action=` by hand** — the primitives are the one place the rule lives: no action → the fallback CRUD verb, a known action → its handler, anything else → 400. An unknown action must never fall through to a default that deletes, creates or restores. A verb with no actions still wraps its handler as the fallback (`withActionDispatch({}, handler)`); `__tests__/unit/lib/api/delete-action-dispatch.test.ts` holds every v1 `DELETE` to it.
+- **Responses:** `successResponse`, `errorResponse`, `notFound`, `badRequest`, `validationError`, `created`, … (`@/lib/api/responses`)
+- **Inputs:** a body is parsed by a Zod schema derived from the entity (strict; updates via `patchSchemaOf`) and a present-but-invalid body is a 400 — the middleware turns a thrown `ZodError` or an unparseable body (`RequestBodyParseError`, `lib/api/request-body.ts`) into one; use `readJsonBody` where empty and malformed differ. Paging is `readPagination`, `Content-Disposition` is `buildContentDisposition` (grep-test). Design of record: [refactor-4-13-api-input-schemas.md](../features/complete/refactor-4-13-api-input-schemas.md).
+
+Legacy non-v1 routes were removed in v2.8. Exceptions that remain: `/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`. Note content/character/chat **API** paths stay at `/api/v1/characters`, `/api/v1/chats`, `/api/v1/projects` even though their UI routes were renamed (below). Full reference: [API.md](../API.md).
+
+## The network boundary
+
+**The network boundary is one gate and a loopback bind.** Quilltap has no login, so `checkRequestOrigin` (`lib/api/request-origin.ts`) is the only thing between the API and other web pages: `proxy.ts` and `lib/realtime/upgrade-auth.ts` both call it (unknown `Host` refused; cross-site/cross-origin API requests refused; no CORS headers, ever). The server binds `127.0.0.1` unless `QUILLTAP_HOST` / `--host` says otherwise; extra host names come from `BASE_URL` and `QUILLTAP_ALLOWED_HOSTS`. Never add an `Access-Control-Allow-*` header or a second origin check.
+
+## Untrusted paths, bytes and URLs
+
+**Untrusted paths, bytes and URLs each have one door.** A path built from anything stored, imported or model-supplied resolves through `resolveInside` (`lib/paths/resolve-inside.ts`, realpath-aware) — never a `startsWith` or `includes('..')` check. User-supplied bytes are served by `serveStoredBytes` (`lib/api/serve-stored-bytes.ts`: inline only for raster images, PDF and plain text; `nosniff` + sandbox CSP), and `next.config.js` leaves its page CSP off those routes so theirs survives — a new byte route joins both. A server-side fetch of a URL the user, an import or a model supplied goes through `safeFetch` (`lib/net/safe-fetch.ts`: public addresses, per-hop redirect checks, byte cap); provider API calls are exempt. Grep-tests hold the first two.

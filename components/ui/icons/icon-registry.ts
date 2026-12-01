@@ -71,6 +71,7 @@ export const ICON_REGISTRY = {
   'download':      { defaultFile: '/images/icons/download.svg',      defaultMode: 'mask' },
   'upload':        { defaultFile: '/images/icons/upload.svg',        defaultMode: 'mask' },
   'cloud-upload':  { defaultFile: '/images/icons/cloud-upload.svg',  defaultMode: 'mask' },
+  'share':         { defaultFile: '/images/icons/share.svg',         defaultMode: 'mask' },
   'external-link': { defaultFile: '/images/icons/external-link.svg', defaultMode: 'mask' },
   'link':          { defaultFile: '/images/icons/link.svg',          defaultMode: 'mask' },
   'send':          { defaultFile: '/images/icons/send.svg',          defaultMode: 'mask' },

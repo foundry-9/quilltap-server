@@ -3,8 +3,6 @@
  * needs "one request → tools → one answer" with nothing written to a chat.
  *
  * Callers:
- *  - `runBrahmaQuery` (`lib/services/brahma-console/one-shot.service.ts`) —
- *    Brahma consulted as a Carina answerer; sink controller, operator surface.
  *  - `runScenarioBuilder` (`lib/services/scenario-builder/scenario-builder.service.ts`)
  *    — The Host setting a scene; live SSE controller, pre-built mount pool.
  *  - `runAtlasLoreDraft` (`lib/services/atlas-lore/atlas-lore.service.ts`) —
@@ -13,6 +11,16 @@
  *    (`lib/services/wardrobe-design/wardrobe-design.service.ts`) — Aurora
  *    designing an outfit from instructions; live SSE controller, operator
  *    surface and the web, all under a read ceiling.
+ *  - `runBrahmaQuery` (`lib/services/brahma-console/one-shot.service.ts`) —
+ *    Brahma consulted as a Carina answerer; an agent run, operator surface.
+ *  - `researchConsult` (`lib/pascal/llm-research.ts`) — a custom tool's
+ *    researched consult; an agent run, read-only, on a research scope.
+ *
+ * **A run is never silent.** The loop writes its tool frames to the caller's
+ * `controller`, which is required: either the live stream the operator is
+ * watching, or — for a run started from inside something else — an agent
+ * run's (`openAgentRun`, `lib/agent-runs/registry.ts`), which also supplies
+ * the `encoder` its log is read through.
  *
  * The caller owns everything surface-specific: the profile and key, the tool
  * slate (`buildTools`), the system prompt and the tool context. This module owns
@@ -64,7 +72,7 @@ import {
 // The duplicate-call signature and the research guards are the streaming
 // console's too; one rule for both loops.
 import { normalizeToolCallSignature, researchGuardFor } from '@/lib/services/console-engine/loop-guard'
-import { legacyFrameEncoder } from '@/lib/chat/stream-frames'
+import { encodeFrame, type AgentResultPayload } from '@/lib/chat/stream-frames'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 
@@ -86,8 +94,42 @@ export interface OneShotUsage {
 }
 
 export type OneShotLoopResult =
-  | { ok: true; answer: string; toolsExecuted: number; usage: OneShotUsage }
+  | {
+      ok: true
+      answer: string
+      toolsExecuted: number
+      usage: OneShotUsage
+      /** Model calls made, the forced final turn included. */
+      turns: number
+      /**
+       * True when the model wrote no answer and `answer` is the salvage text
+       * (an explanation plus the last tool result). A surface whose answer is
+       * shown as written — a custom tool's researched consult, posted into a
+       * scene — treats that as a failure rather than as the piece.
+       */
+      salvaged?: true
+    }
   | { ok: false; detail: string }
+
+/**
+ * The `agentResult` frame that ends a successful one-shot run: the surface's
+ * own payload, the model that produced it, and what the loop spent.
+ */
+export function encodeAgentResultEvent(
+  encoder: TextEncoder,
+  result: AgentResultPayload,
+  connectionProfile: Pick<ConnectionProfile, 'provider' | 'modelName'>,
+  loop: { toolsExecuted: number; usage: OneShotUsage },
+): Uint8Array {
+  return encodeFrame(encoder, {
+    kind: 'agentResult',
+    result,
+    provider: connectionProfile.provider,
+    modelName: connectionProfile.modelName,
+    usage: loop.usage,
+    toolsExecuted: loop.toolsExecuted,
+  })
+}
 
 /**
  * Whether this profile + slate runs text-block (pseudo) tools rather than
@@ -144,8 +186,17 @@ export interface RunOneShotToolLoopOptions {
   tools: BuiltTools
   toolContext: ToolExecutionContext
   maxAgentTurns: number
-  /** Where tool events stream. Omitted → a sink (nothing surfaced live). */
-  controller?: StreamController
+  /**
+   * Where tool events stream: the surface's live stream, or an agent run's
+   * controller (`openAgentRun`) for a run with no stream of its own. Required —
+   * a loop nobody can watch is not offered.
+   */
+  controller: StreamController
+  /**
+   * The encoder tool frames are written with. Omitted → a plain one. An agent
+   * run passes its own, through which its log is read.
+   */
+  encoder?: TextEncoder
   /** Checked between turns and while streaming; an abort ends the loop. */
   signal?: AbortSignal
   /** LLM log row type. Defaults to `CHAT_MESSAGE`. */
@@ -199,10 +250,9 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     { role: 'user', content: userMessage },
   ]
 
-  const controller: StreamController = opts.controller ?? { enqueue: () => {} }
-  // The Scenario Builder's client (the one live caller) reads the pre-4.12
-  // untagged-bag SSE shape.
-  const encoder = legacyFrameEncoder()
+  const controller: StreamController = opts.controller
+  // Tool events go out as stream frames (`lib/chat/stream-frames.ts`).
+  const encoder = opts.encoder ?? new TextEncoder()
 
   let agentTurnCount = 0
   let fullResponse = ''
@@ -418,6 +468,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
   fullResponse = extractSubmitFinalResponseFromText(fullResponse)
 
   let finalAnswer = fullResponse.trim()
+  let salvaged = false
 
   // Budget-exhaustion salvage (bug 47). The forced final turn runs no tools, so
   // a model that answers it with another native tool call instead of
@@ -435,6 +486,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
         ? `The model ran out of output tokens (the connection profile's maximum) before it wrote an answer, after ${agentTurnCount} of ${maxAgentTurns} turns. Raise the profile's max tokens, or choose another model.`
         : `The model stopped without writing an answer, after ${agentTurnCount} of ${maxAgentTurns} turns.`
     finalAnswer = `${why}\n\nHere is what I gathered before I stopped:\n\n${lastToolResultText}`
+    salvaged = true
     logger.warn(
       onBudget
         ? `${logLabel} exhausted its turn budget without a final response`
@@ -455,5 +507,5 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     answerLength: finalAnswer.length,
     guardsFired: researchGuard?.history ?? [],
   })
-  return { ok: true, answer: finalAnswer, toolsExecuted, usage }
+  return { ok: true, answer: finalAnswer, toolsExecuted, usage, turns: agentTurnCount, ...(salvaged ? { salvaged: true as const } : {}) }
 }

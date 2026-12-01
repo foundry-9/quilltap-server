@@ -4,158 +4,102 @@ url: /salon/:id
 
 # Agent Mode
 
-Agent Mode is a powerful feature that allows the AI to work iteratively on complex tasks, using tools multiple times to gather information, verify results, and refine its answer before delivering a final response.
+> **[Open this page in Quilltap](/salon)**
 
-## Overview
+A tool is something the model can call, such as searching its memories, reading a document or looking something up. Agent Mode is for turns where a character needs several tool calls in a row, because a task takes more than one step or because you want the character to check something before it speaks.
 
-When Agent Mode is enabled, the AI can:
+Agent Mode does not add new tools. Even with it off, a character can use tools, but a turn stops after 5 rounds of tool use and the character is given no special instructions about working in steps. With Agent Mode on, the character is told how to work step by step, is allowed up to your **Maximum Agent Turns** rounds (10 by default), and is always pushed to a final answer at the limit. It costs more because each round is another call to your AI provider.
 
-- **Use tools iteratively** - Make multiple tool calls to gather comprehensive information
-- **Verify results** - Check and validate findings before responding
-- **Self-correct** - Fix mistakes and improve answers based on intermediate results
-- **Work autonomously** - Handle multi-step tasks without constant user input
+## What Agent Mode does for each kind of character
 
-What Agent Mode *means* depends on the kind of character who is speaking (set in the **Facts** card of the character's **Details** section — see [Character Editing](character-editing.md)):
+Characters come in two kinds. You choose the kind in the **Kind of character** picker on the character's page, in the **Details** section (**Roleplay character** or **Assistant**; the default is **Roleplay character**). Agent Mode behaves differently for each.
 
-- **A roleplay character** (the default) acts in the scene. Their tools become their hands: looking something up, checking a ledger, sending word, moving an object. They may take several such steps in a turn, and then they write the turn as they always would — in character, in prose, with no summary and no report.
-- **An assistant** researches and reports. They iterate, verify, and signal completion by calling the `submit_final_response` tool when confident in their answer.
+### Roleplay characters: tools as actions in the scene
 
-The switch below turns Agent Mode on or off; the character's kind decides which of the two it is. In a scene with several characters, each speaker gets the flavour that suits them.
+A roleplay character uses tools as things it does in the story: checking a record, moving an object, sending a letter. It may take several steps in a turn. When it is done, it writes its turn in character, as prose. It does not summarize what it did or report results as a list.
 
-## Acting in the Scene (Roleplay Characters)
+If the character runs out of steps, Quilltap tells it to stop calling tools and write its turn from what it has found. Roleplay characters are never offered the `submit_final_response` tool.
 
-1. **You send a message** - The step counter resets to zero
-2. **The character acts** - They use their tools as the moment calls for, one step at a time
-3. **The character speaks** - When they have done what they meant to do, they write their turn in prose
-4. **Step limit** - If the limit is reached, they are told to put the tools down and write their turn from what they have found and done
+### Assistants: research and report
 
-A roleplay character is never offered `submit_final_response`.
+An assistant works through a task step by step, checks its results and fixes mistakes. When it is ready, it calls the `submit_final_response` tool with its finished answer. That tool takes:
 
-## How It Works (Assistants)
+- `response` (required): the complete answer shown to you.
+- `summary` (optional): a short description of what was done.
+- `confidence` (optional): a number from 0 to 1.
 
-1. **User sends a message** - The agent mode iteration counter resets to zero
-2. **AI works iteratively** - Uses available tools to gather information (each tool use = 1 turn)
-3. **Turns are tracked** - The system tracks how many iterations have occurred
-4. **Final response** - When ready, the AI calls `submit_final_response` with its complete answer
-5. **Max turns safety** - If the turn limit is reached, the AI is prompted to submit its best answer
+If the character is an assistant but your message is casual or a simple follow-up, it should answer in plain prose rather than calling `submit_final_response`. Quilltap enforces this in one case. If a model calls `submit_final_response` on its very first step, with no other tool use and no text, Quilltap rejects the call and tells the model to answer your current message directly. This stops a model from re-wrapping work it finished on an earlier turn.
 
-## Settings Cascade
+### Several characters in one chat
 
-Agent mode settings follow a cascade from global to specific:
+In a chat with several characters, each character gets the behavior that suits its own kind.
 
-```
-Global Settings → Games & Tools → Agent Mode (default for all chats)
-    ↓
-Character Setting (null = inherit from global)
-    ↓
-Project Setting (null = inherit from character or global)
-    ↓
-Chat Setting (null = inherit, can be toggled per-chat)
-```
+## The step limit
 
-Each level can override the previous if explicitly set.
+Each round of tool use counts toward a limit, set by **Maximum Agent Turns** (see below). A round can contain several tool calls. The counter starts at zero with each message you send. When the limit is reached, Quilltap makes one more call that tells the character to finish now: an assistant is told to call `submit_final_response` with its best answer, and a roleplay character is told to write its turn. This prevents runaway loops and guarantees you get a reply. (With Agent Mode off, the 5-round limit just ends the tool use, with no extra call.)
 
-## Configuration
+## Turn Agent Mode on or off
 
-### Global Settings (The Salon)
+Whether Agent Mode is on for a chat is decided by the first of these that has a setting, from most specific to least:
 
-- **Enable Agent Mode by Default**: When enabled, new chats will use agent mode
-- **Maximum Agent Turns**: The maximum number of tool iterations (1-50, default: 10)
+1. **The chat.** A switch in the chat sidebar.
+2. **The project.** The project's **Agent Mode** setting.
+3. **The character.** The character's **Agent mode** setting.
+4. **The global default.** Off unless you change it.
 
-### Per-Chat Toggle
+Each of the character, project and chat levels can be "inherit," which passes the decision to the next level down.
 
-To toggle agent mode for the current chat, open the **Chat Sidebar** on the right edge of The Salon, expand the **Chat** drawer, and press the **Agent On / Agent Off** badge at its top. The badge announces its present state at a glance, in the manner of a railway signal — green when raised, dark when at rest.
+### For one chat
 
-### Character Defaults
+1. Open the chat sidebar in the Salon.
+2. In the **Chat** section, click the **Agent On** / **Agent Off** badge. It shows the current state, green when on.
 
-Characters can have their own default agent mode setting that overrides the global default. Configure this in the **Chat Defaults** section of the character's page, under **Agent mode** (it saves the moment you choose):
-- **Inherit from global settings**: Use the global chat settings default
-- **Enabled by default**: Agent mode is on for new chats with this character
-- **Disabled by default**: Agent mode is off for new chats with this character
+### For a character
 
-### Project Defaults
+1. Open the character's page and go to the **Chat Defaults** section.
+2. In the **Tools in a new chat** card, set **Agent mode** to **Inherit**, **Enabled** or **Disabled**. It saves as soon as you choose. The **Inherit** option shows what it currently resolves to.
 
-Projects can also override the agent mode default for all chats within that project.
+### For a project
 
-## The submit_final_response Tool
+1. Open the project and expand the **Model Behavior** card.
+2. Set **Agent Mode** to **Inherit from global/character**, **Enabled by default** or **Disabled by default**.
 
-This special tool belongs to assistants alone; roleplay characters never see it. It signals that the AI has completed multi-step agentic work for the current turn:
+### For every chat
 
-- **response** (required): The final, polished answer to deliver to the user
-- **summary** (optional): Brief description of what was accomplished
-- **confidence** (optional): 0-1 confidence level in the response
+1. Open **Settings**, then **Games & Tools**, then the **Agent Mode** card.
+2. Tick **Enable Agent Mode by Default** to turn it on for new chats that no other level overrides.
+3. Choose **Maximum Agent Turns**: 5, 10 (the default), 15, 20, 25, 30, 40 or 50 (the maximum).
 
-### When It Fires — And When It Shouldn't
+How many turns to allow:
 
-`submit_final_response` is scoped to the *current* turn. The agent should only reach for it after doing genuine agentic work this turn that warrants a structured summary. Conversational, relational, or simple follow-up messages get ordinary in-character prose replies — even with agent mode on, and even when other tools like memory search are used along the way.
+- **5.** Quick tasks, or if you want to keep costs down.
+- **10.** A good balance for most uses.
+- **15 to 25.** Research or multi-step work.
+- **30 to 50.** Long investigations.
 
-If the model calls `submit_final_response` on its very first iteration with no other tool calls and no prose content — a strong signal it's trying to re-wrap work from a previous, already-concluded turn rather than responding to the current message — the orchestrator rejects that call, tells the model to respond conversationally instead, and re-prompts. This keeps relational replies feeling relational.
+The global **Maximum Agent Turns** applies to every chat. You cannot set a different limit for one chat, character or project.
 
-## Turn Limit Behavior
+## What you see while it works
 
-When the maximum turn limit is reached:
+While a character works, the chat shows short status lines such as "Turn 2: Used search_memories" or "Requesting final response..." (the limit was reached). When an assistant finishes by calling `submit_final_response`, you see "Agent completed task."
 
-1. A system message asks for the final word: an assistant is told to submit its best answer now; a roleplay character is told to stop using tools and write the turn
-2. One additional LLM call is made with this prompt
-3. An assistant should call `submit_final_response` with its best answer; a roleplay character simply speaks
+## When to use it
 
-This prevents runaway iterations while ensuring the user gets a response.
+Turn Agent Mode on for research, for multi-step tasks (for example, reading several documents and then editing one), and when accuracy matters. Leave it off for casual conversation and simple lookups. Each step is a separate call to your AI provider, so a long run uses many more tokens (the small chunks of text models are billed in) than a plain reply.
 
-## Best Practices
+## If something goes wrong
 
-### When to Enable Agent Mode
+**The character keeps using tools and never answers.** Lower **Maximum Agent Turns** so the forced final answer comes sooner. Check what the tools are returning in the chat; a tool that keeps failing can make a character retry.
 
-- **Complex research tasks** - Gathering information from multiple sources
-- **Multi-step operations** - Tasks requiring several tool calls
-- **Verification workflows** - When accuracy matters and results should be checked
+**It uses far more tokens than normal.** That is expected, because each step is another call. Lower the turn limit, turn Agent Mode off for the chat, or use a cheaper model for the character.
 
-### When to Disable Agent Mode
+**The character answers right away and does not use tools.** Agent Mode only allows several steps; the model decides how many it needs. Check that the chat has tools available (see [Tools](tools.md)) and that Agent Mode is on at the level that wins (the badge in the chat sidebar shows the result).
 
-- **Simple conversations** - Casual chat doesn't need multiple iterations
-- **Quick lookups** - Single tool calls for simple information
-- **Cost-sensitive scenarios** - Each iteration uses tokens
-
-### Configuring Turn Limits
-
-- **5 turns**: Quick tasks, cost-conscious
-- **10 turns** (default): Balanced for most use cases
-- **15-25 turns**: Complex research or multi-step operations
-- **30-50 turns**: Long investigations; 50 is the maximum
-
-## Status Events
-
-During agent mode, you may see status messages like:
-
-- **"Turn N: Used tool1, tool2"** - Summary of what happened in each turn
-- **"Requesting final response..."** - Turn limit reached, forcing completion
-- **"Agent completed task"** - An assistant successfully submitted its final response
-
-## Troubleshooting
-
-### Agent doesn't complete
-
-If the agent seems stuck in a loop:
-- Check if tools are returning useful results
-- Try reducing the max turns to force earlier completion
-- Review the chat to see what the AI is attempting
-
-### High token usage
-
-Agent mode naturally uses more tokens due to multiple LLM calls:
-- Lower the max turns for simpler tasks
-- Disable agent mode for straightforward conversations
-- Use cheaper models for agent mode if available
-
-### Agent submits too early
-
-If the agent isn't using enough iterations:
-- Check the task complexity - it may not need many iterations
-- Review system prompts to ensure iterative behavior is encouraged
-- Increase max turns if needed for complex tasks
+**I changed the setting on the character but this chat still has it off.** An existing chat keeps its own setting once you have clicked its badge. The chat badge overrides the character and project.
 
 ## In-Chat Settings Access
 
-Characters with help tools enabled can read your current agent mode configuration during a conversation using the `help_settings` tool with `category: "chat"`. The chat category includes your agent mode settings (enabled status and maximum turns) alongside other chat preferences. Ask a help-tools-enabled character something like "What are my agent mode settings?" and it will check for you.
+Characters with help tools enabled can read your current agent mode configuration (whether it is on by default, and the maximum turns) with the `help_settings` tool with `category: "chat"`. Ask a help-enabled character, "What are my agent mode settings?"
 
 ## In-Chat Navigation
 
@@ -163,8 +107,9 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/salon/:id")`
 
-## Related Topics
+## Related Pages
 
-- [Tools](tools.md) - Learn about the tools available to AI agents
-- [Chat Settings](chat-settings.md) - Configure global chat behavior
-- [Projects](projects.md) - Organize work with project-specific settings
+- [Tools](tools.md) — the tools a character can use
+- [Chat Settings](chat-settings.md) — global chat behavior
+- [Projects](projects.md) — project-level defaults
+- [Character Editing](character-editing.md) — the character page and its sections

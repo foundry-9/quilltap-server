@@ -6,7 +6,7 @@
  */
 
 // ── Subject ───────────────────────────────────────────────────────────────────
-import { craftStoryBackgroundPrompt, craftImagePrompt } from '../image-scene-tasks';
+import { craftStoryBackgroundPrompt, craftImagePrompt, IMAGE_PROMPT_CRAFT_RULES } from '../image-scene-tasks';
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 jest.mock('../core-execution', () => ({
@@ -122,5 +122,60 @@ describe('craftImagePrompt aesthetic injection', () => {
     const user = lastUserMessage();
     expect(user).toContain('noir');
     expect(user).not.toContain('MANDATORY');
+  });
+});
+
+describe('shared prompt-craft rules', () => {
+  function lastSystemMessage(): string {
+    const calls = jest.mocked(executeCheapLLMTask).mock.calls;
+    const messages = calls[calls.length - 1][1] as Array<{ role: string; content: string }>;
+    return messages.find((m) => m.role === 'system')!.content;
+  }
+
+  it('reach the scene crafter, which leads with the people', async () => {
+    await craftImagePrompt(
+      {
+        originalPrompt: 'a scene with {{0}}',
+        placeholders: [{ placeholder: '{{0}}', name: 'Ariel', tiers: { short: 'a woman' } }],
+        targetLength: 1000,
+        provider: 'OPENAI',
+      },
+      SELECTION,
+      'user-1',
+      'chat-1',
+    );
+    const system = lastSystemMessage();
+    expect(system).toContain(IMAGE_PROMPT_CRAFT_RULES);
+    expect(system).toContain('the people and what they are doing first');
+    // The rules come before the worked examples that illustrate them.
+    expect(system.indexOf(IMAGE_PROMPT_CRAFT_RULES)).toBeLessThan(system.indexOf('STRUCTURE EXAMPLE'));
+  });
+
+  it('reach the story-background crafter, which leads with the place', async () => {
+    for (const uncensoredImageTarget of [false, true]) {
+      await craftStoryBackgroundPrompt(
+        {
+          sceneContext: 'a moonlit pier',
+          characters: [{ name: 'Ariel', description: 'a young woman' }],
+          provider: 'OPENAI',
+          uncensoredImageTarget,
+        },
+        SELECTION,
+        'user-1',
+        'chat-1',
+      );
+      const system = lastSystemMessage();
+      expect(system).toContain(IMAGE_PROMPT_CRAFT_RULES);
+      expect(system).toContain('the place and its light first');
+      expect(system.indexOf(IMAGE_PROMPT_CRAFT_RULES)).toBeLessThan(system.indexOf('GOOD EXAMPLE OUTPUT'));
+    }
+  });
+
+  it('cover ordering, positive phrasing, empty quality words, light and medium', () => {
+    expect(IMAGE_PROMPT_CRAFT_RULES).toContain('Never write a negative');
+    expect(IMAGE_PROMPT_CRAFT_RULES).toContain('Never use empty quality words');
+    expect(IMAGE_PROMPT_CRAFT_RULES).toContain('a source, a direction and a hardness');
+    expect(IMAGE_PROMPT_CRAFT_RULES).toContain('use no camera or lens terms');
+    expect(IMAGE_PROMPT_CRAFT_RULES).toContain('do not invent one');
   });
 });

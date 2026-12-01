@@ -187,10 +187,12 @@ export function filterMessagesByPresenceWindows(
  * A whisper is only visible to the sender and the target(s)
  * Public messages (no targetParticipantIds) are always visible
  */
-export function filterWhisperMessages(
-  messages: MessageWithParticipant[],
+export function filterWhisperMessages<
+  T extends Pick<MessageWithParticipant, 'participantId' | 'targetParticipantIds'>,
+>(
+  messages: T[],
   respondingParticipantId: string
-): MessageWithParticipant[] {
+): T[] {
   return messages.filter(msg => {
     // Public message - always include
     if (!msg.targetParticipantIds || msg.targetParticipantIds.length === 0) {

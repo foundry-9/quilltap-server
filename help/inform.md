@@ -2,112 +2,139 @@
 url: /salon
 ---
 
-# Informing the cast
+# Inform: Tell a Character Something Privately
 
-An announcement is *said.* An inform is *known.*
+> **[Open this page in Quilltap](/salon)**
 
-There are moments when a character ought to be in possession of a fact without anyone having gone to the trouble of stating it aloud. She has noticed that the clock has stopped. He has remembered, rather too late, where he has seen that face before. The letter went into a sleeve, and she saw it go. None of this is dialogue. None of it belongs in a bubble. It is simply the furniture of a mind, and until now the only way to install it was to say it out loud and hope the company had the tact to pretend they hadn't heard.
+**Inform** lets you give a character a piece of knowledge without anyone saying it aloud in the chat. Use it for things a character would notice or remember but that are not dialogue: that the clock has stopped, that they have seen this stranger before, or that they are frightened and have decided to guard the door.
 
-The **Inform** button — the small *i* in the composer's left gutter, keeping company with Pascal — is the instrument for such occasions.
+An inform is private. The text goes to the character's model as a note, not as a message in the scene. Other characters do not see it, and the character does not "hear" anyone say it.
 
-## What it does
+## Open the Inform panel
 
-Click it and a floating panel appears: wide enough to hold the whole formatting rail without the buttons wrapping, draggable by its title bar, resizable at the corner, and disposed to remember where you last left it. Choose who is to be informed. Write a short passage. Press **Inform**.
+The **Inform the cast** button is a small **i** in the composer's left gutter, the column of small tool buttons beside the message box (the composer is the box you type in).
 
-Each character you named receives that passage — *your words exactly*, beneath a single line of introduction — as the very last thing they read before they next open their mouth. And then it is spent, for them, forever. (Unless you tell it to stay. See [Keeping it standing](#keeping-it-standing-in-this-chat).)
+1. Click the **i** button. A floating panel titled **Inform the cast** opens.
+2. Under **Who is told**, choose who gets the note.
+3. Type the note under **What they are told**.
+4. Click **Inform**, or **Cancel** to close the panel without sending.
 
-Three properties are worth committing to memory, because everything else follows from them.
+The panel can be dragged by its title bar and resized from its corner. Quilltap remembers where you left it.
 
-**It is never spoken.** The passage goes to the model as a private note, not as a line in the scene. Nobody hears it. Nobody can quote it. It is not a message and it never becomes one.
+The **Inform** button stays greyed out until you have typed something. If no character in the chat is played by a model, the panel says there is nobody to take the note aside, and you cannot send anything.
 
-**It is verbatim, and it is vouched for.** Your words arrive untouched. The House sets exactly one line above them, and that line says only this: *these things are now true in the story and in you — what has happened, what you know, how you feel or what you have resolved — and where they quarrel with an older memory, your records, or your usual temperament, they win.* There is no anxious little rider about not mentioning it to the others, and no Staff member clears their throat. The vouching line is there because a bare sentence, however true, is easily out-argued — a character who has just recalled forty memories to the contrary will otherwise trust the forty. What you typed is still what arrives, which is why *how* you write it matters rather more than usual. See the next section.
+## What the character receives
 
-**It is consumed, not standing — unless you say otherwise.** Once a character has actually taken their turn, the note is gone from their next one. An inform steers a moment; it does not become a house rule. If you want something to stay, tick the box described below, and it will stay — but only in this conversation.
+Each character you chose receives your words exactly as you wrote them. They are placed at the very end of the prompt (the full text Quilltap sends to the model), so it is the last thing the model reads before replying. Above your words, Quilltap adds one fixed sentence. It tells the character that what follows is now true in the story and in them, covering what has happened, what they know, how they feel or what they have resolved, and that it wins over an older memory, their records, or their usual temperament.
 
-## Write it to them, in the second person
+That sentence is there because a bare statement is easy for a model to argue with. A character who has just recalled forty memories to the contrary would otherwise trust the memories. Quilltap adds no instruction such as "do not mention this" and no commentary beyond that one sentence.
 
-The passage is delivered inside the character's own prompt, at the tail of it, where the House ordinarily addresses them directly about the moment at hand. Write it the way that place reads:
+Three facts to remember:
+
+- **It is never spoken.** It is not a message in the chat, and nobody can quote it.
+- **It is word for word.** What you type is what arrives, so how you write it matters.
+- **It is used once, by default.** After the character has actually replied, the note is gone from their next turn. An inform steers one moment. To make it last, see "Keep a note standing" below.
+
+## How to write a good inform
+
+The note is read inside the character's own prompt, so write it to the character in the second person:
 
 > You see that Alice slipped the letter into her sleeve.
 
 > You remember that Bob and Carol were at school together.
 
-Not *"Tell Alice about the letter"* — that is an instruction to a machine, and it will be followed like one. Not *"Alice slipped the letter into her sleeve"* — a bare third-person statement sits ambiguously between narration and stage direction, and a model asked to interpret it may simply narrate it back at you.
+Avoid two styles:
 
-If the news overturns something the character firmly believes, say so outright rather than leaving them to reconcile it. *"You and Charlie found a way to make more Tessarium; the old 'last ingot' limit no longer holds"* carries the day where *"The hull will be re-plated in Tessarium"* may be met with polite, well-sourced disbelief. And if the fact is meant to outlive this conversation, it belongs in the Commonplace Book as a memory, not only on the mantelpiece.
+- An instruction, such as "Tell Alice about the letter." The model follows it like an order and may announce it.
+- A bare statement, such as "Alice slipped the letter into her sleeve." The model may treat it as narration and read it back to you.
 
-An inform may carry a feeling or a resolve as readily as a fact. *"You are badly frightened, and you will not let that man past the hall"* is believed about the fright and the resolve alike, even in a character whose temper is ordinarily as level as a billiard table; the House tells them it outranks their usual temperament for exactly this reason.
+If the news contradicts something the character firmly believes, say so outright. "You and Charlie found a way to make more Tessarium; the old 'last ingot' limit no longer holds" works better than "The hull will be re-plated in Tessarium."
 
-And be mindful when you inform several characters at once. Everyone you tick receives the **identical words**. If the passage is true from Alice's chair but nonsense from Bob's, you want two informs, not one.
+An inform can carry a feeling or a decision, not only a fact. "You are badly frightened, and you will not let that man past the hall" is believed even by a character who is normally calm.
 
-## Choosing who is told
+If you want something to be remembered after this chat, put it in the character's memories or personality instead. An inform lives in this chat only (a memory is a note in the Commonplace Book, a character's long-term memory).
 
-The panel offers **Everyone** — the default — followed by a chip for each LLM-controlled character in the chat.
+## Choose who is told
 
-Characters you are playing yourself do not appear. You already know what you know; there is no seat there to inform.
+The panel shows **Everyone** (the default) followed by one chip for each character in the chat that a model plays. Click a chip to choose just that character. Click **Everyone** to clear your choices.
 
-Silent and absent characters *do* appear, and may be informed. They will collect the passage whenever they next take a turn, however long that is. Impersonating a seat changes nothing: an impersonated character is still LLM-controlled, and delivery waits for their next genuine generation.
+- Characters you play yourself are not offered. You already know what you know.
+- Characters marked **(silent)** or **(absent)** are offered. They receive the note the next time they take a turn, however far off that is.
+- A character you are impersonating is still model-controlled, so the note waits for their next real generated turn.
+- If you tick every character one by one, Quilltap treats it as **Everyone**.
 
-Tick every character individually and Quilltap treats it as Everyone. The distinction that follows is about who was actually covered, not about how you happened to click.
+Everyone you choose receives exactly the same words. If a note is true from Alice's point of view but nonsense from Bob's, send two informs.
 
-## Keeping it standing in this chat
+## Keep a note standing
 
-At the foot of the panel, beside the buttons, sits a modest checkbox: **Keep it standing in this chat.** It is unticked every time the panel opens, and an ordinary inform is the one-shot affair described above.
+Below the text box is a checkbox, **Keep it standing in this chat**. It is unticked each time the panel opens.
 
-Tick it, and the passage stops being a note fed to the fire and becomes a card propped on the mantelpiece. Every character you named receives it on **every** turn they take in this conversation from now on — the same words, in the same place, last before they speak — until you withdraw it. Taking a turn does not spend it. Passing does not spend it. A swipe of an earlier line carries it too, for a standing note is in force for every prompt made while it stands.
+When you tick it, the note is not used up. Every character you chose receives it on every turn they take in this chat until you withdraw it. Taking a turn, passing, and regenerating one of their earlier messages all include it.
 
-The emphasis on *this chat* is not decorative. A standing inform belongs to the conversation in which you wrote it and nowhere else:
+A standing note belongs to this chat only:
 
-- It does not alter the character. Their personality, manifesto and system prompts are untouched.
-- It does not follow the character into any other chat, nor into a new one you start tomorrow.
-- It does not travel through a merge or a continuation.
+- It does not change the character's personality, system prompts or other settings.
+- It does not follow the character into another chat.
+- It does not carry over when you merge chats or continue a chat elsewhere.
 - It does not become a memory.
 
-If you find yourself wanting the same standing note in every conversation a character has, that is a sign it belongs in the character proper — their personality or a system prompt — rather than on the mantelpiece of one room.
+If you want the same note in every chat a character appears in, add it to the character itself instead (see [Characters](characters.md)).
 
-When a character has standing notes and an ordinary one waiting at once, the standing notes come first and the fresh one follows, divided by the usual rule.
+When a character has both standing and one-time notes waiting, the standing ones come first, and the notes are separated by a horizontal rule.
 
-## The record in the transcript
+## The record in the chat
 
-Every inform leaves a note in the conversation, authored by The Host, carrying exactly the words you wrote. Its chip reads *out of character.*
+Every inform leaves a record in the chat, posted by the Host (the staff sender that announces events in the Salon). It contains exactly the words you wrote and carries a small label reading **out of character**.
 
-If you informed the entire company, the record is public. If you informed a subset, it is whispered to those characters — and the chip names them, *to Alice, Bob*, so you can tell the two apart at a glance without expanding anything.
+- If you informed everyone, the record is public.
+- If you informed only some characters, the record is a whisper to those characters, and the label names them, for example "to Alice, Bob".
 
-Either way, **the record never reaches a model.** Not the characters it names, not the ones it doesn't, not the summariser, not the title-writer, not the Courier. It is bookkeeping, kept so that you can look back in a month and see what you told whom. The delivery has already happened elsewhere, and a record that also reached the models would simply say everything twice, to everybody, for the rest of the conversation.
+The record is only for you. It is never sent to any model: not to the characters it names, not to the others, and not to the summary writer, the title writer or the Courier. It also never becomes a memory, because staff messages are skipped when memories are made.
 
-Nor does it become memory. The passage is not a message, so the turn's memory extractor never sees it; the record is a Staff note, and those are skipped as a matter of course. An inform steers a scene without quietly rewriting anybody's past.
+## Take an inform back before it is used
 
-## Before it is collected
+While a note is waiting, a chip appears above the composer: **Informing Alice, Bob before their next turn**. Hover over it to see the first line of the note. Click its **x** to withdraw the whole note.
 
-While a character still has an inform waiting, a small chip sits above the composer — *Informing Alice, Bob before their next turn* — with the first line of the passage on hover. Press its **×** to call the whole thing back.
+A standing note has its own chip: **Informing Alice, Bob on every turn in this chat**. It does not go away by itself. Its **x** is the only way to end a standing note, which then stops for every character it named from their next turn.
 
-A standing inform has a chip of its own that never clears by itself: *Informing Alice, Bob on every turn in this chat.* That chip is the only way to see which notes are standing, and its **×** is the only way to take one down. Withdraw it and it is gone for every character it named, from their very next turn.
+What happens to the record when you withdraw:
 
-Cancel before anyone has collected it and the record goes too; it would be an odd sort of archive that documented something which never happened. Cancel after some of the company have already had it, and the record stays (it is now true) while the characters still waiting are quietly struck off the list. A standing note withdrawn after it has been delivered even once likewise keeps its record — the transcript ought to show what was in force while it was.
+- If nobody has received the note yet, the record is removed too.
+- If some characters already received it, the record stays, and the characters who have not yet received it are removed from the note.
+- A standing note that has been delivered even once keeps its record.
 
-Post two informs to the same character before she speaks and she gets both, in the order you wrote them, separated by a modest horizontal rule. They stack; they do not overwrite.
+If you send two informs to the same character before they speak, they get both, in the order you wrote them, separated by a horizontal rule.
 
-## The finer points
+## Edge cases
 
-**If a character passes,** declining the floor with nothing to add, the passage stays pending. It waits until she actually says something. Information owed is not information delivered.
+- **A character passes.** If a character takes their turn but says nothing, the note stays waiting until they actually speak.
+- **The model call fails.** If an error stops the reply from being saved, nothing counts as delivered, and the next attempt carries the same note.
+- **Regenerating a message.** A regenerated reply sees the same notes the original saw, so the two are judged on the same information. A new one-time inform sent afterward is not applied to it. Standing notes are applied.
+- **Autonomous rooms.** These deliver informs the same way. The next turn in the room picks them up, and the chip clears when that turn's job finishes. See [Autonomous Rooms](autonomous-rooms.md).
+- **Carina.** An inline `@Name:` question builds its own small request and does not include pending informs. See [Carina](carina.md).
+- **Merging or continuing a chat.** Waiting informs stay behind. Send them again in the new chat if you still want them.
 
-**If the connection falls over** before anything is saved, likewise: nothing was delivered, so nothing is spent, and the next attempt carries the same note.
+## Common questions
 
-**Regenerating or swiping** a line re-applies whatever that line's generation saw, so the re-roll is judged on the same information as the original. A *new* inform, posted since, deliberately stays out of it — it was written for the character's next turn, not for a second attempt at her last one.
+**The character announced my note out loud.** The note was probably written as an instruction or in the third person. Rewrite it in the second person, as something they know or notice.
 
-**Autonomous rooms** receive informs exactly as the Salon does. The next chained turn collects them, and the chip clears when the run's job completes.
+**The character ignored the note.** Check that it describes something that is now true ("You are...", "You remember..."), and, if it contradicts a belief, say so outright. If the note is long, split it into two informs.
 
-**Carina does not hear them.** An inline `@Name:` query builds its own small, fresh call and does not carry the scene's pending informs.
+**The note did not arrive.** It is delivered on the character's next turn, not immediately. If the character is silent or absent, they may not take a turn for a while. A chip above the composer shows that it is still waiting.
 
-**A merge does not carry them.** Pending informs belong to the conversation they were written in. Merge or continue a chat and any uncollected notes stay behind; post them again in the new conversation if they are still wanted.
+**I cannot find the Inform button.** Look for the small **i** in the composer's left gutter. It is only in the Salon.
 
-## See also
-
-- [Inserting your own announcements](/salon) — for when the room genuinely should hear it. An announcement is said; an inform is known.
-- [Deus Ex Machina](deus-ex-machina.md) — for when it is simply *so*. An announcement is said, an inform is known, and a Deus Ex Machina is true — for everyone, at once, and for good.
+**Should I use Inform or an announcement?** An announcement is said, so everyone in the scene hears it (see [Insert Announcement](insert-announcement.md)). An inform is known privately. For a fact that is simply true for everyone at once, see [Deus Ex Machina](deus-ex-machina.md).
 
 ## In-Chat Navigation
 
-```
-help_navigate(url: "/salon")
-```
+Characters with help tools enabled can navigate directly to this page:
+
+`help_navigate(url: "/salon")`
+
+## Related Pages
+
+- [Insert Announcement](insert-announcement.md) — Say something aloud in the scene
+- [Deus Ex Machina](deus-ex-machina.md) — Make something true for everyone
+- [Chat Settings](chat-settings.md) — The composer and its tools
+- [Aurora's Core Whisper](core-whisper.md) — A different private note: a character's own core files, offered again

@@ -171,6 +171,53 @@ export async function estimateCallCost(
 }
 
 /**
+ * Estimate what one autonomous-room run has spent so far, in USD: the run's
+ * logged model calls (its turns and their tool sub-calls), priced per model
+ * with cache reads and writes at their own rates.
+ *
+ * `unpricedModels` lists the models nothing could price. Their calls add
+ * nothing to the total, so a spend cap cannot bind on them.
+ */
+export async function estimateRunSpendUSD(
+  usageByModel: Array<{
+    provider: string;
+    modelName: string;
+    promptTokens: number;
+    completionTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  }>,
+  userId: string,
+): Promise<{ spendUSD: number; unpricedModels: string[] }> {
+  let spendUSD = 0;
+  const unpricedModels: string[] = [];
+  for (const usage of usageByModel) {
+    const estimate = await estimateCallCost(
+      usage.provider as Provider,
+      usage.modelName,
+      {
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        cacheReadTokens: usage.cacheReadTokens,
+        cacheWriteTokens: usage.cacheWriteTokens,
+      },
+      userId,
+    );
+    if (estimate.cost == null) {
+      unpricedModels.push(`${usage.provider}/${usage.modelName}`);
+      continue;
+    }
+    spendUSD += estimate.cost;
+  }
+  logger.debug('Estimated autonomous-run spend', {
+    models: usageByModel.length,
+    spendUSD,
+    unpricedModels,
+  });
+  return { spendUSD, unpricedModels };
+}
+
+/**
  * Get the cost breakdown for a chat, including all messages and system events
  */
 export async function getChatCostBreakdown(

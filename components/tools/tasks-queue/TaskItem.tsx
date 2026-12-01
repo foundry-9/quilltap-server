@@ -5,6 +5,7 @@ import { formatRelativeDate } from '@/lib/format-time'
 import { useNow } from '@/hooks/useNow'
 import type { JobDetail } from './types'
 import { jobStatusColor } from './job-status'
+import { laneDisplayForPriority } from '@/lib/background-jobs/job-lanes'
 import { formatTokenCount } from '@/lib/utils/format-tokens'
 import { Spinner } from '@/components/ui/Spinner'
 
@@ -30,6 +31,8 @@ export function TaskItem({
   const nowMs = useNow(60_000)
   const formatDate = (dateString: string | null | undefined) =>
     formatRelativeDate(dateString, nowMs)
+
+  const lane = laneDisplayForPriority(job.priority)
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -60,9 +63,9 @@ export function TaskItem({
               <span className="qt-text-primary">
                 {job.typeName}
               </span>
-              {job.priority > 0 && (
-                <span className="text-xs px-1.5 py-0.5 qt-bg-primary/10 qt-text-brand rounded">
-                  P{job.priority}
+              {lane && (
+                <span className="text-xs px-1.5 py-0.5 qt-bg-primary/10 qt-text-brand rounded" title={lane.title}>
+                  {lane.label}
                 </span>
               )}
             </div>

@@ -241,6 +241,7 @@ export async function castChat(
       currentRunId: null,
       runTurnsConsumed: 0,
       runTokensConsumed: 0,
+      runSpendUSD: 0,
     } : {}),
   })
 

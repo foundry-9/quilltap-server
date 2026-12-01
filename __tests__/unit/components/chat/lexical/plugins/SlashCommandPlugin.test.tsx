@@ -13,6 +13,9 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  $getSelection,
+  $isRangeSelection,
+  KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
   UNDO_COMMAND,
@@ -138,6 +141,35 @@ describe('SlashCommandPlugin', () => {
     return event.defaultPrevented
   }
 
+  /** A real keydown, routed the way the browser's reaches Lexical. */
+  async function key(editor: LexicalEditor, keyName: string, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', { key: keyName, cancelable: true, ...init })
+    act(() => {
+      editor.dispatchCommand(KEY_DOWN_COMMAND, event)
+    })
+    flush(editor)
+    await settle()
+    return event.defaultPrevented
+  }
+
+  /** Type at the caret without replacing the node, as a keystroke would. */
+  async function typeMore(editor: LexicalEditor, text: string) {
+    editor.update(
+      () => {
+        const selection = $getSelection()
+        if ($isRangeSelection(selection)) selection.insertText(text)
+      },
+      { discrete: true },
+    )
+    await settle()
+  }
+
+  function highlighted() {
+    return screen
+      .queryAllByRole('option')
+      .find((option) => option.getAttribute('aria-selected') === 'true')?.textContent ?? null
+  }
+
   function optionLabels() {
     return screen.queryAllByRole('option').map((option) => option.textContent ?? '')
   }
@@ -181,6 +213,60 @@ describe('SlashCommandPlugin', () => {
       await press(editor, KEY_ENTER_COMMAND)
       expect(readText(editor).startsWith('/att')).toBe(true)
       expect(context.actions.attach).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('the shared typeahead keys', () => {
+    it('ArrowDown moves the highlight', async () => {
+      const editor = mount()
+      await openMenu(editor, '/wear')
+      expect(highlighted()).toContain('/wear_regalia')
+      expect(await key(editor, 'ArrowDown')).toBe(true)
+      expect(highlighted()).toContain('/wardrobe_wear')
+    })
+
+    it('Ctrl+N and Ctrl+P move the highlight down and up', async () => {
+      const editor = mount()
+      await openMenu(editor, '/wear')
+      expect(await key(editor, 'n', { ctrlKey: true })).toBe(true)
+      expect(highlighted()).toContain('/wardrobe_wear')
+      expect(await key(editor, 'p', { ctrlKey: true })).toBe(true)
+      expect(highlighted()).toContain('/wear_regalia')
+    })
+
+    it('Space picks the highlighted row once the writer has moved it', async () => {
+      const editor = mount()
+      await openMenu(editor, '/wear')
+      await key(editor, 'ArrowDown')
+      expect(await key(editor, ' ')).toBe(true)
+      expect(context.openRunTool).toHaveBeenCalledWith('wardrobe_wear')
+    })
+
+    it('Space picks nothing before the highlight has moved', async () => {
+      const editor = mount()
+      await openMenu(editor, '/atta')
+      expect(await key(editor, ' ')).toBe(false)
+      expect(context.actions.attach).not.toHaveBeenCalled()
+    })
+
+    it('Escape leaves the text and the menu stays shut as the writer keeps typing', async () => {
+      const editor = mount()
+      await openMenu(editor, '/att')
+      await key(editor, 'Escape')
+      expect(screen.queryAllByRole('option')).toHaveLength(0)
+      expect(readText(editor)).toBe('/att')
+
+      await typeMore(editor, 'a')
+      expect(readText(editor)).toBe('/atta')
+      expect(screen.queryAllByRole('option')).toHaveLength(0)
+    })
+
+    it('a fresh trigger after an Escape opens again', async () => {
+      const editor = mount()
+      await openMenu(editor, '/att')
+      await key(editor, 'Escape')
+      await typeMore(editor, ' /infor')
+      expect(optionLabels()).toEqual([expect.stringContaining('/inform')])
     })
   })
 

@@ -65,7 +65,7 @@ function createSchema(database: DatabaseInstance) {
     CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, name TEXT);
     CREATE TABLE doc_mount_files (id TEXT PRIMARY KEY, sha256 TEXT);
     CREATE TABLE doc_mount_file_links (
-      id TEXT PRIMARY KEY, fileId TEXT, mountPointId TEXT, relativePath TEXT
+      id TEXT PRIMARY KEY, fileId TEXT, mountPointId TEXT, relativePath TEXT, linkGroupId TEXT, updatedAt TEXT
     );
     CREATE TABLE doc_mount_documents (id TEXT PRIMARY KEY, fileId TEXT, content TEXT);
     CREATE TABLE doc_mount_blobs (id TEXT PRIMARY KEY, fileId TEXT, data BLOB);

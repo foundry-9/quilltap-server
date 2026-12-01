@@ -143,7 +143,7 @@ export function ModelBehaviorCard({
           <div className="p-3 rounded-lg qt-border qt-bg-surface">
             <h4 id={`${fieldId}-f3`} className="qt-label qt-text mb-1">Inline Brahma Engine</h4>
             <p className="qt-text-xs qt-text-secondary mb-2">
-              The connection profile Brahma consults on when summoned with <code>@Brahma:</code> or <code>@Brahma?</code> in this project&apos;s chats. Leave on inherit to use the engine named under Settings &rarr; Chat &rarr; Brahma Console.
+              The connection profile Brahma consults on when summoned with <code>@Brahma:</code> or <code>@Brahma?</code> in this project&apos;s chats. Leave on inherit to use the engine named under Settings &rarr; Games &amp; Tools &rarr; Brahma Console.
             </p>
             <InlineBrahmaProfileSelect
               ariaLabelledBy={`${fieldId}-f3`}

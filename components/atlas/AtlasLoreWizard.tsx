@@ -29,10 +29,12 @@ import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { atlasTierKey } from '@/lib/hooks/use-atlas'
 import { GENERAL_ATLAS_CONTAINER, atlasActionUrl, type AtlasContainer } from '@/lib/atlas/container'
-import type { AgentStreamEvent, AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
+import type { AgentStreamToolCall } from '@/components/agent-stream/parse-agent-stream'
+import type { AgentResultFrame } from '@/lib/chat/stream-frames'
 import { AgentRunProgress } from '@/components/agent-stream/AgentRunProgress'
 import { pickToolProfileId } from '@/components/agent-stream/pick-tool-profile'
 import { useAgentStreamRun } from '@/components/agent-stream/useAgentStreamRun'
+import { describeAgentRunActivity } from '@/lib/agent-runs/describe'
 import {
   ATLAS_LORE_DETAILS_MAX,
   ATLAS_LORE_REVISION_MAX,
@@ -57,8 +59,8 @@ interface DoneResult {
   structured: boolean
 }
 
-const readDone = (event: AgentStreamEvent): DoneResult | null => {
-  const draft = event.draft as AtlasLoreDraft | undefined
+const readDone = ({ result }: AgentResultFrame): DoneResult | null => {
+  const draft = result.draft as AtlasLoreDraft | undefined
   if (!draft || typeof draft !== 'object' || typeof draft.name !== 'string') return null
   return {
     draft: {
@@ -67,7 +69,7 @@ const readDone = (event: AgentStreamEvent): DoneResult | null => {
       graphicPrompt: typeof draft.graphicPrompt === 'string' ? draft.graphicPrompt : null,
       knowledge: typeof draft.knowledge === 'string' ? draft.knowledge : null,
     },
-    structured: event.structured !== false,
+    structured: result.structured !== false,
   }
 }
 
@@ -79,51 +81,11 @@ const MESSAGES = {
 }
 
 /**
- * A query as it sits inside our own double quotes: a wrapping pair is dropped,
- * and a phrase quoted within it (`"Zbinden Trust" Osage Duchy`) takes single
- * quotes, so the outer pair is never broken or doubled.
+ * One line of Brahma's activity, by tool: the shared research table
+ * (`lib/agent-runs/describe.ts`), closed in the wizard's own words.
  */
-function quoteInner(text: string): string {
-  const wrapped = /^["“']([^"“”']*)["”']$/.exec(text)
-  const body = wrapped ? wrapped[1] : text
-  return body
-    .replace(/["“]([^"“”]*)["”]/g, '‘$1’')
-    .replace(/["“”]/g, '')
-    .trim()
-}
-
-/** One line of Brahma's activity, by tool — the argument shown is the most telling one. */
 export function describeBrahmaActivity(call: Pick<AgentStreamToolCall, 'name' | 'arguments'>): string {
-  const args = call.arguments ?? {}
-  const str = (key: string) => (typeof args[key] === 'string' ? (args[key] as string).trim() : '')
-  const quoted = (key: string) => `“${quoteInner(str(key))}”`
-  switch (call.name) {
-    case 'search':
-      return `Searching the stores for ${quoted('query')}`
-    case 'doc_read_file':
-      return `Reading ${str('path') || str('uri') || 'a document'}`
-    case 'doc_grep':
-      return `Combing the papers for ${quoted('query')}`
-    case 'doc_list_files':
-      return `Surveying the shelves${str('folder') ? ` of ${str('folder')}` : ''}`
-    case 'doc_read_frontmatter':
-    case 'doc_read_heading':
-      return `Consulting ${str('path') || str('uri') || 'a document'}`
-    case 'lookup_character':
-      return `Looking up ${str('character') || 'a character'}`
-    case 'lookup_memories':
-      return `Turning over the memories${str('query') ? ` for ${quoted('query')}` : ''}`
-    case 'lookup_messages':
-      return `Searching the conversations for ${quoted('query')}`
-    case 'read_messages':
-      return 'Reading a conversation'
-    case 'run_sql':
-      return 'Consulting the ledgers'
-    case 'submit_final_response':
-      return 'Inking the entry'
-    default:
-      return `Working with ${call.name}`
-  }
+  return describeAgentRunActivity(call, { finalLine: 'Inking the entry' })
 }
 
 export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }: AtlasLoreWizardProps) {

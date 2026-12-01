@@ -27,6 +27,7 @@ import { showConfirmation } from '@/lib/alert';
 import { showErrorToast, showSuccessToast } from '@/lib/toast';
 import { downloadFetchedFile } from '@/lib/download-utils';
 import { copyImageToClipboard } from '@/lib/clipboard-utils';
+import { useShare } from '@/hooks/useShare';
 import { Icon } from '@/components/ui/icon';
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider';
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context';
@@ -159,6 +160,10 @@ export function PhotosView() {
   const { data, hasNextPage, isFetchingNextPage: loadingMore, fetchNextPage, refetch } = listQuery;
   const loading = listQuery.isPending || listQuery.isPlaceholderData;
   const hasMore = Boolean(hasNextPage);
+  // A failed next page stops the automatic loading until the user asks again:
+  // the observer would otherwise re-fire on the still-visible sentinel as
+  // fast as each request failed (#350). A new search is a new key and clears it.
+  const loadMoreFailed = listQuery.isFetchNextPageError;
 
   // Pages appended in order. Defensive de-dupe: if the underlying ordering
   // shifted (a save happened mid-scroll), the same linkId could appear twice.
@@ -187,9 +192,13 @@ export function PhotosView() {
   });
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || loading || !hasMore) return;
+    if (loadingMore || loading || !hasMore || loadMoreFailed) return;
     await fetchNextPage();
-  }, [hasMore, loading, loadingMore, fetchNextPage]);
+  }, [hasMore, loading, loadingMore, loadMoreFailed, fetchNextPage]);
+
+  const retryLoadMore = useCallback(() => {
+    void fetchNextPage();
+  }, [fetchNextPage]);
 
   // IntersectionObserver — fires loadMore when the sentinel scrolls into
   // view. rootMargin pre-loads the next page before the user hits the
@@ -406,6 +415,14 @@ export function PhotosView() {
             </div>
           )}
 
+          {loadMoreFailed && !loadingMore && (
+            <div className="mt-8 flex items-center justify-center">
+              <button type="button" className="qt-button qt-button-secondary qt-button-sm" onClick={retryLoadMore}>
+                Try again
+              </button>
+            </div>
+          )}
+
           {!hasMore && !loadingMore && entries.length >= PAGE_SIZE && (
             <p className="mt-10 text-center qt-text-muted text-xs uppercase tracking-wider">
               {entries.length === total
@@ -487,6 +504,7 @@ function PhotoDetailModal({
   onDelete: () => void;
 }) {
   const [downloading, setDownloading] = useState(false);
+  const share = useShare();
 
   const handleDownload = useCallback(async () => {
     setDownloading(true);
@@ -629,6 +647,21 @@ function PhotoDetailModal({
             <Icon name="copy" className="h-4 w-4" aria-hidden="true" />
             Copy
           </button>
+          {share.canShareFile(entry.fileName, entry.mimeType) && (
+            <button
+              type="button"
+              className="qt-button-secondary inline-flex items-center gap-2"
+              onClick={(e) =>
+                void share.shareFile(
+                  { url: entry.blobUrl, filename: entry.fileName, mimeType: entry.mimeType },
+                  e.currentTarget,
+                )
+              }
+            >
+              <Icon name="share" className="h-4 w-4" aria-hidden="true" />
+              Share…
+            </button>
+          )}
           <button type="button" className="qt-button-secondary" onClick={onClose}>
             Close
           </button>

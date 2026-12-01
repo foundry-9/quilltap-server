@@ -8,6 +8,7 @@ import {
   AUTOSAVE_DEBOUNCE_MS,
   DocumentSaver,
   documentWriteOutcome,
+  refusalMessage,
   type DocumentSaverOptions,
   type DocumentWriteOutcome,
 } from '@/app/salon/[id]/hooks/document-saver'
@@ -59,6 +60,24 @@ describe('DocumentSaver.change', () => {
     expect(saver.change('# Hi\n')).toBe('absorbed')
     expect(saver.savedContent).toBe('# Hi\n')
     expect(saver.hasUnsavedEdits()).toBe(false)
+  })
+
+  it('never absorbs a Source-view change, and autosaves it (#307)', () => {
+    jest.useFakeTimers()
+    const { saver, options } = makeSaver()
+    saver.reset('# Hi', true)
+    expect(saver.change('# Hi there', 'source')).toBe('dirty')
+    expect(saver.savedContent).toBe('# Hi')
+    expect(saver.hasUnsavedEdits()).toBe(true)
+    jest.advanceTimersByTime(AUTOSAVE_DEBOUNCE_MS)
+    expect(options.write).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Source-view change spends the absorb flag, so a later editor change is an edit (#307)', () => {
+    const { saver } = makeSaver()
+    saver.reset('# Hi', true)
+    saver.change('# Hi there', 'source')
+    expect(saver.change('# Hi there, again')).toBe('dirty')
   })
 
   it('reports a return to the saved text as clean', () => {
@@ -192,5 +211,32 @@ describe('documentWriteOutcome', () => {
       body: '{"error":"no"}',
     })
     await expect(documentWriteOutcome(res(200, { mtime: 4 }))).resolves.toEqual({ kind: 'saved', data: { mtime: 4 } })
+  })
+})
+
+describe('DocumentSaver refusals (#352)', () => {
+  it('calls onRefused with the status and body of a refused write', async () => {
+    const onRefused = jest.fn()
+    const { saver } = makeSaver({
+      write: jest.fn(async (): Promise<DocumentWriteOutcome<Saved>> => ({ kind: 'refused', status: 400, body: '{"error":"Bad mount"}' })),
+      onRefused,
+    })
+    saver.change('v1')
+    expect(await saver.save()).toBe(false)
+    expect(onRefused).toHaveBeenCalledWith({ filePath: 'notes.txt', mtime: 1 }, { status: 400, body: '{"error":"Bad mount"}' })
+  })
+
+  it('calls onRefused with status 0 when the request itself throws', async () => {
+    const onRefused = jest.fn()
+    const { saver } = makeSaver({ write: jest.fn(async () => { throw new Error('offline') }), onRefused })
+    saver.change('v1')
+    expect(await saver.save()).toBe(false)
+    expect(onRefused).toHaveBeenCalledWith(expect.anything(), { status: 0, body: '' })
+  })
+
+  it('refusalMessage returns the server sentence, else the fallback', () => {
+    expect(refusalMessage('{"error":"Nope"}', 'fb')).toBe('Nope')
+    expect(refusalMessage('<html>', 'fb')).toBe('fb')
+    expect(refusalMessage('', 'fb')).toBe('fb')
   })
 })

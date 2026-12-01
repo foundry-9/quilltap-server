@@ -1,0 +1,53 @@
+# Data, background jobs and migrations
+
+Read before changing a schema, writing a migration, adding or changing a background job, writing raw SQL against chat messages, publishing a realtime hint, or touching import, restore, backup or export. Part of the [rules index](README.md); the rules that apply to every task are in [CLAUDE.md](../../../CLAUDE.md).
+
+## Background jobs
+
+All job handlers run in a lazily-forked child process. **The parent (Next.js HTTP) is the only DB writer;** the child reads via a readonly encrypted connection, buffers write payloads in an `AsyncLocalStorage`, and ships them over IPC. The parent partitions writes by target DB (main / mount-index / llm-logs) and commits each in its own transaction, so one partition's failure can't roll back others. **In a handler, treat `getRepositories()` as a proxy: reads pass through, writes buffer — never assume read-your-writes within a single job.** Full mechanics (main-primary autonomous turns, folder-conflict id remapping, the two `AsyncLocalStorage` contexts): [BACKGROUND_JOBS_CHILD.md](../BACKGROUND_JOBS_CHILD.md).
+
+A job that must not be queued twice is enqueued with `enqueueDeduped` (`lib/background-jobs/queue-service.ts`) and a required `absorbs` rule — `'pending'` when the handler reads state at run time (a running job has already read it), `'active'` otherwise — never a hand-rolled find-then-enqueue. The query translator fails loudly: literal text matches use `$contains` / `$startsWith`, not an escaped `$regex`; unknown operators and sort fields throw a `QueryTranslationError`, which `safeQuery` always rethrows. Design of record: [refactor-4-13-queue-and-query-translator.md](../features/complete/refactor-4-13-queue-and-query-translator.md).
+
+**What outranks what in the queue is decided by one table**, `lib/background-jobs/job-lanes.ts`: four lanes (`foreground`, `indexing`, `conversation`, `backfill`), each a stored `background_jobs.priority`, and a default lane for every job type (a total record, so a new job type without a lane is a type error). `newJobRow` (`queue-service.ts`) is the only code that writes a priority, and every insert path — `enqueueJob` and any `createBatch` caller — builds its rows with it. Never pass or write a number. An enqueue may pass `lane` for two reasons only: to **demote** work a scheduled scan, a start-up task or a rebuild queued (`{ lane: 'backfill' }`), or to **pass along** a running job's lane to follow-on work of the same request (`{ lane: laneOfJob(job) }`). Never promote: change the table. `job-lanes-guard.test.ts` fails on a numeric priority outside those two files, a hand-built job row, or a `priority` field on `EnqueueJobOptions`. Design of record: [jobs-4-15-priority-lanes.md](../features/complete/jobs-4-15-priority-lanes.md).
+
+## Realtime hints
+
+**Realtime hints are parent-process only, and never carry data.** `publishRealtime(topic, id?)` (`lib/realtime/bus.ts`) says *what changed*; the client re-reads through the REST API. Publishing from the forked job child is a no-op by design — a child's changes surface from the parent chokepoints (`dispatchInvalidations`, `topicsForCompletedJob`, the activity mirror, the agent-run mirror). **A new polling site is a bug:** publish a topic and gate the interval with `useRealtimeRefetchInterval` / `useRealtimeTopic` so the poll is only the offline fallback. A new `queryKeys` namespace means considering a row in `REALTIME_TOPICS` (`lib/schemas/realtime.types.ts`) and `lib/realtime/topic-map.ts`. Both WebSocket handlers authenticate through `lib/realtime/upgrade-auth.ts` — never hand-roll upgrade auth, and a new handler module needs its own esbuild line in `scripts/build-standalone-overlay.mjs` or it works in dev and vanishes from the tarball. Design of record: [features/complete/realtime-updates.md](../features/complete/realtime-updates.md).
+
+## Data and schema changes
+
+**Data/schema changes:** check whether they must be reflected in `.qtap`/SillyTavern exports, [`qtap-export.schema.json`](../../../public/schemas/qtap-export.schema.json), backups, and/or `migrations/`. Update [DDL.md](../DDL.md) — it must stay current. Files kept only for migrations belong in `migrations/`.
+
+## Writing migrations
+
+Every migration in `migrations/scripts/` (listed in `index.ts`) must satisfy two rules so the startup loading screen can describe it:
+
+1. **A pretty-label entry in [`lib/startup/prettify.ts`](../../../lib/startup/prettify.ts)** (`PRETTY_LABELS`), in the steampunk-Wodehouse voice — terse, present-continuous, about the user's data, not the implementation. Without it the screen leaks the internal migration ID.
+2. **Any loop over a collection calls `reportProgress(...)`** from [`migrations/lib/progress.ts`](../../../migrations/lib/progress.ts) (throttled to ~250 ms, safe every iteration):
+
+   ```ts
+   import { reportProgress } from '../lib/progress';
+   reportProgress(i + 1, items.length, 'items');                              // flat
+   reportProgress([{ current: p + 1, total: projects.length, unit: 'projects' },
+                   { current: f + 1, total: files.length, unit: 'files' }]);   // nested (outer first)
+   ```
+
+   For batched/streaming migrations, count totals upfront with `SELECT COUNT(*)` and pass the running `totalScanned`. Synchronous `db.transaction(...)` can't reach the UI mid-transaction — skipping there is fine.
+
+The commit skill enforces both rules and will block a non-compliant migration.
+
+After adding, removing or renaming a migration, run `npm run build:cli-migrations`. It regenerates the list the npm-installed CLI reads (`packages/quilltap/lib/migrations.generated.js`); `npm run lint` fails while that file is stale.
+
+A migration whose `shouldRun` answers false is **baselined** (settled without running) on a fresh database or when it predates the database's birth release (`migrations/lib/baseline.ts`). If your `false` means "not yet — waiting on a later startup task" rather than "nothing to do", set `skipMeansNotYet: true`. See [migrations/README.md](../../../migrations/README.md#baseline-skipped-migrations-that-can-never-have-work).
+
+## Message search and compressed text columns
+
+**Message search is an index, and the transcript is compressed.** `chat_messages.content` / `opaqueContent` / `description` / `context` are [compressed text columns](../../../lib/database/text-compression.ts): **any raw SQL that reads inside one wraps it in `qt_text()`, and any that writes one goes through the repository or `textToBlob`.** The column type stays `TEXT` — don't "fix" the DDL. Global search is FTS5, not `LIKE`: `lib/database/backends/sqlite/chat-message-fts.ts` is the single source of truth for that DDL, nothing else may spell it, and **nothing outside it writes `chat_messages_fts` / `chat_messages_fts_map`** — three triggers own them (so no write path can bypass the index) and `rebuildChatMessageFtsIndex` is the only bulk writer. The update trigger compares *decoded text*, which is what lets a re-encode pass leave the index untouched. Query translation lives in `lib/database/repositories/fts-query.ts`; the contract (whole words and prefixes, folded diacritics, the exact-scan fallback for punctuation-only queries) is stated in `help/search.md` and must stay true. A query that returns the text must decode it **after** `ORDER BY … LIMIT` — SQLite puts output columns in the sorter, so a `qt_text()` in the outer SELECT decompresses every match (1.2 s vs 86 ms on 142k rows). A table rebuild of `chat_messages` drops the triggers silently; `reconcileChatMessageFts()` heals it at boot. Design of record: [features/complete/chat-message-fts5-and-compression.md](../features/complete/chat-message-fts5-and-compression.md).
+
+## Import and restore
+
+**Import and restore bring rows in through one insert policy and remap ids from one table.** `insertUnderPolicy` (`lib/backup/insert-policy.ts`) owns skip / overwrite / duplicate (overwrite keeps the existing id; duplicate maps to the created row) and returns the outcome the summary counts — never an array length. Every id-bearing field is an entry in `ID_FIELDS` (`lib/backup/id-fields.ts`: target kind, `onMissing` of `keep` / `null` / `drop-row`, never a minted id), applied by `remapEntity` from restore's `remapBackupData` and import's reconcile and message remint; a field some routine rewrites itself is listed with a `bespoke` note. `id-fields-guard.test.ts` walks the exported entities' Zod schemas and fails on an unlisted UUID field — a new id field gets a table entry or an exemption with a reason. Backup and data deletion enumerate owned characters, projects, groups and LLM logs through `lib/backup/owned-rows.ts`, never a hydrated `findAll` (which drops a row whose store is unreadable) or a capped log read. Built-in roleplay templates have fixed ids (`builtInRoleplayTemplateId`). Design of record: [features/complete/refactor-4-13-import-restore-insert-and-remap.md](../features/complete/refactor-4-13-import-restore-insert-and-remap.md).
+
+## Export exclusions
+
+**Excluding files from `.qtap` exports** goes through the one predicate in `lib/export/excluded-files.ts` (`EXPORT_EXCLUDED_FILE_CATEGORIES` / `EXPORT_EXCLUDED_FOLDER_PATHS` / `isFileExcludedFromExport`), used by the writer's file streamer, the export-type id resolver, and the wizard's entity picker. Never hand-roll a category check at a call site — a bundle that escapes one of the three rides inside every export, base64-inflated. Document stores have one exclusion of their own, `docStoreExportExclusion` (same file, applied by the store streamer): theme drafts, `Themes/` in Quilltap General; backups still carry them.

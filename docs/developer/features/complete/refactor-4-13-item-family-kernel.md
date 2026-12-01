@@ -1,12 +1,12 @@
 # Refactor 4.13 — An item-store kernel for the Wardrobe, the Inventory and the Atlas
 
-**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](../refactor-4-13.md). Fixes #186 and settles four points the three families disagree on. See [§9 Outcome](#9-outcome) for what landed and where it departs from the plan.
+**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Part of the [4.13 refactor set](refactor-4-13.md). Fixes #186 and settles four points the three families disagree on. See [§9 Outcome](#9-outcome) for what landed and where it departs from the plan.
 
 Line numbers are from the audit and will drift. Re-locate each site by name before editing.
 
 ## 1. The problem
 
-CLAUDE.md describes the Inventory as "the wardrobe's shape, with its own doors" and the Atlas as "the Inventory's shape without archetypes, kits or equip". The 4.12 [browser-family spec](../refactor-4-12-browser-family.md) shared the route preamble and the client browsers. The server-side storage layer was not shared, and the Atlas (new in the 4.13 cycle) was built by copying the Inventory's.
+CLAUDE.md describes the Inventory as "the wardrobe's shape, with its own doors" and the Atlas as "the Inventory's shape without archetypes, kits or equip". The 4.12 [browser-family spec](refactor-4-12-browser-family.md) shared the route preamble and the client browsers. The server-side storage layer was not shared, and the Atlas (new in the 4.13 cycle) was built by copying the Inventory's.
 
 Measured with names normalised and comments stripped:
 

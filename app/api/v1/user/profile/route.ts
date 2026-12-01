@@ -28,8 +28,9 @@ import {
 // ============================================================================
 
 const updateProfileSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  email: z.email().optional(),
+  // null clears the field: neither is required in a single-user instance.
+  name: z.string().min(1).max(200).nullable().optional(),
+  email: z.email().nullable().optional(),
   image: z.url().optional().or(z.literal('')),
 });
 
@@ -197,10 +198,12 @@ async function handleUpdateProfile(req: NextRequest, { user, repos }: RequestCon
 
   // Email changes should be handled carefully (may require verification)
   if (validatedData.email !== undefined) {
-    const existingUser = await repos.users.findByEmail(validatedData.email);
+    if (validatedData.email !== null) {
+      const existingUser = await repos.users.findByEmail(validatedData.email);
 
-    if (existingUser && existingUser.id !== user.id) {
-      return badRequest('Email already in use');
+      if (existingUser && existingUser.id !== user.id) {
+        return badRequest('Email already in use');
+      }
     }
 
     updateData.email = validatedData.email;

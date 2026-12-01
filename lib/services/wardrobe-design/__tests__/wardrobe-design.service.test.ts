@@ -28,6 +28,8 @@ jest.mock('@/lib/services/chat-message/streaming.service', () => ({
 jest.mock('@/lib/services/agent-loop/one-shot-loop', () => ({
   buildOneShotToolInstructions: jest.fn(() => 'TOOL_INSTRUCTIONS'),
   runOneShotToolLoop: jest.fn(),
+  // The real terminal-frame encoder: these tests read the frame it writes.
+  encodeAgentResultEvent: jest.requireActual('@/lib/services/agent-loop/one-shot-loop').encodeAgentResultEvent,
 }))
 jest.mock('@/lib/tools/web-capabilities', () => ({
   resolveWebCapabilities: jest.fn(),
@@ -205,18 +207,19 @@ describe('runWardrobeInstructionDesign — the slate and the context', () => {
 })
 
 describe('runWardrobeInstructionDesign — the result', () => {
-  it('ends with done: the pieces, the outfit, reused pieces by id, and the notes', async () => {
+  it('ends with agentResult: the pieces, the outfit, reused pieces by id, and the notes', async () => {
     const controller = makeController()
     await runWardrobeInstructionDesign(options(), controller)
 
-    const done = frames(controller).find((f) => f.done)
-    expect(done.proposal.items.map((i: { title: string }) => i.title)).toEqual(['Pencil Skirt'])
-    expect(done.proposal.outfit.title).toBe('Board Meeting')
+    const done = frames(controller).find((f) => f.kind === 'agentResult')
+    const { proposal, reach } = done.result
+    expect(proposal.items.map((i: { title: string }) => i.title)).toEqual(['Pencil Skirt'])
+    expect(proposal.outfit.title).toBe('Board Meeting')
     // 9 names no listed piece and is dropped; 1 is the blazer.
-    expect(done.proposal.reuse).toEqual([{ id: 'item-blazer', title: 'Navy Blazer', types: ['top'] }])
-    expect(done.proposal.notes).toBe('Built round the blazer already on the rail.')
+    expect(proposal.reuse).toEqual([{ id: 'item-blazer', title: 'Navy Blazer', types: ['top'] }])
+    expect(proposal.notes).toBe('Built round the blazer already on the rail.')
     expect(done).toMatchObject({ provider: 'anthropic', modelName: 'claude', toolsExecuted: 4 })
-    expect(done.reach).toMatchObject({ stores: true, webSearch: true, webFetch: true })
+    expect(reach).toMatchObject({ stores: true, webSearch: true, webFetch: true })
   })
 
   it('a revision shows the edited design, with reused ids turned back into numbers', async () => {

@@ -67,7 +67,7 @@ describe('selectGreenRoomLLM', () => {
     const config = buildCheapLLMConfig({
       cheapLLMSettings: {
         strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true, allowCheapFallback: false,
-        embeddingProvider: 'OPENAI', outfitSelectionProfileId: 'smart',
+        outfitSelectionProfileId: 'smart',
       },
     });
     expect(config.outfitSelectionProfileId).toBe('smart');

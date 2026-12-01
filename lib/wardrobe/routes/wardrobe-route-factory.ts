@@ -29,8 +29,10 @@
  *   - no GET provisions a store: a project or group with no store yet, or an
  *     unprovisioned General, lists as empty (`mountPointId: null`).
  *
- * The character collection GET also answers `?scope=group`: the group tier of
- * that character's wearable pool, each item tagged with its group.
+ * The character collection GET also answers `?shared=true`: the character's
+ * whole wearable pool (`loadWearablePool`: own > group > project > General),
+ * each item tagged with the tier it came from. `?projectId=` or `?chatId=`
+ * names the project tier, every store linked to the project, official first.
  *
  * @module lib/wardrobe/routes/wardrobe-route-factory
  */
@@ -43,7 +45,7 @@ import { badRequest, conflict, created, notFound, successResponse } from '@/lib/
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { WardrobeComponentCycleError } from '@/lib/wardrobe/vault-writes';
-import { groupMountsFor, groupOriginMap } from '@/lib/mount-index/reach';
+import { loadWearablePool, resolveOperatorProjectTier } from '@/lib/wardrobe/pool';
 import {
   copyWardrobeItemsSchema,
   createWardrobeSchema,
@@ -231,27 +233,41 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
     return handleFileItems('copy', copyWardrobeItemsSchema.parse(await req.json()), ctx, params);
   }
 
-  /** The character tier's `?scope=group`: the group tier, each item tagged with its group. */
-  async function listGroupTier(req: NextRequest, ctx: RequestContext, location: WardrobeLocation) {
+  /**
+   * The character tier's `?shared=true`: everything the character can reach,
+   * merged on the server by the pool — the browser's character view is
+   * exactly `loadWearablePool`. Without `?includeArchived` it is
+   * `pool.wearable()` (archived items leave each tier before shadowing); with
+   * it, `pool.byId` (the full per-tier lists shadowed as they stand, archived
+   * ones flagged). The project tier is the one the operator looks through
+   * (`resolveOperatorProjectTier`: `?projectId=`, else `?chatId=`'s project).
+   * A read: nothing is provisioned.
+   */
+  async function listCharacterPool(req: NextRequest, ctx: RequestContext, location: WardrobeLocation) {
     const characterId = location.characterId as string;
-    const groups = await groupMountsFor(characterId);
-    const originByMount: Map<string, WardrobeOrigin> = groupOriginMap(groups);
-    // Strongest first in the tier (membership order, first group claims); the
-    // repository shadows later-over-earlier, so read it reversed.
-    const items = await ctx.repos.wardrobe.readSharedTiers(
-      Array.from(originByMount.keys()).reverse(),
-      readIncludeArchived(req),
-      (mp) => originByMount.get(mp)!,
-    );
+    const search = new URL(req.url).searchParams;
+    const includeArchived = readIncludeArchived(req);
+    const project = await resolveOperatorProjectTier(ctx.repos, {
+      projectId: search.get('projectId'),
+      chatId: search.get('chatId'),
+    });
+    const pool = await loadWearablePool(ctx.repos, characterId, project.mountPointIds, {
+      ownOrigin: location.origin,
+      projectOrigin: project.origin,
+    });
+    const items = includeArchived ? Array.from(pool.byId.values()) : pool.wearable();
     const wardrobeItems = await attachWear(items, ctx.repos);
-    logger.debug(`${logTag} Group-tier wardrobe read`, {
+    logger.debug(`${logTag} Merged wardrobe pool read`, {
       characterId,
-      groupCount: groups.length,
-      groupMountCount: originByMount.size,
+      projectId: project.projectId,
+      projectMountCount: project.mountPointIds.length,
+      groupMountCount: pool.tiers.groupMountPointIds.length,
+      includeArchived,
       itemCount: wardrobeItems.length,
+      unread: pool.unread.length,
       context: 'wardrobe',
     });
-    return successResponse({ wardrobeItems });
+    return successResponse({ mountPointId: location.mountPointId, projectId: project.projectId, wardrobeItems });
   }
 
   /**
@@ -330,8 +346,8 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
       if (!probed.ok) return probed.response;
       const { location } = probed;
       if (!location) return successResponse({ mountPointId: null, wardrobeItems: [] });
-      if (scope === 'character' && new URL(req.url).searchParams.get('scope') === 'group') {
-        return listGroupTier(req, ctx, location);
+      if (scope === 'character' && new URL(req.url).searchParams.get('shared') === 'true') {
+        return listCharacterPool(req, ctx, location);
       }
       const wardrobeItems = await serializeWardrobeItems(
         await location.readItems(readIncludeArchived(req)),

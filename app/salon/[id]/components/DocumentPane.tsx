@@ -15,6 +15,8 @@ import { useRef, useState, useCallback, useMemo, useEffect, useLayoutEffect } fr
 import { Icon } from '@/components/ui/icon'
 import { useChatSettingsQuery } from '@/hooks/useChatSettingsQuery'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
+import { useShare } from '@/hooks/useShare'
+import { mimeTypeForName } from '@/lib/folder-browser/preview-kind'
 import DocumentGutter, { type LinePosition } from './DocumentGutter'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
@@ -26,11 +28,6 @@ import { CheckListPlugin } from '@lexical/react/LexicalCheckListPlugin'
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { ListNode, ListItemNode } from '@lexical/list'
-import { LinkNode } from '@lexical/link'
-import { CodeNode, CodeHighlightNode } from '@lexical/code'
-import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
 import YAML from 'yaml'
 import { composerTheme } from '@/components/chat/lexical/theme'
 import { MarkdownBridgePlugin, COMPOSER_TRANSFORMERS } from '@/components/chat/lexical/plugins/MarkdownBridgePlugin'
@@ -38,6 +35,7 @@ import { FormattingCommandPlugin } from '@/components/chat/lexical/plugins/Forma
 import { SmartTypographyPlugin } from '@/components/chat/lexical/plugins/SmartTypographyPlugin'
 import { TextReplacementPlugin } from '@/components/chat/lexical/plugins/TextReplacementPlugin'
 import { CharTypeaheadPlugin } from '@/components/chat/lexical/plugins/CharTypeaheadPlugin'
+import { DocReferenceTypeaheadPlugin } from '@/components/chat/lexical/plugins/DocReferenceTypeaheadPlugin'
 import { EMOJI_PROFILE } from '@/lib/char-insert/profiles/emoji'
 import { UNICODE_PROFILE } from '@/lib/char-insert/profiles/unicode'
 import FormattingToolbar from '@/components/chat/FormattingToolbar'
@@ -50,7 +48,9 @@ import { useWorkspaceTabId } from '@/components/workspace/workspace-tab-context'
 import { activateOnKey } from '@/components/ui/activate-on-key'
 import { CodeEditor, type CodeEditorHandle } from '@/components/code-editor'
 import type { ActiveDocument, DocumentMode, FocusRequest } from '../hooks/useDocumentMode'
-import { documentEditorKind, documentTypeLabel, lineOfText } from './document-editor-kind'
+import type { DocumentChangeOrigin } from '../hooks/document-saver'
+import { documentEditorKind, documentTypeLabel, focusLineInText } from './document-editor-kind'
+import { DOCUMENT_EDITOR_NODES, frontmatterLineCount } from './markdown-source-lines'
 
 interface DocumentPaneProps {
   document: ActiveDocument
@@ -66,7 +66,8 @@ interface DocumentPaneProps {
   baselineContent: string
   getScrollPosition: (filePath: string) => number
   setScrollPosition: (filePath: string, pos: number) => void
-  onContentChange: (content: string) => void
+  /** `origin: 'source'` when the text came from a raw surface, never the rich editor's re-serialization (#307). */
+  onContentChange: (content: string, origin?: DocumentChangeOrigin) => void
   onBlur: () => void
   onFlushSave: () => void
   onToggleFocusMode: () => void
@@ -219,6 +220,7 @@ function FrontmatterTable({ data }: { data: Record<string, unknown> }) {
  */
 function DocumentEditorPlugins({
   content,
+  lineOffset,
   onContentChange,
   baselineContent,
   onChangedLines,
@@ -229,6 +231,8 @@ function DocumentEditorPlugins({
   onFocusProcessed,
 }: {
   content: string
+  /** Lines of the file before `content` (its frontmatter), for doc_focus `line`. */
+  lineOffset: number
   onContentChange: (content: string) => void
   baselineContent: string
   onChangedLines: (lines: Set<number>) => void
@@ -274,6 +278,8 @@ function DocumentEditorPlugins({
           actually commits. One mount per dataset profile. */}
       <CharTypeaheadPlugin profile={EMOJI_PROFILE} />
       <CharTypeaheadPlugin profile={UNICODE_PROFILE} />
+      {/* `#` and part of a file name: a chip referring to another document. */}
+      <DocReferenceTypeaheadPlugin />
       {/* Above TextReplacementPlugin: `.` is a trigger for both, and smart
           typography must resolve `...` before text replacement claims the word
           boundary. Registration order is load-bearing — see the interaction
@@ -288,6 +294,8 @@ function DocumentEditorPlugins({
       {focusRequest !== undefined && onFocusResolved && onFocusProcessed && (
         <DocumentFocusPlugin
           focusRequest={focusRequest ?? null}
+          markdown={content}
+          lineOffset={lineOffset}
           scrollContainerRef={scrollContainerRef}
           onFocusResolved={onFocusResolved}
           onFocusProcessed={onFocusProcessed}
@@ -396,6 +404,13 @@ export default function DocumentPane({
   const [showSource, setShowSource] = useState(false)
   const [editTitle, setEditTitle] = useState(document.displayTitle)
   const { copied: uriCopied, copy: copyUri } = useCopyToClipboard(1200)
+  // Share hands over the text on screen, saved or not, under the file's own
+  // name. Everything this pane edits is text, whatever its extension says.
+  const share = useShare()
+  const shareFilename = document.filePath.split('/').pop() || document.displayTitle
+  const shareMimeType = mimeTypeForName(shareFilename) === 'application/octet-stream'
+    ? 'text/plain'
+    : mimeTypeForName(shareFilename)
   // Gutter state — populated by DocumentChangeTracker plugin
   const [changedLines, setChangedLines] = useState<Set<number>>(new Set())
   const [linePositions, setLinePositions] = useState<LinePosition[]>([])
@@ -454,12 +469,14 @@ export default function DocumentPane({
       })
     }
 
+    // The address a person reads names the store; the id the row records is
+    // the fallback when the name is not known.
     return formatQtapUri({
       scope: 'document_store',
-      mountPoint: document.mountPoint?.trim() || 'self',
+      mountPoint: (document.mountPointName ?? document.mountPoint)?.trim() || 'self',
       path: document.filePath,
     })
-  }, [document.scope, document.mountPoint, document.filePath])
+  }, [document.scope, document.mountPoint, document.mountPointName, document.filePath])
 
   // Stable callbacks for DocumentChangeTracker — avoid re-registering the update listener
   const handleChangedLines = useCallback((lines: Set<number>) => {
@@ -475,7 +492,7 @@ export default function DocumentPane({
     () => ({
       namespace: 'DocumentEditor',
       theme: composerTheme,
-      nodes: [HeadingNode, QuoteNode, ListNode, ListItemNode, LinkNode, CodeNode, CodeHighlightNode, TableNode, TableCellNode, TableRowNode],
+      nodes: [...DOCUMENT_EDITOR_NODES],
       onError: (error: Error) => {
         console.error('[DocumentPane] Editor error:', error)
       },
@@ -517,6 +534,14 @@ export default function DocumentPane({
     onContentChange(`${currentFrontmatterRawBlock}${updatedBody}`)
   }, [currentFrontmatterRawBlock, onContentChange])
 
+  // A raw-text surface (Markdown's Source view, the plain textarea) mounts no
+  // Lexical bridge, so its first change after a reload is the user's own edit
+  // and must not be absorbed as a re-serialization (#307).
+  const handleSourceChange = useCallback(
+    (content: string) => onContentChange(content, 'source'),
+    [onContentChange],
+  )
+
   // Throttled scroll handler — saves position ~100ms after last scroll event
   const handleScroll = useCallback(() => {
     if (scrollThrottleRef.current) return
@@ -557,7 +582,9 @@ export default function DocumentPane({
   // holding the anchor or highlight) without taking the keyboard from the author.
   useEffect(() => {
     if (!codeLanguage || !focusRequest) return
-    const line = focusRequest.line ?? lineOfText(document.content, focusRequest.anchor ?? focusRequest.highlight)
+    // The text match first and `line` only as its fallback, as the tool
+    // describes it and as the Markdown editor resolves it (#309).
+    const line = focusLineInText(document.content, focusRequest)
     if (line) codeEditorRef.current?.revealLine(line, { focus: false })
     onFocusProcessed?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- each request is handled once, against the text as it stands
@@ -675,6 +702,29 @@ export default function DocumentPane({
             </button>
           )}
 
+          {/* Share the text on screen — only where the shell or the browser can */}
+          {share.canShareFile(shareFilename, shareMimeType) && (
+            <button
+              type="button"
+              className="qt-doc-header-button"
+              onClick={(e) =>
+                void share.shareBlob(
+                  {
+                    blob: new Blob([document.content], { type: shareMimeType }),
+                    filename: shareFilename,
+                    mimeType: shareMimeType,
+                    title: document.displayTitle,
+                  },
+                  e.currentTarget,
+                )
+              }
+              title="Share…"
+              aria-label="Share document"
+            >
+              <Icon name="share" className="w-4 h-4" />
+            </button>
+          )}
+
           {/* Delete the underlying file */}
           <button
             type="button"
@@ -720,7 +770,7 @@ export default function DocumentPane({
             roleplayTemplateId={roleplayTemplateId}
             showSource={showSource}
             sourceTextareaRef={sourceTextareaRef}
-            onContentChange={onContentChange}
+            onContentChange={handleSourceChange}
             onToggleSource={toggleSourceMode}
           />
 
@@ -730,7 +780,7 @@ export default function DocumentPane({
               textareaRef={sourceTextareaRef}
               scrollContainerRef={scrollContainerRef}
               content={document.content}
-              onContentChange={onContentChange}
+              onContentChange={handleSourceChange}
               onBlur={onBlur}
               onScroll={handleScroll}
             />
@@ -748,6 +798,7 @@ export default function DocumentPane({
                 )}
                 <DocumentEditorPlugins
                   content={currentBodyContent}
+                  lineOffset={frontmatterLineCount(currentFrontmatterRawBlock)}
                   onContentChange={handleMarkdownBodyChange}
                   baselineContent={baselineBodyContent}
                   onChangedLines={handleChangedLines}
@@ -784,7 +835,7 @@ export default function DocumentPane({
           ariaLabel="Document content"
           scrollContainerRef={scrollContainerRef}
           content={document.content}
-          onContentChange={onContentChange}
+          onContentChange={handleSourceChange}
           onBlur={onBlur}
           onScroll={handleScroll}
         />

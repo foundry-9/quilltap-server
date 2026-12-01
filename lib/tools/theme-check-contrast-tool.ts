@@ -5,7 +5,8 @@
  * `renderContrastCheck`, `lib/themes/assist/render.ts`, measured by the
  * engine's `checkContrast`). Read-only; Calliope's surface only.
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schema is the single source
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schema is the single source
  * of truth: `parameters` is derived via `zodToOpenAISchema(...)` and
  * `validateThemeCheckContrastInput` is a one-line `safeParse(...).success`
  * delegate.

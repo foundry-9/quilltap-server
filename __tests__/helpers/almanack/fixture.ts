@@ -524,7 +524,6 @@ export function makeAlmanackFixture(
       totalEntries: 48_000,
       tokenUsage: { promptTokens: 9_000_000, completionTokens: 1_200_000, totalTokens: 10_200_000 },
       loggingEnabled: true,
-      verboseMode: false,
       retentionDays: 30,
       exactProfileAttribution: true,
       byType: [

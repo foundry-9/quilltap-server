@@ -9,6 +9,8 @@
  *   - #192: memory text search with punctuation, `%` and `_` in the query.
  *   - #194: DEAD jobs are stamped `completedAt` and reaped; a stuck job at its
  *     last attempt goes to DEAD, not FAILED.
+ *   - #394: a full reindex removes superseded embedding jobs rather than
+ *     leaving them DEAD.
  *   - An embedding job's write lands only if the chunk still holds the text
  *     it embedded (a re-render in between must not get the old vector).
  *   - A sort on a field that is not a column throws instead of returning
@@ -90,13 +92,11 @@ describe('finished jobs are reaped (#194)', () => {
     const repo = new BackgroundJobsRepository();
     const exhausted = await newJob(repo, { attempts: 3 });
     const cancelled = await newJob(repo);
-    const superseded = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e1' } });
 
     await repo.markFailed(exhausted.id, 'boom');
     await repo.cancel(cancelled.id);
-    await repo.cancelByType('EMBEDDING_GENERATE');
 
-    for (const id of [exhausted.id, cancelled.id, superseded.id]) {
+    for (const id of [exhausted.id, cancelled.id]) {
       const job = await repo.findById(id);
       expect(job?.status).toBe('DEAD');
       expect(job?.completedAt).toEqual(expect.any(String));
@@ -104,8 +104,28 @@ describe('finished jobs are reaped (#194)', () => {
 
     const future = new Date(Date.now() + 60_000);
     const reaped = await repo.cleanupOldJobsByStatus(future, future);
-    expect(reaped.dead).toBe(3);
+    expect(reaped.dead).toBe(2);
     expect(await repo.findById(exhausted.id)).toBeNull();
+  });
+
+  it('a full reindex removes superseded embedding jobs instead of leaving them DEAD (#394)', async () => {
+    const repo = new BackgroundJobsRepository();
+    const pending = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e1' } });
+    const processing = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e2' } });
+    await repo.update(processing.id, { status: 'PROCESSING' });
+    const finished = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e3' } });
+    await repo.markCompleted(finished.id);
+    const otherType = await newJob(repo);
+
+    const removed = await repo.deleteByTypesAndStatuses(['EMBEDDING_GENERATE'], ['PENDING', 'FAILED', 'PROCESSING']);
+
+    expect(removed).toBe(2);
+    expect(await repo.findById(pending.id)).toBeNull();
+    expect(await repo.findById(processing.id)).toBeNull();
+    expect((await repo.findById(finished.id))?.status).toBe('COMPLETED');
+    expect(await repo.findById(otherType.id)).not.toBeNull();
+    // A still-running handler's late completion is a no-op on the removed row.
+    expect(await repo.markCompleted(processing.id)).toBeNull();
   });
 
   it('a retry is not finished: FAILED with attempts left keeps completedAt null', async () => {

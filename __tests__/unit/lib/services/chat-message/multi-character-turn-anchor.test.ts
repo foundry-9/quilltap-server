@@ -98,7 +98,7 @@ describe('applyMultiCharacterTurnAnchor — prose route', () => {
   it('scopes the anti-chorus rule to the cast and keeps a plain yes to the user a complete turn', () => {
     // An earlier wording banned agreement outright and listed objection second
     // among the reasons to speak, which fed "the probation"
-    // (docs/developer/features/prompt-trust-the-probation.md §8).
+    // (docs/developer/features/complete/prompt-trust-the-probation.md §8).
     expect(GROUP_SCENE_DISCIPLINE).toMatch(/agree-then-add with another character/)
     expect(GROUP_SCENE_DISCIPLINE).toMatch(/a plain yes to the user/)
     const speakLine = GROUP_SCENE_DISCIPLINE.split('\n').find(l => l.startsWith('- Speak to change something'))

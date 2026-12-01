@@ -6,372 +6,128 @@ url: /settings?section=llm-logs
 
 > **[Open this page in Quilltap](/settings?section=llm-logs)**
 
-The LLM Logs tool shows detailed records of all AI model interactions and API calls in your Quilltap system.
+Every time Quilltap asks an AI model for something, it can keep a record of the request and the answer. These records are the LLM logs (LLM means large language model, the kind of AI behind a chat). They let you see exactly what a model was sent and what it replied, which is the best way to work out why a character said something odd, why a request failed, or why a chat is using more tokens than you expected. A token is a small piece of text, roughly three-quarters of a word, and providers charge by the token.
 
-## What Are LLM Logs?
+You can read the logs in two places: the LLM Inspector, a side panel inside a chat, and the **LLM Logs** card in Settings. The **LLM Logging** card in Settings controls whether logs are kept.
 
-LLM Logs record every interaction with Large Language Models (AI providers like OpenAI, Anthropic, etc.). Each log entry contains:
+## What each log records
 
-**For each API call:**
+For each call, a log entry holds:
 
-- Which provider was used (OpenAI, Anthropic, etc.)
-- Which model was called (GPT-4, Claude, etc.)
-- Messages sent to the model
-- Model's response
-- Tokens used (input and output)
-- Estimated cost in USD
-- Timestamp of the call
-- Success or failure status
-- Any error messages
+- When the call was made, and how long it took.
+- The type of call (chat message, memory extraction, image prompt and so on).
+- The provider and model.
+- The messages sent to the model, with each message's role and length, plus the temperature, the maximum tokens and the number of tools offered.
+- The model's reply, or the error if it failed.
+- Token counts (prompt, completion and total), and cache counts when the provider reports them.
 
-**Why this matters:**
+Quilltap logs the calls it makes for a chat, including ones that fail, stall, are stopped by you or are abandoned partway. A refused reply is logged next to the retry that replaced it. The logs also include background work such as memory extraction, summaries, titles and image prompts.
 
-- Troubleshoot AI responses
-- Monitor token usage and costs
-- Track API errors
-- Audit AI interactions
-- Understand conversation flow
+Logs do not show a price. To see estimated cost, turn on the options in the **Token Display** card in **Composer & Display** settings, or see the [Almanack](the-almanack.md), Quilltap's system report, for usage figures.
 
-## The LLM Inspector Panel
+## Open the LLM Inspector in a chat
 
-The **LLM Inspector** is a slide-over panel available directly from the chat view, rather like having a clerk's ledger open beside your writing desk. It shows every LLM interaction associated with a conversation in neat chronological order.
+The LLM Inspector is a panel on the side of the chat that lists every logged call for that conversation, oldest first. Open it in any of these ways:
 
-### Opening the Inspector
+- Click the code icon (**Toggle LLM Inspector**) in the chat toolbar, at the top right.
+- Press **Cmd+Shift+L** on macOS, or **Ctrl+Shift+L** on Windows and Linux.
+- Click **View LLM request/response logs** in the action bar of an assistant message that has logs. The panel opens at that message's entry.
 
-There are three ways to summon the Inspector:
+The toolbar button and the shortcut are available only while **Enable Logging** is on. If logging is off, the panel says "LLM logging is disabled."
 
-1. **Toolbar button** - Click the terminal icon in the chat toolbar (top-right corner, beside the cost summary if enabled)
-2. **Keyboard shortcut** - Press **Cmd+Shift+L** (macOS) or **Ctrl+Shift+L** (Windows/Linux)
-3. **Per-message button** - Click "View LLM logs" on any assistant message that has associated logs; the Inspector will open scrolled directly to that entry
+After each reply, the panel refreshes itself. You can also click the refresh button at its top.
 
-The toolbar button and keyboard shortcut are only available when LLM logging is enabled in the **LLM Logging** card (Settings → Data & Maintenance).
+## Read an entry
 
-### What the Inspector Shows
+Each row in the Inspector shows:
 
-Each entry in the Inspector displays:
+- The time of the call.
+- A small badge for the type of call. Examples are Chat, Tool, Memory, Title, Summary, Compress, Scene, Image and Safety.
+- The provider and model.
+- Tokens as `prompt → completion`.
+- The duration.
+- A chat icon if the call belongs to a message, and a red alert icon if it failed.
 
-- **Timestamp** - When the API call was made
-- **Type badge** - Color-coded by operation type:
-  - **Chat / Tool / Bid** (primary color) - Direct chat messages (including swipe re-rolls, opening greetings and the occasional recovery note), tool continuations, and Storyteller bids
-  - **Memory / Confirm / Consult / Voice** (info blue) - Memory extraction, answer confirmation, Pascal's consultations and voiced announcements
-  - **Title / Summary / Compress / Scene** (secondary) - Background system operations, scene-state tracking among them
-  - **Image** (warning amber) - Picture-making in all its forms: prompt crafting, image description, appearance resolution, the pictures themselves, and wardrobe and inventory portraits
-  - **Safety** (red) - Dangerous content classification
-  - **Wizard / Import / Optimizer** (green) - Character wizard, AI import and the other character workshops
-- **Provider/Model** - Which AI service and model handled the request
-- **Token summary** - Input tokens and output tokens at a glance
-- **Duration** - How long the API call took
-- **Error indicator** - A red icon if the request failed
+Click a row to open it. It has three tabs:
 
-Every call the Salon makes on a conversation's behalf is entered in the ledger — not merely the ones that end happily. A call that fails, stalls, is stopped by your hand, or is abandoned partway is recorded with its error and whatever words had arrived by then, so a refused reply sits right beside the understudy that answered in its place. Each entry carries its token and cache figures wherever the provider reported them.
+- **Request**: provider, model, type, message count, temperature, maximum tokens, number of tools, and each message sent to the model. Long messages are cut after 500 characters; click **Show all** (the button also gives the character count) to see the rest.
+- **Response**: whether the call succeeded, with the error text if it failed, and the model's reply.
+- **Usage**: prompt, completion and total tokens, cache creation and cache read tokens when reported, and the duration.
 
-### Expanding an Entry
+### Filter the Inspector
 
-Click any entry to expand it into a tabbed detail view:
+The drop-down at the top of the panel narrows the list:
 
-- **Request** tab - Provider info, message count, temperature, max tokens, tool count, and a summary of each message sent to the model
-- **Response** tab - Success/error status and content preview (with full content if verbose logging is enabled)
-- **Usage** tab - Token breakdown (prompt, completion, total), cache usage if applicable, and timing information
+- **All**: every entry.
+- **Chat Messages**: the replies and their tool continuations.
+- **Storyteller Rounds**: bids and every other call in a Storyteller round.
+- **Memory**: memory extraction.
+- **System Ops**: titles, summaries, context compression and scene tracking.
+- **Image**: image prompts, descriptions, appearance, the images themselves, and wardrobe, inventory and atlas pictures.
+- **Safety**: dangerous-content classification.
+- **Other**: everything else, such as answer confirmation, Pascal's consultations, voiced lines and the character workshops.
 
-### Filtering Entries
+## Read logs from Settings
 
-Use the filter dropdown in the Inspector header to narrow down what you see:
+1. Open **Settings** and choose the **Data & Maintenance** group.
+2. Open the **LLM Logs** card.
 
-- **All** - Every log entry
-- **Chat Messages** - Direct chat and tool continuation calls
-- **Storyteller Rounds** - Bids, and every call a Storyteller round ran
-- **Memory** - Memory extraction operations
-- **System Ops** - Title generation, summarization, context compression, scene-state tracking
-- **Image** - Image-related operations, the pictures themselves included
-- **Safety** - Dangerous content classification
-- **Other** - Everything the named filters do not claim (answer confirmation, Pascal's consultations, voiced announcements, the character workshops), so no entry is reachable only through **All**
+The card lists the 20 most recent calls across all chats and background work, newest first. Each row shows the type, the provider and model, the time, the token total and the duration. Click a row to open its full detail. **Refresh** reloads the list. The card has no search or filter, so for older entries or a specific chat use the Inspector.
 
-### Live Updates
+A character's own page also has an **LLM Logs** section in its history area that shows the 10 most recent calls for that character.
 
-After you send a message and receive a response, the Inspector automatically refreshes to include the new log entries. You can also click the refresh button in the header at any time.
+## Turn logging on or off, and keep fewer logs
 
-## Accessing LLM Logs from Settings
+Open **Settings**, choose **Data & Maintenance**, and open the **LLM Logging** card. The heading inside the card reads **LLM Request Logging**.
 
-**Go to the Data & Maintenance group of Settings** (`/settings?section=llm-logs`) and expand the **LLM Logs** card.
+- **Enable Logging**. On by default. When it is off, nothing new is recorded and the Inspector button disappears.
+- **Log Retention**. 30 days by default, and greyed out while logging is off. Logs older than this are deleted automatically. Enter 0 to keep logs forever, or any number up to 365 (higher numbers are set to 365). The value is saved when you leave the field or press Enter. An empty or non-numeric entry is ignored and the old value returns.
 
-The card shows:
+The automatic cleanup of LLM logs runs only while logging is on and retention is above 0. The same cleanup also removes old lines from [the Log](the-log.md), the characters' shared book, using the same number of days. That part runs even when LLM logging is off, as long as retention is above 0.
 
-- List of recent LLM logs (typically last 20 calls)
-- Most recent logs at the top
-- Quick overview of provider and model
-- Timestamp of each call
-- Status indicator (success/error)
+Logs are stored on your own computer in a separate database file, `quilltap-llm-logs.db`, so heavy logging cannot damage your main data. They are included in backups.
 
-## Understanding Log Information
+## Use logs to troubleshoot
 
-### For Each Log Entry
+### A reply looks wrong
 
-**Provider**
+1. Open the Inspector and find the call, using the time and the **Chat** badge. The **View LLM request/response logs** button on the message takes you straight to it.
+2. On **Request**, read the messages that were sent. Check the system prompt, the history, and what the character was told.
+3. On **Response**, see exactly what came back.
 
-- The AI service that was called
-- Examples: OpenAI, Anthropic, Google, etc.
-- Indicates which API was used
+Common causes are a missing instruction, an old message still in the history, or a reply cut off by the maximum token limit.
 
-**Model**
+### A call failed
 
-- Specific model name used
-- Examples: GPT-4, GPT-3.5-turbo, Claude-3-opus, etc.
-- Different models have different capabilities and costs
+Entries with a red icon failed. Open **Response** to read the provider's error. Frequent ones:
 
-**Timestamp**
+- **Rate limit**: too many requests too quickly. Wait and try again.
+- **Invalid API key or authentication error**: test the key. See [API Keys](api-keys-settings.md).
+- **Model not found or not available**: the profile names a model your account cannot use.
+- **Context too long**: the chat plus the reply exceed the model's limit. Start a new chat or let Quilltap compress older messages.
+- **Network error**: Quilltap could not reach the provider.
 
-- When the API call was made
-- Shows date and time
-- Helps identify when issues occurred
+### Costs are higher than expected
 
-**Tokens Used**
+1. Look at the **Usage** tab of the biggest calls. A long prompt on every turn is the usual cause, because the whole conversation history is sent each time.
+2. Look at the **Memory**, **Summary** and **Image** entries. Background tasks add up. A cheaper model for them helps. See [Chat Settings — The Staff Behind the Scenes](chat-settings-ai-services.md).
+3. Compare with your provider's billing page, which is the authoritative record of what you were charged.
 
-- Input tokens: Tokens sent to the model
-- Output tokens: Tokens in the model's response
-- Displayed as "Input: X | Output: Y"
+Cache read tokens are normally billed at a lower rate than ordinary prompt tokens, so a high cache count is good news.
 
-**Estimated Cost**
+## Common questions
 
-- Cost in USD for this single API call
-- Based on provider's pricing
-- Helps track expenses
+**The Inspector button is missing.** Logging is off. Turn on **Enable Logging** in the **LLM Logging** card. Only calls made after that are recorded.
 
-**Status**
+**A message has no "View LLM request/response logs" button.** No log is attached to it. It may be older than your retention period, or logging was off at the time.
 
-- **Success** - API call completed normally
-- **Error** - API call failed
-- **Partial** - Call succeeded but with warnings
+**Older logs are gone.** The retention period deleted them. Raise **Log Retention** or set it to 0.
 
-### Viewing Detailed Logs
+**Do logs contain my private conversations?** Yes. They hold your prompts and the model's replies. They stay on your computer and in your backups. Before sharing a log or a backup with anyone, check what is in it.
 
-**Click on a log entry** to see full details:
+**Can I delete logs?** Lower the retention period and the next cleanup removes them.
 
-- Complete prompt/messages sent to model
-- Full response from model
-- Token breakdown
-- Error details (if failed)
-- API response metadata
-- Latency/timing information
-
-**Details view allows:**
-
-- Reading full conversation with model
-- Understanding what model was asked
-- Seeing exactly what model responded with
-- Reviewing error messages
-- Checking token counts
-
-## Using Logs for Troubleshooting
-
-### When AI Response Seems Wrong
-
-1. **Open the LLM Inspector** from the chat toolbar
-2. **Find the relevant log entry** (by timestamp and type badge)
-3. **Expand it** to view full details
-4. **Check what was sent to model** - Was the prompt correct?
-5. **Review model's response** - What exactly did it return?
-6. **Identify the issue:**
-   - Was prompt clear?
-   - Did model misunderstand?
-   - Was model constrained by token limit?
-   - Did system prompt affect response?
-
-### When API Calls Fail
-
-1. **Look for entries with error indicators** (red circle icon)
-2. **Expand to view details**
-3. **Read error message** from provider
-4. **Common errors:**
-   - **Rate limit exceeded:** Too many calls too fast
-   - **Invalid API key:** Authentication failed
-   - **Model not available:** Model is disabled or restricted
-   - **Context too long:** Message exceeded token limit
-   - **Network error:** Connection issue
-
-### When Costs Are Higher Than Expected
-
-1. **Check token counts** in the Usage tab
-2. **Identify heavy-token-usage calls**
-3. **Look for patterns** - What types of calls use most tokens?
-4. **Review message history** - Long conversations use more tokens
-5. **Consider switching to cheaper model** if high costs are an issue
-
-## Monitoring Token Usage
-
-### Understanding Tokens
-
-**Tokens** are the basic units that AI models process:
-
-- Roughly 4 characters = 1 token
-- Large documents = many tokens
-- Cost is charged per token
-
-**Token usage breakdown:**
-
-- **Input tokens:** What you send to the model (higher count = more cost)
-- **Output tokens:** What model sends back (often more expensive per token)
-
-**Estimating tokens:**
-
-- 1 word ≈ 1.3 tokens
-- 100 characters ≈ 25 tokens
-- English text ≈ 1 token per 4 characters
-
-### Tracking Costs
-
-**Each log shows estimated cost:**
-
-- Cost per API call
-- Based on provider's token pricing
-- Different models have different rates
-- Add up costs to track total spending
-
-**Tips for cost management:**
-
-- Monitor which models use most tokens
-- Consider using cheaper models for simple tasks
-- Keep prompts concise
-- Delete old chat histories to avoid reprocessing
-
-## Log Retention & Storage
-
-**How long logs are kept:**
-
-- Configurable in Settings → Data & Maintenance → LLM Logging (default: 30 days)
-- Older logs are automatically cleaned up, and so are lines in [the Log](the-log.md) (the characters' shared book, kept in the same database), even when LLM logging is switched off
-- Set retention to 0 for indefinite storage
-- The number is put into effect when you leave the field or press Enter, not with every keystroke, so typing "60" over "30" does not briefly ask for six days. A field left empty, or holding something that is not a number, is quietly restored to its previous value rather than taken as 0 — a blank is not a request to keep everything forever. Values above 365 are trimmed to 365.
-
-**Log storage:**
-
-- Logs stored in a separate SQLite database (`quilltap-llm-logs.db`)
-- Isolated from your main data for performance
-- Gracefully degrades if the log database has issues
-
-## Filtering and Searching Logs
-
-**In the Inspector panel, you can:**
-
-- Filter by category (Chat, Memory, System, Image, Safety, Other)
-- See entry counts for the current filter
-- Refresh to see latest entries
-- Scroll to specific message-linked entries
-
-**In the Settings page, you can:**
-
-- View recent logs across all chats
-- Filter by provider or model
-- Sort by timestamp
-
-## Common Patterns in Logs
-
-**Successful conversation:**
-
-- Multiple logs with success status
-- Increasing token counts (longer history)
-- Consistent model usage
-- Costs accumulate with each call
-
-**Error pattern:**
-
-- Failed logs grouped together
-- Same error repeated
-- Often rate limit or authentication errors
-- May indicate API issue
-
-**Model switching:**
-
-- Different models used over time
-- Cost variations between models
-- Token efficiency differences
-- Provider changes
-
-## Privacy & Security
-
-**What's in logs:**
-
-- AI prompts and responses
-- May contain user input data
-- Chat message content
-- System instructions
-
-**Log security:**
-
-- Logs are server-side (not exposed to client logs)
-- Only accessible to you and admins
-- Not transmitted elsewhere
-- Encrypted in transit and at rest
-
-**Viewing logs safely:**
-
-- Only you can access your logs
-- Support team can view with permission
-- Logs are kept confidential
-- You can request log deletion
-
-## Troubleshooting
-
-**Can't see my logs**
-
-- Refresh the page
-- Very recent calls may not appear immediately
-- Old logs may be archived
-- Contact support if missing logs
-
-**Inspector button not visible**
-
-- LLM logging may be disabled in Settings → Data & Maintenance → LLM Logging
-- Enable it in Settings → Data & Maintenance → LLM Logging
-
-**Log seems incomplete**
-
-- Some logs are truncated for display
-- Click to expand and view full details
-- Enable "Verbose Mode" in the LLM Logging card for complete message content
-
-**Wrong information in log**
-
-- Logs record exactly what was sent/received
-- Review original request
-- Check if issue is with model response
-- Contact support if data corruption suspected
-
-**Cost tracking seems off**
-
-- Verify token counts are accurate
-- Check if multiple API calls were made
-- Compare with provider's billing
-- Contact support for cost verification
-
-## Best Practices
-
-**Regular Review:**
-
-- Check logs periodically for patterns
-- Monitor token usage trends
-- Track cost over time
-- Identify problematic queries
-
-**Troubleshooting:**
-
-- Always check logs when issues occur
-- Full details help identify problems
-- Share relevant logs with support
-- Compare successful vs. failed patterns
-
-**Cost Management:**
-
-- Review high-cost calls regularly
-- Identify which tasks use most tokens
-- Consider model optimization
-- Plan for capacity needs
-
-**Monitoring:**
-
-- Watch for error patterns
-- Alert on rate limit errors
-- Track model changes
-- Document API changes
+**Token counts look different from my provider's.** Quilltap records the counts the provider reports. Some providers do not report them for every call, so an entry may show no usage.
 
 ## In-Chat Navigation
 
@@ -379,8 +135,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=llm-logs")`
 
-## Related Topics
+## Related Pages
 
-- [System Tools](system-tools.md) - Overview of all system tools
-- [Connection Profiles](connection-profiles.md) - Configuring AI providers
-- [System Tools](system-tools.md) - Overview of all system tools
+- [System Tools](system-tools.md) — overview of the Data & Maintenance group
+- [Connection Profiles](connection-profiles.md) — the models these logs describe
+- [The Almanack](the-almanack.md) — the system report
+- [The Log](the-log.md) — the characters' shared book, pruned by the same cleanup
+- [Chat Settings](chat-settings.md) — token display options

@@ -28,12 +28,16 @@ import { Icon } from '@/components/ui/icon'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { SegmentedRadioGroup, segmentedButtonClass } from '@/components/ui/SegmentedRadioGroup'
 import { useCustomToolDestinations } from './use-custom-tool-destinations'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
+import { WORKBENCH_AGENT_RUN_SCOPE } from '@/lib/agent-runs/types'
 import {
   displayTitle,
   isInventoryRef,
   isStateRef,
   scanPlaceholders,
   type CustomToolParameter,
+  type FileEffectStore,
+  type LlmResearchReach,
 } from '@/lib/pascal/custom-tool.types'
 import type {
   CustomToolAuditResult,
@@ -471,6 +475,8 @@ export function ProvingBench({ draft, valid, onMatched, vantage: sharedVantage, 
             <Icon name="play" className="w-3.5 h-3.5" />
             {rollMutation.isPending ? 'Rolling…' : 'Roll'}
           </button>
+          {/* A live consult that researches shows its lookups while the roll is out. */}
+          {rollMutation.isPending && oracle.mode === 'live' && <AgentRunLog scope={WORKBENCH_AGENT_RUN_SCOPE} />}
           {rollMutation.isError && (
             <p className="text-xs qt-text-destructive">{extractErrorMessage(rollMutation.error)}</p>
           )}
@@ -490,7 +496,7 @@ export function ProvingBench({ draft, valid, onMatched, vantage: sharedVantage, 
           it rolls as nobody in particular.
         </p>
         <SegmentedRadioGroup
-          className="flex rounded overflow-hidden border w-fit"
+          className="flex rounded overflow-hidden border qt-border-default w-fit"
           ariaLabel="Fact sheet mode"
           options={[
             { value: 'character', label: 'Pick a character' },
@@ -708,7 +714,7 @@ export function ProvingBench({ draft, valid, onMatched, vantage: sharedVantage, 
             This tool consults a model mid-run. Script its answer here, or spend a real consult on a single roll.
           </p>
           <SegmentedRadioGroup
-            className="flex rounded overflow-hidden border w-fit"
+            className="flex rounded overflow-hidden border qt-border-default w-fit"
             ariaLabel="Oracle mode"
             options={[
               { value: 'scripted', label: 'Scripted answer' },
@@ -742,8 +748,17 @@ export function ProvingBench({ draft, valid, onMatched, vantage: sharedVantage, 
           )}
           {oracle.mode === 'live' && (
             <p className="text-xs qt-text-secondary">
-              Each roll pays for one real consult through the cheap-model machinery. The audit never goes live — it
-              deals its hands against the scripted answer, or silence.
+              {draft.llmResearch === 'none'
+                ? 'Each roll pays for one real consult through the cheap-model machinery.'
+                : 'Each roll pays for one real consult on the Brahma inline model, lookups and all, and may take some minutes about it.'}{' '}
+              The audit never goes live — it deals its hands against the scripted answer, or silence.
+            </p>
+          )}
+          {oracle.mode === 'live' && draft.llmResearch !== 'none' && (
+            <p className="text-xs qt-text-secondary">
+              This consult is researched, and a bench trial has no conversation for the researcher to read.
+              {draft.llmResearch === 'chat' &&
+                ' On this chat’s stores it searches what the character in the chair may read — with nobody in the chair, it comes back empty-handed and the run shows your error line.'}
             </p>
           )}
         </section>
@@ -879,6 +894,19 @@ function stateToken(state: string | undefined): 'success' | 'warning' | 'error' 
   }
 }
 
+/** A researched consult's reach, as the consult line names it. */
+const RESEARCH_REACH_LABEL: Record<LlmResearchReach, string> = {
+  chat: 'in this chat’s stores',
+  instance: 'across the instance',
+}
+
+/** A filing's store, as the effects list names it. */
+const FILE_STORE_LABEL: Record<FileEffectStore, string> = {
+  project: 'the project',
+  character: 'the character’s vault',
+  general: 'Quilltap General',
+}
+
 /**
  * A faithful miniature of the Salon's Pascal bubble — state accent, the
  * heading paragraph over its own message block (the chip label as heading when
@@ -918,8 +946,18 @@ function MiniPascalBubble({
       </p>
       {roll.llm && (
         <p className="text-xs qt-text-secondary font-mono">
-          consult {roll.llm.ok ? 'answered' : `failed (${roll.llm.reason ?? 'no reason recorded'})`}:{' '}
+          consult {roll.llm.ok ? 'answered' : `failed (${roll.llm.reason ?? 'no reason recorded'})`}
+          {roll.llm.research &&
+            ` · researched ${RESEARCH_REACH_LABEL[roll.llm.research.reach]}, ${roll.llm.research.toolsExecuted} tool call${
+              roll.llm.research.toolsExecuted === 1 ? '' : 's'
+            }`}
+          :{' '}
           {JSON.stringify(roll.llm.output)}
+        </p>
+      )}
+      {!roll.llm && roll.llmSkipped && (
+        <p className="text-xs qt-text-secondary font-mono">
+          consult not posed: nothing in this outcome reads its answer
         </p>
       )}
       {roll.effects && roll.effects.length > 0 && (
@@ -943,6 +981,11 @@ function MiniPascalBubble({
             ) : 'log' in effect ? (
               <p key={effect.index}>
                 → log: {JSON.stringify(effect.log)} <em>(would write)</em>
+              </p>
+            ) : 'file' in effect ? (
+              <p key={effect.index}>
+                → file into {FILE_STORE_LABEL[effect.file.store]} / {effect.file.folder}:{' '}
+                {JSON.stringify(effect.file.title)} <em>(would file)</em>
               </p>
             ) : (
               <p key={effect.index}>

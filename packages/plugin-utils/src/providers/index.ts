@@ -1,17 +1,16 @@
 /**
- * Provider Base Classes
+ * Provider Helpers
  *
- * Reusable base classes for building LLM provider plugins.
- * External plugins can extend these classes to create custom providers
- * with minimal boilerplate.
+ * Building blocks every provider plugin can use whatever SDK or transport it
+ * speaks: profile-parameter forwarding, leading-system-message collapsing and
+ * per-request budgets. Nothing here imports a third-party package.
+ *
+ * The OpenAI-compatible base class is deliberately not re-exported from this
+ * entry or from the package root — it imports the OpenAI SDK, and lives at
+ * `@quilltap/plugin-utils/openai-compatible`.
  *
  * @packageDocumentation
  */
-
-export {
-  OpenAICompatibleProvider,
-  type OpenAICompatibleProviderConfig,
-} from './openai-compatible';
 
 export {
   applyProfileParameters,

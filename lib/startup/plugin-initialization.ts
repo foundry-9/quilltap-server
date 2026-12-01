@@ -9,6 +9,7 @@
 import { logger } from '@/lib/logger';
 import { scanPlugins, isPluginCompatible, validatePluginSecurity } from '@/lib/plugins/manifest-loader';
 import { pluginRegistry } from '@/lib/plugins/registry';
+import { applyStoredPluginEnablement } from '@/lib/plugins/enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from '@/lib/plugins/route-loader';
 import { initializeProviderRegistry } from '@/lib/plugins/provider-registry';
 import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
@@ -19,8 +20,7 @@ import { initializeSystemPromptRegistry, systemPromptRegistry } from '@/lib/plug
 import type { ToolPlugin } from '@/lib/plugins/interfaces/tool-plugin';
 import type { SearchProviderPlugin } from '@/lib/plugins/interfaces/search-provider-plugin';
 import type { ModerationProviderPlugin } from '@/lib/plugins/interfaces/moderation-provider-plugin';
-import { injectPluginLoggerFactory, clearPluginLoggerFactory } from '@/lib/plugins/plugin-logger-bridge';
-import { __injectQuilltapVersion, __clearQuilltapVersion } from '@quilltap/plugin-utils';
+import { provideHostServicesToPlugins, withdrawHostServicesFromPlugins } from '@/lib/plugins/host-services';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import packageJson from '@/package.json';
 import { join } from 'node:path';
@@ -215,13 +215,11 @@ async function performInitialization(): Promise<PluginInitializationResult> {
   };
 
   try {
-    // Inject the logger factory before loading any plugins
-    // This allows plugins using @quilltap/plugin-utils to have their
-    // logs routed through Quilltap's core logging system
-    injectPluginLoggerFactory();
-
-    // Inject the app version so plugins can identify themselves in API calls
-    __injectQuilltapVersion(packageJson.version);
+    // Provide the host's services before loading any plugin: the logger that
+    // routes plugin logs into Quilltap's own log, and the app version plugins
+    // use to identify themselves in API calls. A plugin creates its logger at
+    // module load, so this has to come first.
+    provideHostServicesToPlugins();
 
     // Scan for plugins
     const scanResult = await scanPlugins();
@@ -268,6 +266,9 @@ async function performInitialization(): Promise<PluginInitializationResult> {
 
       validatedPlugins.push(plugin);
     }
+
+    // The operator's saved on/off choices win over each manifest's default.
+    await applyStoredPluginEnablement(validatedPlugins);
 
     // Initialize registry with validated plugins
     await pluginRegistry.initialize({
@@ -618,9 +619,8 @@ export function resetPluginSystem(): void {
   searchProviderRegistry.reset();
   // Reset system prompt registry
   systemPromptRegistry.reset();
-  // Clear the plugin logger factory and version injection
-  clearPluginLoggerFactory();
-  __clearQuilltapVersion();
+  // Withdraw the host services (plugin logger and app version)
+  withdrawHostServicesFromPlugins();
 }
 
 /**

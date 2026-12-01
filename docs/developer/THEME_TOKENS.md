@@ -45,7 +45,7 @@ The semantic colour pairs every component derives from: surfaces, text, actions,
 | `--theme-info` | color | `hsl(210 75% 44.5%)` | `hsl(210 70% 58%)` |  | standard | Info |
 | `--theme-info-foreground` | color | `hsl(0 0% 100%)` | `hsl(225 18% 9%)` |  | standard | Info foreground |
 | `--theme-border` | color | `hsl(225 10% 87%)` | `hsl(225 12% 20%)` |  | standard | Border. Borders & inputs |
-| `--theme-input` | color | `hsl(225 10% 57.5%)` | `hsl(225 12% 43.5%)` |  | standard | Input |
+| `--theme-input` | color | `hsl(225 10% 57.5%)` | `hsl(225 12% 45.5%)` |  | standard | Input |
 | `--theme-ring` | color | `hsl(225 65% 48%)` | `hsl(225 55% 60%)` |  | standard | Ring |
 | `--theme-chat-user` | color | `hsl(225 62% 50%)` | `hsl(225 60% 56%)` |  | standard | Chat user. Chat - user bubble matches primary hue |
 | `--theme-chat-user-foreground` | color | `hsl(0 0% 100%)` |  |  | standard | Chat user foreground |

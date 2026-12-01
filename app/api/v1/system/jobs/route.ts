@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
 import { BackgroundJobTypeEnum } from '@/lib/schemas/types';
+import { JOB_LANES } from '@/lib/background-jobs/job-lanes';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { created, serverError } from '@/lib/api/responses';
@@ -85,7 +86,7 @@ const CreateJobSchema = z
   .object({
     type: BackgroundJobTypeEnum,
     payload: z.record(z.string(), z.unknown(), { error: 'Payload is required and must be an object' }),
-    priority: z.number().int().optional(),
+    lane: z.enum(JOB_LANES).optional(),
     maxAttempts: z.number().int().min(1).max(20).optional(),
   })
   .strict();
@@ -96,20 +97,20 @@ const CreateJobSchema = z
  * Body: {
  *   type: BackgroundJobType,
  *   payload: object,
- *   priority?: integer,
+ *   lane?: 'foreground' | 'indexing' | 'conversation' | 'backfill',  (default: by job type)
  *   maxAttempts?: integer 1–20
  * }
  */
 export const POST = createContextHandler(async (req: NextRequest, { user }: RequestContext) => {
   // A malformed body is the middleware's 400.
-  const { type, payload, priority, maxAttempts } = CreateJobSchema.parse(await req.json());
+  const { type, payload, lane, maxAttempts } = CreateJobSchema.parse(await req.json());
 
   logger.info('[System Jobs v1] Creating job', { userId: user.id, type });
 
   ensureProcessorRunning();
 
   // `enqueueJob` is typed per job; this endpoint takes any type by design.
-  const jobId = await enqueueJob(user.id, type, payload as never, { priority, maxAttempts });
+  const jobId = await enqueueJob(user.id, type, payload as never, { lane, maxAttempts });
 
   return created({ jobId, message: 'Job created successfully' });
 });

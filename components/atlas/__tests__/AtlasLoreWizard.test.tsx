@@ -110,9 +110,9 @@ describe('AtlasLoreWizard', () => {
   it('POSTs the subject, target and profile, shows the draft, and hands it to the editor', async () => {
     const bodies = installFetch([
       [
-        { toolsDetected: 1, toolNames: ['search'], toolArguments: [{ query: 'convertible' }] },
-        { toolResult: { index: 0, success: true } },
-        { done: true, draft: DRAFT, structured: true },
+        { kind: 'toolsDetected', names: ['search'], arguments: [{ query: 'convertible' }] },
+        { kind: 'toolResult', index: 0, name: 'search', success: true },
+        { kind: 'agentResult', result: { draft: DRAFT, structured: true } },
       ],
     ])
     const { onDraft } = renderWizard()
@@ -135,8 +135,8 @@ describe('AtlasLoreWizard', () => {
 
   it('Revise re-POSTs with the prior draft and the instruction', async () => {
     const bodies = installFetch([
-      [{ done: true, draft: DRAFT, structured: true }],
-      [{ done: true, draft: { ...DRAFT, knowledge: 'Shorter.' }, structured: true }],
+      [{ kind: 'agentResult', result: { draft: DRAFT, structured: true } }],
+      [{ kind: 'agentResult', result: { draft: { ...DRAFT, knowledge: 'Shorter.' }, structured: true } }],
     ])
     renderWizard()
     fireEvent.change(screen.getByLabelText('What shall Brahma write up?'), { target: { value: 'the Convertible' } })
@@ -150,7 +150,7 @@ describe('AtlasLoreWizard', () => {
   })
 
   it('an error lands back on the inputs', async () => {
-    installFetch([[{ error: 'No model would answer.' }]])
+    installFetch([[{ kind: 'error', message: 'No model would answer.', errorType: 'x', details: '' }]])
     renderWizard()
     fireEvent.change(screen.getByLabelText('What shall Brahma write up?'), { target: { value: 'the Convertible' } })
     fireEvent.click(screen.getByRole('button', { name: 'Draft the entry' }))
@@ -159,7 +159,7 @@ describe('AtlasLoreWizard', () => {
   })
 
   it('an unstructured answer is flagged', async () => {
-    installFetch([[{ done: true, draft: { name: 'the Convertible', aliases: [], graphicPrompt: null, knowledge: 'prose' }, structured: false }]])
+    installFetch([[{ kind: 'agentResult', result: { draft: { name: 'the Convertible', aliases: [], graphicPrompt: null, knowledge: 'prose' }, structured: false } }]])
     renderWizard()
     fireEvent.change(screen.getByLabelText('What shall Brahma write up?'), { target: { value: 'the Convertible' } })
     fireEvent.click(screen.getByRole('button', { name: 'Draft the entry' }))

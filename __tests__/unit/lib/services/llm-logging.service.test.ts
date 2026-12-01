@@ -62,7 +62,6 @@ describe('llm-logging.service', () => {
       mockRepos.chatSettings.findByUserId.mockResolvedValue({
         llmLoggingSettings: {
           enabled: true,
-          verboseMode: true,
           retentionDays: 14,
         },
       })
@@ -71,7 +70,6 @@ describe('llm-logging.service', () => {
 
       expect(result).toEqual({
         enabled: true,
-        verboseMode: true,
         retentionDays: 14,
       })
     })
@@ -80,7 +78,6 @@ describe('llm-logging.service', () => {
       mockRepos.chatSettings.findByUserId.mockResolvedValue({
         llmLoggingSettings: {
           enabled: false,
-          verboseMode: false,
           retentionDays: 7,
         },
       })
@@ -97,7 +94,6 @@ describe('llm-logging.service', () => {
 
       expect(result).toEqual({
         enabled: true,
-        verboseMode: false,
         retentionDays: 30,
       })
     })
@@ -118,7 +114,7 @@ describe('llm-logging.service', () => {
 
     it('accounts the call even when logging is off', async () => {
       mockRepos.chatSettings.findByUserId.mockResolvedValue({
-        llmLoggingSettings: { enabled: false, verboseMode: false, retentionDays: 30 },
+        llmLoggingSettings: { enabled: false, retentionDays: 30 },
       })
       const result = await logLLMCall(call)
       expect(result).toBeNull()
@@ -138,7 +134,6 @@ describe('llm-logging.service', () => {
       mockRepos.chatSettings.findByUserId.mockResolvedValue({
         llmLoggingSettings: {
           enabled: true,
-          verboseMode: false,
           retentionDays: 30,
         },
       })
@@ -220,7 +215,6 @@ describe('llm-logging.service', () => {
       mockRepos.chatSettings.findByUserId.mockResolvedValue({
         llmLoggingSettings: {
           enabled: false,
-          verboseMode: false,
           retentionDays: 30,
         },
       })

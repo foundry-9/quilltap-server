@@ -180,7 +180,7 @@ describe('resolveRespondingParticipant — first-responder selection', () => {
   })
 })
 
-describe('getRoleplayTemplate — project/user default precedence', () => {
+describe('getRoleplayTemplate — the chat\'s own template only', () => {
   const TEMPLATES: Record<string, { systemPrompt: string }> = {
     'tpl-chat': { systemPrompt: 'chat-own template' },
     'tpl-project': { systemPrompt: 'project default template' },
@@ -207,59 +207,38 @@ describe('getRoleplayTemplate — project/user default precedence', () => {
     ...overrides,
   } as unknown as ChatMetadataBase)
 
-  it("uses the chat's own template and never inherits", async () => {
+  it("uses the chat's own template", async () => {
     const { repos, update, projectsFindById } = buildTemplateRepos({ defaultRoleplayTemplateId: 'tpl-project' })
     const chat = chatWith({ roleplayTemplateId: 'tpl-chat', projectId: 'proj-1' })
 
-    const result = await getRoleplayTemplate(repos, chat, { defaultRoleplayTemplateId: 'tpl-user' })
+    const result = await getRoleplayTemplate(repos, chat)
 
     expect(result).toEqual({ systemPrompt: 'chat-own template' })
     expect(projectsFindById).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
   })
 
-  it('prefers the project default over the user default for a null-template project chat and auto-saves it', async () => {
-    const { repos, update } = buildTemplateRepos({ defaultRoleplayTemplateId: 'tpl-project' })
+  it('treats a null template as "No Template": no project or global default is inherited or saved (#368)', async () => {
+    const { repos, update, projectsFindById } = buildTemplateRepos({ defaultRoleplayTemplateId: 'tpl-project' })
     const chat = chatWith({ roleplayTemplateId: null, projectId: 'proj-1' })
 
-    const result = await getRoleplayTemplate(repos, chat, { defaultRoleplayTemplateId: 'tpl-user' })
+    const result = await getRoleplayTemplate(repos, chat)
 
-    expect(result).toEqual({ systemPrompt: 'project default template' })
-    expect(update).toHaveBeenCalledWith('chat-1', { roleplayTemplateId: 'tpl-project' })
-  })
-
-  it('falls back to the user default when the project has no default', async () => {
-    const { repos, update } = buildTemplateRepos({ defaultRoleplayTemplateId: null })
-    const chat = chatWith({ roleplayTemplateId: null, projectId: 'proj-1' })
-
-    const result = await getRoleplayTemplate(repos, chat, { defaultRoleplayTemplateId: 'tpl-user' })
-
-    expect(result).toEqual({ systemPrompt: 'user default template' })
-    expect(update).toHaveBeenCalledWith('chat-1', { roleplayTemplateId: 'tpl-user' })
-  })
-
-  it('uses the user default for a non-project chat without any project lookup', async () => {
-    const { repos, projectsFindById, update } = buildTemplateRepos(null)
-    const chat = chatWith({ roleplayTemplateId: null, projectId: null })
-
-    const result = await getRoleplayTemplate(repos, chat, { defaultRoleplayTemplateId: 'tpl-user' })
-
-    expect(result).toEqual({ systemPrompt: 'user default template' })
+    expect(result).toBeNull()
     expect(projectsFindById).not.toHaveBeenCalled()
-    expect(update).toHaveBeenCalledWith('chat-1', { roleplayTemplateId: 'tpl-user' })
+    expect(update).not.toHaveBeenCalled()
   })
 
-  it('returns null when neither the project nor the user has a default', async () => {
-    const { repos, update } = buildTemplateRepos({ defaultRoleplayTemplateId: null })
-    const chat = chatWith({ roleplayTemplateId: null, projectId: 'proj-1' })
+  it('returns null when the chat points at a template that no longer exists', async () => {
+    const { repos, update } = buildTemplateRepos(null)
+    const chat = chatWith({ roleplayTemplateId: 'tpl-gone' })
 
-    const result = await getRoleplayTemplate(repos, chat, null)
+    const result = await getRoleplayTemplate(repos, chat)
 
     expect(result).toBeNull()
     expect(update).not.toHaveBeenCalled()
   })
 })
-
 
 describe('loadAllParticipantData', () => {
   it('loads the whole present cast in one batched read', async () => {

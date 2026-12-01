@@ -34,6 +34,7 @@ import {
 import { startDispatcher, stopDispatcher, dispatcherWake, getDispatcherSnapshot, handleChildJobResult } from './job-dispatcher';
 import { dispatchHostRpc } from './host-rpc-dispatcher';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
+import { applyChildAgentRun, resetChildAgentRuns } from '@/lib/agent-runs/registry';
 
 const log = logger.child({ module: 'jobs:processor-host' });
 
@@ -179,6 +180,8 @@ function spawnChild(): ChildProcess {
     // Any activity spans the child had open die with it. Zero the mirror or a
     // crash mid-generation pins a chip above zero until the server restarts.
     resetChildActivity();
+    // Likewise the tool loops it was reporting: their logs end with it.
+    resetChildAgentRuns();
     const wasShuttingDown = state.shuttingDown;
     state.child = null;
     if (wasShuttingDown) return;
@@ -242,6 +245,11 @@ function handleChildMessage(raw: unknown): void {
       // embedding, an image the handler generates itself) mirrored up so the
       // toolbar chips cover it too.
       applyChildActivityDelta(msg);
+      break;
+    case 'agent-run':
+      // A tool loop inside a job handler (an autonomous room's Carina
+      // answerer, a researched consult) mirrored up so its log can be read.
+      applyChildAgentRun(msg);
       break;
     case 'host-rpc':
       dispatchHostRpc(msg)

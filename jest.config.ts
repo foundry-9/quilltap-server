@@ -59,6 +59,13 @@ const config: Config = {
     // plugins.
     '^@quilltap/plugin-utils$': '<rootDir>/packages/plugin-utils/src/index.ts',
     '^@quilltap/plugin-utils/(.*)$': '<rootDir>/packages/plugin-utils/src/$1',
+    // plugin-types too, and for a second reason: the host, plugin-utils and the
+    // plugins must all see the *same* copy. Left to node resolution, each
+    // importer finds whichever published copy sits nearest it, so the host
+    // contract in `common/host-services.ts` would be tested against three
+    // different releases at once.
+    '^@quilltap/plugin-types$': '<rootDir>/packages/plugin-types/src/index.ts',
+    '^@quilltap/plugin-types/(.*)$': '<rootDir>/packages/plugin-types/src/$1',
     '^openid-client$': '<rootDir>/__mocks__/openid-client.ts',
     '^@openrouter/sdk$': '<rootDir>/__mocks__/@openrouter/sdk.ts',
     '^better-sqlite3$': '<rootDir>/__mocks__/better-sqlite3.ts',

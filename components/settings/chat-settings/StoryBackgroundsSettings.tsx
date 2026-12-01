@@ -62,7 +62,7 @@ export function StoryBackgroundsSettings({
           </label>
           <p className="qt-text-small">
             Choose which image generation profile to use for creating story backgrounds.
-            If not set, will use the character&apos;s image profile or your default profile.
+            A chat&apos;s own image profile is used first. If neither that nor this is set, the project&apos;s default image profile is used, then your default profile.
           </p>
           <select
             id={`${id}-image-profile`}

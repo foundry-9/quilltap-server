@@ -23,7 +23,7 @@
  * scans every exported string and every frame output for the name.
  *
  * Pure and client-safe: no logger, no repositories, no `@/lib` imports.
- * Design of record: `docs/developer/features/deus-ex-machina.md`.
+ * Design of record: `docs/developer/features/complete/deus-ex-machina.md`.
  *
  * @module lib/chat/established-fact
  */

@@ -11,9 +11,9 @@
  * `![alt](images/avatar.webp)` resolvable against `/api/v1/mount-points/:id/blobs/`.
  *
  * Text documents (Markdown/txt/JSON/JSONL) live in `doc_mount_documents`, not
- * `doc_mount_blobs`, so GET and DELETE fall back to the documents table when
- * no blob matches — callers hit a single URL scheme regardless of where the
- * bytes actually live.
+ * `doc_mount_blobs`, so GET falls back to the documents table when no blob
+ * matches, and DELETE removes whichever the path holds through the document
+ * core — callers hit a single URL scheme regardless of where the bytes live.
  */
 
 import type { NextRequest } from 'next/server';
@@ -24,7 +24,7 @@ import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
-import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';
+import { deleteDocument } from '@/lib/documents/core';
 import type { DocMountDocument } from '@/lib/schemas/mount-index.types';
 
 type Params = { id: string; path: string[] };
@@ -105,25 +105,26 @@ export const GET = createContextParamsHandler<Params>(
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, { user }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
     try {
       const relativePath = joinPath(path);
-      const deleted = await repos.docMountBlobs.deleteByMountPointAndPath(id, relativePath);
-      if (deleted) {
-        logger.info('[Mount Points v1] Deleted blob', {
-          mountPointId: id,
-          relativePath,
-          userId: user.id,
-        });
-        return successResponse({ success: true });
+      // Blob or text document, the link at this path leaves through the
+      // document core's one delete: its chunks, a hard-link group of one, and
+      // the content row once no other link holds it, then the store event.
+      // This route only ever addresses database-held bytes.
+      const outcome = await deleteDocument({
+        absolutePath: '',
+        scope: 'document_store',
+        mountPointId: id,
+        mountType: 'database',
+        basePath: '',
+        relativePath,
+      });
+      if (outcome !== 'deleted') {
+        logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath, outcome });
+        return notFound('Blob');
       }
-
-      // Text documents live in doc_mount_documents with a matching
-      // doc_mount_files index row and chunks; deleteDatabaseDocument cleans
-      // all three up and emits the store event.
-      const docDeleted = await deleteDatabaseDocument(id, relativePath);
-      if (!docDeleted) return notFound('Blob');
-      logger.info('[Mount Points v1] Deleted document', {
+      logger.info('[Mount Points v1] Deleted blob', {
         mountPointId: id,
         relativePath,
         userId: user.id,

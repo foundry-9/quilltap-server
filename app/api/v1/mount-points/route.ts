@@ -2,7 +2,11 @@
  * Mount Points API v1 - Collection Endpoint
  *
  * GET /api/v1/mount-points - List all mount points
+ * GET /api/v1/mount-points?action=stray-files - Count files found loose in the files directory
+ * GET /api/v1/mount-points?action=search-files&q=… - Find documents by file name or path (the composer's `#` menu)
  * POST /api/v1/mount-points - Create a new mount point
+ * POST /api/v1/mount-points?action=semantic-search - Search document chunks by meaning
+ * POST /api/v1/mount-points?action=settle-stray-files - File the loose files into the Uploads store, or discard them
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -15,6 +19,13 @@ import { attachMountPoint } from '@/lib/mount-index/watcher';
 import { checkBasePathAvailability } from '@/lib/mount-index/base-path-availability';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
+import {
+  searchDocumentFiles,
+  DOCUMENT_FILE_SEARCH_DEFAULT_LIMIT,
+  DOCUMENT_FILE_SEARCH_MAX_LIMIT,
+} from '@/lib/mount-index/document-file-search';
+import { getUserUploadsMountPointId } from '@/lib/instance-settings';
+import { settleStrayFiles, surveyStrayFiles } from '@/lib/files/stray-files';
 import {
   generateEmbeddingForUser,
   EmbeddingDimensionMismatchError,
@@ -45,7 +56,18 @@ const createMountPointSchema = z.object({
 // GET Handler
 // ============================================================================
 
-export const GET = createContextHandler(async (req: NextRequest, { user, repos }) => {
+export const GET = createContextHandler(async (req: NextRequest, ctx) =>
+  dispatchAction(
+    req,
+    {
+      'stray-files': () => handleStrayFilesSurvey(ctx),
+      'search-files': () => handleSearchFiles(req),
+    },
+    () => handleListMountPoints(ctx)
+  )
+);
+
+async function handleListMountPoints({ repos }: RequestContext): Promise<NextResponse> {
   try {
 
     const mountPoints = await repos.docMountPoints.findAll();
@@ -60,18 +82,102 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
       ? await repos.docMountChunks.countEmbeddedByMountPointIds(mountPointIds)
       : new Map<string, number>();
 
+    // The Files page and the attachment picker's General source browse the
+    // Quilltap Uploads store; the list says which row it is so neither has
+    // to find it by name.
+    const uploadsMountPointId = await getUserUploadsMountPointId();
+
     // Enrich mount points with embedded chunk count
     const enriched = mountPoints.map(mp => ({
       ...mp,
       embeddedChunkCount: embeddedCountMap.get(mp.id) || 0,
+      isUploadsStore: mp.id === uploadsMountPointId,
     }));
+
+    logger.debug('[Mount Points v1] Listed mount points', {
+      count: enriched.length,
+      hasUploadsStore: enriched.some(mp => mp.isUploadsStore),
+    });
 
     return successResponse({ mountPoints: enriched });
   } catch (error) {
     logger.error('[Mount Points v1] Error fetching mount points', {}, error instanceof Error ? error : undefined);
     return serverError('Failed to fetch mount points');
   }
+}
+
+// ============================================================================
+// File search by name and path (the composer's `#` document menu)
+// ============================================================================
+
+const searchFilesQuerySchema = z.object({
+  q: z.string().trim().min(1, 'q is required'),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(DOCUMENT_FILE_SEARCH_MAX_LIMIT)
+    .optional()
+    .default(DOCUMENT_FILE_SEARCH_DEFAULT_LIMIT),
+  mountPointIds: z
+    .string()
+    .optional()
+    .transform((value) => (value ? value.split(',').map((id) => id.trim()).filter(Boolean) : undefined)),
 });
+
+async function handleSearchFiles(req: NextRequest): Promise<NextResponse> {
+  const params = req.nextUrl.searchParams;
+  const parsed = searchFilesQuerySchema.safeParse({
+    q: params.get('q') ?? '',
+    limit: params.get('limit') ?? undefined,
+    mountPointIds: params.get('mountPointIds') ?? undefined,
+  });
+  if (!parsed.success) {
+    return badRequest(parsed.error.issues[0]?.message ?? 'Invalid search parameters');
+  }
+  const { q, limit, mountPointIds } = parsed.data;
+
+  try {
+    const results = await searchDocumentFiles(q, { limit, mountPointIds });
+    logger.debug('[Mount Points v1] Searched files by name and path', {
+      queryLength: q.length,
+      limit,
+      mountPointIds: mountPointIds?.length ?? null,
+      results: results.length,
+    });
+    return successResponse({ results });
+  } catch (error) {
+    logger.error('[Mount Points v1] Error searching files by name', {}, error instanceof Error ? error : undefined);
+    return serverError('Failed to search files');
+  }
+}
+
+// ============================================================================
+// Stray files (loose in the files directory, in no store)
+// ============================================================================
+
+const settleStrayFilesSchema = z.object({
+  mode: z.enum(['file', 'discard']),
+}).strict();
+
+async function handleStrayFilesSurvey({ user, repos }: RequestContext): Promise<NextResponse> {
+  try {
+    return successResponse(await surveyStrayFiles(repos, user.id));
+  } catch (error) {
+    logger.error('[Mount Points v1] Error surveying stray files', {}, error instanceof Error ? error : undefined);
+    return serverError('Failed to survey stray files');
+  }
+}
+
+async function handleSettleStrayFiles(req: NextRequest, { user, repos }: RequestContext): Promise<NextResponse> {
+  const { mode } = settleStrayFilesSchema.parse(await req.json());
+  try {
+    return successResponse(await settleStrayFiles(repos, user.id, mode));
+  } catch (error) {
+    logger.error('[Mount Points v1] Error settling stray files', { mode }, error instanceof Error ? error : undefined);
+    return serverError('Failed to settle stray files');
+  }
+}
 
 // ============================================================================
 // POST Handler
@@ -152,7 +258,10 @@ async function handleSemanticSearch(req: NextRequest, userId: string) {
 export const POST = createContextHandler(async (req: NextRequest, ctx) =>
   dispatchAction(
     req,
-    { 'semantic-search': () => handleSemanticSearch(req, ctx.user.id) },
+    {
+      'semantic-search': () => handleSemanticSearch(req, ctx.user.id),
+      'settle-stray-files': () => handleSettleStrayFiles(req, ctx),
+    },
     () => handleCreateMountPoint(req, ctx)
   )
 );

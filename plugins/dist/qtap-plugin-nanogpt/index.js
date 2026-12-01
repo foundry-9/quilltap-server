@@ -71,6 +71,510 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 
+// node_modules/@quilltap/plugin-types/dist/index.mjs
+var HOST_SERVICE_GLOBALS = {
+  createLogger: "__quilltap_logger_factory",
+  appVersion: "__quilltap_app_version"
+};
+var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
+function hostGlobals() {
+  return globalThis;
+}
+function readHostServices() {
+  const globals = hostGlobals();
+  const services = {};
+  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
+  if (typeof createLogger === "function") {
+    services.createLogger = createLogger;
+  }
+  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
+  if (typeof appVersion === "string") {
+    services.appVersion = appVersion;
+  }
+  return services;
+}
+
+// node_modules/@quilltap/plugin-utils/dist/index.mjs
+var import_fs = require("fs");
+function parseOpenAIToolCalls(response) {
+  const toolCalls = [];
+  try {
+    const resp = response;
+    let toolCallsArray = resp?.tool_calls;
+    if (!toolCallsArray) {
+      toolCallsArray = resp?.toolCalls;
+    }
+    if (!toolCallsArray) {
+      const choices = resp?.choices;
+      toolCallsArray = choices?.[0]?.message?.tool_calls || choices?.[0]?.message?.toolCalls;
+    }
+    if (!toolCallsArray) {
+      const choices = resp?.choices;
+      toolCallsArray = choices?.[0]?.delta?.tool_calls || choices?.[0]?.delta?.toolCalls;
+    }
+    if (toolCallsArray && Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {
+      for (const toolCall of toolCallsArray) {
+        const tc = toolCall;
+        if (tc.type === "function" && tc.function) {
+          const argsStr = tc.function.arguments || "{}";
+          const trimmed = argsStr.trim();
+          if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+            continue;
+          }
+          try {
+            toolCalls.push({
+              name: tc.function.name,
+              arguments: JSON.parse(argsStr),
+              callId: tc.id || void 0
+            });
+          } catch {
+            continue;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error("[plugin-utils] Error parsing OpenAI tool calls:", error);
+  }
+  return toolCalls;
+}
+function getCoreLoggerFactory() {
+  return readHostServices().createLogger ?? null;
+}
+function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
+  const levels = ["debug", "info", "warn", "error"];
+  const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
+  const formatContext = (context) => {
+    const merged = { ...baseContext, ...context };
+    const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
+    return entries ? ` ${entries}` : "";
+  };
+  const logger7 = {
+    debug: (message, context) => {
+      if (shouldLog("debug")) {
+        console.debug(`[${prefix}] ${message}${formatContext(context)}`);
+      }
+    },
+    info: (message, context) => {
+      if (shouldLog("info")) {
+        console.info(`[${prefix}] ${message}${formatContext(context)}`);
+      }
+    },
+    warn: (message, context) => {
+      if (shouldLog("warn")) {
+        console.warn(`[${prefix}] ${message}${formatContext(context)}`);
+      }
+    },
+    error: (message, context, error) => {
+      if (shouldLog("error")) {
+        console.error(
+          `[${prefix}] ${message}${formatContext(context)}`,
+          error ? `
+${error.stack || error.message}` : ""
+        );
+      }
+    },
+    child: (additionalContext) => {
+      return createConsoleLoggerWithChild(prefix, minLevel, {
+        ...baseContext,
+        ...additionalContext
+      });
+    }
+  };
+  return logger7;
+}
+function createPluginLogger(pluginName, minLevel = "debug") {
+  const coreFactory = getCoreLoggerFactory();
+  if (coreFactory) {
+    return coreFactory(pluginName);
+  }
+  return createConsoleLoggerWithChild(pluginName, minLevel);
+}
+var rewriteLogger = createPluginLogger("host-rewrite");
+function getQuilltapVersion() {
+  return readHostServices().appVersion ?? "unknown";
+}
+function getQuilltapUserAgent() {
+  return `Quilltap/${getQuilltapVersion()}`;
+}
+
+// image-loras.ts
+var logger = createPluginLogger("qtap-plugin-nanogpt");
+var INDEXED_SCALE = { min: 0, max: 4, default: 1, step: 0.1 };
+var NANOGPT_LORA_FAMILIES = [
+  // ---- indexed: lora_url_N / lora_scale_N ---------------------------------
+  {
+    prefix: "flux-2-dev-lora",
+    dialect: "indexed",
+    support: { maxLoras: 4, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+  },
+  {
+    prefix: "flux-2-klein-4b",
+    dialect: "indexed",
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+  },
+  {
+    prefix: "flux-2-klein-9b",
+    dialect: "indexed",
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+  },
+  {
+    prefix: "wavespeed-ai/flux-2-klein-base-4b",
+    dialect: "indexed",
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+  },
+  {
+    prefix: "wavespeed-ai/flux-2-klein-base-9b",
+    dialect: "indexed",
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+  },
+  {
+    prefix: "z-image-turbo-lora",
+    dialect: "indexed",
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+  },
+  {
+    prefix: "wavespeed-ai/krea-v2/turbo-lora",
+    dialect: "indexed",
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+  },
+  // ---- weights: lora_weights / lora_scale / hf_api_token ------------------
+  {
+    prefix: "pruna-ai/p-image/text-to-image-lora",
+    dialect: "weights",
+    support: {
+      maxLoras: 1,
+      scale: { min: 0, max: 4, default: 0.5, step: 0.05 },
+      sourceKinds: ["url", "hf-repo"],
+      supportsPrivateWeightsToken: true
+    }
+  },
+  {
+    prefix: "pruna-ai/p-image/edit-lora",
+    dialect: "weights",
+    support: {
+      maxLoras: 1,
+      scale: { min: 0, max: 4, default: 1, step: 0.05 },
+      sourceKinds: ["url", "hf-repo"],
+      supportsPrivateWeightsToken: true
+    }
+  },
+  // ---- url: lora_url / lora_strength / lora_preset ------------------------
+  {
+    prefix: "flux-lora",
+    dialect: "url",
+    support: {
+      maxLoras: 1,
+      // fal's lora_strength floor is 0.1, not 0 — a zero would be rejected
+      // rather than read as "no adapter".
+      scale: { min: 0.1, max: 4, default: 1, step: 0.1 },
+      sourceKinds: ["url", "hf-repo"]
+    }
+  }
+];
+function matchLoraFamily(model) {
+  if (!model) return void 0;
+  return NANOGPT_LORA_FAMILIES.filter((family) => model === family.prefix || model.startsWith(family.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+}
+var NANOGPT_PASSTHROUGH_KEYS = [
+  "num_inference_steps",
+  "guidance_scale",
+  "steps",
+  "strength"
+];
+function applyPassthroughParameters(body, profileParameters) {
+  if (!profileParameters) return [];
+  const attached = [];
+  for (const key of NANOGPT_PASSTHROUGH_KEYS) {
+    const value = profileParameters[key];
+    if (value === void 0 || value === null || value === "") continue;
+    body[key] = value;
+    attached.push(key);
+  }
+  return attached;
+}
+function applyLoras(body, model, loras, profileParameters) {
+  const family = matchLoraFamily(model);
+  const requested = loras ?? [];
+  if (!family) {
+    if (requested.length > 0) {
+      logger.warn("LoRA family unknown for this model; dropping the adapters rather than guessing a dialect", {
+        context: "NanoGPTImageProvider.applyLoras",
+        model,
+        dropped: requested.map((l) => l.source)
+      });
+      return { keys: [], dropped: requested.map((l) => l.source), dialect: null };
+    }
+    return { keys: [], dropped: [], dialect: null };
+  }
+  const max = family.support.maxLoras;
+  const kept = requested.slice(0, max);
+  const dropped = requested.slice(max).map((l) => l.source);
+  if (dropped.length > 0) {
+    logger.warn("Capping the LoRA list to this model's limit", {
+      context: "NanoGPTImageProvider.applyLoras",
+      model,
+      dialect: family.dialect,
+      maxLoras: max,
+      kept: kept.map((l) => l.source),
+      dropped
+    });
+  }
+  const keys = [];
+  if (family.dialect === "indexed") {
+    kept.forEach((lora, index) => {
+      const urlKey = `lora_url_${index + 1}`;
+      body[urlKey] = lora.source;
+      keys.push(urlKey);
+      if (lora.scale !== void 0) {
+        const scaleKey = `lora_scale_${index + 1}`;
+        body[scaleKey] = lora.scale;
+        keys.push(scaleKey);
+      }
+    });
+  } else if (family.dialect === "weights") {
+    if (kept.length > 0) {
+      body.lora_weights = kept[0].source;
+      keys.push("lora_weights");
+      if (kept[0].scale !== void 0) {
+        body.lora_scale = kept[0].scale;
+        keys.push("lora_scale");
+      }
+      const token = profileParameters?.hf_api_token;
+      if (typeof token === "string" && token.length > 0) {
+        body.hf_api_token = token;
+        keys.push("hf_api_token");
+      }
+    }
+  } else {
+    if (kept.length > 0) {
+      body.lora_url = kept[0].source;
+      keys.push("lora_url");
+      if (kept[0].scale !== void 0) {
+        body.lora_strength = kept[0].scale;
+        keys.push("lora_strength");
+      }
+    }
+    const preset = profileParameters?.lora_preset;
+    if (typeof preset === "string" && preset.length > 0) {
+      body.lora_preset = preset;
+      keys.push("lora_preset");
+    }
+  }
+  return { keys, dropped, dialect: family.dialect };
+}
+
+// models.ts
+var NANOGPT_BASE_URL = "https://nano-gpt.com/api/v1";
+var STATIC_MODELS = [
+  {
+    id: "auto-model",
+    name: "Auto Model (NanoGPT routing)",
+    contextWindow: 131072,
+    maxOutputTokens: 16384,
+    supportsImages: false,
+    supportsTools: true
+  },
+  {
+    id: "auto-model-basic",
+    name: "Auto Model \u2014 Basic",
+    contextWindow: 131072,
+    maxOutputTokens: 16384,
+    supportsImages: false,
+    supportsTools: true
+  },
+  {
+    id: "auto-model-premium",
+    name: "Auto Model \u2014 Premium",
+    contextWindow: 131072,
+    maxOutputTokens: 16384,
+    supportsImages: false,
+    supportsTools: true
+  },
+  {
+    id: "openai/gpt-5.2",
+    name: "GPT-5.2 (via NanoGPT)",
+    contextWindow: 128e3,
+    maxOutputTokens: 16384,
+    supportsImages: false,
+    supportsTools: true
+  },
+  {
+    id: "openai/gpt-5-mini",
+    name: "GPT-5 Mini (via NanoGPT)",
+    contextWindow: 128e3,
+    maxOutputTokens: 16384,
+    supportsImages: false,
+    supportsTools: true
+  },
+  {
+    id: "openai/gpt-5-nano",
+    name: "GPT-5 Nano (via NanoGPT)",
+    contextWindow: 128e3,
+    maxOutputTokens: 16384,
+    supportsImages: false,
+    supportsTools: true
+  },
+  {
+    id: "anthropic/claude-sonnet-5",
+    name: "Claude Sonnet 5 (via NanoGPT)",
+    contextWindow: 2e5,
+    maxOutputTokens: 64e3,
+    supportsImages: false,
+    supportsTools: true
+  },
+  // NanoGPT's `:thinking` model-id suffix selects a model's reasoning
+  // variant, which reasons without being asked. `thinksByDefault` tells the
+  // host so, keeping the multi-character `[Name]` prefill off such a profile
+  // (bug 85's lesson). Only catalogued ids get this habit — an uncatalogued
+  // `X:thinking` pick relies on the profile's explicit Reasoning Effort
+  // option instead, which always outranks the habit.
+  {
+    id: "anthropic/claude-sonnet-5:thinking",
+    name: "Claude Sonnet 5 \u2014 Thinking (via NanoGPT)",
+    contextWindow: 2e5,
+    maxOutputTokens: 64e3,
+    supportsImages: false,
+    supportsTools: true,
+    supportsThinking: true,
+    thinksByDefault: true
+  },
+  {
+    id: "google/gemini-3.1-pro-preview",
+    name: "Gemini 3.1 Pro Preview (via NanoGPT)",
+    contextWindow: 1048576,
+    maxOutputTokens: 65536,
+    supportsImages: false,
+    supportsTools: true
+  },
+  {
+    id: "moonshotai/kimi-k3",
+    name: "Kimi K3 (via NanoGPT)",
+    contextWindow: 262144,
+    maxOutputTokens: 32768,
+    supportsImages: false,
+    supportsTools: true
+  }
+];
+var STATIC_MODEL_IDS = STATIC_MODELS.map((m) => m.id);
+var FLAGSHIP_IMAGE_MODELS = [
+  { id: "hidream", name: "HiDream (NanoGPT default)" },
+  { id: "flux-2-flash", name: "FLUX.2 Flash" },
+  { id: "flux-2-dev", name: "FLUX.2 Dev" },
+  { id: "flux-2-pro", name: "FLUX.2 Pro" },
+  { id: "recraft-v3", name: "Recraft V3" },
+  { id: "gpt-image-1.5", name: "GPT Image 1.5" }
+];
+var LORA_FAMILY_NAMES = {
+  "flux-2-dev-lora": "FLUX.2 Dev LoRA",
+  "flux-2-klein-4b": "FLUX.2 Klein 4B",
+  "flux-2-klein-9b": "FLUX.2 Klein 9B",
+  "wavespeed-ai/flux-2-klein-base-4b": "FLUX.2 Klein Base 4B (WaveSpeed)",
+  "wavespeed-ai/flux-2-klein-base-9b": "FLUX.2 Klein Base 9B (WaveSpeed)",
+  "z-image-turbo-lora": "Z-Image Turbo LoRA",
+  "wavespeed-ai/krea-v2/turbo-lora": "Krea V2 Turbo LoRA (WaveSpeed)",
+  "pruna-ai/p-image/text-to-image-lora": "Pruna P-Image LoRA (text to image)",
+  "pruna-ai/p-image/edit-lora": "Pruna P-Image LoRA (edit)",
+  "flux-lora": "FLUX LoRA (fal)"
+};
+var STATIC_IMAGE_MODELS = [
+  ...FLAGSHIP_IMAGE_MODELS,
+  ...NANOGPT_LORA_FAMILIES.map((family) => ({
+    id: family.prefix,
+    name: LORA_FAMILY_NAMES[family.prefix] ?? family.prefix,
+    description: `Takes up to ${family.support.maxLoras} LoRA ${family.support.maxLoras === 1 ? "adapter" : "adapters"}.`,
+    loraSupport: family.support
+  }))
+];
+var STATIC_IMAGE_MODEL_IDS = STATIC_IMAGE_MODELS.map((m) => m.id);
+var STATIC_EMBEDDING_MODELS = [
+  {
+    id: "text-embedding-3-small",
+    name: "Text Embedding 3 Small",
+    dimensions: 1536,
+    description: "OpenAI, routed through NanoGPT. Cost-effective default; supports dimension reduction."
+  },
+  {
+    id: "text-embedding-3-large",
+    name: "Text Embedding 3 Large",
+    dimensions: 3072,
+    description: "OpenAI, routed through NanoGPT. Highest accuracy; supports dimension reduction."
+  },
+  {
+    id: "BAAI/bge-m3",
+    name: "BGE-M3",
+    dimensions: 1024,
+    description: "Multilingual BAAI model with an 8K-token input window."
+  },
+  {
+    id: "jina-embeddings-v3",
+    name: "Jina Embeddings v3",
+    dimensions: 1024,
+    description: "Multilingual Jina model with an 8K-token input window."
+  },
+  {
+    id: "Qwen/Qwen3-Embedding-0.6B",
+    name: "Qwen3 Embedding 0.6B",
+    dimensions: 1024,
+    description: "Compact Qwen3 embedder with an 8K-token input window."
+  },
+  {
+    id: "qwen/qwen3-embedding-8b",
+    name: "Qwen3 Embedding 8B",
+    dimensions: 4096,
+    description: "Large Qwen3 embedder with a 32K-token input window."
+  },
+  {
+    id: "gemini-embedding-001",
+    name: "Gemini Embedding 001",
+    dimensions: 3072,
+    description: "Google embedding model routed through NanoGPT."
+  }
+];
+
+// model-catalog.ts
+var logger2 = createPluginLogger("qtap-plugin-nanogpt");
+function positiveNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
+}
+function flag(value) {
+  return typeof value === "boolean" ? value : void 0;
+}
+function mapNanoGPTEntry(entry) {
+  const caps = entry.capabilities ?? void 0;
+  return {
+    id: entry.id,
+    name: entry.name || entry.id,
+    description: entry.description || void 0,
+    contextWindow: positiveNumber(entry.context_length),
+    maxOutputTokens: positiveNumber(entry.max_output_tokens),
+    supportsImages: flag(caps?.vision),
+    supportsTools: flag(caps?.tool_calling),
+    supportsThinking: flag(caps?.reasoning)
+  };
+}
+async function fetchNanoGPTModelCatalog(apiKey) {
+  const headers = { "User-Agent": getQuilltapUserAgent() };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const response = await fetch(`${NANOGPT_BASE_URL}/models?detailed=true`, { headers });
+  if (!response.ok) {
+    throw new Error(`NanoGPT model catalog request failed: HTTP ${response.status}`);
+  }
+  const payload = await response.json();
+  if (!Array.isArray(payload.data)) {
+    throw new Error("NanoGPT model catalog response had no data array");
+  }
+  const entries = payload.data.filter(
+    (entry) => typeof entry?.id === "string" && entry.available !== false
+  );
+  logger2.debug("Fetched NanoGPT model catalog", {
+    context: "fetchNanoGPTModelCatalog",
+    total: payload.data.length,
+    available: entries.length
+  });
+  return entries.map(mapNanoGPTEntry);
+}
+
 // node_modules/openai/internal/tslib.mjs
 function __classPrivateFieldSet(receiver, state2, value, kind, f) {
   if (kind === "m")
@@ -1474,7 +1978,7 @@ function addRequestID(value, response) {
 }
 
 // node_modules/openai/version.mjs
-var VERSION = "7.65.0";
+var VERSION = "7.66.0";
 
 // node_modules/openai/internal/detect-platform.mjs
 var isRunningInBrowser = () => {
@@ -2501,7 +3005,7 @@ var WorkloadIdentityAuth = class _WorkloadIdentityAuth {
     });
     if (!response.ok) {
       const errorText = await response.text();
-      let body2 = void 0;
+      let body2;
       try {
         body2 = JSON.parse(errorText);
       } catch {
@@ -17989,6 +18493,12 @@ function resolveResourceRequestOptions81(options, buildOptions) {
 var OutputItems = class extends APIResource {
   /**
    * Get an evaluation run output item by ID.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   retrieve(outputItemID, params, options) {
     const { eval_id, run_id } = params;
@@ -17996,6 +18506,12 @@ var OutputItems = class extends APIResource {
   }
   /**
    * Get a list of output items for an evaluation run.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   list(runID, params, options) {
     const { eval_id, ...query } = params;
@@ -18062,6 +18578,12 @@ var Runs2 = class extends APIResource {
    * Kicks off a new run for a given evaluation, specifying the data source, and what
    * model configuration to use to test. The datasource will be validated against the
    * schema specified in the config of the evaluation.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   create(evalID, body, options) {
     return this._client.post(path`/evals/${evalID}/runs`, resolveResourceRequestOptions82(options, (options2) => ({
@@ -18072,6 +18594,12 @@ var Runs2 = class extends APIResource {
   }
   /**
    * Get an evaluation run by ID.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   retrieve(runID, params, options) {
     const { eval_id } = params;
@@ -18092,6 +18620,12 @@ var Runs2 = class extends APIResource {
   }
   /**
    * Delete an eval run.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   delete(runID, params, options) {
     const { eval_id } = params;
@@ -18099,6 +18633,12 @@ var Runs2 = class extends APIResource {
   }
   /**
    * Cancel an ongoing evaluation run.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   cancel(runID, params, options) {
     const { eval_id } = params;
@@ -18165,6 +18705,12 @@ var Evals = class extends APIResource {
    * creating an evaluation, you can run it on different models and model parameters.
    * We support several types of graders and datasources. For more information, see
    * the [Evals guide](https://developers.openai.com/api/docs/guides/evals).
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   create(body, options) {
     return this._client.post("/evals", resolveResourceRequestOptions83(options, (options2) => ({
@@ -18175,12 +18721,24 @@ var Evals = class extends APIResource {
   }
   /**
    * Get an evaluation by ID.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   retrieve(evalID, options) {
     return this._client.get(path`/evals/${evalID}`, resolveResourceRequestOptions83(options, (options2) => ({ ...options2, __security: { bearerAuth: true } })));
   }
   /**
    * Update certain properties of an evaluation.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   update(evalID, body, options) {
     return this._client.post(path`/evals/${evalID}`, resolveResourceRequestOptions83(options, (options2) => ({
@@ -18204,6 +18762,12 @@ var Evals = class extends APIResource {
   }
   /**
    * Delete an evaluation.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   delete(evalID, options) {
     return this._client.delete(path`/evals/${evalID}`, resolveResourceRequestOptions83(options, (options2) => ({ ...options2, __security: { bearerAuth: true } })));
@@ -24289,54 +24853,11 @@ function isUndiciDispatcherVersionMismatchError(error) {
 var _a4;
 _a4 = brand_privateBedrockClient;
 
-// node_modules/@quilltap/plugin-utils/dist/index.mjs
-var import_fs = require("fs");
-function parseOpenAIToolCalls(response) {
-  const toolCalls = [];
-  try {
-    const resp = response;
-    let toolCallsArray = resp?.tool_calls;
-    if (!toolCallsArray) {
-      toolCallsArray = resp?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.message?.tool_calls || choices?.[0]?.message?.toolCalls;
-    }
-    if (!toolCallsArray) {
-      const choices = resp?.choices;
-      toolCallsArray = choices?.[0]?.delta?.tool_calls || choices?.[0]?.delta?.toolCalls;
-    }
-    if (toolCallsArray && Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {
-      for (const toolCall of toolCallsArray) {
-        const tc = toolCall;
-        if (tc.type === "function" && tc.function) {
-          const argsStr = tc.function.arguments || "{}";
-          const trimmed = argsStr.trim();
-          if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            continue;
-          }
-          try {
-            toolCalls.push({
-              name: tc.function.name,
-              arguments: JSON.parse(argsStr),
-              callId: tc.id || void 0
-            });
-          } catch {
-            continue;
-          }
-        }
-      }
-    }
-  } catch (error) {
-    console.error("[plugin-utils] Error parsing OpenAI tool calls:", error);
-  }
-  return toolCalls;
+// node_modules/@quilltap/plugin-utils/dist/openai-compatible.mjs
+function getCoreLoggerFactory2() {
+  return readHostServices().createLogger ?? null;
 }
-function getCoreLoggerFactory() {
-  return globalThis.__quilltap_logger_factory ?? null;
-}
-function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
+function createConsoleLoggerWithChild2(prefix, minLevel = "debug", baseContext = {}) {
   const levels = ["debug", "info", "warn", "error"];
   const shouldLog = (level) => levels.indexOf(level) >= levels.indexOf(minLevel);
   const formatContext = (context) => {
@@ -24370,7 +24891,7 @@ ${error.stack || error.message}` : ""
       }
     },
     child: (additionalContext) => {
-      return createConsoleLoggerWithChild(prefix, minLevel, {
+      return createConsoleLoggerWithChild2(prefix, minLevel, {
         ...baseContext,
         ...additionalContext
       });
@@ -24378,20 +24899,18 @@ ${error.stack || error.message}` : ""
   };
   return logger7;
 }
-function createPluginLogger(pluginName, minLevel = "debug") {
-  const coreFactory = getCoreLoggerFactory();
+function createPluginLogger2(pluginName, minLevel = "debug") {
+  const coreFactory = getCoreLoggerFactory2();
   if (coreFactory) {
     return coreFactory(pluginName);
   }
-  return createConsoleLoggerWithChild(pluginName, minLevel);
+  return createConsoleLoggerWithChild2(pluginName, minLevel);
 }
-var GLOBAL_VERSION_KEY = "__quilltap_app_version";
-function getQuilltapVersion() {
-  const version = globalThis[GLOBAL_VERSION_KEY];
-  return typeof version === "string" ? version : "unknown";
+function getQuilltapVersion2() {
+  return readHostServices().appVersion ?? "unknown";
 }
-function getQuilltapUserAgent() {
-  return `Quilltap/${getQuilltapVersion()}`;
+function getQuilltapUserAgent2() {
+  return `Quilltap/${getQuilltapVersion2()}`;
 }
 var DEFAULT_REQUEST_TIMEOUT_MS = 3e5;
 function buildSdkRequestOptions(params) {
@@ -24453,7 +24972,7 @@ var OpenAICompatibleProvider = class {
       this.requestTimeoutMs = config2.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
       this.maxRetries = config2.maxRetries ?? DEFAULT_MAX_RETRIES;
     }
-    this.logger = createPluginLogger(`${this.providerName}Provider`);
+    this.logger = createPluginLogger2(`${this.providerName}Provider`);
   }
   /**
    * Apply {@link acceptsRepeatedSystemMessages} to a mapped wire-message array.
@@ -24511,7 +25030,7 @@ var OpenAICompatibleProvider = class {
     return new OpenAI({
       apiKey: this.getEffectiveApiKey(apiKey),
       baseURL: this.baseUrl,
-      defaultHeaders: { "User-Agent": getQuilltapUserAgent() },
+      defaultHeaders: { "User-Agent": getQuilltapUserAgent2() },
       timeout: this.requestTimeoutMs,
       maxRetries: this.maxRetries
     });
@@ -24843,384 +25362,6 @@ var OpenAICompatibleProvider = class {
     }
   }
 };
-var rewriteLogger = createPluginLogger("host-rewrite");
-
-// image-loras.ts
-var logger = createPluginLogger("qtap-plugin-nanogpt");
-var INDEXED_SCALE = { min: 0, max: 4, default: 1, step: 0.1 };
-var NANOGPT_LORA_FAMILIES = [
-  // ---- indexed: lora_url_N / lora_scale_N ---------------------------------
-  {
-    prefix: "flux-2-dev-lora",
-    dialect: "indexed",
-    support: { maxLoras: 4, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
-  },
-  {
-    prefix: "flux-2-klein-4b",
-    dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
-  },
-  {
-    prefix: "flux-2-klein-9b",
-    dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
-  },
-  {
-    prefix: "wavespeed-ai/flux-2-klein-base-4b",
-    dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
-  },
-  {
-    prefix: "wavespeed-ai/flux-2-klein-base-9b",
-    dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
-  },
-  {
-    prefix: "z-image-turbo-lora",
-    dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
-  },
-  {
-    prefix: "wavespeed-ai/krea-v2/turbo-lora",
-    dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
-  },
-  // ---- weights: lora_weights / lora_scale / hf_api_token ------------------
-  {
-    prefix: "pruna-ai/p-image/text-to-image-lora",
-    dialect: "weights",
-    support: {
-      maxLoras: 1,
-      scale: { min: 0, max: 4, default: 0.5, step: 0.05 },
-      sourceKinds: ["url", "hf-repo"],
-      supportsPrivateWeightsToken: true
-    }
-  },
-  {
-    prefix: "pruna-ai/p-image/edit-lora",
-    dialect: "weights",
-    support: {
-      maxLoras: 1,
-      scale: { min: 0, max: 4, default: 1, step: 0.05 },
-      sourceKinds: ["url", "hf-repo"],
-      supportsPrivateWeightsToken: true
-    }
-  },
-  // ---- url: lora_url / lora_strength / lora_preset ------------------------
-  {
-    prefix: "flux-lora",
-    dialect: "url",
-    support: {
-      maxLoras: 1,
-      // fal's lora_strength floor is 0.1, not 0 — a zero would be rejected
-      // rather than read as "no adapter".
-      scale: { min: 0.1, max: 4, default: 1, step: 0.1 },
-      sourceKinds: ["url", "hf-repo"]
-    }
-  }
-];
-function matchLoraFamily(model) {
-  if (!model) return void 0;
-  return NANOGPT_LORA_FAMILIES.filter((family) => model === family.prefix || model.startsWith(family.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
-}
-var NANOGPT_PASSTHROUGH_KEYS = [
-  "num_inference_steps",
-  "guidance_scale",
-  "steps",
-  "strength"
-];
-function applyPassthroughParameters(body, profileParameters) {
-  if (!profileParameters) return [];
-  const attached = [];
-  for (const key of NANOGPT_PASSTHROUGH_KEYS) {
-    const value = profileParameters[key];
-    if (value === void 0 || value === null || value === "") continue;
-    body[key] = value;
-    attached.push(key);
-  }
-  return attached;
-}
-function applyLoras(body, model, loras, profileParameters) {
-  const family = matchLoraFamily(model);
-  const requested = loras ?? [];
-  if (!family) {
-    if (requested.length > 0) {
-      logger.warn("LoRA family unknown for this model; dropping the adapters rather than guessing a dialect", {
-        context: "NanoGPTImageProvider.applyLoras",
-        model,
-        dropped: requested.map((l) => l.source)
-      });
-      return { keys: [], dropped: requested.map((l) => l.source), dialect: null };
-    }
-    return { keys: [], dropped: [], dialect: null };
-  }
-  const max = family.support.maxLoras;
-  const kept = requested.slice(0, max);
-  const dropped = requested.slice(max).map((l) => l.source);
-  if (dropped.length > 0) {
-    logger.warn("Capping the LoRA list to this model's limit", {
-      context: "NanoGPTImageProvider.applyLoras",
-      model,
-      dialect: family.dialect,
-      maxLoras: max,
-      kept: kept.map((l) => l.source),
-      dropped
-    });
-  }
-  const keys = [];
-  if (family.dialect === "indexed") {
-    kept.forEach((lora, index) => {
-      const urlKey = `lora_url_${index + 1}`;
-      body[urlKey] = lora.source;
-      keys.push(urlKey);
-      if (lora.scale !== void 0) {
-        const scaleKey = `lora_scale_${index + 1}`;
-        body[scaleKey] = lora.scale;
-        keys.push(scaleKey);
-      }
-    });
-  } else if (family.dialect === "weights") {
-    if (kept.length > 0) {
-      body.lora_weights = kept[0].source;
-      keys.push("lora_weights");
-      if (kept[0].scale !== void 0) {
-        body.lora_scale = kept[0].scale;
-        keys.push("lora_scale");
-      }
-      const token = profileParameters?.hf_api_token;
-      if (typeof token === "string" && token.length > 0) {
-        body.hf_api_token = token;
-        keys.push("hf_api_token");
-      }
-    }
-  } else {
-    if (kept.length > 0) {
-      body.lora_url = kept[0].source;
-      keys.push("lora_url");
-      if (kept[0].scale !== void 0) {
-        body.lora_strength = kept[0].scale;
-        keys.push("lora_strength");
-      }
-    }
-    const preset = profileParameters?.lora_preset;
-    if (typeof preset === "string" && preset.length > 0) {
-      body.lora_preset = preset;
-      keys.push("lora_preset");
-    }
-  }
-  return { keys, dropped, dialect: family.dialect };
-}
-
-// models.ts
-var NANOGPT_BASE_URL = "https://nano-gpt.com/api/v1";
-var STATIC_MODELS = [
-  {
-    id: "auto-model",
-    name: "Auto Model (NanoGPT routing)",
-    contextWindow: 131072,
-    maxOutputTokens: 16384,
-    supportsImages: false,
-    supportsTools: true
-  },
-  {
-    id: "auto-model-basic",
-    name: "Auto Model \u2014 Basic",
-    contextWindow: 131072,
-    maxOutputTokens: 16384,
-    supportsImages: false,
-    supportsTools: true
-  },
-  {
-    id: "auto-model-premium",
-    name: "Auto Model \u2014 Premium",
-    contextWindow: 131072,
-    maxOutputTokens: 16384,
-    supportsImages: false,
-    supportsTools: true
-  },
-  {
-    id: "openai/gpt-5.2",
-    name: "GPT-5.2 (via NanoGPT)",
-    contextWindow: 128e3,
-    maxOutputTokens: 16384,
-    supportsImages: false,
-    supportsTools: true
-  },
-  {
-    id: "openai/gpt-5-mini",
-    name: "GPT-5 Mini (via NanoGPT)",
-    contextWindow: 128e3,
-    maxOutputTokens: 16384,
-    supportsImages: false,
-    supportsTools: true
-  },
-  {
-    id: "openai/gpt-5-nano",
-    name: "GPT-5 Nano (via NanoGPT)",
-    contextWindow: 128e3,
-    maxOutputTokens: 16384,
-    supportsImages: false,
-    supportsTools: true
-  },
-  {
-    id: "anthropic/claude-sonnet-5",
-    name: "Claude Sonnet 5 (via NanoGPT)",
-    contextWindow: 2e5,
-    maxOutputTokens: 64e3,
-    supportsImages: false,
-    supportsTools: true
-  },
-  // NanoGPT's `:thinking` model-id suffix selects a model's reasoning
-  // variant, which reasons without being asked. `thinksByDefault` tells the
-  // host so, keeping the multi-character `[Name]` prefill off such a profile
-  // (bug 85's lesson). Only catalogued ids get this habit — an uncatalogued
-  // `X:thinking` pick relies on the profile's explicit Reasoning Effort
-  // option instead, which always outranks the habit.
-  {
-    id: "anthropic/claude-sonnet-5:thinking",
-    name: "Claude Sonnet 5 \u2014 Thinking (via NanoGPT)",
-    contextWindow: 2e5,
-    maxOutputTokens: 64e3,
-    supportsImages: false,
-    supportsTools: true,
-    supportsThinking: true,
-    thinksByDefault: true
-  },
-  {
-    id: "google/gemini-3.1-pro-preview",
-    name: "Gemini 3.1 Pro Preview (via NanoGPT)",
-    contextWindow: 1048576,
-    maxOutputTokens: 65536,
-    supportsImages: false,
-    supportsTools: true
-  },
-  {
-    id: "moonshotai/kimi-k3",
-    name: "Kimi K3 (via NanoGPT)",
-    contextWindow: 262144,
-    maxOutputTokens: 32768,
-    supportsImages: false,
-    supportsTools: true
-  }
-];
-var STATIC_MODEL_IDS = STATIC_MODELS.map((m) => m.id);
-var FLAGSHIP_IMAGE_MODELS = [
-  { id: "hidream", name: "HiDream (NanoGPT default)" },
-  { id: "flux-2-flash", name: "FLUX.2 Flash" },
-  { id: "flux-2-dev", name: "FLUX.2 Dev" },
-  { id: "flux-2-pro", name: "FLUX.2 Pro" },
-  { id: "recraft-v3", name: "Recraft V3" },
-  { id: "gpt-image-1.5", name: "GPT Image 1.5" }
-];
-var LORA_FAMILY_NAMES = {
-  "flux-2-dev-lora": "FLUX.2 Dev LoRA",
-  "flux-2-klein-4b": "FLUX.2 Klein 4B",
-  "flux-2-klein-9b": "FLUX.2 Klein 9B",
-  "wavespeed-ai/flux-2-klein-base-4b": "FLUX.2 Klein Base 4B (WaveSpeed)",
-  "wavespeed-ai/flux-2-klein-base-9b": "FLUX.2 Klein Base 9B (WaveSpeed)",
-  "z-image-turbo-lora": "Z-Image Turbo LoRA",
-  "wavespeed-ai/krea-v2/turbo-lora": "Krea V2 Turbo LoRA (WaveSpeed)",
-  "pruna-ai/p-image/text-to-image-lora": "Pruna P-Image LoRA (text to image)",
-  "pruna-ai/p-image/edit-lora": "Pruna P-Image LoRA (edit)",
-  "flux-lora": "FLUX LoRA (fal)"
-};
-var STATIC_IMAGE_MODELS = [
-  ...FLAGSHIP_IMAGE_MODELS,
-  ...NANOGPT_LORA_FAMILIES.map((family) => ({
-    id: family.prefix,
-    name: LORA_FAMILY_NAMES[family.prefix] ?? family.prefix,
-    description: `Takes up to ${family.support.maxLoras} LoRA ${family.support.maxLoras === 1 ? "adapter" : "adapters"}.`,
-    loraSupport: family.support
-  }))
-];
-var STATIC_IMAGE_MODEL_IDS = STATIC_IMAGE_MODELS.map((m) => m.id);
-var STATIC_EMBEDDING_MODELS = [
-  {
-    id: "text-embedding-3-small",
-    name: "Text Embedding 3 Small",
-    dimensions: 1536,
-    description: "OpenAI, routed through NanoGPT. Cost-effective default; supports dimension reduction."
-  },
-  {
-    id: "text-embedding-3-large",
-    name: "Text Embedding 3 Large",
-    dimensions: 3072,
-    description: "OpenAI, routed through NanoGPT. Highest accuracy; supports dimension reduction."
-  },
-  {
-    id: "BAAI/bge-m3",
-    name: "BGE-M3",
-    dimensions: 1024,
-    description: "Multilingual BAAI model with an 8K-token input window."
-  },
-  {
-    id: "jina-embeddings-v3",
-    name: "Jina Embeddings v3",
-    dimensions: 1024,
-    description: "Multilingual Jina model with an 8K-token input window."
-  },
-  {
-    id: "Qwen/Qwen3-Embedding-0.6B",
-    name: "Qwen3 Embedding 0.6B",
-    dimensions: 1024,
-    description: "Compact Qwen3 embedder with an 8K-token input window."
-  },
-  {
-    id: "qwen/qwen3-embedding-8b",
-    name: "Qwen3 Embedding 8B",
-    dimensions: 4096,
-    description: "Large Qwen3 embedder with a 32K-token input window."
-  },
-  {
-    id: "gemini-embedding-001",
-    name: "Gemini Embedding 001",
-    dimensions: 3072,
-    description: "Google embedding model routed through NanoGPT."
-  }
-];
-
-// model-catalog.ts
-var logger2 = createPluginLogger("qtap-plugin-nanogpt");
-function positiveNumber(value) {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
-}
-function flag(value) {
-  return typeof value === "boolean" ? value : void 0;
-}
-function mapNanoGPTEntry(entry) {
-  const caps = entry.capabilities ?? void 0;
-  return {
-    id: entry.id,
-    name: entry.name || entry.id,
-    description: entry.description || void 0,
-    contextWindow: positiveNumber(entry.context_length),
-    maxOutputTokens: positiveNumber(entry.max_output_tokens),
-    supportsImages: flag(caps?.vision),
-    supportsTools: flag(caps?.tool_calling),
-    supportsThinking: flag(caps?.reasoning)
-  };
-}
-async function fetchNanoGPTModelCatalog(apiKey) {
-  const headers = { "User-Agent": getQuilltapUserAgent() };
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await fetch(`${NANOGPT_BASE_URL}/models?detailed=true`, { headers });
-  if (!response.ok) {
-    throw new Error(`NanoGPT model catalog request failed: HTTP ${response.status}`);
-  }
-  const payload = await response.json();
-  if (!Array.isArray(payload.data)) {
-    throw new Error("NanoGPT model catalog response had no data array");
-  }
-  const entries = payload.data.filter(
-    (entry) => typeof entry?.id === "string" && entry.available !== false
-  );
-  logger2.debug("Fetched NanoGPT model catalog", {
-    context: "fetchNanoGPTModelCatalog",
-    total: payload.data.length,
-    available: entries.length
-  });
-  return entries.map(mapNanoGPTEntry);
-}
 
 // provider.ts
 var NANOGPT_SUPPORTED_IMAGE_MIME_TYPES = [

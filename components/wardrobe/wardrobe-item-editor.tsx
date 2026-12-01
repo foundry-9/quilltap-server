@@ -193,10 +193,10 @@ export function WardrobeItemEditor({
     if (autoFocusTitle) titleInputRef.current?.focus()
   }, [autoFocusTitle])
 
-  // Candidate components, from the same tier queries every wardrobe list
-  // uses. In the character view: the character's whole reach (own vault,
-  // groups, project, General). Pinned to a shared container: that container
-  // plus General. Archived items are included so a composite whose parts were
+  // Candidate components, from the same reads every wardrobe list uses. In
+  // the character view: the character's whole reach as the server's pool
+  // merges it (own vault, groups, project, General). Pinned to a shared
+  // container: that container plus General. Archived items are included so a composite whose parts were
   // archived still resolves (and keeps) their slots (bug 190).
   const characterCandidates = useCharacterWardrobeItems(sharedContainer ? null : characterId, {
     projectId,

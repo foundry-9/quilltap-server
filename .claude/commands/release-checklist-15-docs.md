@@ -8,7 +8,7 @@ If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to wo
 - [Changelog](../../docs/CHANGELOG.md)
 - [API Documentation](../../docs/developer/API.md)
 - [Developer Documentation](../../docs/developer/DEVELOPMENT.md)
-- [Claude instructions](../../CLAUDE.md)
+- [Claude instructions](../../CLAUDE.md) and the [developer rules](../../docs/developer/rules/README.md) it points at
 - [About Page](../../app/about/AboutView.tsx)
 - [Release notes for this release](../../docs/releases/) — **MUST EXIST for a production release** and must match the `version` in `package.json` exactly (or the version being released).
 
@@ -25,7 +25,7 @@ If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to wo
    - **CHANGELOG** — every notable change recorded. **Plain American English, no steampunk voice** (CLAUDE.md override). Don't duplicate section headers — append under the existing one.
    - **API.md** — matches the actual `/api/v1/` routes (ties to checklist item 5).
    - **DEVELOPMENT.md** — dev workflow still accurate. Everything necessary to make changes in this repo and propose them. Links to PRs and Issues in Github.
-   - **CLAUDE.md** — any new conventions/chokepoints/glossary entries introduced this cycle.
+   - **CLAUDE.md and `docs/developer/rules/`** — CLAUDE.md holds only what applies to every task and stays short. Any new convention or chokepoint introduced this cycle goes in its area's file under [docs/developer/rules/](../../docs/developer/rules/README.md) (and the index there); new house names go in [GLOSSARY.md](../../docs/developer/GLOSSARY.md), with a one-line row in CLAUDE.md's names table.
    - **about/AboutView.tsx** (content; `page.tsx` is a wrapper) — version, credits, feature blurbs. Must be kept up-to-date for version numbers and libraries on which we rely.
    - **docs/releases/{version}.md** — exists and matches `package.json` version exactly. For a minor or major release, draft it if missing, or bring an existing draft up to date, with the [release-notes procedure](#drafting-release-notes-minor-or-major-release) below; for a patch release, follow the bugfix format in [tag-for-release](tag-for-release.md).
    - All schemas that are publicly available and accessible, either from the repository or from inside the application, and when you would use them. This includes a schema for `.qtap` files in general, Pascal's custom tools, and so forth.

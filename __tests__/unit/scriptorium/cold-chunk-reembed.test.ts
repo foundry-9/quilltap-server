@@ -66,13 +66,13 @@ describe('maybeEnqueueColdChunkReembed', () => {
       entityId: 'chunk-1',
       chatId: CHAT_ID,
       profileId: 'profile-default',
-    });
+    }, { lane: 'backfill' });
     expect(mockEnqueue).toHaveBeenCalledWith(USER_ID, {
       entityType: 'CONVERSATION_CHUNK',
       entityId: 'chunk-2',
       chatId: CHAT_ID,
       profileId: 'profile-default',
-    });
+    }, { lane: 'backfill' });
     const enqueuedIds = mockEnqueue.mock.calls.map((c) => (c[1] as { entityId: string }).entityId);
     expect(enqueuedIds).not.toContain('chunk-3'); // already embedded
     expect(enqueuedIds).not.toContain('chunk-4'); // empty content

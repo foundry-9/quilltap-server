@@ -5,21 +5,31 @@
  * POST /api/v1/chats/[id]?action=inventory-equip          — `{ characterId, ids }`: take up objects or kits
  * POST /api/v1/chats/[id]?action=inventory-unequip        — `{ characterId, ids }`: set them down
  * POST /api/v1/chats/[id]?action=inventory-reset-defaults — `{ characterId }`: back to the equipped-by-default set
+ * POST /api/v1/chats/[id]?action=inventory-give           — `{ characterId, itemId, toCharacterId }`: hand one of a character's own objects to another seated character
  *
  * The operator is changing what a character carries: every gesture goes
  * through `equipItems` / `unequipItems` (`lib/inventory/equip.ts`), which
  * plan before they write, refuse a cap breach whole and post Pascal's one
- * line. Refusals answer through `inventoryErrorResponse`.
+ * line. A hand-over is `giveInventoryItem` (`lib/inventory/give.ts`), the
+ * same give the `inventory_give` tool makes. Refusals answer through
+ * `inventoryErrorResponse`.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
-import { chatInventoryEquipSchema, chatInventoryResetSchema, type KitState, type ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
+import {
+  chatInventoryEquipSchema,
+  chatInventoryGiveSchema,
+  chatInventoryResetSchema,
+  type KitState,
+  type ResolvedInventoryItem,
+} from '@/lib/schemas/inventory.types';
 import { equipItems, loadEquipChat, seatedCharacterIds, unequipItems } from '@/lib/inventory/equip';
 import { inventoryChangeContext } from '@/lib/inventory/equip-effects';
 import { InventoryNotAParticipantError } from '@/lib/inventory/errors';
+import { giveInventoryItem, resolveGiveReceiver } from '@/lib/inventory/give';
 import { resetInventoryToDefaults } from '@/lib/inventory/apply-defaults';
 import { readEquippedSet } from '@/lib/inventory/equipped-set';
 import { loadCastInventoryPools } from '@/lib/inventory/pool';
@@ -87,3 +97,34 @@ export async function handleInventoryResetDefaults(
   logger.info('[Chats v1] Inventory reset to defaults', { chatId, characterId: body.characterId, count: equipped.length, context: 'inventory' });
   return successResponse({ equipped });
 }
+
+/** POST ?action=inventory-give */
+export const handleInventoryGive = withInventoryErrors(async (
+  req: NextRequest,
+  chatId: string,
+  { repos, user }: RequestContext,
+): Promise<NextResponse> => {
+  const body = chatInventoryGiveSchema.parse(await req.json());
+  const chat = await loadEquipChat(repos, chatId);
+  if (!chat) return notFound('Chat');
+  if (!seatedCharacterIds(chat).includes(body.characterId)) {
+    return inventoryErrorResponse(new InventoryNotAParticipantError(body.characterId));
+  }
+  const receiver = await resolveGiveReceiver(repos, chat, body.characterId, body.toCharacterId);
+  const item = await giveInventoryItem(repos, {
+    chatId,
+    giverId: body.characterId,
+    itemId: body.itemId,
+    receiver,
+    userId: user.id,
+    change: OPERATOR(user.id),
+  });
+  logger.info('[Chats v1] Inventory give', {
+    chatId,
+    characterId: body.characterId,
+    itemId: body.itemId,
+    to: receiver.id,
+    context: 'inventory',
+  });
+  return successResponse({ item, recipient: receiver });
+});

@@ -262,7 +262,6 @@ Centralized state management hook for all chat settings operations. Handles data
 - `AvatarDisplayMode`: 'ALWAYS' | 'GROUP_ONLY' | 'NEVER'
 - `AvatarDisplayStyle`: 'CIRCULAR' | 'RECTANGULAR'
 - `CheapLLMStrategy`: 'USER_DEFINED' | 'PROVIDER_CHEAPEST' | 'LOCAL_FIRST'
-- `EmbeddingProvider`: 'SAME_PROVIDER' | 'OPENAI' | 'LOCAL'
 - `TimestampMode`: 'NONE' | 'START_ONLY' | 'EVERY_MESSAGE'
 - `TimestampFormat`: 'ISO8601' | 'FRIENDLY' | 'DATE_ONLY' | 'TIME_ONLY' | 'CUSTOM'
 - `MemoryCascadeAction`: 'DELETE_MEMORIES' | 'KEEP_MEMORIES' | 'REGENERATE_MEMORIES' | 'ASK_EVERY_TIME'

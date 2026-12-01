@@ -1,257 +1,122 @@
 ---
-url: /salon/:id
+url: *
 ---
 
-# Quick-Hide Feature
+# Quick-Hide
 
-> **[Open this page in Quilltap](/aurora)**
+> **[Open this page in Quilltap](/)**
 
-The quick-hide feature is a powerful organizational tool that lets you temporarily hide content tagged with specific tags. It helps you focus on your current work by reducing clutter and showing only what's relevant.
+Quick-hide lets you hide parts of Quilltap with one click, and bring them back with another. You can hide characters and chats by tag, hide chats that use the uncensored route, show or hide autonomous rooms, and hide every picture in the Salon (Quilltap's chat screen). Nothing is deleted. Use it to keep a long list focused, or to keep a conversation private when someone might see your screen.
 
-## What is Quick-Hide?
+## Open the Quick-Hide Menu
 
-Quick-hide lets you toggle the visibility of characters and content based on their tags. When you hide a tag, all content tagged with that tag disappears from your view across the application. When you show the tag again, everything reappears. No data is ever deleted—it's just temporarily hidden.
+The Quick-hide button is the eye icon near the bottom of the rail, the vertical strip of buttons on the left. It sits between **Help** and **Settings**. Click it to open the **Quick-hide** menu.
 
-## Accessing Quick-Hide
+- An open eye means nothing is hidden.
+- A crossed-out eye means something is hidden. The button's tooltip says "Quick-hide (some things are hidden)".
 
-### Location
+The menu has up to two parts: **Quick Hide Tags** and **Content Filters**. The **Quick Hide Tags** part only appears when you have turned quick-hide on for at least one tag.
 
-The quick-hide control is located in the **rail** (the eye, near the foot of the left edge):
+## Hide Characters and Chats by Tag
 
-- Look for the **eye icon** with crossed lines (closed eye) or an open eye
-- Click this icon to open the quick-hide menu
+A tag is a label you attach to characters or chats. Quick-hide can hide everything that carries a certain tag. You pick which tags appear in the menu.
 
-### In the Sidebar
+### Make a Tag Available
 
-When you have hidden tags, the icon will show a **closed eye**, indicating that something is currently hidden. Click to open the menu and see what's hidden.
+1. Open **Settings**.
+2. Open the **Appearance** group and choose the **Tags** card.
+3. Under **Tag Appearance**, choose the tag in the **Tag** menu and click **Add Style**. A tag needs a style before it can have the quick-hide option.
+4. On the tag's card, tick **Enable quick-hide button**. A message says the setting was saved.
 
-When nothing is hidden, the icon shows an **open eye**, indicating everything is visible.
+The tag now appears under **Quick Hide Tags**. See Tag Customization and Tags for how to create and apply tags.
 
-## Using Quick-Hide
+### Hide and Show a Tag
 
-### Opening the Menu
+1. Open the **Quick-hide** menu.
+2. Click the tag. A crossed-out eye means it is hidden. An open eye means it is showing.
+3. Click it again to show it.
 
-1. Click the **quick-hide icon** on the rail
-2. A dropdown menu appears showing all available quick-hide tags
-3. Each tag has a visibility toggle (eye icon) next to it
+You can hide several tags at once. Each one works on its own.
 
-### Hiding a Tag
+## What Tag Hiding Affects
 
-1. Open the quick-hide menu
-2. Find the tag you want to hide
-3. Click the tag or its eye icon to hide it
-4. The eye changes to a closed eye to show it's hidden
-5. Content with that tag immediately disappears from your view
+- **Characters.** A character with a hidden tag is removed from the Characters list (open **Characters** on the rail), from the characters on the home page, and from the roster on a project's **Characters** card. A hidden character's card on the home page also stops offering to resume a hidden conversation.
+- **Chats.** A chat disappears from the chat list, the home page's recent conversations and "where you left off" card, a project's **Chats** section and a character's conversations tab when the chat has a hidden tag, or when any character in it has a hidden tag. One hidden character in a group chat is enough to hide the whole chat. When the newest conversation is hidden, the "where you left off" card shows the newest one that is still visible.
+- **Pickers for starting chats.** Hidden characters are left out of the character suggestions when you start a chat.
 
-### Showing a Tag
-
-1. Open the quick-hide menu
-2. Find the tag you want to show (it will have a closed eye icon)
-3. Click to show it
-4. The eye changes to an open eye to show it's visible
-5. Content with that tag reappears
-
-### Multiple Hidden Tags
-
-You can hide multiple tags at once:
-
-- Each tag's visibility is toggled independently
-- Hide as many or as few tags as you need
-- The quick-hide icon shows if any tags are currently hidden
-
-## What Gets Hidden
-
-When you hide a tag, it affects visibility in several places:
-
-### Character Sidebar
-
-- Characters tagged with hidden tags won't appear in the sidebar
-- Favorites with hidden tags are filtered out
-- Your character list becomes shorter and more focused
-
-### Chat Sidebar
-
-- Chats involving only hidden-tag characters don't appear
-- Chats with a mix of hidden and visible characters still appear
-- This keeps important ongoing conversations visible
-
-### Homepage
-
-- Characters with hidden tags are taken down from "The Company", and a character's card no longer offers to resume a conversation that is itself hidden
-- Hidden conversations leave both "Recent Conversations" and the "Where You Left Off" card, which falls back to the newest conversation still on show
-- The homepage shows only your active, visible content
-
-### Quick Actions
-
-- When suggesting characters for new chats, hidden-tag characters are filtered out
-- Connection profile selection lists are not affected by quick-hide
-- Image profile selection lists are not affected by quick-hide
-
-## Setting Up Quick-Hide
-
-Before you can use quick-hide, tags must be marked as "quick-hide enabled" in your Settings.
-
-### Enabling Quick-Hide for Tags
-
-1. Go to **Settings** → **Tags** tab
-2. Find the tag you want to use for quick-hide
-3. Click to customize the tag
-4. Look for the **Quick Hide** toggle at the bottom
-5. Enable it to make this tag available for quick-hide
-6. The tag now appears in your quick-hide menu
-
-### Only Quick-Hide Enabled Tags Appear
-
-The quick-hide menu only shows tags that you've explicitly marked as quick-hide enabled in Settings. This keeps the menu organized and focused on tags you actually want to use for hiding.
-
-## Use Cases
-
-### Use Case 1: Manage Multiple Projects
-
-- Create tags for each project (e.g., "project-a", "project-b")
-- When working on project-a, hide characters tagged with project-b
-- Quickly switch between projects by toggling tags
-
-### Use Case 2: Genre-Based Organization
-
-- Create tags for different genres (e.g., "fantasy", "sci-fi", "romance")
-- When working on a fantasy novel, hide sci-fi and romance characters
-- Focus on only the characters relevant to your current creative project
-
-### Use Case 3: Archive Management
-
-- Create an "archived" or "inactive" tag
-- Tag characters you're not actively using
-- Hide them to keep your active character list clean
-- Unhide anytime to retrieve archived characters
-
-### Use Case 4: Active Development
-
-- Create a "wip" (work-in-progress) tag
-- Tag characters actively in development
-- Hide all other characters to focus on your current characters
-- See only what you're currently working on
-
-### Use Case 5: Frequency-Based Filtering
-
-- Create tags like "daily", "weekly", "occasional"
-- When you have limited time, show only "daily" characters
-- Focus your energy on characters you interact with most
+Quick-hide does not touch connection profile lists or image profile lists.
 
 ## Content Filters
 
-In addition to tag-based hiding, the quick-hide menu includes a **Content Filters** section:
+These switches are always in the menu.
 
 ### Dangerous Chats
 
-The "Dangerous Chats" toggle hides every conversation that takes the uncensored route, from your sidebar, your projects, and your all-chats page. It asks about the *road the chat is on*, not about anyone's opinion of it:
+Turning **Dangerous Chats** on hides every chat that is set to the uncensored route, from the chat list, from projects and from the home page. A chat is on that route when its Concierge setting is **Unmoderated**, whether Quilltap moved it there after refusals or you chose it yourself. A **Moderated** chat and a **Locked** chat stay visible. See The Concierge for what these settings mean.
 
-- An **Unmoderated** chat goes behind the curtain — red mark, uncensored road — whether the Concierge moved it there himself or you opened the door with your own hand.
-- A **Locked** chat stays put, whatever ancient and colourful classification it may still be carrying in its pocket. You gave your word, and the toggle takes it.
-- A merely **Moderated** chat stays put as well, being the ordinary case.
+### Show Autonomous Rooms
 
-Further particulars:
-
-- Toggle is available in the quick-hide menu under "Content Filters"
-- Works independently of tag-based hiding
-- Your preference is saved across sessions
-
-See [The Concierge](the-concierge.md) for more information about how a chat comes to be Unmoderated.
+Autonomous rooms are private conversations between characters that run without you. By default they do not show in the Salon chat list. Turning on **Show Autonomous Rooms** adds them to the list. This switch adds things instead of hiding them. The default for these rooms is set by opening **Settings**, going to the **Games & Tools** group and finding the **Autonomous Rooms** card (**Default visibility**). See Autonomous Rooms.
 
 ### Salon Images
 
-There are moments — a crowded railway carriage, a colleague with a wandering eye, a relative of delicate constitution peering over one's shoulder — when a conversation may proceed quite respectably in words while its illustrations had better stay in the portfolio. The **Salon Images** toggle draws a discreet curtain over every picture in the Salon:
+Turning on **Salon Images** hides pictures in the Salon, so a conversation can go on in words only. Pictures are shown by default. When the switch is on:
 
-- The **story background** behind the conversation (and its little thumbnail in the header) is withdrawn, leaving the plain wallpaper of your theme
-- **Avatars** beside each message, on the speaking-as portrait by the composer, in the participant sidebar, beside the character names in the header, and in the Salon's own dialogues (announcements, informs, the impersonation voice) give way to each party's initial or a plain disc
-- **Attached images** and images produced by tools become a modest grey tile bearing a closed eye; click the tile and the image opens in the viewer as usual, should you decide the coast is clear
-- **Images embedded in a message's text** are replaced by a small "Image hidden" label
-- **Diagrams** are left exactly where they are — they are drawn on the page rather than hung on it as pictures (see [Diagrams](diagrams.md))
+- The story background behind the chat, and its small thumbnail in the header, are removed. Your theme's plain background shows.
+- Avatars in messages, beside the composer, in the participant sidebar and in the Salon's dialogs show an initial or a plain disc instead.
+- Attached images and images made by tools become a grey tile with a closed eye. Click the tile to open the image in the viewer.
+- Images inside a message's text are replaced by the label "Image hidden".
+- The photo gallery in the library file picker shows grey tiles. File names stay visible.
+- Diagrams stay visible, because they are drawn on the page rather than shown as pictures. See Diagrams.
 
-Particulars:
+Images are hidden only in the Salon and the dialogs opened from it. Character pages, the wardrobe, the gallery and the image viewer still show pictures. Nothing is deleted or regenerated. Story backgrounds are still painted in the background and show again when you turn the switch off.
 
-- Images are shown by default; flip the toggle to hide them, and flip it again to bring them back
-- The curtain is drawn in the Salon only — character pages, the wardrobe, the gallery, the image viewer and the rest of the establishment go on displaying their pictures, since one opens those precisely to look
-- Nothing is deleted, regenerated or re-fetched; the Lantern goes on painting backgrounds in the ordinary way, and they reappear the moment you lift the curtain
-- Your preference is saved across sessions, like the other quick-hide choices
+## Where Quick-Hide Settings Are Saved
 
-Because this toggle is always of use, the eye icon is always present on the rail.
+Your choices are saved in the browser you are using. They stay after you close the tab or restart Quilltap, but they are not shared with other browsers or devices. If you clear your browser's site data, quick-hide goes back to showing everything. When a hidden tag is no longer a quick-hide tag, it stops hiding anything.
 
-## Quick-Hide vs. Other Features
+## Ideas for Using It
 
-### Quick-Hide vs. Character Deletion
+- Tag finished or inactive characters `archived` and hide that tag to keep your character list short.
+- Tag characters by project or genre, and hide the ones you are not working on.
+- Keep a `work-in-progress` tag on the characters you are developing and hide the rest.
+- Turn on **Salon Images** on a shared screen, then turn it off again.
 
-- **Quick-hide** — Temporary, reversible, data stays intact
-- **Deletion** — Permanent, removes data, cannot be undone
-- Use quick-hide to temporarily reduce clutter
-- Use deletion only when you're sure you want to remove content
+Quick-hide is temporary and reversible. To remove something for good, delete it. Quick-hide hides a whole category at once. To find one item, use search.
 
-### Quick-Hide vs. Search
+## Troubleshooting
 
-- **Search** — Find specific content by name or keyword
-- **Quick-hide** — Hides entire categories of content at once
-- Use search when looking for one specific item
-- Use quick-hide to focus on broad categories
+### A tag is missing from the Quick-hide menu
 
-### Quick-Hide vs. Favorite System
+The tag needs a style and the **Enable quick-hide button** tick in **Settings**, **Appearance**, **Tags**. See above.
 
-- **Favorites** — Mark content you use frequently
-- **Quick-hide** — Hide content you don't want to see
-- Both can be used together for powerful organization
+### A chat or character is gone
 
-## Tips for Effective Quick-Hide
+Look at the Quick-hide button. If the eye is crossed out, something is hidden. Open the menu and click the hidden items to show them again. A chat is also hidden if any character in it has a hidden tag, or if it is on the uncensored route while **Dangerous Chats** is on.
 
-1. **Create high-level tags** — Make quick-hide tags represent large categories
-   - Example: "archived" instead of individual project names
-   - Helps you hide multiple characters with one toggle
+### An autonomous room is not in my chat list
 
-2. **Use meaningful names** — Quick-hide tag names should be clear and easy to understand
-   - Example: "inactive" is clearer than "x"
-   - You'll remember what they mean even if you haven't used quick-hide in a while
+Turn on **Show Autonomous Rooms**, or change **Default visibility** for autonomous rooms in **Settings**.
 
-3. **Don't overuse** — Avoid creating too many quick-hide tags
-   - 5-10 tags is usually enough
-   - Too many tags makes the menu overwhelming
-   - Consolidate related tags instead of creating many similar ones
+### I turned on Salon Images but still see a picture
 
-4. **Combine with visual styles** — Use distinct colors and emojis for quick-hide tags
-   - Makes them easier to identify in the quick-hide menu
-   - Helps you quickly remember which tag to toggle
-   - See the Tags help file for customization details
+Only the Salon and the dialogs opened from it are covered. Other screens, such as a character's page, still show pictures.
 
-5. **Review regularly** — Check your quick-hide setup periodically
-   - Are you hiding tags that are no longer needed?
-   - Are there new tags you want to enable for quick-hide?
-   - Adjust your setup as your projects evolve
+### My choices disappeared
 
-## Workflow Example
-
-Here's a typical quick-hide workflow:
-
-1. **Setup** — Enable "archived" tag as quick-hide in Settings
-2. **Organize** — Tag inactive characters as "archived"
-3. **Hide** — Click quick-hide icon, hide the "archived" tag
-4. **Focus** — See only active characters in your sidebar
-5. **Retrieve** — When you want to use an archived character, toggle the tag to show it
-6. **Resume** — Hide again to focus on your active work
-
-## Keyboard Shortcuts
-
-Currently, quick-hide is accessed through the sidebar icon. Keyboard shortcuts may be added in future updates for even faster access.
-
-## Saving Your Preferences
-
-Your quick-hide settings are automatically saved:
-
-- Which tags you have hidden/shown
-- Your quick-hide preferences persist when you log out
-- Each user has their own quick-hide settings
-- Share your workspace with others without affecting their quick-hide preferences
-
-The quick-hide feature is essential for managing large character rosters and complex projects. Use it to keep your workspace organized and focused!
+They are saved in the browser, so another browser, a private window or cleared site data starts fresh.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
-`help_navigate(url: "/salon/:id")`
+`help_navigate(url: "/")`
+
+## Related Pages
+
+- [Tags](tags.md) — Creating and applying tags
+- [Tag Customization](tags-customization.md) — Tag styles and the quick-hide option
+- [The Concierge](the-concierge.md) — Moderated, Unmoderated and Locked chats
+- [Autonomous Rooms](autonomous-rooms.md) — Character-to-character rooms
+- [Diagrams](diagrams.md) — Why diagrams stay visible
+- [Project Characters](project-characters.md) — The project roster, which quick-hide also filters

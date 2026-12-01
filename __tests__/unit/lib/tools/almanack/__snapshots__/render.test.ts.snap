@@ -591,7 +591,6 @@ state and scenarios have nowhere to live.
 - **Prompt tokens**: 9,000,000
 - **Completion tokens**: 1,200,000
 - **Total tokens**: 10,200,000
-- **Verbose mode**: No
 
 ### Requests by Type
 

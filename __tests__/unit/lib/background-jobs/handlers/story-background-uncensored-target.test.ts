@@ -9,10 +9,11 @@
  * Also locks the moderation-reroute path. Since the Concierge overhaul (phase
  * 1) a refused background is retried once on an uncensored understudy while
  * the Concierge is on duty, in any chat state but Locked — the old bug-133
- * gate that barred a Moderated chat is gone — but the prompt is never
- * re-crafted: a moderated chat's concealed prompt is resent concealed, and an
- * Unmoderated chat's candid prompt is resent as-is. With the Concierge off
- * duty nothing reroutes, and the Lantern says the painter refused.
+ * gate that barred a Moderated chat is gone. A concealed prompt is re-crafted
+ * candidly for the understudy, from the appearances as written; an already
+ * candid prompt (an Unmoderated chat) is resent as-is; a re-craft that fails
+ * falls back to the concealed prompt. With the Concierge off duty nothing
+ * reroutes, and the Lantern says the painter refused.
  *
  * The scene is cleaned only for a Moderated chat bound for a moderated
  * painter. A chat whose own image profile is uncensored is crafted candidly
@@ -35,7 +36,10 @@ import {
   deriveSceneContext,
   extractVisibleConversation,
 } from '@/lib/memory/cheap-llm-tasks'
-import { resolveUncensoredImageUnderstudy } from '@/lib/services/dangerous-content/understudy'
+import {
+  resolveUncensoredImageUnderstudy,
+  resolveUncensoredTextUnderstudy,
+} from '@/lib/services/dangerous-content/understudy'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import {
   postLanternImageNotification,
@@ -80,6 +84,9 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
 jest.mock('@/lib/llm/cheap-llm', () => ({
   getCheapLLMProvider: jest.fn(),
   resolveUncensoredCheapLLMSelection: jest.fn(),
+  selectionFromProfile: jest.fn((p: { id: string; provider: string; modelName: string }) => ({
+    provider: p.provider, modelName: p.modelName, connectionProfileId: p.id, isLocal: false,
+  })),
   buildCheapLLMConfig: jest.fn(() => ({})),
   DEFAULT_CHEAP_LLM_CONFIG: {},
 }))
@@ -140,6 +147,7 @@ const mockCraftPrompt = jest.mocked(craftStoryBackgroundPrompt)
 const mockExtractConversation = jest.mocked(extractVisibleConversation)
 const mockDeriveScene = jest.mocked(deriveSceneContext)
 const mockResolveReroute = jest.mocked(resolveUncensoredImageUnderstudy)
+const mockResolveTextUnderstudy = jest.mocked(resolveUncensoredTextUnderstudy)
 const mockAnnounceRefusal = jest.mocked(postConciergeRefusalAnnouncement)
 const mockPostLantern = jest.mocked(postLanternImageNotification)
 const mockPostLanternRefusal = jest.mocked(postLanternRefusalNotification)
@@ -261,6 +269,7 @@ beforeEach(() => {
   mockDeriveScene.mockResolvedValue(null as never)
   mockCraftPrompt.mockResolvedValue({ success: true, result: CONCEALED_PROMPT } as never)
   mockResolveReroute.mockResolvedValue(null as never)
+  mockResolveTextUnderstudy.mockResolvedValue(null as never)
   mockResolveAppearances.mockResolvedValue({
     appearances: [APPEARANCE], llmResolved: true,
   } as never)
@@ -516,32 +525,138 @@ describe('story-background handler — moderation reroute', () => {
     return (first.generateImage.mock.calls[0][0] as { prompt: string }).prompt
   }
 
-  it('reroutes a Moderated chat while the Concierge is on duty, resending the concealed prompt unchanged', async () => {
+  /** Concealed for the first painter, candid when asked for the understudy. */
+  function craftByTarget() {
+    mockCraftPrompt.mockImplementation(async (ctx: never) => ({
+      success: true,
+      result: (ctx as { uncensoredImageTarget?: boolean }).uncensoredImageTarget ? CANDID_PROMPT : CONCEALED_PROMPT,
+    }) as never)
+  }
+
+  it('reroutes a Moderated chat while the Concierge is on duty, re-crafting the concealed prompt candidly for the understudy', async () => {
     mockResolveDanger.mockReturnValue(policyFor('moderated'))
     rejectThenReroute()
+    craftByTarget()
 
     await handleStoryBackgroundGeneration(makeJob())
 
     expect(mockResolveReroute).toHaveBeenCalledWith(
       expect.objectContaining({ userId: USER, exclude: ['profile-1'] }),
     )
-    expect(mockCraftPrompt).toHaveBeenCalledTimes(1)
+    // The ordinary painter was offered the concealed prompt...
     expect(craftTargetFlag(0)).toBe(false)
+    expect(firstSentPrompt()).toContain(CONCEALED_PROMPT)
+    // ...and the understudy a candid one, crafted for its provider.
+    expect(mockCraftPrompt).toHaveBeenCalledTimes(2)
+    expect(craftTargetFlag(1)).toBe(true)
+    expect((mockCraftPrompt.mock.calls[1][0] as { provider: string }).provider).toBe(UNCENSORED.provider)
     const second = imageProviderMock().generateImage.mock.calls[0][0] as { prompt: string }
-    expect(second.prompt).toContain(CONCEALED_PROMPT)
+    expect(second.prompt).toContain(CANDID_PROMPT)
+    expect(second.prompt).not.toContain(CONCEALED_PROMPT)
 
     expect(mockAnnounceRefusal).toHaveBeenCalledWith(expect.objectContaining({
       chatId: CHAT_ID,
       kind: 'refusal-rerouted',
       details: expect.objectContaining({ purpose: 'lantern', answeringProfileName: 'Kestrel Studio' }),
     }))
-    // The Lantern's bubble carries the call sheet: refused, then answered.
-    const lanternCall = mockPostLantern.mock.calls[0][0] as { routeTrail?: Array<{ outcome: string; profileKind?: string }> }
+    // The Lantern's bubble carries the call sheet: refused, then answered —
+    // and the prompt that was actually painted.
+    const lanternCall = mockPostLantern.mock.calls[0][0] as {
+      prompt?: string
+      routeTrail?: Array<{ outcome: string; profileKind?: string }>
+    }
+    expect(lanternCall.prompt).toBe(CANDID_PROMPT)
     expect(lanternCall.routeTrail?.map(a => a.outcome)).toEqual(['refused', 'answered'])
     expect(lanternCall.routeTrail?.every(a => a.profileKind === 'image')).toBe(true)
-    // The file records the model that actually drew it.
+    // The file records the model that actually drew it, and what it was sent.
     const repos = mockGetRepositories() as never as { files: { create: jest.Mock } }
-    expect(repos.files.create.mock.calls[0][0]).toMatchObject({ generationModel: 'uncensored-model' })
+    expect(repos.files.create.mock.calls[0][0]).toMatchObject({
+      generationModel: 'uncensored-model',
+      generationPrompt: CANDID_PROMPT,
+    })
+  })
+
+  it('describes the understudy\'s scene from the appearances as written, not the cleaned ones', async () => {
+    mockResolveDanger.mockReturnValue(policyFor('moderated'))
+    rejectThenReroute()
+    craftByTarget()
+    const repos = mockGetRepositories() as unknown as Record<string, unknown>
+    mockGetRepositories.mockReturnValue({
+      ...repos,
+      characters: {
+        findById: jest.fn().mockResolvedValue(CHARACTER),
+        findByUserId: jest.fn().mockResolvedValue([CHARACTER]),
+      },
+    } as never)
+    mockSanitizeAppearances.mockImplementation(async (a: never) =>
+      (a as Array<Record<string, unknown>>).map(x => ({
+        ...x,
+        physicalDescription: 'a young woman, unclothed, wearing pearls',
+        clothingDescription: '',
+        wasSanitized: true,
+        needsConcealment: true,
+      })) as never,
+    )
+
+    await handleStoryBackgroundGeneration(makeJob(['char-1']))
+
+    const concealed = mockCraftPrompt.mock.calls[0][0] as { characters: Array<{ description: string }> }
+    const candid = mockCraftPrompt.mock.calls[1][0] as { characters: Array<{ description: string }> }
+    expect(concealed.characters[0].description).toMatch(/cinematic concealment/)
+    expect(candid.characters[0].description).toContain('naked, barefoot, wearing pearls')
+    expect(candid.characters[0].description).not.toMatch(/cinematic concealment/)
+  })
+
+  it('asks the uncensored text understudy when the cheap LLM declines the candid re-craft', async () => {
+    mockResolveDanger.mockReturnValue(policyFor('moderated'))
+    rejectThenReroute()
+    mockResolveTextUnderstudy.mockResolvedValue({
+      profile: { id: 'uncensored-text', provider: 'openrouter', modelName: 'frank-model', name: 'Frank' },
+      apiKey: 'sk-frank',
+    } as never)
+    // The cheap LLM conceals happily but returns nothing when asked to be candid.
+    mockCraftPrompt.mockImplementation(async (ctx: never, selection: never) => {
+      const candid = (ctx as { uncensoredImageTarget?: boolean }).uncensoredImageTarget === true
+      const uncensoredCrafter = (selection as { connectionProfileId?: string }).connectionProfileId === 'uncensored-text'
+      return { success: true, result: !candid ? CONCEALED_PROMPT : uncensoredCrafter ? CANDID_PROMPT : '' } as never
+    })
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    // Concealed, candid on the cheap LLM (empty), candid on the understudy.
+    expect(mockCraftPrompt).toHaveBeenCalledTimes(3)
+    expect(mockResolveTextUnderstudy).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER, exclude: ['p1'] }),
+    )
+    expect(craftTargetFlag(2)).toBe(true)
+    const second = imageProviderMock().generateImage.mock.calls[0][0] as { prompt: string }
+    expect(second.prompt).toContain(CANDID_PROMPT)
+  })
+
+  it('does not look for a text understudy when the first candid re-craft answers', async () => {
+    mockResolveDanger.mockReturnValue(policyFor('moderated'))
+    rejectThenReroute()
+    craftByTarget()
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(mockResolveTextUnderstudy).not.toHaveBeenCalled()
+  })
+
+  it('resends the concealed prompt when the candid re-craft comes back empty and nobody else can write it', async () => {
+    mockResolveDanger.mockReturnValue(policyFor('moderated'))
+    rejectThenReroute()
+    mockCraftPrompt.mockImplementation(async (ctx: never) => ({
+      success: true,
+      result: (ctx as { uncensoredImageTarget?: boolean }).uncensoredImageTarget ? '' : CONCEALED_PROMPT,
+    }) as never)
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(mockCraftPrompt).toHaveBeenCalledTimes(2)
+    const second = imageProviderMock().generateImage.mock.calls[0][0] as { prompt: string }
+    expect(second.prompt).toContain(CONCEALED_PROMPT)
+    expect((mockPostLantern.mock.calls[0][0] as { prompt?: string }).prompt).toBe(CONCEALED_PROMPT)
   })
 
   it('does not reroute while the Concierge is off duty, sends an Unmoderated chat\'s prompt candid, and the Lantern says so', async () => {

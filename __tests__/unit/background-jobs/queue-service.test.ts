@@ -1,5 +1,8 @@
 import {
   enqueueJob,
+  newJobRow,
+  normalizeJobPriorities,
+  enqueueEmbeddingGenerateMany,
   enqueueMemoryExtraction,
   enqueueMemoryExtractionBatch,
   enqueueCharacterAvatarGeneration,
@@ -15,6 +18,7 @@ import {
   releaseHeldAvatarRefreshes,
   cancelHeldAvatarRefreshes,
 } from '@/lib/background-jobs/queue-service';
+import * as queueService from '@/lib/background-jobs/queue-service';
 import { HELD_UNTIL_NEXT_TURN } from '@/lib/schemas/job.types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureProcessorRunning } from '@/lib/background-jobs/processor';
@@ -96,7 +100,7 @@ describe('enqueueJob', () => {
         userId: 'user-1',
         type: 'MEMORY_EXTRACTION',
         payload,
-        priority: 0,
+        priority: 200,
         status: 'PENDING',
         attempts: 0,
         maxAttempts: 3,
@@ -105,18 +109,18 @@ describe('enqueueJob', () => {
     expect(mockEnsureProcessorRunning).toHaveBeenCalledTimes(1);
   });
 
-  it('applies enqueue options for priority, attempts, and scheduling', async () => {
+  it('applies enqueue options for lane, attempts, and scheduling', async () => {
     const scheduledAt = new Date('2024-01-01T10:00:00.000Z');
 
     await enqueueJob('user-2', 'CONTEXT_SUMMARY', {}, {
-      priority: 5,
+      lane: 'backfill',
       maxAttempts: 8,
       scheduledAt,
     });
 
     expect(backgroundJobs.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        priority: 5,
+        priority: 100,
         maxAttempts: 8,
         scheduledAt: scheduledAt.toISOString(),
       })
@@ -388,5 +392,129 @@ describe('enqueueDeduped (refactor 4.13 §5.3)', () => {
   it('a title update at the same checkpoint is absorbed by the running job', async () => {
     queued = [{ id: 'title-running', type: 'TITLE_UPDATE', status: 'PROCESSING', payload: { chatId: 'c1' } }];
     expect(await enqueueTitleUpdate('u', { chatId: 'c1', connectionProfileId: 'p' } as any)).toBe('title-running');
+  });
+});
+
+describe('lanes: every enqueue stamps the priority job-lanes.ts gives it', () => {
+  const chat = { chatId: 'chat-1', connectionProfileId: 'profile-1' };
+  const q = queueService as unknown as Record<string, (...args: any[]) => Promise<unknown>>;
+
+  const cases: Array<[label: string, priority: number, run: () => Promise<unknown>]> = [
+    ['TITLE_UPDATE', 400, () => q.enqueueTitleUpdate('u', { ...chat, currentInterchange: 3 })],
+    ['SCENE_STATE_TRACKING', 400, () => q.enqueueSceneStateTracking('u', { ...chat, characterIds: [] })],
+    ['CONTEXT_SUMMARY', 400, () => q.enqueueContextSummary('u', chat)],
+    ['CHAT_DANGER_CLASSIFICATION', 400, () => q.enqueueChatDangerClassification('u', chat)],
+    ['STORY_BACKGROUND_GENERATION', 400, () => q.enqueueStoryBackgroundGeneration('u', { chatId: 'chat-1', imageProfileId: 'i', characterIds: [] })],
+    ['CHARACTER_AVATAR_GENERATION', 400, () => q.enqueueCharacterAvatarGeneration('u', { chatId: 'chat-1', characterId: 'c', imageProfileId: 'i' })],
+    ['WARDROBE_ITEM_IMAGE_GENERATION', 400, () => q.enqueueWardrobeItemImageGeneration('u', { chatId: 'chat-1', characterId: 'c', itemId: 'w' })],
+    ['WARDROBE_OUTFIT_ANNOUNCEMENT', 400, () => q.enqueueWardrobeOutfitAnnouncement('u', { chatId: 'chat-1', characterId: 'c' })],
+    ['AUTONOMOUS_ROOM_SCHEDULE_TICK', 400, () => q.enqueueAutonomousRoomScheduleTick('u')],
+    ['CONVERSATION_RENDER', 300, () => q.enqueueConversationRender('u', { chatId: 'chat-1' })],
+    ['EMBEDDING_GENERATE conversation chunk', 300, () => q.enqueueEmbeddingGenerate('u', { entityType: 'CONVERSATION_CHUNK', entityId: 'e', profileId: 'p' })],
+    ['EMBEDDING_GENERATE mount chunk', 300, () => q.enqueueEmbeddingGenerate('u', { entityType: 'MOUNT_CHUNK', entityId: 'e', profileId: 'p' })],
+    ['EMBEDDING_GENERATE help doc', 300, () => q.enqueueEmbeddingGenerate('u', { entityType: 'HELP_DOC', entityId: 'e', profileId: 'p' })],
+    ['EMBEDDING_GENERATE memory', 100, () => q.enqueueEmbeddingGenerate('u', { entityType: 'MEMORY', entityId: 'e', profileId: 'p' })],
+    ['EMBEDDING_REFIT', 300, () => q.enqueueEmbeddingRefit('u', { profileId: 'p' })],
+    ['EMBEDDING_REINDEX_ALL', 300, () => q.enqueueEmbeddingReindexAll('u', { profileId: 'p' })],
+    ['EMBEDDING_REAPPLY_PROFILE', 300, () => q.enqueueEmbeddingReapplyProfile('u', { profileId: 'p' })],
+    ['AUTONOMOUS_ROOM_TURN', 200, () => q.enqueueAutonomousRoomTurn('u', { chatId: 'chat-1', runId: 'r' })],
+    ['MEMORY_EXTRACTION live turn', 200, () => q.enqueueMemoryExtraction('u', { ...chat, turnOpenerMessageId: 'm' })],
+    ['MEMORY_EXTRACTION backfill', 100, () => q.enqueueMemoryExtraction('u', { ...chat, turnOpenerMessageId: 'm', backfill: true })],
+    ['MEMORY_EXTRACTION fold catch-up', 100, () => q.enqueueMemoryExtraction('u', { ...chat, turnOpenerMessageId: null, pass: 'other-fold' })],
+    ['CARINA_MEMORY_EXTRACTION', 200, () => q.enqueueCarinaMemoryExtraction('u', { ...chat, carinaMessageId: 'm', answererId: 'a' })],
+    ['ESTABLISHED_FACT_MEMORIES', 200, () => q.enqueueEstablishedFactMemories('u', { chatId: 'chat-1', messageId: 'm' })],
+    ['MEMORY_REGENERATE_CHAT', 100, () => q.enqueueMemoryRegenerateChat('u', chat)],
+    ['MEMORY_REGENERATE_ALL', 100, () => q.enqueueMemoryRegenerateAll('u', { standardProfileId: 'p', dangerousProfileId: 'p' })],
+    ['MEMORY_MAINTENANCE manual', 100, () => q.enqueueMemoryMaintenance('u', { characterId: 'c', reason: 'manual' })],
+    ['REGENERATE_CONVERSATION_SUMMARIES', 100, () => q.enqueueRegenerateConversationSummaries('u')],
+    ['CHARACTER_HEADSHOULDERS_BACKFILL', 100, () => q.enqueueCharacterHeadShouldersBackfill('u', { characterId: 'c' })],
+    ['LLM_LOG_CLEANUP', 100, () => q.enqueueLLMLogCleanup('u', { userId: 'u' })],
+  ];
+
+  it.each(cases)('%s → %d', async (_label, priority, run) => {
+    await run();
+    expect(backgroundJobs.create).toHaveBeenCalledTimes(1);
+    expect(backgroundJobs.create.mock.calls[0][0].priority).toBe(priority);
+  });
+
+  it('a lane override wins over the default', async () => {
+    await enqueueTitleUpdate('u', { ...chat, currentInterchange: 3 }, { lane: 'backfill' });
+    expect(backgroundJobs.create.mock.calls[0][0].priority).toBe(100);
+  });
+
+  it('newJobRow owns the whole row shape', () => {
+    const scheduledAt = new Date('2026-01-01T00:00:00.000Z');
+    expect(newJobRow('u', 'TITLE_UPDATE', { chatId: 'c' }, { maxAttempts: 2, scheduledAt })).toEqual({
+      userId: 'u',
+      type: 'TITLE_UPDATE',
+      status: 'PENDING',
+      payload: { chatId: 'c' },
+      priority: 400,
+      attempts: 0,
+      maxAttempts: 2,
+      lastError: null,
+      scheduledAt: scheduledAt.toISOString(),
+      startedAt: null,
+      completedAt: null,
+    });
+  });
+
+  it('the batch paths insert what newJobRow builds', async () => {
+    const scheduledAt = new Date('2026-01-01T00:00:00.000Z');
+
+    const embedPayloads = [
+      { entityType: 'MEMORY' as const, entityId: 'm1', profileId: 'p' },
+      { entityType: 'MOUNT_CHUNK' as const, entityId: 'c1', profileId: 'p' },
+    ];
+    await enqueueEmbeddingGenerateMany('u', embedPayloads, { scheduledAt });
+    expect(backgroundJobs.createBatch.mock.calls[0][0]).toEqual(
+      embedPayloads.map(p => newJobRow('u', 'EMBEDDING_GENERATE', p, { scheduledAt }))
+    );
+    expect(backgroundJobs.createBatch.mock.calls[0][0].map((r: { priority: number }) => r.priority)).toEqual([100, 300]);
+
+    await enqueueMemoryExtractionBatch('u', 'chat-1', 'profile-1', ['m1'], { scheduledAt });
+    expect(backgroundJobs.createBatch.mock.calls[1][0]).toEqual([
+      newJobRow('u', 'MEMORY_EXTRACTION', {
+        chatId: 'chat-1',
+        turnOpenerMessageId: 'm1',
+        extractionAnchorMessageId: null,
+        connectionProfileId: 'profile-1',
+        backfill: true,
+      }, { scheduledAt }),
+    ]);
+    expect(backgroundJobs.createBatch.mock.calls[1][0][0].priority).toBe(100);
+  });
+});
+
+describe('normalizeJobPriorities', () => {
+  it('re-ranks each off-lane row to its default lane, one write per lane, and skips unknown types', async () => {
+    const repo = backgroundJobs as unknown as Record<string, jest.Mock>;
+    repo.findQueuedOffLane = jest.fn().mockResolvedValue([
+      { id: 'title', type: 'TITLE_UPDATE', payload: { chatId: 'c' } },
+      { id: 'bg', type: 'STORY_BACKGROUND_GENERATION', payload: {} },
+      { id: 'turn', type: 'AUTONOMOUS_ROOM_TURN', payload: {} },
+      { id: 'live', type: 'MEMORY_EXTRACTION', payload: {} },
+      { id: 'old-fold', type: 'MEMORY_EXTRACTION', payload: { foldOtherCatchup: true } },
+      { id: 'emb', type: 'EMBEDDING_GENERATE', payload: {} },
+      { id: 'gone', type: 'A_RETIRED_TYPE', payload: {} },
+    ]);
+    repo.setPriorityForIds = jest.fn(async (ids: string[]) => ids.length);
+
+    expect(await normalizeJobPriorities()).toBe(6);
+
+    expect(repo.findQueuedOffLane).toHaveBeenCalledWith([400, 300, 200, 100]);
+    expect(repo.setPriorityForIds).toHaveBeenCalledTimes(3);
+    expect(repo.setPriorityForIds).toHaveBeenCalledWith(['title', 'bg'], 400);
+    expect(repo.setPriorityForIds).toHaveBeenCalledWith(['turn', 'live'], 200);
+    expect(repo.setPriorityForIds).toHaveBeenCalledWith(['old-fold', 'emb'], 100);
+  });
+
+  it('does no write when nothing is off-lane', async () => {
+    const repo = backgroundJobs as unknown as Record<string, jest.Mock>;
+    repo.findQueuedOffLane = jest.fn().mockResolvedValue([]);
+    repo.setPriorityForIds = jest.fn();
+
+    expect(await normalizeJobPriorities()).toBe(0);
+    expect(repo.setPriorityForIds).not.toHaveBeenCalled();
   });
 });

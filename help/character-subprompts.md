@@ -6,13 +6,33 @@ url: /aurora/:id?section=prompts
 
 > **[Open this page in Quilltap](/aurora)**
 
-A system prompt is the whole of a character's standing orders — who they are, how they carry themselves, what they will and will not do. It is a fine and necessary document, and it is also rather a lot to rewrite every time you would like the character to behave *slightly* differently for one afternoon.
+A subprompt is a short instruction you attach to a character and switch on or off for individual chats. Use one when you want a character to behave a little differently in one conversation ("Keep replies brief", "No spoilers", "We are at a funeral") without editing their system prompt. A system prompt is the character's standing instructions to the AI model, the text that tells it who to play and how. Subprompts add to it.
 
-A **subprompt** is the smaller instrument for that smaller job. It is a short instruction — a paragraph, a rule, a note on tone — that lives alongside the character's system prompts and can be switched on or off for any particular chat without touching the prompt itself. Keep them brief, keep them lean, and keep several: "Be terse," "No spoilers," "Speak in verse," "We are at a funeral." Tick the ones the occasion calls for, leave the rest in the drawer.
+You write and manage subprompts on the character's **Prompts** section. You choose which ones are active when you start a chat, and you can change that at any time during the chat.
 
-## Where subprompts live
+## How subprompts differ from system prompts and scenarios
 
-Every subprompt is an ordinary Markdown file in the character's own vault, in a root-level folder called **`Subprompts/`**. The file carries the subprompt's title in its frontmatter and the instruction itself as the body:
+- A **system prompt** is the character's main instruction set. A chat uses one system prompt at a time. See [Character System Prompts](character-system-prompts.md).
+- A **subprompt** is a small addition. A chat can use any number of them, or none.
+- A **scenario** describes the setting: a room, a situation, a moment in the story. A subprompt directs the character's behavior. If you are describing a place, write a scenario instead.
+
+If a subprompt grows to several paragraphs, consider making it a system prompt of its own.
+
+## Write a subprompt
+
+1. Open the character in Aurora and choose the **Prompts** section.
+2. Scroll to the **Subprompts** card, below the system prompts, and click **+ Add Subprompt**. If the character has none yet, the button reads **Create First Subprompt**.
+3. Enter a **Title** (required, up to 100 characters). The title is what you see in the chat pickers. Examples: "Keep it brief", "Speak in verse", "No spoilers".
+4. Write the **Instruction** (required) in the editor.
+5. Click **Save**.
+
+Write the instruction to the character, in the second person: "You never reveal the ending," not "Ariadne never reveals the ending." Subprompts go to the character the same way the system prompt does, and nobody else reads them. Markdown works, and `{{char}}` and `{{user}}` are replaced with the character's name and the user's name, as they are everywhere else.
+
+Each card on the list shows the title, the file path in the vault, and the start of the instruction. Use the pencil button to edit and the bin button to delete. Deleting asks for confirmation first.
+
+## Where subprompts are stored
+
+Every subprompt is a Markdown file in a `Subprompts/` folder in the character's vault (the character's private document store in the Scriptorium). Quilltap creates the folder when you save the first subprompt. The title is in the file's frontmatter, and the instruction is the body:
 
 ```markdown
 ---
@@ -21,50 +41,35 @@ title: Be terse
 You keep every reply under three sentences unless asked for more.
 ```
 
-The folder does not exist until you write the first subprompt; Quilltap creates it for you at that moment. A character with no `Subprompts/` folder simply has no subprompts — nothing complains, nothing breaks.
+The file name, without `.md`, is the subprompt's identity. Quilltap derives it from the title when you first save. Changing the title later does not rename the file, so chats that use the subprompt keep it. You can also open these files in [The Scriptorium](scriptorium.md) and edit them there, or add a new `.md` file to the folder yourself. A file with no `title` in its frontmatter shows its file name as the title.
 
-The file's name (without `.md`) is the subprompt's identity. You may change a subprompt's title freely; the file name stays put, so any chat that has the subprompt in play keeps it. Because they are plain vault files, you may also browse and edit them in [The Scriptorium](scriptorium.md) like any other document, or drop a new one straight into the folder yourself.
+The character's **Vault** card on the **Details** section counts how many subprompts the vault holds.
 
-## Writing a subprompt
+The AI Wizard and the Character Optimizer never write or change subprompts. They are yours alone.
 
-Subprompts are delivered to the character in exactly the same breath as the system prompt, immediately after it, so they follow the same rule: **write to the character, in the second person.** *"You never reveal the ending"* — not *"Ariadne never reveals the ending."* The editor's note reminds you of this each time.
+## Choose subprompts for a chat
 
-Markdown is welcome, and `{{char}}` / `{{user}}` substitute the character's and the user's names as they do everywhere else.
+Each character in a chat has its own list of active subprompts. The same character can be terse in one chat and talkative in another. Subprompts are offered for characters the AI plays. A character you play yourself does not get the picker.
 
-Two things a subprompt is not:
+### When you start a chat
 
-- It is **not a scenario.** A scenario sets the stage; a subprompt directs the actor. If you find yourself describing a room, that belongs in a scenario.
-- It is **not a replacement for the system prompt.** Only one system prompt is in play at a time; any number of subprompts may be. If a subprompt has grown into paragraphs, it may be time for it to become a prompt of its own.
+In the New Chat dialog, each AI-controlled character has a **Subprompts** dropdown under their system prompt selector. The closed dropdown shows how many are active, for example "2 of 5 in play". Open it and tick the subprompts this chat should use.
 
-## Managing subprompts on the character page
+At the bottom of the list, **New subprompt…** opens the editor without leaving the dialog. The new subprompt is ticked automatically.
 
-Open the character in Aurora, choose the **Prompts** section, and look beneath the list of primary prompts. There you will find **Subprompts** with its own **+ Add Subprompt** button. Each card shows the title, the vault path, and the opening of the instruction, with pencil and bin buttons for editing and deletion.
+If you let the character choose their own opening outfit, the active subprompts are shown to them while they choose. A subprompt that says "you are in mourning" affects the outfit as well as the conversation.
 
-Deleting a subprompt strikes it from every chat that had it in play, and those chats rebuild their prompt at once. Editing a subprompt likewise reaches every chat carrying it — there is no need to press the rebuild button afterwards.
+### During a chat
 
-The AI Wizard and the Character Optimizer leave subprompts entirely alone. They are yours to write.
+Open the [Chat Sidebar](chat-participants.md) and find the character's card in the **Participants** drawer. The **Subprompts** dropdown there works the same way, including **New subprompt…**.
 
-## Choosing subprompts for a chat
+A change takes effect right away. Quilltap rebuilds the character's prompt, and the next time the character speaks they follow the new set. A toast message confirms the change.
 
-Which subprompts are in play is recorded on the character's seat in that chat — so the same character may be terse in one conversation and expansive in the next, and each chat remembers its own arrangement.
-
-### In the New Chat dialog
-
-Beneath each LLM-controlled character's **System Prompt** selector sits a **Subprompts** dropdown. Open it to see a checkbox for every subprompt on file; tick the ones this chat should carry. The summary line on the closed dropdown tells you how many are in play.
-
-At the foot of the list is **New subprompt…**, which opens the editor right there in the dialog. A subprompt created this way is ticked on automatically, so you can write it and use it without a detour through the character page.
-
-When a character is set to dress themselves in the green room, the subprompts you have ticked are placed before them as they choose their opening outfit — a subprompt that says *"you are in mourning"* will be honoured at the wardrobe as well as at the table.
-
-### In the Participants drawer
-
-In a running chat, open the [Chat Sidebar](chat-participants.md) and find the character's card in the **Participants** drawer. Under the system prompt dropdown is the same **Subprompts** dropdown, with the same checkboxes and the same **New subprompt…** action.
-
-Ticking or unticking a subprompt takes effect at once: the chat's cached system prompt is rebuilt behind the scenes, and the very next turn the character speaks is composed under the new arrangement. A toast confirms the change.
+Editing or deleting a subprompt on the character's page also reaches every chat that uses it. A deleted subprompt is simply dropped from those chats. You do not need to do anything else.
 
 ## What the character receives
 
-When a chat has subprompts in play, the character's prompt carries an **Additional Instructions** heading directly after the system prompt, with each subprompt under its own title:
+When a chat has active subprompts, the character's prompt gets an **Additional Instructions** section directly after the system prompt. Each subprompt appears under its own title, in alphabetical order by title (not the order you ticked them):
 
 ```
 ## Additional Instructions
@@ -76,7 +81,19 @@ You keep every reply under three sentences unless asked for more.
 You never reveal the ending.
 ```
 
-A chat with no subprompts ticked receives nothing extra at all — not even the heading.
+If no subprompts are active, nothing is added, not even the heading.
+
+## If something goes wrong
+
+**The Subprompts dropdown says "None on file."** The character has no subprompts yet. Choose **New subprompt…** or add one on the **Prompts** section.
+
+**I don't see a Subprompts dropdown for a character.** You are playing that character yourself, or the character is not an AI-controlled participant in this chat. Subprompts only apply to characters the AI plays.
+
+**A subprompt seems to be ignored.** Confirm it is ticked for this chat in the Participants drawer. Then check that it is written to the character ("You…") and does not conflict with the system prompt. When two instructions conflict, models often follow the more specific or more recent one, but this is not guaranteed. Models also follow short, concrete rules better than vague ones.
+
+**A subprompt I made by hand in the vault doesn't appear.** The file must be a `.md` file directly in the `Subprompts/` folder. Reload the character page after adding it.
+
+**A struck-through entry appears in a picker.** A chat still refers to a subprompt whose file was deleted from the vault, so the picker shows its old file name with a line through it. Quilltap skips it when building the prompt, so nothing breaks. Untick it to clear the entry.
 
 ## In-Chat Navigation
 
@@ -84,9 +101,10 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora/:id?section=prompts")`
 
-## Related Topics
+## Related Pages
 
-- [Character System Prompts](character-system-prompts.md) — The primary prompts subprompts sit beneath
-- [Chat Sidebar](chat-participants.md) — Changing a character's subprompts mid-conversation
-- [Chats](chats.md) — Starting a chat and choosing what each character carries into it
-- [Wardrobe](wardrobe.md) — The green room, where a self-dressing character reads the subprompts too
+- [Character System Prompts](character-system-prompts.md) — the main prompts that subprompts sit beneath
+- [Chat Sidebar](chat-participants.md) — changing a character's subprompts during a conversation
+- [Chats](chats.md) — starting a chat and choosing what each character carries into it
+- [Wardrobe](wardrobe.md) — how a self-dressing character chooses an opening outfit
+- [The Scriptorium](scriptorium.md) — browsing and editing the vault files directly

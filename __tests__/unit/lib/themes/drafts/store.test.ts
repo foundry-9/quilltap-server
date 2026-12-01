@@ -35,9 +35,10 @@ describe('resolveDraftFile', () => {
   it('resolves a file inside its draft folder in General', async () => {
     const resolved = await resolveDraftFile(store, 'my-theme', 'fonts/a.woff2');
     expect(resolved.relativePath).toBe('Themes/my-theme/fonts/a.woff2');
+    // By the store's id, never its name: the operator may rename General.
     expect(mockResolveOperatorDocPath).toHaveBeenCalledWith({}, {
       scope: 'document_store',
-      mountPoint: 'Quilltap General',
+      mountPoint: 'general',
       filePath: 'Themes/my-theme/fonts/a.woff2',
     });
   });

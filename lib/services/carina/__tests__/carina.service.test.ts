@@ -64,8 +64,13 @@ jest.mock('@/lib/services/brahma-console/one-shot.service', () => ({
   runBrahmaQuery: jest.fn(),
 }));
 
+// The agent-run registry is real; only its announcements are stubbed.
+jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
+
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 import { buildIdentityStack } from '@/lib/chat/context/system-prompt-builder';
+import { listAgentRuns, __resetAgentRunsForTests } from '@/lib/agent-runs/registry';
+import { encodeFrame } from '@/lib/chat/stream-frames';
 import {
   buildTools,
   streamMessage,
@@ -1377,5 +1382,93 @@ describe('runCarinaQuery', () => {
       expect(result).toMatchObject({ ok: false, error: { kind: 'no-profile', characterName: 'Brahma' } });
       expect(postCarinaResponse).not.toHaveBeenCalled();
     });
+  });
+});
+
+// ── The agent run: the answerer's work is shown while it happens ─────────────
+
+describe('runCarinaQuery — the agent run', () => {
+  afterEach(() => __resetAgentRunsForTests());
+
+  it('shows a run named for the answerer while it works, and none once it has answered', async () => {
+    let during: ReturnType<typeof listAgentRuns> = [];
+    jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+      during = listAgentRuns('chat-1');
+      yield { content: 'Paris.' };
+      yield { done: true, rawResponse: { finishReason: 'stop' } };
+    } as never);
+
+    const result = await runCarinaQuery(BASE_OPTS);
+
+    expect(result.ok).toBe(true);
+    expect(during).toHaveLength(1);
+    expect(during[0]).toMatchObject({ scope: 'chat-1', kind: 'carina', actor: 'Aria', subject: null });
+    expect(listAgentRuns('chat-1')).toEqual([]);
+  });
+
+  it('logs the tool calls the answerer makes, through the encoder it hands the executor', async () => {
+    let afterTools: ReturnType<typeof listAgentRuns> = [];
+    jest.mocked(streamMessage)
+      .mockImplementationOnce(async function* () {
+        yield { content: '' };
+        yield { done: true, rawResponse: { finishReason: 'tool_calls' } };
+      } as never)
+      .mockImplementationOnce(async function* () {
+        afterTools = listAgentRuns('chat-1');
+        yield { content: 'Paris.' };
+        yield { done: true, rawResponse: { finishReason: 'stop' } };
+      } as never);
+    jest.mocked(detectToolCallsInResponse)
+      .mockReturnValueOnce([{ name: 'web_search', arguments: { query: 'capital of France' }, callId: 'call-1' }])
+      .mockReturnValueOnce([]);
+    // The real executor writes these two frames with the encoder it is given.
+    jest.mocked(processToolCalls).mockImplementationOnce(async (calls, _context, controller, encoder) => {
+      controller.enqueue(encodeFrame(encoder, {
+        kind: 'toolsDetected',
+        names: calls.map((c) => c.name),
+        arguments: calls.map((c) => c.arguments),
+      }));
+      controller.enqueue(encodeFrame(encoder, { kind: 'toolResult', index: 0, name: 'web_search', success: true }));
+      return { toolMessages: [{ toolName: 'web_search', content: 'Paris.', callId: 'call-1' }] } as never;
+    });
+
+    await runCarinaQuery(BASE_OPTS);
+
+    expect(afterTools[0].toolCalls).toEqual([
+      { name: 'web_search', arguments: { query: 'capital of France' }, pending: false, success: true },
+    ]);
+  });
+
+  it('logs the answerer\'s reasoning as it arrives, and never returns it as the answer', async () => {
+    let during: ReturnType<typeof listAgentRuns> = [];
+    jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+      yield { reasoningContent: 'France. Its capital' };
+      yield { reasoningContent: 'France. Its capital is Paris.' };
+      during = listAgentRuns('chat-1');
+      yield { content: 'Paris.' };
+      yield { done: true, rawResponse: { finishReason: 'stop' } };
+    } as never);
+
+    const result = await runCarinaQuery(BASE_OPTS);
+
+    expect(during[0].reasoning).toBe('France. Its capital is Paris.');
+    expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+  });
+
+  it('ends the run when the model call throws', async () => {
+    jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+      throw new Error('provider fell over');
+    } as never);
+
+    const result = await runCarinaQuery(BASE_OPTS);
+
+    expect(result.ok).toBe(false);
+    expect(listAgentRuns('chat-1')).toEqual([]);
+  });
+
+  it('opens no run when there is nobody to answer', async () => {
+    const result = await runCarinaQuery({ ...BASE_OPTS, characterName: 'Nobody By That Name' });
+    expect(result).toMatchObject({ ok: false });
+    expect(listAgentRuns('chat-1')).toEqual([]);
   });
 });

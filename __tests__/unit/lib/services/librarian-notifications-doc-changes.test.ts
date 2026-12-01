@@ -27,7 +27,13 @@ jest.mock('@/lib/repositories/factory', () => {
   const addMessage = jest.fn();
   const findById = jest.fn();
   const chats = { findById, addMessage };
-  return { getRepositories: () => ({ chats }) };
+  // The stores an announcement names a reference from.
+  const docMountPoints = {
+    findAll: jest.fn(async () => [
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Novel', formerNames: ['Novel Drafts'] },
+    ]),
+  };
+  return { getRepositories: () => ({ chats, docMountPoints }) };
 });
 
 import {
@@ -192,6 +198,35 @@ describe('Librarian doc-change announcements', () => {
   // character_read:false suppression — a hidden document must never be the
   // subject of an announcement (it would leak existence/contents to characters).
   // -------------------------------------------------------------------------
+  describe('a store is announced by the name it carries now', () => {
+    const base = {
+      chatId: 'c-1',
+      displayTitle: 'ch1.md',
+      filePath: 'ch1.md',
+      scope: 'document_store' as const,
+      origin: byUser,
+    };
+
+    it('turns the id a chat_documents row records into the store name and a readable address', async () => {
+      await postLibrarianDeleteAnnouncement({ ...base, mountPoint: '11111111-1111-4111-8111-111111111111' });
+      const msg = lastMessage();
+      expect(msg.content).toContain('the document store "Novel"');
+      expect(msg.content).toContain('qtap://Novel/ch1.md');
+      expect(msg.content).not.toContain('11111111');
+      expect(msg.opaqueContent).toContain('qtap://Novel/ch1.md');
+    });
+
+    it('turns a name the store has given up into its current one', async () => {
+      await postLibrarianDeleteAnnouncement({ ...base, mountPoint: 'novel drafts' });
+      expect(lastMessage().content).toContain('qtap://Novel/ch1.md');
+    });
+
+    it('leaves a reference that names no store as it was given', async () => {
+      await postLibrarianDeleteAnnouncement({ ...base, mountPoint: 'A Deleted Store' });
+      expect(lastMessage().content).toContain('qtap://A%20Deleted%20Store/ch1.md');
+    });
+  });
+
   describe('hiddenFromCharacters suppression', () => {
     it('contentHiddenFromCharacters detects character_read:false (cascade-aware)', () => {
       expect(contentHiddenFromCharacters('---\ncharacter_read: false\n---\nbody')).toBe(true);

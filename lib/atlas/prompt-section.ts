@@ -48,6 +48,7 @@ import { ATLAS_FOLDER, joinFolder } from '@/lib/atlas/folders';
 import { atlasKnowledgeOfBody } from '@/lib/atlas/vault-readers';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { estimateTokens } from '@/lib/tokens/token-counter';
+import { isHostScenarioPost } from '@/lib/services/host-notifications/scenario-kinds';
 import type { Provider } from '@/lib/schemas/types';
 
 /** The most named entries one turn describes. */
@@ -60,9 +61,6 @@ export const ATLAS_LORE_MIN_CUT_TOKENS = 120;
 export const ATLAS_LORE_CUT_MARK = ' …';
 
 type RenderableEntry = Pick<PooledAtlasEntry, 'name' | 'aliases' | 'graphicPrompt' | 'knowledge'>;
-
-/** The Host rows that set or revise the scenario. */
-const SCENARIO_KINDS = new Set(['scenario', 'scenario-change']);
 
 /** Render one entry's block, or null when it has nothing to say. Pure. */
 export function renderAtlasEntryBlock(entry: RenderableEntry): string | null {
@@ -251,7 +249,7 @@ export function isFirstTurnUnderScenario(input: {
   let start = 0;
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.systemSender === 'host' && e.systemKind && SCENARIO_KINDS.has(e.systemKind)) {
+    if (isHostScenarioPost(e)) {
       start = i + 1;
       break;
     }

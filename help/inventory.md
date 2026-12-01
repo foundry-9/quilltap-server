@@ -6,127 +6,130 @@ url: /salon
 
 > **[Open this page in Quilltap](/salon)**
 
-Every adventurer of consequence carries *something* — a sword with a name, a lantern that has seen better centuries, three potions of dubious provenance, a signet ring that settles arguments at the city gate. **The Inventory** is where those things are kept, and it is kept by **Pascal the Croupier**, who regards the table's furniture as part of the game and counts it with the same unblinking eye he turns on the dice.
+The Inventory keeps track of the objects your characters carry: a sword, a lantern, a signet ring. What a character carries is told to the model on every turn, so the character stays aware of it, and it is added to the character's appearance in pictures. Pascal the Croupier (the part of Quilltap that also runs dice and custom tools) looks after it.
 
-The Inventory is not the [Wardrobe](wardrobe.md). The Wardrobe dresses a character; the Inventory furnishes their pockets. A cloak goes in the Wardrobe. The dagger hidden in its lining goes here.
+The Inventory is separate from [the Wardrobe](wardrobe.md). The Wardrobe holds what a character wears. The Inventory holds what a character has on them or with them. A cloak goes in the Wardrobe. The dagger hidden in its lining goes here.
 
 ## Where to find it
 
-- Open **Objects** and choose **Inventory**, and the Inventory opens as a workspace tab, from which every shelf in the house may be browsed.
-- **In a Salon chat**, each character's card in the participant list carries an Inventory button. That opens the Inventory *for that character in that chat*, with the **Carrying now** pane alongside and an Equip button on every row.
-- **On a character's page in Aurora**, the **Inventory** card in the **Appearance** section has an **Open inventory** button for that character's own shelf, and lists what they carry by default when they arrive in a chat.
-- **On a project's page in Prospero**, the **Inventory** card browses the project's own shelf (see [Project Inventory](project-inventory.md)).
+- **From the menu:** open **Objects** and choose **Inventory**. It opens as a workspace tab where you can browse and edit every shelf.
+- **In a Salon chat:** each character's card in the participant list has a small inventory button (its tooltip reads "Open (name)'s inventory"). It opens the Inventory for that character in that chat, with a **Carrying now** pane beside the list and an **Equip** button on each row.
+- **On a character's page in Aurora:** open the **Appearance** section. The **Inventory** card there has an **Open inventory** button and says what the character carries by default when they arrive in a chat.
+- **On a project's page in Prospero:** the **Inventory** card browses the project's own shelf. See [Project Inventory](project-inventory.md).
 
-At the top of the dialog a single dropdown chooses which inventory you are looking at: a **character**, **Quilltap General**, a **project** or a **group**.
+The dropdown labeled **Inventory:** at the top of the tab or dialog chooses what you are looking at: a character, **Quilltap General**, a project, or a group. Objects are listed alphabetically by title (or by name if there is no title), ignoring capitals and a leading "The".
 
-The dialog keeps itself current without being asked. Should a shelf be rearranged while it is open — by your own hand in another window, by a character rummaging through their pockets, or by one of Pascal's tools — the lists, the folders and the archetype pickers simply rearrange themselves to match, and the **Carrying now** pane does the same whenever anything is taken up or set down in the chat.
+The lists update on their own. If a shelf changes while you have it open, whether you changed it in another window, a character changed it, or a Pascal tool did, the lists, folders and pickers redraw to match.
 
 ## Where items are kept
 
-An item lives on one of four shelves. Each is an `Inventory/` folder in a document store, one `.json` file per item, so every item may also be read and edited in [the Scriptorium](scriptorium.md) like any other file.
+An item lives on one of four shelves. Each shelf is an `Inventory/` folder in a document store, with one `.json` file per item. You can also read and edit these files in [the Scriptorium](scriptorium.md).
 
-1. **A character's own inventory** — in their character vault. Only they can carry it.
-2. **A group's inventory** — in the group's store. Every member of the group can reach it.
-3. **A project's inventory** — in the project's store. Every character in that project's chats can reach it, unless the project keeps a [roster](project-characters.md) that leaves them off — then their own tools find the shelf closed, though you may still hand them its objects.
-4. **Quilltap General** — the household's shelf. Every character in every chat can reach it.
+1. **A character's own inventory.** It is kept in their character vault, and only that character can carry from it.
+2. **A group's inventory.** It is kept in the group's store, and every member of the group can reach it.
+3. **A project's inventory.** It is kept in the project's store, and every character in that project's chats can reach it. If the project keeps a roster that leaves a character off, that character's own tools cannot use the shelf. You can still hand them its objects yourself. See [Project Characters](project-characters.md).
+4. **Quilltap General.** This shelf is available to every character in every chat.
 
-Browsing a character shows everything within their reach, merged: their own shelf first, then their groups', the project's (when you are in a chat that has one), then General. An item that comes from a shared shelf is marked with where it is kept. When two shelves hold items with the same identity, the nearer one wins, exactly as it does for garments --- and between two shelves at the same distance, seniority decides: the group the character joined first, or the project's own official store ahead of the stores linked to it.
+When you browse a character, you see everything within their reach, merged: their own shelf first, then their groups', then the project's (when you are in a chat that has a project), then Quilltap General. Items from a shared shelf carry a badge naming where they are kept. If two shelves hold items with the same identity, the nearer shelf wins. Between two shelves at the same distance, the older membership wins: the group the character joined first, or the project's own store ahead of other stores linked to the project.
 
 ## Quilltap General
 
-Quilltap General is the household-wide shelf: the coins, torches and rope that every character in every chat may lay hands on without anyone keeping duplicates. Choose **Quilltap General** from the dropdown to curate it directly — every item there takes the full `⋮` menu, and **+ New Item** creates straight onto the shelf. It is also the natural home for **archetypes** (below) that the whole house shares: put *Sword* in General once, and any character anywhere may have their own instance of it.
+Quilltap General is the shelf every character in every chat can use. It suits common things such as coins, torches and rope, so you do not need duplicates for each character. Choose **Quilltap General** in the **Inventory:** dropdown to edit it directly. Every item there has the full **⋮** menu, and **+ New Item** creates items straight onto it. It is also a good home for archetypes (see below) that everyone shares.
 
 ## What an item is
 
-Every item has a **name** — what it is ("sword") — and may have a **title** — what this particular one is called ("Excalibur"). Where both exist, Quilltap says the title and puts the name in parentheses.
+Every item has a **Name**, which says what it is ("sword"). It may also have a **Title**, which says what this particular one is called ("Excalibur"). When both exist, Quilltap shows the title with the name in parentheses.
 
-Each item carries **two descriptions**, and they are for two different audiences:
+Each item has two descriptions, written for two different readers:
 
-- **What the characters know about it** (`description`) — told to the model on every turn while the item is carried. *"A broad blade of pattern-welded steel; the inscription on one face reads 'take me up', on the other 'cast me away'."* An item with no description is carried silently: the model is told nothing about it. The browser marks such items so you know.
-- **How it should be drawn** (`imageDescription`) — rendering hints for the image pipelines. While the item is carried it joins the character's appearance, so the Lantern's story backgrounds, the image tool and the character's avatar all show it: *"carrying a longsword with a jewelled pommel."* Leave it empty (or only spaces) and the item is invisible in every picture of the character — avatars, story backgrounds, the image tool — though the item's own picture still has a subject, falling back to its description, title or name.
+- **What the characters know about it.** The model reads this on every turn while the item is carried, for example "A broad blade of pattern-welded steel…". An item with no description is carried silently: the model is told nothing about it. The list and the **Carrying now** pane mark such items.
+- **How it should be drawn.** These are hints for image generation. While the item is carried they are added to the character's appearance, so avatars, story backgrounds and the image tool all show it ("carrying a longsword with a jewelled pommel"). Keep it short and visual. If you leave it empty, the item does not appear in any picture of the character. The item's own picture falls back to its description, title or name.
 
-The rest of the item's particulars:
+The other fields:
 
-- **Equipped by default** — carried automatically when the character arrives in a chat (see below).
-- **Carried at most** — how many of this sort of thing one character may carry at once in one chat. "Sort of thing" means items whose *name* matches, ignoring case: two magic bows are two of the same sort even if each has its own title. The default is one.
-- **Can be copied** — whether the item may be duplicated or copied to another shelf. Off by default: a unique object stays unique. Moving it, or making an instance of an archetype, is always allowed — neither is a copy.
-- **Glyph** — an emoji, or a small SVG drawing (sixteen kilobytes at most, stripped of anything that is not a plain picture). The glyph is what you see in lists and in the Carrying now pane.
-- **Pictures** — an item may have pictures, uploaded or generated (see below).
-- **Metadata** — a JSON object for whatever else you care to note: weight, charges remaining, the name of the smith. Quilltap does not read it; it is yours.
+- **Equipped by default.** The character carries the item automatically when they arrive in a chat.
+- **Carried at most.** How many items of one sort a character may carry at once in one chat. "One sort" means items with the same name, ignoring capitals, so two magic bows count together even if they have different titles. The value runs from 1 to 999 and the default is 1.
+- **Can be copied.** Whether the item may be duplicated (**Duplicate** on its **⋮** menu) or copied to another shelf or folder. This is off by default, so a unique object stays unique. Moving an item and making an instance of an archetype are always allowed.
+- **Emoji glyph** and **SVG glyph.** The glyph is the small icon shown in lists and in the **Carrying now** pane. An SVG may be at most 16 KB, and Quilltap strips anything from it that is not a plain picture.
+- **Folder.** Where the item is filed for browsing (see Folders below).
+- **Metadata.** A JSON object for your own notes: weight, charges, the smith's name. Quilltap does not read it.
+- **Pictures.** See Pictures below.
 
-### A title may not borrow a name
+Click **+ New Item** to create one. The footer also has **+ New Kit**, **+ New Archetype** and **+ From archetype**.
 
-When anything — a character's tool, a custom tool, a message placeholder — asks after an item by a word, Pascal looks for it by id first, then by **title**, then by **name**, and stops at the first that answers. So a title that happens to *be* some other thing's name quietly answers in that thing's place: give a pencil the title "tape measure" and every enquiry after tape measures finds the pencil, while the real tape measures sit unasked-for in the drawer. Nothing complains. It is simply wrong, and confidently so.
+## A title may not borrow a name
 
-Pascal therefore refuses such a title when an item is made, when it is retitled, and when an item with a title is given a new name. He refuses on two grounds and says which:
+When a character's tool, a custom tool or a message placeholder asks for an item by a word, Quilltap looks first for a matching id, then a matching **Title**, then a matching **Name**, and stops at the first hit. So a title that equals some other item's name would answer in that item's place. If you gave a pencil the title "tape measure", every request for a tape measure would find the pencil, and nothing would warn you. Quilltap therefore refuses such a title when you create an item, retitle it, or rename an item that has a title. The message says which of two rules applied:
 
-- **The title is a name.** Any name of anything on the shelves within reach, the item's own included — "Lantern" for a thing whose name is *lantern* is refused as surely as "Sword" for a thing called *pencil*. (*kind-name shadow*)
-- **The title is a word a custom tool's gate asks after, and that word already finds something else.** If the tool's *who may reach for it* gate asks after "ansible resonator" and that phrase already finds an item, a second item titled "Ansible Resonator" would steal the gate from it. (*live gate shadow*)
+- **The title is a name.** It matches the name of any item within reach, including the item's own name. "Lantern" is refused for an item whose name is "lantern", and "Sword" is refused for an item named "pencil" if a sword exists.
+- **The title is a word that a custom tool's gate asks after, and that word already finds a different item.** A custom tool can restrict who may use it by checking for an item. A second item titled with the same phrase would take the gate away from the first.
 
-The refusal names the title, every collision and the tool concerned. The comparison ignores capitals, extra spaces and accents, and nothing else; apostrophes count.
+The refusal names the title, every conflict and the tool involved. The comparison ignores capitals, extra spaces and accents. Apostrophes count.
 
-There is one exception, and it is by design: when a gate asks after a phrase that finds **nothing else at all**, the item titled with it *is* the thing the gate means, and the title is allowed. *Friday's Yellow Tape Measure* may be both the tape measure's title and the key of the tool that wants it. Pascal notes such double duty in the log and lets it pass.
+There is one exception. If a gate asks for a phrase that currently finds nothing else, an item titled with that phrase is the thing the gate means, and the title is allowed. Pascal records this in the log.
 
-Retitling an item *away* from a gate's phrase is never refused, nor is archiving, deleting or moving it off the shelf, but Pascal makes a note at once: whether the gate now finds nothing (the tool has quietly gone dark), finds some other item (the tool is now gated on a stranger), or cannot be told because a shelf or a tool's file would not open (unverifiable — which he counts as an emergency all the same).
+Retitling an item away from a gate's phrase is never refused, and neither is archiving, deleting or moving it. Pascal does note the effect: the gate may now find nothing (the tool has gone dark), find a different item, or be unverifiable because a shelf or a tool file would not open.
 
-Pascal watches the hands as well as the buttons. An item's file edited directly — by a character's document tools, or by you in the Scriptorium — is checked exactly as an edit in the Inventory's own editor is: he reads what the file said before, and judges the change from that. A retitle, an archive, a restore, a deletion and a move into or out of `Inventory/` all count; a new description or a new folder does not.
-
-If Pascal cannot read everything he needs to check — a shelf that will not open, a custom tool's file that is listed but will not load, the previous state of a file being rewritten — he refuses the title rather than guess, and names what he could not read. An item with no title is never refused.
+Edits made directly to an item's file, by a character's document tools or by you in the Scriptorium, are checked the same way. A retitle, an archive, a restore, a deletion, or a move into or out of `Inventory/` all count. A new description or a new folder does not. If Quilltap cannot read something it needs for the check, it refuses the title and says what it could not read. An item with no title is never refused.
 
 ## Archetypes and instances
 
-A shared shelf often holds not a particular sword but the *idea* of a sword. Create one with **+ New Archetype** (or tick **Archetype** in any new item's editor) and it becomes a class of thing rather than a thing: it can be edited, browsed and instantiated, but never carried.
+A shared shelf often holds the idea of a sword rather than one particular sword. An **archetype** is such a class of item. You can edit, browse and instantiate it, but it is never carried. Create one with **+ New Archetype**, or tick **Archetype** in a new item's editor.
 
-**Instantiate…** (on an archetype's `⋮` menu, or **+ From archetype** beneath the list) makes an **instance**: an item of its own, kept on whichever shelf you choose, that *inherits* everything from its archetype except what it overrides. *Excalibur* is an instance of *Sword*: it takes the archetype's description and drawing hints, and overrides the title and perhaps a line or two of description.
+An **instance** is a real item made from an archetype. It inherits everything from the archetype except the fields you override. For example, "Excalibur" can be an instance of "Sword": it takes the archetype's description and drawing hints, and overrides the title. Make one with **Instantiate…** on the archetype's **⋮** menu or with **+ From archetype** below the list, and choose which shelf it goes on.
 
-- In the editor, every field an instance could inherit shows the archetype's value greyed, with an **Inherit** toggle. Turn it off to give the instance its own value; turn it back on to let the archetype speak for it again.
-- **Edit the archetype** and every instance that has not overridden the field changes with it.
-- **Detach** an instance and it stops following its archetype: its current values are written into it and it stands on its own thereafter.
-- **An archetype cannot be deleted while anything derives from it.** Quilltap tells you how many instances there are and who holds them, and offers **Detach all and delete**, which bakes every instance into a standalone item first. When one of those instances belongs to an archived character, the deletion is refused outright and the archived characters are named — their vaults are sealed, and must be restored before anything in them can change.
-- An instance may live on any shelf and its archetype on any other; moving either one keeps the relationship.
+- In an instance's editor, each inheritable field shows the archetype's value greyed out, with an **Inherit** checkbox. Clear the checkbox to give the instance its own value. Tick it again to follow the archetype.
+- If you edit the archetype, every instance that has not overridden that field changes with it.
+- **Detach from archetype…** (on the instance's **⋮** menu) copies the current values into the instance, which then stands alone.
+- An archetype cannot be deleted while anything derives from it. Quilltap tells you how many instances exist and who holds them, and offers **Detach all and delete**, which turns every instance into a standalone item first. If one of the holders is an archived character, the delete is refused and the character is named. Archived characters' vaults are sealed, so restore the character first.
+- An instance and its archetype may live on different shelves. Moving either one keeps the link.
 
 ## Kits
 
-A **kit** is a loadout: a named list of items picked up or set down in one gesture. *Burglar's kit*: lockpicks, a dark lantern, soft-soled shoes. Create one with **+ New Kit** and choose its members.
+A kit is a named loadout that is picked up or put down in one action, such as a burglar's kit of lockpicks, a dark lantern and soft shoes. Create one with **+ New Kit** and tick its **Members**.
 
-- A kit is never carried itself; in a chat it shows as **all**, **some** or **none** of its members carried.
-- **Equip** a kit and every member is taken up at once. If any member would break its *Carried at most* limit, nothing is taken up and Quilltap says which item and which limit.
-- A kit may name **archetypes**. Equipping it then gives the character their own instance of each archetype, kept in their own vault — the "starter kit on the project shelf" arrangement. A character who already has a spare instance of that archetype uses it rather than gaining another.
-- **Unequip** a kit and its members are set down. Instances it made are kept.
+- A kit is never carried itself. In a chat it shows as **all**, **some** or **none** of its members carried.
+- **Equip** on a kit takes up every member. If any member would break its **Carried at most** limit, nothing is taken up and Quilltap names the item and the limit.
+- A kit may include archetypes. Equipping it then gives the character their own instance of each, kept in their own vault. A character who already has a spare instance of that archetype uses it instead of getting another. This is how a "starter kit" on a project shelf works.
+- **Unequip the kit** puts every member down. Instances the kit made are kept.
 - A kit cannot contain another kit.
 
 ## Carrying things in a chat
 
-What a character carries is **per chat**, just as their outfit is. Opening the Inventory from a participant card in the Salon shows the **Carrying now** pane for that character in that chat:
+What a character carries is tracked per chat, as outfits are. When you open the Inventory from a participant card, the **Carrying now** pane shows that character's load in that chat:
 
-- **Unequip** beside each carried item sets it down.
-- The kits within reach show their all / some / none state, with **Equip** and **Unequip** for the whole kit.
-- **Take up…** opens a picker over everything within reach that is not already carried, with pictures, so you can see what you are choosing.
-- **Reset to defaults** throws away this chat's choices for this character and carries exactly what is *equipped by default*.
+- **Unequip** beside a carried item puts it down. An item with no description is labeled "silent".
+- The kits within reach show their **all**, **some** or **none** state, with **Equip** and **Unequip** for the whole kit.
+- **Take up…** opens a picker of everything within reach that is not already carried, with pictures.
+- **Reset to defaults** asks for confirmation, then discards this chat's choices for this character and carries exactly the items marked **Equipped by default**.
 
-Each row in the list beside it has an **Equip** button too. Archetypes and archived items cannot be carried.
+Each row in the list also has **Equip** (or **Unequip**). Archetypes and archived items cannot be carried. Use the **Equipped only** checkbox to show only what is carried.
 
-Whatever a character carries is also worn on their sleeve, so to speak: a row of glyphs sits under their name and title beside each of their messages in the Salon — the item's SVG, else its emoji, else a two-letter monogram — and hovering one reveals its full name and description.
+A row of small glyphs appears under a character's name beside their messages in the Salon, showing what they carry. Hover over one to see the full name and description.
 
-Every equip or unequip posts a short line from Pascal in the chat — *"Vivienne takes up Excalibur and a signet ring."* — and, if the character's avatar is drawn per chat, redraws it with the new burden in hand.
+Each time items are equipped or put down, Pascal posts a short system message in the chat, such as "Vivienne takes up Excalibur and a signet ring." If the character's avatar is redrawn per chat, it is redrawn with the new items.
 
-### Equipped by default
+## Giving an item to another character
 
-When a character arrives in a chat — the chat starts, they are added or brought back, or two chats are merged — they take up every item within their reach that is flagged **Equipped by default** (and not archived, and not an archetype). A flagged kit brings its members. A **continuation** of another chat, or a merge, carries over exactly what they carried there instead.
+When more than one character is in the chat, the **⋮** menu of each of a character's own items has **Give to…**. Choose it, then choose a name from the list. The item moves from the giver's vault to the receiver's and keeps its identity. The giver stops carrying it in every chat, and the receiver decides for themselves whether to take it up. Pascal posts a line in the chat ("Vivienne hands the lantern to Marcus"). Use **Back** or the left arrow key to return to the main menu without giving anything.
 
-### Packing in the Green Room
+This does the same as a character calling `inventory_give` on their own. The same rules apply. Only items from the giver's own vault can be given. You cannot give an item borrowed from a shared shelf, a kit (give its contents one by one), an archetype or an archived item. An archived character cannot receive anything. If the hand-over is refused, nothing changes.
 
-A character whose starting outfit is set to **Let Character Choose** is trusted with their pockets as well as their wardrobe. Once dressed, they look over everything within their reach — their own shelf, their groups', the project's (if the project's roster admits them) and Quilltap General — weigh it against the scenario, their nature, any subprompts in play and what they have just put on, and take up what the occasion calls for. Items marked **Equipped by default** are offered as what they *usually* carry, and are kept unless the scene makes carrying one absurd; a gentleman does not take his sabre into the Turkish bath. Walking on empty-handed is a perfectly respectable choice. Archetypes are not offered, though a kit is, along with its pieces.
+## Equipped by default and arrival
 
-This holds at every arrival the choice is offered — a new chat, a character added to one, a merge — and it wins over a continuation's carry-over, since you asked for a fresh decision. The consultation borrows the same mind as the wardrobe valet (the **Green Room Wardrobe Model**, or the cheap LLM), and the Green Room's log reports what each character took up. Should the consultation fail or dawdle past its minute, the character simply gathers up their usual effects — the defaults above — and nothing is announced in the chat either way.
+When a character arrives in a chat (a new chat, being added or brought back, or two chats merged), they take up every item within reach that is marked **Equipped by default** and is not archived or an archetype. A kit marked this way brings its members. A continuation of another chat, or a merge, carries over exactly what they carried there instead.
 
-Defaults apply *only on arrival*. A chat from before the Inventory existed, or one where you have already changed things, is left as it stands; **Reset to defaults** is there when you want the defaults again.
+Defaults apply only at arrival. A chat that existed before you changed something, or one where you have already changed what is carried, is left as it is. Use **Reset to defaults** when you want the defaults back. A default on a shared shelf reaches everyone who can reach that shelf, so a project item marked this way is carried by every character in every chat of that project.
 
-A shared shelf's defaults reach everyone who can reach the shelf: an item flagged on a project's shelf is carried by every character in every chat of that project.
+## Letting a character choose what to carry
+
+A character whose **Starting Outfit** is set to **Let character choose** also decides what to carry. After they dress, a model looks over everything within their reach (their own shelf, their groups', the project's if the roster admits them, and Quilltap General). It considers the scenario, the character, any subprompts and what they just put on, then picks what suits the occasion. Items marked **Equipped by default** are offered as what the character usually carries and are kept unless the scene makes it absurd. Walking in empty-handed is a valid result. Archetypes are not offered, but kits are.
+
+This happens at every arrival where the choice is offered. It overrides a continuation's carry-over because you asked for a fresh decision. The model used is the one set as the **Green Room Wardrobe Model (Optional)** in the cheap LLM settings. If you leave it unset, the cheap LLM is used. If the choice fails or takes more than a minute, the character takes their defaults, and nothing is announced in the chat. This is a model call, so it can add a small cost to each arrival.
 
 ## What the characters are told
 
-While anything described is carried, each turn ends with a short section the model reads:
+While a carried item has a description, each turn ends with a short section for the model:
 
 ```
 ## Carried and equipped
@@ -135,64 +138,85 @@ Excalibur (sword): A broad blade of pattern-welded steel…
 Dark lantern: Shuttered on three sides; it throws a narrow beam.
 ```
 
-It comes after the recalled memories and any [progressions](character-progressions.md), and is absent altogether when nothing carried has a description — a turn with nothing to say about the pockets is exactly what it would have been without the Inventory. The same section reaches the character's greeting at the start of a chat, and [Carina](carina.md) answers with it in view.
+It comes after the recalled memories and any [progressions](character-progressions.md). It is absent when nothing carried has a description. The same section goes into the character's greeting at the start of a chat, and [Carina](carina.md) answers with it in view.
 
 ## Pictures
 
-Every item may keep pictures, in `Inventory/images/` beside it. Open the item's editor to **Upload…** one or **Generate** one: generation draws the item as a still life from its drawing hints (or its description, or failing both its name), through your image profile, with [the Concierge](the-concierge.md) standing by should the provider take fright. One picture is the item's current one.
+Each item can keep pictures, stored in `Inventory/images/` beside it. In the item's editor, **Upload…** adds your own, and **Generate** draws the item as a still life using your image profile, working from its drawing hints, or its description, or its name. [The Concierge](the-concierge.md) can retry on another image profile if the provider refuses. Generating calls a paid image model, so it costs money each time. **Delete** under a picture asks first, because a deleted picture cannot be restored and a generated one would have to be drawn and paid for again.
 
-Pictures are for *choosing*, not for decoration: they appear where you pick from a wider array — the Take up… picker, the instantiate picker, the kit member picker, the transfer dialog — and in the item's own editor and full-screen viewer. Everywhere else an item shows its glyph. An instance with no pictures of its own shows its archetype's.
+One picture is the item's current one. Pictures are for choosing items: they appear in the **Take up…** picker, the instantiate picker, the kit member picker and the transfer dialog, and in the item's editor and full-screen viewer. Elsewhere an item shows its glyph. An instance with no pictures of its own shows its archetype's.
 
 ## Folders
 
-An inventory is a folder tree, under exactly the rules the Wardrobe follows: up to eight levels deep, `images` reserved, sibling names unique regardless of case. **New folder**, rename and delete are on the folder bar; deleting a folder moves what it held up a level, never away. Each item's `⋮` menu offers **Move to folder…**, and **Copy to folder…** for an item that may be copied (the copy is a new item, carried by nobody until it is equipped); select several items to move or copy them together (the tickboxes withdraw once they are filed). In the item editor, **Folder** is a list of the shelf's folders, with **New folder…** at the foot for filing it somewhere that does not exist yet. Since every folder is a real folder in the document store, rearranging things in the Scriptorium rearranges them here as well.
+An inventory is a folder tree under the same rules as the Wardrobe: up to eight levels deep, the name `images` is reserved, and sibling folder names must be unique regardless of case. The folder bar has **New folder**, rename and delete. Deleting a folder moves its contents up one level and never deletes them.
+
+An item's **⋮** menu has **Move to folder…**, and **Copy to folder…** for items that can be copied. The copy is a new item that nobody carries until it is equipped. Choose **Select** on the folder bar to tick several items and move or copy them together. In the item editor, **Folder** is a list of the shelf's folders, and you can type a new path. Folders are real folders in the document store, so rearranging them in the Scriptorium rearranges them here. Folders affect browsing only, never what anyone carries.
 
 ## Moving and copying between shelves
 
-Every `⋮` menu on the shelf, an item's or a folder's, answers to the keyboard as well as the mouse: the arrow keys walk its entries, **Home** and **End** leap to either end, and **Escape** shuts it again without closing anything else.
+An item's **⋮** menu has **Move to another inventory…** and **Copy to another inventory…**. The item keeps its folder path. Moving keeps the item's identity, so every chat that carries it keeps carrying it. Copying makes a new item and is refused if the item cannot be copied. An instance moved elsewhere still follows its archetype. An item moved out of a character's reach stops counting as carried.
 
+Kits are kept intact. If you send a kit to a shelf from which it could not reach all its members, the move is refused and the members it would lose are listed. Moving an item that a kit names onto a shelf that kit cannot reach is also refused, naming the kit. Move the kit first, or take the item out of the kit.
 
-From an item's `⋮` menu, **Move to another inventory…** and **Copy to another inventory…** send it to any other shelf, keeping its folder path. Moving keeps the item's identity, so every chat that carries it still does; copying makes a new item, and is refused when the item cannot be copied. An instance moved elsewhere still follows its archetype.
+If you duplicate an item's file in the Scriptorium, the copy has the same identity as the original. Quilltap keeps the original (the file at the item's own name) and leaves the copy alone until you give it its own identity or delete it.
 
-An item moved out of a character's reach simply stops counting as carried; the next equip in that chat tidies the list.
+## Using menus from the keyboard
 
-Kits are kept whole, and Pascal will not be talked out of it. A kit sent to another shelf must still be able to reach every one of its members from there, or it stays where it is and you are told which members it would lose. Likewise, moving an item that some kit names, to a shelf that kit cannot reach, is refused with the kit's name, so nobody opens the burglar's kit to find the lockpicks have wandered off to another character's vault. Move the kit first, or take the item out of it.
-
-Duplicate an item's file in the Scriptorium and the copy carries the original's identity. Quilltap keeps the original, the file at the item's own name, and leaves the copy where you put it, untouched by later changes, until you give it an identity of its own or delete it.
+Every **⋮** menu works from the keyboard. The arrow keys move between entries, **Home** and **End** jump to the first and last, and **Escape** closes the menu. A submenu such as **Give to…** opens with Enter or the right arrow key, and the left arrow key goes back.
 
 ## Archiving
 
-**Archive** puts an item away without deleting it. Archived items are not carried in any chat and cannot be taken up; **Restore** brings them back. An archived archetype still answers for its instances.
+**Archive** puts an item away without deleting it. An archived item is not carried in any chat and cannot be taken up. Tick **Show archived** to see archived items, and use **Restore** to bring one back. An archived archetype still supplies its instances.
 
-## What the characters may do for themselves
+## What characters can do for themselves
 
-A character is not obliged to wait upon the operator's hand. Given the run of their own pockets, they may rummage through them with nine tools of their own, all of which Pascal keeps an eye on:
+A character can manage their own inventory with nine tools. All of them need a model that supports tool use.
 
 | Tool | What it does |
 |---|---|
-| `inventory_list` | Lists what they carry and can reach, each object marked **equipped** (on their person in this chat), **carried** (in their own vault but not equipped) or **reachable** (on a shared shelf). Archetypes are listed as things one may pick up. Shared objects are marked read-only. |
-| `inventory_read` | Reads one object in full: both descriptions, its metadata, the archetype it derives from, how many may be carried, and a kit's members. |
-| `inventory_equip` | Takes up one to eight objects or kits, through the very same machinery as the Carrying now pane. If carrying one more would break an object's limit, nothing changes and they are told why. |
-| `inventory_unequip` | Sets objects down. A kit sets down every member it holds. |
-| `inventory_pick_up` | Makes an instance of a reachable **archetype** in their own vault — a *magic bow* from the project shelf becomes their own magic bow — and equips it unless asked not to. The limit is checked first: a pick-up that would break it makes nothing at all. |
-| `inventory_create` | Makes a new object of their own, plainly: never an archetype, never a kit, never copyable. The character is asked, firmly, to furnish drawing hints as well --- two hundred characters or fewer of plain visual fact --- for the painter never reads the description, and an object without hints is invisible in every picture of its bearer. |
-| `inventory_update` | Amends one of their **own** objects — name, title, descriptions, emoji, limit, metadata. Shared objects are not theirs to amend. On an instance, a change is an override of the archetype. |
-| `inventory_archive` | Puts away (or restores) one of their own objects. Putting one away also sets it down in every chat, so a later restore returns it to the pocket, not to the hand. |
-| `inventory_give` | Hands one of their own objects to another character in the chat. The object moves to the receiver's vault, keeping its identity; the giver stops carrying it in every chat; the receiver decides for themselves whether to take it up. Should the hand-over be refused, the giver keeps carrying it exactly as before. Shared objects, kits, archived characters and anyone not seated at the table are refused, politely but firmly. |
+| `inventory_list` | Lists what the character carries and can reach, marking each as **equipped** (on them in this chat), **carried** (in their vault but not equipped) or **reachable** (on a shared shelf, read-only). |
+| `inventory_read` | Reads one object in full: both descriptions, metadata, its archetype, how many may be carried, and a kit's members. |
+| `inventory_equip` | Takes up one to eight objects or kits. If one would break a limit, nothing changes and the character is told why. |
+| `inventory_unequip` | Puts objects down. A kit puts down all its members. |
+| `inventory_pick_up` | Makes an instance of a reachable archetype in the character's own vault and equips it unless told not to. The limit is checked first. |
+| `inventory_create` | Makes a new object of their own. It is never an archetype, kit or copyable item. The character is asked to give drawing hints of 200 characters or fewer, because an item without hints is invisible in pictures. |
+| `inventory_update` | Edits one of their own objects. Shared objects cannot be edited this way. On an instance, a change is an override. |
+| `inventory_archive` | Archives or restores one of their own objects. Archiving also puts it down in every chat. |
+| `inventory_give` | Gives one of their own objects to another character in the chat. |
 
-Every reference may be an object's id, its title ("Excalibur") or its name ("sword"), without regard to case. A character-made or picked-up object lands at the root of their vault, where you may file it as you please.
+A character can refer to an object by its id, its title or its name, ignoring case. A new or picked-up object lands at the top level of their vault, where you can file it.
 
-However many of these a character uses in one reply, Pascal posts **one** line at the end of it — *"Vivienne takes up a compass and picks up a magic bow."* A gift gets a line of its own: *"Vivienne hands the lantern to Marcus."*
+However many of these a character uses in one reply, Pascal posts one line at the end ("Vivienne takes up a compass and picks up a magic bow"). A gift gets its own line.
 
-### Inventory management
+## Letting a character manage their inventory
 
-Whether a character may use any of these tools is the **Manages inventory** setting on the character's page in Aurora — in the **Wardrobe & inventory** card of the **Abilities** section, beside *Dresses themselves* and *Creates outfits*. It is on unless you turn it off, and it governs the whole family — a character who may not manage their inventory cannot so much as list it. The [Brahma Console](brahma-console.md) and the [Scenario Builder](scenario-builder.md) never offer these tools.
+The **Manages inventory** setting controls whether a character gets these tools. Find it on the character's page in Aurora, in the **Abilities** section, in the **Wardrobe & inventory** card, next to **Dresses themselves** and **Creates outfits**. It is on by default. Turning it off removes the whole set, including `inventory_list`. [The Brahma Console](brahma-console.md) and [the Scenario Builder](scenario-builder.md) never offer these tools.
 
-The [`self_inventory`](character-system-transparency.md) tool, despite the name, cannot pick anything up or set anything down: it is a character's look at their own settings, not a hand in their pockets. It will, however, *count* the pockets on request — its `holdings.inventory` part reports how many objects, kits and archetypes are within reach, how many the character is carrying in this chat, and which shelves they came from.
+The [`self_inventory`](character-system-transparency.md) tool is not part of this set and cannot pick anything up or put anything down. It is a character's look at their own settings. Its `holdings.inventory` part does report how many objects, kits and archetypes are within reach, how many are carried in this chat, and which shelves they came from.
 
-## Pascal's custom tools and the Inventory
+## Custom tools and the Inventory
 
-[Custom tools](custom-tools.md) reach the bag too. A tool's outcome table — or its *who may reach for it* gate — may ask whether the rolling character has an object **equipped**, **carried**, **reachable** or **absent**, or how many of its kind they have equipped; a message may quote `{{inventory.sword.title}}`; a roll may be drawn from the dice a sword names in its metadata; and a side effect may equip, unequip or pick up objects for the roller. All of it is the rolling character's alone, and a run nobody made finds no inventory at all. [Pascal's Workbench](pascals-workbench.md) builds and proves such tools, with a mock inventory on the Proving Bench.
+[Custom tools](custom-tools.md) can use inventory too. A tool's outcome table or its "who may reach for it" gate can ask whether the rolling character has an object **equipped**, **carried**, **reachable** or **absent**, or how many of a kind are equipped. A message can quote `{{inventory.sword.title}}`. A roll can use dice named in a sword's metadata. A side effect can equip, unequip or pick up objects for the roller. All of this applies only to the character who rolled, and a run that nobody made has no inventory. [Pascal's Workbench](pascals-workbench.md) builds and tests such tools, with a mock inventory on the Proving Bench.
+
+## If something goes wrong
+
+**A character does not mention an item they carry.** Check that the item has a description. Items with none are carried silently. Also check that the character is actually carrying it in this chat: open their **Carrying now** pane.
+
+**An item does not appear in pictures.** The **How it should be drawn** field is empty. Fill it in.
+
+**An item is not carried when I start a chat.** It needs **Equipped by default**, and it must be within the character's reach. A project shelf is closed to a character that the project roster leaves off. Defaults apply only when the character arrives.
+
+**The Equip button is missing.** Archetypes and archived items cannot be carried. Also, Equip appears only when the Inventory is opened from a chat with a character chosen.
+
+**"Equip" was refused with a limit message.** The item's **Carried at most** value is reached for that name. Put one down or raise the limit.
+
+**I cannot save a title.** The title matches another item's name, or a custom tool's gate. The error names the conflict. Choose a different title.
+
+**I cannot delete an archetype.** Instances still exist. Use **Detach all and delete**, or delete the instances first.
+
+**I cannot copy an item.** **Can be copied** is off for it. Turn it on in the editor if you want copies.
+
+**Give to… is missing.** It appears only on a character's own single items, in a chat with at least one other character, and not for kits, archetypes, archived items, or items borrowed from a shared shelf.
 
 ## In-Chat Navigation
 
@@ -204,6 +228,6 @@ Characters with help tools enabled can navigate directly to this page:
 
 - [Project Inventory](project-inventory.md) — a project's shared shelf
 - [The Wardrobe](wardrobe.md) — what characters wear, as opposed to what they carry
-- [Pascal's Workbench](pascals-workbench.md) — Pascal's other occupation: the custom tools
+- [Pascal's Workbench](pascals-workbench.md) — building custom tools
 - [Custom Tools](custom-tools.md) — tools that read and change what a character carries
 - [The Scriptorium](scriptorium.md) — where the `Inventory/` folders live as files

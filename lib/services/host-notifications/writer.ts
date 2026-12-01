@@ -29,6 +29,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readDatabaseDocument } from '@/lib/mount-index/database-store';
 import type { MessageEvent } from '@/lib/schemas/types';
+import { HOST_KIND_SCENARIO, HOST_KIND_SCENARIO_CHANGE } from './scenario-kinds';
 import type { Character } from '@/lib/schemas/character.types';
 import type { ChatParticipantBase, ParticipantStatus } from '@/lib/schemas/chat.types';
 import type { OtherParticipantInfo } from '@/lib/chat/context/system-prompt-builder';
@@ -492,8 +493,6 @@ export function buildScenarioOpaqueContent(scenarioText: string): string {
   ].join('\n');
 }
 
-const HOST_KIND_SCENARIO_CHANGE = 'scenario-change';
-
 export function buildScenarioRevisionContent(scenarioText: string): string {
   return [
     'The Host revises the scene for the proceedings:',
@@ -683,7 +682,7 @@ export async function postHostScenarioAnnouncement(
     params.chatId,
     buildScenarioContent(params.scenarioText),
     buildScenarioOpaqueContent(params.scenarioText),
-    'scenario',
+    HOST_KIND_SCENARIO,
     null,
   );
 }

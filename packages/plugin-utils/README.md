@@ -112,10 +112,11 @@ When running standalone:
 
 ### OpenAI-Compatible Provider Base Class
 
-Create custom LLM providers for OpenAI-compatible APIs with minimal code:
+Create custom LLM providers for OpenAI-compatible APIs with minimal code. The
+class has its own entry point; it is not exported from the package root:
 
 ```typescript
-import { OpenAICompatibleProvider } from '@quilltap/plugin-utils';
+import { OpenAICompatibleProvider } from '@quilltap/plugin-utils/openai-compatible';
 
 // Create a provider for any OpenAI-compatible API
 export class MyLLMProvider extends OpenAICompatibleProvider {
@@ -149,6 +150,12 @@ This gives you a complete `LLMProvider` implementation with:
 ```bash
 npm install openai
 ```
+
+This is the only entry point that imports a third-party package. Everything
+else — the package root, `/tools`, `/logging`, `/providers`, `/system-prompts`
+and `/host-rewrite` — needs nothing but `@quilltap/plugin-types`, so a plugin
+that does not extend this class does not bundle the OpenAI SDK and does not
+need it installed.
 
 ### Profile Parameters
 

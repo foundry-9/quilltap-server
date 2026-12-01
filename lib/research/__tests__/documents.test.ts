@@ -1,5 +1,5 @@
 /**
- * The research kit's scope and document tools (docs/developer/features/research-kit.md §5.1, §5.3, §5.4):
+ * The research kit's scope and document tools (docs/developer/features/complete/research-kit.md §5.1, §5.3, §5.4):
  * scope resolution (a store outside the pool is "not found" with the nearest
  * names), `find_documents` folding, deduplication by file and the miss
  * message, and `list_documents` collapsing.

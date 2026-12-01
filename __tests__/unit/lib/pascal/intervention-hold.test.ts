@@ -127,6 +127,7 @@ describe('the registry', () => {
     draw: { form: 'range', unit: 0 },
     baseline: {} as never,
     consults: [],
+    callerParticipantId: null,
   })
 
   it('resolves first-wins and forgets the hold on settle', async () => {

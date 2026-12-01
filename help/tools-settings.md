@@ -1,223 +1,121 @@
 ---
-url: /settings?group=connections
+url: /salon/:id
 ---
 
 # Configuring Chat Tools
 
-> **[Open this page in Quilltap](/settings?group=connections)**
+> **[Open this page in Quilltap](/salon)**
 
-This guide explains how to enable and disable AI tools for individual chats in Quilltap.
+Each chat has its own list of switched-off tools. You can use it to keep a character from searching the web, stop it from editing files, or run a chat with no tools at all. You can also set a default list for every new chat in a project. A tool here is something a model can call to act or look things up; see [Tools](tools.md) for what each one does.
 
-## What Can You Configure?
+Three places decide whether a tool is offered, from widest to narrowest:
 
-For each chat, you can control which tools the AI has access to. This lets you:
+1. The **connection profile** (the saved choice of provider and model). If **Allow tool use** is unticked, no tool is offered at all. This overrides everything below.
+2. The **project's default tool settings**, which are copied into new chats in that project.
+3. The **chat's tool settings** (this page's main subject).
 
-- Enable all tools for maximum AI capability
-- Disable specific tools to avoid unwanted behavior
-- Disable all tools for text-only conversations
-- Disable tool groups (like MCP servers) in bulk
+A few tools also depend on settings of each character, such as wardrobe, inventory, memory editing and help tools. Those are explained in [Tools](tools.md).
 
-## Opening Tool Settings
+## Open Tool Settings for a chat
 
-**Step-by-Step:**
+1. Open a chat in the Salon (Quilltap's chat screen).
+2. In the right-hand sidebar, open the **Chat** section.
+3. Click **Tools…**.
 
-1. **Open a chat** in Quilltap
+The **LLM Tool Settings** dialog opens. If the connection profile has **Allow tool use** off, a warning at the top says so. Nothing you change will matter until you turn that setting on in the connection profile (see [Connection Profiles](connection-profiles.md)).
 
-2. **Look for the Tool Settings button:**
-   - Usually appears in the chat toolbar or menu
-   - Look for an icon that suggests settings or tools
-   - May be labeled "Tool Settings" or "Configure Tools"
+## Read the tool list
 
-3. **Click Tool Settings** to open the configuration dialog
+At the top, a line such as "12 of 40 tools enabled" counts the available tools that are on. **Enable All** clears every switch-off. **Disable All** switches everything off. Below, tools are grouped. Click a group's arrow to fold it or unfold it.
 
-4. The **Tool Settings modal** appears showing available tools
+- **Built-in Tools**: the general tools (Generate Image, Search, Search Web, Project Info, Random Number Generator, State Manager, mail, whisper, conversation reading and terminals, and so on).
+- **Document Editing**, **Photo Albums**, **Wardrobe**, **Inventory**, **The Commonplace Book**, **Pascal's Custom Tools**, **The Log** and **Quilltap Help**: groups of related built-in tools.
+- Plugin groups, one for each plugin that adds tools. A plugin with several servers or features, such as the MCP connector, has a subgroup for each.
 
-## Understanding the Tool List
+Each group shows how many of its tools are on, for example (3/5). Each row has a checkbox, the tool's name and its description.
 
-The Tool Settings modal displays:
+- A **ticked** box means the tool is on.
+- An **unticked** box means it is off.
+- A **partly filled** group box means some of its tools are on.
+- A tool that cannot work in this chat is greyed out, marked "(unavailable)", and shows the reason underneath. You cannot switch it on until the reason is fixed.
 
-**Tool Name**
+Every tool a character can be offered is on this list, with a few exceptions: tools that belong only to the Brahma Console, Calliope or the Scenario Builder, a context-expansion safety valve, agent mode's final-response tool, and a few document tools Quilltap keeps in reserve.
 
-- The name of the tool (e.g., "Generate Image", "Search Memories")
-- Built-in tools vs. plugin tools are shown
+## Switch tools on and off
 
-**Availability Status**
+1. Click a tool's checkbox to turn it off or on.
+2. Click a group's checkbox to turn all of its tools off or on together. The same works for a subgroup.
+3. Click **Save**. A message confirms it, and the dialog closes.
 
-- ✓ **Available** - The tool can be enabled and used in this chat
-- ⚠️ **Unavailable (grayed out)** - The tool cannot be used due to missing configuration
-  - Example: "Generate Image requires an image generation profile"
-  - Unavailable tools cannot be enabled
+The changes take effect on the next message you send. The **Save** button is disabled until you change something. **Cancel** closes the dialog and discards your changes.
 
-**Current Status**
+If you switch a plugin group or subgroup off, its tools' checkboxes are greyed out. The group's switch outranks them. Turn the group back on first, then choose among its tools.
 
-- **Checked ☑️** - Tool is enabled (AI can use it)
-- **Unchecked ☐** - Tool is disabled (AI will not use it)
-- **Indeterminate —** - Some tools in a group are enabled, others disabled
+## Make a tool available
 
-**Tool Categories**
+A greyed-out tool needs one of these:
 
-- Tools may be organized by category (Built-in, Memory, Search, Project, Files, etc.)
-- Plugins tools appear under their plugin names
+| Tool | What it needs |
+|---|---|
+| Generate Image | An image generation profile on the character or the chat. |
+| Search Web | **Allow web search tool** on the connection profile, plus a search provider key in Settings, **Connections**, **API Keys**. |
+| Project Info | The chat must belong to a project. |
+| Document Editing tools | The chat's project must have a linked document store. Without a project, the tools are unavailable. |
+| Whisper | More than one active character in the chat. |
+| Wardrobe tools | The character's wardrobe permissions on (list, read, wear, take off, return and history need self-dressing; create, update and archive need item creation). |
+| Inventory tools | The character's inventory management on. |
+| Read Memory, Edit Memory | The character's memory editing on (off by default). |
 
-**Every tool a character is offered now has its place on the list.** Until lately a handful were offered to characters without ever presenting themselves here — a guest who dines nightly but never signs the book — and so could not be switched off. They are now listed like the rest: **Read Conversation**, **Annotate Conversation** and **Remove Annotation** (the Scriptorium's transcript and its margin notes), **List Terminals** and **Read Terminal** (Ariel's read-only view of the chat's terminals), and **Open Document**, **Close Document** and **Focus Document** (the Document Mode panes, available, like the other document tools, only when the chat's project has linked stores). The only tools still absent are those no character is ever offered: the Console's own instruments, two internal mechanisms, and a few document tools held in reserve.
+The availability check uses the first active character in the chat.
 
-## Enabling and Disabling Tools
+## Set defaults for a project
 
-**To enable a tool:**
+On a project's page, open the **Model Behavior** card and find **Default Tool Settings**. Click **Configure** to open the same list. Click **Save**. The defaults apply to new chats in that project. Existing chats keep their own settings, and you can still change a chat's tools afterward.
 
-1. Find the tool in the list
-2. Click the checkbox next to the tool name
-3. The checkbox becomes checked ☑️
-4. The tool is now enabled
+## What a tool does to your data
 
-**To disable a tool:**
+Every tool declares an effect: **none** (a calculation), **read** (looks things up), **write** (changes saved data) or **destroy** (deletes for good). [Storyteller Mode](storyteller-mode.md) uses effects to decide which tools a chosen character may use, and autonomous rooms keep deleting tools behind the owner's permission. A plugin tool that declares nothing counts as a write.
 
-1. Find the tool in the list
-2. Click the checkbox next to the tool name
-3. The checkbox becomes unchecked ☐
-4. The tool is now disabled (AI won't use it)
-
-**To enable/disable all tools in a group:**
-
-1. Locate the group name (e.g., "Plugin: MCP" or "Built-In")
-2. Click the checkbox next to the group name
-3. All tools in that group toggle on or off together
-
-**To enable/disable a subgroup:**
-
-1. Some groups have subgroups (like MCP servers)
-2. Click the subgroup checkbox to toggle all its tools at once
-
-## Making Changes Take Effect
-
-**Important:** Tool setting changes take effect on the **next AI message** you send.
-
-**What happens when you save:**
-
-1. Click **Save Changes** button to save your settings
-2. A success message appears
-3. The modal closes
-4. Your settings are stored for this chat
-5. On your next message, the AI uses only the enabled tools
-
-**What if you change your mind:**
-
-- Click **Cancel** to discard your changes without saving
-- Your settings revert to what they were before you opened the dialog
-
-## Unavailable Tools
-
-Some tools show as unavailable (grayed out). This means the tool **cannot be used** in this chat because of missing configuration.
-
-**Common reasons for unavailability:**
-
-**Generate Image - Unavailable**
-
-- Reason: No image generation profile configured for the character
-- Solution: Set up an image profile for your character (see your character settings)
-
-**Project Info - Unavailable**
-
-- Reason: This chat is not associated with a project
-- Solution: Create a chat within a project, or move the chat to a project
-
-**Search Web - Unavailable**
-
-- Reason: Web search is not enabled in the connection profile, or no search provider API key is configured
-- Solution: Enable web search in your connection profile settings and add a search provider API key (e.g., Serper) in Settings → Connections → Providers → API Keys
-
-If a tool you need is unavailable, the dialog shows the reason. Take the suggested action to make it available.
-
-## Tool Groups and Subgroups
-
-**The Log** is a built-in group of three tools (`log_create_entry`, `log_grep`, `log_read`) that let characters write to, and search, a shared book of short notes. On by default; untick the group to withdraw all three. See [The Log](the-log.md).
-
-**Plugin Tools** are often organized in groups:
-
-**Plugin Groups**
-
-- Example: "Plugin: MyExtension"
-- Contains all tools from that plugin
-- Enable/disable the entire group at once
-
-**What a Tool Does to the World**
-
-Every tool declares an *effect*: **none** (a calculation), **read** (looks things up, changes nothing), **write** (changes stored state) or **destroy** (deletes, past undoing). [Storyteller Mode](storyteller-mode.md) uses it to decide which tools a chosen character may use, and autonomous rooms use it to keep deletion behind the owner's permission. A plugin tool that declares nothing counts as a *write*.
-
-An MCP server's tools inherit one effect, which you set in the MCP plugin's configuration with an `"effect"` field on each server — `"read"` for a server that only looks things up, `"write"` (the default) for one that may change things, `"destroy"` for one that deletes. The server's own claims about its tools (MCP's read-only and destructive hints) are not trusted; only your setting counts. For example:
+The MCP connector (a plugin that connects to outside tool servers) cannot tell what its servers' tools really do. You set it per server, with an `"effect"` field in the plugin's server list: `"read"` for a server that only looks things up, `"write"` (the default) for one that may change things, `"destroy"` for one that deletes. The server's own claims are not trusted. For example:
 
 ```json
 [{ "name": "wiki", "displayName": "Team Wiki", "url": "https://wiki.example/sse", "authType": "none", "enabled": true, "effect": "read" }]
 ```
 
-**Subgroups (MCP Servers)**
+## Suggested setups
 
-- Some plugins (like MCP) have multiple servers
-- Each server has its own subgroup
-- Example: "Filesystem Server", "GitHub Server", etc.
-- You can enable tools from some servers while disabling others
+- **Fast, text-only chat**: click **Disable All**, then tick only what you need. Fewer tools makes replies faster and cheaper.
+- **No file changes**: untick the writing tools in **Document Editing** (Write Document, Find & Replace in Document, Insert Text in Document, Update Frontmatter, Update Heading Section, Move/Rename Document, Delete Document, and the folder tools), or the whole group.
+- **Isolated chat**: untick **Project Info** and **Document Editing**.
+- **No shared notebook**: untick **The Log** (see [The Log](the-log.md)).
 
-**Using Subgroups:**
+## If something goes wrong
 
-- Click the expand arrow ▶️ next to a subgroup name to see its tools
-- Subgroup checkbox shows status:
-  - ☑️ All tools in subgroup enabled
-  - ☐ All tools in subgroup disabled
-  - — Some tools in subgroup enabled, others disabled
+**My tools are not working.** First check **Allow tool use** on the connection profile. Then check the tool is ticked and not marked "(unavailable)". Remember that the model decides when to use a tool. Ask more directly.
 
-## Best Practices
+**A tool is greyed out.** Read the reason beneath it. See the table above.
 
-**For Optimal Performance:**
+**A checkbox will not respond.** Its group is switched off. Turn the group on first.
 
-- **Enable only tools you need** - Fewer enabled tools = faster responses (fewer tool calls)
-- **Start minimal** - Enable tools as needed, not all at once
-- **Disable slow tools** - If certain tools are slowing down responses, disable them
+**I changed something but the AI still uses the tool.** Changes apply from the next message. If you did not click **Save**, nothing was changed.
 
-**For Maximum Capability:**
+**I want to undo my changes.** Before saving, click **Cancel**. After saving, open **Tools…** again and reverse them, or click **Enable All**.
 
-- **Enable most tools** - The AI has more options to help you
-- **Keep Search Memories enabled** - This helps the AI remember context
-- **Consider enabling web search** - Gives the AI access to current information
+**New chats in a project ignore my change.** Project defaults are copied when a chat is created. Change the setting in the existing chat too.
 
-**For Experimental/Unsafe Tasks:**
-
-- **Disable the Document Editing tool group** - If you're worried about file changes (covers `doc_write_file`, `doc_str_replace`, `doc_delete_file`, and the rest of the writing `doc_*` tools)
-- **Disable Project Info** - If you want isolated chat sessions
-- **Test settings** - Use tool settings to safely test different configurations
-
-## Troubleshooting
-
-**My tools aren't working**
-
-- Check if the tools are enabled in Tool Settings
-- If a tool is grayed out/unavailable, read the unavailability reason
-- Try resending your message - sometimes the AI just doesn't use a tool
-
-**The AI isn't using a tool I expected**
-
-- The AI chooses which tools to use based on your message
-- Just because a tool is enabled doesn't mean the AI will use it
-- Try being more explicit in your request
-
-**I want to undo a change**
-
-- Open Tool Settings again and click Cancel to revert
-- Your previous settings are restored
-
-**One tool keeps interfering with my chats**
-
-- Disable just that tool in Tool Settings
-- The AI will find alternative ways to help you
-- You can re-enable it anytime
+**One tool keeps getting in the way.** Untick just that tool. You can turn it on again at any time.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
-`help_navigate(url: "/settings?group=connections")`
+`help_navigate(url: "/salon/:id")`
 
-## Related Topics
+## Related Pages
 
-- [Tools Overview](tools.md) - Understand what tools are and how they work
-- [Using Tools in Chat](tools-usage.md) - Tips for working with AI tools
-- [Chat Settings](chat-settings.md) - Other chat configuration options
+- [Tools](tools.md) — what each tool is and when it is available
+- [Using Tools in Chat](tools-usage.md) — asking for what you want and fixing problems
+- [Run Tool](run-tool.md) — run a tool yourself, whatever the chat's settings
+- [Connection Profiles](connection-profiles.md) — **Allow tool use** and **Allow web search tool**
+- [Projects](projects.md) — default tool settings for new chats
+- [Plugins](plugins.md) — plugin tools and the MCP connector

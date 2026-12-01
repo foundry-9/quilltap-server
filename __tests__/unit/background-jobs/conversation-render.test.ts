@@ -41,6 +41,7 @@ describe('conversation-render handler', () => {
   const job = {
     id: 'job-1',
     userId: 'user-1',
+    priority: 300,
     payload: {
       chatId: 'chat-1',
     },
@@ -149,7 +150,34 @@ describe('conversation-render handler', () => {
       entityId: 'chunk-0',
       chatId: 'chat-1',
       profileId: 'profile-1',
+    }, { lane: 'indexing' })
+  })
+
+  it("queues a backfill render's chunk embeddings in backfill", async () => {
+    mockFindChatById.mockResolvedValue({
+      id: 'chat-1',
+      title: 'Rendered conversation',
+      createdAt: '2026-04-01T00:00:00.000Z',
+      updatedAt: '2026-04-02T00:00:00.000Z',
+      messageCount: 1,
+      participants: [],
     })
+    mockGetMessages.mockResolvedValue([{ id: 'message-1' }])
+    mockRenderConversationMarkdown.mockReturnValue({
+      markdown: '# Conversation',
+      interchanges: [{ index: 0, content: 'Chunk 0', participantNames: ['Ada'], messageIds: ['message-1'] }],
+    })
+    mockFindEmbeddingProfiles.mockResolvedValue([{ id: 'profile-1', isDefault: true }])
+    mockFindChunkByInterchangeIndex.mockResolvedValue(null)
+    mockUpsertChunk.mockImplementation(async (input: any) => ({ ...input, id: 'chunk-0' }))
+
+    await handleConversationRender({ ...job, priority: 100 } as any)
+
+    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ entityType: 'CONVERSATION_CHUNK' }),
+      { lane: 'backfill' },
+    )
   })
 
   it('re-enqueues all chunk embeddings during a full reembed', async () => {
@@ -229,7 +257,7 @@ describe('conversation-render handler', () => {
         entityId: 'chunk-1',
         chatId: 'chat-1',
         profileId: 'profile-1',
-      })
+      }, { lane: 'indexing' })
     })
 
     it('queues a brand-new chunk under the id the upsert handed back', async () => {
@@ -244,7 +272,7 @@ describe('conversation-render handler', () => {
       expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(1)
       expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith('user-1', expect.objectContaining({
         entityId: 'new-1',
-      }))
+      }), { lane: 'indexing' })
     })
 
     it('reads each chunk before upserting it', async () => {

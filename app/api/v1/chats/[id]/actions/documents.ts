@@ -49,6 +49,7 @@ import {
   deleteDocumentResponse,
   dedupeRecentDocuments,
   recentDocumentsResponse,
+  chatDocumentPayload,
   type DocumentHttpLog,
 } from '@/lib/documents/operator-doc-http';
 import {
@@ -61,6 +62,7 @@ import {
 } from '@/lib/services/librarian-notifications/writer';
 import { getErrorMessage } from '@/lib/error-utils';
 import { MAX_RECENT_DOCUMENTS } from '@/lib/chat-documents/constants';
+import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import path from 'path';
 
@@ -186,7 +188,7 @@ export async function handleRecentDocuments(
       fromOtherChats: ordered.length - thisChatReturned,
     });
 
-    return recentDocumentsResponse(ordered, chatId);
+    return recentDocumentsResponse(ordered, chatId, await storeNameLookup(repos));
   } catch (error) {
     logger.error('Failed to get recent documents', {
       chatId,
@@ -365,15 +367,10 @@ export async function handleOpenDocuments(
 ): Promise<NextResponse> {
   try {
     const docs = await repos.chatDocuments.findOpenForChat(chatId);
+    const nameOf = await storeNameLookup(repos);
 
     return successResponse({
-      documents: docs.map(doc => ({
-        id: doc.id,
-        filePath: doc.filePath,
-        scope: doc.scope,
-        mountPoint: doc.mountPoint,
-        displayTitle: doc.displayTitle,
-      })),
+      documents: docs.map(doc => chatDocumentPayload(doc, nameOf)),
     });
   } catch (error) {
     logger.error('Failed to list open documents', {
@@ -420,10 +417,12 @@ export async function handleOpenDocument(
   const { filePath, displayTitle, content } = opened;
 
   try {
+    // The row names its store by id, so the document stays open — and stays
+    // in the recent list — through a rename of the store.
     const doc = await repos.chatDocuments.openDocument(chatId, {
       filePath,
       scope: effectiveScope,
-      mountPoint: data.mountPoint,
+      mountPoint: recordedMountPoint(effectiveScope, opened, data.mountPoint),
       displayTitle,
     });
 
@@ -437,7 +436,7 @@ export async function handleOpenDocument(
       displayTitle,
       filePath,
       scope: effectiveScope,
-      mountPoint: data.mountPoint,
+      mountPoint: doc.mountPoint,
       isNew: opened.isNew,
       origin: { kind: 'opened-by-user' },
       // A character_read:false document must not be announced to characters.
@@ -445,13 +444,7 @@ export async function handleOpenDocument(
     });
 
     return successResponse({
-      ...openedDocumentPayload(opened, {
-        id: doc.id,
-        filePath: doc.filePath,
-        scope: doc.scope,
-        mountPoint: doc.mountPoint,
-        displayTitle: doc.displayTitle,
-      }),
+      ...openedDocumentPayload(opened, chatDocumentPayload(doc, await storeNameLookup(repos))),
       librarianMessage: librarianMessage ?? null,
     });
   } catch (error) {
@@ -566,7 +559,9 @@ export async function handleResolveDocument(
 
     const exists = await documentExists(resolved);
     const kind = exists ? await classifyResolvedTarget(context.repos, resolved) : 'other'
-    return successResponse({ exists, kind });
+    // The store's id rides along so the link opens its document by id: the
+    // address may name the store by `self`, or by a name it has since given up.
+    return successResponse({ exists, kind, mountPointId: recordedMountPoint(data.scope, resolved) });
   } catch (error) {
     logger.debug('resolve-document: path not resolvable; treating as non-existent', {
       chatId,
@@ -575,7 +570,7 @@ export async function handleResolveDocument(
       mountPoint: data.mountPoint,
       error: getErrorMessage(error),
     });
-    return successResponse({ exists: false, kind: 'other' });
+    return successResponse({ exists: false, kind: 'other', mountPointId: null });
   }
 }
 
@@ -658,13 +653,7 @@ export async function handleRenameDocument(
 
   if (renameTarget.unchanged) {
     return successResponse({
-      document: {
-        id: doc.id,
-        filePath: doc.filePath,
-        scope: doc.scope,
-        mountPoint: doc.mountPoint,
-        displayTitle: doc.displayTitle,
-      },
+      document: chatDocumentPayload(doc, await storeNameLookup(repos)),
     });
   }
 
@@ -730,13 +719,10 @@ export async function handleRenameDocument(
 
   const result = updated ?? doc;
   return successResponse({
-    document: {
-      id: result.id,
-      filePath: newFilePath,
-      scope: doc.scope,
-      mountPoint: doc.mountPoint,
-      displayTitle: newDisplayTitle,
-    },
+    document: chatDocumentPayload(
+      { id: result.id, filePath: newFilePath, scope: doc.scope, mountPoint: doc.mountPoint, displayTitle: newDisplayTitle },
+      await storeNameLookup(repos),
+    ),
     librarianMessage: librarianMessage ?? null,
   });
 }

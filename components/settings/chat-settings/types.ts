@@ -62,7 +62,6 @@ function chatSettingDefault<K extends keyof ChatSettingsShape>(key: K): z.output
 export type { AvatarDisplayMode, ImpersonationVoiceMode }
 export type {
   CheapLLMStrategy,
-  EmbeddingProvider,
   MemoryCascadeAction,
   TimestampFormat,
   TimestampMode,
@@ -132,6 +131,8 @@ export interface ChatSettings {
   composerUnicode?: boolean
   /** Whether `/` opens the slash-command menu in the Salon composer (the gutter buttons and sidebar are not gated by this) */
   composerSlashCommands?: boolean
+  /** Whether `#` opens the document menu in the Salon composer and the Document Mode editor (a reference already in the text is not affected) */
+  composerDocReferences?: boolean
   /** What happens to a line typed while impersonating a character: posts as typed ('off'), opens the review dialog without a model call ('ask'), or opens it and restates at once ('always') */
   impersonationVoiceMode?: ImpersonationVoiceMode
   /** Master switch for user-defined word-boundary text replacements in the composer and Document Mode editor */
@@ -258,7 +259,7 @@ export const AVATAR_MODES = [
   {
     value: 'GROUP_ONLY' as const,
     label: 'Group Chats Only',
-    description: 'Only show avatars in group chats (will be implemented in the future)',
+    description: 'Only show avatars in chats with two or more AI characters',
   },
   {
     value: 'NEVER' as const,
@@ -492,6 +493,7 @@ export const DEFAULT_COMPOSER_SPELLCHECK = chatSettingDefault('composerSpellchec
 export const DEFAULT_COMPOSER_EMOJI = chatSettingDefault('composerEmoji')
 export const DEFAULT_COMPOSER_UNICODE = chatSettingDefault('composerUnicode')
 export const DEFAULT_COMPOSER_SLASH_COMMANDS = chatSettingDefault('composerSlashCommands')
+export const DEFAULT_COMPOSER_DOC_REFERENCES = chatSettingDefault('composerDocReferences')
 export const DEFAULT_IMPERSONATION_VOICE_MODE = chatSettingDefault('impersonationVoiceMode')
 export const DEFAULT_TEXT_REPLACEMENTS_ENABLED = chatSettingDefault('textReplacementsEnabled')
 export const DEFAULT_AUTO_SCROLL_ON_RESPONSE_COMPLETE = chatSettingDefault('autoScrollOnResponseComplete')

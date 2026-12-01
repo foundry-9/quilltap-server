@@ -2,151 +2,177 @@
 url: /settings?group=data-maintenance
 ---
 
-# The Instance Registry
+# Managing Instances with quilltap instances
 
-Each Quilltap installation — each self-contained workspace with its own database, files, and settings — occupies a separate directory on your machine, called an *instance*. The default location depends on your operating system: `~/Library/Application Support/Quilltap/` on macOS, `~/.quilltap/` on Linux, and `%APPDATA%\Quilltap\` on Windows. But Quilltap invites you to maintain several instances in parallel. You might keep a Friday instance for personal projects, an Ignite instance for collaborative work, and perhaps a Staging instance for testing imported data. The `quilltap instances` command is the registry that keeps track of them.
+> **[Open this page in Quilltap](/settings?group=data-maintenance)**
 
-## The Instance Registry
+An instance is one self-contained Quilltap workspace: a folder that holds its own database, files and logs. Most people have one. You can keep several, for example one for personal writing, one for a shared project and one for testing an import. `quilltap instances` keeps a list of your instances by name, so you can type `--instance Friday` instead of a long folder path and a passphrase.
 
-Each registered instance has a friendly name, a filesystem path to its root directory, and an optional database passphrase. When you register an instance, you can thereafter invoke `quilltap --instance Friday` instead of spelling out the full path and passphrase on the command line. The registry lives in a single `instances.json` file in your user configuration directory (the same parent directory that would hold the default instance, had you never registered one).
+This page covers the command-line tool. The list is stored in a file on your computer, outside any instance.
 
-## Basic Operations
+## Where instances live
 
-### Listing Your Instances
+Each instance is a folder, called its root, with `data/`, `files/` and `logs/` folders inside it. The standard location depends on your system:
+
+- macOS: `~/Library/Application Support/Quilltap/`
+- Linux: `~/.quilltap/`
+- Windows: `%APPDATA%\Quilltap\`
+
+You can put an instance anywhere else and tell Quilltap where it is with `--data-dir <path>` or the `QUILLTAP_DATA_DIR` environment variable. Always give the instance root, such as `~/Documents/Quilltap/Friday`, never the `data/` folder inside it.
+
+## The registry
+
+The registry is a file named `instances.json`, in the same standard folder listed above. It holds, for each instance, a name, the folder path and, if you choose, the database passphrase. Run `quilltap instances path` to print its exact location.
+
+Two things to know about this file:
+
+- **It can contain passphrases in plain text.** Quilltap creates it so that only your own user account can read it (mode 0600). If group or other users can read it, or if another user owns it, the tool refuses to load it and prints the command that fixes it, for example `chmod 600 "<file>"`.
+- **Names are not case-sensitive.** `--instance friday` finds an instance registered as `Friday`.
+
+Registering an instance does not create, move or change the instance folder. It only adds an entry to the list.
+
+## Commands
+
+### List instances
 
 ```text
 quilltap instances list
 ```
 
-Shows all registered instances, one per row, with their paths and passphrase status. If you have set a default instance, it is marked with an asterisk (`*`).
+Shows each instance with its name, whether a passphrase is stored, and its path. The default instance has an asterisk (`*`). Running `quilltap instances` alone does the same. `list --json` prints the list as JSON, and `list --names-only` prints one name per line.
 
-### Adding an Instance
+### Add an instance
 
 ```text
 quilltap instances add <name> [<path>]
 ```
 
-Registers a new instance. Prompts for the path if not supplied on the command line. If the instance directory has an encrypted database, prompts for the passphrase and verifies it against the `.dbkey` file before saving.
+Registers an instance. If you leave out the name or the path, the tool asks for them. It then asks:
 
-### Viewing One Instance
+1. If the folder does not exist, whether to save it anyway.
+2. "Record a passphrase for this instance?" Answer `y` if the instance's database is protected by a passphrase and you want the tool to remember it. You type it twice, and the characters are hidden.
+
+If the instance already has a key file, the tool checks your passphrase against it and refuses to save a passphrase that does not match, or one that is not needed because the instance has no passphrase. If there is no key file yet, the passphrase is saved without a check. Adding a name that already exists replaces its path.
+
+### Show one instance
 
 ```text
 quilltap instances show <name>
 ```
 
-Prints the name, path, passphrase status, and presence of data files (`.dbkey`, `quilltap.db`) for one instance.
+Prints the name, path, whether a passphrase is stored (never the passphrase itself), the data folder, and whether the key file (`quilltap.dbkey`) and main database (`quilltap.db`) are present.
 
-### Removing an Instance
+### Remove an instance
 
 ```text
 quilltap instances remove <name>
-quilltap instances rm <name>
-quilltap instances delete <name>
 ```
 
-Forgets an instance from the registry. Does not touch the instance's files on disk. If the removed instance was set as the default, the default is cleared.
+Takes the name off the list. The aliases are `rm` and `delete`. Despite the word "delete", it does not touch the instance folder or any of your data. If the instance was the default, the default is cleared and the command says so.
 
-## Managing Passphrases
-
-### Setting or Changing a Passphrase
-
-```text
-quilltap instances set-passphrase <name>
-```
-
-Prompts for a new database passphrase, verifies it against the `.dbkey` file (if present), and saves it to the registry. You can also clear an existing passphrase with the same command.
-
-## Default Instance
-
-When you invoke `quilltap` (the server, or most CLI subcommands) without the `--instance` or `--data-dir` flag, the CLI resolves your target instance in this order:
-
-1. **Registered default** (if one is set) — see below
-2. **`QUILLTAP_DATA_DIR` environment variable** (if set)
-3. **OS platform default** (the system-standard location for your OS)
-
-If you frequently work in the same instance, you can mark it as the default and thereafter omit the flag entirely.
-
-### Setting a Default Instance
-
-```text
-quilltap instances default <name>
-```
-
-Marks `<name>` as the default. Subsequent `quilltap` invocations will use that instance's path unless overridden with `--instance` or `--data-dir`.
-
-### Viewing the Current Default
-
-```text
-quilltap instances default
-```
-
-Prints the name of the default instance (or `(none)` if no default is set).
-
-### Clearing the Default
-
-```text
-quilltap instances default --clear
-```
-
-Unsets the default instance. Thereafter, `quilltap` will fall back to the environment variable (if set) or the OS platform default.
-
-## Renaming an Instance
+### Rename an instance
 
 ```text
 quilltap instances rename <old> <new>
 ```
 
-Renames an instance in the registry. The stored path and passphrase are preserved; only the friendly name changes. If the renamed instance was set as the default, the default is updated to the new name.
+Changes the name only. The path and the stored passphrase are kept, and if it was the default, it stays the default under the new name. The new name must not already be in use.
 
-## Rebuilding a Lost Key
+### Change or clear a stored passphrase
+
+```text
+quilltap instances set-passphrase <name>
+```
+
+The tool first asks "Clear stored passphrase?" Answer `y` to delete the stored passphrase. Otherwise it asks for a new one twice, and checks it against the instance's key file before saving, as `add` does.
+
+This changes only what the registry remembers. It does not change the passphrase that protects the instance's database. To change the real passphrase, open **Settings**, go to the **Security** group, and use the **Encryption Passphrase** card.
+
+### Set or clear the default instance
+
+```text
+quilltap instances default <name>
+quilltap instances default
+quilltap instances default --clear
+```
+
+With a name, it makes that instance the default. With no argument, it prints the current default or `(none)`. With `--clear`, it removes the default.
+
+## Which instance a command uses
+
+For the `quilltap` commands that read or change an instance (`db`, `docs`, `memories`, `logs`, `sync` and the others), the choice is made in this order. The first match wins:
+
+1. `--data-dir <path>` (or `-d`)
+2. `--instance <name>` (or `-i`)
+3. The `QUILLTAP_DATA_DIR` environment variable, if it is set
+4. The registered default instance
+5. The standard location for your operating system
+
+Note that if `QUILLTAP_DATA_DIR` is set in your shell, the registered default is not used.
+
+You cannot give both `--data-dir` and `--instance` in one command. The tool stops with "Specify either --instance or --data-dir, not both."
+
+The flags can go before or after the subcommand, so `quilltap --instance Friday logs` and `quilltap logs --instance Friday` mean the same. In `quilltap memories`, `-i` means `--ignore-case`, so use the long form `--instance` there.
+
+If a command falls back to the standard location while you have other instances registered, it prints a one-line hint on screen. Set the environment variable `QUILLTAP_QUIET_HINTS=1` to silence it.
+
+Starting the server takes `--instance` and `--data-dir` the same way: `quilltap --instance Friday` starts Quilltap on that instance's folder. Starting the server does not use the registered default. Without either flag it uses `QUILLTAP_DATA_DIR`, or the standard location.
+
+## Rebuilding a lost or locked key file
 
 ```text
 quilltap instances restore-key <name>
+quilltap instances restore-key --data-dir <instance-root>
 quilltap instances restore-key <name> --no-passphrase --yes
 ```
 
-A calamity, but not a catastrophe. Should an instance's `quilltap.dbkey` go missing — deleted in a
-fit of tidying, lost with a failed sync, or simply locked behind a passphrase that has slipped the
-mind entirely — this command builds a new one. The key file, you see, does not *contain* the secret
-so much as wrap it up in brown paper: the pepper printed for you at first-run setup is the actual
-key to the database. An operator who kept that slip of paper is never truly locked out, and this is
-the only way back in from outside the application, a forgotten passphrase being quite immune to the
-usual remedies.
+Every instance has a key file, `quilltap.dbkey`, in its `data/` folder. The file does not hold the secret itself. It wraps the instance's encryption key, which Quilltap calls the pepper, behind a passphrase if you set one. The pepper is shown once, on the **Setup Complete** screen the first time you run Quilltap. If you kept it, you can always get back in: this command builds a new key file from the pepper. It is the only way back in from outside the app when the key file is lost or the passphrase is forgotten.
 
-The pepper is read from the `ENCRYPTION_MASTER_PEPPER` environment variable, or else asked for at a
-hidden prompt. It is never accepted as a flag — a command line has an indiscreet habit of lingering
-in shell history and parading itself through `ps` — and it is proved against the encrypted databases
-actually on disk before a single byte is written. A key file wrapping the *wrong* pepper is worse
-than no key file at all: the application would unwrap it quite cheerfully, hand the database a key
-that opens nothing, and pronounce a perfectly healthy instance corrupt.
+How it works:
 
-Run it with the server stopped. The command declines while the instance lock is held, the running
-process having already committed both the pepper and the passphrase to memory, where it would go on
-consulting them in blithe ignorance of your new file. Any existing key is copied aside to
-`quilltap.dbkey.bak-<timestamp>` first.
+- The tool reads the pepper from the `ENCRYPTION_MASTER_PEPPER` environment variable, or asks you for it at a hidden prompt. It never accepts the pepper as a flag, because command lines are saved in shell history and visible to other programs.
+- Before it writes anything, the tool tries the pepper on the instance's encrypted databases and prints which of them open. If they do not open, it stops. A key file that holds the wrong pepper is worse than none: Quilltap would use it and report a healthy database as corrupt.
+- It asks for a new passphrase for the rebuilt file, twice. Leave it blank for none.
+- An existing key file is first copied to `quilltap.dbkey.bak-<timestamp>`.
+- If the instance is registered, its stored passphrase is updated to match the new one.
 
-Accepts `--passphrase <pass>` or `--no-passphrase` (the wrapping for the new file), `-d,
---data-dir <path>` for an instance that was never registered, `--force` (proceed where there is no
-encrypted database to prove the pepper against), and `-y, --yes` to skip the confirmations. A
-registered instance's stored passphrase is brought into line with whatever you choose. `rebuild-key`
-is accepted as an alias.
+Run it with Quilltap stopped. The command refuses while the instance's lock is held. The lock counts as held until its last sign of life is five minutes old, even if the program has exited, so after stopping the server you may need to wait a few minutes.
 
-One thing it does not do: character **archive** bundles are keyed on the passphrase rather than the
-pepper, and only the application's own Change Passphrase card rewrites them. Bundles made under a
-passphrase you have just replaced will still want the old one.
+| Flag | Meaning |
+| --- | --- |
+| `--passphrase <pass>` | Use this passphrase for the new file, without prompting. |
+| `--no-passphrase` | Make the new file need no passphrase. |
+| `-d, --data-dir <path>` | Rebuild the key for an instance that is not registered. |
+| `--force` | Go ahead when there is no encrypted database to check the pepper against, for example a new instance. |
+| `-y, --yes` | Skip confirmation questions. With no `--passphrase`, this means no passphrase. |
 
-## Hidden Flags
+`rebuild-key` works as a second name for `restore-key`.
 
-`--json` on `list` or `default` emits JSON output instead of a human-readable table. Used by shell completion and automation.
+Saved character archives are not covered. Archive bundles are encrypted with the passphrase, not the pepper, and only the **Encryption Passphrase** card (**Settings**, **Security** group) re-encrypts them. A bundle made under a passphrase you have since replaced still needs the old one.
 
-`--names-only` on `list` prints one instance name per line, useful for programmatic queries.
+## If something goes wrong
+
+**"Unknown instance".** The name is not in the registry. The message lists the names that are. Run `quilltap instances list`.
+
+**"Refusing to read ... permissions".** Someone made `instances.json` readable by other users. Run the `chmod 600` command shown in the message.
+
+**A command used the wrong instance.** Check `quilltap instances list` for a default marked `*`, and for a `QUILLTAP_DATA_DIR` setting in your shell (which overrides the default). Add `--instance <name>` to be explicit.
+
+**"Passphrase does not unlock this instance's .dbkey".** You typed the wrong passphrase, or the instance was changed since you last saved it. Try again, or use `restore-key` if you have the pepper.
+
+**"Does not require a passphrase".** The instance has no passphrase, so there is nothing to store. Skip the passphrase.
+
+**restore-key says the lock is held.** Stop Quilltap and wait about five minutes. See the Database Protection page for how the passphrase and key file work.
 
 ## In-Chat Navigation
 
-The Instance Registry is part of the Quilltap CLI and lives outside the chat interface. If you need to manage instances, open a terminal and run `quilltap instances --help` for a quick reference, or run any command without `--help` to see it interactively.
+Characters with help tools enabled can navigate directly to this page:
 
-## help_navigate
+`help_navigate(url: "/settings?group=data-maintenance")`
 
-```
-help_navigate(url: "/settings?group=data-maintenance")
-```
+## Related Pages
+
+- [Database Protection](database-protection.md) — the passphrase, the key file and the pepper
+- [Data Directory](data-directory.md) — what an instance folder holds
+- [Reading Logs from the Command Line](cli-logs.md) — read an instance's logs by name
+- [Shell Completion](cli-completion.md) — tab-complete instance names

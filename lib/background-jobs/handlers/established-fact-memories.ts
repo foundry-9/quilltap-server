@@ -14,7 +14,7 @@
  * failure (a missing character, an embedding failure) is a `warn` and never
  * stops the others.
  *
- * Design of record: docs/developer/features/deus-ex-machina.md.
+ * Design of record: docs/developer/features/complete/deus-ex-machina.md.
  */
 
 import { type BackgroundJob, type MessageEvent } from '@/lib/schemas/types';

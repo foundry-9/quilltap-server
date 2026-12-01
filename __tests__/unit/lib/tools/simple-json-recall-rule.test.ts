@@ -1,6 +1,6 @@
 /**
  * The recall rule in the simple-JSON tool prompt, by kind
- * (docs/developer/features/roleplay-character-latitude.md §5.3).
+ * (docs/developer/features/complete/roleplay-character-latitude.md §5.3).
  *
  * @jest-environment node
  */

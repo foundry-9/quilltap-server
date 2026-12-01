@@ -72,6 +72,13 @@ export const UNICODE_PROFILE: CharProfile = {
     queryPattern: /[A-Za-z0-9+{}]/,
     /** A letter first, so `\*`, `\_`, `\[` and `\{` stay markdown escapes. */
     queryStartPattern: /[A-Za-z]/,
+    /**
+     * `0\deg` and `x\to` open: a symbol is often glued to a number or a word,
+     * and the letter-first rule above already keeps markdown escapes out. A
+     * doubled `\\` (an escaped backslash) still never opens. Escape dismisses
+     * a menu that opened on someone else's construct (`C:\Users`).
+     */
+    openerContext: 'anything-but-opener',
     /** `\` and `\a` are inert. */
     minQueryLength: 2,
     maxQueryLength: 32,

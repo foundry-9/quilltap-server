@@ -185,6 +185,17 @@ export interface OpenedDocumentFile {
   isNew: boolean;
   /** Set for a file shown read-only (not text); `content` is then empty. */
   viewer?: DocumentViewTarget;
+  /**
+   * The store the file resolved into, when it lives in one. A route records
+   * the id in its `chat_documents` row (`recordedMountPoint`) — never the
+   * reference the opener typed, which may be a name the store later gives up.
+   */
+  mountPointId?: string;
+}
+
+/** The part of a resolved path an opened document carries on. */
+function storeOf(resolved: ResolvedPath): Pick<OpenedDocumentFile, 'mountPointId'> {
+  return resolved.mountPointId ? { mountPointId: resolved.mountPointId } : {};
 }
 
 /**
@@ -208,10 +219,10 @@ export async function openDocumentFile(
       const viewer = await viewTargetFor(resolved);
       if (viewer) {
         logger.debug('openDocumentFile: opening read-only', { filePath: params.filePath, mountPointId: viewer.mountPointId });
-        return { filePath: params.filePath, displayTitle, content: '', isNew: false, viewer };
+        return { filePath: params.filePath, displayTitle, content: '', isNew: false, viewer, ...storeOf(resolved) };
       }
       const { content, mtime } = await readDocument(resolved);
-      return { filePath: params.filePath, displayTitle, content, mtime, isNew: false };
+      return { filePath: params.filePath, displayTitle, content, mtime, isNew: false, ...storeOf(resolved) };
     } catch (error) {
       logger.debug('openDocumentFile: file not readable', {
         filePath: params.filePath,
@@ -240,6 +251,7 @@ export async function openDocumentFile(
     content: '',
     mtime: ensured.mtime,
     isNew: true,
+    ...storeOf(picked.resolved),
   };
 }
 
@@ -283,9 +295,9 @@ export interface AccessibleStoreOption {
   /** Mount point UUID — used to list files (`/api/v1/mount-points/:id/files`). */
   mountPointId: string;
   /**
-   * The mount point's canonical name. This is what document opens resolve
-   * against (`resolveDocEditPath` matches `document_store` scope by name), so
-   * it must be the real mount name, not a display alias.
+   * The mount point's own name, as the store browser and the picker show it.
+   * A document open names its store by `mountPointId`, which a rename cannot
+   * break; the name is for people.
    */
   name: string;
   /** Display label for the row — character name for vaults, store name otherwise. */
@@ -307,7 +319,7 @@ export interface AccessibleStoreOption {
 /** A store the picker reaches from a left-column button (Project library, General library). */
 export interface LibraryTarget {
   mountPointId: string;
-  /** Canonical mount name — what `document_store` opens resolve against. */
+  /** The store's own name, for display; an open names the store by `mountPointId`. */
   name: string;
   mountType: 'filesystem' | 'obsidian' | 'database';
 }

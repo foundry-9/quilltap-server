@@ -1,8 +1,8 @@
 # Dead Code Analysis Report
 
-**Last Updated**: 2026-11-11
+**Last Updated**: 2026-12-01
 **Tool Used**: knip
-**Codebase**: Quilltap v4.13-dev
+**Codebase**: Quilltap v4.15-dev
 
 ---
 
@@ -12,14 +12,56 @@ Dead code analysis is performed periodically using knip. A knip configuration fi
 
 | Category | Status |
 |----------|--------|
-| Unused Files | 0 as of 2026-11-10: deleted three importer-less barrels (`components/new-chat/index.ts`, `components/new-chat/hooks/index.ts`, `lib/characters/vault/index.ts`). 0 as of 2026-11-02 (knip clean). 0 remaining as of 2026-10-31: the kept-with-reason SVAR pair went with the whole SVAR file manager (`components/files/svar/`), retired in folder-browser Phase 4. 2 remaining as of 2026-10-26 (SVAR pair, kept-with-reason); 2026-10-26 deleted the importer-less `components/inventory/index.ts` barrel. 2 remaining as of 2026-10-13, both kept-with-reason (in-progress SVAR file-manager surface — see below). 2026-10-13 deleted the importer-less memory barrels `lib/memory/index.ts` and `lib/memory/recall/index.ts`. As of 2026-09-04, 2 remaining, both kept-with-reason (in-progress SVAR file-manager surface — see below). 2026-09-04 deleted three test-only modules knip could not see (`lib/database/meta.ts`, `lib/sillytavern/persona.ts`, `hooks/useNavbarCollapse.ts`). 2026-08-26 cleared two new false positives via `knip.json`. 2026-07-20 removed the superseded `QtapDocLink` Document-Mode chain. Prior cleanups: 2026-05-28 (clothing-records/physical-descriptions), 2026-05-17 (terminal/embedded-gallery/restore/search-replace/connection-profiles barrels + dead modals/sidebars) |
-| Unused Dependencies | None flagged as of 2026-10-13 (`tar` false-positive added to `ignoreDependencies` 2026-07-30; `@anthropic-ai/sdk` transitive-in-test added 2026-07-20). Prior removals: @lexical/clipboard, @lexical/history, @quilltap/theme-storybook, jsdom (2026-05-17); @aws-sdk/client-s3, svgo (2026-03-05); bcrypt, qrcode, ts-jest (2026-01-30) |
-| Unused Exports | 1506 (2026-11-10; 1510 before the sweep on knip 6.45.0; the rise from 1359 is the Refactor 4.12/4.13 surface — opening, document core, tier walk, Atlas — plus a newer knip). 1359 (2026-11-02; 1363 before the sweep). 1338 (2026-10-26, before removals; new Inventory/Pascal/Scenario surface). 1302 (2026-10-13; 1307 before the sweep — the rise from 1061 is the memory-refactor, Concierge, progressions, wardrobe-folder and sync surface, almost all used inside its own module or by a test). 1061 (2026-09-04, on the tree after the checklist-3 refactor; the sweep itself took the pre-refactor tree from 1056 to 1053, and the refactor's new single-owner modules account for the rise). The 2026-09-04 round removed 34 more exports knip does not list at all (under `app/`, or referenced only by tests). Remainder is intentional barrel/plugin/registry/lifecycle/schema surface |
-| Unused Exported Types | 982 (2026-11-10; 984 before the sweep). 859 (2026-11-02; 860 before the sweep). 856 (2026-10-26). 915 (2026-10-13; 918 before the sweep). 768 (2026-09-04; 753 on 2026-08-26 — growth is new `z.infer` surface from the realtime, LoRA, scenario and fallback work); all reviewed — intentional plugin contracts and Zod `z.infer` data-model surface |
-| Unused Enum Members | 4 in ErrorCode (preserved for future use; `UNAUTHORIZED` joined the list on 2026-09-04 when its only consumer, `requireAuth`, was removed) |
-| Duplicate Exports | 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
+| Unused Files | 0 as of 2026-12-01: three false positives cleared via `knip.json` entries (CLI theme engine and its logger stub, the theme probe). 0 as of 2026-11-10: deleted three importer-less barrels (`components/new-chat/index.ts`, `components/new-chat/hooks/index.ts`, `lib/characters/vault/index.ts`). 0 as of 2026-11-02 (knip clean). 0 remaining as of 2026-10-31: the kept-with-reason SVAR pair went with the whole SVAR file manager (`components/files/svar/`), retired in folder-browser Phase 4. 2 remaining as of 2026-10-26 (SVAR pair, kept-with-reason); 2026-10-26 deleted the importer-less `components/inventory/index.ts` barrel. 2 remaining as of 2026-10-13, both kept-with-reason (in-progress SVAR file-manager surface — see below). 2026-10-13 deleted the importer-less memory barrels `lib/memory/index.ts` and `lib/memory/recall/index.ts`. As of 2026-09-04, 2 remaining, both kept-with-reason (in-progress SVAR file-manager surface — see below). 2026-09-04 deleted three test-only modules knip could not see (`lib/database/meta.ts`, `lib/sillytavern/persona.ts`, `hooks/useNavbarCollapse.ts`). 2026-08-26 cleared two new false positives via `knip.json`. 2026-07-20 removed the superseded `QtapDocLink` Document-Mode chain. Prior cleanups: 2026-05-28 (clothing-records/physical-descriptions), 2026-05-17 (terminal/embedded-gallery/restore/search-replace/connection-profiles barrels + dead modals/sidebars) |
+| Unused Dependencies | None flagged as of 2026-12-01: `prismjs` became a direct dependency; `@quilltap/plugin-utils` (Jest-mapped) and `playwright-core` (loaded from outside the repo) were added to `ignoreDependencies`. None flagged as of 2026-10-13 (`tar` false-positive added to `ignoreDependencies` 2026-07-30; `@anthropic-ai/sdk` transitive-in-test added 2026-07-20). Prior removals: @lexical/clipboard, @lexical/history, @quilltap/theme-storybook, jsdom (2026-05-17); @aws-sdk/client-s3, svgo (2026-03-05); bcrypt, qrcode, ts-jest (2026-01-30) |
+| Unused Exports | 551 (2026-12-01, compact reporter; 477 on 2026-11-11 with the same config). 1506 (2026-11-10; 1510 before the sweep on knip 6.45.0; the rise from 1359 is the Refactor 4.12/4.13 surface — opening, document core, tier walk, Atlas — plus a newer knip). 1359 (2026-11-02; 1363 before the sweep). 1338 (2026-10-26, before removals; new Inventory/Pascal/Scenario surface). 1302 (2026-10-13; 1307 before the sweep — the rise from 1061 is the memory-refactor, Concierge, progressions, wardrobe-folder and sync surface, almost all used inside its own module or by a test). 1061 (2026-09-04, on the tree after the checklist-3 refactor; the sweep itself took the pre-refactor tree from 1056 to 1053, and the refactor's new single-owner modules account for the rise). The 2026-09-04 round removed 34 more exports knip does not list at all (under `app/`, or referenced only by tests). Remainder is intentional barrel/plugin/registry/lifecycle/schema surface |
+| Unused Exported Types | 338 (2026-12-01, compact reporter; 341 before the sweep, 290 on 2026-11-11). 982 (2026-11-10; 984 before the sweep). 859 (2026-11-02; 860 before the sweep). 856 (2026-10-26). 915 (2026-10-13; 918 before the sweep). 768 (2026-09-04; 753 on 2026-08-26 — growth is new `z.infer` surface from the realtime, LoRA, scenario and fallback work); all reviewed — intentional plugin contracts and Zod `z.infer` data-model surface |
+| Unused Enum Members | 0 flagged as of 2026-12-01. Earlier: 4 in ErrorCode (preserved for future use; `UNAUTHORIZED` joined the list on 2026-09-04 when its only consumer, `requireAuth`, was removed) |
+| Duplicate Exports | 96 (2026-12-01). 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
 
 ---
+
+## 2026-12-01 — v4.15 release sweep (knip)
+
+Scope: changes since `e9791943a` (the Refactor 4.13 sweep on 2026-11-11). Run with `node_modules` present (`npm ci --ignore-scripts`) on knip 6.49.0, compact reporter, `tsconfig.build.json`. These are the same reporter and config as on 2026-11-11, so the numbers can be compared.
+
+knip before: **3 unused files**, **7 unlisted dependencies**, 551 unused exports, 341 unused exported types, 96 duplicate exports. After: **0 unused files, 0 unused or unlisted dependencies, 0 unused enum members**, 551 unused exports, 338 unused exported types, 96 duplicate exports. The rise from 477 / 290 / 87 on 2026-11-11 comes from new code (Calliope's theme editor and assistant, the research kit, tool reliability, dynamic backgrounds, navigation menus), and almost all of it is used inside its own module.
+
+Method as on 2026-11-11. Every knip-flagged symbol (2,827 entries counting barrel re-exports) was scored by identifier references outside its defining file, comment-stripped and split into test and non-test. To cover knip's blind spot (it treats test files as entry points), every `export` declaration in non-test `.ts`/`.tsx` outside `packages/` and `plugins/` was scored the same way. Both lists were narrowed to identifiers that did not exist at `e9791943a`. Every new name with no non-test use outside its file, and at most one mention inside it, was read by hand.
+
+Verified with `npx tsc` (exit 0), `eslint` and the spelling sweep on the changed files (clean) and the full `npm run test:unit` suite: **1,743 suites passed / 23,910 tests / 115 snapshots**, 1 suite and 3 tests skipped (pre-existing).
+
+### Removed — functions / consts / types
+
+| File | Removed | Why |
+|------|---------|-----|
+| `lib/navigation/registry.ts` | `navGroupForTabKind`, `navGroupOfItem` | No caller. The rail and footer mark the current item through `navItemTabKinds`. The placement assertions in `registry.test.ts` stay, and now use a two-line local helper. |
+| `lib/brahma-console/attachments.ts` | `isDirectlyUnderBrahma` (and its now-unused `isDirectlyUnderFolder` import) | A compatibility wrapper from Calliope Spec J that no route or repository ever called. Its test now calls `isDirectlyUnderFolder(BRAHMA_ATTACHMENT_FOLDER, …)` directly. |
+| `lib/services/character-wizard.service.ts` | `WIZARD_REASONING_HEADROOM` | An alias of `REASONING_HEADROOM_TOKENS` that only the test read. The explanation moved to `wizardCompletionBudget`, and the test asserts against `REASONING_HEADROOM_TOKENS`. |
+| `lib/tools/handlers/research-kit-handler.ts` | `RESEARCH_DOCUMENT_TOOL_NAMES`, `RESEARCH_RECORD_TOOL_NAMES`, `RESEARCH_KIT_TOOL_NAMES` | Only the test used them, and they were `Object.keys` of the exported handler maps. The test now computes them. |
+| `components/theme-editor/use-draft-saver.ts` | `DraftSaver` | Unused `ReturnType` alias. |
+| `lib/characters/builtin-reset.ts` | `BuiltinCharacterName` | Unused derived union type. |
+| `lib/mount-index/item-family-images.ts` | `ItemImages` | Unused `ReturnType` alias. |
+
+### Dependencies
+
+- **`prismjs` added to `dependencies`** (`^1.30.0`, the version `@lexical/code-prism` already installs, so the lockfile adds one line and nothing new is installed). `components/code-editor/prism.ts` and `tokenizer.ts` import it directly, so it should not depend on hoisting.
+
+### `knip.json`
+
+- **Entries:** `lib/themes/cli/index.ts` and `lib/themes/cli/logger.ts`. `scripts/build-cli-theme-engine.mjs` bundles the first, and its esbuild plugin swaps the app logger for the second. Neither has a TS importer. Also `scripts/theme-probe/run.ts`, a hand-run Playwright driver in a subdirectory that the `scripts/*.ts` glob misses.
+- **`ignoreDependencies`:** `@quilltap/plugin-utils`. Five tests import it, and `jest.config.ts` maps it to `packages/plugin-utils/src`. Also `playwright-core`, which the theme probe loads with `createRequire` from a copy installed outside the repo, by design (see `scripts/theme-probe/README.md`).
+
+### Kept — with reason
+
+- **`removeLinksTx`** (`lib/database/repositories/doc-mount-file-links.repository.ts`): no production caller, because the store cascade moved to `removeMountLinksTx`. But [document-stores.md](rules/document-stores.md) and DDL.md name it as half of the one link-delete path. Retiring it is a rule edit, not a sweep. Note that DDL.md's "the store cascade's … the bulk form" now means `removeMountLinksTx`.
+- **`hooksRemovedSince`** (`lib/themes/hooks/index.ts`): `REMOVED_HOOKS` is empty, so it finds nothing today. Calliope Spec C decision 9 names it as the source for the load-time warning about removed hooks; `removedHooksUsed` (`lib/themes/hooks/lint.ts`), which `loadThemeBundle` calls, uses it (#392).
+- **`validateXxxInput` functions** for the research-kit and Calliope theme tools (`list-documents`, `lookup-*`, `read-memory`, `theme-*`): the tool rule in [tools-and-consoles.md](rules/tools-and-consoles.md) requires every tool definition to have one, whether or not a handler calls it.
+- **New `z.infer` / tool-input aliases with no users:** `AtlasLoreDraftRequest`, `EmbeddingProfileTestInput`, `ConsoleMode`, `FindDocumentsInput`, `ListDocumentsInput`, `LookupChatStateInput`, `LookupConversationsInput`, `LookupGroupInput`, `LookupProjectInput`, `LookupWardrobeInput`, `LookupAtlasInput`, the five `Theme*Input` types, `WardrobeDesignTarget`, `WardrobeDesignRequest`. Standing schema / tool-input rule.
+- **Cache-reset test hooks:** `__resetAgentRunsForTests`, `clearCollageCache`, `clearCheapModelCache`, `clearModelCatalogCache`, `clearOutputCeilingCache`, `resetShareState`. Lifecycle pairs of live module caches. Standing rule.
+- **Test-only but kept on purpose:** `applyEdits` (`components/code-editor/text.ts`), the reference applier for the edit format the brace-indent code emits, which two suites use to check the edits; `STORY_WORDING_FORBIDDEN`, a wording policy list the story-section test applies to five texts, like `HELP_SECTION_EMBEDDING_MAX_TOKENS`; `NAV_ITEM_IDS`, `getHook`, `isThemeToken`, `getTokenGroup` and `getTokensInGroup`, which are registry accessors (standing rule).
+- **180 new names exported but used only inside their own file** (theme-editor controls, Calliope briefs, tool-reliability thresholds, theme engine schemas and similar). Not dead. Dropping `export` is tidying, not removal. Unchanged policy.
+- **96 duplicate exports:** the same named-plus-default and `xxxFieldsSchema` / `createXxxSchema` pattern as before.
 
 ## 2026-11-16 — Calliope Live Spec K: two theme packages retired (not a knip run)
 

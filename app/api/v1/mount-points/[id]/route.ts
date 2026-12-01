@@ -34,6 +34,8 @@ import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount-index/file-ops';
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { publishMountChange } from '@/lib/mount-index/realtime';
+import { publishRealtime } from '@/lib/realtime/bus';
+import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities';
 import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
@@ -157,8 +159,15 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
       logger.info('[Mount Points v1] Mount point updated', {
         mountPointId: id,
         name: updated.name,
+        ...(renames ? { renamedFrom: existing.name } : {}),
         userId: user.id,
       });
+
+      // A rename changes what every open store list, picker and document pane
+      // shows; tell them to re-read. Nothing that points AT the store needs
+      // rewriting: open documents, links and settings hold its id, and an
+      // address written under the old name still resolves (`matchStoreRef`).
+      if (renames) publishRealtime('mountPoints');
 
       // Scaffold preset structure when storeType is flipped to 'character'
       // on a database-backed store. Missing-only — existing files are not touched.
@@ -185,6 +194,8 @@ export const PATCH = createContextParamsHandler<{ id: string }>(
     } catch (error) {
       // A validation failure is the middleware's 400, not a 500 (#166).
       if (error instanceof z.ZodError) throw error;
+      // Another store took the name between the check above and the write.
+      if (error instanceof MountPointNameTakenError) return conflict(error.message);
       logger.error('[Mount Points v1] Error updating mount point', { mountPointId: id }, error instanceof Error ? error : undefined);
       return serverError('Failed to update mount point');
     }

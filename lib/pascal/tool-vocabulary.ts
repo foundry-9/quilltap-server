@@ -208,6 +208,11 @@ export function collectToolVocabulary(
   for (const effect of definition.effects ?? []) {
     if (typeof effect.value === 'string') collectPlaceholders(effect.value, declared, found);
     if (effect.log !== undefined) collectPlaceholders(effect.log, declared, found);
+    if (effect.file !== undefined) {
+      // A filing's title and content are templates; what they quote are reads.
+      collectPlaceholders(effect.file.title, declared, found);
+      collectPlaceholders(effect.file.content, declared, found);
+    }
     if (effect.when !== undefined) for (const group of effectWhenGroups(effect.when)) collectGroup(group);
 
     if (effect.inventory) {
@@ -226,7 +231,7 @@ export function collectToolVocabulary(
       else if (slot) found.clearsSlots.add(slot);
       continue;
     }
-    if (effect.target === undefined) continue; // a log line, or load-rejected; no write to report
+    if (effect.target === undefined) continue; // a log line, a filing, or load-rejected; no write to report
 
     const target = parseEffectTarget(effect.target);
     if (!target.ok) continue; // load-rejected; nothing honest to report

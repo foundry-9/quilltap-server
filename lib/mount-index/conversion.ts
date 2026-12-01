@@ -21,6 +21,7 @@ import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
+import { emptyStore } from './delete-store-cascade';
 
 const logger = createServiceLogger('MountIndex:Conversion');
 
@@ -345,7 +346,7 @@ export async function deconvertMountPointToFilesystem(
   // This store's links and chunks go; its document/blob payloads go only where
   // no other store still links the same content row (#191). The rescan that
   // follows a conversion re-creates the links from disk.
-  const cleared = await repos.docMountFileLinks.deleteByMountPointId(mountPoint.id);
+  const cleared = emptyStore(mountPoint.id);
 
   logger.info('Completed database → filesystem conversion', {
     mountPointId: mountPoint.id,
@@ -353,8 +354,8 @@ export async function deconvertMountPointToFilesystem(
     filesWritten: result.filesWritten,
     blobsWritten: result.blobsWritten,
     bytesWritten: result.bytesWritten,
-    linksCleared: cleared.linksDeleted,
-    contentRowsCollected: cleared.filesGC,
+    linksCleared: cleared.links,
+    contentRowsCollected: cleared.files,
     errors: result.errors.length,
   });
 

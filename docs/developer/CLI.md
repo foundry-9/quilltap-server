@@ -103,6 +103,18 @@ Never edit the generated file. After any change to what it bundles, run
 `npm run build:cli-theme-engine`; `npm run lint` runs the build with `--check` and fails while the
 file is stale. CLI tests: `packages/quilltap/lib/__tests__/theme-commands.test.js`.
 
+## Migrations: a generated list for the installed CLI
+
+`quilltap migrations` compares an instance's ledger with the migrations this version contains. In a
+source checkout it reads them live from `migrations/scripts/` (`packages/quilltap/lib/migrations-source.js`).
+The npm package ships only `bin/` and `lib/`, so an installed CLI reads
+`packages/quilltap/lib/migrations.generated.js` instead, written by `scripts/build-cli-migrations.mjs`
+with the same parser.
+
+Never edit the generated file. After adding, removing or renaming a migration, run
+`npm run build:cli-migrations`; `npm run lint` runs it with `--check` and fails while the file is
+stale. CLI tests: `packages/quilltap/lib/__tests__/migrations-source-ids.test.js`.
+
 ## Shell-completion internals
 
 User-facing install instructions are in the package README. What follows is for whoever edits the

@@ -6,24 +6,24 @@ url: /salon
 
 > **[Open this page in Quilltap](/salon)**
 
-Should your conversations turn toward the quantitative — a spot of calculus over cocktails, an equation or two between chapters — the Salon is fully equipped to typeset mathematics with all the crispness of a printed monograph. The machinery beneath is KaTeX, a typesetting engine of considerable pedigree, and it operates without any fuss on your part.
+The Salon (Quilltap's chat screen) can display mathematical formulas as properly typeset equations. You write the formula in LaTeX, a standard text notation for mathematics, and Quilltap draws it using a library called KaTeX. Characters can use it too. You need no setup, and there is no setting to turn on.
 
-## Writing Mathematics
+## Writing a Formula
 
-Mathematics arrives in two fashions: *inline*, nestled within a sentence, and *display*, set apart on its own line with room to breathe.
+A formula can sit inside a sentence (inline) or on its own centered line (display).
 
-### Inline Mathematics
+### Inline Formulas
 
-Wrap a LaTeX expression in double dollar signs, or in backslashed parentheses:
+Wrap the LaTeX in double dollar signs, or in backslash-parentheses:
 
-- `$$e^{i\pi} + 1 = 0$$` — double dollars
-- `\(e^{i\pi} + 1 = 0\)` — backslashed parentheses
+- `$$e^{i\pi} + 1 = 0$$`
+- `\(e^{i\pi} + 1 = 0\)`
 
-Either way, the expression takes its place mid-sentence, as neatly as a monocle in a waistcoat pocket.
+Both put the formula in the middle of the sentence.
 
-### Display Mathematics
+### Display Formulas
 
-For an equation deserving of its own stage, place double dollar signs on their own lines, or use backslashed square brackets:
+For a formula that deserves its own line, put the double dollar signs on separate lines, or use backslash-brackets:
 
 ```
 $$
@@ -31,35 +31,57 @@ $$
 $$
 ```
 
-or
-
 ```
 \[
 \sum_{n=1}^\infty \frac{1}{n^2} = \frac{\pi^2}{6}
 \]
 ```
 
-Display equations are centred and generously spaced; should one prove wider than the room allows, it politely scrolls sideways rather than elbowing the furniture about.
+Display formulas are centered with space around them. If one is wider than the message, it scrolls sideways.
 
-## A Note on Dollar Signs
+## Single Dollar Signs
 
-You may have encountered establishments where a *single* dollar sign summons mathematics. The Salon treads carefully here. Writers deal in dollars rather more often than in differentials — "He slid $50 across the table, then another $20 for luck" — and it would be a poor show indeed for a character's gambling debts to arrive typeset as an equation.
+Many tools treat a single dollar sign as the start of a formula. Quilltap is more careful, because writers use dollar signs for money far more often than for mathematics. In "He slid $50 across the table, then another $20", the text stays as written.
 
-So the Salon employs a discreet doorman. A single-dollar expression is admitted as mathematics **only** when its contents are unmistakably mathematical — a backslashed command such as `\pi` or `\mathcal{P}`, a subscript or superscript, or a pair of braces. Anything without such credentials — a plain sum of money, a lone letter — is waved through as ordinary prose and left exactly as written. This spares the well-behaved models, which reach for single dollars by long habit, while your gambling debts stay solvent.
+A single-dollar expression is shown as a formula only if what is inside clearly looks like mathematics. That means it contains one of these:
 
-A bare single letter, `$K$`, carries no mathematical credentials of its own. Standing quite alone in a sentence it remains plain text — but should a properly credentialed expression appear elsewhere on the same line, the doorman infers good company and admits the bare letter too, so that `$K$` and `$\mathcal{P}$` may be introduced together in one breath. A lone letter with no such companion, or when you simply wish to be certain, is best written `$$K$$` (or given credentials of its own, as in `$K_1$`); the double-dollar `$$` and backslashed forms above are never in doubt.
+- a backslash command such as `\pi` or `\mathcal{P}`,
+- a subscript or superscript (`_` or `^`),
+- curly braces.
 
-## Where Mathematics Renders
+Anything else, such as a plain amount of money, stays ordinary text.
 
-- **The Salon** — messages from you and from characters alike, including streamed responses as they arrive
-- **Help documents** — such as this very page: \(a^2 + b^2 = c^2\)
-- **File previews** — Markdown documents opened from the Scriptorium or your project files
+A short bare token between dollar signs (a letter, optionally followed by up to two letters or digits, such as `$K$` or `$x1$`) has none of those signs. On its own in a sentence it stays plain text. If the same line also holds a formula that does qualify, Quilltap formats the lone letter as well, so `$K$` and `$\mathcal{P}$` can appear together. When you want to be sure, write `$$K$$`, or give the letter a subscript as in `$K_1$`. The `$$` and backslash forms always work.
 
-Code blocks and inline code are exempt, naturally — a dollar sign in a snippet of source code stays exactly as typed.
+## Where Formulas Are Displayed
 
-## When the Ink Smudges
+- **The Salon:** your messages and characters' messages, including replies as they stream in.
+- **Help pages,** such as this one: \(a^2 + b^2 = c^2\)
+- **Markdown files** opened in the file viewer from the Scriptorium or from project files.
 
-If an expression contains an error KaTeX cannot forgive — an unclosed brace, an unknown command — the offending fragment is shown in red, in its raw form, so you may inspect and repair it. The rest of the message renders unperturbed.
+Formulas inside code blocks and inline code are never converted. A dollar sign in a code snippet stays exactly as typed.
+
+## What Characters Are Told
+
+Every character is told to write formulas with double dollar signs. This is why models usually produce formulas that display correctly. Some models use single dollar signs out of habit. Quilltap still displays those when they clearly look like mathematics, as described above.
+
+## If a Formula Does Not Display
+
+### The formula appears in red
+
+KaTeX could not read the formula, for example because of an unclosed brace or an unknown command. Quilltap shows the problem part in red, as raw text, so you can see and fix it. The rest of the message is unaffected. If a character wrote it, ask the character to correct it.
+
+### I see dollar signs and raw LaTeX
+
+Check the delimiters. A formula in single dollar signs is displayed only if it contains a backslash command, a subscript or superscript, or braces. Use `$$ ... $$` to be sure. A formula inside a code block or backticks is not converted, by design.
+
+### A dollar amount turned into a formula
+
+This is rare. If it happens, write the amount with a backslash before the dollar sign: `\$50`.
+
+### A formula looks wrong while the reply is arriving
+
+The text is still streaming in. The formula is finished only when its closing delimiter arrives.
 
 ## In-Chat Navigation
 
@@ -69,6 +91,7 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Chats Overview](chats.md) — The Salon and its workings
-- [Message Actions](chat-message-actions.md) — Edit, regenerate, and manage messages
-- [File Previews](file-search-preview.md) — Viewing documents and files
+- [Chats Overview](chats.md) — the Salon and how it works
+- [Message Actions](chat-message-actions.md) — edit, regenerate and manage messages
+- [Searching and Previewing Files](file-search-preview.md) — viewing Markdown files
+- [Diagrams](diagrams.md) — the Salon's other drawing feature

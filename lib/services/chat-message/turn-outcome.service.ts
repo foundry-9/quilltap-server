@@ -344,44 +344,7 @@ async function closePass(params: SettleTurnParams): Promise<ProcessMessageResult
     source: 'llm',
   })
 
-  // Re-read for fresh participants and cycle state.
-  let isPaused = false
-  let closedCycle = false
-  try {
-    const freshChat = await repos.chats.findById(chatId)
-    if (freshChat) {
-      isPaused = freshChat.isPaused === true
-      // A pass spends a turn as a line does, so it can close the cycle too
-      // (Turns mode stops there). Judged before the advance below resets it.
-      closedCycle = turnClosesCycle(
-        characterParticipant.id,
-        freshChat.participants,
-        freshChat.spokenThisCycleParticipantIds,
-      )
-      const cycleUpdate = computeSpokenThisCycleAfterSkip(
-        characterParticipant.id,
-        freshChat.participants,
-        freshChat.spokenThisCycleParticipantIds,
-      )
-      const orderUpdate = computeCycleOrderAfterSkip(
-        characterParticipant.id,
-        freshChat.cycleOrderParticipantIds,
-      )
-      await repos.chats.update(chatId, {
-        updatedAt: new Date().toISOString(),
-        ...(cycleUpdate !== null ? { spokenThisCycleParticipantIds: cycleUpdate } : {}),
-        // A pass spends the turn: the character leaves this cycle's rotation
-        // exactly as a spoken line would have taken them out of it.
-        ...(orderUpdate !== null ? { cycleOrderParticipantIds: orderUpdate } : {}),
-      })
-    }
-  } catch (error) {
-    logger.warn('[TurnSkip] Failed to persist cycle update after pass', {
-      chatId,
-      participantId: characterParticipant.id,
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
+  const { isPaused, closedCycle } = await spendTurnInCycle(params, 'pass')
 
   if (hostMessage) {
     safeEnqueue(params.controller, encodeHostAnnouncementEvent(params.encoder, hostMessage))
@@ -400,6 +363,65 @@ async function closePass(params: SettleTurnParams): Promise<ProcessMessageResult
     isPaused,
     closedCycle,
   })
+}
+
+/**
+ * Record that the character has had its turn this cycle when no ASSISTANT row
+ * carries it — a pass, or a turn that ran tools and said nothing. A spoken
+ * line advances the cycle where the message is written
+ * (`computeSpokenThisCycleAfterMessage`); tool rows don't count there, so
+ * without this a tools-only turn leaves the speaker "unspoken" and the chain
+ * picks them again (#393). Returns the chat's pause state and whether this
+ * turn completed the cycle (judged before the advance, which may reset it).
+ */
+async function spendTurnInCycle(
+  params: SettleTurnParams,
+  via: 'pass' | 'tools-only',
+): Promise<{ isPaused: boolean; closedCycle: boolean }> {
+  const { repos, chatId, characterParticipant } = params
+  let isPaused = params.chat.isPaused === true
+  let closedCycle = false
+  try {
+    const freshChat = await repos.chats.findById(chatId)
+    if (!freshChat) return { isPaused, closedCycle }
+    isPaused = freshChat.isPaused === true
+    // Turns mode stops on a closed cycle; judged before the advance below resets it.
+    closedCycle = turnClosesCycle(
+      characterParticipant.id,
+      freshChat.participants,
+      freshChat.spokenThisCycleParticipantIds,
+    )
+    const cycleUpdate = computeSpokenThisCycleAfterSkip(
+      characterParticipant.id,
+      freshChat.participants,
+      freshChat.spokenThisCycleParticipantIds,
+    )
+    const orderUpdate = computeCycleOrderAfterSkip(
+      characterParticipant.id,
+      freshChat.cycleOrderParticipantIds,
+    )
+    await repos.chats.update(chatId, {
+      updatedAt: new Date().toISOString(),
+      ...(cycleUpdate !== null ? { spokenThisCycleParticipantIds: cycleUpdate } : {}),
+      // The turn is spent: the character leaves this cycle's rotation exactly
+      // as a spoken line would have taken them out of it.
+      ...(orderUpdate !== null ? { cycleOrderParticipantIds: orderUpdate } : {}),
+    })
+    logger.debug('Turn spent in cycle without a spoken line', {
+      chatId,
+      participantId: characterParticipant.id,
+      via,
+      closedCycle,
+    })
+  } catch (error) {
+    logger.warn('Failed to persist cycle update for a turn without a line', {
+      chatId,
+      participantId: characterParticipant.id,
+      via,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+  return { isPaused, closedCycle }
 }
 
 /** No words, but tools ran: the tool rows are the turn. */
@@ -421,7 +443,7 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
 
   // The model read this turn's mail and acted (tools ran); the turn is kept.
   await markMailAlertsDelivered(params.mailAlertsOwed, { chatId, via: 'tool-only' })
-  await repos.chats.update(chatId, { updatedAt: new Date().toISOString() })
+  const { isPaused, closedCycle } = await spendTurnInCycle(params, 'tools-only')
 
   safeEnqueue(params.controller, encodeTurnDoneEvent(params.encoder, params.streaming, {
     messageId: toolSaveResult.firstToolMessageId,
@@ -432,6 +454,8 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
   return silentResult(params, {
     hasContent: true,
     messageId: toolSaveResult.firstToolMessageId || null,
+    isPaused,
+    closedCycle,
   })
 }
 

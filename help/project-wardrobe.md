@@ -6,57 +6,66 @@ url: /prospero/:id
 
 > **[Open this page in Quilltap](/prospero)**
 
-A garment, in the ordinary run of things, belongs to a single character — her own armoire, her own peculiar taste in hats. But some attire belongs not to any one player but to the *production* itself: the household livery worn by every footman, the regimental greatcoat issued to all who serve, the masquerade dominoes handed round at the door. **Project Wardrobe** is the shelf where such shared attire lives — garments stored in a project's own document store and offered to *every* character who takes the stage in that project's chats.
+A project's wardrobe holds clothing that belongs to the project as a whole instead of to one character: a household livery, a regiment's greatcoat, masks handed out at a party. Items are stored in the project's own document store and are available to every character in that project's chats, so you create each garment once instead of copying it into every character's wardrobe. For how garments, outfits and slots work in general, see [The Wardrobe](wardrobe.md).
 
-## Where Wardrobe Items Come From
+## Where to find it
 
-Quilltap draws a character's wearable garments from four tiers, nearest to farthest:
+Open a project in Prospero (the projects screen) and expand the card titled **Wardrobe**. Its title shows the number of items, for example **Wardrobe (6)**. It is the same browser that [the Wardrobe](wardrobe.md) dialog shows when you pick the project in its **Wardrobe:** dropdown, with the same search, **Items** and **Outfits** tabs, slot filters, **Sort**, **Show archived**, **Never worn**, item editor and **⋮** menu on every row.
 
-1. **The character's own vault** — her personal armoire, hers alone.
-2. **Her groups' wardrobes** — shared attire belonging to the [groups](groups.md) she is a member of, which she carries with her into any chat.
-3. **The project's wardrobe** — shared attire belonging to the project, wearable by every character in its chats. *(This page.)*
-4. **Quilltap General** — the household-wide collection of [Shared Items (archetypes)](wardrobe.md), available to every character in every chat regardless of project.
+## Where a character's garments come from
 
-When the same item appears in more than one tier, the nearer tier prevails — a project may quietly shadow a household archetype with its own version, a group shadows the project, and a character's personal garment outranks the lot. A project garment becomes wearable the moment a chat belongs to that project; outside the project, it is simply not on offer.
+A character's wearable garments come from four places, nearest first:
 
-## Garments Worn Without Being Asked
+1. **The character's own vault.** Their personal garments.
+2. **Their groups' wardrobes.** Shared garments of the [groups](groups.md) they belong to. These go with the character into every chat.
+3. **The project's wardrobe.** This page.
+4. **Quilltap General.** Shared garments available to every character in every chat. These are also called shared items or archetypes.
 
-Mark a project garment as a **default** and it is put on at the opening of the curtain: every character joining a chat in that project arrives already wearing it, whether they were cast at the chat's creation, ushered in mid-scene by **Add Character**, or folded in when two conversations are merged. This is the proper way to dress a household — the livery goes on every footman without your having to dress each one by hand.
+When the same garment (the same identity) appears in more than one place, the nearer place wins. A character's own garment outranks their group's, which outranks the project's, which outranks Quilltap General. Project garments are available only in chats that belong to the project. Outside the project they are not offered.
 
-Defaults layer rather than compete. A character with a default coat of her own does not lose it to the project's waistcoat; she wears both, in the order the garments were made. And a character who would rather abstain need only keep a personal copy of the item with its default flag turned off — the personal copy shadows the project's, and she goes without.
+The project's [character roster](project-characters.md) also applies. If **Allow Any Character** is off, a character who is not on the roster cannot browse or put on the project's garments with their own wardrobe tools.
 
-A default **composite** ("House Livery" bundling coat, waistcoat, and boots) resolves to its component garments, so the character is dressed in the pieces, not in an abstraction.
+## Garments worn by default
 
-## The Files Themselves
+Mark a project garment as a default and every character who joins a chat in the project arrives wearing it. This applies when the character is part of the new chat, when you use **Add Character** during a chat, and when two chats are merged. It is the way to put a whole cast in the same uniform without dressing each one by hand.
 
-Each project wardrobe item lives as a Markdown file inside a folder called `Wardrobe/` within the project's official document store (the auto-created store named `Project Files: <your project name>`). The folder is conjured automatically the moment you visit the project page, so no incantation is required to bring it into being. The same `Wardrobe/` convention is used by character vaults and by Quilltap General, so an item may be moved between tiers simply by moving its file. Subfolders of `Wardrobe/` are folders of garments too --- a file at `Wardrobe/Livery/Coat.md` is an item filed under *Livery* --- so you may organise the collection in the Scriptorium or in the browser below, and either sees the other's work (see [Folders](wardrobe.md#folders-filing-the-closet)). The one exception is `Wardrobe/images/`, where the garments' pictures are kept.
+To mark a default, tick the default checkbox in the item's editor (its label reads "Worn by default by every character who can reach this item"), or use the star entry on the item's **⋮** menu (**★ Mark as default outfit item**). Use this sparingly, and only for true uniforms.
 
-A wardrobe item carries a small block of **YAML frontmatter** declaring its metadata — title, the slots it covers (top, bottom, footwear, accessories, hair), an optional appropriateness note, and whether it is a default — with the descriptive prose below. Composite outfits (a "House Livery" bundling coat, waistcoat, and boots) are supported here exactly as in personal wardrobes; the system computes slot coverage automatically and refuses circular bundles.
+A default reaches every character who can reach the item. There is no per-character opt-out. A copy of the garment in a character's own wardrobe is a separate garment with its own identity, so it does not hide the project's one. To stop a default, unmark it (**☆ Unmark as default**), which stops it for everyone.
 
-## Tending the Collection
+Defaults layer instead of replacing each other. A character with a default coat of their own keeps it and also wears the project's waistcoat. A default outfit (a composite, such as a "House Livery" made of coat, waistcoat and boots) is expanded into its component garments, so the character is dressed in the pieces.
 
-The **Wardrobe** card on each project's page is your atelier, and it is now the very same browser the [Wardrobe dialog](wardrobe.md) shows when you pick the project from its **Wardrobe** dropdown --- the same search, the same *Items* and *Outfits* tabs, slot filters, **Sort**, **Show archived** and **Never worn**, the same item editor, and the same **⋮** menu on every row. From the card you may:
+## What you can do from the card
 
-- **Create** a new item via **+ New wardrobe item** --- a title, an optional description, an optional **Portrait Cue**, the slots it covers, an optional appropriateness note, and (for an outfit) the existing items it gathers. The Portrait Cue is a short, literal phrase whispered to the portraitist and the Lantern *in place of* the title when the bare name fails to conjure the right picture (the prose description, being for human eyes, never reaches the easel).
-- **Edit**, **duplicate**, **star** as a default, **move** or **copy** an item to another wardrobe from its row and its **⋮** menu, and look after its pictures.
-- **File** the collection into folders --- **New folder**, **Move to folder…** or **Copy to folder…** in a row's **⋮** menu (an outfit asks whether its components should come along), or **Select** to file several at once --- and browse it by breadcrumb. Folders are for your convenience only; see [Folders](wardrobe.md#folders-filing-the-closet).
-- **Archive** an item from the **⋮** menu --- a dust sheet rather than a bonfire. The garment withdraws from the project's wardrobe lists and from the outfit composer, and is withheld outright from any character choosing their own attire, while the file itself stays put. Tick **Show archived** to see what you have stored away; each retired garment wears a small **archived** badge, and the same menu offers **Restore from archive**. A character presently *wearing* an archived garment goes on wearing it --- archiving tidies the drawer, it does not undress anybody.
-- **Delete** an item from the **⋮** menu, after a moment's confirmation. Equipped references across existing chats are cleaned up; outfits that gathered the item tolerate its absence gracefully.
-- Keep the project's **Dressing Instructions** in the panel beneath the list.
+- **Create an item.** Click **+ New Item**. The editor asks for a **Title**, the slot types it covers (top, bottom, footwear, accessories, hair), an optional **Appropriateness** note (200 characters at most), an optional **Portrait Cue**, and a **Description**. The title is required. For an outfit, you also choose the existing items it gathers. The **Portrait Cue** is a short, literal phrase (200 characters at most) that image generation uses in place of the title when the bare name does not produce the right picture. The description is for people and is never sent to the image model.
+- **Edit, duplicate, move or copy** an item from its row and its **⋮** menu: **Edit**, **Duplicate**, **Move to another wardrobe…** and **Copy to another wardrobe…**.
+- **File items in folders.** Use **New folder**, **Move to folder…** or **Copy to folder…**, or **Select** several items at once. An outfit asks whether its components should go along. Folders are for browsing only and change nothing about who can wear what.
+- **Generate a picture** with **Generate image** on the **⋮** menu, or from the editor's **Picture** section. See [Wardrobe Images](wardrobe-images.md).
+- **Archive** an item from the **⋮** menu. An archived item disappears from the project's wardrobe lists and the outfit composer, and it is never offered to a character choosing their own outfit. The file stays where it is. Tick **Show archived** to see archived items, which carry an **archived** badge. **Restore from archive** brings one back. A character already wearing an archived item keeps wearing it.
+- **Delete** an item from the **⋮** menu, after confirmation. References to it in existing chats are cleaned up. Outfits that included it continue without it.
+- **Edit the Dressing Instructions.** See below.
 
-Project garments may carry pictures too (see [Portraits of the Garments](wardrobe.md#portraits-of-the-garments)); having no one in particular to wear them, they are drawn catalogue style --- on a dress form or laid flat.
+Project garments can have pictures too. Because no one in particular wears them, they are drawn catalog-style, on a dress form or laid flat.
 
-## Wearing Project Garments
+## Dressing Instructions
 
-Project wardrobe items behave exactly like any other once a chat belongs to the project. Characters may wear them through the Wardrobe dialog, dress themselves into them via the wardrobe tools, and have them appear in scene-state, avatar, and image-generation prompts — all without the item being duplicated into each character's personal armoire.
+The card has a collapsible **Dressing Instructions** panel above the item list. It edits an optional `instructions.md` in the project's `Wardrobe/` folder. This is a standing note, written to the character in the second person, that is used when a character chooses their own opening outfit (the **Let character choose** option under **Starting Outfit** when a chat starts). The nearest set of instructions wins: the character's own first, then their groups', then the project's, then Quilltap General. The search stops at the first one found. The summary row of the panel says whether instructions are on file. The same panel appears in the Wardrobe dialog when you pick the project.
 
-The project's `Wardrobe/` folder may also keep an optional page of **Dressing Instructions** (`instructions.md`) — a standing word, addressed to the character in the second person, consulted when a character in one of the project's chats dresses themselves and neither they nor their groups keep instructions of their own. Edit it from the collapsible **Dressing Instructions** panel in the [Wardrobe dialog](wardrobe.md#dressing-instructions-a-standing-word-with-the-valet) with the project selected.
+## One wear history across all borrowers
 
-A shared garment keeps **one ledger across every character who borrows it**. The project's dinner jacket, worn by three of the cast over a season, shows a single tally of wears --- and, in its editor's *Wear history*, the account of each borrower in turn. (See [The Ledger](wardrobe.md#the-ledger) for what counts as a wear.)
+A shared garment has one wear history for everyone who borrows it. If three characters wear the project's dinner jacket over a season, it shows a single count, and the item's editor shows each borrower's wear history under **Wear history**. [The Wardrobe](wardrobe.md) page explains what counts as a wear.
 
-## Keeping the Folder Healthy
+## The files
 
-Should you, in some moment of housekeeping zeal, delete the `Wardrobe/` folder or even the entire `Project Files:` document store, fear not — both are reconstructed at the next server start (and at the next visit to the project page, whichever comes first). The structure reappears empty, ready for fresh garments; previously-deleted files do not return.
+Each project wardrobe item is a Markdown file in a `Wardrobe/` folder inside the project's own document store. That store is the one the Scriptorium lists as "Project Files: (project name)". Character vaults and Quilltap General use the same `Wardrobe/` layout, so you can move an item between places by moving its file.
+
+An item file starts with a block of YAML frontmatter that holds its metadata: title, slots covered, an optional appropriateness note, and whether it is a default. The description follows below. Subfolders of `Wardrobe/` are folders of garments, so `Wardrobe/Livery/Coat.md` is an item filed under "Livery". You can organize items in the Scriptorium or in the browser, and each sees the other's changes. The exception is `Wardrobe/images/`, where item pictures are kept. Outfits work as they do in personal wardrobes: Quilltap works out which slots an outfit covers from its components, and it refuses an outfit that would contain itself.
+
+## If something goes wrong
+
+**A character cannot wear a project garment.** Check that the chat belongs to the project, and that the character is on the roster if **Allow Any Character** is off. An archived garment is not offered.
+
+**A default garment was not put on.** Defaults are applied when a character arrives in a chat. A chat that is already running keeps what the characters wear.
 
 ## In-Chat Navigation
 
@@ -66,9 +75,11 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [The Wardrobe](wardrobe.md) — The full wardrobe system, including character vaults and shared archetypes
-- [Project Inventory](project-inventory.md) — The project's shared shelf of things to carry, as opposed to wear
-- [Project Scenarios](project-scenarios.md) — The same tiered idea, for opening scenes
-- [Projects Overview](projects.md) — Main project documentation
-- [Project Files](project-files.md) — The document shelf where wardrobe files live
-- [The Scriptorium](scriptorium.md) — Browsing and editing document stores directly
+- [The Wardrobe](wardrobe.md) — the full wardrobe system, including character vaults and shared items
+- [Wardrobe Images](wardrobe-images.md) — pictures of garments and outfits
+- [Project Characters](project-characters.md) — the roster that decides who may use the project's wardrobe
+- [Project Inventory](project-inventory.md) — the project's shared shelf of things to carry, as opposed to wear
+- [Project Scenarios](project-scenarios.md) — the same tiered idea, for opening scenes
+- [Projects Overview](projects.md) — the main project documentation
+- [Project Files](project-files.md) — the document store where wardrobe files live
+- [The Scriptorium](scriptorium.md) — browsing and editing document stores directly

@@ -2,73 +2,89 @@
 url: /settings?section=data-retention
 ---
 
-# Data Retention — The Nightly Tidying of Quiet Rooms
+# Data Retention
 
-> **[Open this setting in Quilltap](/settings?section=data-retention)**
+> **[Open this page in Quilltap](/settings?section=data-retention)**
 
-Every conversation you keep, Quilltap keeps in full — every word, forever, or until you say otherwise. But a conversation also gathers a certain amount of behind-the-scenes paraphernalia as it goes: compression caches, pre-rendered pages, and the models' own scratch-work and thinking traces. In a busy establishment, the quiet rooms end up storing rather a lot of this — none of it part of the story, all of it faithfully rebuilt on demand.
+Quilltap keeps every chat message you and your characters have written, indefinitely. As a chat runs, though, it also builds temporary working data: caches that speed up the next turn, pre-rendered pages, and the raw replies and "thinking" traces models send back. This data can be rebuilt on demand, and in old chats it just takes up space.
 
-The mathematical fingerprints (embeddings) that let semantic search find a conversation by meaning rather than by exact words are a separate matter entirely: they cost very little to keep, so Quilltap keeps every one of them warm, whether the chat was spoken in yesterday or a year ago. Semantic search over your whole conversation history therefore works uniformly, with nothing to re-index and no waiting for an old room to warm back up.
+The **Data Retention** setting controls how long a chat can sit idle before Quilltap's nightly housekeeping clears that working data. It never touches the conversation itself.
 
-The **Data Retention** setting tells the nightly housekeeping how long a chat must sit idle before its working data is tidied away.
+## Change the setting
 
-## What "idle" means
+1. Choose **Settings** on the rail.
+2. Open the **Context & Memory** group.
+3. Open the **Data Retention** card.
+4. Set **Keep inactive chats' working data for** to a number of days.
 
-A chat is considered idle when nobody has *actually spoken* in it for the configured number of days — you, or one of your characters. Announcements from the Staff (the Lantern's image notes, the Host's room business, Prospero's tool reports, and their colleagues) do not count as activity; a room isn't "in use" merely because the servants have been dusting it.
+The value can be from 1 to 3650 days. The default is 30. It applies to the whole instance; there is no per-chat setting. A longer window means less tidying and a larger database. A shorter one saves space, at the cost of a little extra work when you return to an old chat, because the cleared data is rebuilt then.
 
-## What gets tidied — and what never is
+## What counts as idle
 
-Once a chat crosses the threshold, the nightly sweep clears:
+A chat is idle when no one has spoken in it for the number of days you set. "Spoke" means you or one of your characters. Messages from Quilltap's own staff (for example the Host's room notes, the Lantern's image notes, or tool reports) do not count as activity, so a chat does not stay "active" just because Quilltap posted a note in it.
 
-- **Regenerable caches** — compression caches, pre-rendered text, and the precompiled introductions Quilltap assembles for each character in the room, all rebuilt automatically the next time they're wanted.
-- **Model scratch-work** — raw provider payloads, thinking/reasoning traces, and memory-extraction debug logs from old messages. These are diagnostic ephemera; the messages themselves are untouched.
-- **Superseded generated images** — old story backgrounds and outfit avatars the chat no longer references (the current ones always stay; so does anything you saved to a gallery or promoted to a character).
+## What is cleared
 
-Never touched, at any age: the messages themselves, attachments, memories, conversation summaries, conversation embeddings, and anything you deliberately saved.
+Once a chat passes the threshold, the nightly sweep clears:
 
-## Search stays warm, always
+- **Regenerable caches**: the compression cache, pre-rendered message text, and the precompiled character introductions Quilltap builds for each chat. All are rebuilt automatically when next needed.
+- **Model scratch work** on old messages: the raw provider replies, the thinking or reasoning traces, and memory-extraction debug logs. The messages themselves are untouched.
+- **Superseded generated images**: old story backgrounds and outfit avatars the chat no longer uses. The current ones always stay, and so does anything you saved to a gallery or made a character's avatar.
 
-Unlike the caches above, a conversation's semantic-search fingerprints are never tidied away for being quiet — **keyword search** and **semantic search** alike work on an old, untouched conversation exactly as they do on one from this morning. If a conversation is ever missing its embeddings (an interrupted render, an embedding-provider outage), Quilltap notices and quietly re-indexes it in the background the next time you open it, or you can force the matter for any conversation by clicking its **Scriptorium status badge** on the chat's card in the Salon list, which re-renders and re-embeds the whole affair.
+## What is never cleared
 
-## Configuring the window
+At any age, Quilltap keeps your messages, attachments, memories, conversation summaries, search indexes for conversations, and anything you saved on purpose.
 
-1. Open **Settings → Context & Memory → Data Retention**
-2. Set **"Keep inactive chats' working data for N days"** (1–3650; the default is 30)
-3. The setting applies to the entire establishment — there is deliberately no per-chat dial
+## Search stays complete
 
-A longer window means less tidying and a larger database; a shorter one keeps the cellars lean at the cost of the occasional background re-index when you revisit an old haunt.
+Semantic search (finding a conversation by meaning rather than exact words) relies on embeddings, which are lists of numbers describing each part of a conversation. They are small, so Quilltap keeps them for every chat, however old. Searching your whole history works the same for last year's chat as for this morning's, with nothing to re-index.
 
-## Reclaiming the space
+If a conversation seems to be missing from search results, for example after an interrupted render or an embedding provider outage, you can rebuild its index. In the Salon's chat list, each chat card has a Scriptorium badge. Click it to re-render and re-index that chat. Its tooltip tells you whether the chat is transcribed and indexed.
 
-The sweep frees space *inside* the database file; the file itself shrinks only when compacted. When you'd like the bytes back on disk, stop the server and run:
+## Other things Quilltap tidies automatically
+
+These run on fixed schedules and are not settings:
+
+- Finished background tasks are removed after 7 days, and tasks that failed every attempt after 30 days. See [Managing Tasks](system-tasks-queue.md).
+- Closed terminal sessions and their transcripts are removed after 30 days.
+- LLM request logs follow their own retention setting, 30 days by default. Change it in the **LLM Logging** card in the **Data & Maintenance** group. See [LLM Logs](system-llm-logs.md).
+
+## Get the disk space back
+
+The nightly sweep frees space inside the database file, but the file itself does not shrink until it is compacted. To return the space to your disk:
+
+1. Stop Quilltap. The command refuses to run while the server holds the instance lock, and the lock can take up to five minutes to clear after you stop it.
+2. In a terminal, run:
 
 ```
 npx quilltap db optimize
 ```
 
-which performs a VACUUM and re-tunes the query planner while it's at it.
+This compacts every database and refreshes the query statistics. If your data is not in the default location, add `--data-dir` followed by the path, or `--instance` followed by an instance name. See [Data Directory](data-directory.md).
 
-## The cellars are packed more tightly now
+## Space saved automatically
 
-Quite apart from the nightly tidying, Quilltap has taken to storing three sorts of bulky item more
-economically. None of this is a setting, none of it discards anything, and none of it changes what
-you can read, search, or export — it is simply better packing, and it happens whether you attend to
-it or not.
+Independently of this setting, Quilltap stores three kinds of bulky data more compactly. Nothing is discarded and nothing changes in what you can read, search or export.
 
-- **Pictures in your document stores** are now re-encoded to a sensible size the moment they are
-  filed. Previously a few routes admitted images at their full unreduced bulk — a portrait arriving
-  as a six-megabyte plate when a tenth of that would hang just as well. The dimensions are
-  untouched; only the needless weight goes. Anything you import from a `.qtap` bundle, or wake from
-  an archive, is restored exactly as it was packed away.
-- **The correspondence with the models** — the verbatim record of every prompt sent and reply
-  received, which the LLM log viewer shows you — is folded into a fraction of its former space. It
-  reads back identically.
-- **The rendered transcripts** the Scriptorium keeps for searching are compressed likewise. They
-  were always a second copy of your conversation, rebuilt on demand; now they are a smaller one.
+- **Images added to a document store** are re-encoded to a sensible size when they are filed. The dimensions are unchanged. Images in a `.qtap` import are restored exactly as packed.
+- **The record of prompts and replies** shown in the LLM log viewer is compressed. It reads back identically.
+- **The rendered conversation transcripts** the Scriptorium keeps for searching are compressed too.
 
-On an establishment of some two gigabytes, the three together returned roughly a quarter of the
-cellar. Do run the compaction above afterwards, or the space is merely freed *within* the files
-rather than returned to your disk.
+These savings are freed inside the database files, so run the compaction above to see the space come back.
+
+## Common questions
+
+**The database is large. What should I do first?**
+Lower the retention window if your chats are old, and shorten LLM log retention. Then stop Quilltap and run `npx quilltap db optimize`. Large uploads in document stores are usually the biggest consumer of space; the [Almanack](the-almanack.md) shows what takes space.
+
+**I opened an old chat and the first reply was slow.**
+That is the cleared caches being rebuilt. Later turns are fast again.
+
+**Will this delete my old chats?**
+No. It only clears rebuildable working data.
+
+**Can I turn it off?**
+Set a very long window, up to 3650 days (about ten years).
 
 ## In-Chat Navigation
 
@@ -76,8 +92,9 @@ Characters with help tools enabled can navigate directly to this setting:
 
 `help_navigate(url: "/settings?section=data-retention")`
 
-## Related Settings
+## Related Pages
 
-- [Chat Settings](chat-settings.md) — The rest of the chat-wide defaults
-- [Memory Maintenance](memory-maintenance.md) — The Commonplace Book's own tidying
-- [The Scriptorium](scriptorium.md) — Semantic search over documents and conversations
+- [Chat Settings](chat-settings.md) — the rest of the chat-wide defaults
+- [Memory Maintenance](memory-maintenance.md) — the Commonplace Book's own tidying
+- [The Scriptorium](scriptorium.md) — semantic search over documents and conversations
+- [Data Directory](data-directory.md) — where the database files live

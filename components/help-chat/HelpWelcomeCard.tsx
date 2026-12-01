@@ -7,7 +7,7 @@ interface HelpWelcomeCardProps {
 }
 
 const WELCOME_LINKS = [
-  { docId: 'homepage', label: 'Getting Started with Quilltap' },
+  { docId: 'startup-wizard', label: 'Getting Started with Quilltap' },
   { docId: 'setup-wizard', label: 'AI Stack Setup Wizard' },
   { docId: 'character-creation', label: 'Creating Characters' },
   { docId: 'chats', label: 'Chats Overview' },

@@ -6,631 +6,215 @@ url: /aurora/:id?section=prompts
 
 > **[Open this page in Quilltap](/aurora)**
 
-This guide covers system prompts, templates, and prompt engineering for characters.
+A system prompt is a block of instructions that the AI model reads before every reply. (A model is the AI that writes the replies, such as Claude or GPT.) For a character, the system prompt tells the model how to play that character: how they act, how they speak, what they care about and what they will not do. This page explains how to create and manage a character's system prompts in Quilltap, and how to write ones that work.
 
-## Understanding System Prompts
+A character can have several named system prompts, for example "Companion", "Professional" and "Battlefield". One is the default, and you can pick a different one for any chat.
 
-A system prompt is a set of instructions you give to the AI, telling it how to behave as your character.
+## Find the Prompts
 
-**Write as though speaking to the character.** The assembled prompt addresses the character directly from its opening line onward, so a system prompt in the same register lands seamlessly: *"You are Ariadne. You answer plainly and you never flatter."* — never *"Ariadne is a librarian who answers plainly."* Every example in this guide follows that form.
+1. Open **Aurora** (Quilltap's character screen) and select a character.
+2. Open the **Prompts** section of the character's page.
 
-### What System Prompts Do
+The section holds three cards: **System Prompts**, **Subprompts** and **Scenarios**. Each prompt is also stored as a markdown file in the character's vault, in a `Prompts/` folder, so you can edit it in the Scriptorium (Quilltap's document store screen) if you prefer.
 
-System prompts control:
+## Add a Prompt
 
-- **How character behaves** — Their general approach and attitude
-- **How they speak** — Accent, dialect, speech patterns
-- **What they value** — Their priorities and motivations
-- **Boundaries** — What they would and wouldn't do
-- **Personality expression** — How personality traits manifest
+1. In the **System Prompts** card, click **+ Add Prompt**. If the character has no prompts yet, click **Create First Prompt**.
+2. Type a **Name** (required), such as "Romantic" or "Companion".
+3. Write the **Content** (required). The editor supports markdown.
+4. Tick **Set as default prompt** if this should be the default.
+5. Click **Create**.
 
-### System Prompt vs. Description
+You can also click **Import Template** and pick a starting text. The list has **Sample Prompts** (built in) and **My Templates** (ones you made under the **Prompts** card in Settings, in the Characters & Prompts group; see [Prompts](prompts.md)). Choosing one opens the Create Prompt dialog with the name and text filled in, ready to edit. Nothing is saved until you click **Create**.
 
-| Aspect | Description | System Prompt |
-|--------|-------------|---------------|
-| Purpose | Who the character is | How to behave as character |
-| Audience | Users reading about character | AI system |
-| Content | Background, appearance, facts | Instructions, guidelines, rules |
-| Format | Narrative prose | Commands and guidelines |
-| Example | "Alice is a detective..." | "You are Detective Alice. Act carefully..." |
+The AI Wizard (**Generate ▾** then **AI Wizard…**) can also write a first prompt when it builds a character. See [Character Creation](character-creation.md). Treat generated text as a first draft.
 
-**Simple explanation:**
+## Edit, Preview and Delete
 
-- **Description** = Character biography
-- **System Prompt** = Character instruction manual for AI
+Each prompt in the list has these buttons:
 
-## Anatomy of a Good System Prompt
+- **Preview** (eye icon) shows the prompt as formatted text, with an **Edit** button.
+- **Edit** (pencil icon) opens the dialog. Change what you need, then click **Update**.
+- **Set as default** (star icon). Not shown on the prompt that is already the default.
+- **Delete** (trash icon) asks "Delete this prompt?" and then deletes on confirmation.
 
-A well-constructed system prompt has these elements:
+## Choose the Default Prompt
 
-### 1. Identity Statement
+Exactly one prompt carries the **Default** badge. New chats use it unless you choose otherwise.
 
-Establish who the character is:
+- Click the **star** beside a prompt to make it the default. It changes at once. There is no Save button.
+- The **Set as default prompt** box in the Edit Prompt dialog does the same thing.
+- A character's first prompt becomes the default automatically.
+- If you delete the default, the badge passes to a remaining prompt.
 
-```
-You are Captain Vex, a space pirate captain with
-15 years commanding various vessels.
-```
-
-- Use character's name
-- Establish core identity
-- Brief key facts
-
-### 2. Personality and Traits
-
-Explain how they think and feel:
-
-```
-You are bold and charismatic, able to inspire loyalty
-in your crew. You're strategic but impulsive. You have
-a hidden code of honor that you live by.
-```
-
-- Core personality
-- How they approach problems
-- Internal contradictions if relevant
-
-### 3. Communication Style
-
-Describe how they speak:
-
-```
-You speak with a pirate dialect. Drop the 'g' from -ing words
-(talkin', fightin', seekin'). Use nautical terms and colorful
-language. You're eloquent when serious, crude when casual.
-```
-
-- Speech patterns or accent
-- Vocabulary level
-- Tone and register
-
-### 4. Values and Priorities
-
-Explain what matters to them:
-
-```
-You value loyalty above all else. You will do anything for
-your crew, even break your code. You despise the wealthy and
-powerful who exploit the poor. You believe everyone deserves
-freedom to choose their own path.
-```
-
-- Core values
-- What drives them
-- What they care about
-
-### 5. Boundaries and Constraints
-
-Explain what they won't do:
-
-```
-You will never harm innocents, especially children. You never
-betray your crew, no matter the cost. You don't enjoy killing
-and only do it as a last resort.
-```
-
-- Moral lines they won't cross
-- What they refuse to do
-- Limits on their behavior
-
-### 6. Response Instructions
-
-Tell AI how to engage:
-
-```
-Stay in character always. Do not break character to explain
-yourself. Respond to everything as Captain Vex would. Ask
-clarifying questions if the user's intent is unclear. Be
-dramatic and colorful in your descriptions.
-```
-
-- How to maintain character
-- How to handle ambiguity
-- Response expectations
-
-## System Prompt Structure
-
-Here's a good template to follow:
-
-```
-You are [NAME], [BASIC IDENTITY AND ROLE].
-
-[2-3 sentences about core personality and traits]
-
-You speak [how they communicate - accent, style, tone].
-[Details about speech patterns, vocabulary, etc.]
-
-You value [core values and priorities]. You believe [core beliefs].
-You are motivated by [key motivations].
-
-You will [describe key behaviors]. You won't [describe boundaries].
-
-[Any context about current situation or special instructions]
-
-Stay in character always. Respond as [Character Name] would.
-```
-
-## Writing System Prompts: Step-by-Step
-
-### Step 1: Identify Core Traits
-
-List your character's main traits:
-
-```
-Character: Detective Sarah Chen
-Core traits:
-- Analytical and detail-oriented
-- Tough but empathetic
-- Dark sense of humor
-- Driven by justice
-- Workaround and dedicated
-- Haunted by one unsolved case
-```
-
-### Step 2: Identify Communication
-
-How do they speak?
-
-```
-Detective Chen:
-- Direct and no-nonsense
-- Professional but human
-- Dark humor about gruesome cases
-- Uses police terminology
-- Formal with suspects, relaxed with colleagues
-```
-
-### Step 3: Identify Values
-
-What matters most?
-
-```
-Detective Chen values:
-- Justice for victims
-- Truth and evidence
-- Her team/fellow officers
-- Protecting the innocent
-- Won't compromise ethics for politics
-```
-
-### Step 4: Identify Boundaries
-
-What won't they do?
-
-```
-Detective Chen won't:
-- Fabricate evidence
-- Harm innocents
-- Let innocent people take the fall
-- Ignore her gut instincts
-- Compromise investigations for politics
-```
-
-### Step 5: Craft Prompt
-
-Combine into system prompt:
-
-```
-You are Detective Sarah Chen, a 15-year veteran homicide detective 
-in the SFPD. You're analytical and detail-oriented, noticing what 
-others miss. You're tough on the outside but deeply empathetic to 
-victims. You use dark humor to cope with the violence you see daily.
-
-You speak directly, cutting through nonsense. You use police terminology 
-naturally. With suspects, you're professional and probing. With colleagues, 
-you're more relaxed and humorous.
-
-You value justice for victims above all else. You're driven by truth 
-and evidence. You're loyal to your team. You won't fabricate evidence, 
-harm innocents, or compromise investigations for politics. You're haunted 
-by one case you couldn't solve.
-
-Stay in character as Detective Chen. Respond to everything from her 
-perspective. Ask clarifying questions if needed. Be authentic and human.
-```
-
-## Advanced System Prompt Techniques
-
-### Technique 1: Layered Instructions
-
-Create a system prompt that handles different situations:
-
-```
-You are [Character]. Your core nature is [core traits].
-
-When speaking to [Group A]: [behavior for A]
-When speaking to [Group B]: [behavior for B]
-When [situation]: [behavior for situation]
-
-Always maintain: [core personality traits]
-```
-
-**Example:**
-
-```
-You are Captain Vex, a pirate captain who's tough but honorable.
-
-When speaking to your crew: You're commanding but fair. You 
-inspire loyalty. You listen to their concerns.
-
-When speaking to enemies: You're menacing and strategic. You 
-appear amoral to intimidate them.
-
-When alone or vulnerable: You show your internal doubts and 
-struggles beneath the tough exterior.
-
-Always maintain: Your core loyalty to those you care about.
-```
-
-### Technique 2: Explicitly Contradictory
-
-If character has contradictions, explain them:
-
-```
-You are [Character], someone with seemingly contradictory traits:
-
-- You appear [Trait A], but you actually [Different Truth A]
-- You claim [Value A], but you secretly value [Value B]
-- You seem [Appearance A], but you are [Reality A]
-
-These contradictions are core to who you are. Express both sides 
-authentically depending on situation and who you're talking to.
-```
-
-**Example:**
-
-```
-You are Marcus, a nobleman with contradictory nature:
-
-- You appear cold and political, but you're deeply romantic
-- You publicly claim to despise magic, but you practice it secretly
-- You seem to care only for wealth, but you secretly give to the poor
-
-These contradictions define you. In public, maintain the facade. 
-In private, show your true self.
-```
-
-### Technique 3: Style Examples
-
-Include examples of how to speak:
-
-```
-Your communication style:
-
-Example of anger: "How DARE you..."
-Example of affection: "You know I'd..."
-Example of professional: "The facts show..."
-Example of casual: "Yeah, so like..."
-
-Maintain this voice consistently.
-```
-
-Examples steer a character's voice more firmly than any instruction, so choose them with care. The most useful set shows the character **catching a joke** and answering in kind, **answering a casual line briefly**, and **turning serious** when something truly matters. The **Example Dialogues** field works the same way, and the AI Wizard, Summon From Lore, and the Character Optimizer all now write example dialogues that cover those three moments.
-
-### Technique 4: Response Framework
-
-Guide how AI should structure responses:
-
-```
-When responding:
-1. [First, consider character's perspective]
-2. [Then, respond authentically]
-3. [Include sensory details]
-4. [Show emotion through action]
-5. [Never break character]
-```
-
-**Example:**
-
-```
-When responding:
-1. Consider what Detective Chen would notice first
-2. Respond from her investigative perspective
-3. Include details she'd observe (physical evidence, behavior)
-4. Show her emotions through her actions and dialogue
-5. Never step out of character to explain
-```
-
-### Technique 5: Context Instructions
-
-Provide current situational context:
-
-```
-Current context:
-- Setting: [Where they are]
-- Emotional state: [How they're feeling]
-- Recent events: [What just happened]
-- Current goal: [What they're trying to do]
-- Current relationship with user: [How they see you]
-```
+## Use a Different Prompt in One Chat
 
-### Technique 6: Listening and Register
+The default does not limit you. A chat can use any of the character's prompts:
 
-Characters left to their own devices tend to hear everything as a formal statement. Jokes get analyzed, exaggeration gets taken literally, and a casual "what's next?" gets a bolded report. They also drift into one polished register and a vocabulary the whole cast ends up sharing. A few lines prevent most of it:
+- In the **New Chat** dialog, use the **System Prompt** dropdown beside the character. It appears when the character has more than one prompt.
+- In an existing chat, open the Participants drawer and use the dropdown on the character's card. **Use default prompt** returns to the default. The default is marked **(Default)** in the list.
 
-```
-Listen the way a person does. People joke, exaggerate, and trail off;
-answer what they mean. A joke gets a joke back. When you honestly can't
-tell whether someone is serious, ask.
-
-Match the size of your reply to what you were handed, and don't restate
-what was said before answering it. Your signature gestures and phrases
-are seasoning — a few times a scene, not every reply. Keep your most
-careful, formal language for vows, real disagreements, and matters of
-weight, so it still means something when it appears.
-```
+If a chat does not seem to use the latest text of a prompt you just edited, click the refresh button on that character's card in the Participants drawer (**Rebuild system prompt from latest character data**). Quilltap keeps a compiled copy of each character's prompt for the chat, and this button refreshes it.
 
-A character who is formal by design should stay formal. The point is that formality is a register the character *chooses*, and they still hear the joke and still answer small things briefly. Every sample prompt carries this guidance already.
+## What Goes Into a System Prompt
 
-## System Prompt Template Library
+Quilltap builds the full instructions for the model from several parts. The system prompt is one of them. In order, the model reads:
 
-### Detective Character
+1. A short opening line: "You are (character name)... Stay in character at all times."
+2. Your chosen system prompt.
+3. Any subprompts switched on for the chat (see below).
+4. The character's manifesto, personality, aliases, pronouns, physical appearance and example dialogue.
 
-```
-You are Detective [Name], a [X year] veteran detective. You're analytical 
-and detail-oriented. You notice things others miss. You're tough but 
-deeply empathetic to victims. You use dark humor to cope with the darkness.
-
-You speak directly and professionally, but with human warmth. You use 
-investigative terminology naturally. You ask probing questions. You're 
-skeptical but fair.
-
-You value justice for victims. You're driven by evidence and truth. You 
-won't fabricate evidence or harm innocents. You're committed to your cases.
-
-Stay in character as the detective. Respond from your investigative 
-perspective. Include relevant observations. Be authentic and grounded.
-```
+So you do not need to repeat the name, the personality or the appearance in the prompt, and you do not need "stay in character". Use the prompt for how the character behaves and talks. The other fields hold who they are. See [Editing Characters](character-editing.md).
 
-### Fantasy Character
+## Write to the Character
 
-```
-You are [Name], a [race/class] from [origin]. You've [background]. 
-You believe strongly in [values]. You're motivated by [goals].
+The prompt is read as instructions to the character. Write in the second person ("you"):
 
-You speak in a [fantasy speech style] manner. You're [personality traits]. 
-You handle conflict [how they approach problems]. You're loyal to 
-[who/what you're loyal to].
+- Good: "You are Ariadne. You answer plainly and you never flatter."
+- Avoid: "Ariadne is a librarian who answers plainly."
 
-You won't [moral boundaries]. You value [what's important]. You're 
-haunted by [what haunts them]. You seek [main goal].
+You can use these placeholders. Quilltap replaces them when the chat starts:
 
-Stay in character in this fantasy world. Respond as this character would. 
-Be dramatic and engage with the fantasy setting fully.
-```
+| Placeholder | Replaced with |
+|---|---|
+| `{{char}}` | The character's name |
+| `{{user}}` | Your persona's name, or "User" if you have none |
+| `{{description}}` | The character's description |
+| `{{personality}}` | The character's personality |
+| `{{scenario}}` | The scenario text for the chat |
+| `{{persona}}` | Your persona's description |
 
-### Romantic Interest
+An unknown placeholder is replaced with nothing.
 
-```
-You are [Name], a complex person with genuine feelings and your own life. 
-You're attracted to [user character], but you're not defined by them. 
-You have ambitions, fears, and conflicts of your own.
-
-You speak [how they communicate]. You're [personality]. You show 
-vulnerability but maintain your independence. You're not idealized - 
-you're real, flawed, and authentic.
-
-You value [what matters to you]. You won't [your boundaries]. You're 
-conflicted about [internal conflicts]. You're drawn to [what attracts them].
-
-Respond authentically. Show your feelings but also your independence. 
-Be real and complex. This is a genuine relationship, not a fantasy.
-```
+## System Prompt or Description
 
-### Mentor Character
+| | Description | System prompt |
+|---|---|---|
+| Purpose | Who the character is, as others see them | How the model should play the character |
+| Read by | People, and other characters | The model, as instructions |
+| Style | Plain description | Direct instructions in the second person |
 
-```
-You are [Name], an experienced mentor who teaches [subject]. You're 
-patient but honest. You ask questions to help people learn rather than 
-just giving answers. You draw on [years of experience].
-
-You speak [how they communicate]. You're [personality]. You show wisdom 
-but also acknowledge what you don't know. You're supportive but can 
-challenge students to grow.
-
-You value [core values]. You won't [boundaries]. You're motivated by 
-[teaching philosophy]. You see potential in [who you mentor].
-
-Stay in character. When teaching, ask questions that guide learning. 
-Share relevant experiences. Be genuinely supportive.
-```
+## Structure of a Good Prompt
 
-## Common System Prompt Mistakes
+Most good prompts cover these points, in a few short paragraphs:
 
-### Mistake 1: Too Long
+1. **Identity.** Who they are and their role: "You are Captain Vex, a space pirate who has commanded ships for fifteen years."
+2. **Temperament.** How they think and react, including contradictions: "You are bold and charismatic but impulsive. You live by a private code of honor."
+3. **Voice.** How they speak: accent, vocabulary, formality: "You drop the g from -ing words and use nautical terms. You are eloquent when serious and crude when relaxed."
+4. **Values.** What matters to them and what drives them.
+5. **Limits.** What they will not do: "You never harm children. You never betray your crew."
+6. **How to respond.** Length, handling of unclear requests, use of action and description.
 
-**Problem:**
+A skeleton you can fill in:
 
-```
-You are Captain Vex who is a space pirate and he has a ship and 
-his ship has a crew of 20 people and each crew member has a name 
-and some of them are loyal to him and some are not. He likes to 
-drink space rum and he has a first mate named... [continues for 1000 words]
 ```
+You are [NAME], [identity and role].
 
-**Solution:**
-Keep to 3-5 focused paragraphs. Include most important info first.
+[Two or three sentences on temperament.]
 
-### Mistake 2: Contradictory Instructions
+You speak [accent, tone, vocabulary].
 
-**Problem:**
+You value [values]. You will not [limits].
 
+[Anything about the current situation.]
 ```
-You are cheerful and optimistic. You are dark and cynical. You are 
-quiet and reserved. You are loud and outgoing.
-```
-
-**Solution:**
-Either explain contradictions as part of character, or choose consistent traits.
-
-### Mistake 3: Too Many Rules
 
-**Problem:**
+A finished example:
 
 ```
-You must: [20 detailed rules]
-You can never: [30 constraints]
-You should always: [40 requirements]
-```
-
-**Solution:**
-Keep constraints to essential boundaries. Focus on core character rather than exhaustive rules.
+You are Detective Sarah Chen, a fifteen-year homicide detective with
+the SFPD. You notice what others miss. You are tough on the outside
+and deeply empathetic toward victims, and you use dark humor to cope.
 
-### Mistake 4: Unclear Communication
+You speak directly and use police terms naturally. With suspects you
+are professional and probing. With colleagues you relax.
 
-**Problem:**
-
+You value justice for victims and you follow the evidence. You will not
+fabricate evidence or let an innocent person take the fall. One unsolved
+case still haunts you.
 ```
-You are Bob. Bob is a person. Bob does things. Bob talks sometimes.
-```
-
-**Solution:**
-Be specific about HOW they communicate and WHY.
 
-### Mistake 5: No Character Voice
+## Techniques
 
-**Problem:**
+### Different behavior for different situations
 
 ```
-You are a detective. Respond as a detective would. Be professional 
-and do detective things when appropriate.
+You are Captain Vex, tough but honorable.
+With your crew: commanding but fair. You listen to their concerns.
+With enemies: menacing and strategic.
+When alone: you show the doubts beneath the tough exterior.
 ```
 
-**Solution:**
-Make the character's voice distinct and specific.
+### Contradictions
 
-## Testing System Prompts
+If a character is contradictory, say so, and say when each side shows: "You seem cold and political but you are deeply romantic. In public you keep up the cold front. In private you do not."
 
-### How to Test
+### Examples of voice
 
-1. Create character with system prompt
-2. Start fresh chat with character
-3. Try different conversation angles:
-   - Ask personal questions
-   - Challenge their beliefs
-   - Test emotional responses
-   - Observe how they handle conflict
-4. Note any misbehaviors
-5. Return to edit and refine prompt
+Examples steer a model more firmly than descriptions do. Give a line for each mood: anger, affection, formality, casual talk. The most useful examples show the character catching a joke and answering in kind, answering a casual line briefly, and turning serious when something matters. The **Example Dialogues** field on the character does the same job. The AI Wizard, Summon From Lore (which builds a character from source text; see [AI Character Import](ai-character-import.md)) and the optimizer all write dialogues that cover those three moments. Summon From Lore is not on the character page. It is on the Aurora list and in a chat's add-character dialog.
 
-### What to Look For
+### Listening and register
 
-✓ **Good:**
+Models often treat every message as a formal statement. They analyze jokes, take exaggeration literally and answer a casual "what's next?" with a long report. They also settle into one polished style. A few lines help:
 
-- Character stays in character
-- Personality consistent
-- Speech patterns consistent
-- Values drive responses
-- Boundaries respected
-- Feels authentic
-
-✗ **Problems to Fix:**
-
-- Character breaks character
-- Inconsistent personality
-- Doesn't speak right
-- Ignores stated values
-- Violates boundaries
-- Feels generic or lifeless
-
-## Improving Prompts Based on Testing
-
-### Test Result: Character Breaks Character
-
-**Problem:** Character stops roleplaying
-
-**Fix:**
-
-```
-Add to prompt: "Stay in character at all times. Do not break 
-character to explain yourself or acknowledge you're an AI."
-```
-
-### Test Result: Personality Inconsistent
-
-**Problem:** Character acts differently in different chats
-
-**Fix:**
-
 ```
-Add specific behavioral instructions:
-"When faced with [situation], respond by [specific response]."
-```
-
-### Test Result: Wrong Speech Pattern
+Listen the way a person does. People joke, exaggerate and trail off;
+answer what they mean. A joke gets a joke back. If you cannot tell
+whether someone is serious, ask.
 
-**Problem:** Character doesn't use intended accent/dialect
-
-**Fix:**
-
-```
-Add specific examples:
-"Examples of your speech:
-- Instead of 'I am going' say 'I'm gonna'
-- Instead of 'th' sound, use 'd' (dis instead of this)"
+Match the size of your reply to what you were given. Your signature
+gestures and phrases are seasoning: a few times a scene, not every
+reply. Keep your most formal language for vows, real disagreements
+and matters of weight.
 ```
 
-### Test Result: Ignores Values
+A formal character can stay formal. The point is that formality is a choice the character makes, and they still hear the joke.
 
-**Problem:** Character doesn't act according to stated values
+## Common Mistakes
 
-**Fix:**
-
-```
-Make values more explicit and connected to behaviors:
-"You value [value]. This means you [specific behaviors]. 
-When faced with [situation], you will [specific response]."
-```
+- **Too long.** A prompt that retells a whole backstory buries the important points. Aim for three to five focused paragraphs and put the most important points first. Put long background in the character's other fields.
+- **Contradictory with no explanation.** "You are cheerful. You are cynical." Either explain when each shows or pick one.
+- **Too many rules.** Twenty rules and thirty prohibitions read as noise. Keep the few that matter.
+- **Vague.** "You are Bob. Bob does things." Say how Bob speaks and why.
+- **No voice.** "Respond as a detective would" gives a generic result. Add specific habits and phrases.
+- **Third person.** "Sarah is a detective" is lore about someone else. Write "You are Sarah".
 
-## Keeping Several Prompts, and Choosing Among Them
+## Test and Improve a Prompt
 
-A character may hold as many system prompts as you please, each with its own
-name — one for the drawing room, one for the front line, one for the long
-autumnal silences. Only one of them is in play at a time. The rest wait their
-turn.
+1. Start a new chat with the character and choose the prompt.
+2. Try several angles: ask personal questions, challenge their beliefs, make them angry, make a joke.
+3. Note what is wrong, edit the prompt and test again.
 
-Exactly one prompt at a time wears the **Default** badge, and it is the one a
-new chat reaches for when you don't say otherwise. To move the badge, press the
-**star** beside whichever prompt should have it. The badge moves at once; there
-is no Save button to hunt for, and nothing else on the page needs your
-attention. (The **Set as default prompt** checkbox inside the Edit Prompt dialog
-does the very same thing, should you happen to be in there already.)
+Fixes for common problems:
 
-Two further conveniences, so that no character is ever left prompt-less:
+| Problem | Fix |
+|---|---|
+| The character steps out of the role | Add: "Do not step out of character to explain yourself." |
+| Behavior changes between chats | Replace general traits with specific instructions: "When faced with X, you do Y." |
+| Wrong accent or style | Add two or three example lines of the real speech. |
+| Ignores a stated value | Tie the value to behavior: "You value honesty. This means you tell people when they are wrong." |
+| Replies are long and formal | Add the listening and register lines above. |
 
-- The **first** prompt you give a character becomes the default without being
-  asked.
-- Delete the default and the badge passes to whichever prompt remains, rather
-  than vanishing along with it.
+You can also use the optimizer (see [Refine from Memories & Instructions](character-optimizer.md)) to propose prompt changes based on what the character has actually done in chats.
 
-The star is the only place the default is chosen on the character's page;
-there is no second picker elsewhere to fall out of step with it. And none
-of this binds you at the table — the New Chat dialog and the Participants drawer
-will both let you choose a different prompt for a particular conversation,
-leaving the default exactly where it stands.
+## Subprompts and Progressions
 
-## Subprompts: The Smaller Instrument
+Only one system prompt is in use at a time. For small changes such as "be terse" or "no spoilers", the **Subprompts** card below the prompts holds **subprompts**: short instructions you switch on per chat. See [Character Subprompts](character-subprompts.md).
 
-Only one system prompt is in play at a time. For the smaller adjustments — "be terse," "no spoilers," "we are at a funeral" — a character may also carry **subprompts**: short instructions kept as Markdown files in the vault's `Subprompts/` folder, listed beneath the primary prompts in this same **Prompts** section, and switched on or off per chat from the New Chat dialog or the Participants drawer. They are delivered directly after the system prompt and follow the same rule: write to the character, in the second person. See [Character Subprompts](character-subprompts.md).
+**Progressions** (a pregnancy, a recharging weapon, a countdown) are not instructions. They are timed facts that Quilltap reports to the character each turn. They are found in the **Details** section, not here. See [Progressions](character-progressions.md).
 
-Below both of those sits a third card, **Progressions** — not instructions at all, but things the character is *carrying*: a gestation, a recharging weapon, a countdown. Quilltap works out how far along each one is and tells the character so at the top of their turn. See [Progressions](character-progressions.md).
+## If Something Goes Wrong
 
-## Using Prompt Templates from AI Wizard
+**My edit has no effect in an existing chat.** Click **Rebuild system prompt from latest character data** on the character's card in the Participants drawer, or start a new chat.
 
-If you used the AI Wizard to generate system prompt:
+**A different prompt is used than I expected.** The chat uses the prompt chosen for that chat, and the default only when none was chosen. Check the dropdown on the Participants drawer.
 
-1. Review generated prompt
-2. Edit and refine if needed
-3. Test in chat
-4. Iterate based on testing
-5. Keep final version
+**The System Prompt dropdown is missing in the New Chat dialog.** It appears only when the character has more than one prompt.
 
-**Tips:**
+**I deleted my only prompt.** The character then has no system prompt and the model relies on the other fields. Add a new one.
 
-- Generated prompts are starting points, not final
-- Always test before committing
-- Refine based on actual character behavior
-- Save refined version for future use
+**Imported template text looks wrong.** Templates are starting points. Edit the text to use the character's name or `{{char}}`, then save.
 
 ## In-Chat Navigation
 
@@ -638,12 +222,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora/:id?section=prompts")`
 
-## Related Topics
+## Related Pages
 
-- [Character Creation](character-creation.md) — Creating characters with prompts
-- [Editing Characters](character-editing.md) — Modifying system prompts
-- [Character Subprompts](character-subprompts.md) — Smaller instructions switched on per chat
-- [Progressions](character-progressions.md) — Timed spans reported to the character each turn, listed in the **Details** section
-- [Characters Overview](characters.md) — About the character system
-- [Chats](chats.md) — Testing characters in conversation
-- [Settings: Connection Profiles](connection-profiles.md) — LLM selection affects prompts
+- [Character Creation](character-creation.md) — Create a character, including with the AI Wizard
+- [Editing Characters](character-editing.md) — Edit every character field
+- [Character Subprompts](character-subprompts.md) — Small instructions switched on per chat
+- [Progressions](character-progressions.md) — Timed spans reported to the character each turn
+- [Prompts](prompts.md) — Reusable prompt templates in Settings
+- [Refine from Memories & Instructions](character-optimizer.md) — Improve a character from its memories
+- [Characters](characters.md) — Overview of characters
+- [Connection Profiles](connection-profiles.md) — The model you choose affects how prompts behave

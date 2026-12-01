@@ -871,7 +871,8 @@ describe('executeCustomTool — the LLM consult', () => {
         name: 'leashed',
         description: 'A capped oracle.',
         llm: { prompt: 'Speak.', errorMessage: 'A silence considerably longer than ten characters.', maxOutput },
-        outcomes: [CATCH_ALL],
+        // The row quotes the answer: a consult nothing reads is not posed.
+        outcomes: [{ when: true, message: '{{llm}}', state: 'info' }],
       })
 
     it('truncates the answer to the declared cap', async () => {

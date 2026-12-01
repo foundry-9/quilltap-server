@@ -119,7 +119,8 @@ describe('import → memory re-embedding', () => {
       expect.objectContaining({
         entityType: 'MEMORY',
         profileId: 'profile-1',
-      })
+      }),
+      { lane: 'backfill' }
     );
     // A blanket reindex would walk the whole corpus — wildly out of
     // proportion to importing a handful of rows.
@@ -232,7 +233,8 @@ describe('import → memory re-embedding', () => {
     expect(enqueueEmbeddingGenerate).toHaveBeenCalledTimes(2);
     expect(enqueueEmbeddingGenerate).toHaveBeenCalledWith(
       testUserId,
-      expect.objectContaining({ entityType: 'MEMORY', profileId: 'profile-builtin' })
+      expect.objectContaining({ entityType: 'MEMORY', profileId: 'profile-builtin' }),
+      { lane: 'backfill' }
     );
     expect(scheduleRefit).toHaveBeenCalledWith(testUserId, 'profile-builtin', { force: true });
     expect(result.warnings.some((w) => w.includes('TF-IDF'))).toBe(false);

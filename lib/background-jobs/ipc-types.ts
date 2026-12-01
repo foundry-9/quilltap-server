@@ -12,6 +12,7 @@
 
 import type { BackgroundJob } from '@/lib/schemas/types';
 import type { ActivityKind } from './activity-kinds';
+import type { AgentRunView } from '@/lib/agent-runs/types';
 
 // ============================================================================
 // Parent → child
@@ -218,13 +219,25 @@ export interface ChildActivityMessage {
   delta: 1 | -1 | 'blip';
 }
 
+/**
+ * A tool loop running inside a job handler (an autonomous room's Carina
+ * answerer, or a custom tool's researched consult) reporting its log to the
+ * parent, which owns the sockets and the read route
+ * (`lib/agent-runs/registry.ts`). `update` carries the run as it stands — the
+ * whole snapshot, throttled, never a delta — and `end` drops it.
+ */
+export type ChildAgentRunMessage =
+  | { type: 'agent-run'; event: 'update'; run: AgentRunView }
+  | { type: 'agent-run'; event: 'end'; id: string };
+
 export type ChildToParentMessage =
   | ChildJobResultMessage
   | ChildLogMessage
   | ChildStatusMessage
   | ChildShutdownAckMessage
   | ChildHostRpcRequestMessage
-  | ChildActivityMessage;
+  | ChildActivityMessage
+  | ChildAgentRunMessage;
 
 // ============================================================================
 // Type guards
@@ -233,7 +246,10 @@ export type ChildToParentMessage =
 export function isChildToParentMessage(value: unknown): value is ChildToParentMessage {
   if (!value || typeof value !== 'object') return false;
   const t = (value as { type?: unknown }).type;
-  return t === 'job-result' || t === 'log' || t === 'status' || t === 'shutdown-ack' || t === 'host-rpc' || t === 'activity';
+  return (
+    t === 'job-result' || t === 'log' || t === 'status' || t === 'shutdown-ack' || t === 'host-rpc' ||
+    t === 'activity' || t === 'agent-run'
+  );
 }
 
 export function isParentToChildMessage(value: unknown): value is ParentToChildMessage {

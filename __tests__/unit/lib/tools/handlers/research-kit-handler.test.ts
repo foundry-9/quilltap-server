@@ -2,12 +2,13 @@
 
 import {
   RESEARCH_DOCUMENT_HANDLERS,
-  RESEARCH_DOCUMENT_TOOL_NAMES,
   RESEARCH_KIT_HANDLERS,
-  RESEARCH_KIT_TOOL_NAMES,
   RESEARCH_RECORD_HANDLERS,
-  RESEARCH_RECORD_TOOL_NAMES,
 } from '@/lib/tools/handlers/research-kit-handler';
+
+const RESEARCH_DOCUMENT_TOOL_NAMES = Object.keys(RESEARCH_DOCUMENT_HANDLERS);
+const RESEARCH_RECORD_TOOL_NAMES = Object.keys(RESEARCH_RECORD_HANDLERS);
+const RESEARCH_KIT_TOOL_NAMES = Object.keys(RESEARCH_KIT_HANDLERS);
 import { findDocuments, listDocuments } from '@/lib/research/documents';
 import { lookupChatState } from '@/lib/research/chat-state';
 import { lookupAtlas, lookupConversations, lookupGroup, lookupProject, lookupWardrobe } from '@/lib/research/records';

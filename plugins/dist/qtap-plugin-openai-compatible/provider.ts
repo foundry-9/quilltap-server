@@ -11,14 +11,14 @@
 import {
   OpenAICompatibleProvider,
   type OpenAICompatibleProviderConfig,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-utils/openai-compatible';
 import type { LLMParams } from './types';
 
 // Re-export the base class so external plugins can extend the same code.
 export {
   OpenAICompatibleProvider,
   type OpenAICompatibleProviderConfig,
-} from '@quilltap/plugin-utils';
+} from '@quilltap/plugin-utils/openai-compatible';
 
 /**
  * Profile parameters forwarded to the endpoint, in application order.

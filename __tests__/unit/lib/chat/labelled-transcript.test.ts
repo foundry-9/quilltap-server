@@ -1,9 +1,10 @@
 /**
  * One renderer for a transcript bound for a cheap LLM (refactor 4.13, phase 3).
  *
- * CLAUDE.md: "a transcript sent to a cheap LLM is labelled by speaker, never by
- * role." `renderLabelledTranscript` is the formatter every cheap-LLM pass over
- * conversation turns uses; the grep-test below keeps the hand formatters it
+ * docs/developer/rules/salon-turn.md: "a transcript sent to a cheap LLM is
+ * labelled by speaker, never by role." `renderLabelledTranscript` is the
+ * formatter every cheap-LLM pass over conversation turns uses; the grep-test
+ * below keeps the hand formatters it
  * replaced (`USER:` / `ASSISTANT:` via `role.toUpperCase()`, and the
  * `'User' : 'Character'` ternaries) from growing back under `lib/memory/` and
  * `lib/image-gen/`.

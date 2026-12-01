@@ -2,337 +2,173 @@
 url: /settings?section=context-compression
 ---
 
-# Chat Settings — The Staff Behind the Scenes
+# Background Models and Chat Services
 
 > **[Open this page in Quilltap](/settings?section=context-compression)**
 
-A good house runs on staff one seldom sees. These are the Chat Settings that govern them: the thrifty understudy who handles the errands, the describer who looks at your pictures, the archivist who minds the memories when a message is struck out, the clerk who trims a long conversation down to size, and the bookkeepers who count tokens and keep the logs. The rest of the page is described in [Chat Settings](chat-settings.md) and [The Composer and Your Typing](chat-settings-composer.md).
+Besides the model that answers you in a chat, Quilltap uses other models and services in the background: a cheaper model for chores such as titles and memory extraction, a vision model that describes pictures for models that cannot see, and tools that shorten long conversations. This page explains the settings for those services, and the settings that show you what they cost.
 
-## Cheap LLM Configuration
+The settings are spread across several groups on the Settings page. To reach it, click **Settings** (the gear) at the bottom of the left rail. Each section below says which group holds its card. You can also press `/` on the Settings page and type part of a card's name. For the other chat-wide settings, see [Chat Settings](chat-settings.md) and [Composer Settings](chat-settings-composer.md).
 
-Background errands — chat titles, memory extraction, summaries, the scene tracker — need no grand model, and Quilltap would rather not pay for one. The **Cheap LLM Settings** card in the Connections group of Settings (`/settings?section=cheap-llm`) decides who runs them. Conversation itself always stays with the chat's own profile.
+A few terms used here: a **model** (or LLM) is the AI that writes text. A **provider** is the company or program that runs it. A **connection profile** is a saved choice of provider, model and settings. A **token** is a small chunk of text, roughly three quarters of a word, and providers charge by the token. See [Connection Profiles](connection-profiles.md).
 
-**Strategy** — pick one, and it is honoured:
+## Cheap LLM Settings
 
-- **User Defined** — use the profile you choose in **Select Cheap LLM Profile**. Leave that box empty and Quilltap falls back on any profile you have marked **Cheap** (a local Ollama one first), and failing that on the cheapest model of your current provider.
-- **Provider Cheapest** — use the cheapest model of whichever provider the conversation is already using (a Haiku beside a Sonnet, a mini beside its grander sibling). Profiles marked **Cheap** do not override it. For Anthropic, whose models each carry a fixed name and are retired in their turn, Quilltap asks Anthropic which Haiku is newest rather than trusting a name written down last season, and remembers the answer for half a day; the very first errand after a restart, made before the reply arrives, is run on the conversation's own model.
-- **Local First** — use a local Ollama profile when there is one, and otherwise the cheapest model of the current provider.
+Some work does not need your best model: writing chat titles, extracting memories, writing summaries, and tracking the scene. Quilltap sends this work to a cheaper model to save money. The conversation itself always uses the chat's own profile.
 
-A profile marked **Cheap** is therefore a candidate for **User Defined**, not a command to the whole establishment; under the other two strategies it waits politely in the hall.
+The **Cheap LLM Settings** card is in the **Connections** group. Its **Strategy** options are:
 
-**Global Default Cheap LLM (Optional Override)** — name a profile here and it is used for every errand, whatever the strategy says. Leave it at **Not set** to let the strategy decide.
+- **User Defined**: use the profile you pick in **Select Cheap LLM Profile**. If you leave that empty, Quilltap uses a profile you have marked **Cheap** (a local Ollama profile first), then falls back as described below.
+- **Provider Cheapest** (the default): use the cheapest model from the same provider as the chat, for example a Haiku beside a Sonnet. A profile marked **Cheap** does not override this choice. For Anthropic, Quilltap asks Anthropic which Haiku model is newest and remembers the answer for 12 hours. A background task that runs before that answer arrives uses the chat's own model.
+- **Local First**: use a local Ollama profile if you have one, otherwise the cheapest model of the current provider.
 
-Image description is *not* among the errands, though it is thrifty by disposition: it never consults this setting, and instead prefers a profile marked **Cheap** when it has to choose a describer for itself. Name a profile in [Image Description Settings](#image-description-settings) and that choice governs, cheap or dear.
+Other fields on the card:
 
-The [Almanack](/settings?section=capabilities-report) reports the profile and model the errands will actually use, so you need not take the strategy's word for it.
+- **Global Default Cheap LLM (Optional Override)**: if you pick a profile here, it is used for all background work, whatever the strategy says. Leave it at **Not set** to let the strategy decide.
+- **Green Room Wardrobe Model (Optional)**: when a character is left to choose their own opening outfit, the cheap model chooses unless you name a different profile here. Matching clothes to a scene is a matter of taste, so you may prefer a stronger model. It makes one call per character each time the character arrives in a chat. See [Wardrobe](wardrobe.md).
+- **Fallback to Local** (on by default): if an Ollama profile exists and is reachable, background work uses it ahead of the provider's cheapest model, unless a profile is named above.
+- **Allow a Similar-Tier Stand-In** (off by default): see the next section.
 
-**Green Room Wardrobe Model**
+The [Almanack](the-almanack.md) shows which profile and model background work will actually use, so you can check the result of these settings.
 
-When a character is left to choose their own opening outfit, the cheap LLM does the choosing unless you name someone better. This setting accepts any connection profile, cheap or dear: matching a wardrobe to a scene is a matter of taste, and taste is seldom the cheapest thing in the house. It is one call per character per arrival — at a chat's opening, or when such a character joins one already under way. Leave it at **Use the cheap LLM** to keep things as they were. See [Outfit Selection When Starting a Chat](wardrobe.md#outfit-selection-when-starting-a-chat).
+Image descriptions do not use the cheap model. They have their own setting, described below.
 
-**Allow a Similar-Tier Stand-In**
+### If the Cheap Model Fails
 
-Background work goes wrong quietly. A cheap route that stops answering takes your
-chat titles, memory extraction and summaries down with it, and says nothing about
-it in the Salon.
+When a background task runs through a connection profile, that profile's own **Fallback** arrangement applies. See [Connection Profiles](connection-profiles.md). Some routes have no profile behind them, such as a local model used directly or a cheapest-model route that Quilltap built on the spot. For those, tick **Allow a Similar-Tier Stand-In** and Quilltap may try one substitute from your profiles marked **Cheap**. It makes one attempt only. It is off by default because the substitute might be a paid model where the original was free.
 
-When a cheap task runs through a connection profile, that profile's own
-**Fallback** arrangement applies — see
-[Connection Profiles](connection-profiles.md#the-understudies-fallback). But
-some cheap routes have no profile behind them at all: a local model picked up
-directly, or a cheapest-available route Quilltap assembled on the spot. There is
-nothing there to hang an understudy on.
-
-Tick **Allow a Similar-Tier Stand-In** and those routes may have one drafted
-from your profiles marked *Cheap*. One attempt, and one only. Off by default,
-since a drafted stand-in may spend money where a local model spent none.
-
-**Benefits:**
-
-- Save on API costs
-- Use fast models for background operations
-- Reserve expensive models for direct chat
-
-**Prerequisites:**
-
-- At least two connection profiles must exist
-- Must have an API key for the cheap provider
+Without a working fallback, a failed background route fails quietly: the chat carries on, but titles, memories or summaries may stop appearing. If that happens, see the common questions at the end of this page.
 
 ## Image Description Settings
 
-Not every model has eyes. When you attach a photograph to a conversation whose model cannot see — an Ollama text model, an OpenRouter profile pointed at something wordy but sightless — Quilltap does not simply shrug and drop the picture on the floor. It engages a second model, one that *can* see, to **describe** the image in prose, and hands that description to your correspondent in the picture's place. The conversation proceeds as though you had described the thing yourself, at length, without once being asked to.
+Not every model can see pictures. When you attach an image to a chat whose model cannot accept images, Quilltap asks a second model that can see to describe the image in words. The description is added to your message, labelled as an AI's description of an attachment, and the chat model reads that instead.
 
-These settings govern which model is called upon to do the describing.
+This only happens when the connection profile answering the message has **Supports image attachments (vision input)** unticked. If it is ticked, the model receives the image itself and no description is made. Quilltap decides this from that checkbox alone, not from the provider's name.
 
-**When this happens at all:** only when the profile answering the message has its **Supports image attachments (vision input)** checkbox *unticked* (see [Connection Profiles](connection-profiles.md)). A profile with the box ticked receives the image itself and no describer is troubled. That checkbox — not the provider's name on the door — is the whole of how Quilltap decides who can see.
+The **Image Description** card is in the **Images** group. It has one choice, **Primary image description profile**. Only profiles with the vision checkbox ticked appear in the list. Leaving it on **Auto-select vision-capable profile** still works: Quilltap picks a vision-capable profile for you, preferring one marked **Cheap**. Naming a profile yourself gives a predictable result.
 
-**Setting Options:**
+To set it up:
 
-- **Primary image description profile** — the model that describes your images. Only profiles with the vision checkbox ticked appear in the list. Leaving it on **Auto-select vision-capable profile** does *not* disable descriptions; it lets Quilltap choose for you, preferring a profile you have marked **Cheap** and otherwise taking the first sighted profile it finds. Since the choice is then somewhat arbitrary, naming one explicitly is the wiser course.
-- **The uncensored fallback has moved.** The describer of last resort — consulted only when the primary refuses the commission or returns something unusable — is now the **Uncensored vision profile** on the Concierge's desk (**The Concierge** tab, `/settings?section=uncensored-desk`). A more permissive model is the usual choice: a local Ollama LLaVA variant, an uncensored model by way of OpenRouter. See [The Concierge](the-concierge.md).
+1. Tick **Supports image attachments (vision input)** on at least one connection profile whose model really can read images.
+2. Open the **Image Description** card and select that profile as the primary profile.
+3. Optionally, set the **Vision profile** on **The Uncensored Desk** card in the **Moderation** group. It is used if the primary refuses to describe an image. Choose a profile yourself: the picker starts on **None**, and no fallback runs until you name one. See [The Concierge](the-concierge.md).
 
-**How to configure:**
+Small, fast, inexpensive vision models describe images well, for example `gpt-4o-mini`, a Claude Haiku or `gemini-2.0-flash`. Reasoning models are a poor fit, because they are slow and spend their effort thinking rather than describing.
 
-1. Tick **Supports image attachments (vision input)** on at least one connection profile whose model can actually read pictures — otherwise the dropdown will be empty.
-2. Select that profile as your **primary**. Small, quick, inexpensive models do this job admirably: `gpt-4o-mini`, a Claude Haiku, `gemini-2.0-flash`. Reasoning models are a poor fit — slow, dear, and inclined to spend their whole allowance thinking rather than answering.
-3. Optionally name an **Uncensored vision profile** on the Concierge's desk (the Moderation group of Settings), if your chats venture where a well-mannered describer will decline to follow.
+### How a Description Is Made
 
-**What happens:**
+- Pictures that Quilltap itself created (a character avatar, a story background, a generated image) are not sent to a describer. The prompt that created the picture is read back as the description, which is instant and free. An uploaded image that already has a description saved is handled the same way.
+- Otherwise the primary profile is asked for a thorough description of everything visible, including colors, composition, mood and any text.
+- If the primary refuses, returns nothing, or answers with something that reads like a refusal ("I cannot…"), the Vision profile from The Uncensored Desk gets a turn, if you set one. If both fail, the message says so instead of pretending the attachment was never there. This second chance is not given in a Locked chat, or in a chat the Concierge does not cover (such as a help chat or a Console chat), because it would send the picture to a provider you excluded for that chat.
+- A describer that takes more than a minute is abandoned, so one slow image cannot hold up the reply.
+- Quilltap checks that the describer really saw the picture. Some gateways accept an image and then send it to a model that ignores it, and that model will invent a description. If the bill shows the image was not read, or the provider reports it was never sent, the answer is discarded and the next fallback is tried.
+- Every attempt is recorded in the LLM logs as an **IMAGE_DESCRIPTION** call, so you can see its cost, speed and refusals.
 
-- For portraits and scenes conjured by the establishment's own hand — a character's avatar, a story backdrop, an image summoned by the tools — no describer is troubled at all: the very prompt that painted the picture is kept on file and read back verbatim, instantly and without charge. The same courtesy extends to any uploaded image that already carries a description on its file record.
-- Failing that, the primary profile is sent the image with an instruction to describe it in thorough detail — every visible element, colour, composition, mood, and scrap of text.
-- The resulting description is inserted into the message as plain words, plainly labelled as an AI's description of an attachment. Your correspondent reads about the picture; it does not see it.
-- Should the primary refuse — or return an empty answer, or something so terse and hedged that it reads as a refusal ("I cannot…", "unable to…") — the Concierge's uncensored vision profile, if one is available, is given its turn. If both decline, the message explains as much rather than pretending the attachment never arrived.
-- Every consultation is entered in the LLM logs as an **IMAGE_DESCRIPTION** call, so its cost, its latency, and its refusals are all a matter of record.
-- Should a describer prove sluggish, the consultation is abandoned after a minute so a single slow portrait can never hold your correspondent's reply hostage.
-- **The describer's word is checked before it is believed.** A gateway that fronts hundreds of models — NanoGPT, OpenRouter and their kind — may accept your picture with every appearance of politeness and route it to a model that quietly disregards it. The model, asked to describe an image it was never shown, will describe *an* image: fluently, at length, in tidy sections, and entirely out of its own head. Quilltap now examines the bill. A consultation charged for the instruction alone did not look at your picture, whatever prose came back, and the answer is discarded unread rather than filed. So too when the provider itself reports the attachment as never sent. In either case the failure names the offending profile and the fallbacks take their turn as they would after any other refusal.
+The same primary profile is used by the wardrobe's image analysis and Aurora's *Describe from image* step. Those features prefer a more capable model when left to choose, because reading a garment from a photograph is harder than summarizing a snapshot.
 
-**Elsewhere in the house:** the primary profile is also the model consulted by the wardrobe's image analyser (see [Wardrobe](wardrobe.md)) and Aurora's *Describe from image* step. Those features prefer a *more* capable model when left to choose for themselves, on the reasoning that reading a garment's cut from a photograph is finer work than summarising a snapshot.
+## Memory Cascade
 
-**Prerequisites:**
+A character's memories are often extracted automatically from messages. The **Memory Cascade** card, titled **Memory Cascade Behavior**, decides what happens to those auto-extracted memories when you delete or regenerate the message they came from. It is in the **Context & Memory** group.
 
-- At least one connection profile with **Supports image attachments (vision input)** ticked, and a working API key for it
-- The describing model must genuinely accept images. Ticking the box on a model that cannot see is now caught rather than believed — the consultation fails by name and passes to the fallbacks — but it still costs you a wasted call, so tick it only where it is true
+**When deleting a message** (default **Ask every time**):
 
-## Memory Cascade Settings
+- **Ask every time**: a dialog asks what to do each time.
+- **Always delete memories**: the memories from that message are deleted.
+- **Always keep memories**: the memories stay. They are no longer tied to any message.
+- **Delete and regenerate**: the old memories are deleted and new ones are extracted from the remaining context.
 
-Controls how chat memory is managed, summarized, and stored over time.
+**When regenerating a response (swipe)** (default **Always delete memories**): the same options, except **Ask every time**, which is not offered here.
 
-**Setting Options:**
+Choose **Always keep memories** if you treat deleting a message as tidying the transcript and not as taking back what a character learned. Choose **Always delete memories** if a removed message should leave no trace. Memory extraction needs a working embedding profile; see [Embedding Profiles](embedding-profiles.md).
 
-- **Memory Mode** — Choose how memory is handled:
-  - **Full History** — Keep all messages in memory
-  - **Sliding Window** — Keep only recent messages
-  - **Summarization** — Summarize old messages to preserve context
-  - **Hybrid** — Combination of summarization and recent messages
+## Context Compression
 
-- **Retention Settings:**
-  - **Keep Recent Messages** — How many recent messages to always remember
-  - **Summarization Threshold** — When to start summarizing old messages
-  - **Summary Length** — How detailed summaries should be
+Every model can only read so much at once. That limit is its context window. In a long chat, the full history may grow expensive or may no longer fit. Context compression keeps your most recent messages in full and replaces older ones with a short summary written by the cheap model.
 
-- **Cascade Behavior:**
-  - **Character Memory** — How memory affects character knowledge
-  - **Chat Memory** — How memory affects individual chat history
-  - **Search Behavior** — How memory affects semantic search
+The **Context Compression** card is in the **Context & Memory** group.
 
-**How to configure:**
+- **Enable Context Compression**: on by default.
+- **Sliding Window Size**: how many recent messages stay in full. Range 3 to 10, default 5. A smaller window saves more; a larger one keeps more detail.
+- **History Compression Target**: roughly how many tokens the summary of older messages should use. Range 300 to 2000, default 800.
+- **Project Context Re-injection**: how often, in messages, the project's instructions are added to the prompt again. Range from the window size up to 20, default 5.
 
-1. Select a memory mode based on your needs
-2. Adjust thresholds for when summarization occurs
-3. Settings apply to all new chats created after changing
+What compression changes and does not change:
 
-**When to use each mode:**
+- It applies only to the conversation history. Tool definitions are never compressed.
+- Once a summary exists, it replaces the older messages. Each character is given the summary plus the recent window, not both the summary and the full transcript it summarizes.
+- Each character in a group chat has its own summary, because characters can see different parts of a conversation. A character who joined late, a whisper, or a character who was absent each see a different history.
+- A character can call the `request_full_context` tool to reload the full conversation when it needs details that the summary dropped.
 
-- **Full History** — Short, focused conversations
-- **Sliding Window** — Medium-length chats with varied topics
-- **Summarization** — Long-running, complex conversations
-- **Hybrid** — Best for most use cases
+Each summary is a call to the cheap model, so compression costs a little to save more on later turns. Compression normally happens in the quiet after a turn, so the summary is ready for your next message. If it is not ready (for example you sent two messages quickly), Quilltap compresses on the spot with a shorter time limit. If that runs out, the turn is sent uncompressed and a warning is shown. That costs more tokens but does not stop the reply.
 
-**Prerequisites:**
+## Token Display
 
-- Embedding profiles may be required for semantic memory operations
-- Memory cascade requires embedding search to be functional
+Token display shows what a chat uses and what it costs. The **Token Display** card, titled **Token & Cost Display**, is in the **Composer & Display** group. It has four checkboxes, all off by default:
 
-## Context Compression Settings
+- **Show Token Count on Messages**: the prompt and completion tokens for each message.
+- **Show Cost Estimate on Messages**: an estimated cost for each message. This needs pricing data.
+- **Show Chat Token Totals**: total tokens and cost at the top of the chat.
+- **Show System Events in Chat**: background operations such as memory extraction and summarization appear in the chat timeline.
 
-Optimizes how conversation context is managed for efficiency.
+Costs are estimates. They use pricing data from OpenRouter when it is available, and fallback prices for other providers. Your provider's bill is the authoritative figure.
 
-**Setting Options:**
+### What a Chat's Total Includes
 
-- **Enable Compression** — Toggle context compression on/off
-- **Compression Method:**
-  - **Simple** — Basic token counting
-  - **Intelligent** — Learns which parts of context matter
-  - **Aggressive** — Removes more context for cost savings
+The total and the estimated cost cover every call made on behalf of the chat: each reply, each tool call made before a reply, a substitute model tried after a failure, regenerated replies, and background work for that chat such as memories, titles, summaries and the Concierge's classifier.
 
-- **Compression Threshold** — When to start compressing context:
-  - Token limit before compression starts
-  - Prevents token limit overages
-  - Helps manage API costs
+When a provider caches prompts, the total shows cached input separately (and cache writes, where the provider charges for them), and prices each at its own rate. If a model's price list does not give a cache price, those tokens are priced at the normal input rate, so the estimate errs on the high side.
 
-**How it works:**
+Chats from before release 4.14.2 undercount these calls, so their totals are too low. New activity is counted in full.
 
-Context compression applies only to **conversation history** — the message log that accumulates as you chat. Each character's system prompt (their identity, personality, and instructions) is never compressed, ensuring characters always maintain their distinct voice and personality.
+## LLM Logging
 
-In multi-character chats, each character maintains their own compression cache. This is necessary because different characters may have different views of the conversation — a character who joined late only sees messages after their arrival, whispers are filtered per-recipient, and absent characters don't see messages that occurred while they were away.
+LLM logging saves a record of each request sent to a provider and each reply, so you can debug problems and see where tokens go. The **LLM Logging** card (titled **LLM Request Logging**) is in the **Data & Maintenance** group.
 
-Once a summary is in force, it *replaces* the earlier messages rather than joining them. Each character receives the summary followed by only the most recent messages — the window you have set — and not the older turns the summary already speaks for. (Before 4.11, a group chat was served the summary *and* the full transcript it summarised, which is rather like handing a guest both the précis and the novel and charging them for the paper.) Should one of those recent replies have been nothing but a tool being worked, it rides along without taking the place of a real message in the window.
+- **Enable Logging**: on by default.
+- **Log Retention**: how many days logs are kept, from 0 to 365, default 30. Use 0 to keep logs forever. The number saves when you leave the field or press Enter. If you empty the field, the previous value stays.
 
-**Two clocks, and why:**
+Logs contain your conversations. They are stored in your own database and are included in backups. If privacy matters, turn logging off or shorten the retention. To read logs, see [LLM Logs](system-llm-logs.md).
 
-Compression is ordinarily done in the quiet after a turn has already been delivered, so that a tidy history is waiting when you next press send. Nobody is standing about while that happens, and it is allowed a generous interval to finish in — long conversations make for long prompts, and a compression that runs slowly is not a compression that has gone wrong.
+## Story Backgrounds
 
-Occasionally there is no result waiting: you have sent two messages in quick succession, or the conversation has grown since the last pass. Quilltap then compresses on the spot, and here you *are* standing about, so the interval is deliberately the shorter one. If it runs out, the turn simply goes out with its history uncompressed and a note to that effect in the warnings — which costs tokens, but costs them promptly.
+Story backgrounds are generated pictures that appear behind a chat to set the mood. The **Story Backgrounds** card is in the **Images** group.
 
-The same principle governs everything the cheap LLM is asked to do: the interval follows whoever is waiting on it. Work done in the quiet after a turn — memory extraction, the scene tracker, titling — is given a long rope, since a slow pass there costs nobody anything and a short rope turns it into a lost one. Work done while a turn is assembling, such as the memory recap and its compressions, keeps the shorter interval, and forgoes the second attempt a background pass would be granted. The background intervals were widened considerably after it emerged that they had been set inside the range of ordinary healthy work.
+- **Enable Story Backgrounds**: off by default. When on, Quilltap generates a landscape scene each time a chat's title is updated. The scene is based on the title and on your characters' physical descriptions, and is saved to your files and linked to the chat.
+- **Image Generation Profile**: which image profile draws the backgrounds. **Use default profile** uses the character's image profile or your default image profile.
 
-**How to configure:**
+You need at least one image generation profile with a working API key. Each background is a call to an image provider and may cost money. See [Story Backgrounds](story-backgrounds.md) for the full feature, and [Image Generation Profiles](image-generation-profiles.md) for setup.
 
-1. Enable compression if dealing with long conversations
-2. Choose compression method (Intelligent is usually best)
-3. Set threshold based on your model's token limits
-4. Monitor token usage to optimize
+## Avatar Generation in a Chat
 
-## Token Display Settings
+Quilltap can paint a portrait of each character for a particular chat, using their physical description and what they are wearing. These portraits belong to that chat. They do not replace the character's standing portrait.
 
-Controls whether token counts are shown in the UI.
+- **Turn it on:** tick **Auto-generate character avatars** in the New Chat form, or in the **Chat** section of the chat sidebar during a chat. It needs at least one image generation profile. Ticked in the New Chat form, portraits are made for every character the model plays as soon as the chat begins. Ticked during a chat, they are queued for all of those characters.
+- **Regenerate one portrait:** in the **Participants** section of the chat sidebar, use the regenerate button on a character's portrait. The new picture replaces the one saved for the outfit the character is currently wearing. Turning the setting on and pressing regenerate both start immediately.
+- **Outfit changes:** when a character's outfit or what they carry changes, the change is noted right away, but the new portrait waits until the conversation next moves, meaning when you send a message or a character speaks on their own. Several changes in a row produce one portrait.
+- **Late arrivals:** a character who joins mid-chat gets a portrait at the next turn, dressed in what they arrived wearing.
+- **Reuse:** each portrait is saved against the exact outfit. If the character wears the same outfit again, the saved picture is reused with no new image call. Changing any item makes it a new outfit.
 
-**Setting Options:**
+Characters with a physical description, and with outfits recorded in the wardrobe, produce better portraits. Each new portrait is a paid image call.
 
-- **Show Token Counts** — Toggle token display on/off
-- **Show in Messages** — Display tokens per message
-- **Show Totals** — Display total tokens for entire chat
-- **Detailed Breakdown** — Show input/output token split
+## Common Questions
 
-**How to configure:**
+**The cheap model is not being used.** Check the **Strategy**. A profile marked **Cheap** is used only under **User Defined**, or when it is named as the **Global Default Cheap LLM**. Under **User Defined**, make sure **Select Cheap LLM Profile** names a profile that still exists. A **Global Default Cheap LLM** overrides every strategy, so clear it if the wrong model keeps answering. Chat replies always use the chat's own profile.
 
-1. Enable token display to see usage
-2. Choose what level of detail to show
-3. Helpful for monitoring API costs
-4. Can be toggled per chat if enabled globally
+**Titles or memories stopped appearing.** The cheap route may be failing. Check the profile's API key and model, look at the LLM logs for errors, and consider ticking **Allow a Similar-Tier Stand-In**.
 
-**When useful:**
+**Memories are not being created.** Memory extraction needs a working embedding profile. See [Embedding Profiles](embedding-profiles.md).
 
-- Monitoring API usage and costs
-- Debugging token limit issues
-- Optimizing prompts for efficiency
+**Image descriptions are missing, refused or wrong.** Check these in order:
 
-### What a Chat's Total Counts
+1. At least one connection profile has **Supports image attachments (vision input)** ticked. With none, the describer list is empty.
+2. That profile's model can really read images. A ticked box on a model that cannot see produces an error or an empty answer, and Quilltap reports it by name.
+3. If the description reads like a refusal, choose a **Vision profile** on **The Uncensored Desk** (in the **Moderation** group). Without one, a refusal is final.
+4. If nothing appears and no error is shown, look in the LLM logs for an **IMAGE_DESCRIPTION** entry. A call that ends after about a minute with a timeout means the model is too slow.
+5. Pictures that Quilltap generated are described by their original prompt, not by a describer, so they can read differently from what you see.
 
-The chat's running total and its estimated cost take in *every* call made on the conversation's behalf: each reply and each tool errand it runs before it speaks, a substitute tried when the first profile failed, regenerated replies, and the staff's work for that chat — memories, titles, summaries, the Concierge's classifier. Each call is entered at the moment it is made, by whichever profile made it.
+**Token counts look wrong.** Chats from before release 4.14.2 undercount. Providers also count tokens in slightly different ways, so small differences from your provider's bill are normal.
 
-Where the provider keeps a prompt cache, the total shows the cached input apart (*cached*, and *cache-written* where the provider charges to fill the cache), and the cost prices each at its own rate: a cache read is usually a fraction of the ordinary input price, a cache write a little more. When a model's price list does not say what its cache costs, those tokens are priced at the ordinary input rate rather than left out — an honest overestimate rather than a flattering omission.
-
-> **As of 4.14.2.** Until now the total missed a great deal: only the last request of a turn that used tools, nothing for a regenerated reply, nothing for cached input, and — for calls made from a background job — sometimes all but the last of a batch. Totals for older chats still carry those gaps; everything from here on is counted whole.
-
-## LLM Logging Settings
-
-Controls whether interactions with AI providers are logged and stored.
-
-**Setting Options:**
-
-- **Enable LLM Logging** — Toggle logging on/off
-- **Log Level:**
-  - **Full** — Log complete interactions
-  - **Summary** — Log only key information
-  - **Minimal** — Log only errors and usage stats
-
-- **Retention:**
-  - **Keep logs for** — How many days logs are stored (0 for forever). The number is saved when you leave the field or press Enter; an emptied field keeps the previous value
-  - **Auto-cleanup** — Automatically delete old logs
-
-**How to configure:**
-
-1. Enable logging to track all LLM interactions
-2. Choose log level based on your needs
-3. Set retention policy for storage
-
-**When useful:**
-
-- Debugging conversation issues
-- Auditing AI behavior
-- Analyzing token usage patterns
-- Troubleshooting provider problems
-
-**Privacy Note:** Logs contain your chat content. Keep retention period reasonable if privacy is a concern.
-
-## Story Backgrounds Settings
-
-Configure AI-generated atmospheric background images for your chats.
-
-**Setting Options:**
-
-- **Enable Story Backgrounds** — Toggle automatic background generation on/off
-- **Image Generation Profile** — Select which image profile to use for generating backgrounds:
-  - Choose from available image generation profiles
-  - If not set, uses the character's image profile or your default profile
-
-**How it works:**
-
-1. When enabled, Quilltap generates a landscape scene image after each chat title update
-2. The scene features your characters based on their physical descriptions
-3. The chat title provides context for the scene (e.g., "Sunset conversation on the beach")
-4. Generated images appear as subtle backgrounds (30% opacity) behind chat content
-
-**Benefits:**
-
-- Creates immersive visual context for roleplay and storytelling
-- Backgrounds automatically update as the story progresses
-- Preserves readability with semi-transparent overlay
-
-**Prerequisites:**
-
-- At least one image generation profile configured
-- Valid API key for your image provider
-- Characters with physical descriptions produce better results
-
-**Learn more:** See [Story Backgrounds](story-backgrounds.md) for detailed information.
-
-## Per-Conversation Avatar Generation
-
-Controls whether Quilltap generates unique AI portraits for each character in a chat. When enabled, character avatars are created automatically based on their physical descriptions and current outfits, giving each conversation its own visual identity — rather like commissioning a portrait painter for every new gathering.
-
-**Setting Options:**
-
-- **Enable Avatar Generation** — Toggle per-conversation avatar generation on or off. Available both when creating a new chat and (as **Auto-generate Character Avatars**) in the Chat Sidebar's **Chat** drawer during active conversations.
-- **Regenerate Avatar** — In the Chat Sidebar's **Participants** drawer, click the refresh button on any character's portrait to commission a fresh sitting when the muse has failed to capture the right likeness. The new picture *replaces* the one filed for the ensemble the character is presently wearing, and it is the one brought out whenever they wear those clothes again; the last drawn is the one that stands. The character's own standing portrait, worn everywhere outside this conversation, is a separate commission and is not disturbed.
-
-**How it works:**
-
-1. When enabled on chat creation, avatars are generated for all LLM-controlled characters as soon as the chat begins
-2. When toggled on during an active chat, generation is queued for all LLM characters
-3. Avatars update automatically when a character's outfit or what they carry changes (if enabled) — but the painter is a patient soul. Every change is noted at once, yet the sitting itself waits until the conversation next stirs: the moment you send a message, or a character takes up the thread of their own accord. A lady who tries on four hats between remarks sits once, in the hat she settled upon, not four times in succession. When the next turn begins, every portrait so deferred is commissioned together, and each one makes its entrance in the conversation as it comes off the easel. (The **Regenerate Avatar** button and switching the setting on are not so restrained; they summon the painter forthwith.)
-4. A character who joins mid-conversation — freshly invited or returning after an absence — sits for a portrait dressed in whatever they walked in wearing, at the conversation's next turn, rather than loitering in their everyday likeness until their next change of clothes
-5. Each portrait is filed against the exact ensemble that occasioned it. Should the character wear that same costume again — five minutes later or five weeks — the picture already taken is brought out of the cabinet rather than a fresh plate exposed, which costs you no time and not a farthing of your image budget. Alter so much as a scarf and that is a new ensemble, deserving of a new sitting
-6. Generated avatars appear in the Chat Sidebar's **Participants** drawer and are specific to that conversation
-
-**Prerequisites:**
-
-- At least one image generation profile configured
-- Characters with physical descriptions produce significantly better results
-- The wardrobe system enhances avatar accuracy — equipped outfits are included in the generation prompt
-
-## Troubleshooting
-
-### Token counts seem wrong
-
-**Solution:**
-
-- A chat whose turns ran before 4.14.2 undercounts those turns (see *What a Chat's Total Counts* above)
-- Token counting varies by model
-- Some providers round differently
-- This is normal and expected
-- Check provider's documentation for exact counting method
-
-### Memory cascade isn't working
-
-**Solution:**
-
-- Verify embedding profiles are configured
-- Check that memory cascade is enabled
-- Ensure sufficient embeddings vocabulary
-- May require restart of chat
-
-### Cheap LLM not being used
-
-**Solution:**
-
-- Check the **Strategy** on the Cheap LLM Settings card: a profile marked **Cheap** is used only under **User Defined** (or when named as the Global Default)
-- Under **User Defined**, check that **Select Cheap LLM Profile** names a profile that still exists
-- **Global Default Cheap LLM** overrides every strategy — clear it if the wrong model keeps answering
-- Chat messages always use the chat's own profile
-
-### Image descriptions missing, refused, or wrong
-
-**Solution:**
-
-- Confirm at least one connection profile has **Supports image attachments (vision input)** ticked — with none, the describer dropdown is empty and no description can be produced
-- Confirm that profile's model can genuinely read images; a ticked box on a sightless model yields an empty answer, which Quilltap reports rather than passes off as a description
-- If the description reads like a polite refusal, name an **Uncensored vision profile** on the Concierge's desk (the Moderation group of Settings) (`/settings?section=uncensored-desk`) — without one, a refusal is final
-- If descriptions appear for uploads but a Quilltap-generated image seems described oddly, remember that generated images are described by the prompt that painted them rather than by any describer
-- If nothing appears and no error does either, check the LLM logs for an **IMAGE_DESCRIPTION** entry: a minute-long call that ends in a timeout means the describing model is too slow for inline duty
-- Reasoning models (`o1`, `o3`, `gpt-5`, and kin) make poor describers — they spend their tokens thinking. Prefer `gpt-4o-mini`, a Claude Haiku, or `gemini-2.0-flash`
+**A long chat is expensive.** Turn on **Context Compression** and lower the **Sliding Window Size**. Turn on **Show Chat Token Totals** to watch the cost, and check the LLM logs to see which calls are the biggest.
 
 ## In-Chat Navigation
 
@@ -340,11 +176,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/settings?section=context-compression")`
 
-## Related Settings
+## Related Pages
 
-- [Chat Settings](chat-settings.md) — The rest of the chat-wide defaults
-- [The Composer and Your Typing](chat-settings-composer.md) — Composer shortcuts, text replacement, and smart typography
-- [Connection Profiles](connection-profiles.md) — The profiles the cheap LLM and the describer are chosen from
-- [Embedding Profiles](embedding-profiles.md) — Required for memory cascade and semantic search
-- [Image Generation Profiles](image-generation-profiles.md) — Configure image generation (separate from descriptions)
-- [Story Backgrounds](story-backgrounds.md) — AI-generated atmospheric backgrounds for chats
+- [Chat Settings](chat-settings.md) — Where each chat-wide setting lives
+- [Composer Settings](chat-settings-composer.md) — Typing, shortcuts and display behavior
+- [Connection Profiles](connection-profiles.md) — The profiles that background work and describers are chosen from
+- [Embedding Profiles](embedding-profiles.md) — Needed for memory extraction and semantic search
+- [Image Generation Profiles](image-generation-profiles.md) — Image generation, separate from image descriptions
+- [Story Backgrounds](story-backgrounds.md) — Generated backgrounds for chats
+- [The Concierge](the-concierge.md) — The uncensored vision profile and refusal handling
+- [LLM Logs](system-llm-logs.md) — Reading the request log

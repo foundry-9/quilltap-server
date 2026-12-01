@@ -174,7 +174,7 @@ describe('cache-determinism: system prompt', () => {
   //     identity-stack change: the stack golden above is untouched and the
   //     builder version stays at 3. An assistant-kind character's prompt is
   //     unchanged (story-character-section.test.ts holds that).
-  //     See docs/developer/features/roleplay-character-latitude.md §5.1.
+  //     See docs/developer/features/complete/roleplay-character-latitude.md §5.1.
   it('buildSystemPrompt fixture hash matches checked-in golden', () => {
     const golden = process.env.UPDATE_GOLDEN_PROMPT_HASH === '1'
       ? hash(buildSystemPrompt(FIXTURE_OPTIONS))

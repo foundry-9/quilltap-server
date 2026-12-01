@@ -13,6 +13,7 @@
  * POST /api/v1/documents?action=recent-documents  - recently-opened documents across all chats
  * POST /api/v1/documents?action=open-document     - read a document, or create a blank one
  * POST /api/v1/documents?action=read-document     - read file content for the editor
+ * POST /api/v1/documents?action=resolve-document  - does a qtap:// target exist, and what is it (#248)
  * POST /api/v1/documents?action=write-document    - write file content (mtime-checked)
  * POST /api/v1/documents?action=rename-document   - rename the underlying file
  * POST /api/v1/documents?action=delete-document   - delete the underlying file
@@ -27,10 +28,12 @@ import { successResponse, serverError, errorResponse } from '@/lib/api/responses
 import type { DocEditScope } from '@/lib/doc-edit';
 import {
   STANDALONE_ACCESS_CONTEXT,
+  classifyResolvedTarget,
   listAllEnabledStores,
   resolveGeneralLibrary,
+  resolveOperatorDocPath,
 } from '@/lib/documents/operator-doc-actions';
-import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -45,10 +48,12 @@ import {
   deleteDocumentResponse,
   dedupeRecentDocuments,
   recentDocumentsResponse,
+  documentStoreFields,
   type DocumentHttpLog,
 } from '@/lib/documents/operator-doc-http';
 import { getErrorMessage } from '@/lib/error-utils';
 import { MAX_RECENT_DOCUMENTS, STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
+import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
 
 // ============================================================================
 // Schemas
@@ -124,7 +129,7 @@ async function handleRecentDocuments(
       MAX_RECENT_DOCUMENTS,
     );
 
-    return recentDocumentsResponse(ordered, null);
+    return recentDocumentsResponse(ordered, null, await storeNameLookup(repos));
   } catch (error) {
     logger.error('Failed to get recent documents for standalone picker', {
       error: getErrorMessage(error),
@@ -159,6 +164,9 @@ async function handleOpenDocument(
     return result.response;
   }
   const { opened } = result;
+  // The store by id: what the history row records and what the tab keeps, so
+  // both outlive a rename of the store.
+  const mountPoint = recordedMountPoint(data.scope, opened, data.mountPoint);
 
   // Record the open in recent-documents history. Failing to track must not
   // sink the open itself, so log and continue if the write throws.
@@ -166,7 +174,7 @@ async function handleOpenDocument(
     await repos.chatDocuments.openDocument(STANDALONE_CHAT_ID, {
       filePath: opened.filePath,
       scope: data.scope,
-      mountPoint: data.mountPoint ?? null,
+      mountPoint,
       displayTitle: opened.displayTitle,
     });
   } catch (trackError) {
@@ -182,7 +190,7 @@ async function handleOpenDocument(
     ...openedDocumentPayload(opened, {
       filePath: opened.filePath,
       scope: data.scope,
-      mountPoint: data.mountPoint ?? null,
+      ...documentStoreFields(mountPoint, await storeNameLookup(repos)),
       displayTitle: opened.displayTitle,
     }),
     isNew: opened.isNew,
@@ -202,6 +210,42 @@ async function handleReadDocument(
     { scope: data.scope as DocEditScope, filePath: data.filePath, mountPoint: data.mountPoint },
     STANDALONE_LOG,
   );
+}
+
+/**
+ * Whether a qtap:// link rendered outside any chat names something that exists,
+ * and what kind of thing it is — the chat-less twin of the chat's
+ * `resolve-document` (#248). Resolved with no chat's reach, so `self` and the
+ * on-disk `project` scope are unresolvable here and read as absent.
+ */
+async function handleResolveDocument(
+  req: NextRequest,
+  { repos }: RequestContext,
+): Promise<NextResponse> {
+  const body = await req.json();
+  const data = readDocumentSchema.parse(body);
+
+  try {
+    const resolved = await resolveOperatorDocPath(STANDALONE_ACCESS_CONTEXT, {
+      scope: data.scope as DocEditScope,
+      filePath: data.filePath,
+      mountPoint: data.mountPoint,
+    });
+    const exists = await documentExists(resolved);
+    const kind = exists ? await classifyResolvedTarget(repos, resolved) : 'other';
+    logger.debug('standalone resolve-document', { filePath: data.filePath, scope: data.scope, mountPoint: data.mountPoint, exists, kind });
+    // The store's id rides along so the link opens its document by id: the
+    // address may name the store by a name it has since given up.
+    return successResponse({ exists, kind, mountPointId: recordedMountPoint(data.scope, resolved) });
+  } catch (error) {
+    logger.debug('standalone resolve-document: path not resolvable; treating as non-existent', {
+      filePath: data.filePath,
+      scope: data.scope,
+      mountPoint: data.mountPoint,
+      error: getErrorMessage(error),
+    });
+    return successResponse({ exists: false, kind: 'other', mountPointId: null });
+  }
 }
 
 /** Write file content from the standalone editor (mtime-checked, no Librarian). */
@@ -253,7 +297,7 @@ async function handleRenameDocument(
       document: {
         filePath: data.filePath,
         scope: data.scope,
-        mountPoint: data.mountPoint ?? null,
+        ...documentStoreFields(data.mountPoint, await storeNameLookup(repos)),
         displayTitle: newDisplayTitle,
       },
     });
@@ -292,7 +336,10 @@ async function handleRenameDocument(
     document: {
       filePath: newFilePath,
       scope: data.scope,
-      mountPoint: data.mountPoint ?? null,
+      ...documentStoreFields(
+        recordedMountPoint(data.scope, resolution.resolved, data.mountPoint),
+        await storeNameLookup(repos),
+      ),
       displayTitle: newDisplayTitle,
     },
   });
@@ -335,6 +382,7 @@ export const POST = createContextHandler(
     'recent-documents': handleRecentDocuments,
     'open-document': handleOpenDocument,
     'read-document': handleReadDocument,
+    'resolve-document': handleResolveDocument,
     'write-document': handleWriteDocument,
     'rename-document': handleRenameDocument,
     'delete-document': handleDeleteDocument,

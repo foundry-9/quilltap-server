@@ -413,6 +413,12 @@ import {
 import { retirePrefillOnGatewayClaudeProfilesMigration } from './retire-prefill-on-gateway-claude-profiles';
 import { addCharacterMemoryEditFlagMigration } from './add-character-memory-edit-flag-v1';
 import { splitProfileUsageCountersMigration } from './split-profile-usage-counters-v1';
+// Chat settings: drop the unused sidebarWidth column
+import { dropChatSettingsSidebarWidthMigration } from './drop-chat-settings-sidebar-width-v1';
+// Autonomous rooms: chats.runSpendUSD (the run's estimated spend, for the spend cap)
+import { addAutonomousRunSpendMigration } from './add-autonomous-run-spend-v1';
+// Chat settings: the timezone column the instance default time zone never had
+import { addChatSettingsTimezoneMigration } from './add-chat-settings-timezone-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -457,6 +463,8 @@ import { addCustomToolTriggersFieldMigration } from './add-custom-tool-triggers-
 import { addCustomToolInterventionFieldMigration } from './add-custom-tool-intervention-field';
 // Composer slash commands: composerSlashCommands toggle column on chat_settings
 import { addComposerSlashCommandsFieldMigration } from './add-composer-slash-commands-field';
+// Composer document references: composerDocReferences toggle column on chat_settings
+import { addComposerDocReferencesFieldMigration } from './add-composer-doc-references-field';
 import { addChatWardrobeHistoryTableMigration } from './add-chat-wardrobe-history-table-v1';
 import { seedChatWardrobeHistoryMigration } from './seed-chat-wardrobe-history-v1';
 import { addChatWardrobeHistoryToolNameMigration } from './add-chat-wardrobe-history-tool-name-v1';
@@ -955,6 +963,8 @@ export const migrations: Migration[] = [
   addCustomToolInterventionFieldMigration,
   // Composer slash commands: composerSlashCommands toggle column on chat_settings
   addComposerSlashCommandsFieldMigration,
+  // Composer document references: composerDocReferences toggle column on chat_settings
+  addComposerDocReferencesFieldMigration,
   // Wardrobe outfit history: the table, then a one-time seed of entry 0 from current outfits
   addChatWardrobeHistoryTableMigration,
   // Wardrobe outfit history: actorToolName (the custom tool behind a Pascal change)
@@ -1012,6 +1022,12 @@ export const migrations: Migration[] = [
   addCharacterMemoryEditFlagMigration,
   // Usage: connection profiles' chat / automatic ledgers; chats' cache-token totals
   splitProfileUsageCountersMigration,
+  // Chat settings: drop the unused sidebarWidth column
+  dropChatSettingsSidebarWidthMigration,
+  // Autonomous rooms: chats.runSpendUSD (the run's estimated spend, for the spend cap)
+  addAutonomousRunSpendMigration,
+  // Chat settings: the timezone column the instance default time zone never had
+  addChatSettingsTimezoneMigration,
 ];
 
 export {
@@ -1455,6 +1471,8 @@ export {
   addCustomToolInterventionFieldMigration,
   // Composer slash commands: composerSlashCommands toggle column on chat_settings
   addComposerSlashCommandsFieldMigration,
+  // Composer document references: composerDocReferences toggle column on chat_settings
+  addComposerDocReferencesFieldMigration,
   // Wardrobe outfit history: the table, then a one-time seed of entry 0 from current outfits
   addChatWardrobeHistoryTableMigration,
   // Wardrobe outfit history: actorToolName (the custom tool behind a Pascal change)
@@ -1492,5 +1510,8 @@ export {
   retirePrefillOnGatewayClaudeProfilesMigration,
   addCharacterMemoryEditFlagMigration,
   splitProfileUsageCountersMigration,
+  dropChatSettingsSidebarWidthMigration,
+  addAutonomousRunSpendMigration,
+  addChatSettingsTimezoneMigration,
 };
 

@@ -14,9 +14,9 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, jest } from '@jest/globals';
 import { logger } from '@/lib/logger';
 import {
-  injectPluginLoggerFactory,
-  clearPluginLoggerFactory,
-} from '@/lib/plugins/plugin-logger-bridge';
+  provideHostServicesToPlugins,
+  withdrawHostServicesFromPlugins,
+} from '@/lib/plugins/host-services';
 
 // The bridge forwards into the core `logger` singleton, reading its methods at
 // call time. Spy on that same instance so the forwards are observable (the
@@ -50,12 +50,14 @@ function getFactory(): LoggerFactory {
 
 describe('plugin-logger-bridge', () => {
   beforeEach(() => {
+    provideHostServicesToPlugins();
+    // Providing the services logs a debug line of its own; clear it so each
+    // test counts only the calls a plugin's logger forwards.
     jest.clearAllMocks();
-    injectPluginLoggerFactory();
   });
 
   afterEach(() => {
-    clearPluginLoggerFactory();
+    withdrawHostServicesFromPlugins();
   });
 
   afterAll(() => {
@@ -68,7 +70,7 @@ describe('plugin-logger-bridge', () => {
     });
 
     it('clears the factory from the global key', () => {
-      clearPluginLoggerFactory();
+      withdrawHostServicesFromPlugins();
       expect((globalThis as Record<string, unknown>)[GLOBAL_KEY]).toBeUndefined();
     });
   });

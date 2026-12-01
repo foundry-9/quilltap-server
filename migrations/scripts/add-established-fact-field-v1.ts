@@ -7,7 +7,7 @@
  * time by `lib/chat/established-fact.ts` and is never stored.
  *
  * No backfill: no existing message was posted as fact.
- * Design of record: docs/developer/features/deus-ex-machina.md.
+ * Design of record: docs/developer/features/complete/deus-ex-machina.md.
  *
  * Migration ID: add-established-fact-field-v1
  */

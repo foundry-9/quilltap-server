@@ -38,6 +38,7 @@ import {
   type ElementTransformer,
 } from '@lexical/markdown'
 import { TABLE_TRANSFORMER } from '@/components/chat/lexical/transformers/table-transformer'
+import { DOC_REFERENCE_TRANSFORMER } from '@/components/chat/lexical/transformers/doc-reference-transformer'
 import {
   applyListIndentUnit,
   detectListIndentUnit,
@@ -87,7 +88,9 @@ export const COMPOSER_TRANSFORMERS: Transformer[] = [
   CASE_INSENSITIVE_CHECK_LIST,
   UNORDERED_LIST,
   ORDERED_LIST,
-  // Text match transformers
+  // Text match transformers. The document reference (`#[path](qtap://…)`)
+  // precedes LINK: both match the same span and the first one listed wins.
+  DOC_REFERENCE_TRANSFORMER,
   LINK,
   // Multiline element transformers
   TABLE_TRANSFORMER,

@@ -115,6 +115,26 @@ logger.warn('Deprecated feature used');
 logger.error('Failed to connect', { endpoint: 'api.example.com' }, error);
 ```
 
+### Host Services
+
+When Quilltap loads a plugin it provides a few services: a logger that writes
+into the application's own log, and the application's version. This package
+holds the one definition of that contract, `QuilltapHostServices`.
+
+Plugin authors do not normally read it directly. `createPluginLogger`,
+`getQuilltapVersion` and `getQuilltapUserAgent` in `@quilltap/plugin-utils` do,
+and each falls back sensibly when a service is missing:
+
+```typescript
+import { readHostServices } from '@quilltap/plugin-types';
+
+const { createLogger, appVersion } = readHostServices();
+// Either may be undefined: outside Quilltap, or under a host older than the service.
+```
+
+`provideHostServices` and `withdrawHostServices` are the host's side of the
+same contract and are not for plugin use.
+
 ## Type Reference
 
 ### LLM Types
@@ -151,6 +171,8 @@ logger.error('Failed to connect', { endpoint: 'api.example.com' }, error);
 | Type | Description |
 |------|-------------|
 | `PluginLogger` | Logger interface |
+| `PluginLoggerWithChild` | A `PluginLogger` that can derive child loggers with extra context |
+| `QuilltapHostServices` | What the host provides to plugins: `createLogger`, `appVersion` |
 | `LogLevel` | Log level type |
 | `PluginError` | Base error class |
 | `ApiKeyError` | API key validation error |

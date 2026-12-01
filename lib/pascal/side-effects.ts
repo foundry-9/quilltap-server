@@ -63,12 +63,14 @@
  * write is visible to a later effect's `when` in the same run. The applied
  * lists are merged back into effect order for the record.
  *
- * ## Log lines go last
+ * ## Log lines after the gestures, filings last of all
  *
  * A `log` effect writes one entry to the log (`lib/log-entries/write.ts`)
- * after every other applier has run, so a line describing the run is recorded
- * after the run's changes. Like the gestures, its `when` was decided by the pure
- * core, and its text rendered there.
+ * after the writes and gestures have run, so a line describing the run is
+ * recorded after the run's changes. A `file` effect writes one document into a
+ * store through `applyFileEffects` (`file-effects.ts`), last of all. Like the
+ * gestures, each one's `when` was decided by the pure core, and its text
+ * rendered there.
  *
  * ## Never throws
  *
@@ -87,6 +89,7 @@ import { getAtPath, setAtPath } from '@/lib/state/state-paths';
 import type { StateCascadeResult } from '@/lib/state/state-cascade';
 import { writeLogEntry } from '@/lib/log-entries/write';
 import {
+  isApplicableFileEffect,
   isApplicableInventoryEffect,
   isApplicableLogEffect,
   isApplicableWardrobeEffect,
@@ -95,6 +98,7 @@ import {
 } from './custom-tools';
 import { applyWardrobeEffects } from './wardrobe-effects';
 import { applyInventoryEffects } from './inventory-effects';
+import { applyFileEffects } from './file-effects';
 import type { InventoryContext } from '@/lib/inventory/refs';
 import { inferIncrement, UNIT_MS } from '@/lib/progressions/engine';
 import {
@@ -118,7 +122,9 @@ export interface AppliedEffect {
    * and a `WardrobeEffectRecord`), or for an Inventory change one of
    * "inventory.equip" / "inventory.unequip" / "inventory.pick_up" (the
    * equipped ids before, and an `InventoryEffectRecord`), or for a log line
-   * "log" (its `next` is the entry's `{ id, message }`).
+   * "log" (its `next` is the entry's `{ id, message }`), or for a filing one
+   * of "file.project" / "file.character" / "file.general" (its `next` is the
+   * document's published `qtap://` address).
    */
   target: string;
   /** What the store held before, when it held anything. */
@@ -162,6 +168,18 @@ export interface ApplyCustomToolEffectsParams {
   pendingInventoryAnnouncements?: WardrobeTurnContainers['pendingInventoryAnnouncements'];
   /** The run's Inventory context, when the entrance loaded one. */
   inventory?: InventoryContext | null;
+  /**
+   * What a `file` effect needs to know about the run it belongs to: the
+   * tool's display title, the chat's project and title, and the rolling
+   * character's name. Absent → filings skip, with a warning (an entrance that
+   * applies effects must supply it).
+   */
+  filing?: {
+    toolTitle: string;
+    projectId: string | null;
+    chatTitle: string | null;
+    characterName: string | null;
+  };
 }
 
 /** Every store an application may touch, for the ordered commit below. */
@@ -207,12 +225,48 @@ export async function applyCustomToolEffects(
       })
     : [];
 
-  // Log lines last of all — see the module header.
+  // Log lines after the gestures — see the module header.
   const logged = await applyLogEffects(params, effects.filter(isApplicableLogEffect));
 
-  if (changes.length === 0 && carried.length === 0 && logged.length === 0) return writes.map((w) => w.applied);
+  // Filings last of all.
+  const filed = await applyFilings(params, effects.filter(isApplicableFileEffect));
+
+  if (changes.length === 0 && carried.length === 0 && logged.length === 0 && filed.length === 0) {
+    return writes.map((w) => w.applied);
+  }
   // Stable sort: entries of one effect keep their own order.
-  return [...writes, ...changes, ...carried, ...logged].sort((a, b) => a.index - b.index).map((w) => w.applied);
+  return [...writes, ...changes, ...carried, ...logged, ...filed]
+    .sort((a, b) => a.index - b.index)
+    .map((w) => w.applied);
+}
+
+/** The filings: handed whole to their own applier, which never throws. */
+async function applyFilings(
+  params: ApplyCustomToolEffectsParams,
+  applicable: Array<Extract<ResolvedEffect, { file: unknown }>>
+): Promise<Array<{ index: number; applied: AppliedEffect }>> {
+  if (applicable.length === 0) return [];
+  if (!params.filing) {
+    logger.warn('Custom tool filings skipped — the entrance supplied no filing context', {
+      context: CONTEXT,
+      chatId: params.chatId,
+      tool: params.toolName,
+      filings: applicable.length,
+    });
+    return [];
+  }
+  return applyFileEffects({
+    userId: params.userId,
+    chatId: params.chatId,
+    toolName: params.toolName,
+    toolTitle: params.filing.toolTitle,
+    projectId: params.filing.projectId,
+    chatTitle: params.filing.chatTitle,
+    characterId: params.characterId,
+    characterName: params.filing.characterName,
+    nowMs: params.nowMs ?? Date.now(),
+    filings: applicable,
+  });
 }
 
 /**

@@ -11,10 +11,12 @@ import { ComposerSpellcheckSettings } from '@/components/settings/chat-settings/
 import { ComposerEmojiSettings } from '@/components/settings/chat-settings/ComposerEmojiSettings'
 import { ComposerUnicodeSettings } from '@/components/settings/chat-settings/ComposerUnicodeSettings'
 import { ComposerSlashCommandsSettings } from '@/components/settings/chat-settings/ComposerSlashCommandsSettings'
+import { ComposerDocReferencesSettings } from '@/components/settings/chat-settings/ComposerDocReferencesSettings'
 import { ImpersonationVoiceSettings } from '@/components/settings/chat-settings/ImpersonationVoiceSettings'
 import { AutoScrollSettings } from '@/components/settings/chat-settings/AutoScrollSettings'
 import { TextReplacementSettings } from '@/components/settings/chat-settings/TextReplacementSettings'
 import { TokenDisplaySettingsComponent } from '@/components/settings/chat-settings/TokenDisplaySettings'
+import { TimeZoneSettings } from '@/components/settings/chat-settings/TimeZoneSettings'
 import { ThinkingDisplaySettings } from '@/components/settings/chat-settings/ThinkingDisplaySettings'
 import { SmartTypographySettings } from '@/components/settings/chat-settings/SmartTypographySettings'
 import { WithChatSettings } from './with-chat-settings'
@@ -61,6 +63,16 @@ export function SlashCommandsCard() {
   )
 }
 
+export function DocReferencesCard() {
+  return (
+    <WithChatSettings>
+      {({ settings, saving, handleComposerDocReferencesChange }) => (
+        <ComposerDocReferencesSettings settings={settings} saving={saving} onChange={handleComposerDocReferencesChange} />
+      )}
+    </WithChatSettings>
+  )
+}
+
 export function AutoScrollCard() {
   return (
     <WithChatSettings>
@@ -96,6 +108,16 @@ export function TokenDisplayCard() {
     <WithChatSettings>
       {({ settings, saving, handleTokenDisplayChange }) => (
         <TokenDisplaySettingsComponent settings={settings} saving={saving} onTokenDisplayChange={handleTokenDisplayChange} />
+      )}
+    </WithChatSettings>
+  )
+}
+
+export function TimeZoneCard() {
+  return (
+    <WithChatSettings>
+      {({ settings, saving, handleTimezoneChange }) => (
+        <TimeZoneSettings settings={settings} saving={saving} onTimezoneChange={handleTimezoneChange} />
       )}
     </WithChatSettings>
   )

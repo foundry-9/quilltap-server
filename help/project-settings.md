@@ -6,359 +6,123 @@ url: /prospero/:id
 
 > **[Open this page in Quilltap](/prospero)**
 
-Project settings let you configure how your project works, including instructions, file storage, tool access, and character participation. These settings affect all chats and operations within the project.
+A project's settings decide what its chats start with: the instructions every character reads, which tools are available, which roleplay template and image profile new chats use, and how the project page looks. This page covers each setting and where to find it.
 
-## Accessing Project Settings
+Settings are spread over cards on the project page. Open **Library**, choose **Projects**, and click **Open** on a project. Click a card's title to expand it.
 
-1. Open the project
-2. Find the **Settings** card/section
-3. Click to expand or access settings
-4. Make changes and save as needed
+## Project Name and Description
+
+Click **Edit** in the project header. The name and description turn into text boxes.
+
+- **Name.** Required, up to 100 characters.
+- **Description.** Up to 2,000 characters. It is shown on the project page and on the project's card in the list.
+
+Click **Save** to keep the change or **Cancel** to throw it away.
 
 ## Project Instructions
 
-The most important setting — custom instructions that apply to all project chats.
+Project instructions are text that is added to the system prompt of every character in every chat of the project. The system prompt is the set of standing instructions a model reads before it replies. You can use instructions for world rules, tone, genre, how the characters should treat your files, or anything else that should always be true in this project.
 
-### What Instructions Do
+1. Open the **Project Settings** card.
+2. Type in the **Project Instructions** editor. The limit is 10,000 characters.
+3. Click **Save**. The button stays greyed out until you change something.
 
-- Prepended to system prompts in every project conversation
-- Define world rules, settings, constraints
-- Establish tone, style, genre expectations
-- Provide persistent context
+New messages in existing chats pick up the change. You do not need to start a new chat.
 
-### Writing Instructions
+### Who Receives the Instructions
 
-1. Open project settings
-2. Find the **Instructions** editor
-3. Write or edit your text
-4. Click **Save**
+- Every character in a project chat receives them, including every character in a multi-character chat.
+- One-off Carina questions (`@Name:` and `@Name?` in a message) in a project chat receive them too.
+- Help chats and the Brahma Console do not.
 
-**Maximum length:** 10,000 characters
+You can use `{{char}}` for the speaking character's name and `{{user}}` for your name in the instructions. Quilltap fills them in for each character.
 
-**A word on address.** The instructions are slipped into each character's own system prompt — the character is the one reading them — so write as though speaking to the character directly. Written as: *You are helping Charlie draft sermon material; cite chapter and verse.* A third-person memorandum ("The characters should help Charlie…") reads, to its recipient, like lore about somebody else.
+### Write to the Character, Not About It
 
-### Effective Instructions
+Each character reads the instructions as part of its own prompt. Write them as if you were talking to that character. "You are helping draft sermon material. Cite chapter and verse." works well. "The characters should help with sermon material." reads to the character like facts about other people.
 
-**Be Specific:**
+### An Example
+
 ```
-Setting: Medieval fantasy kingdom of Eldoria
-Time Period: 300 years after the Great War
-Magic: Common but requires formal training
-Technology: Pre-gunpowder, medieval European level
-```
+You are in the Kingdom of Eldoria, a medieval fantasy world with magic.
 
-**Set Expectations:**
-```
-Writing Style:
-- Third person narrative
-- Show don't tell
-- Maintain consistency with established lore
-- Build on previous conversations
+- Magic is common but takes years of training.
+- The kingdom is at peace, but tension is rising on the northern border.
+- Technology is roughly medieval European. There is no gunpowder.
+
+Stay in character. When something about Eldoria is in the project's files, follow it.
+If you are not sure about a fact, ask me instead of inventing one.
 ```
 
-**Define Rules:**
-```
-Character Guidelines:
-- Stay in character at all times
-- Reference the world bible when appropriate
-- Ask clarifying questions if unsure about lore
-- Don't contradict established facts
-```
+The instructions are cached by the model provider between replies when the provider supports prompt caching, so a stable block of instructions is cheap to keep. Editing them changes the cached text for the next reply.
 
-### When Instructions Apply
+## Project State
 
-- Every new message in project chats
-- All characters receive the instructions
-- Instructions persist across sessions
-- Updates apply to new messages immediately
-- One-off Carina consultations (`@Name:` / `@Name?`) in project chats carry them too
-- Help chats and the Brahma Console do not
+The **Project Settings** card also has a **Project State** row with a **View/Edit** button. The state is a block of JSON (structured data) that characters and custom tools can read and write: counters, flags, a score, an inventory list, anything a game or story needs to remember. The **Project State** dialog lets you edit the JSON by hand and click **Save**. **Reset State** clears it, after a **Confirm Reset** click.
 
-Instructions live in the stable part of each character's system prompt, so they
-are always in view — and providers can keep that portion of the prompt cached
-between turns. Groups have the very same arrangement for their members; see
-[Groups](groups.md).
+## Model Behavior Card
 
-## Tool Settings
+This card holds defaults for the project's chats. Each dropdown has an inherit option. Inherit means the project says nothing, so the usual setting applies. A single chat can usually override a project default in its own Chat Sidebar.
 
-Control which AI tools are available in project chats.
+### Agent Mode
 
-### Default Tool Access
+Agent mode lets a character use tools several times in one turn and check its own work. The options are **Inherit from global/character**, **Enabled by default** and **Disabled by default**. See Agent Mode.
 
-By default, project chats have access to:
-- All enabled global tools
-- Project info tool (always enabled in projects)
-- Character-specific tools
+### Answer Confirmation
 
-### Disabling Tools
+When it is on, Quilltap checks answers a character looked up against what the character actually knew that turn. The options are **Inherit from global**, **Enabled by default** and **Disabled by default**. A single chat can still override the project. See Answer Confirmation.
 
-1. Open project settings
-2. Find **Tool Settings** section
-3. Click to open tool configuration
-4. Disable specific tools or tool groups
-5. Save changes
+### Default Roleplay Template
 
-**Disabled tools affect:**
-- All new chats in the project
-- New messages in existing chats
-- All characters in project chats
+A roleplay template sets the formatting rules for a chat, such as how actions and speech are marked. Choose one from **Default Roleplay Template**, or leave it on **Inherit from global default**. New chats in the project use the project's template first, then your global default (open **Settings**, go to the **Characters & Prompts** group and find the **Roleplay Templates** card), then none. A chat that was made before you set the project's default and has no template takes the project's default the next time a character speaks. See Roleplay Templates.
 
-### Tool Groups
+### Inline Brahma Engine
 
-You can disable entire groups:
-- Plugin tools (e.g., `plugin:mcp`)
-- Category of tools (e.g., all image tools)
-- Specific tool by name
+Typing `@Brahma:` or `@Brahma?` in a chat asks the Brahma Console, a plain model chat with no character, for a one-off answer. **Inline Brahma Engine** picks the connection profile (a saved model and provider choice) that answers. The order is the project's engine, then the global engine (open **Settings**, go to the **Games & Tools** group and find the **Brahma Console** card), then your default connection profile. A deleted profile is skipped. See Brahma Console.
 
-### Why Disable Tools?
+### Default Tool Settings
 
-**Privacy:**
-- Disable web search for private projects
-- Prevent external API calls
+The row shows a summary such as "All tools enabled" or "2 tools disabled". Click **Configure** to open **Default Tool Settings**, switch off individual tools or whole groups, and click **Save**.
 
-**Focus:**
-- Disable image generation for text-only projects
-- Remove irrelevant tool options
+These defaults apply to new chats in the project. People turn tools off to keep a project private (for example by disabling web search), to keep it text-only (by disabling image tools), or to stop accidental tool use.
 
-**Control:**
-- Limit what AI can do in specific contexts
-- Prevent accidental tool usage
+## Image Generation Card
 
-### Settings Display
+This card holds image defaults for the project. See Lantern for background on image generation.
 
-Tool settings show:
-- Number of disabled tools
-- Number of disabled groups
-- Summary of restrictions
+- **Avatar Generation.** Whether character avatars are regenerated when an outfit changes in new chats. The options are **Inherit from global**, **Enabled by default** and **Disabled by default**.
+- **Default Image Profile.** The image profile new chats use. The order is the project's profile, then the character's own default, then your global default. Choose **Inherit from global default** to leave it unset. The option names include the provider and model so you can tell profiles apart.
+- **Announce Lantern Images to Characters.** When on, each generated background or picture is announced in the chat so the characters can see it on their next turn. The options are **Inherit from global**, **Announce to characters** and **Keep silent**.
+- **Story Backgrounds.** Choose **Use theme background (no image)** or **Latest chat background**. The second shows the most recent background from any chat in the project. See Story Backgrounds.
+- **Default Aesthetics.** Two Markdown editors, **Default Image Aesthetic** for the look of scenes and backgrounds and **Default Character Aesthetic** for how people and outfits are drawn. Leave a field empty to use your global style. Each editor has its own **Save** button. See Image Aesthetics.
 
-## Default Roleplay Template
+If Dynamic Backgrounds is on in **Appearance** settings and the project has at least three story backgrounds, the project page shows a changing collage instead of the setting above. See Dynamic Backgrounds.
 
-Every project may keep its own house style of prose. Set a default [roleplay template](roleplay-templates.md) here and each new chat begun within the project arrives already dressed in it — the delimiters, the rendering flourishes, and the formatting instructions all in place — without your having to choose afresh each time.
+## Who May Use the Project's Files
 
-1. Open the **Model Behavior** card
-2. Find the **Default Roleplay Template** dropdown
-3. Select a template, or "Inherit from global default" to leave it unset
-4. Changes save automatically
+The **Characters** card holds the **Allow Any Character** switch, which is on by default. When it is on, every character in a project chat may use the project's files, shared wardrobe and shared inventory with their tools. Turn it off to limit that to the characters you add to the roster. Whether a character may chat in the project is never restricted. See [Project Characters](project-characters.md).
 
-The priority chain for the roleplay template of a new chat:
-1. The project's default roleplay template (most specific)
-2. Your global default roleplay template (set under **Settings → Characters & Prompts → Roleplay Templates**)
-3. No template at all
+## Changes Save Automatically, Except Where There Is a Button
 
-Leave the dropdown on "Inherit from global default" and the project quietly defers to whatever your global default happens to be. Should a chat have been created before a project default was appointed and still carry no template of its own, it will adopt the project's default the next time it speaks.
-
-## Inline Brahma Engine
-
-When you ring the Brahma Console from a chat with `@Brahma:` or `@Brahma?`, some engine must answer. A project may name its own:
-
-1. Open the **Model Behavior** card
-2. Find the **Inline Brahma Engine** dropdown
-3. Choose a connection profile, or "Inherit from global setting" to leave it unset
-4. Changes save automatically
-
-The priority chain for an `@Brahma` consultation in one of the project's chats:
-1. The project's Inline Brahma Engine (most specific)
-2. The global **Engine for `@Brahma` in the Salon** (under **Settings → Games & Tools → Brahma Console**)
-3. Your default connection profile
-
-A profile that has since been deleted is passed over without fuss, and the next link in the chain answers instead. See [Brahma Console](brahma-console.md) for what Brahma can do once rung.
-
-## Character Access Settings
-
-Control which characters may use their tools on the project's files and shared wardrobe. (Who may *chat* in the project is never restricted.)
-
-### Allow Any Character
-
-The switch at the top of the **Characters** card:
-
-**ON (Default):**
-- Every character may read and edit project files and borrow from the project wardrobe
-- The roster is set aside
-
-**OFF (Roster Only):**
-- Only characters on the roster may use project files and the project wardrobe
-- Everyone else may still chat, without those keys
-
-### Managing the Roster
-
-With Allow Any Character off:
-- Click **Add character** in the Characters card to add someone
-- Click the **×** on a roster card to remove someone
-- Joining a project chat never adds a character to the roster
-
-See [Project Characters](project-characters.md) for full roster details.
-
-## Project Identity Settings
-
-Configure how the project appears in the UI.
-
-### Project Name
-
-- Display name shown everywhere
-- Maximum 100 characters
-- Editable from project page header
-
-**To change:**
-1. Click project name or Edit button
-2. Enter new name
-3. Save changes
-
-### Project Description
-
-- Summary shown on project page
-- Maximum 2,000 characters
-- Helps remember project purpose
-
-**To change:**
-1. Click description or Edit button
-2. Update text
-3. Save changes
-
-### Visual Customization
-
-**Color:**
-- Hex color code (e.g., `#3B82F6`)
-- Used for project badge
-- Helps distinguish projects visually
-
-**Icon:**
-- Emoji or icon identifier
-- Displayed with project name
-- Quick visual identification
-
-## Image Generation Settings
-
-Configure how image generation works for chats in this project.
-
-### Default Image Profile
-
-Set a default image generation profile for the project. New chats created in this project will inherit this profile, overriding whatever the global default might be — though a character's own default image profile, should one exist, will take precedence over the project's.
-
-1. Open the **Image Generation** card
-2. Find the **Default Image Profile** dropdown
-3. Select a profile, or "Inherit from global default" to leave it unset
-4. Changes save automatically
-
-The full priority chain for image profiles in a new chat:
-1. Project's default image profile (most specific)
-2. Character's default image profile
-3. Global default image profile
-
-### Avatar Generation
-
-Control whether character avatars are auto-generated when outfits change in new chats.
-
-- **Inherit from global** — uses whatever the global setting dictates
-- **Enabled by default** — new project chats auto-generate avatars
-- **Disabled by default** — new project chats won't auto-generate
-
-### Story Backgrounds
-
-Choose how the project background is displayed:
-- **Theme background** — no image, uses your theme colours
-- **Latest chat background** — shows the most recent background from any chat in the project
-- **Project background** — uses a background generated specifically for this project
-- **Static image** — uses a manually uploaded background image
-
-With [Dynamic Backgrounds](dynamic-backgrounds.md) switched on (Settings → Appearance) and at least three story backgrounds painted for the project's chats, the project page shows a changing collage of them instead of any of these.
-
-## Settings Organization
-
-Settings are typically organized in cards:
-
-### Instructions Card
-- Text editor for project instructions
-- Save button
-- Character count indicator
-
-### Tools Card
-- Summary of restrictions
-- Configure button
-- Tool selection modal
-
-### Characters Card
-- Allow Any Character toggle
-- Roster display and **Add character** picker (when Allow Any Character is off)
-- Remove a character with the × on their card
-
-## Saving Settings
-
-Most settings save automatically or with explicit save:
-
-### Auto-Save
-- Toggle switches (Allow Any Character)
-- Dropdown selections
-- Immediate effect
-
-### Manual Save
-- Instructions text (Save button required)
-- Complex configurations
-- Shows save confirmation
-
-### Save Indicators
-- Loading spinner during save
-- Checkmark on success
-- Error message on failure
-
-## Best Practices
-
-### Instructions Best Practices
-
-- Keep focused and specific
-- Update as project evolves
-- Don't repeat character-level info
-- Use clear, parseable formatting
-
-### Tool Best Practices
-
-- Disable only what you need to
-- Test after disabling tools
-- Remember project info tool is always on
-
-### Character Best Practices
-
-- Use roster mode for focused projects
-- Leave open for exploration
-- Review roster periodically
+Dropdowns and switches save the moment you change them. Instructions, the project name and description, and the two aesthetic editors each have their own **Save** button.
 
 ## Troubleshooting
 
-### Instructions not saving
+### Instructions will not save
 
-**Causes:**
-- Network issue
-- Text too long
-- Validation error
+The **Save** button is greyed out when the text matches what is already saved. If the text is over 10,000 characters, shorten it. If you see an error, check that Quilltap is still running and try again.
 
-**Solutions:**
-- Check network connection
-- Reduce instruction length
-- Remove invalid characters
-- Try again
+### A tool setting does not seem to apply
 
-### Tool settings not applying
+- Tool defaults are copied into a chat when it is created. A chat that already exists keeps its own tool settings. Change those in the chat itself.
 
-**Causes:**
-- Settings not saved
-- Chat predates setting change
-- Tool is core/unblockable
+### The default roleplay template or image profile did not apply
 
-**Solutions:**
-- Verify settings saved
-- Send new message (settings apply to new messages)
-- Check if tool can be disabled
+These defaults are copied into a chat when it is created. Existing chats keep what they have. Change an existing chat's settings in its Chat Sidebar.
 
-### Character settings not updating
+### The Inline Brahma Engine dropdown is empty
 
-**Causes:**
-- Toggle didn't save
-- UI not refreshed
-- Existing chats unaffected
-
-**Solutions:**
-- Verify toggle state
-- Refresh page
-- New chats will use new settings
+The list is made of your connection profiles. Create one first. See Connection Profiles.
 
 ## In-Chat Navigation
 
@@ -368,9 +132,13 @@ Characters with help tools enabled can navigate directly to this page:
 
 ## Related Pages
 
-- [Projects Overview](projects.md) — Main project documentation
-- [Project Files](project-files.md) — File management
+- [Projects Overview](projects.md) — The project page and what a project is
+- [Project Files](project-files.md) — Files and document stores
 - [Project Chats](project-chats.md) — Conversations in projects
-- [Project Characters](project-characters.md) — Character roster
+- [Project Characters](project-characters.md) — The character roster
 - [Tools Settings](tools-settings.md) — Global tool configuration
 - [Roleplay Templates](roleplay-templates.md) — Prose formatting templates and the global default
+- [Agent Mode](agent-mode.md) — Letting a model use tools several times per turn
+- [Answer Confirmation](answer-confirmation.md) — Checking looked-up answers
+- [Brahma Console](brahma-console.md) — The character-less model chat
+- [Groups](groups.md) — Standing instructions for groups of characters

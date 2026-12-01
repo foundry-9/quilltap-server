@@ -99,7 +99,7 @@ export function RestoreProgress({
           <PreviewCard label="Chats" value={restoreSummary.chats} />
           <PreviewCard label="Messages" value={restoreSummary.messages} />
           <PreviewCard
-            label="API Keys"
+            label="Connection Profiles"
             value={restoreSummary.profiles.connection}
           />
           <PreviewCard label="Files" value={restoreSummary.files} />

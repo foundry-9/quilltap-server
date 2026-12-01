@@ -1,6 +1,6 @@
 # Refactor 4.13 — Dead code knip cannot see, legacy shims, and the last raw token colours
 
-**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Outcome in [§8](#8-outcome). Part of the [4.13 refactor set](../refactor-4-13.md). Behaviour-neutral throughout; a good warm-up. Fixes #179 and #180 in passing (both are one-line fixes with no better home).
+**Status:** Done (2026-11-11). Proposed 2026-11-10, written against `HEAD` = 167d06503. Outcome in [§8](#8-outcome). Part of the [4.13 refactor set](refactor-4-13.md). Behaviour-neutral throughout; a good warm-up. Fixes #179 and #180 in passing (both are one-line fixes with no better home).
 
 Every "unused" claim below was checked by whole-word `rg` across tracked files, but not for symbols reached through string-built dynamic imports, registries or plugins. **Re-check each one immediately before deleting it** and leave anything with a live reference.
 
@@ -57,7 +57,7 @@ Verify against the CLI (`packages/quilltap`), the Electron shell and the help do
 |---|---|---|
 | `lib/background-jobs/processor.ts` `processNextJob` / `processJobs` | Return false / zeros and log a deprecation warning; only re-exported (`index.ts:39-40`) and mocked by tests | Delete; update the tests that mock the names |
 | `components/providers/sidebar-provider.tsx` | Every callback is a no-op and `isCollapsed` is always true; one consumer left (`components/layout/left-sidebar/profile-menu.tsx:20`) | Delete the provider; the consumer uses the constant |
-| `components/providers/chat-context.tsx` | `ChatProvider` is never mounted, so `useChatContext()` (used in `SalonView.tsx`) always returns its empty fallback | **Done** in the [Salon stream-lifecycles spec](../refactor-4-13-salon-stream-lifecycles.md) §9: repurposed as `ChatActionsProvider` and mounted by `SalonView` |
+| `components/providers/chat-context.tsx` | `ChatProvider` is never mounted, so `useChatContext()` (used in `SalonView.tsx`) always returns its empty fallback | **Done** in the [Salon stream-lifecycles spec](refactor-4-13-salon-stream-lifecycles.md) §9: repurposed as `ChatActionsProvider` and mounted by `SalonView` |
 | `NEXT_PUBLIC_WORKSPACE_TABS` (`lib/config/feature-flags.ts:22`) | On unless set to `'0'`; nothing sets it; two readers | Decision 1 |
 | `app/salon/[id]/hooks/useFileAttachments.ts:51` `fileInputRef` | Never attached to an element; the real input's ref is in `ChatComposer` and is never reset (#179) | Fix #179 by resetting `e.currentTarget.value` in `handleFileSelect`; delete the orphan ref |
 

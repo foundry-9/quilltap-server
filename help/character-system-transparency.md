@@ -2,83 +2,127 @@
 url: /aurora/:id?section=abilities
 ---
 
-# System Transparency — A Covenant Between Author and Character
+# System Transparency
 
 > **[Open this page in Quilltap](/aurora)**
 
-Quilltap quietly furnishes each character with a small set of conveniences for inspecting their own existence: a tool called `self_inventory`, the running gossip of the Staff (the Lantern, Aurora, the Librarian, and a couple of newer arrivals), and access to the contents of every character vault — the whole of their own and, when Shared Vaults is enabled, those of their conversational companions. These are not always desirable. A character meant to remain wholly *in* the story should not, perhaps, be able to read the prompt that sets her in motion, nor the dossiers of her colleagues, nor the polite asides by which the system narrates its own bookkeeping.
+System Transparency is a per-character switch that decides how much a character can find out about the software they live in. With it off, which is the default, the character stays inside the story. They cannot read their own setup, they do not hear the system's behind-the-scenes announcements by name, and they cannot browse other characters' vaults (the document stores that hold each character's files). With it on, the character can inspect their own configuration, hear the system's announcements, and take part in conversations about how Quilltap works.
 
-The **System Transparency** switch on the character's page settles that question once and for all, on a per-character basis.
+Most characters should keep it off. Turn it on for a character who works with you on their own design, or when you are debugging how a character behaves.
 
-## What the Switch Says
+## Where to Find the Switch
 
-The toggle lives in the **Trust & perception** card of the **Abilities** section of any character's page, and saves the moment you flip it. It carries one of two messages depending on its position:
+1. Open **Aurora** (Quilltap's character screen) and select a character.
+2. Open the **Abilities** section of the character's page.
+3. In the **Trust & perception** card, use the **System transparency** switch.
 
-- **Off** (the genteel default): *"My character will trust me without being able to verify me. I accept the covenant of that trust."*
-- **On**: *"My character will be able to verify everything about their existence, including how they are crafted and how they interact with me."*
+The setting saves as soon as you change it. The text under the switch changes with its position:
 
-The wording is intentional. Switching the toggle on hands a non-trivial set of capabilities to the character. Switching it off means the author is asking the character to take a great deal on faith.
+- **Off:** "My character will trust me without being able to verify me. I accept the covenant of that trust."
+- **On:** "My character will be able to verify everything about their existence, including how they are crafted and how they interact with me."
 
-## What System Transparency Affects
+## What Happens When It Is Off
 
-A character whose System Transparency is **off** loses three things at once, regardless of any other setting elsewhere in Quilltap:
+An opaque character (one with the switch off) is affected in these ways, whatever the chat or project settings say.
 
-1. **The `self_inventory` tool is withheld.** Even if the chat or the project has the tool turned on for everyone, this character will not be offered it. They cannot read off their own vault contents (nor the vaults of any groups they belong to), memory totals, conversation totals, assembled system prompt, last-turn LLM usage, nor the `context` ledger by which the tool enumerates this very chat, its project, their groups, the other characters seated alongside them, and the files attached to the conversation. Gone too is the **core-file checklist** (`vault.coreFiles`) — the nine files every character vault is meant to keep, from `properties.json` to `physical-prompts.json`, each marked present, empty or missing, with a line on what belongs inside — and the **holdings** tally, which counts the garments and outfits within reach, the Inventory's objects, kits and archetypes (and how many are in hand in this chat), and the custom tools the character may run, each split by whether it lives in their own vault, a group's, the project's or Quilltap General.
-2. **The Staff go unnamed in the character's view of the conversation.** An announcement authored by the Lantern (image generations), Aurora (avatar refreshes), the Librarian (Document Mode opens and saves), Prospero, or the Host still reaches the character — it is news of the scene, after all — but in its plain, persona-free wording, with no Staff member's name or voice attached. And because a shared room ought to share one reality, the rule is chat-wide: if *any* character in the conversation keeps their transparency off, every character in it hears the Staff in that plain wording. The user still sees the full, named version in the chat — only the models are spared the names. An established fact posted from the [Deus Ex Machina](deus-ex-machina.md) tab follows the same rule: transparent rooms hear the Host make it known, opaque rooms hear it with no speaker at all.
-3. **Other characters' vaults are closed, and the heart of her own is locked.** None of the `doc_*` family — `doc_read_file`, `doc_list_files`, `doc_grep`, `doc_write_file`, and so on — will resolve a path in a peer's vault, even when Shared Vaults is enabled at the chat level. Her **own** vault she may still use, as she would any other shelf within reach, with the parts that make her *who she is* kept firmly behind glass:
+## No self_inventory Tool When It Is Off
 
-   - **Locked:** every file at the root of the vault — `identity.md`, `description.md`, `manifesto.md`, `personality.md`, `physical-description.md`, `properties.json`, `metadata.json` and their fellows — and the folders **Prompts**, **Wardrobe**, **Outfits**, **Inventory**, **Mail** and **images**, with everything inside them. She can neither read nor write them, nor delete, move or rename those folders. (The wardrobe, the Inventory, the post and her photograph album keep their own tools, which this does not touch.)
-   - **Open:** **Scenarios**, **Knowledge**, **Tools**, **lore**, **files**, and any folder she makes herself. Inside them she may read, write, search, move and delete as freely as in any other store she can reach. At the root she may make a new folder of her own (and later tidy it away), but not a new file.
+`self_inventory` is a tool (something a character's model can call) that reports on the character's own setup. A character with transparency off is never offered it. The tool reports:
 
-   **Nor is the locked part so much as named.** `doc_list_files`, `doc_grep` and `doc_list_blobs` leave out the root files, the locked folders and the peers' vaults entirely — a discretion that would be rather undone by reciting the titles on a locked cabinet before declining to unlock it. The reserved `self` shorthand finds her own vault, subject to the same lock; and should she reach for a locked path regardless, the refusal says plainly that it is part of the core of her own vault, so she need not keep rattling the handle.
+- The files in the character's vault and their group vaults, and who can read or write them.
+- Memory totals and conversation totals.
+- The system prompt Quilltap assembles for every turn.
+- The model, provider and token use of the last reply.
+- Where the character is right now: this chat, its project, their groups, the characters present and the files attached.
+- A checklist of the nine core files every character vault should hold, each marked present, empty or missing.
+- A tally of what the character holds, such as garments, outfits, inventory items and custom tools.
 
-   **Vaults, and nothing besides.** Group stores, project-linked stores, and Quilltap General remain perfectly accessible — and a character's *group* stores are hers by membership, not by transparency, so the shelf her club keeps in common stays open to her whichever way this switch is thrown. Should you ever find an opaque character insisting she cannot reach a store she plainly belongs to, that is a fault and not a policy.
+## Announcements Without Names When It Is Off
 
-When System Transparency is **on**, none of the above is forced. Whatever the chat- and project-level settings already decide for those three matters carries the day. The character-level switch is, by design, a one-way kill switch: it only ever closes doors, never opens ones the chat or project would otherwise leave shut.
+Quilltap's built-in features post messages into chats. Examples are the Lantern (image generation), Aurora (avatar changes), the Librarian (Document Mode), Prospero and the Host. In the chat window, you always see these messages in full, with their sender's name.
+
+An opaque character still hears the news, because it is part of the scene. They hear it in neutral wording, with no sender name or voice.
+
+This applies to the whole chat. If any character in a chat has transparency off, every character in that chat hears the neutral wording. Characters you control yourself do not count. A fact you post from the Deus Ex Machina tab (see [Deus Ex Machina](deus-ex-machina.md)) follows the same rule: in a chat where every character is transparent, the fact is announced by the Host. Otherwise it appears with no speaker.
+
+## Vault Limits When It Is Off
+
+The `doc_*` tools (such as `doc_read_file`, `doc_list_files`, `doc_grep` and `doc_write_file`) read and write documents. For an opaque character:
+
+- No other character's vault can be reached, even if **Shared Vaults** is on for the chat (see [Shared Character Vaults](shared-character-vaults.md)).
+- Their own vault is open only in part.
+
+In the character's own vault:
+
+| Area | Access |
+|---|---|
+| Every file at the top level (`identity.md`, `description.md`, `manifesto.md`, `personality.md`, `physical-description.md`, `properties.json`, `metadata.json` and similar) | Locked: no read, write, delete, move or rename |
+| The folders **Prompts**, **Wardrobe**, **Outfits**, **Inventory**, **Atlas**, **Mail** and **images** | Locked, with everything inside them |
+| **Scenarios**, **Knowledge**, **Tools**, **lore**, **files**, and any folder the character creates | Open: read, write, search, move and delete |
+
+At the top level the character may create and later remove a folder of their own, but not a file.
+
+Locked areas are not even listed. `doc_list_files`, `doc_grep` and `doc_list_blobs` leave out the locked files and folders and all peer vaults. If the character reaches for a locked path anyway, the reply says it is part of the core of their own vault.
+
+The locked folders that have their own tools are unaffected by the lock. The wardrobe, the inventory, the post and the photo gallery keep working through their own tools.
+
+## Other Effects of the Switch
+
+- **The Brahma Console.** An opaque character cannot reach Brahma (the Console, a model chat with full access to your data) with `@Brahma:`. The answer is the same as if no one by that name existed. See [Carina](carina.md) and [Brahma Console](brahma-console.md).
+- **Pascal's veto.** If you veto a custom tool call during a game, an opaque character is told only "The tool did not run." A transparent character is told the table is closed for the moment.
+- **Core whisper.** Aurora's reminder about a character's `Core/` folder reaches an opaque character in neutral wording, without Aurora's voice.
+
+## What Stays Open
+
+Transparency off closes doors only to other characters' vaults and to the character's own core files. These stay available:
+
+- Group stores, project-linked stores and Quilltap General. A character's group stores are theirs by membership, so the switch does not affect them. If an opaque character cannot reach a store of a group they belong to, that is a fault, not a rule.
+- The character's own memories, wardrobe, inventory and mail, through their own tools.
+- Reading and discarding their own post.
+
+## When the Switch Is On
+
+When transparency is on, none of the limits above are forced. The chat's and the project's own settings decide each matter as they normally would. For example, if a chat or project has turned off `self_inventory`, a transparent character does not get it either, and a peer's vault is readable only when the chat has **Shared Vaults** on.
+
+The setting is stored with the character record, not in the character's vault, so a character cannot change it by editing their own files.
+
+The switch works in one direction only. It can close doors, but it never opens one that the chat or project keeps shut.
 
 ## Why You Might Leave It Off
 
-Consider keeping System Transparency off when:
-
-- **You want a character to live entirely inside the fiction.** A medieval scribe should not be reading the JSON of her own vault. An amnesiac detective should not be told by the Librarian that a file has been opened for her review.
-- **You're running a scene where the author's hand should remain unseen.** If you'd rather not have the character react to the appearance of a generated illustration with awareness of the system that drew it, suppressing the Lantern's announcements keeps the scene clean.
-- **The character is performing a role for which mechanical introspection is genre-inappropriate.** Many characters are simply better company without access to the apparatus.
+- You want the character to live entirely inside the fiction. A medieval scribe should not read the JSON of her own vault.
+- You do not want the character reacting to the machinery. When the Lantern announces a new illustration, an opaque character hears about it without being told a system drew it.
+- The role does not suit mechanical self-knowledge. Many characters are better company without it.
 
 ## Why You Might Turn It On
 
-Consider turning System Transparency on when:
+- The character works on their own design. A character whose job is to refine themselves needs to see their own prompts and files.
+- You are debugging. `self_inventory` answers "what is actually in your context right now?", but only a transparent character can call it.
+- You want the character to discuss Quilltap itself, including its built-in features.
 
-- **The character is a collaborator on their own design.** Aurora is a fine example: a character whose entire purpose is to refine herself benefits from being able to inspect every prompt, every memory, every file the system has filed under her name.
-- **You're debugging a character's behavior.** `self_inventory` is invaluable for asking *"what do you actually have in your context right now?"* — but the character has to be able to call it.
-- **You want the character to participate in conversations about the architecture of Quilltap itself.** A character who cannot perceive the Staff cannot help reason about them.
+A transparent character can also read and write their own core files with the `doc_*` tools. That includes `metadata.json`, where Progressions are stored. If a Progression matters, think before you give that character transparency (see [Progressions](character-progressions.md)).
 
-## Where the Setting Lives
+## If Something Goes Wrong
 
-The toggle is stored on the character record in the database (a single boolean column, defaulting to NULL/off). Unlike the character's descriptive fields, it is *not* written to the character's vault: it is a matter of who may open which doors, not a fact about the character, and so it is kept where a character cannot edit it by editing her own `properties.json`.
+**A character says they cannot see or call `self_inventory`.** Check that **System transparency** is on in the **Abilities** section, and that the chat and project have not turned the tool off.
 
-The setting follows the character through exports and imports: a `.qtap` character bundle preserves it, and a backup-restore round-trip preserves it.
+**A character cannot read another character's vault.** The reading character needs System transparency on, and the chat needs **Shared Vaults** on.
 
-## Interaction with Chat- and Project-Level Settings
+**A character cannot read or edit their own `personality.md` (or another top-level file).** This is the lock on the core of their own vault. Turn transparency on, or edit the file yourself.
 
-Two of the three things gated by System Transparency are *also* configurable at the chat and project level, independently of the character. The character-level switch does not replace those settings; it overrides them in one direction only:
+**A character reacts to announcements with names even though I turned transparency off.** One character in a chat sets the rule for everyone. Check the other characters in the chat. A character you control yourself does not count.
 
-- Chat or project disabled `self_inventory`? The character won't see it either.
-- Chat or project disabled vault access for tools? The character won't see it either.
-- Chat or project enabled both? The character with System Transparency **off** still sees neither.
-- Chat or project enabled both? The character with System Transparency **on** sees them subject to the chat/project rules.
-
-The Staff's names are the exception: there is no chat or project switch for them. They are decided by the room's cast alone, as described above — one opaque character, and the whole room hears the plain wording.
-
-In short: an opaque character is opaque, no matter what permissive setting is in force around them. A transparent character defers to whatever the chat and project would normally do.
-
-## Related Pages
-
-- [Editing Characters](character-editing.md) — The full character edit interface
-- [Shared Character Vaults](shared-character-vaults.md) — The chat-level toggle that lets present characters read each other's vaults
-- [Document Editing Tools](document-editing-tools.md) — The `doc_*` family that systemTransparency gates against peer vaults and the core of her own
+**The switch text says an opaque character cannot reach "any character vault, their own included".** In practice an opaque character can still use the open parts of their own vault, as described above.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/aurora/:id?section=abilities")`
+
+## Related Pages
+
+- [Editing Characters](character-editing.md) — The full character page
+- [Shared Character Vaults](shared-character-vaults.md) — The chat-level switch that lets present characters read each other's vaults
+- [Document Editing Tools](document-editing-tools.md) — The `doc_*` tools that this switch limits
+- [Progressions](character-progressions.md) — Timed facts stored in a character's vault

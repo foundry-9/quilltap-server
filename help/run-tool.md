@@ -4,81 +4,128 @@ url: /salon/:id
 
 # Run Tool
 
-## The Gadgeteer's Workbench
+> **[Open this page in Quilltap](/salon)**
 
-Much as a gentleman inventor might wish to test each spring and gear of a newly acquired apparatus before entrusting it to the automaton, Quilltap's **Run Tool** feature permits you — the human operator, the master of ceremonies, the one who actually pays the electricity bill — to invoke any available tool directly, without requiring the AI to do it on your behalf.
+Run Tool lets you run one of a chat's tools yourself, without asking the AI to do it. A tool is something a model can call to do a job, such as searching memories, rolling dice or opening a document (see [Tools](tools.md)). Running one by hand is useful when you want to give the characters an exact result (a dice roll, a search, a file's contents), try a tool to see what it does, or run a quick check without waiting for a model to decide to use it.
 
-## Accessing the Run Tool
+The result appears in the chat as a row announced by Prospero (Quilltap's name for its tool system). The row names you as the person who ran it, for example "Charles ran `rng`".
 
-1. Open any chat in **The Salon**
-2. Look to the right-hand **Chat Sidebar** (the panel of accordion drawers your eye naturally falls to when the conversation pauses for breath)
-3. Open the **Chat** drawer
-4. Press **Run Tool…**
+## Open Run Tool
 
-Or, without lifting your hands from the keys: type `/tool` at the start of a word in the composer and press Enter to open the full list, or type `/` and a tool's own name — `/wardrobe_wear`, `/self_inventory` — to open Run Tool directly upon that tool's form. A tool that asks for nothing at all runs the moment you choose it, no form required. See [Slash Commands](chat-settings-composer.md) for the full menu.
+From the sidebar:
 
-## How It Works
+1. Open a chat in the Salon (Quilltap's chat screen).
+2. In the right-hand chat sidebar, open the **Chat** section. Expand the sidebar first if it is collapsed.
+3. Click **Run Tool…**.
 
-The Run Tool modal operates in two phases, rather like a dance card at a particularly well-organized ball:
+From the keyboard, use the composer's slash commands. Type `/` at the start of a word in the message box. Type `/tool` and press Enter to open the full list. Type `/` and a tool's own name, such as `/wardrobe_wear` or `/self_inventory`, to open Run Tool directly on that tool's form. A tool that needs no input runs as soon as you choose it. See [Composer Settings](chat-settings-composer.md) for the whole slash-command menu.
 
-### Phase 1: Selecting Your Instrument
+## Choose a tool
 
-Upon opening, you are presented with every tool currently available in this chat, organized by category. Each tool displays its name and a brief description of its capabilities.
+The first screen lists the tools available in this chat, grouped by category (Media, Memory, Search, Project, Files, Help, Utility, Pascal's Custom Tools, Wardrobe, Inventory, Documents, Photos, Log, and a Plugin group for tools from installed plugins). Each tool shows its name and description.
 
-- **Available tools** can be clicked to proceed
-- **Unavailable tools** appear dimmed, with a note explaining why they cannot be used (for instance, image generation requires an image profile to be configured)
-- Use the **search bar** to filter tools by name or description
+- Click a tool to select it.
+- Use **Search tools...** to filter by name, description or tool id.
+- A tool that cannot be used right now is dimmed, with the reason (for example, image generation needs an image profile, and a tool for project files needs a project).
 
-### Phase 2: Filling in the Parameters
+Run Tool does not check the chat's own tool settings. A tool you switched off for the AI in **Tools…** is still available to you here. Tools that exist only for the system are not listed, such as the final-response tool used by agent mode and the context-expansion tool.
 
-Once you have selected a tool, a form appears with the tool's parameters:
+## Fill in the parameters
 
-- **Required parameters** are marked with an asterisk and must be filled in before the tool can run
-- **Optional parameters** can be included by checking the checkbox next to their name
-- Each parameter includes a description explaining what it expects
-- A collapsible **arguments preview** at the bottom shows the exact JSON that will be sent
-- A **Private (whisper)** checkbox lets you mark the run as confidential — see "Private Runs" below
+After you pick a tool, a form shows its parameters (the inputs it needs).
 
-Click **Run Tool** when you are satisfied with your parameters. The tool executes, and its result appears as its own row in the chat — announced by **Prospero**, with your name in the attribution line ("Charles ran `rng`") and the request and response tucked into collapsible, copyable monospace panels. You and the AI can both see it on subsequent turns, unless the run was marked private.
+- **Run as character** comes first. A tool acts for someone, and the lists further down are that character's: their objects, wardrobe, letters and memories. It starts on the first active character in the chat. If you change it, the lists reload for the new character and anything you picked from the old character's lists is cleared.
+- Required parameters are marked and must be filled in before **Run Tool** is enabled.
+- Optional parameters can be left empty, and then nothing is sent for them. If a tool has many optional parameters, they are folded under an **Optional** heading. An optional yes/no field offers **Yes**, **No** and **not set**, where not set means "let the tool decide".
+- Each parameter shows a description. Long descriptions are shortened, and **more** unfolds them. These descriptions were written for the AI, so some read as instructions to a model.
+- Some terse parameter names are shown with a plainer label (such as **Object** for `ref`), with the true name beside it.
+- **Arguments preview** at the bottom shows the exact JSON the run will send, and whether it is valid.
+- **Private (whisper)** keeps the run out of the characters' knowledge. See below.
 
-## Private Runs
+Click **Back** to choose a different tool.
 
-Tick the **Private (whisper)** box before pressing **Run Tool** when the result is for your eyes only — a die you'd rather the cast didn't witness, a peek at a memory you don't want surfacing in the conversation, a debug query.
+## Pick from lists instead of typing
 
-A private run:
+Where Quilltap knows the possible values, it shows them instead of asking you to type. A short list is an ordinary dropdown. A longer one is a box you can type in to narrow the list. Where several values can be chosen (for example, the objects to take up), each has a checkbox. If you want a value that is not in the list, such as a file that does not exist yet, type it and choose **Use "…"**.
 
-- **Stays in your own view.** The row remains where you left it, marked with a small "whisper" label, whether or not "All Whispers" is lit. You commissioned the run; it would be a poor sort of secret that kept itself from you.
-- **Is excluded from every character's context.** No participant — single-character or multi — receives the run in their LLM context. As far as your cast is concerned, it never happened.
+| When a tool asks for… | You choose from |
+|---|---|
+| Another character (whisper, gift, letter, question for Carina) | The other characters at the table. For letters and Carina, everyone who may be written to or asked. |
+| An object (`inventory_*`) | What the tool will accept: your own objects to give, update or archive; objects not yet carried, to take up; objects carried, to set down; archetypes within reach, to pick up. |
+| A wardrobe item (`wardrobe_*`) | The wardrobe within the character's reach. Only their own items to edit or archive. Only worn items to take off. |
+| An earlier outfit (`wardrobe_rollback`) | The numbered outfits worn in this chat. |
+| A letter (`read_mail`, `discard_mail`, or a reply with `send_mail`) | The letters in the character's postbox. |
+| A memory (`read_memory`, `edit_memory`) | The character's most recent memories. Choosing one for `edit_memory` fills in the rest of the form with the memory as it stands. |
+| A document (`doc_*`) | Every file the character can reach, under **Document address**, grouped by store. Or choose a **Store** and then a path in it. |
+| An open document (`doc_focus`, `doc_close_document`) | The documents open beside the chat. |
+| A picture (`keep_image`, `attach_image`, `describe_image`) | The chat's pictures and the character's album. |
+| A state path (`state`) | The paths stored in the tier you chose. |
+| A custom tool (`run_custom`) | The custom tools this chat can see. |
+| A conversation (`read_conversation`, `log_read`) | The character's conversations, newest first. |
+| A terminal (`terminal_read`) | The chat's terminal sessions. |
+| A page (`help_navigate`) | Quilltap's pages and settings cards. |
 
-Public runs (the default) behave the way they always have: visible to everyone, included in subsequent turns.
+Lists of keywords and tags are entered one at a time as chips: type one and press Enter. A tool that takes a sequence of steps, such as `wardrobe_wear`, shows one row per step with **+ Add another** below. Only a parameter with no declared shape asks for raw JSON, and there are few of those.
 
-## What Can You Run?
+If a list is empty, the form says why ("the postbox is empty", "this character is carrying nothing here"). Tools from plugins describe their own parameters and get the same form, but they have no lists.
 
-Any tool that the AI could use is available to you here, including:
+## Run it
 
-- **Search Memories** — Query the Commonplace Book directly
-- **Random Number Generator** — Roll dice, flip coins, or spin the bottle
-- **Search Web** — Look something up on the internet
-- **Project Info** — Retrieve project details and file contents
-- **Manage Files** — Read or list files
-- **Search Help** — Search Quilltap's own documentation
-- **State Manager** — View or modify chat state variables
-- **Plugin tools** — Any tools provided by installed plugins
+Click **Run Tool** when the arguments are valid. The button reads **Running...** until the tool finishes. The result then appears as a row in the chat, with the request and the response in collapsible panels you can copy. If the run fails, an error message appears and the dialog stays open.
 
-The only tools excluded are internal-only mechanisms that would be of no use to a human operator (such as the context expansion valve and the agent-mode response finalizer).
+Some tools call a paid model or service (for example image generation, web search, or any tool that asks a language model). Running one by hand costs the same as when the AI runs it.
 
-## A Note on Results
+The AI and the other characters can read a public result on their next turn, just as if a character had run the tool. Image results include the generated images.
 
-Tool results created through Run Tool are marked as **user-initiated** and appear in the chat history as Prospero-authored rows. This means:
+## Private runs
 
-- The AI can see and reference public results on its next turn (private runs are excluded from every character's context)
-- Results persist in the chat history
-- Image generation results include any generated images as attachments
+Tick **Private (whisper)** before you click **Run Tool** when the result is for you alone: a die you do not want the characters to see, a look at a memory you do not want in the conversation, or a debug query.
 
-This is particularly useful when you wish to provide the AI with specific information — a memory search result, a file's contents, or a fresh set of dice rolls — without having to ask it to fetch the information itself.
+- The row stays in your own view, marked as a whisper, whether or not the **All Whispers** toggle is on.
+- No character receives it in their context. As far as the cast is concerned, it never happened.
+
+A public run (the default) is visible to everyone and is included in later turns.
+
+## What you can run
+
+You can run any tool the AI could use in this chat, including:
+
+- **Search** (Quilltap's search over character memories, past conversations and documents)
+- **Random Number Generator** (dice, coins, spin the bottle; see [RNG Tool](rng-tool.md))
+- **Search Web**, **Project Info**, and the document tools for reading and writing files
+- **Help Search**, **Help Settings** and **Help Navigate**
+- **State Manager**, for the chat's saved values
+- Inventory and Wardrobe tools: hand an object to someone, take up or set down objects, dress a character or return them to an earlier outfit
+- Mail tools for reading, answering or discarding letters
+- The Log tools (see [The Log](the-log.md))
+- Custom tools (see [Custom Tools](custom-tools.md))
+- Tools provided by installed plugins (see [Plugins](plugins.md))
+
+## If something goes wrong
+
+**Run Tool… is not in the sidebar.** It is in the **Chat** section of the right-hand sidebar. Expand the sidebar if it is collapsed.
+
+**A tool is dimmed.** Read the reason shown under it. Typical causes: no image profile, no project, no linked document store, a single-character chat (for Whisper), or a character who does not have wardrobe, inventory or memory-editing permission. Fix the cause and open Run Tool again, since the list is rebuilt each time it opens.
+
+**The Run Tool button is greyed out.** A required parameter is empty or invalid. Open **Arguments preview** to see what is missing.
+
+**A list is empty.** Check which character is chosen under **Run as character**. The lists belong to that character.
+
+**The AI did not seem to know about the result.** If you ticked **Private (whisper)**, no character sees it. Run it again without the box ticked.
+
+**I typed `/` and nothing appeared.** The slash must be at the start of a word. A tool that is dimmed or unavailable does not appear in the menu.
 
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
 
 `help_navigate(url: "/salon/:id")`
+
+## Related Pages
+
+- [Tools](tools.md) — what tools are and which ones exist
+- [Using Tools in Chat](tools-usage.md) — how the AI uses tools during a conversation
+- [Configuring Chat Tools](tools-settings.md) — switching tools on and off for a chat
+- [RNG Tool](rng-tool.md) — dice, coins and spin the bottle
+- [Composer Settings](chat-settings-composer.md) — slash commands and the composer's buttons
+- [Custom Tools](custom-tools.md) — tools you define yourself

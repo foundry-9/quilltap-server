@@ -565,7 +565,6 @@ export interface WireRecordsInfo {
   totalEntries: number;
   tokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number };
   loggingEnabled: boolean;
-  verboseMode: boolean;
   retentionDays: number;
   /** False when the 4.9 attribution columns aren't present, so joins are approximate. */
   exactProfileAttribution: boolean;

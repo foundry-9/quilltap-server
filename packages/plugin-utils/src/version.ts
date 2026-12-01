@@ -2,59 +2,53 @@
  * Quilltap Version Management
  *
  * Provides access to the Quilltap application version for plugins.
- * Uses the same globalThis injection pattern as the logger factory,
- * allowing the host app to inject its version at startup.
+ *
+ * The version is one of the host's services. The host hands those over through
+ * `@quilltap/plugin-types` (`provideHostServices` / `readHostServices`), which
+ * is the only place that knows how they travel between the host and a plugin's
+ * own bundled copy of this package.
  *
  * @module @quilltap/plugin-utils/version
  */
 
-/**
- * Global key used to store the injected Quilltap version.
- * Must match the key used by the host app's injection code.
- */
-const GLOBAL_VERSION_KEY = '__quilltap_app_version';
+import { provideHostServices, readHostServices } from '@quilltap/plugin-types';
 
 /**
- * Inject the Quilltap application version into the global namespace.
+ * Inject the Quilltap application version.
  *
- * This should be called early in plugin initialization (alongside the
- * logger factory injection), before any plugins are loaded. Plugins
- * can then retrieve the version via `getQuilltapVersion()`.
+ * **Internal API - not for plugin use**
+ *
+ * @deprecated The host provides its services through `provideHostServices`
+ * in `@quilltap/plugin-types`. Kept for callers that still use it; it does the
+ * same thing.
  *
  * @param version - The Quilltap application version string (e.g., '3.3.0')
- *
- * @example
- * ```typescript
- * import { __injectQuilltapVersion } from '@quilltap/plugin-utils';
- * import packageJson from './package.json';
- *
- * __injectQuilltapVersion(packageJson.version);
- * ```
  */
 export function __injectQuilltapVersion(version: string): void {
-  (globalThis as Record<string, unknown>)[GLOBAL_VERSION_KEY] = version;
+  provideHostServices({ appVersion: version });
 }
 
 /**
- * Clear the injected Quilltap version from the global namespace.
+ * Clear the injected Quilltap version.
  *
  * Useful for testing or cleanup.
+ *
+ * @deprecated See {@link __injectQuilltapVersion}.
  */
 export function __clearQuilltapVersion(): void {
-  (globalThis as Record<string, unknown>)[GLOBAL_VERSION_KEY] = undefined;
+  provideHostServices({ appVersion: undefined });
 }
 
 /**
  * Get the Quilltap application version.
  *
- * Returns the version injected by the host app, or 'unknown' if
- * no version has been injected (e.g., running outside of Quilltap).
+ * Returns the version the host provided, or 'unknown' if there is none
+ * (e.g., running outside of Quilltap).
  *
  * @returns The Quilltap version string (e.g., '3.3.0') or 'unknown'
  */
 export function getQuilltapVersion(): string {
-  const version = (globalThis as Record<string, unknown>)[GLOBAL_VERSION_KEY];
-  return typeof version === 'string' ? version : 'unknown';
+  return readHostServices().appVersion ?? 'unknown';
 }
 
 /**

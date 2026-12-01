@@ -1,6 +1,6 @@
 /**
  * Locks in the "probation" safeguards in the shared generator directions
- * (docs/developer/features/prompt-trust-the-probation.md §6).
+ * (docs/developer/features/complete/prompt-trust-the-probation.md §6).
  *
  * The companion trust disposition once told every generated prompt that the
  * character "remembers the times {{user}} was right as readily as the times

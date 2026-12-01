@@ -37,6 +37,7 @@ import type {
 } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron';
+import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service';
 import type { AutonomousRoomTurnPayload } from '../queue-service';
 import { enqueueAutonomousRoomTurn } from '../queue-service';
 import { runWithAutonomousRunId } from '../autonomous-run-context';
@@ -111,6 +112,11 @@ export function checkBudget(
   }
   if (chat.budgetMaxTokens != null && (chat.runTokensConsumed ?? 0) >= chat.budgetMaxTokens) {
     return { exhausted: true, nextState: 'budgetExhausted', reason: 'tokens_room' };
+  }
+  // Spend cap: the run's estimated cost so far (`runSpendUSD`, priced from the
+  // run's logged calls after each turn) against the room's USD cap.
+  if (chat.budgetEstimatedSpendCapUSD != null && (chat.runSpendUSD ?? 0) >= chat.budgetEstimatedSpendCapUSD) {
+    return { exhausted: true, nextState: 'budgetExhausted', reason: 'spend' };
   }
   // Daily user-token cap: transitions to 'paused' (not 'budgetExhausted')
   // because the room resumes tomorrow when the scheduler re-evaluates.
@@ -201,20 +207,19 @@ const GRACE_OPAQUE =
 // breaks `tsc --declaration`). It is also used internally, so a cleanup may be
 // tempted to drop just the `export` keyword — don't: that re-breaks the
 // declaration emit the port harness depends on. See @port-oracle-export above.
-export type MilestoneBinding = 'time' | 'turns' | 'tokens' | 'daily';
+export type MilestoneBinding = 'time' | 'turns' | 'tokens' | 'spend' | 'daily';
 
 /**
  * How far the current run has progressed toward its *binding* budget — the cap
- * closest to exhaustion, which will halt the run first. Considers the three
- * per-run room caps (turns / tokens / wall-clock) and the cross-room daily
- * user-token cap. Returns null when none is configured (nothing to count down
+ * closest to exhaustion, which will halt the run first. Considers the four
+ * per-run room caps (turns / tokens / wall-clock / spend) and the cross-room
+ * daily user-token cap. Returns null when none is configured (nothing to count down
  * toward).
  *
  * The daily cap differs in outcome: it *pauses* the room (it resumes after the
  * cap rolls over) rather than ending the run. `buildMilestoneMessage` phrases
  * the nudge accordingly — the characters are still told to finish up, just
- * that the gathering will reconvene rather than close for good. The spend cap
- * is not counted: it is not enforced in the run loop today.
+ * that the gathering will reconvene rather than close for good.
  *
  * On a tie the per-run caps win (they are considered first), so an "ending"
  * nudge is preferred over a "pausing" one when both are equally close.
@@ -229,11 +234,14 @@ export function computeBudgetProgress(
   chat: Pick<
     ChatMetadataBase,
     'budgetMaxTurns' | 'budgetMaxTokens' | 'budgetMaxWallClockMs' | 'runStartedAt' | 'runPausedAccumMs'
-  >,
+  > & Pick<Partial<ChatMetadataBase>, 'budgetEstimatedSpendCapUSD'>,
   turnsConsumed: number,
   tokensConsumed: number,
   now: number,
   daily: { budget: number | null; spent: number },
+  // Trailing and optional so the port harness's existing five-argument calls
+  // keep meaning what they meant: no spend, so the spend cap never binds.
+  spendUSD: number = 0,
 ): { fraction: number; binding: MilestoneBinding } | null {
   let best: { fraction: number; binding: MilestoneBinding } | null = null;
   const consider = (fraction: number, binding: MilestoneBinding) => {
@@ -249,6 +257,9 @@ export function computeBudgetProgress(
   if (chat.budgetMaxWallClockMs != null && chat.budgetMaxWallClockMs > 0 && chat.runStartedAt) {
     const elapsed = now - Date.parse(chat.runStartedAt) - (chat.runPausedAccumMs ?? 0);
     consider(elapsed / chat.budgetMaxWallClockMs, 'time');
+  }
+  if (chat.budgetEstimatedSpendCapUSD != null && chat.budgetEstimatedSpendCapUSD > 0) {
+    consider(spendUSD / chat.budgetEstimatedSpendCapUSD, 'spend');
   }
   if (daily.budget != null && daily.budget > 0) {
     consider(daily.spent / daily.budget, 'daily');
@@ -286,6 +297,12 @@ const MILESTONE_BINDING_PHRASE: Record<MilestoneBinding, {
     hostHalf: 'the allowance set aside for this gathering',
     hostEnd: "the gathering's allowance",
     opaqueNoun: 'allotted length',
+    pauses: false,
+  },
+  spend: {
+    hostHalf: 'the purse set aside for this gathering',
+    hostEnd: "the gathering's purse",
+    opaqueNoun: 'allotted budget',
     pauses: false,
   },
   daily: {
@@ -355,6 +372,7 @@ async function transitionRunState(
     runPausedAt: string | null;
     runTurnsConsumed: number;
     runTokensConsumed: number;
+    runSpendUSD: number;
     runMilestonesAnnounced: number;
     scheduleNextRunAt: string | null;
   }> = {},
@@ -510,12 +528,14 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       runStateMessage: null,
       runTurnsConsumed: 0,
       runTokensConsumed: 0,
+      runSpendUSD: 0,
       runMilestonesAnnounced: 0,
     });
     chat.runState = 'running';
     chat.runStartedAt = nowIso;
     chat.runTurnsConsumed = 0;
     chat.runTokensConsumed = 0;
+    chat.runSpendUSD = 0;
     chat.runMilestonesAnnounced = 0;
 
     await postRunStartAnnouncement(chatId, runId, chat);
@@ -527,7 +547,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let dailyTokensSpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(now);
-    const usage = await repos.llmLogs.getTotalTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
     dailyTokensSpent = usage.totalTokens;
   }
 
@@ -723,9 +743,29 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   // long comment above.
   const newTurnsConsumed = (chat.runTurnsConsumed ?? 0) + 1;
 
+  // Spend accounting, only for a room with a spend cap (pricing the run's
+  // calls is work no other room needs). Same shape as the token count: summed
+  // by run id, so it converges one turn behind, and floored on the local
+  // `chat` snapshot so a transient low read can't un-exhaust the run.
+  let newSpendUSD = chat.runSpendUSD ?? 0;
+  if (chat.budgetEstimatedSpendCapUSD != null) {
+    const usageByModel = await repos.llmLogs.getUsageByModelForRun(runId);
+    const { spendUSD, unpricedModels } = await estimateRunSpendUSD(usageByModel, userId);
+    newSpendUSD = Math.max(spendUSD, chat.runSpendUSD ?? 0);
+    if (unpricedModels.length > 0) {
+      logger.warn('Autonomous-room turn: spend cap set, but some models have no price data and count as $0', {
+        context: HANDLER, chatId, runId, unpricedModels,
+      });
+    }
+    logger.debug('Autonomous-room turn: run spend updated', {
+      context: HANDLER, chatId, runId, runSpendUSD: newSpendUSD, capUSD: chat.budgetEstimatedSpendCapUSD,
+    });
+  }
+
   await repos.chats.update(chatId, {
     runTurnsConsumed: newTurnsConsumed,
     runTokensConsumed: newTokensConsumed,
+    ...(chat.budgetEstimatedSpendCapUSD != null ? { runSpendUSD: newSpendUSD } : {}),
   } as unknown as Partial<ChatMetadataBase>);
 
   // 9. End-of-run check
@@ -736,7 +776,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   let postDailySpent = 0;
   if (dailyTokenBudget != null) {
     const since = lastLocalMidnightIso(Date.now());
-    const usage = await repos.llmLogs.getTotalTokenUsageSince(userId, since);
+    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(userId, since);
     postDailySpent = usage.totalTokens;
   }
   // Pass the freshly-computed counter values into the budget check rather
@@ -759,6 +799,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       runPausedAccumMs: chat.runPausedAccumMs,
       runTurnsConsumed: newTurnsConsumed,
       runTokensConsumed: newTokensConsumed,
+      runSpendUSD: newSpendUSD,
     },
     Date.now(),
     { dailyTokenBudget, dailyTokensSpent: postDailySpent },
@@ -811,6 +852,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     newTokensConsumed,
     Date.now(),
     { budget: dailyTokenBudget, spent: postDailySpent },
+    newSpendUSD,
   );
   if (progress) {
     const mask = chat.runMilestonesAnnounced ?? 0;

@@ -10,8 +10,6 @@
 export interface HelpChatSendOptions {
   /** User message content */
   content: string
-  /** Optional file IDs attached to the message */
-  fileIds?: string[]
 }
 
 /**

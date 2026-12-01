@@ -14,11 +14,8 @@
  */
 
 import { createEditor } from 'lexical'
-import { HeadingNode, QuoteNode, registerRichText } from '@lexical/rich-text'
-import { ListNode, ListItemNode } from '@lexical/list'
-import { LinkNode } from '@lexical/link'
-import { CodeNode, CodeHighlightNode } from '@lexical/code'
-import { TableNode, TableCellNode, TableRowNode } from '@lexical/table'
+import { registerRichText } from '@lexical/rich-text'
+import { COMPOSER_NODES } from '@/components/chat/lexical/nodes'
 import {
   $exportComposerMarkdown,
   $importComposerMarkdown,
@@ -30,18 +27,7 @@ const PRESERVED = ['*', '_', '`', '~']
 function roundTrip(source: string): string {
   const editor = createEditor({
     namespace: 'roundtrip-idempotency',
-    nodes: [
-      HeadingNode,
-      QuoteNode,
-      ListNode,
-      ListItemNode,
-      LinkNode,
-      CodeNode,
-      CodeHighlightNode,
-      TableNode,
-      TableCellNode,
-      TableRowNode,
-    ],
+    nodes: [...COMPOSER_NODES],
     onError: (error) => {
       throw error
     },
@@ -83,6 +69,15 @@ const IDEMPOTENT: [string, string][] = [
   ['emoji beside preserved-escape characters', 'a_b 😄 c*d'],
   ['an emoji in a list item', '- item 😄'],
   ['an emoji in a heading', '# Heading 😄'],
+
+  // Document references — a chip (`DocumentReferenceNode`) in the editor, and
+  // `#[path](qtap://…)` on the wire. See doc-reference-transformer.test.ts.
+  ['a document reference in prose', 'Read #[scenes/01-opening.md](qtap://Novel%20Drafts/scenes/01-opening.md) first.'],
+  ['a document reference starting a line', '#[outline.md](qtap://Novel%20Drafts/outline.md) is the plan'],
+  ['a document reference beside an ordinary link', '#[a.md](qtap://S/a.md) and [a site](https://example.com)'],
+  ['an ordinary link before a document reference', '[a site](https://example.com) and #[a.md](qtap://S/a.md)'],
+  ['a document reference with underscores in its name', 'see #[my_draft_notes_.md](qtap://S/my_draft_notes_.md)'],
+  ['a document reference in a list item', '- #[a.md](qtap://S/a.md)'],
 ]
 
 describe('markdown round-trip idempotency', () => {

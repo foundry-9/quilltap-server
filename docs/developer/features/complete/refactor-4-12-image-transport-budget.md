@@ -1,6 +1,6 @@
 # Refactor 4.12 — One image transport budget on the way to a provider
 
-**Status:** Done (2026-11-03), Phases 0–2 landed together; see §9 for what was decided and where the build departs from this text. Proposed 2026-11-02. Part of the [4.12 refactor set](../refactor-4-12.md). Extends the CLAUDE.md rule "What an image costs a model is not what it costs the gallery" from *per image* to *per request*.
+**Status:** Done (2026-11-03), Phases 0–2 landed together; see §9 for what was decided and where the build departs from this text. Proposed 2026-11-02. Part of the [4.12 refactor set](refactor-4-12.md). Extends the CLAUDE.md rule "What an image costs a model is not what it costs the gallery" from *per image* to *per request*.
 
 ## 1. The problem
 

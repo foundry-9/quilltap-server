@@ -4,6 +4,7 @@
  */
 
 import {
+  attachDocReferences,
   buildConversationMessages,
   collectLanternImageFileIdsForCharacter,
   collectUnseenUserAttachmentsForCharacter,
@@ -982,6 +983,122 @@ describe('context-builder.service', () => {
           transport: { origin: 'rehydrated', createdAt: Date.parse('2026-11-01T10:00:00.000Z'), describable: true },
         }),
       ])
+    })
+  })
+
+  describe('attachDocReferences', () => {
+    // A `#` document reference, for a seat that holds no read tool: the
+    // document is loaded by its store link id and made ready as an upload is.
+    const textProfile = {
+      id: 'profile-1',
+      provider: 'ANTHROPIC',
+      modelName: 'claude-opus-5-5',
+      supportsImageUpload: false,
+    } as any
+
+    const reference = (linkId: string, displayName: string) => ({
+      uri: `qtap://Novel%20Drafts/${displayName}`,
+      displayName,
+      mountPointId: 'mp-novel',
+      mountPointName: 'Novel Drafts',
+      relativePath: displayName,
+      fileName: displayName,
+      linkId,
+      characterReadable: true,
+    })
+
+    const textFile = (id: string, filename: string, body: string) => ({
+      id,
+      filename,
+      mimeType: 'text/markdown',
+      size: body.length,
+      data: Buffer.from(body, 'utf-8').toString('base64'),
+    })
+
+    beforeEach(() => {
+      ;(loadChatFilesForLLM as jest.Mock).mockReset()
+    })
+
+    it('inlines a document ahead of the message being sent', async () => {
+      ;(loadChatFilesForLLM as jest.Mock).mockResolvedValue([textFile('link-1', 'outline.md', 'Act one. Act two.')])
+
+      const result = await attachDocReferences({
+        toAttach: [{ messageId: null, reference: reference('link-1', 'outline.md') }],
+        connectionProfile: textProfile,
+        repos: {} as any,
+        userId: 'user-1',
+        chatId: 'chat-1',
+      })
+
+      // Loaded through the file-attachment path, by the store link id.
+      expect(loadChatFilesForLLM).toHaveBeenCalledWith(['link-1'], { provider: 'ANTHROPIC' })
+      expect(result.newMessagePrefix).toContain('outline.md')
+      expect(result.newMessagePrefix).toContain('Act one. Act two.')
+      expect(result.prefixByMessageId.size).toBe(0)
+      expect(result.attachmentsToKeep).toEqual([])
+    })
+
+    it('inlines a document ahead of the history message that pointed at it', async () => {
+      ;(loadChatFilesForLLM as jest.Mock)
+        .mockResolvedValueOnce([textFile('link-1', 'a.md', 'ALPHA')])
+        .mockResolvedValueOnce([textFile('link-2', 'b.md', 'BETA')])
+
+      const result = await attachDocReferences({
+        toAttach: [
+          { messageId: 'u1', reference: reference('link-1', 'a.md') },
+          { messageId: 'u1', reference: reference('link-2', 'b.md') },
+        ],
+        connectionProfile: textProfile,
+        repos: {} as any,
+        userId: 'user-1',
+        chatId: 'chat-1',
+      })
+
+      expect(result.newMessagePrefix).toBe('')
+      const prefix = result.prefixByMessageId.get('u1') ?? ''
+      expect(prefix.indexOf('ALPHA')).toBeGreaterThanOrEqual(0)
+      expect(prefix.indexOf('BETA')).toBeGreaterThan(prefix.indexOf('ALPHA'))
+    })
+
+    it('hands an image back whole and tagged, for the transport budget to decide', async () => {
+      ;(loadChatFilesForLLM as jest.Mock).mockResolvedValue([
+        { id: 'link-3', filename: 'map.png', mimeType: 'image/png', size: 10, data: 'AAAA' },
+      ])
+
+      const result = await attachDocReferences({
+        toAttach: [{ messageId: 'u1', reference: reference('link-3', 'map.png') }],
+        connectionProfile: textProfile,
+        repos: {} as any,
+        userId: 'user-1',
+        chatId: 'chat-1',
+      })
+
+      expect(result.prefixByMessageId.size).toBe(0)
+      expect(result.attachmentsToKeep).toEqual([
+        expect.objectContaining({ id: 'link-3', transport: expect.objectContaining({ origin: 'rehydrated' }) }),
+      ])
+    })
+
+    it('leaves out a document that cannot be loaded, and carries on with the rest', async () => {
+      ;(loadChatFilesForLLM as jest.Mock)
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error('blob unreadable'))
+        .mockResolvedValueOnce([textFile('link-3', 'c.md', 'GAMMA')])
+
+      const result = await attachDocReferences({
+        toAttach: [
+          { messageId: null, reference: reference('link-1', 'a.md') },
+          { messageId: null, reference: reference('link-2', 'b.md') },
+          { messageId: null, reference: reference('link-3', 'c.md') },
+        ],
+        connectionProfile: textProfile,
+        repos: {} as any,
+        userId: 'user-1',
+        chatId: 'chat-1',
+      })
+
+      expect(result.newMessagePrefix).toContain('GAMMA')
+      expect(result.newMessagePrefix).not.toContain('a.md')
     })
   })
 

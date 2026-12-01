@@ -32,6 +32,15 @@ interface QuilltapElectronBridge {
   // --- File system ---
   openPath: (dirPath: string) => Promise<void>;
 
+  // --- Share (optional — present only where the shell can show a share menu) ---
+  /**
+   * Hand files, text or a link to the operating system's share menu. The
+   * shell exposes this only on platforms where it works (macOS today), so its
+   * presence is the signal; the `NATIVE_SHARE` capability flag is not. Call it
+   * only through `lib/share-utils.ts`.
+   */
+  share?: (payload: QuilltapSharePayload) => Promise<QuilltapShareResult>;
+
   // --- Native menu bar (optional — present only when the shell builds one) ---
   /**
    * Register the page's handler for a native navigation menu click. The shell
@@ -52,6 +61,39 @@ interface QuilltapElectronBridge {
 }
 
 declare global {
+  /**
+   * One file in a share request. Exactly one of `url` or `data` is set.
+   * Contract: docs/developer/features/native-share-shell-contract.md.
+   */
+  interface QuilltapShareFile {
+    /** The name to share the file under, with its extension. */
+    filename: string;
+    /** A URL on the app's own origin (relative or absolute). The shell downloads it. */
+    url?: string;
+    /** Bytes made in the page (a rendered diagram, the text in an editor). */
+    data?: ArrayBuffer;
+  }
+
+  /** What the page asks the shell to hand to the operating system's share menu. */
+  interface QuilltapSharePayload {
+    /** A subject line for targets that take one. Advisory. */
+    title?: string;
+    /** Plain text to share. */
+    text?: string;
+    /** An external http(s) link to share as a link. */
+    url?: string;
+    files?: QuilltapShareFile[];
+    /** Where to show the menu: CSS pixels from the top-left of the viewport. */
+    anchor?: { x: number; y: number };
+  }
+
+  interface QuilltapShareResult {
+    /** True once the share menu has been shown — not that anything was sent. */
+    ok: boolean;
+    /** A short reason when `ok` is false. */
+    error?: string;
+  }
+
   interface Window {
     quilltap?: QuilltapElectronBridge;
   }

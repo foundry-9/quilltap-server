@@ -38,8 +38,8 @@ export function ProfileEditSection({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: name || null,
-          email: email || null,
+          name: name.trim() || null,
+          email: email.trim() || null,
         }),
       })
 
@@ -181,7 +181,7 @@ export function ProfileEditSection({
               className="qt-input w-full"
             />
             <p className="qt-text-xs qt-text-secondary mt-1">
-              Your email may be used for account recovery
+              Optional, and kept only as a note of your own: Quilltap sends no letters and asks for no login
             </p>
           </div>
 

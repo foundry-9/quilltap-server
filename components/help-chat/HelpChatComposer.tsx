@@ -9,7 +9,8 @@
  * Opt-in `attachments` (the Brahma Console): an attach button, paste of files
  * and images, drag and drop, and a row of pending chips above the input. Send
  * waits for every upload, and a message of attachments alone may be sent.
- * Without the prop the composer is exactly the Help Chat's.
+ * Without the prop the composer is exactly the Help Chat's, which is text-only:
+ * help chats take no attachments (issue #367).
  */
 
 import { useState, useCallback, useEffect, useRef, type KeyboardEvent, type RefObject, type ClipboardEvent, type DragEvent } from 'react'

@@ -121,10 +121,10 @@ export const queryKeys = {
      */
     storytellerRound: (id: string) => ['chats', id, 'storytellerRound'] as const,
     /**
-     * The project a chat belongs to, as the wardrobe reads it to fold the
-     * project tier into a character's wardrobe. Deliberately not `detail(id)`:
-     * the realtime `chats` topic refetches `detail` on every message, and the
-     * wardrobe needs only the one field, once.
+     * The project a chat belongs to, as the left sidebar reads it to open the
+     * Atlas on the chat's project. Deliberately not `detail(id)`: the
+     * realtime `chats` topic refetches `detail` on every message, and the
+     * Atlas needs only the one field, once.
      */
     project: (id: string) => ['chats', id, 'project'] as const,
     /**
@@ -295,6 +295,13 @@ export const queryKeys = {
     byChat: (chatId: string) => ['tools', 'chat', chatId] as const,
     /** The same tools with their availability for one chat, no schemas (`?chatId=…`) — the tool settings dialog. */
     availability: (chatId: string) => ['tools', 'availability', chatId] as const,
+    /**
+     * The choices Run Tool offers for one tool's parameters, as one character
+     * would run it in one chat (`?action=run-tool-choices`). `deps` is the
+     * values of the fields some list depends on (the store a file list is for).
+     */
+    choices: (chatId: string, toolId: string, characterId: string | null, deps: string) =>
+      ['tools', 'choices', chatId, toolId, characterId, deps] as const,
   },
   customTools: {
     all: ['custom-tools'] as const,
@@ -334,6 +341,16 @@ export const queryKeys = {
       source
         ? (['custom-tools', 'file', source.mountPointId, source.path] as const)
         : (['custom-tools', 'file', 'new'] as const),
+  },
+  /**
+   * Tool loops with no stream of their own, as the log shows them
+   * (`GET /api/v1/system/agent-runs?scope=…`). Refreshed by the `agentRuns`
+   * realtime topic, scoped the same way.
+   */
+  agentRuns: {
+    all: ['agent-runs'] as const,
+    /** The runs under way in one scope: a chat id, or the Workbench. */
+    scope: (scope: string) => ['agent-runs', scope] as const,
   },
   /**
    * The Commonplace Book's settings-tab reads (`/api/v1/memories?action=…`):
@@ -411,6 +428,15 @@ export const queryKeys = {
     content: (id: string, path: string) => ['mount-points', 'store', id, 'content', path] as const,
     /** One `.docx` rendered for viewing (`GET …/[id]/files/<path>?action=render-html`). */
     rendered: (id: string, path: string) => ['mount-points', 'store', id, 'rendered', path] as const,
+    /** Files loose in the files directory, in no store (`GET …?action=stray-files`). */
+    strayFiles: () => ['mount-points', 'stray-files'] as const,
+    /**
+     * Documents matching a typed fragment, by file name and path (`GET
+     * …?action=search-files`) — the composer's `#` menu. The term is the third
+     * element; the menu reads it back to tell a list for the same query from a
+     * stale one.
+     */
+    fileSearch: (term: string, limit: number) => ['mount-points', 'file-search', term, limit] as const,
   },
   tags: {
     all: ['tags'] as const,
@@ -455,18 +481,28 @@ export const queryKeys = {
     /** Prefix of every `list(...)` key — invalidate after an item mutation. */
     lists: ['wardrobe', 'list'] as const,
     /**
-     * One wardrobe tier's collection read: a container (`scope:id`, see
-     * `wardrobeTierKey`) or a character's merged group tier. `includeArchived`
-     * is part of the key — the two are different server responses.
+     * One wardrobe container's own collection read, by
+     * `encodeWardrobeContainer` (`scope:id`). `includeArchived` is part of
+     * the key — the two are different server responses.
      */
-    list: (tierKey: string, filters: { includeArchived: boolean }) =>
-      ['wardrobe', 'list', tierKey, filters] as const,
+    list: (containerKey: string, filters: { includeArchived: boolean }) =>
+      ['wardrobe', 'list', containerKey, filters] as const,
+    /**
+     * A character's merged wardrobe (`?shared=true`), the pool the server
+     * builds: own > group > project > General. Under `lists`, so an item
+     * mutation's prefix invalidation and the `wardrobe` realtime topic
+     * refresh it with every other list.
+     */
+    pool: (
+      characterId: string,
+      filters: { projectId: string | null; chatId: string | null; includeArchived: boolean },
+    ) => ['wardrobe', 'list', 'pool', characterId, filters] as const,
     /**
      * Prefix of every `folders(...)` key — invalidate after any item write
      * (an item's folder may be new) and after every folder mutation.
      */
     folderLists: ['wardrobe', 'folders'] as const,
-    /** One wardrobe container's folder tree (`?action=folders`), by `wardrobeTierKey`. */
+    /** One wardrobe container's folder tree (`?action=folders`), by `encodeWardrobeContainer`. */
     folders: (tierKey: string) => ['wardrobe', 'folders', tierKey] as const,
     /**
      * One wardrobe container's own `Wardrobe/instructions.md`

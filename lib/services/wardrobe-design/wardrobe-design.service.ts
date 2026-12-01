@@ -37,10 +37,10 @@ import {
 import type { StreamController } from '@/lib/services/chat-message/tool-execution.service'
 import {
   buildOneShotToolInstructions,
+  encodeAgentResultEvent,
   runOneShotToolLoop,
 } from '@/lib/services/agent-loop/one-shot-loop'
 import { newWardrobeTurnContainers } from '@/lib/wardrobe/turn-containers'
-import { legacyFrameEncoder } from '@/lib/chat/stream-frames'
 import { BRAHMA_SQL_PROMPT } from '@/lib/brahma-console/brahma-sql-prompt'
 import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
 import type { WardrobeLocation } from '@/lib/wardrobe/location'
@@ -110,8 +110,8 @@ export const wardrobeDesignUsesTools = (reach: WardrobeDesignReach): boolean =>
   reach.stores || reach.webSearch || reach.webFetch
 
 /**
- * Run the design, streaming tool events to `controller` and ending with a
- * `done` event carrying the proposal, or an `error` event in Aurora's plain
+ * Run the design, streaming tool events to `controller` and ending with an
+ * `agentResult` frame carrying the proposal, or an `error` frame in Aurora's plain
  * voice. Never throws; an abort ends quietly (the client is gone).
  */
 export async function runWardrobeInstructionDesign(
@@ -120,8 +120,8 @@ export async function runWardrobeInstructionDesign(
   signal?: AbortSignal,
 ): Promise<void> {
   const { repos, userId, connectionProfile, apiKey, location, input } = opts
-  // This route's client reads the untagged-bag SSE shape, as the Scenario Builder's does.
-  const encoder = legacyFrameEncoder()
+  // Frames (`lib/chat/stream-frames.ts`), ending in `agentResult` or `error`.
+  const encoder = new TextEncoder()
   // Tools need a chat id only for scoping; nothing reads or writes a chat row with it.
   const chatId = randomUUID()
 
@@ -319,19 +319,7 @@ export async function runWardrobeInstructionDesign(
       toolsExecuted: result.toolsExecuted,
       usage: result.usage,
     })
-    controller.enqueue(
-      encoder.encode(
-        `data: ${JSON.stringify({
-          done: true,
-          proposal,
-          provider: connectionProfile.provider,
-          modelName: connectionProfile.modelName,
-          usage: result.usage,
-          toolsExecuted: result.toolsExecuted,
-          reach,
-        })}\n\n`,
-      ),
-    )
+    controller.enqueue(encodeAgentResultEvent(encoder, { proposal, reach }, connectionProfile, result))
   } catch (error) {
     if (signal?.aborted) {
       logger.debug('Wardrobe design aborted by the client (during a throw)', { chatId })

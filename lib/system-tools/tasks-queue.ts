@@ -15,6 +15,7 @@ import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { isHeldForNextTurn } from '@/lib/schemas/job.types';
+import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 import { startProcessor, stopProcessor, getProcessorStatus, wakeProcessor } from '@/lib/background-jobs/processor';
 import { getMaxConcurrentJobs, setMaxConcurrentJobs } from '@/lib/instance-settings';
 
@@ -89,6 +90,30 @@ function getJobTypeName(type: string): string {
   return typeNames[type] || type;
 }
 
+/**
+ * Sort jobs into the order they will run: PROCESSING first; then the jobs the
+ * claimer can take now, as it takes them (lane, then oldest); then the jobs
+ * not yet claimable (a retry in backoff, a held or paused job) by when they
+ * are scheduled.
+ */
+export function sortInClaimOrder(jobs: BackgroundJob[], now: string): void {
+  const group = (job: BackgroundJob): number => {
+    if (job.status === 'PROCESSING') return 0;
+    if (job.status !== 'PAUSED' && job.scheduledAt <= now) return 1;
+    return 2;
+  };
+  jobs.sort((a, b) => {
+    const ga = group(a);
+    const gb = group(b);
+    if (ga !== gb) return ga - gb;
+    if (ga === 1) {
+      if (b.priority !== a.priority) return b.priority - a.priority;
+      return a.createdAt.localeCompare(b.createdAt);
+    }
+    return a.scheduledAt.localeCompare(b.scheduledAt);
+  });
+}
+
 // ============================================================================
 // Handlers
 // ============================================================================
@@ -120,10 +145,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
     }
     const activeJobs = Array.from(jobMap.values());
 
-    activeJobs.sort((a, b) => {
-      if (b.priority !== a.priority) return b.priority - a.priority;
-      return new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime();
-    });
+    sortInClaimOrder(activeJobs, new Date().toISOString());
 
     // Build a character name cache for jobs that only have characterId
     const characterNameCache = new Map<string, string>();
@@ -162,6 +184,7 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         typeName: getJobTypeName(job.type),
         status: job.status,
         priority: job.priority,
+        lane: laneForPriority(job.priority),
         attempts: job.attempts,
         maxAttempts: job.maxAttempts,
         scheduledAt: job.scheduledAt,
@@ -185,7 +208,14 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         completed: stats.completed,
         dead: stats.dead,
         paused: stats.paused,
-        activeTotal: activeJobs.length,
+        // From the counts, not the job list: each status list is capped at
+        // 100 rows, so a backlog (the first-run embedding reindex) would
+        // otherwise read as 104 active while 177 are pending.
+        activeTotal:
+          stats.pending +
+          stats.processing +
+          stats.paused +
+          failedJobs.filter((j: BackgroundJob) => j.attempts < j.maxAttempts).length,
       },
       jobs: jobDetails,
       totalEstimatedTokens,

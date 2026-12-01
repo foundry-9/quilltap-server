@@ -93,7 +93,7 @@ export async function maybeEnqueueColdChunkReembed(
       entityId: chunk.id,
       chatId,
       profileId: defaultProfile.id,
-    });
+    }, { lane: 'backfill' });
     if (result.isNew) enqueued++;
   }
 

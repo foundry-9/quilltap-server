@@ -208,6 +208,15 @@ export function isMultiCharacterChat(participants: ChatParticipantBase[]): boole
 }
 
 /**
+ * Checks if a chat is a group chat: two or more LLM-controlled characters in
+ * the scene. Narrower than isMultiCharacterChat, which is true for any chat
+ * with one LLM character. Read by the "Group Chats Only" avatar display mode.
+ */
+export function isGroupChat(participants: ChatParticipantBase[]): boolean {
+  return getActiveLLMParticipants(participants).length >= 2;
+}
+
+/**
  * Checks if all participants are LLM-controlled (no user-controlled).
  * Used for all-LLM pause logic.
  */

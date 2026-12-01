@@ -138,6 +138,7 @@ async function holdRun(
     draw: baseline.draw,
     baseline,
     consults: consult ? [consult] : [],
+    callerParticipantId: 'seat-1',
   });
 }
 
@@ -195,6 +196,118 @@ describe('GET ?action=interventions', () => {
     expect(holds[0].eligible.fields).not.toContain('roll');
     expect(holds[0].eligible.fields).toContain('outcome');
     expect(holds[0].eligible.params).toEqual(['bonus']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The researched consult and the file effect, as the hold shows them
+// ---------------------------------------------------------------------------
+
+describe('a held run that files and may not have consulted', () => {
+  /** Draw 70 of 0..100: the first row wins and quotes the answer; row 1 reads nothing. */
+  const archiveDefinition = () =>
+    wagerDefinition({
+      name: 'archive',
+      llm: { research: 'chat', prompt: 'Speak of bonus {{params.bonus}}.', errorMessage: 'Only static.' },
+      outcomes: [
+        { when: { gte: 50 }, message: '{{llm}}', state: 'success' },
+        { when: true, message: 'ACCESS DENIED.', state: 'failure' },
+      ],
+      effects: [
+        {
+          when: { outcome: { eq: 'success' }, llm: { ok: true } },
+          file: { store: 'project', folder: 'Archive Answers', title: 'Bonus {{params.bonus}}', content: '{{llm}}' },
+        },
+      ],
+    });
+  const ANSWER: LlmConsultResult = { ok: true, output: 'Signed by three.', prompt: 'Speak of bonus 0.' };
+
+  it('shows a filing as it resolved: its store and folder, and the rendered title and content', async () => {
+    await holdRun('chat-1', archiveDefinition(), ANSWER);
+    const { holds } = await (await get('chat-1', 'interventions')).json();
+    expect(holds[0].baseline.run.effects).toEqual([
+      {
+        index: 0,
+        kind: 'file',
+        label: 'file → project: Archive Answers',
+        fired: true,
+        title: 'Bonus 0',
+        content: 'Signed by three.',
+      },
+    ]);
+  });
+
+  it('carries an edited answer through to what would be filed', async () => {
+    const { id } = await holdRun('chat-1', archiveDefinition(), ANSWER);
+    const res = await post('chat-1', 'intervention-preview', {
+      id,
+      overrides: { llmAnswer: { ok: true, output: 'Signed by two, in truth.' } },
+    });
+    const { preview } = await res.json();
+    expect(preview.run.effects[0]).toMatchObject({ kind: 'file', fired: true, content: 'Signed by two, in truth.' });
+  });
+
+  it('lets the operator stop a filing, or edit its title and content', async () => {
+    const { id } = await holdRun('chat-1', archiveDefinition(), ANSWER);
+    const stopped = await (
+      await post('chat-1', 'intervention-preview', { id, overrides: { effects: { '0': { mode: 'off' } } } })
+    ).json();
+    expect(stopped.preview.run.effects[0]).toMatchObject({ kind: 'file', fired: false });
+
+    const edited = await (
+      await post('chat-1', 'intervention-preview', {
+        id,
+        overrides: { effects: { '0': { mode: 'auto', title: 'The charter', content: 'Kept as typed.' } } },
+      })
+    ).json();
+    expect(edited.preview.run.effects[0]).toMatchObject({ title: 'The charter', content: 'Kept as typed.' });
+  });
+
+  it('says so when the run posed no consult, and falls back to the error line on a row that reads one', async () => {
+    // Forced onto the row that reads nothing: no consult was posed for it.
+    const definition = wagerDefinition({
+      name: 'archive',
+      roll: { min: 0, max: 40 },
+      llm: { prompt: 'Speak.', errorMessage: 'Only static.' },
+      outcomes: [
+        { when: { gte: 50 }, message: '{{llm}}', state: 'success' },
+        { when: true, message: 'ACCESS DENIED.', state: 'failure' },
+      ],
+    });
+    const { id } = await holdRun('chat-1', definition);
+    const { holds } = await (await get('chat-1', 'interventions')).json();
+    expect(holds[0].baseline.run.llmSkipped).toBe(true);
+    expect(holds[0].baseline.run).not.toHaveProperty('llm');
+    expect(holds[0].consults).toEqual([]);
+    expect(holds[0].baseline.promptNow).toBe('Speak.');
+
+    const moved = await (await post('chat-1', 'intervention-preview', { id, overrides: { outcomeIndex: 0 } })).json();
+    expect(moved.preview.run.message).toBe('Only static.');
+  });
+
+  it('counts a Re-ask on a run that posed no consult as a Re-ask, not as the original', async () => {
+    jest.mocked(buildCustomToolLlmInvoker).mockReturnValue(
+      (async () => ({ ok: true, output: 'Now it speaks.' })) as never
+    );
+    const definition = wagerDefinition({
+      name: 'archive',
+      roll: { min: 0, max: 40 },
+      llm: { prompt: 'Speak.', errorMessage: 'Only static.' },
+      outcomes: [
+        { when: { gte: 50 }, message: '{{llm}}', state: 'success' },
+        { when: true, message: 'ACCESS DENIED.', state: 'failure' },
+      ],
+    });
+    const { id, decision } = await holdRun('chat-1', definition);
+    const reask = await (
+      await post('chat-1', 'intervention-reask', { id, overrides: { outcomeIndex: 0 } })
+    ).json();
+    expect(reask.preview.run.message).toBe('Now it speaks.');
+    expect(reask.consults).toHaveLength(1);
+
+    await post('chat-1', 'intervention-resolve', { id, decision: { kind: 'deal', overrides: { outcomeIndex: 0 } } });
+    const answer = await decision;
+    expect(answer).toMatchObject({ kind: 'deal', reasks: 1 });
   });
 });
 
@@ -280,7 +393,16 @@ describe('POST ?action=intervention-reask', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
 
-    expect(buildCustomToolLlmInvoker).toHaveBeenCalledWith({ userId: 'user-1', chatId: 'chat-1' });
+    // Posed the way the run's own consult was: the same seat and character,
+    // so a researched consult reads the same conversation and the same stores.
+    expect(buildCustomToolLlmInvoker).toHaveBeenCalledWith({
+      userId: 'user-1',
+      chatId: 'chat-1',
+      characterId: null,
+      callerParticipantId: 'seat-1',
+      invokedBy: 'llm',
+      tool: { name: 'oracle', title: 'Oracle' },
+    });
     // The prompt is the one rendered under the overrides, not the stale one.
     expect(invoke).toHaveBeenCalledTimes(1);
     expect((invoke.mock.calls[0] as unknown as [string])[0]).toBe('Bonus is 3. Answer.');

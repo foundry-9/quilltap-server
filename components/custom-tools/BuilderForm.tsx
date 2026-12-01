@@ -71,6 +71,35 @@ function coerceIdentifier(text: string): string {
     .slice(0, 64)
 }
 
+/** The research choice under the Consult toggle, with each option's helper line. */
+const RESEARCH_OPTIONS: ReadonlyArray<{ value: ToolDraft['llmResearch']; label: string; helper: string }> = [
+  {
+    value: 'none',
+    label: 'No research',
+    helper: 'One question to the utility model, with nothing but the prompt to go on. Quick, cheap, and none the wiser.',
+  },
+  {
+    value: 'chat',
+    label: 'This chat’s stores',
+    helper:
+      'The answer is researched in the document stores the character who ran the tool can already read, and not a shelf further.',
+  },
+  {
+    value: 'instance',
+    label: 'The whole instance',
+    helper: 'The answer is researched across everything in the instance.',
+  },
+]
+
+/** Said of every researched consult, whichever reach. */
+const RESEARCHED_CONSULT_NOTE =
+  'A researched consult reads the conversation it is run from, runs on the Brahma inline model, and may take some minutes about it.'
+
+/** The plain warning the instance reach carries. */
+const INSTANCE_RESEARCH_WARNING =
+  'Warning: the answer may draw on anything in this instance — every vault, every other conversation, ' +
+  'concealed documents included — and it will be posted into the scene.'
+
 export function BuilderForm({ draft, issues, onChange, disabled = false }: Readonly<BuilderFormProps>) {
   /** While true, editing the title keeps regenerating the name slug (§4.1). */
   const [nameTracksTitle, setNameTracksTitle] = useState(draft.name === '')
@@ -578,7 +607,7 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
           </h2>
           <SegmentedRadioGroup
             ariaLabel="Roll form"
-            className="flex rounded overflow-hidden border"
+            className="flex rounded overflow-hidden border qt-border-default"
             options={[
               { value: 'range', label: 'Range' },
               { value: 'dice', label: 'Dice' },
@@ -719,6 +748,30 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
         {draft.llmEnabled ? (
           <div className="space-y-3">
             <div>
+              <span className="qt-label">
+                Research
+              </span>
+              <SegmentedRadioGroup
+                ariaLabel="Research"
+                className="flex rounded overflow-hidden border qt-border-default w-fit"
+                options={RESEARCH_OPTIONS.map(({ value, label, helper }) => ({ value, label, title: helper }))}
+                value={draft.llmResearch}
+                onSelect={(llmResearch) => update({ llmResearch })}
+                disabled={disabled}
+                optionClassName={segmentedButtonClass('sm')}
+              />
+              <p className="qt-hint mt-1">
+                {RESEARCH_OPTIONS.find((option) => option.value === draft.llmResearch)?.helper}
+                {draft.llmResearch !== 'none' && ` ${RESEARCHED_CONSULT_NOTE}`}
+              </p>
+              {draft.llmResearch === 'instance' && (
+                <p className="qt-alert-warning text-xs mt-2" role="note">
+                  {INSTANCE_RESEARCH_WARNING}
+                </p>
+              )}
+            </div>
+
+            <div>
               <div className="flex items-center gap-2">
                 <label htmlFor="wb-llm-prompt" className="qt-label">
                   The question
@@ -737,7 +790,9 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
               />
               <p className={llmError('prompt') ? 'text-xs qt-text-destructive mt-1' : 'qt-hint'}>
                 {llmError('prompt') ??
-                  'Posed to the instance’s cheap utility model after the roll, before the outcome table. ' +
+                  (draft.llmResearch === 'none'
+                    ? 'Posed to the instance’s cheap utility model after the roll, before the outcome table. '
+                    : 'Handed to the researcher after the roll, before the outcome table, with the conversation beside it. ') +
                     'Takes {{value}}, {{roll}}, {{dice}}, {{params.name}}, and {{metadata.key}}. ' +
                     'Ask for the answer shape the table means to test — a bare word, a number, a sentence.'}
               </p>

@@ -369,7 +369,7 @@ export interface BuildToolsOptions extends InventoryToolFlags {
   sqlAccess?: boolean;
 
   /**
-   * The research kit (docs/developer/features/research-kit.md §5.2):
+   * The research kit (docs/developer/features/complete/research-kit.md §5.2):
    * `'documents'` offers `find_documents` and `list_documents`; `'full'` adds
    * the record lookups (`lookup_character`, `lookup_memories`,
    * `lookup_messages`, `read_messages`, `lookup_conversations`,

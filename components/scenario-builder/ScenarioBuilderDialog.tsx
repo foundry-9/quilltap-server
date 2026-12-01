@@ -79,6 +79,14 @@ export function describeHostActivity(call: Pick<AgentStreamToolCall, 'name' | 'a
       return `Reading ${str('url') || 'a page from the wider world'}`
     case 'search':
       return `Leafing through the stores for ${quoted('query')}`
+    case 'find_documents':
+      return str('text')
+        ? `Asking after documents about ${quoted('text')}`
+        : str('name')
+          ? `Asking after a document named ${quoted('name')}`
+          : 'Asking after the documents on hand'
+    case 'list_documents':
+      return `Surveying the shelves${str('folder') ? ` of ${str('folder')}` : str('store') ? ` of ${str('store')}` : ''}`
     case 'doc_read_file':
       return `Opening ${str('path') || str('uri') || 'a document'}`
     case 'doc_grep':

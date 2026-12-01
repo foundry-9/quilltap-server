@@ -49,6 +49,9 @@ const USAGE_AGGREGATE_COLUMNS = `
          AVG(CASE WHEN "durationMs" IS NOT NULL AND "durationMs" > 0 THEN "durationMs" END) AS avgDurationMs,
          SUM(CASE WHEN json_extract(qt_text("response"), '$.error') IS NOT NULL THEN 1 ELSE 0 END) AS failures`;
 
+/** How many of a route's newest rows are decoded when looking for native-tool requests. */
+const NATIVE_TOOL_SCAN_ROWS = 300;
+
 /** The attribution keys a per-profile roll-up can group by. */
 type ProfileGroupBy = 'connectionProfileId' | 'imageProfileId' | 'providerModel';
 
@@ -480,14 +483,16 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Get total token usage for a user since a given timestamp.
+   * Get total token usage across every autonomous-room run since a given
+   * timestamp: the rows tagged with an `autonomousRunId`. Ordinary chats,
+   * the Console, memory extraction and other untagged calls are not counted.
    *
-   * Used by the autonomous-room daily user-token budget check (4.6 Private
+   * Used by the autonomous-room daily token budget check (4.6 Private
    * Character Rooms) — the rollover boundary is instance-local midnight, so
    * the caller computes the ISO timestamp for that boundary and passes it
    * here. Returns zeroed totals when no logs match.
    */
-  async getTotalTokenUsageSince(
+  async getAutonomousTokenUsageSince(
     userId: string,
     sinceTimestamp: string,
   ): Promise<{ promptTokens: number; completionTokens: number; totalTokens: number }> {
@@ -497,6 +502,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         const filter: TypedQueryFilter<LLMLog> = {
           userId,
           usage: { $exists: true },
+          autonomousRunId: { $exists: true },
           createdAt: { $gte: sinceTimestamp },
         };
 
@@ -515,7 +521,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         }
         return { promptTokens: totalPromptTokens, completionTokens: totalCompletionTokens, totalTokens };
       },
-      'Error getting total token usage since timestamp',
+      'Error getting autonomous-room token usage since timestamp',
       { userId, sinceTimestamp },
       { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
     );
@@ -578,6 +584,71 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       'Error getting total token usage for autonomous run',
       { autonomousRunId, includeCacheHits },
       { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+    );
+  }
+
+  /**
+   * One autonomous-room run's token usage, grouped by provider and model, with
+   * prompt-cache reads and writes kept apart so each can be priced at its own
+   * rate. The input to the run's spend estimate (`estimateRunSpendUSD`).
+   *
+   * Follows `accountLLMCall`'s convention: `usage.promptTokens` already has
+   * cache reads stripped by the provider plugins, and cache writes are part of
+   * it, so they are moved out of the uncached prompt count here.
+   */
+  async getUsageByModelForRun(
+    autonomousRunId: string,
+  ): Promise<Array<{
+    provider: string;
+    modelName: string;
+    promptTokens: number;
+    completionTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  }>> {
+    return this.safeQuery(
+      async () => {
+        const filter: TypedQueryFilter<LLMLog> = {
+          autonomousRunId,
+          usage: { $exists: true },
+        };
+        const logs = await this.findByFilter(filter);
+
+        const byModel = new Map<string, {
+          provider: string;
+          modelName: string;
+          promptTokens: number;
+          completionTokens: number;
+          cacheReadTokens: number;
+          cacheWriteTokens: number;
+        }>();
+        for (const log of logs) {
+          if (!log.usage) continue;
+          const key = `${log.provider}\u0000${log.modelName}`;
+          let tally = byModel.get(key);
+          if (!tally) {
+            tally = {
+              provider: log.provider,
+              modelName: log.modelName,
+              promptTokens: 0,
+              completionTokens: 0,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+            };
+            byModel.set(key, tally);
+          }
+          const reportedPrompt = Math.max(0, log.usage.promptTokens || 0);
+          const cacheWrite = Math.min(Math.max(0, log.cacheUsage?.cacheCreationInputTokens || 0), reportedPrompt);
+          tally.promptTokens += reportedPrompt - cacheWrite;
+          tally.completionTokens += Math.max(0, log.usage.completionTokens || 0);
+          tally.cacheReadTokens += Math.max(0, log.cacheUsage?.cacheReadInputTokens || 0);
+          tally.cacheWriteTokens += cacheWrite;
+        }
+        return [...byModel.values()];
+      },
+      'Error getting per-model usage for autonomous run',
+      { autonomousRunId },
+      []
     );
   }
 
@@ -711,6 +782,81 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     return rows.some(r => r.name === 'connectionProfileId');
   }
 
+  /**
+   * The most recent requests that sent native tools, from the given
+   * connection profiles, reduced to what decides whether the call worked
+   * (`lib/llm/tool-reliability.ts`).
+   *
+   * Bounded twice so a route with a long history costs little: the newest
+   * {@link NATIVE_TOOL_SCAN_ROWS} rows of those profiles are taken on the
+   * uncompressed columns first, and only they are decoded to test
+   * `toolCount`; only the native requests among them have their response
+   * decoded, once each (the CTEs are materialized so no column is decoded
+   * twice).
+   */
+  async findRecentNativeToolSamples(
+    profileIds: readonly string[],
+    limit: number,
+  ): Promise<NativeToolSampleRow[]> {
+    if (profileIds.length === 0) return [];
+    const placeholders = profileIds.map(() => '?').join(', ');
+    const rows = this.aggregate<{
+      toolCount: number | null;
+      toolCalls: string | null;
+      finishReason: string | null;
+      error: string | null;
+      content: string | null;
+    }>(
+      `WITH recent AS MATERIALIZED (
+         SELECT "request", "response", "createdAt"
+         FROM "llm_logs"
+         WHERE "connectionProfileId" IN (${placeholders})
+         ORDER BY "createdAt" DESC
+         LIMIT ?
+       ),
+       decoded AS MATERIALIZED (
+         SELECT json_extract(qt_text("request"), '$.toolCount') AS toolCount,
+                "response", "createdAt"
+         FROM recent
+       ),
+       native AS MATERIALIZED (
+         SELECT toolCount, qt_text("response") AS response
+         FROM decoded
+         WHERE toolCount > 0
+         ORDER BY "createdAt" DESC
+         LIMIT ?
+       )
+       SELECT toolCount,
+              json_extract(response, '$.toolCalls')    AS toolCalls,
+              json_extract(response, '$.finishReason') AS finishReason,
+              json_extract(response, '$.error')        AS error,
+              json_extract(response, '$.content')      AS content
+       FROM native`,
+      [...profileIds, NATIVE_TOOL_SCAN_ROWS, limit],
+      'llm-logs.findRecentNativeToolSamples',
+      [],
+    );
+    logger.debug('[LLMLogs] Native tool samples read', { profiles: profileIds.length, rows: rows.length });
+    return rows.map(row => {
+      let toolCalls: Array<{ name: string }> | undefined;
+      if (row.toolCalls) {
+        try {
+          const parsed = JSON.parse(row.toolCalls);
+          if (Array.isArray(parsed)) toolCalls = parsed;
+        } catch {
+          // A row whose toolCalls is not JSON counts as not recorded.
+        }
+      }
+      return {
+        toolCount: Number(row.toolCount) || 0,
+        toolCalls,
+        finishReason: row.finishReason,
+        error: row.error,
+        content: row.content,
+      };
+    });
+  }
+
   /** Per-`type` request counts, token totals and measured-latency averages. */
   async getStatsByType(userId: string): Promise<LLMLogTypeStatsRow[]> {
     return this.aggregate<LLMLogTypeStatsRow>(
@@ -832,6 +978,16 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       [],
     );
   }
+}
+
+/** One row of {@link LLMLogsRepository.findRecentNativeToolSamples}. */
+export interface NativeToolSampleRow {
+  toolCount: number;
+  /** Undefined when the row did not record its parsed calls */
+  toolCalls?: Array<{ name: string }>;
+  finishReason: string | null;
+  error: string | null;
+  content: string | null;
 }
 
 /** One row of {@link LLMLogsRepository.getStatsByType}. */

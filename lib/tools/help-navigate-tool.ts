@@ -11,10 +11,8 @@ import type { ToolEffectSpec } from './effect-types';
 import { z } from 'zod'
 import { zodToOpenAISchema } from './zod-to-openai-schema'
 
-/**
- * Allowed URL path prefixes for navigation (security: prevent navigating to arbitrary URLs)
- */
-const ALLOWED_PATH_PREFIXES = [
+/** The routes `help_navigate` may open; anything else is refused. */
+export const ALLOWED_PATH_PREFIXES = [
   '/settings',
   '/aurora',
   '/salon',

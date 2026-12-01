@@ -322,7 +322,7 @@ export const GET = createContextHandler(async (req, context) => {
         // handler upgrades to an in-chat open when a Salon is focused.
         const url =
           `/workspace?open=document-standalone&scope=document_store` +
-          `&mountPoint=${encodeURIComponent(doc.mountPointRef)}` +
+          `&mountPoint=${encodeURIComponent(doc.mountPointId)}` +
           `&filePath=${encodeURIComponent(doc.relativePath)}`;
 
         allResults.push({
@@ -338,7 +338,6 @@ export const GET = createContextHandler(async (req, context) => {
           updatedAt: doc.updatedAt,
           mountPointId: doc.mountPointId,
           mountPointName: doc.mountPointName,
-          mountPointRef: doc.mountPointRef,
           storeType: doc.storeType,
           relativePath: doc.relativePath,
         });
@@ -353,6 +352,26 @@ export const GET = createContextHandler(async (req, context) => {
         t.name.toLowerCase().includes(lowerQuery)
       );
 
+      // How many characters and chats carry each matching tag. Characters are
+      // always loaded above; chats only when a chat or message search asked
+      // for them, so a tags-only search loads them here.
+      const usageByTag = new Map<string, number>();
+      if (matchingTags.length > 0) {
+        const taggedChats = needChats
+          ? chats
+          : (await repos.chats.findByUserId(user.id)).filter(c => isListedInGlobalSearch(c.chatType));
+        for (const tagged of [...characters, ...taggedChats]) {
+          for (const tagId of new Set(tagged.tags ?? [])) {
+            usageByTag.set(tagId, (usageByTag.get(tagId) ?? 0) + 1);
+          }
+        }
+        logger.debug('[Search v1] Counted tag usage', {
+          matchingTags: matchingTags.length,
+          characters: characters.length,
+          chats: taggedChats.length,
+        });
+      }
+
       for (const tag of matchingTags) {
         allResults.push({
           id: tag.id,
@@ -361,11 +380,13 @@ export const GET = createContextHandler(async (req, context) => {
           matchedField: 'name',
           matchedValue: tag.name,
           snippet: tag.name,
-          url: `/gallery?tag=${encodeURIComponent(tag.name)}`,
+          // There is no page that lists what carries a tag; the tag's own
+          // settings card is the one place a tag has.
+          url: '/settings?section=tags',
           matchPriority: getMatchPriority(tag.name, query),
           createdAt: tag.createdAt || new Date().toISOString(),
           updatedAt: tag.updatedAt || new Date().toISOString(),
-          usageCount: 0, // Tag usage count not tracked in current schema
+          usageCount: usageByTag.get(tag.id) ?? 0,
           quickHide: tag.quickHide || false,
         });
         typesFound.add('tags');

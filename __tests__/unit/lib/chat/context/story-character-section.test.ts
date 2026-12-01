@@ -1,6 +1,6 @@
 /**
  * The story-character section in the system prompt
- * (docs/developer/features/roleplay-character-latitude.md §5.1).
+ * (docs/developer/features/complete/roleplay-character-latitude.md §5.1).
  *
  * Load-bearing, and tested here:
  *  - **Only a roleplay character hears it.** An assistant's builder returns ''

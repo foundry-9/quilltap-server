@@ -1,10 +1,11 @@
 /**
  * @fileoverview Tool definition for the research kit's `lookup_conversations`
- * (docs/developer/features/research-kit.md §5.5). Finds conversations, not
+ * (docs/developer/features/complete/research-kit.md §5.5). Finds conversations, not
  * lines: by words in the title or summary, who took part and when — or one
  * conversation in full (its summary and an outline).
  *
- * Per the CLAUDE.md tool chokepoint rule, the Zod schema is the single source
+ * Per the tool chokepoint rule (docs/developer/rules/tools-and-consoles.md),
+ * the Zod schema is the single source
  * of truth: `parameters` is derived via `zodToOpenAISchema(...)` and
  * `validateLookupConversationsInput` is a one-line `safeParse(...).success`
  * delegate. The logic lives in `lib/research/records.ts`. Operator surface only.

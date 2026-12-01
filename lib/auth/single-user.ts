@@ -129,7 +129,6 @@ export async function getOrCreateSingleUser(): Promise<User> {
         strategy: 'PROVIDER_CHEAPEST',
         fallbackToLocal: true,
         allowCheapFallback: false,
-        embeddingProvider: 'OPENAI',
       },
     });
 

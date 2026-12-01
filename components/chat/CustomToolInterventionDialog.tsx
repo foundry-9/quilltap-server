@@ -28,6 +28,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { showErrorToast } from '@/lib/toast'
 import { COMPARATOR_LABELS } from '@/components/custom-tools/comparator-labels'
 import {
@@ -101,6 +102,10 @@ function literalFrom(text: string): number | string | boolean {
   const n = Number(text)
   return text.trim() !== '' && Number.isFinite(n) ? n : text
 }
+
+/** Said when the run posed no consult because nothing in it reads the answer. */
+const CONSULT_NOT_POSED =
+  'No question was put to the oracle — nothing in this run reads its answer. Re-ask will put it.'
 
 /** Drop a key from the overrides — the reset control. */
 function unpin<K extends keyof InterventionOverrides>(overrides: InterventionOverrides, key: K): InterventionOverrides {
@@ -217,6 +222,8 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
   const busy = resolveMutation.isPending
   const run = preview.run
   const dealt = hold.baseline.run
+  // A table-first run whose outcome reads no answer poses no consult (§2.9).
+  const consultNotPosed = Boolean(run.llmSkipped) && !run.llm && overrides.llmAnswer === undefined
   const pin = (patch: InterventionOverrides) => setOverrides((prev) => ({ ...prev, ...patch }))
   const reset = (key: keyof InterventionOverrides) => setOverrides((prev) => unpin(prev, key))
 
@@ -292,6 +299,8 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
           will know you touched the deck.
           {waiting > 0 && <span className="qt-intervention-queue"> {waiting} more waiting.</span>}
         </p>
+        {/* A re-asked oracle that researches can be minutes about it: show its work. */}
+        {reaskMutation.isPending && <AgentRunLog scope={chatId} />}
 
         {hold.eligible.params.length > 0 && (
           <ParamsSection hold={hold} run={run} dealt={dealt} overrides={overrides} pin={pin} reset={reset} clamped={preview.clampedParams} />
@@ -395,7 +404,11 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
               >
                 {reaskMutation.isPending ? 'Asking…' : 'Re-ask'}
               </button>
-              {preview.staleAnswer && <span className="qt-intervention-note">This answer was given to a different question.</span>}
+              {consultNotPosed ? (
+                <span className="qt-intervention-note">{CONSULT_NOT_POSED}</span>
+              ) : (
+                preview.staleAnswer && <span className="qt-intervention-note">This answer was given to a different question.</span>
+              )}
             </div>
           </Section>
         )}
@@ -437,7 +450,9 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
               >
                 {reaskMutation.isPending ? 'Asking…' : 'Re-ask'}
               </button>
-              {preview.staleAnswer ? (
+              {consultNotPosed ? (
+                <span className="qt-intervention-note">{CONSULT_NOT_POSED}</span>
+              ) : preview.staleAnswer ? (
                 <span className="qt-intervention-note">
                   Your changes have altered what the oracle would be asked; its answer was given to a different question.
                 </span>
@@ -691,6 +706,23 @@ function EffectsSection({ effects, overrides, setOverrides }: Readonly<EffectsSe
                   value={pinned?.log ?? effect.log ?? ''}
                   onChange={(e) => patch({ log: e.target.value })}
                 />
+              )}
+              {effect.fired && effect.kind === 'file' && (
+                <>
+                  <input
+                    aria-label={`Effect ${effect.index + 1} filing title`}
+                    className="qt-input w-full mt-1 text-xs"
+                    value={pinned?.title ?? effect.title ?? ''}
+                    onChange={(e) => patch({ title: e.target.value })}
+                  />
+                  <textarea
+                    aria-label={`Effect ${effect.index + 1} filing content`}
+                    className="qt-textarea w-full mt-1 text-xs"
+                    rows={4}
+                    value={pinned?.content ?? effect.content ?? ''}
+                    onChange={(e) => patch({ content: e.target.value })}
+                  />
+                </>
               )}
             </li>
           )

@@ -54,6 +54,16 @@ export function isTriggerOpenerContext(ch: string): boolean {
 }
 
 /**
+ * True when `ch` may sit immediately before `config.opener` — the profile-aware
+ * form of `isTriggerOpenerContext`. The adapter uses it for the glued-run check
+ * so the two answers cannot drift.
+ */
+export function openerContextAllows(ch: string, config: TriggerConfig): boolean {
+  if (config.openerContext === 'anything-but-opener') return ch !== config.opener;
+  return isTriggerOpenerContext(ch);
+}
+
+/**
  * Find the active trigger in `textBefore` — the text of the current run up to
  * the cursor. Returns null when there is nothing to act on.
  *
@@ -88,9 +98,10 @@ export function findTrigger(textBefore: string, config: TriggerConfig): TriggerM
   if (query.length < config.minQueryLength || query.length > config.maxQueryLength) return null;
   if (config.queryStartPattern && !config.queryStartPattern.test(query[0])) return null;
 
-  // The opener must open a word: run start, whitespace, or an opening bracket or
-  // quote. This is what stops `http://`, `10:30` and every Windows path.
-  if (start > 0 && !isTriggerOpenerContext(textBefore[start - 1])) return null;
+  // By default the opener must open a word: run start, whitespace, or an opening
+  // bracket or quote. This is what stops `http://` and `10:30`. A profile may
+  // loosen it (`openerContext`) — Unicode does, so `0\deg` opens.
+  if (start > 0 && !openerContextAllows(textBefore[start - 1], config)) return null;
 
   return { start, end, query: config.lowercaseQuery ? query.toLowerCase() : query, closed };
 }

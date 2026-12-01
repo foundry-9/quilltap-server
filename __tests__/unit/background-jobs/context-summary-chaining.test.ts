@@ -45,7 +45,7 @@ const buildJob = (overrides: Record<string, unknown> = {}) => ({
     forceRegenerate: false,
     ...overrides,
   },
-  priority: 0,
+  priority: 400,
   attempts: 0,
   maxAttempts: 3,
   lastError: null,
@@ -137,7 +137,7 @@ describe('Context Summary → Danger Classification Chaining', () => {
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
       'user-1',
       { chatId: 'chat-1', connectionProfileId: 'profile-1' },
-      { priority: -2 }
+      { lane: 'foreground' }
     );
   });
 
@@ -184,13 +184,13 @@ describe('Context Summary → Danger Classification Chaining', () => {
     expect(mockGenerateContextSummary).toHaveBeenCalled();
   });
 
-  it('uses priority -2 for chained jobs', async () => {
-    await handleContextSummary(buildJob());
+  it("chains in the summary job's own lane: a scan's summary classifies in backfill", async () => {
+    await handleContextSummary({ ...buildJob(), priority: 100 });
 
     expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      { priority: -2 }
+      { lane: 'backfill' }
     );
   });
 });

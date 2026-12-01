@@ -4,11 +4,17 @@
  *
  * A definition with an `llm` block wants a generated answer folded into its
  * outcome table. This module is the one place that turns that want into an
- * actual provider call: it resolves the instance's cheap-LLM selection (the
- * same machinery titling and memory extraction ride), reroutes to the
- * uncensored profile when the chat is flagged dangerous, poses the rendered
- * prompt as a single user message with no framing of ours — the author's
- * prompt is the whole conversation — and hands back the raw answer.
+ * actual provider call, and it does so one of two ways, by the block's mode:
+ *
+ * - **The plain consult** (no `research`): it resolves the instance's
+ *   cheap-LLM selection (the same machinery titling and memory extraction
+ *   ride), reroutes to the uncensored profile when the chat is flagged
+ *   dangerous, poses the rendered prompt as a single user message with no
+ *   framing of ours — the author's prompt is the whole conversation — and
+ *   hands back the raw answer.
+ * - **The researched consult** (`research: "chat" | "instance"`): it hands the
+ *   consult to `researchConsult` (`./llm-research`), a read-only research loop
+ *   on Brahma's inline model, with its own framing and its own wall clock.
  *
  * Failure semantics live one level up, in `resolveLlmConsult`
  * (`./custom-tools`): whatever goes wrong here becomes `{ ok: false, reason }`,
@@ -27,6 +33,7 @@ import { buildCheapLLMConfig, getCheapLLMProvider, resolveUncensoredCheapLLMSele
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
+import { logger } from '@/lib/logger';
 import { MAX_LLM_OUTPUT_LENGTH } from './custom-tool.types';
 import type { LlmInvokeOptions, LlmInvoker, LlmInvokeResult } from './custom-tools';
 
@@ -45,10 +52,19 @@ export interface CustomToolConsultContext {
   userId: string;
   /**
    * The chat the run belongs to — drives Concierge rerouting and log
-   * attribution. Null for Pascal's Workbench, whose bench runs belong to no
+   * attribution, and gives a researched consult its conversation and its
+   * `chat` reach. Null for Pascal's Workbench, whose bench runs belong to no
    * room and are never rerouted.
    */
   chatId?: string | null;
+  /** The rolling character: whose reach a `chat`-reach consult researches in. Null for a run nobody made. */
+  characterId?: string | null;
+  /** The seat that ran the tool: whose view of the conversation a researched consult reads. */
+  callerParticipantId?: string | null;
+  /** How the run was reached. A researched consult is told. */
+  invokedBy?: 'llm' | 'user' | 'trigger';
+  /** The tool consulting, for a researched consult's request and the logs. */
+  tool?: { name: string; title?: string };
 }
 
 /**
@@ -122,11 +138,32 @@ async function consult(
 /**
  * Build the invoker an entrance hands to `executeCustomTool`. One invoker per
  * run context; each invocation resolves settings and profiles fresh, so a
- * cheap-model change is live on the very next roll.
+ * model change is live on the very next roll. Dispatches on the mode the core
+ * passes: a `research` reach goes to the research loop, which keeps its own
+ * wall clock; anything else is the plain consult.
  */
 export function buildCustomToolLlmInvoker(context: CustomToolConsultContext): LlmInvoker {
   return async (prompt: string, options?: LlmInvokeOptions): Promise<LlmInvokeResult> => {
+    const research = options?.research;
+    logger.debug('Custom tool consult dispatched', {
+      context: CONTEXT,
+      chatId: context.chatId ?? null,
+      tool: context.tool?.name ?? null,
+      mode: research ? 'research' : 'plain',
+      reach: research ?? null,
+    });
     try {
+      if (research) {
+        // Loaded on demand, never at module load: the research loop imports
+        // the tool index (`@/lib/tools`), which imports this module through
+        // the run service — a static import here would close that cycle and
+        // leave the index half-initialised for whichever side loaded second.
+        const { researchConsult } = await import('./llm-research');
+        return await researchConsult(context, prompt, {
+          maxOutputChars: options?.maxOutputChars ?? MAX_LLM_OUTPUT_LENGTH,
+          research,
+        });
+      }
       // The reason reaches the author's `errorMessage` path, so it is phrased
       // for a person reading a failed roll — seconds, not milliseconds.
       return await withTimeout(
