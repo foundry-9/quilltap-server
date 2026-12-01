@@ -9,6 +9,10 @@
 - Four inputs added since 4.14.1 colored themselves with raw `accent-[var(--color-primary)]`. They now use the token-driven `qt-checkbox` / `qt-radio` hooks, so themes control their fill, border, size and focus ring: `components/characters/CanDrawDiagramsToggle.tsx`, `components/wardrobe/CanChooseOutfitToggle.tsx`, `components/wardrobe/outfit-selector.tsx` (radio), `components/chat/MergeConversationModal.tsx`.
 - The bordered segmented groups in Pascal's Workbench (`WorkbenchEditor.tsx`, `BuilderForm.tsx`, `GateSection.tsx`, `ProvingBench.tsx`) now name `qt-border-default` instead of relying on the global border-color fallback.
 
+#### Tests: backup restore keeps the 4.15 data-model additions
+
+- Release checklist 11 (backup/restore completeness). No gaps found: the backup dumps whole rows and the restore spreads them, so every new column rides along. Added a "4.15 data-model additions" block to `__tests__/unit/lib/backup/restore-field-fidelity.test.ts` pinning the connection-profile usage ledgers (and an older archive's single total mapped into the chat ledger), `chats.totalCacheReadTokens` / `totalCacheWriteTokens` / `runSpendUSD`, and `chat_settings.timezone` / `composerDocReferences`. `doc_mount_points.formerNames` was already covered by `mount-index-coercion.test.ts`.
+
 #### Dead code sweep (release checklist 6)
 
 - Removed exports with no production caller: `navGroupForTabKind` and `navGroupOfItem` (`lib/navigation/registry.ts`), `isDirectlyUnderBrahma` (`lib/brahma-console/attachments.ts`), `WIZARD_REASONING_HEADROOM` (`lib/services/character-wizard.service.ts`; it was an alias of `REASONING_HEADROOM_TOKENS`), `RESEARCH_DOCUMENT_TOOL_NAMES` / `RESEARCH_RECORD_TOOL_NAMES` / `RESEARCH_KIT_TOOL_NAMES` (`lib/tools/handlers/research-kit-handler.ts`), and the unused type aliases `DraftSaver`, `BuiltinCharacterName` and `ItemImages`. Their tests now compute the same values locally, so no assertion was dropped.
