@@ -409,12 +409,28 @@ export function tagFrame<F extends StreamFrame>(frame: F, participantId: string)
 // Encoding
 // ---------------------------------------------------------------------------
 
-/** Which seat (if any) an encoder tags its frames with. */
+/** Which seat (if any) an encoder tags its frames with, and who else is handed them. */
 interface EncoderProfile {
   seat?: string
+  /** Handed every frame this encoder writes, as a frame, before it is encoded. */
+  observe?: (frame: StreamFrame) => void
 }
 
 const ENCODER_PROFILES = new WeakMap<TextEncoder, EncoderProfile>()
+
+/**
+ * An encoder whose frames are also handed, as frames, to `observe`. A tool
+ * loop with no stream of its own (a Carina answerer, a custom tool's
+ * researched consult) writes through one so its work can be logged
+ * (`lib/agent-runs/registry.ts`): the observer sees each frame before it is
+ * encoded, so nothing re-reads bytes. An observer that throws is logged and
+ * ignored — a log never sinks the run it describes.
+ */
+export function observedFrameEncoder(observe: (frame: StreamFrame) => void): TextEncoder {
+  const encoder = new TextEncoder()
+  ENCODER_PROFILES.set(encoder, { observe })
+  return encoder
+}
 
 /**
  * An encoder whose frames are tagged with a concurrent Storyteller seat. Every
@@ -444,6 +460,16 @@ export function encodeFrame(encoder: TextEncoder, frame: StreamFrame): Uint8Arra
       logger.error('[StreamFrames] Malformed frame emitted', {
         kind: (tagged as { kind?: unknown }).kind,
         issues: checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+      })
+    }
+  }
+  if (profile?.observe) {
+    try {
+      profile.observe(tagged)
+    } catch (error) {
+      logger.warn('[StreamFrames] A frame observer threw; the frame is still sent', {
+        kind: tagged.kind,
+        error: error instanceof Error ? error.message : String(error),
       })
     }
   }

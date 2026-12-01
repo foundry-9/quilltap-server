@@ -3,8 +3,6 @@
  * needs "one request → tools → one answer" with nothing written to a chat.
  *
  * Callers:
- *  - `runBrahmaQuery` (`lib/services/brahma-console/one-shot.service.ts`) —
- *    Brahma consulted as a Carina answerer; sink controller, operator surface.
  *  - `runScenarioBuilder` (`lib/services/scenario-builder/scenario-builder.service.ts`)
  *    — The Host setting a scene; live SSE controller, pre-built mount pool.
  *  - `runAtlasLoreDraft` (`lib/services/atlas-lore/atlas-lore.service.ts`) —
@@ -13,6 +11,16 @@
  *    (`lib/services/wardrobe-design/wardrobe-design.service.ts`) — Aurora
  *    designing an outfit from instructions; live SSE controller, operator
  *    surface and the web, all under a read ceiling.
+ *  - `runBrahmaQuery` (`lib/services/brahma-console/one-shot.service.ts`) —
+ *    Brahma consulted as a Carina answerer; an agent run, operator surface.
+ *  - `researchConsult` (`lib/pascal/llm-research.ts`) — a custom tool's
+ *    researched consult; an agent run, read-only, on a research scope.
+ *
+ * **A run is never silent.** The loop writes its tool frames to the caller's
+ * `controller`, which is required: either the live stream the operator is
+ * watching, or — for a run started from inside something else — an agent
+ * run's (`openAgentRun`, `lib/agent-runs/registry.ts`), which also supplies
+ * the `encoder` its log is read through.
  *
  * The caller owns everything surface-specific: the profile and key, the tool
  * slate (`buildTools`), the system prompt and the tool context. This module owns
@@ -178,8 +186,17 @@ export interface RunOneShotToolLoopOptions {
   tools: BuiltTools
   toolContext: ToolExecutionContext
   maxAgentTurns: number
-  /** Where tool events stream. Omitted → a sink (nothing surfaced live). */
-  controller?: StreamController
+  /**
+   * Where tool events stream: the surface's live stream, or an agent run's
+   * controller (`openAgentRun`) for a run with no stream of its own. Required —
+   * a loop nobody can watch is not offered.
+   */
+  controller: StreamController
+  /**
+   * The encoder tool frames are written with. Omitted → a plain one. An agent
+   * run passes its own, through which its log is read.
+   */
+  encoder?: TextEncoder
   /** Checked between turns and while streaming; an abort ends the loop. */
   signal?: AbortSignal
   /** LLM log row type. Defaults to `CHAT_MESSAGE`. */
@@ -233,9 +250,9 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     { role: 'user', content: userMessage },
   ]
 
-  const controller: StreamController = opts.controller ?? { enqueue: () => {} }
+  const controller: StreamController = opts.controller
   // Tool events go out as stream frames (`lib/chat/stream-frames.ts`).
-  const encoder = new TextEncoder()
+  const encoder = opts.encoder ?? new TextEncoder()
 
   let agentTurnCount = 0
   let fullResponse = ''

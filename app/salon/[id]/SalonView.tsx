@@ -100,6 +100,7 @@ import {
 import LLMInspectorPanel from '@/components/chat/LLMInspectorPanel'
 import { useNewChatModalOptional } from '@/components/providers/new-chat-provider'
 import { GreenRoomPanel } from './components/GreenRoomPanel'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { useGreenRoom } from './hooks/useGreenRoom'
 import { MergeConversationModal } from '@/components/chat/MergeConversationModal'
 import { EditEnclaveModal } from '@/components/new-chat/EditEnclaveModal'
@@ -1583,6 +1584,10 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             onRun={sseStreaming.runStorytellerSelection}
           />
         )}
+
+        {/* What a Carina answerer, an inline Brahma or a custom tool's
+            researcher is doing while this chat waits on it. Empty otherwise. */}
+        <AgentRunLog scope={id} variant="strip" />
 
         {/* Chat Composer */}
         <ChatComposer

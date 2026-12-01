@@ -70,6 +70,8 @@ import {
   consultViewSeat,
 } from '@/lib/pascal/llm-research'
 import { getRepositories } from '@/lib/repositories/factory'
+import { listAgentRuns, __resetAgentRunsForTests } from '@/lib/agent-runs/registry'
+import { WORKBENCH_AGENT_RUN_SCOPE } from '@/lib/agent-runs/types'
 import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-control'
 import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { resolveCastPool } from '@/lib/mount-index/reach'
@@ -308,13 +310,62 @@ describe('the slate: the researcher reads and never writes', () => {
     expect(toolContext.chatId).toBe('chat-1')
   })
 
-  it('runs as a drafting research loop, logged under its own type, with no stream', async () => {
+  it('runs as a drafting research loop, logged under its own type', async () => {
     await consult()
     const opts = mockLoop.mock.calls[0][0]
     expect(opts.agentKind).toBe('drafting')
     expect(opts.logType).toBe('CUSTOM_TOOL_RESEARCH')
-    expect(opts).not.toHaveProperty('controller')
     expect(mockInstructions).toHaveBeenCalledWith(expect.objectContaining({ agentKind: 'drafting' }))
+  })
+})
+
+const USAGE = { promptTokens: 1, completionTokens: 1, totalTokens: 2 }
+
+describe('the agent run: the research is shown while it happens', () => {
+  afterEach(() => __resetAgentRunsForTests())
+
+  it('opens a run in the chat it was run from, named for the tool, and hands the loop its sink and encoder', async () => {
+    let during: ReturnType<typeof listAgentRuns> = []
+    mockLoop.mockImplementationOnce(async () => {
+      during = listAgentRuns('chat-1')
+      return { ok: true, answer: 'The answer.', toolsExecuted: 0, usage: USAGE, turns: 1 }
+    })
+
+    await consult({ tool: { name: 'ship_computer', title: "Ship's Computer" } })
+
+    expect(during).toHaveLength(1)
+    expect(during[0]).toMatchObject({
+      scope: 'chat-1',
+      kind: 'custom-tool-research',
+      actor: 'Pascal',
+      subject: "Ship's Computer",
+    })
+    const opts = mockLoop.mock.calls[0][0]
+    expect(typeof opts.controller.enqueue).toBe('function')
+    expect(opts.encoder).toBeInstanceOf(TextEncoder)
+    expect(typeof opts.onReasoning).toBe('function')
+  })
+
+  it('scopes a bench trial, which has no chat, to the Workbench', async () => {
+    let during: ReturnType<typeof listAgentRuns> = []
+    mockLoop.mockImplementationOnce(async () => {
+      during = listAgentRuns(WORKBENCH_AGENT_RUN_SCOPE)
+      return { ok: true, answer: 'The answer.', toolsExecuted: 0, usage: USAGE, turns: 1 }
+    })
+
+    await consult({ reach: 'instance', chatId: null as unknown as string })
+
+    expect(during).toHaveLength(1)
+    expect(during[0].scope).toBe(WORKBENCH_AGENT_RUN_SCOPE)
+  })
+
+  it('ends the run whether the research answers or fails', async () => {
+    await consult()
+    expect(listAgentRuns('chat-1')).toEqual([])
+
+    mockLoop.mockRejectedValueOnce(new Error('provider fell over'))
+    await expect(consult()).rejects.toThrow('provider fell over')
+    expect(listAgentRuns('chat-1')).toEqual([])
   })
 })
 

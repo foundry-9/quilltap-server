@@ -28,6 +28,7 @@ import { BaseModal } from '@/components/ui/BaseModal'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useRealtimeRefetchInterval } from '@/hooks/useRealtime'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { showErrorToast } from '@/lib/toast'
 import { COMPARATOR_LABELS } from '@/components/custom-tools/comparator-labels'
 import {
@@ -298,6 +299,8 @@ function HeldRun({ chatId, hold, waiting, onSettled }: Readonly<HeldRunProps>) {
           will know you touched the deck.
           {waiting > 0 && <span className="qt-intervention-queue"> {waiting} more waiting.</span>}
         </p>
+        {/* A re-asked oracle that researches can be minutes about it: show its work. */}
+        {reaskMutation.isPending && <AgentRunLog scope={chatId} />}
 
         {hold.eligible.params.length > 0 && (
           <ParamsSection hold={hold} run={run} dealt={dealt} overrides={overrides} pin={pin} reset={reset} clamped={preview.clampedParams} />

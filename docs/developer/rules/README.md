@@ -41,6 +41,7 @@ Read before adding or changing a tool in `lib/tools/`, a tool executor entry poi
 - Run Tool's parameter lists
 - Consoles: the console engine plus a persona
 - Tool loops before a chat exists: `mountPool`
+- No silent tool loop: a stream, or an agent run
 - Research: the research kit
 
 ## [Characters](characters.md)

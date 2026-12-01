@@ -343,6 +343,16 @@ export const queryKeys = {
         : (['custom-tools', 'file', 'new'] as const),
   },
   /**
+   * Tool loops with no stream of their own, as the log shows them
+   * (`GET /api/v1/system/agent-runs?scope=…`). Refreshed by the `agentRuns`
+   * realtime topic, scoped the same way.
+   */
+  agentRuns: {
+    all: ['agent-runs'] as const,
+    /** The runs under way in one scope: a chat id, or the Workbench. */
+    scope: (scope: string) => ['agent-runs', scope] as const,
+  },
+  /**
    * The Commonplace Book's settings-tab reads (`/api/v1/memories?action=…`):
    * fan-out job status, the config documents the cards edit, and the
    * maintenance ledger.

@@ -7,7 +7,7 @@
  * turn, budget-exhaustion salvage), calling `runOneShotToolLoop` directly with
  * a fake profile/built tools/toolContext instead of via `runBrahmaQuery`. Plus
  * new cases specific to the generalized loop: abort handling (pre-call and
- * between turns), `logType` passthrough, `controller` passthrough, cumulative
+ * between turns), `logType` passthrough, `controller` and `encoder` passthrough, cumulative
  * `onReasoning`, and `toolsExecuted`/`usage` aggregation across turns.
  */
 
@@ -72,6 +72,8 @@ function baseOpts(overrides: Partial<Parameters<typeof runOneShotToolLoop>[0]> =
     tools: MOCK_TOOLS,
     toolContext: { chatId: 'c1', userId: 'u1' } as never,
     maxAgentTurns: 25,
+    // Required: a run is never silent. Tests that care pass their own.
+    controller: { enqueue: jest.fn() },
     ...overrides,
   }
 }
@@ -307,7 +309,25 @@ describe('runOneShotToolLoop — controller passthrough', () => {
     expect(controllerArg).toBe(providedController)
   })
 
-  it('uses an internal no-op sink (not undefined) when opts.controller is omitted', async () => {
+  it('writes tool frames with the encoder it is given, so an agent run can read them', async () => {
+    const providedEncoder = new TextEncoder()
+
+    jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+      yield { done: true, rawResponse: { tool: true } }
+    } as never).mockImplementationOnce(async function* () {
+      yield { content: 'done' }
+      yield { done: true, rawResponse: {} }
+    } as never)
+    jest.mocked(detectToolCallsInResponse).mockReturnValueOnce(
+      [{ name: 'run_sql', arguments: { sql: 'select 1' }, callId: 'c1' }] as never,
+    ).mockReturnValueOnce([] as never)
+
+    await runOneShotToolLoop(baseOpts({ encoder: providedEncoder }))
+
+    expect(jest.mocked(processToolCalls).mock.calls[0][3]).toBe(providedEncoder)
+  })
+
+  it('uses a plain encoder of its own when none is given', async () => {
     jest.mocked(streamMessage).mockImplementationOnce(async function* () {
       yield { done: true, rawResponse: { tool: true } }
     } as never).mockImplementationOnce(async function* () {
@@ -320,11 +340,7 @@ describe('runOneShotToolLoop — controller passthrough', () => {
 
     await runOneShotToolLoop(baseOpts())
 
-    const controllerArg = jest.mocked(processToolCalls).mock.calls[0][2] as { enqueue: (...args: unknown[]) => void }
-    expect(controllerArg).toBeDefined()
-    expect(typeof controllerArg.enqueue).toBe('function')
-    // Calling it must not throw — it's a sink.
-    expect(() => controllerArg.enqueue('x')).not.toThrow()
+    expect(jest.mocked(processToolCalls).mock.calls[0][3]).toBeInstanceOf(TextEncoder)
   })
 })
 

@@ -29,8 +29,13 @@
  *   `{ ok: false, reason }`; the execution core swaps in the author's
  *   `errorMessage`. Nothing thrown here reaches the fiction.
  *
- * Job-child safe: the loop only reads, and its LLM log rows are buffered like
- * any other write.
+ * - **The work is shown while it happens.** The loop runs as an agent run
+ *   (`lib/agent-runs/registry.ts`) scoped to the chat the tool was run from —
+ *   or to the Workbench for a bench trial — so its lookups and reasoning can
+ *   be read wherever the run was started.
+ *
+ * Job-child safe: the loop only reads, its LLM log rows are buffered like any
+ * other write, and its agent run is mirrored to the parent.
  *
  * Design of record: docs/developer/features/complete/pascal-researched-consult.md.
  *
@@ -68,6 +73,8 @@ import {
   collectPeerCharacterIdsForReads,
 } from '@/lib/tools/handlers/doc-edit/shared';
 import { newWardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
+import { openAgentRun } from '@/lib/agent-runs/registry';
+import { WORKBENCH_AGENT_RUN_SCOPE } from '@/lib/agent-runs/types';
 import { MAX_LLM_OUTPUT_LENGTH, type LlmResearchReach } from './custom-tool.types';
 import type { LlmInvokeOptions, LlmInvokeResult } from './custom-tools';
 import type { CustomToolConsultContext } from './llm-consult';
@@ -420,6 +427,16 @@ export async function researchConsult(
   const ping = currentTurnKeepAlive();
   const keepAlive = ping ? setInterval(() => void ping(), KEEP_ALIVE_MS) : null;
 
+  // The research is shown while it runs: in the chat it was run from, or on
+  // the Workbench for a bench trial. Ended in the `finally`, so a consult that
+  // returns on its abort grace stops being shown even if the loop lingers.
+  const run = openAgentRun({
+    scope: chat?.id ?? WORKBENCH_AGENT_RUN_SCOPE,
+    kind: 'custom-tool-research',
+    actor: 'Pascal',
+    subject: context.tool?.title?.trim() || toolName,
+  });
+
   try {
     const result = await settledOrAborted(
       runOneShotToolLoop({
@@ -434,6 +451,9 @@ export async function researchConsult(
         tools: built,
         toolContext,
         maxAgentTurns,
+        controller: run.controller,
+        encoder: run.encoder,
+        onReasoning: run.reasoning,
         signal: controller.signal,
         logType: 'CUSTOM_TOOL_RESEARCH',
         statusContext: { characterName: 'Pascal', characterId: '' },
@@ -487,6 +507,7 @@ export async function researchConsult(
       research: { reach, toolsExecuted: result.toolsExecuted },
     };
   } finally {
+    run.end();
     clearTimeout(timer);
     if (keepAlive) clearInterval(keepAlive);
     turnStop?.removeEventListener('abort', onTurnStop);

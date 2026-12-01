@@ -16,7 +16,9 @@
  *  - **No persistence.** Tool calls are executed (their own side effects stand),
  *    but the per-iteration assistant / TOOL messages are never written to the
  *    Salon, no tokens are tracked, and no done/error SSE events are emitted. The
- *    answer is accumulated in memory and returned.
+ *    answer is accumulated in memory and returned. While it runs, its tool
+ *    calls and reasoning are shown through an agent run
+ *    (`lib/agent-runs/registry.ts`), scoped to the asking chat.
  *  - **Operator surface.** Tools run with `operatorSurface: true`, unlocking
  *    `run_sql` and all-store document access — exactly as the standalone
  *    console. The caller (`runCarinaQuery`) gates reachability to the operator,
@@ -48,6 +50,7 @@ import { resolveInlineBrahmaConnectionProfile } from './inline-profile'
 import { resolveBrahmaMaxAgentTurns } from './turn-budget'
 import type { ToolEffect } from '@/lib/tools/effects'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
+import { openAgentRun } from '@/lib/agent-runs/registry'
 
 const logger = createServiceLogger('BrahmaOneShot')
 
@@ -181,22 +184,31 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
   const userMessage = note ? `${note}\n\n${question}` : question
 
   // ISOLATION: the loop's slate is system + the single question only — never
-  // the Salon transcript. No controller: nothing is surfaced live.
-  const result = await runOneShotToolLoop({
-    repos,
-    agentKind: 'inquiry',
-    userId,
-    chatId,
-    connectionProfile,
-    apiKey,
-    systemPrompt,
-    userMessage,
-    tools: built,
-    toolContext,
-    maxAgentTurns,
-    statusContext: { characterName: 'Brahma Console', characterId: '' },
-    logLabel: 'Brahma one-shot',
-  })
+  // the Salon transcript. Nothing is written to the chat's stream; the work is
+  // shown through an agent run, which the asking chat's log reads.
+  const run = openAgentRun({ scope: chatId, kind: 'brahma', actor: 'Brahma' })
+  try {
+    const result = await runOneShotToolLoop({
+      repos,
+      agentKind: 'inquiry',
+      userId,
+      chatId,
+      connectionProfile,
+      apiKey,
+      systemPrompt,
+      userMessage,
+      tools: built,
+      toolContext,
+      maxAgentTurns,
+      controller: run.controller,
+      encoder: run.encoder,
+      onReasoning: run.reasoning,
+      statusContext: { characterName: 'Brahma Console', characterId: '' },
+      logLabel: 'Brahma one-shot',
+    })
 
-  return result.ok ? { ok: true, answer: result.answer } : { ok: false, detail: result.detail }
+    return result.ok ? { ok: true, answer: result.answer } : { ok: false, detail: result.detail }
+  } finally {
+    run.end()
+  }
 }

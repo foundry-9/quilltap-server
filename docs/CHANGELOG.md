@@ -4,6 +4,21 @@
 
 ### 4.15-dev
 
+#### Every tool loop now shows its work while it runs
+
+A tool loop is a model call that can run tools and keep going until it has an answer, which can take minutes. The Scenario Builder, the Atlas "Draft from lore" wizard and the wardrobe designer already showed a live log: who is working, one line per tool call, and the model's reasoning as it streams. Three loops ran with nothing on screen: a Carina answerer, `@Brahma` asked from a Salon chat, and a custom tool's researched consult. They now show the same log.
+
+- **Where it appears:** in the Salon, above the composer, for any of the three (a character's `ask_carina` or `run_custom`, `@Name:` markup, a trigger phrase, a `/` command); in the custom-tool run dialog and the Run Tool dialog while a run is out; in the hold dialog while a Re-ask is out; and on the Workbench's proving bench for a live consult. It disappears when the run ends. Nothing in it is saved or sent to a model.
+- **What a line says:** the shared table `describeAgentRunActivity` (`lib/agent-runs/describe.ts`) covers the research kit (`find_documents`, `list_documents`), the document reads, the record lookups and `run_sql`, which now shows the start of its SQL. `qtap://` addresses are shown decoded. The Atlas wizard uses the same table, so it gains these lines too; the Scenario Builder's own table gained `find_documents` and `list_documents`, which it used to report by tool name.
+- **Styling:** new `qt-agent-run-log` class, with `-strip` (the Salon band) and `-header` (above a dialog's content) variants, in `app/styles/qt-components/_chat.css`.
+- **How it works:** new `lib/agent-runs/registry.ts`. A loop with no stream of its own calls `openAgentRun` and writes through the run's controller and encoder. The encoder is a new `observedFrameEncoder` (`lib/chat/stream-frames.ts`): `encodeFrame` hands each frame to the run before encoding it, so the loops' existing frames are reused. The registry is in memory, scoped by chat id (or `workbench`), and keeps no tool results. Each change publishes a new `agentRuns` realtime topic; the client reads `GET /api/v1/system/agent-runs?scope=…` (new) through `useAgentRuns` and draws it with `AgentRunLog`.
+- **Autonomous rooms:** a run opened in the job child is mirrored to the parent over a new `agent-run` IPC message and dropped if the child exits.
+- **`runOneShotToolLoop` now requires a `controller`** and accepts an `encoder`. A caller passes a live stream's controller or an agent run's.
+- The tool-call fold (`applyToolCallFrame`) moved to `lib/chat/tool-call-fold.ts` so the server and the browser share it; `components/agent-stream/parse-agent-stream.ts` re-exports it.
+- **Tests:** new `__tests__/unit/lib/agent-runs/` (registry, log lines, and a chokepoint test that lists every module running a tool loop as a stream or an agent run and fails on a new one), a route test, an `AgentRunLog` component test, and cases added to the Carina, inline Brahma, researched consult, one-shot loop, stream-frame and realtime topic suites.
+- **Docs:** `docs/developer/rules/tools-and-consoles.md` ("No silent tool loop"), `API.md`, `BACKGROUND_JOBS_CHILD.md`; help pages `carina.md`, `brahma-console.md` and `custom-tools.md`.
+- **Checked live** on a development instance: a researched custom tool run from the dialog (8 lookups), an `@Brahma:` question (7 lookups) and a Carina question to a character on a reasoning model (reasoning streamed into the log). The job-child mirror is covered by unit tests only.
+
 #### The host-to-plugin contract is defined once, in plugin-types
 
 What the host gives a plugin — a logger that writes into Quilltap's own log, and the application version — reached plugins through two `globalThis` keys. Their names and value types were written out separately in `@quilltap/plugin-utils` (the reader) and in the host's logger bridge (the writer), which kept its own hand-copied logger interface. They now have one definition. No behavior changed: the two keys are the same, so every plugin already built keeps working.

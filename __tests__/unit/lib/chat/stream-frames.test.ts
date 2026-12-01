@@ -10,6 +10,7 @@ import {
   StreamFrameSchema,
   doneLeavesNoReply,
   encodeFrame,
+  observedFrameEncoder,
   parseFrame,
   seatedFrameEncoder,
   tagFrame,
@@ -109,6 +110,43 @@ describe('encodeFrame', () => {
   it('a plain encoder writes the frame itself, untagged', () => {
     const frame: StreamFrame = { kind: 'toolResult', index: 0, name: 'run_sql', success: true, result: [] }
     expect(JSON.parse(payloadOf(encodeFrame(new TextEncoder(), frame)))).toEqual(frame)
+  })
+})
+
+describe('observedFrameEncoder', () => {
+  it('hands each frame, as a frame, to its observer and still encodes it', () => {
+    const seen: StreamFrame[] = []
+    const encoder = observedFrameEncoder((frame) => seen.push(frame))
+    const frame: StreamFrame = { kind: 'toolsDetected', names: ['run_sql'], arguments: [{ sql: 'select 1' }] }
+
+    const bytes = encodeFrame(encoder, frame)
+
+    expect(seen).toEqual([frame])
+    expect(JSON.parse(payloadOf(bytes))).toEqual(frame)
+  })
+
+  it('observes only its own frames, never another encoder\'s', () => {
+    const seen: StreamFrame[] = []
+    observedFrameEncoder((frame) => seen.push(frame))
+
+    encodeFrame(new TextEncoder(), { kind: 'content', text: 'elsewhere' })
+
+    expect(seen).toEqual([])
+  })
+
+  it('still sends the frame when the observer throws, and says so', () => {
+    const encoder = observedFrameEncoder(() => {
+      throw new Error('the log fell over')
+    })
+    const frame: StreamFrame = { kind: 'reasoning', text: 'thinking' }
+
+    const bytes = encodeFrame(encoder, frame)
+
+    expect(JSON.parse(payloadOf(bytes))).toEqual(frame)
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('frame observer threw'),
+      expect.objectContaining({ kind: 'reasoning', error: 'the log fell over' }),
+    )
   })
 })
 

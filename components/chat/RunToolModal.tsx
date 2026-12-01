@@ -17,6 +17,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useId, useRef, useLayoutEffect } from 'react'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { Icon } from '@/components/ui/icon'
 import JsonSchemaForm from '@/components/chat/JsonSchemaForm'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -345,6 +346,9 @@ export default function RunToolModal({
       showCloseButton
       footer={footer}
     >
+      {/* `ask_carina` and a researching custom tool run a tool loop of their
+          own; show its work while the run is out. */}
+      {executing && <AgentRunLog scope={chatId} variant="header" />}
       {loading ? (
         <div className="qt-loading-state">
           <Spinner className="h-6 w-6 qt-text-secondary" />

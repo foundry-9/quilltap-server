@@ -3912,6 +3912,35 @@
     background-color: var(--qt-terminal-closed-badge-bg);
     color: var(--qt-terminal-closed-badge-fg);
   }
+
+  /**
+   * The agent-run log: what a tool loop with no stream of its own is doing
+   * while it runs (a Carina answerer, Brahma consulted inline, a custom
+   * tool's researched consult). One progress block per run; the log scrolls
+   * within itself once it is tall.
+   *
+   *   qt-agent-run-log        — the log
+   *   qt-agent-run-log-strip  — a band across the Salon, above the composer
+   *   qt-agent-run-log-header — sits above a dialog's content
+   *
+   * Component: components/agent-stream/AgentRunLog.tsx
+   */
+  .qt-agent-run-log {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-height: 18rem;
+    overflow-y: auto;
+  }
+
+  .qt-agent-run-log-strip {
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .qt-agent-run-log-header {
+    margin-bottom: 1rem;
+  }
 }
 
 /* ==========================================================================

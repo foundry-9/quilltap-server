@@ -26,7 +26,10 @@
  *
  * v1 runs entirely server-side (no live token streaming): the answer is
  * accumulated, posted as a `systemSender: 'carina'` message, and surfaced to the
- * client by the existing post-turn `fetchChat()` refresh. The `systemSender`
+ * client by the existing post-turn `fetchChat()` refresh. While the answerer
+ * works, its tool calls and reasoning are shown through an agent run
+ * (`lib/agent-runs/registry.ts`) scoped to the chat — the log, never the
+ * answer's prose. The `systemSender`
  * tag keeps the answer out of the NORMAL per-turn extraction (see
  * `buildTurnTranscript`); the answerer's memories of the exchange are instead
  * formed through the dedicated `CARINA_MEMORY_EXTRACTION` job enqueued after the
@@ -49,7 +52,6 @@ import {
   processToolCalls,
   detectToolCallsInResponse,
   createToolContext,
-  type StreamController,
 } from '@/lib/services/chat-message/tool-execution.service';
 import { supportsCapability } from '@/lib/plugins/provider-registry';
 import { searchMemories } from '@/lib/memory/recall/search';
@@ -70,6 +72,7 @@ import { buildProgressionsSection } from '@/lib/progressions/prompt-section';
 import { buildInventorySection } from '@/lib/inventory/prompt-section';
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { isWithinCeiling, type ToolEffect } from '@/lib/tools/effects';
+import { openAgentRun } from '@/lib/agent-runs/registry';
 
 /** Maximum detect→execute→re-stream iterations within a single Carina answer. */
 const MAX_TOOL_ITERATIONS = 5;
@@ -721,9 +724,9 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     const useNativeWebSearch = built.useNativeWebSearch;
     const modelParams = (connectionProfile.parameters ?? {}) as Record<string, unknown>;
 
-    // 6. Run the LLM call + tool loop server-side (no live client streaming).
-    const sink: StreamController = { enqueue: () => {} };
-    const encoder = new TextEncoder();
+    // 6. Run the LLM call + tool loop server-side (no live client streaming of
+    // the answer). The work itself is shown through an agent run: its
+    // controller is a sink, and its encoder folds the tool frames into the log.
     const answererParticipantId = charParticipants.find((p) => p.characterId === answerer.id)?.id ?? null;
     const toolContext = createToolContext(
       chatId,
@@ -750,6 +753,8 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     // call shape is fixed for this query; only the offered tool slate and the
     // native web-search flag vary across the initial call, each tool-loop turn,
     // and the forced-text final turn.
+    const run = openAgentRun({ scope: chatId, kind: 'carina', actor: answerer.name });
+
     const runStream = async (
       streamMessages: typeof currentMessages,
       streamTools: typeof tools,
@@ -768,75 +773,84 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
         chatId,
         characterId: answerer.id,
       })) {
+        // Reasoning is cumulative per call; it goes to the log and nowhere else.
+        if (chunk.reasoningContent) run.reasoning(chunk.reasoningContent);
         if (chunk.content) streamAnswer += chunk.content;
         if (chunk.done) streamRaw = chunk.rawResponse;
       }
       return { answer: streamAnswer, rawResponse: streamRaw };
     };
 
-    let { answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch);
-
+    let answer = '';
+    let rawResponse: unknown = null;
     let iterations = 0;
-    while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
-      const toolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
-      if (toolCalls.length === 0) break;
-      iterations++;
+    try {
+      ({ answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch));
 
-      const results = await processToolCalls(toolCalls, toolContext, sink, encoder, {
-        characterName: answerer.name,
-        characterId: answerer.id,
-      });
+      while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
+        const toolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
+        if (toolCalls.length === 0) break;
+        iterations++;
 
-      const hasCallIds = toolCalls.some((tc) => tc.callId);
-      const assistantToolCalls = hasCallIds
-        ? toolCalls
-            .filter((tc) => tc.callId)
-            .map((tc) => ({
-              id: tc.callId!,
-              type: 'function' as const,
-              function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
-            }))
-        : undefined;
+        const results = await processToolCalls(toolCalls, toolContext, run.controller, run.encoder, {
+          characterName: answerer.name,
+          characterId: answerer.id,
+        });
 
-      currentMessages = [
-        ...currentMessages,
-        {
-          role: 'assistant',
-          content: answer && answer.trim().length ? answer : '',
-          toolCalls: assistantToolCalls,
-        },
-      ];
-      for (const tm of results.toolMessages) {
-        if (tm.callId) {
-          currentMessages.push({ role: 'tool', content: tm.content, toolCallId: tm.callId, name: tm.toolName });
-        } else {
-          currentMessages.push({ role: 'user', content: `[Tool Result: ${tm.toolName}]\n${tm.content}` });
+        const hasCallIds = toolCalls.some((tc) => tc.callId);
+        const assistantToolCalls = hasCallIds
+          ? toolCalls
+              .filter((tc) => tc.callId)
+              .map((tc) => ({
+                id: tc.callId!,
+                type: 'function' as const,
+                function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
+              }))
+          : undefined;
+
+        currentMessages = [
+          ...currentMessages,
+          {
+            role: 'assistant',
+            content: answer && answer.trim().length ? answer : '',
+            toolCalls: assistantToolCalls,
+          },
+        ];
+        for (const tm of results.toolMessages) {
+          if (tm.callId) {
+            currentMessages.push({ role: 'tool', content: tm.content, toolCallId: tm.callId, name: tm.toolName });
+          } else {
+            currentMessages.push({ role: 'user', content: `[Tool Result: ${tm.toolName}]\n${tm.content}` });
+          }
+        }
+
+        ({ answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch));
+      }
+
+      // Forced-text final turn. If we ran the tool budget dry while the model was
+      // STILL trying to call tools — answer buffer empty, last response carrying
+      // unprocessed tool calls — it never composed a prose reply, and reporting
+      // that as an "empty response" is misleading (it gathered plenty, it just
+      // never stopped). Give it one last stream with NO tools offered (an empty
+      // slate resolves to `undefined` downstream, so the model is handed no tools
+      // and must answer in text) from the context it has already assembled. A
+      // genuinely empty/no-tool response skips this and falls through to the
+      // empty-response error below, as before.
+      if (!answer.trim() && rawResponse) {
+        const pendingToolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
+        if (pendingToolCalls.length > 0) {
+          logger.debug('[Carina] Tool-iteration budget exhausted; forcing a final text answer', {
+            context: 'carina',
+            chatId,
+            answererId: answerer.id,
+            iterations,
+          });
+          ({ answer, rawResponse } = await runStream(currentMessages, [], false));
         }
       }
-
-      ({ answer, rawResponse } = await runStream(currentMessages, tools, useNativeWebSearch));
-    }
-
-    // Forced-text final turn. If we ran the tool budget dry while the model was
-    // STILL trying to call tools — answer buffer empty, last response carrying
-    // unprocessed tool calls — it never composed a prose reply, and reporting
-    // that as an "empty response" is misleading (it gathered plenty, it just
-    // never stopped). Give it one last stream with NO tools offered (an empty
-    // slate resolves to `undefined` downstream, so the model is handed no tools
-    // and must answer in text) from the context it has already assembled. A
-    // genuinely empty/no-tool response skips this and falls through to the
-    // empty-response error below, as before.
-    if (!answer.trim() && rawResponse) {
-      const pendingToolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
-      if (pendingToolCalls.length > 0) {
-        logger.debug('[Carina] Tool-iteration budget exhausted; forcing a final text answer', {
-          context: 'carina',
-          chatId,
-          answererId: answerer.id,
-          iterations,
-        });
-        ({ answer, rawResponse } = await runStream(currentMessages, [], false));
-      }
+    } finally {
+      // The answerer has stopped working, whether or not it answered.
+      run.end();
     }
 
     const finalAnswer = answer.trim();

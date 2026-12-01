@@ -28,6 +28,8 @@ import { Icon } from '@/components/ui/icon'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { SegmentedRadioGroup, segmentedButtonClass } from '@/components/ui/SegmentedRadioGroup'
 import { useCustomToolDestinations } from './use-custom-tool-destinations'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
+import { WORKBENCH_AGENT_RUN_SCOPE } from '@/lib/agent-runs/types'
 import {
   displayTitle,
   isInventoryRef,
@@ -473,6 +475,8 @@ export function ProvingBench({ draft, valid, onMatched, vantage: sharedVantage, 
             <Icon name="play" className="w-3.5 h-3.5" />
             {rollMutation.isPending ? 'Rolling…' : 'Roll'}
           </button>
+          {/* A live consult that researches shows its lookups while the roll is out. */}
+          {rollMutation.isPending && oracle.mode === 'live' && <AgentRunLog scope={WORKBENCH_AGENT_RUN_SCOPE} />}
           {rollMutation.isError && (
             <p className="text-xs qt-text-destructive">{extractErrorMessage(rollMutation.error)}</p>
           )}

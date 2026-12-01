@@ -32,6 +32,18 @@ Private answers (`@Name?`) are whispered to you alone. Other characters in the c
 
 The answer card appears as soon as the answer is ready. You do not have to wait for the other characters in the chat to finish speaking.
 
+### Watching the answerer work
+
+An answer can take a while, especially when the answerer uses tools (things a model can call, such as a search of your document stores). While the answerer works, a progress panel appears just above the composer (the box where you type). It shows:
+
+- who is working, for example "Archivist is looking into the matter…";
+- one line for each tool the answerer uses, such as a search or a document it reads. A line shows a moving quill while the tool runs, a check mark when it finishes, and an ✕ if it failed;
+- a **Thinking** block with the model's reasoning as it is written, if the answerer's model reasons before it answers. See [Thinking Display](thinking-display.md).
+
+The panel closes when the answer card appears or the question fails. It is for you only: nothing in it is saved, no character sees it, and it is never sent to a model.
+
+The same panel appears when a character asks with the `ask_carina` tool, and when `@Brahma` answers. If you run `ask_carina` yourself from the **Run Tool** dialog, the panel is also shown inside the dialog.
+
 ### Longer questions
 
 If your question is more than a few words, you can put it in quotation marks. Straight and curly quotation marks both work, and matching pairs are recognized:
@@ -139,7 +151,7 @@ When a Carina question fails, a system message from Prospero (the part of Quillt
 
 **The answerer talks as if it had missed the conversation.** It did, by design. It cannot see the chat. Put the context you want into the question.
 
-**The answer is long or uses tools slowly.** The answerer may use up to five tool rounds. A fast model gives quicker answers.
+**The answer is long or uses tools slowly.** The answerer may use up to five tool rounds. A fast model gives quicker answers. The progress panel above the composer shows which tool it is using at the moment.
 
 ## In-Chat Navigation
 

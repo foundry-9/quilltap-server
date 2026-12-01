@@ -31,6 +31,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BaseModal } from '@/components/ui/BaseModal'
+import { AgentRunLog } from '@/components/agent-stream/AgentRunLog'
 import { Icon } from '@/components/ui/icon'
 import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
@@ -367,6 +368,9 @@ export function CustomToolRunDialog({
       showCloseButton
       footer={footer}
     >
+      {/* A tool that consults a researcher can be some minutes about it: show
+          what the researcher is doing while the run is out. */}
+      {isRunning && <AgentRunLog scope={chatId} variant="header" />}
       {selectedTool ? (
         <ToolRunForm
           chatId={chatId}

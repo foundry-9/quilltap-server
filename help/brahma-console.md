@@ -152,6 +152,8 @@ This reasoning is for you only. It is never sent back to the model, never saved 
 
 You do not have to open the Console to use it. In any Salon conversation, type `@Brahma:` at the start of a line for a public answer, or `@Brahma?` for a private (whispered) one. A character that can use tools can also ask Brahma with the `ask_carina` tool. The answer appears in the chat as a reference card. See [Carina](carina.md) for the full rules.
 
+While Brahma works on a question asked this way, a progress panel appears just above the composer (the box where you type). It adds a line for each lookup Brahma makes: a search, a document it reads, a record lookup, or a database query, which shows the start of its SQL. If the model reasons before it answers, its reasoning appears in a **Thinking** block as it is written. The panel closes when the answer arrives. Nothing in it is saved.
+
 Consulted this way, Brahma keeps its database and document powers but has no continuity. Each question stands alone, with no memory of the scene or of any earlier question, and nothing is remembered afterward. It is told which conversation it was called from (the title only, not what was said), so "here" and "right now" make sense. A question like "What does Riya have equipped?" is answered from that conversation's current state.
 
 These powers are not given to everyone. `@Brahma` works for you, for your own user-controlled persona, and for characters you have given **system transparency** (see [Character System Transparency](character-system-transparency.md)). For anyone else, Brahma does not answer at all.

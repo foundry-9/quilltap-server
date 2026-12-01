@@ -60,6 +60,15 @@ describe('queryKeysForTopic', () => {
     ]);
   });
 
+  it('re-reads one scope\'s agent-run log, a chat\'s or the Workbench\'s', () => {
+    expect(queryKeysForTopic('agentRuns', 'chat-1')).toEqual([queryKeys.agentRuns.scope('chat-1')]);
+    expect(queryKeysForTopic('agentRuns', 'workbench')).toEqual([queryKeys.agentRuns.scope('workbench')]);
+    expect(queryKeysForTopic('agentRuns')).toEqual([queryKeys.agentRuns.all]);
+    // A reconnect has no idea which runs it missed.
+    expect(ALL_REALTIME_PREFIXES).toContainEqual(queryKeys.agentRuns.all);
+    expect(queryKeys.agentRuns.scope('chat-1').slice(0, 1)).toEqual([...queryKeys.agentRuns.all]);
+  });
+
   it('re-resolves the chat\'s custom-tool roster on the chats topic', () => {
     // A gate on `inventory` (or the fact sheet) flips when the operator equips
     // something; the equip publishes `chats`, and without this row the wand and

@@ -6999,6 +6999,39 @@ Returns preview counts of matches found.
 
 ---
 
+### Agent Runs
+
+#### `GET /api/v1/system/agent-runs?scope=<chatId | workbench>`
+
+The tool loops with no stream of their own that are under way in one scope: a Carina answerer, Brahma consulted inline (`@Brahma`), or a custom tool's researched consult. `scope` is required and is the id of the chat the run was started from, or `workbench` for a trial on Pascal's Workbench; without it the answer is `400`. Read-only, from memory (`lib/agent-runs/registry.ts`), sent with `Cache-Control: no-store`. A run is listed from the moment its loop starts to the moment it ends, and nothing is kept afterwards. The `agentRuns` realtime topic, scoped by the same value, says when to read again.
+
+```json
+{
+  "runs": [
+    {
+      "id": "8eddc3b8-b3c9-447e-8a48-85732bb80d1c",
+      "scope": "4e78e897-5b98-4f7a-991e-0510995ef8b5",
+      "kind": "custom-tool-research",
+      "actor": "Pascal",
+      "subject": "The Club Archive",
+      "startedAt": 1796095605408,
+      "toolCalls": [
+        { "name": "lookup_group", "arguments": { "group": "Aeronauts Club" }, "pending": false, "success": true },
+        { "name": "run_sql", "arguments": { "sql": "SELECT name FROM characters" }, "pending": true }
+      ],
+      "reasoning": "The roster first, then the letters."
+    }
+  ]
+}
+```
+
+- `kind` is `carina`, `brahma` or `custom-tool-research`. `actor` is who is at work (the answerer's name, `Brahma`, `Pascal`); `subject` is a custom tool's title, otherwise `null`.
+- `toolCalls` is in call order. Tool results are never included; each argument is flattened to a string, number or boolean of at most 300 characters; `error` (at most 300 characters) is present on a failed call.
+- `reasoning` is the current model call's reasoning so far (the last 12,000 characters), for display only.
+- Runs are listed oldest first. An empty list means nothing is running in that scope.
+
+---
+
 ### Background Jobs
 
 #### `GET /api/v1/system/jobs`

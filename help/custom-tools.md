@@ -458,6 +458,19 @@ Research takes several steps, and each step is a model call. One run can make up
 
 A researched run usually takes from several seconds to a couple of minutes. The limit is 5 minutes. The chat waits while it works, and the character's reply continues when the answer arrives. Pressing **Stop** ends the research.
 
+### Watching the research
+
+While the researcher works, a progress panel shows what it is doing. It names the tool ("Pascal is making enquiries for …") and adds one line for each step: a search of your document stores, a document it reads, a record lookup, or a database query, which shows the start of its SQL. A line shows a moving quill while the step runs, a check mark when it finishes, and an ✕ if it failed. If the model reasons before it answers, its reasoning appears in a **Thinking** block as it is written.
+
+The panel appears wherever the run was started from:
+
+- in the Salon, just above the composer (the box where you type), when a character runs the tool, a trigger phrase sets it off, or you run it from the `/` menu;
+- in the run dialog, when you run the tool yourself;
+- in the hold dialog, while a **Re-ask** is out;
+- on the proving bench in Pascal's Workbench, when the oracle is set to **Ask it live**.
+
+The panel disappears when the research ends. It is for you only: nothing in it is saved, no character sees it, and it is not sent to a model.
+
 If research fails, runs out of time or steps, or comes back empty, the result is the same as for any oracle: the answer becomes your `errorMessage` and the run continues.
 
 ## Message placeholders
