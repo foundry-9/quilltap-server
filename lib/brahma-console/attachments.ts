@@ -19,7 +19,6 @@ import {
   deleteConsoleAttachmentsForChat as deleteForChat,
   discardConsoleAttachment as discardInFolder,
   findConsoleAttachmentLink as findInFolder,
-  isDirectlyUnderFolder,
   storeConsoleAttachment as storeInFolder,
   type ConsoleAttachment,
 } from '@/lib/console-engine/attachments'
@@ -39,11 +38,6 @@ type Repos = ReturnType<typeof getRepositories>
 
 /** The folder at the root of Quilltap General that holds Console attachments. */
 export const BRAHMA_ATTACHMENT_FOLDER = CONSOLE_ATTACHMENT_FOLDERS.brahma
-
-/** True when a General-relative path sits directly under `Brahma/`. */
-export function isDirectlyUnderBrahma(relativePath: string): boolean {
-  return isDirectlyUnderFolder(BRAHMA_ATTACHMENT_FOLDER, relativePath)
-}
 
 /** Store uploaded bytes at `Brahma/<free name>` in Quilltap General. */
 export function storeConsoleAttachment(input: {

@@ -6,7 +6,7 @@
  */
 
 import { createLLMProvider } from '@/lib/llm';
-import { REASONING_HEADROOM_TOKENS, withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
+import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
 import { profileParams } from '@/lib/llm/cheap-llm';
 
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
@@ -419,17 +419,15 @@ ${existingFields.join('\n')}
 type LLMProvider = ReturnType<typeof createLLMProvider> extends Promise<infer T> ? T : never;
 
 /**
- * Room added to every Wizard call's completion budget for the model's own
- * reasoning. Current reasoning models think by default when a request names
- * no thinking setting (Claude Sonnet 5.5, Opus 5.5, Haiku 5.5) and the thinking
- * counts against `max_tokens`, so a 500-token field budget could be spent
+ * The `max_tokens` to send for a Wizard call whose answer needs `answerTokens`:
+ * the answer's room plus reasoning headroom (`REASONING_HEADROOM_TOKENS`).
+ * Current reasoning models think by default when a request names no thinking
+ * setting (Claude Sonnet 5.5, Opus 5.5, Haiku 5.5) and the thinking counts
+ * against `max_tokens`, so a 500-token field budget could be spent
  * before the answer began: fields came back cut off mid-sentence or empty
  * ("No response from model"). Each field's length is set by its prompt; the
- * per-field numbers are the answer's room and this is the thinking's.
+ * per-field numbers are the answer's room and the headroom is the thinking's.
  */
-export const WIZARD_REASONING_HEADROOM = REASONING_HEADROOM_TOKENS;
-
-/** The `max_tokens` to send for a Wizard call whose answer needs `answerTokens`. */
 export function wizardCompletionBudget(answerTokens: number): number {
   return withReasoningHeadroom(answerTokens);
 }

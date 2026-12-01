@@ -23,8 +23,6 @@ import { randomUUID } from 'crypto';
 
 export const BUILTIN_CHARACTER_NAMES = ['Lorian', 'Riya'] as const;
 
-export type BuiltinCharacterName = (typeof BUILTIN_CHARACTER_NAMES)[number];
-
 interface SeedShape {
   data?: {
     characters?: Array<{ id?: unknown; name?: unknown }>;

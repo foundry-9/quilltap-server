@@ -379,7 +379,3 @@ export function createItemImages<
       commitMovedImages(repos, itemId, pending, imagesFolder),
   };
 }
-
-/** One family's bound pictures. */
-export type ItemImages<R extends { id: string; imageFileId?: string | null }, I extends { id: string; imageFileId?: string | null }, L extends ItemImageLocation<R>> =
-  ReturnType<typeof createItemImages<R, I, L>>;
