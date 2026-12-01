@@ -31,6 +31,8 @@ Below that, **Queue Items** lists each active task with its name (for example Me
 
 The list shows only tasks that are running, pending, paused, or failed with attempts left. Finished tasks are counted in the **Completed** total but are not listed. A task that has failed all its attempts is **dead**: it is counted but not listed, and it is removed from the record after 30 days. Completed tasks are removed after 7 days.
 
+When a full re-embedding starts (for example, after you choose a different embedding profile, including in the setup wizard), embedding tasks left over from the earlier run are removed rather than marked dead. The new run queues the same items again, so nothing is lost.
+
 The list scrolls inside the card. The card keeps itself current without a refresh; see "How the card stays current" below.
 
 ## Task statuses

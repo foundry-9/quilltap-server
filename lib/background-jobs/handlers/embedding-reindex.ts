@@ -108,13 +108,19 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // safe in partial scope because they would also wipe correctly-sized
   // entries that we want to keep.
   if (scope === 'all') {
-    const cancelledCount = await repos.backgroundJobs.cancelByType('EMBEDDING_GENERATE');
-    if (cancelledCount > 0) {
-      logger.info('[EmbeddingReindexAll] Cancelled stale embedding jobs', {
-        context: 'handleEmbeddingReindexAll',
-        cancelledCount,
-      });
-    }
+    // Superseded embedding jobs are removed, not marked DEAD: the sweep below
+    // re-enqueues their entities, and DEAD is the status the Tasks Queue uses
+    // for jobs that gave up — a fresh instance's first provider switch showed a
+    // list of them although nothing failed (#394). A still-running one's late
+    // markCompleted/markFailed becomes a no-op, as for the memory sweeps.
+    const removedCount = await repos.backgroundJobs.deleteByTypesAndStatuses(
+      ['EMBEDDING_GENERATE'],
+      ['PENDING', 'FAILED', 'PROCESSING'],
+    );
+    logger.debug('[EmbeddingReindexAll] Removed superseded embedding jobs', {
+      context: 'handleEmbeddingReindexAll',
+      removedCount,
+    });
 
     const markedCount = await repos.embeddingStatus.markAllPendingByProfileId(payload.profileId);
   }

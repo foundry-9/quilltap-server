@@ -16,6 +16,8 @@ A chat's turns run in **cycles**. A cycle is one pass in which every character p
 
 At the start of each cycle, Quilltap draws the whole speaking order at once and then follows it. Characters with higher talkativeness are more likely to be drawn early, but every character who is present speaks once per cycle. The character who spoke last is not put first in the next cycle, so nobody speaks twice in a row, unless they are the only character present.
 
+A turn counts even if the character used only tools and said nothing, for example when it searched its memories or made a picture and ran out of tool steps before writing a reply. The next turn goes to the next character in the order; the same character is not asked again.
+
 This is what you see in the chat sidebar. The numbers on the character cards are the real order that will happen, not a guess. They are saved with the chat, so reloading the page or reopening the chat does not change them.
 
 When you send a message, the characters answer one after another in the current cycle. The chain of replies runs until one of these happens:

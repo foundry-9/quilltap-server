@@ -4,6 +4,13 @@
 
 ### 4.15-dev
 
+#### Fixes from the release checklist 3 dogfood issues
+
+- **A tools-only turn handed the turn back to the same character** (#393). When a character's turn hit the tool-iteration cap without writing anything, `closeToolsOnly` saved the tool rows but never recorded the turn in `spokenThisCycleParticipantIds` or struck it from `cycleOrderParticipantIds`. The chain then picked the same character again, re-running its tools (three images billed for one asked). The pass and tools-only outcomes now share `spendTurnInCycle` (`lib/services/chat-message/turn-outcome.service.ts`), which also reports whether the turn closed the cycle, so Turns mode stops correctly. Test: `__tests__/unit/lib/services/chat-message/turn-outcome-tools-only.test.ts`.
+- **Every fresh instance showed 16 DEAD embedding jobs** (#394). A full embedding reindex marked the jobs it superseded as DEAD with "Superseded by new reindex", which the Tasks Queue shows as failures. `handleEmbeddingReindexAll` now deletes superseded PENDING / FAILED / PROCESSING `EMBEDDING_GENERATE` jobs with `deleteByTypesAndStatuses`, as the memory sweeps already do; a running job's late completion is a no-op. `BackgroundJobsRepository.cancelByType` had no other caller and is removed. Test: `queue-and-translator-real-sqlite.test.ts`.
+- **New character vaults reported 0 files** (#395). Writes straight through `writeDatabaseDocument` (the vault scaffold, prompts, wardrobe, scenarios) never refreshed the store's cached stats. The database-backed store event bridge in `lib/mount-index/watcher.ts` now calls `docMountPoints.refreshStats` once per debounced burst of writes, deletes and moves, alongside the embedding enqueue (skipped in the job child, whose writes are buffered). Test: `lib/mount-index/__tests__/watcher-db-store-stats.test.ts`.
+- **`hooksRemovedSince` was duplicated inline** (#392). `removedHooksUsed` (`lib/themes/hooks/lint.ts`) now calls it instead of repeating its filter. The six bundled themes now declare `hooksVersion: 2`, the current catalogue; none of their CSS uses the `data-nav` values version 2 moved.
+
 #### Release checklist 8: theme classes on new controls
 
 - Four inputs added since 4.14.1 colored themselves with raw `accent-[var(--color-primary)]`. They now use the token-driven `qt-checkbox` / `qt-radio` hooks, so themes control their fill, border, size and focus ring: `components/characters/CanDrawDiagramsToggle.tsx`, `components/wardrobe/CanChooseOutfitToggle.tsx`, `components/wardrobe/outfit-selector.tsx` (radio), `components/chat/MergeConversationModal.tsx`.

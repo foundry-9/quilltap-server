@@ -17,7 +17,7 @@
   ],
   "supportsDarkMode": true,
   "tokensPath": "tokens.json",
-  "hooksVersion": 1,
+  "hooksVersion": 2,
   "fonts": [
     {
       "family": "Inter",

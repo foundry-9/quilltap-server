@@ -14,7 +14,7 @@
  */
 
 import postcss, { type AtRule, type Rule } from 'postcss'
-import { ROOT_HOOKS } from './index'
+import { ROOT_HOOKS, hooksRemovedSince } from './index'
 import type { HookCatalogue, HookDef, RemovedHook } from './types'
 
 // ============================================================================
@@ -503,7 +503,7 @@ export function lintThemeSelectors(css: string, catalogue: HookCatalogue): Selec
  */
 export function removedHooksUsed(css: string, version: number | undefined, catalogue: HookCatalogue): RemovedHook[] {
   if (version === undefined || version >= catalogue.version) return []
-  const gone = new Map<string, RemovedHook>(catalogue.removed.filter((hook) => hook.removedIn > version).map((hook) => [hook.className, hook]))
+  const gone = new Map<string, RemovedHook>(hooksRemovedSince(version, catalogue.removed).map((hook) => [hook.className, hook]))
   if (gone.size === 0) return []
   const used = new Map<string, RemovedHook>()
   for (const finding of lintThemeSelectors(css, catalogue)) {

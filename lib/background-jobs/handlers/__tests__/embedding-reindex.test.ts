@@ -95,7 +95,7 @@ function makeRepos(overrides: RepoOverrides = {}) {
       })),
     },
     backgroundJobs: {
-      cancelByType: jest.fn(async () => 0),
+      deleteByTypesAndStatuses: jest.fn(async () => 0),
       createBatch,
     },
     embeddingStatus: {

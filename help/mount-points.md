@@ -47,7 +47,7 @@ Quilltap creates a vault for every character automatically, named `<Character Na
 
 ## The store cards
 
-Each store appears as a card showing its name, its path (or "Database-backed — no path"), badges, the file count, the total size and when it was last scanned.
+Each store appears as a card showing its name, its path (or "Database-backed — no path"), badges, the file count, the total size and when it was last scanned. For a database-backed store, the file count and size update a couple of seconds after files are added, changed or deleted, including the files Quilltap writes into a new character's vault.
 
 Badges:
 

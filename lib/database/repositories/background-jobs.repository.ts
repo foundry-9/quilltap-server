@@ -754,48 +754,6 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * Cancel all non-completed jobs of a given type.
-   * Used during re-embed to clear stale EMBEDDING_GENERATE jobs before
-   * enqueuing fresh ones.  Includes PROCESSING jobs which may be orphaned
-   * after a server restart.
-   */
-  async cancelByType(type: BackgroundJobType): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        const now = this.getCurrentTimestamp();
-        const result = await collection.updateMany(
-          {
-            type,
-            status: { $in: ['PENDING', 'FAILED', 'PROCESSING'] },
-          } as TypedQueryFilter<BackgroundJob>,
-          {
-            $set: {
-              status: 'DEAD',
-              lastError: 'Superseded by new reindex',
-              updatedAt: now,
-              completedAt: now,
-            },
-          }
-        );
-
-        if (result.modifiedCount > 0) {
-          logger.info('Cancelled background jobs by type', {
-            context: 'BackgroundJobsRepository.cancelByType',
-            type,
-            cancelledCount: result.modifiedCount,
-          });
-        }
-
-        return result.modifiedCount;
-      },
-      'Error cancelling background jobs by type',
-      { type },
-      0
-    );
-  }
-
-  /**
    * Pause a pending or failed job
    */
   async pause(id: string): Promise<BackgroundJob | null> {

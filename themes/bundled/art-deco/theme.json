@@ -19,7 +19,7 @@
   "supportsDarkMode": true,
   "tokensPath": "tokens.json",
   "stylesPath": "styles.css",
-  "hooksVersion": 1,
+  "hooksVersion": 2,
   "fonts": [
     {
       "family": "Raleway",

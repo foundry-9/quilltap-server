@@ -78,7 +78,6 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // the return.
   'avatarTimeline.record': 'write',
   // background jobs
-  'backgroundJobs.cancelByType': 'write',
   'backgroundJobs.createBatch': 'write',
   // embedding status
   'embeddingStatus.markAsEmbedded': 'write',
