@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.14.0] - 2026-11-30
+
+### Added
+
+- **Host services** — the one definition of what the Quilltap host provides to the plugins it loads. Until now the contract existed only as two `globalThis` keys, with their names and value types written out separately in `@quilltap/plugin-utils` and in the host.
+  - `QuilltapHostServices` (`createLogger`, `appVersion`), `PluginLoggerFactory`, and `PluginLoggerWithChild` (moved here from `@quilltap/plugin-utils`, which still exports it).
+  - `readHostServices()` — the services currently available. Each is optional: outside Quilltap, or under a host older than a service, it is simply missing.
+  - `provideHostServices(services)` and `withdrawHostServices()` — the host's side. Not for plugin use.
+- The two existing keys are unchanged, so every plugin already built keeps working, and a plugin built against this version works under an older host.
+
+### Changed
+
+- `PLUGIN_TYPES_VERSION` re-synced to the package version.
+
 ## [2.13.1] - 2026-11-26
 
 Dependency update only; no code changes.

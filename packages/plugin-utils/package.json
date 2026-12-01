@@ -1,6 +1,6 @@
 {
   "name": "@quilltap/plugin-utils",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Utility functions for Quilltap plugin development",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -56,7 +56,7 @@
     "pretypecheck": "node scripts/generate-version.mjs"
   },
   "dependencies": {
-    "@quilltap/plugin-types": "^2.13.1"
+    "@quilltap/plugin-types": "^2.14.0"
   },
   "peerDependencies": {
     "openai": "^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0"

@@ -1,32 +1,17 @@
 /**
  * Plugin Logger Bridge
  *
- * Bridges Quilltap's core logging system to the @quilltap/plugin-utils logger.
- * This allows plugins using plugin-utils to have their logs routed through
- * Quilltap's logging infrastructure.
+ * Builds the logger a plugin writes through: every call is forwarded to
+ * Quilltap's core logger, tagged with the plugin's name. This is the host's
+ * implementation of the `createLogger` service in `QuilltapHostServices`
+ * (`@quilltap/plugin-types`); it is handed to plugins, together with the other
+ * host services, by `lib/plugins/host-services.ts`.
  *
  * @module plugins/plugin-logger-bridge
  */
 
+import type { LogContext, PluginLoggerWithChild } from '@quilltap/plugin-types';
 import { logger } from '@/lib/logger';
-
-/**
- * Log context type for plugin logging
- */
-interface LogContext {
-  [key: string]: unknown;
-}
-
-/**
- * Extended logger interface matching plugin-utils PluginLoggerWithChild
- */
-interface PluginLoggerWithChild {
-  debug(message: string, context?: LogContext): void;
-  info(message: string, context?: LogContext): void;
-  warn(message: string, context?: LogContext): void;
-  error(message: string, context?: LogContext, error?: Error): void;
-  child(additionalContext: LogContext): PluginLoggerWithChild;
-}
 
 /**
  * Create a child logger with plugin context
@@ -70,27 +55,6 @@ function createPluginChildLogger(
  * @param pluginName - The plugin's name (e.g., 'qtap-plugin-openai')
  * @returns A logger that bridges to Quilltap core logging
  */
-function pluginLoggerFactory(pluginName: string): PluginLoggerWithChild {
+export function pluginLoggerFactory(pluginName: string): PluginLoggerWithChild {
   return createPluginChildLogger(pluginName);
-}
-
-/**
- * Inject the logger factory into the global namespace
- *
- * This should be called early in the plugin initialization process,
- * before any plugins are loaded. The factory will be picked up by
- * @quilltap/plugin-utils when createPluginLogger() is called.
- */
-export function injectPluginLoggerFactory(): void {
-  // Use the same global key as plugin-utils
-  (globalThis as Record<string, unknown>).__quilltap_logger_factory = pluginLoggerFactory;
-}
-
-/**
- * Clear the logger factory from the global namespace
- *
- * Useful for testing or cleanup.
- */
-export function clearPluginLoggerFactory(): void {
-  (globalThis as Record<string, unknown>).__quilltap_logger_factory = undefined;
 }

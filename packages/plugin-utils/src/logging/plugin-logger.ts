@@ -8,56 +8,44 @@
  * @module @quilltap/plugin-utils/logging/plugin-logger
  */
 
-import type { PluginLogger, LogContext, LogLevel } from '@quilltap/plugin-types';
+import type {
+  LogContext,
+  LogLevel,
+  PluginLoggerFactory,
+  PluginLoggerWithChild,
+} from '@quilltap/plugin-types';
+import { provideHostServices, readHostServices } from '@quilltap/plugin-types';
+
+// The logger-with-child shape is part of the host contract and is defined in
+// @quilltap/plugin-types. Re-exported so existing imports from this package
+// keep working.
+export type { PluginLoggerWithChild } from '@quilltap/plugin-types';
 
 /**
- * Extended logger interface with child logger support
- */
-export interface PluginLoggerWithChild extends PluginLogger {
-  /**
-   * Create a child logger with additional context
-   * @param additionalContext Context to merge with parent context
-   * @returns A new logger with combined context
-   */
-  child(additionalContext: LogContext): PluginLoggerWithChild;
-}
-
-/**
- * Type for the global Quilltap logger bridge
- * Stored on globalThis to work across different npm package copies
- */
-declare global {
-   
-  var __quilltap_logger_factory:
-    | ((pluginName: string) => PluginLoggerWithChild)
-    | undefined;
-}
-
-/**
- * Get the core logger factory from global namespace
+ * Get the logger factory the host provided
  *
- * @returns The injected factory or null if not in Quilltap environment
+ * The host hands its services over through `@quilltap/plugin-types`
+ * (`readHostServices`), which is the only place that knows how they travel.
+ *
+ * @returns The host's factory, or null when not running inside Quilltap
  */
-function getCoreLoggerFactory(): ((pluginName: string) => PluginLoggerWithChild) | null {
-  return globalThis.__quilltap_logger_factory ?? null;
+function getCoreLoggerFactory(): PluginLoggerFactory | null {
+  return readHostServices().createLogger ?? null;
 }
 
 /**
  * Inject the core logger factory from Quilltap host
  *
- * This is called by Quilltap core when loading plugins to bridge
- * plugin logging into the host's logging system. Uses globalThis
- * to ensure it works even when plugins have their own copy of
- * plugin-utils in their node_modules.
- *
  * **Internal API - not for plugin use**
+ *
+ * @deprecated The host provides its services through `provideHostServices`
+ * in `@quilltap/plugin-types`. Kept for callers that still use it; it does the
+ * same thing.
  *
  * @param factory A function that creates a child logger for a plugin
  */
-export function __injectCoreLoggerFactory(
-  factory: (pluginName: string) => PluginLoggerWithChild
-): void {
-  globalThis.__quilltap_logger_factory = factory;
+export function __injectCoreLoggerFactory(factory: PluginLoggerFactory): void {
+  provideHostServices({ createLogger: factory });
 }
 
 /**
@@ -66,9 +54,11 @@ export function __injectCoreLoggerFactory(
  * Useful for testing or when unloading the plugin system.
  *
  * **Internal API - not for plugin use**
+ *
+ * @deprecated See {@link __injectCoreLoggerFactory}.
  */
 export function __clearCoreLoggerFactory(): void {
-  globalThis.__quilltap_logger_factory = undefined;
+  provideHostServices({ createLogger: undefined });
 }
 
 /**

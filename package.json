@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "4.15.0-dev.159",
+  "version": "4.15.0-dev.161",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -67,8 +67,7 @@
     "@lexical/selection": "^0.53.0",
     "@lexical/table": "^0.53.0",
     "@msgpack/msgpack": "^3.1.3",
-    "@quilltap/plugin-types": "^2.13.1",
-    "@quilltap/plugin-utils": "^3.0.0",
+    "@quilltap/plugin-types": "^2.14.0",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-query-devtools": "^5.108.4",
     "@tanstack/react-virtual": "^3.14.31",

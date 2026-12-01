@@ -4,6 +4,18 @@
 
 ### 4.15-dev
 
+#### The host-to-plugin contract is defined once, in plugin-types
+
+What the host gives a plugin — a logger that writes into Quilltap's own log, and the application version — reached plugins through two `globalThis` keys. Their names and value types were written out separately in `@quilltap/plugin-utils` (the reader) and in the host's logger bridge (the writer), which kept its own hand-copied logger interface. They now have one definition. No behavior changed: the two keys are the same, so every plugin already built keeps working.
+
+- **plugin-types 2.14.0** (published): `src/common/host-services.ts` holds `QuilltapHostServices` (`createLogger`, `appVersion`), `PluginLoggerFactory`, `PluginLoggerWithChild`, and the functions that write and read the services: `provideHostServices`, `withdrawHostServices`, `readHostServices`. Each service is optional to the reader, so a plugin still works outside Quilltap or under an older host.
+- **plugin-utils 3.0.1** (published): `createPluginLogger`, `hasCoreLogger`, `getQuilltapVersion` and `getQuilltapUserAgent` read through `readHostServices()`. `PluginLoggerWithChild` is re-exported from plugin-types. The four `__inject*` / `__clear*` functions still work and are deprecated. Requires plugin-types `^2.14.0`, the first version with those functions. No change to its exports.
+- **Host:** new `lib/plugins/host-services.ts` is the only code that provides the services (`provideHostServicesToPlugins`, `withdrawHostServicesFromPlugins`). `lib/plugins/plugin-logger-bridge.ts` now only builds the logger and takes its types from plugin-types. `lib/startup/plugin-initialization.ts` no longer imports plugin-utils.
+- **`@quilltap/plugin-utils` is removed from the root dependencies.** The host imports plugin-types only; plugin-utils is a plugin-side library, and each plugin installs and bundles its own copy. The root requires plugin-types `^2.14.0`.
+- **No plugin was rebuilt or bumped.** Their `^3.0.0` range already admits plugin-utils 3.0.1; they pick it up at the next dependency update.
+- **Tests:** Jest maps `@quilltap/plugin-types` to its source, as it already did for plugin-utils, so the host, plugin-utils and the plugins are tested against one copy. New `host-services-contract.test.ts` pins the two key names and fails if they appear in a second source file, if anything but `lib/plugins/host-services.ts` provides services, or if the host imports plugin-utils. The rule is in `docs/developer/rules/workflow.md`.
+- **Checked across versions:** the 15 existing plugin bundles, built with plugin-utils 3.0.0, take their loggers from services written by the new code; the packed plugin-utils 3.0.1 reads keys written by hand, as an older host writes them.
+
 #### Packages are no longer bumped or published for dependency updates
 
 plugin-utils 2.7.2 through 2.7.10 were nine releases in a row with no code change. Each was a manual `npm publish` followed by a bump of every plugin. The cause was the dependency-update routine: `npm update -S` rewrote each package's `package.json`, and any package whose `package.json` changed was bumped. No code changed; this is a change to the routines and rules only.
