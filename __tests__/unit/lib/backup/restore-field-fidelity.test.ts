@@ -1397,3 +1397,112 @@ describe('restore field fidelity — 4.14 data-model additions', () => {
     expect(filesCreate.mock.calls[0][1]).toEqual({ id: 'file-1' })
   })
 })
+
+describe('restore field fidelity — 4.15 data-model additions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  /** The ten usage-ledger columns that replaced the profile's single total (split-profile-usage-counters-v1). */
+  const PROFILE_USAGE_LEDGERS = {
+    chatCallCount: 41,
+    chatPromptTokens: 120000,
+    chatCompletionTokens: 18000,
+    chatCacheReadTokens: 90000,
+    chatCacheWriteTokens: 4000,
+    automaticCallCount: 77,
+    automaticPromptTokens: 60000,
+    automaticCompletionTokens: 9000,
+    automaticCacheReadTokens: 2500,
+    automaticCacheWriteTokens: 300,
+  }
+
+  function profileArchive(profile: Record<string, unknown>) {
+    primeArchive(
+      makeBackupData({
+        connectionProfiles: [
+          {
+            id: 'profile-1',
+            userId: 'old-user',
+            name: 'A Profile',
+            provider: 'ANTHROPIC',
+            createdAt: '2026-11-20T00:00:00.000Z',
+            updatedAt: '2026-11-20T00:00:00.000Z',
+            ...profile,
+          },
+        ],
+      })
+    )
+  }
+
+  it("carries a connection profile's chat and automatic usage ledgers through restore", async () => {
+    const { connectionsCreate } = buildRepoMocks()
+    profileArchive(PROFILE_USAGE_LEDGERS)
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    expect(connectionsCreate).toHaveBeenCalledTimes(1)
+    expect(connectionsCreate.mock.calls[0][0]).toMatchObject(PROFILE_USAGE_LEDGERS)
+  })
+
+  it("maps an older archive's single usage total into the chat ledger and drops the retired keys", async () => {
+    const { connectionsCreate } = buildRepoMocks()
+    profileArchive({ totalTokens: 1500, totalPromptTokens: 1000, totalCompletionTokens: 500, messageCount: 7 })
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    const restored = connectionsCreate.mock.calls[0][0]
+    expect(restored).toMatchObject({ chatCallCount: 7, chatPromptTokens: 1000, chatCompletionTokens: 500 })
+    for (const retired of ['totalTokens', 'totalPromptTokens', 'totalCompletionTokens', 'messageCount']) {
+      expect(restored).not.toHaveProperty(retired)
+    }
+  })
+
+  it("carries a chat's prompt-cache totals and autonomous-run spend through restore", async () => {
+    const { chatsCreate } = buildRepoMocks()
+    const newChatFields = { totalCacheReadTokens: 52000, totalCacheWriteTokens: 3100, runSpendUSD: 0.42 }
+    primeArchive(
+      makeBackupData({
+        chats: [
+          {
+            id: 'chat-1',
+            userId: 'old-user',
+            title: 'A Conversation',
+            participants: [],
+            tags: [],
+            messages: [],
+            ...newChatFields,
+          },
+        ],
+      })
+    )
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    expect(chatsCreate).toHaveBeenCalledTimes(1)
+    expect(chatsCreate.mock.calls[0][0]).toMatchObject(newChatFields)
+  })
+
+  it('carries every new 4.15 chat_settings column through restore', async () => {
+    const { chatSettingsCreate } = buildRepoMocks()
+    const newSettingsFields = { timezone: 'America/Chicago', composerDocReferences: false }
+    primeArchive(
+      makeBackupData({
+        chatSettings: [
+          {
+            id: 'settings-1',
+            userId: 'old-user',
+            createdAt: '2026-11-20T00:00:00.000Z',
+            updatedAt: '2026-11-20T00:00:00.000Z',
+            ...newSettingsFields,
+          },
+        ],
+      })
+    )
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    expect(chatSettingsCreate).toHaveBeenCalledTimes(1)
+    expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject(newSettingsFields)
+  })
+})
