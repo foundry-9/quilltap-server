@@ -106,7 +106,7 @@ quilltap instances path                                  # Print the path to ins
 quilltap instances set-passphrase Friday                 # Change or clear the stored passphrase (prompts hidden)
 quilltap instances default Friday                        # Make it the fall-through for flag-free runs
 quilltap instances rename Friday Weekday                 # Rename, preserving the stored passphrase
-quilltap instances remove Friday                         # Unregister (aliases: rm, delete)
+quilltap instances remove Friday                         # Unregister (aliases: rm, delete); clears the default if it was Friday
 quilltap instances restore-key Friday                    # Rebuild a lost or passphrase-locked .dbkey
 quilltap instances default --clear                       # Revert to the OS platform default
 quilltap instances list --json                           # The registry as JSON, for scripts
@@ -467,11 +467,11 @@ quilltap migrations pending       # Just the not-yet-recorded list
 quilltap migrations run --dry-run # List what would run (refuses without --dry-run)
 ```
 
-`--json` works on all three. "Not yet recorded" includes migrations whose `shouldRun()` is `false` on this instance — the CLI doesn't evaluate the predicate, so it can't distinguish "would skip" from "would run."
+`--json` works on all three. Run from a source checkout, the CLI reads the migration list live from `migrations/scripts/`; an npm-installed CLI uses the list bundled with its release, so it reports the migrations that version of Quilltap contains. "Not yet recorded" includes migrations whose `shouldRun()` is `false` on this instance — the CLI doesn't evaluate the predicate, so it can't distinguish "would skip" from "would run."
 
 ## File Verification
 
-`quilltap file-verify` force-downloads an instance's cloud-evicted (dataless) top-level data files so the databases are fully local before anything opens them. It reads each placeholder, which faults it in through the cloud provider (iCloud Drive, etc.). Safe to run repeatedly — a no-op when nothing is evicted. macOS only for now.
+`quilltap file-verify` force-downloads an instance's cloud-evicted (dataless) top-level data files so the databases are fully local before anything opens them. It reads each placeholder, which faults it in through the cloud provider (iCloud Drive, etc.). Safe to run repeatedly — a no-op when nothing is evicted. Evicted-file detection is macOS only for now: on other platforms no file is reported as evicted (a sparse or compressed Linux file would otherwise look evicted), the command says so, and `--all` still reads every top-level file.
 
 ```bash
 quilltap file-verify --instance Ignite        # Fault in only the dataless top-level files
@@ -479,7 +479,7 @@ quilltap file-verify --instance Friday --all  # Read every top-level file, not j
 quilltap file-verify --instance Friday --json # Machine-readable report
 ```
 
-Only the **top-level** files of the data directory are considered; the `backups/` subdirectory is left alone. Flags: `--all` (read every top-level file, not just dataless ones), `--stall-ms <ms>` (treat a download as stalled after this many ms with no bytes per chunk; default 30000), `--json`. Resolves the instance via the usual `--instance` / `--data-dir` plumbing.
+Only the **top-level** files of the data directory are considered; the `backups/` subdirectory is left alone. Flags: `--all` (read every top-level file, not just dataless ones), `--stall-ms <ms>` (treat a download as stalled after this many ms with no bytes per chunk; default 30000), `--json` (the report includes `detectionSupported`, `false` off macOS). Resolves the instance via the usual `--instance` / `--data-dir` plumbing.
 
 ## Theme Management
 

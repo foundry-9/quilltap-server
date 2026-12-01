@@ -14,6 +14,10 @@ Read before adding a dependency or native module, changing the build, the standa
 - **Native modules:** `better-sqlite3` (Node-API, bundled per-platform prebuilds — nothing compiles; Linux needs glibc ≥ 2.35) and `sharp` (platform binaries). Both need special handling in standalone/Docker builds. **Until the Electron shell ships driver v13, server code must not call v13-only driver API (`db.explain()`, `Statement.prototype.toString()`)** — a 4.2.x shell injects its v12 build under this server. (`@types/better-sqlite3` stays: v13's own `index.d.ts` is hidden by its `exports` map, and the v12-shaped types keep that rule compile-checked.) New native modules → update `next.config.js` (`serverExternalPackages` + `outputFileTracingIncludes`).
 - **Background jobs:** forked child process; parent is the only DB writer. See [Background jobs](data-and-jobs.md#background-jobs).
 
+## The filesystem boundary
+
+**Feature code never imports `fs`.** It goes through the file provider (`lib/file-storage/`), the document core (`lib/documents/core/`), the mount-index store primitives, or `lib/paths.ts`. Only provider implementations, on-disk store backends and disk infrastructure (database engine, backup/restore, job host, plugins, themes, terminals, logging) may import `fs` / `fs/promises`. A ratchet grep-test, `__tests__/unit/lib/fs-boundary-chokepoint.test.ts`, holds the allowlist for `lib/`, `app/` and `packages/` (the CLI excepted): a new importer fails it, and so does an entry that no longer imports `fs`. Add a file there only if it *is* a provider or disk infrastructure, under the heading that says why.
+
 ## Next.js 16
 
 **Next.js (16+) — don't reach for old-version patterns:** App Router only (`app/`, no `pages/` dir). There's no `middleware.ts`; cross-cutting request handling lives in `proxy.ts` — the request-origin gate (*not* auth, which is single-user); static security headers (CSP and friends) live in `next.config.js` `headers()`. Request APIs are async: `await cookies()` / `await headers()`, and route `params` / `searchParams` are Promises (`await params`). Don't write the old synchronous forms or look for conventions that moved.
