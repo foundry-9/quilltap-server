@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Test: filesystem boundary grep-test
+
+- Added `__tests__/unit/lib/fs-boundary-chokepoint.test.ts`, a ratchet that fails when a module in `lib/`, `app/` or `packages/` (CLI excepted) imports `fs` without being on its allowlist of 83 provider and disk-infrastructure files, or when an allowlisted file stops importing it. Release checklist item 1 audit since `rel/4.14.1` found no violations. Rule recorded in `docs/developer/rules/platform.md`.
+
 #### Plugins rebuilt on plugin-types 2.14.0 and plugin-utils 3.0.1
 
 - Release checklist item 10. All 15 bundled plugins now require `@quilltap/plugin-types` `^2.14.0`; the 14 that use plugin-utils require `@quilltap/plugin-utils` `^3.0.1`. Each got a patch bump (`package.json` and `manifest.json`) and was rebuilt, so the bundles read host services through `readHostServices()`. No behavior change: the globalThis keys are the same.
