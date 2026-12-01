@@ -4,6 +4,12 @@
 
 ### 4.15-dev
 
+#### Tests: regression coverage for fixes since 4.14.1
+
+- Release checklist item 2. Added a regression test for each fix since `rel/4.14.1` that shipped without one. Each fails with its fix reverted: Profile name and email can be cleared (#371), no Export for the Default theme (#377), restore summary says "Connection Profiles" (#373), an out-of-budget autonomous room says "Start" (#356), the chat Export fallback name ends in `.jsonl` (#366), the Default System Prompts plugin reports its package version (#370), the `chat_settings.timezone` migration (#378), and OpenAI usage excludes prompt-cache hits (cd4adb4df).
+- New direct tests for modules that had none: `lib/chat/tool-call-fold.ts`, `lib/services/host-notifications/scenario-kinds.ts`, `app/files/StrayFilesNotice.tsx` and `ComposerDocReferencesSettings.tsx`.
+- With each fix reverted, the tests that came with the other 33 bugfix commits since 4.14.1 fail. No new tests were needed for those.
+
 #### New Chat warns when you have no character
 
 - The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)
