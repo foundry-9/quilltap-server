@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Test: filesystem boundary grep-test
+
+- Added `__tests__/unit/lib/fs-boundary-chokepoint.test.ts`, a ratchet that fails when a module in `lib/`, `app/` or `packages/` (CLI excepted) imports `fs` without being on its allowlist of 83 provider and disk-infrastructure files, or when an allowlisted file stops importing it. Release checklist item 1 audit since `rel/4.14.1` found no violations. Rule recorded in `docs/developer/rules/platform.md`.
+
 #### New Chat warns when you have no character
 
 - The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)
