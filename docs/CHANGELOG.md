@@ -48,6 +48,7 @@
 - **Shutdown drains before it closes** (#411). New `lib/process-lifecycle.ts` owns SIGTERM, SIGINT and the fatal handlers: in-flight HTTP requests and the job child's jobs (and the parent's application of their writes) get up to five seconds, then one teardown closes LLM logs, mount index and main, and releases the lock. Each step is caught, so a failed close never skips the lock release, and a closed backend no longer reopens itself. Uncaught exceptions and failed startups run the same teardown. Checkpoints outside WAL mode log as skipped.
 - Every fatal startup error now appears on the startup screen.
 - First-run setup leaves encryption to the next restart when a database fails to close; converting under a still-open handle could lose its writes.
+- `instrumentation.ts` keeps its start-up exit helper's imports behind the `NEXT_RUNTIME === 'nodejs'` guard. Outside it they pulled better-sqlite3 into Next's Edge build of the file, and every page answered 500 in development. A new test fails on any dynamic import outside the guard.
 
 #### Docs: developer doc file names normalized
 

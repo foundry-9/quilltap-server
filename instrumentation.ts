@@ -19,25 +19,33 @@
  * layer's connection, run the process teardown (the backend's databases, if it
  * connected, then the instance lock), release the lock start-up claimed if the
  * backend never got as far as registering that teardown, and exit 1.
+ *
+ * Node only, like everything `register` does. Next also compiles this file for
+ * the Edge runtime, and only code behind the `NEXT_RUNTIME === 'nodejs'` test
+ * is dropped from that build: outside it, these imports drag better-sqlite3
+ * into the Edge bundle, which fails to build and turns every page into a 500.
  */
 async function exitAfterFailedStartup(reason: string): Promise<never> {
-  try {
-    const { closeSQLite } = await import('./migrations/lib/database-utils');
-    closeSQLite();
-  } catch { /* nothing open, or the module never loaded */ }
-  try {
-    const { runProcessTeardown } = await import('./lib/process-lifecycle');
-    runProcessTeardown(reason);
-    const { releaseActiveInstanceLock } = await import('./lib/database/backends/sqlite/instance-lock');
-    // A no-op when the teardown already released it.
-    releaseActiveInstanceLock();
-  } catch (teardownError) {
-    console.error(
-      '[startup] teardown before exit failed:',
-      teardownError instanceof Error ? teardownError.message : String(teardownError),
-    );
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    try {
+      const { closeSQLite } = await import('./migrations/lib/database-utils');
+      closeSQLite();
+    } catch { /* nothing open, or the module never loaded */ }
+    try {
+      const { runProcessTeardown } = await import('./lib/process-lifecycle');
+      runProcessTeardown(reason);
+      const { releaseActiveInstanceLock } = await import('./lib/database/backends/sqlite/instance-lock');
+      // A no-op when the teardown already released it.
+      releaseActiveInstanceLock();
+    } catch (teardownError) {
+      console.error(
+        '[startup] teardown before exit failed:',
+        teardownError instanceof Error ? teardownError.message : String(teardownError),
+      );
+    }
+    process.exit(1);
   }
-  process.exit(1);
+  throw new Error(`Start-up failed (${reason}) outside the Node.js runtime`);
 }
 
 export async function register() {
