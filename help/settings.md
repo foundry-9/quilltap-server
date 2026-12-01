@@ -138,7 +138,7 @@ Characters with help tools enabled can read your current settings during a conve
 - **`connections`**: your configured providers and models (API keys are never shown)
 - **`embeddings`**: embedding and memory search profiles
 - **`images`**: image generation profiles and story background settings
-- **`appearance`**: theme preference, avatar settings, tag styles, sidebar width and dynamic backgrounds
+- **`appearance`**: theme preference, avatar settings, tag styles and dynamic backgrounds
 - **`templates`**: roleplay templates and the current default
 - **`system`**: the plugin list and logging settings
 

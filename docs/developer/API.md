@@ -4491,7 +4491,7 @@ Every album the `/photos` selector offers, as `{ albums: PhotoAlbumOption[] }` (
 
 #### `POST /api/v1/photos`
 
-Save an image (by image-v2 `FileEntry` id) to the gallery. Saving the same image twice is rejected with a clear error (SHA-256 dedupe).
+Save an image to the gallery. Body: exactly one of `fileId` (an image-v2 `FileEntry` id) or `linkId` (an album picture's `doc_mount_file_links.id`, which has no `FileEntry`), plus optional `caption`, `tags` and `chatId`; giving both or neither is a `400`. Saving the same image twice is rejected with a clear error (SHA-256 dedupe). **Response**: `201 Created`.
 
 #### `GET /api/v1/photos/[id]`
 
@@ -5541,7 +5541,7 @@ size: `buildImageGenParams` resolves it onto the provider's own mechanism and it
 
 #### `GET /api/v1/images/[id]`
 
-Get a specific image with usage counts.
+Get a specific image with usage counts. `[id]` may also be an album picture's link id (`doc_mount_file_links.id`, which has no `FileEntry`): the answer is then a slim record — `id`, `linkId`, `userId`, `filename`, `mimeType` and `characterGalleryLinks` (the character vault albums holding the bytes, `{ characterId, characterName, linkId }`) — so the image viewer can open it. A link that is not an image is a `404`.
 
 #### `DELETE /api/v1/images/[id]`
 
@@ -6940,6 +6940,7 @@ Every result carries `id`, `type`, `name`, `matchedField`, `matchedValue`,
 **Type notes**:
 - `messages` searches message content and links back to `/salon/<chatId>?msg=<id>`.
 - `memories` searches memory summaries per character.
+- `tags` matches tag names. Each result's `usageCount` is the number of characters and chats carrying the tag, and its `url` is `/settings?section=tags` (no page lists what carries a tag).
 - `documents` searches file names, relative paths, and extracted document text
   across every **enabled** document store — character vaults included, the
   vaults of *archived* characters excluded. Documents flagged
@@ -7518,7 +7519,7 @@ Get the plugin's current configuration.
 
 #### `PUT /api/v1/plugins/[name]`
 
-Enable or disable the plugin.
+Enable or disable the plugin. The choice is saved first (`persistPluginEnablement`), so it survives a restart, and then applied to the live registry.
 
 #### `POST /api/v1/plugins/[name]?action=set-config`
 

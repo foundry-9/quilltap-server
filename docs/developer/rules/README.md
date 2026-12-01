@@ -133,7 +133,9 @@ Read before changing anything under `lib/themes/`, `themes/bundled/`, `app/style
 Read before adding a dependency or native module, changing the build, the standalone tarball or Docker, or reaching for a Next.js convention.
 
 - Technology stack
+- The filesystem boundary
 - Next.js 16
+- Plugin on/off state
 
 ## [Help pages](help-docs.md)
 

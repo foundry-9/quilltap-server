@@ -4,6 +4,17 @@
 
 ### 4.15-dev
 
+#### Release checklist 15: documentation freshness
+
+- `docs/releases/4.15.0.md` brought up to date with the commits since it was drafted: the issue count is now 147 (#237–#395), with the four dogfood issues and the no-wardrobe scene-state fix under Repairs, the New Chat no-character warning, the WCAG pass, and the plugins' SDK versions. `pubDate` and the signature date moved to 2026-12-01 (still to be set at release).
+- `docs/developer/API.md`: `POST /api/v1/photos` takes `fileId` or `linkId`; `GET /api/v1/images/[id]` accepts an album link id; `PUT /api/v1/plugins/[name]` saves the choice; `GET /api/v1/ui/search` tag results' `usageCount` and `url`.
+- Help: `plugins.md` (the on/off switch survives a restart), `settings.md` (no sidebar width), `chat-settings-ai-services.md` (no uncensored vision second chance in a Locked chat), `scene-state-tracker.md` (a character with no wardrobe is not described as naked).
+- `docs/FEATURES.md`: `#` document references, Share, and store renaming with former names.
+- `docs/developer/DEVELOPMENT.md`: project tree matches the directories that exist, the other `npm run lint` gates, a broken `plugins/README.md` link, and `http://localhost:3000`.
+- `docs/developer/rules/README.md` lists the two new `platform.md` sections; `rules/characters.md` points at `lib/wardrobe/vault-writes.ts`.
+- About page: Prism added to the editor credits (`prismjs` is now a direct dependency).
+- `update-documentation.md`: fixed the moved `settings-redesign.md` entry and added eight missing docs.
+
 #### Release checklist 14: UI and WCAG 2.2 AA pass
 
 - **Focus ring on muted surfaces** (SC 2.4.7 / 1.4.11). In light mode the ring fell below 3:1 against `--theme-muted`: Art Deco 2.47 (ring `hsl(43 85% 29.5%)` → `hsl(43 85% 25%)`), Great Estate 2.81 (`var(--p-amber-40)` → `hsl(43 70% 37%)`), Rains 2.73 (`hsl(45 6% 54.5%)` → `hsl(45 6% 50%)`).

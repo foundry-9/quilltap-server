@@ -10,6 +10,7 @@ quilltap/
 │   ├── api/                  # Versioned REST API (mostly under api/v1/)
 │   ├── about/                # About page
 │   ├── aurora/               # Character UI (was /characters)
+│   ├── calliope/             # The Atelier theme editor
 │   ├── characters/           # Legacy redirect to /aurora
 │   ├── chats/                # Legacy redirect to /salon
 │   ├── custom-tools/         # Pascal's Workbench (custom pseudo-tool editor)
@@ -35,23 +36,28 @@ quilltap/
 │   ├── layout.tsx            # Root layout (providers, themes, fonts)
 │   └── page.tsx              # Public landing page
 ├── components/               # Reusable UI components
+│   ├── agent-stream/         # Live tool-loop progress (AgentRunLog)
+│   ├── atlas/                # The Atlas: named-thing editors and pickers
+│   ├── brahma-console/       # Brahma Console surface
 │   ├── character/            # Character editor pieces
 │   ├── characters/           # Character list / cards
 │   ├── chat/                 # Salon: chat surface, Lexical composer, tool palette
-│   ├── clothing-records/     # Wardrobe pieces
+│   ├── code-editor/          # Prism-tokenized code editor
+│   ├── custom-tools/         # Pascal's Workbench pieces
 │   ├── dashboard/            # Dashboard cards
+│   ├── document-browser/     # The shared folder browser for stores
 │   ├── files/                # File pickers / file UI
 │   ├── help-chat/            # In-app help chat
 │   ├── homepage/             # Marketing / homepage components
-│   ├── hooks/                # Component-local hooks
 │   ├── image-profiles/       # Image-generation profile editors
 │   ├── images/               # Image gallery and tile components
 │   ├── import/               # Import wizard pieces
+│   ├── inventory/            # Pascal's Inventory UI
+│   ├── item-browser/         # Browser shared by Wardrobe, Inventory and Atlas
 │   ├── layout/               # Layout shells, sidebars
 │   ├── markdown-editor/      # Lexical-based editor wrapper
 │   ├── memory/               # Commonplace Book UI
 │   ├── new-chat/             # New-chat dialog and dropdowns
-│   ├── physical-descriptions/ # Physical description fields
 │   ├── profile/              # User profile pieces
 │   ├── providers/            # React context providers
 │   ├── quick-hide/           # Concierge quick-hide UI
@@ -61,6 +67,8 @@ quilltap/
 │   ├── startup/              # Startup / loading components
 │   ├── state/                # Client-side state components
 │   ├── tabs/                 # Tab navigation
+│   ├── terminal/             # Ariel terminal UI
+│   ├── theme-editor/         # Calliope Atelier pieces
 │   ├── tags/                 # Tag UI
 │   ├── tools/                # Tool palette / tool admin
 │   ├── ui/                   # Generic UI primitives (Avatar, Badge, Button, …)
@@ -69,15 +77,18 @@ quilltap/
 ├── lib/                      # Domain logic and utilities (large; see lib/ for full list)
 │   ├── api/                  # Middleware + response helpers (createContextHandler, withActionDispatch, etc.)
 │   ├── api-keys/             # Pepper Vault API-key storage (Saquel)
+│   ├── agent-runs/           # Registry and log lines for live tool loops
 │   ├── atlas/                # The Atlas: named things per tier (location, pool, matching, prompt section)
 │   ├── auth/                 # Single-user session
 │   ├── background-jobs/      # Job queue + forked child worker (see BACKGROUND_JOBS_CHILD.md)
 │   ├── backup/               # Backup / restore logic
 │   ├── brahma-console/       # Brahma: character-less LLM surface + read-only SQL
+│   ├── calliope/             # Atelier theme-editing assistant
 │   ├── characters/           # Character repository binding, vault layout table (vault/layout.ts), archive/rehydrate
 │   ├── chat/                 # Salon: context-manager, turn-manager, tool execution
 │   ├── database/             # SQLite connection management (encrypted)
 │   ├── doc-edit/             # Document Mode core (open / save / rename / delete)
+│   ├── doc-references/       # `#` document references in the composer
 │   ├── documents/core/       # The one read / write / rename / delete / create path for store documents
 │   ├── embedding/            # Embedding providers and helpers
 │   ├── encryption.ts         # Crypto primitives
@@ -102,6 +113,7 @@ quilltap/
 │   ├── repositories/         # DB repositories (single source of truth for tables)
 │   ├── schemas/              # Zod schemas and TS types
 │   ├── scriptorium/          # Document-store helpers
+│   ├── share-utils.ts        # The one door to navigator.share and the shell's share bridge
 │   ├── search-replace/       # Bulk search-and-replace tool support
 │   ├── services/             # Cross-cutting services (host-notifications, librarian-notifications, chat-message, …)
 │   ├── sillytavern/          # SillyTavern card import/export
@@ -115,8 +127,7 @@ quilltap/
 ├── help/                     # User documentation (Markdown, built to MessagePack)
 ├── migrations/               # Database migration scripts and migration-only files
 ├── plugins/                  # Plugin source code
-│   ├── dist/                 # Built plugins (loaded at runtime)
-│   └── src/                  # Plugin source files
+│   └── dist/                 # Each plugin: its source, manifest and built index.js (loaded at runtime)
 ├── packages/                 # Published npm packages (plugin development, the CLI)
 │   ├── plugin-types/         # TypeScript types (@quilltap/plugin-types)
 │   ├── plugin-utils/         # Plugin utilities (@quilltap/plugin-utils)
@@ -134,7 +145,7 @@ quilltap/
 ├── scripts/                  # Utility scripts (migrations, cleanup, builds)
 ├── public/                   # Static assets (icons, manifest, schemas)
 ├── website/                  # Website assets (images, splash graphics)
-├── logs/                     # Application log files (when LOG_OUTPUT includes file)
+├── logs/                     # Application log files (created when LOG_OUTPUT includes file; git-ignored)
 ├── Dockerfile                # Production Docker build
 ├── Dockerfile.ci             # CI Docker build
 ├── server.ts                 # Custom Node server (`npm run dev`): serves Next.js and hosts the WebSocket upgrades
@@ -271,6 +282,8 @@ been defined or catalogued, fails too. The script reads the hook catalogue, so i
 runs under `tsx`. `lint:fix` does not run this check — use `npm run lint` before
 committing.
 
+`npm run lint` also runs the remaining project gates: `check-css-vars.mjs`, `check-modal-shell.mjs`, the four theme checks (`check-theme-hooks.ts`, `check-theme-variables.ts`, `check-theme-references.ts`, `check-theme-contrast.ts --check`), and two staleness checks for generated CLI files (`build-cli-theme-engine.mjs --check`, `build-cli-migrations.mjs --check`). When the last two fail, rebuild with `npm run build:cli-theme-engine` or `npm run build:cli-migrations`.
+
 ### Building Plugins
 
 Plugins must be built before running the application:
@@ -355,7 +368,7 @@ Files are stored on the local filesystem only — S3 and other remote backends w
 
 ## Plugin Development
 
-Plugins are self-contained modules in `plugins/src/` that provide:
+Plugins are self-contained modules in `plugins/dist/qtap-plugin-*/` (source and built bundle side by side) that provide:
 
 - **LLM Providers** - Connect to AI services (OpenAI, Anthropic, Grok, Google, Ollama, OpenRouter, OpenAI-compatible)
 - **Embedding Providers** - Vector embeddings for memory and semantic search (e.g., the bundled `builtin-embeddings` plugin)
@@ -365,7 +378,7 @@ Plugins are self-contained modules in `plugins/src/` that provide:
 - **Roleplay Templates** - Message formatting templates
 - **Themes** - Visual theme packs (deprecated as plugins; use `.qtap-theme` bundles instead)
 
-See [plugins/README.md](plugins/README.md) for the plugin developer guide.
+See [plugins/README.md](../../plugins/README.md) for the plugin developer guide.
 
 ### Theme Development
 
@@ -547,7 +560,7 @@ git commit --no-verify -m "bugfix: started $NEWRELEASE bug branch"
 
 1. Check for TypeScript errors: `npx tsc`
 2. Run relevant tests: `npm run test:unit`
-3. Test the UI manually at `https://localhost:3000`
+3. Test the UI manually at `http://localhost:3000`
 4. Check application logs in `logs/combined.log`
 
 ## Contributing

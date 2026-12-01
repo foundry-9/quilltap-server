@@ -103,7 +103,7 @@ To write your own plugin, see the developer documents on plugin manifests and in
 
 ## If something goes wrong
 
-**A provider I expect is missing from the Providers card or the key form.** Its plugin may be off or missing. Open the **Installed** view and check that the provider's plugin is on. If you restarted recently, check again, because the switch may have reset.
+**A provider I expect is missing from the Providers card or the key form.** Its plugin may be off or missing. Open the **Installed** view and check that the provider's plugin is on. If a plugin was turned off earlier, the choice is saved and stays in force after a restart.
 
 **Settings shows "N plugins need attention", or the Errors count is above 0.** A plugin failed to load, usually because of a bad file, a missing dependency or an incompatible Quilltap version. Try upgrading it, or uninstall it and reinstall. Check the Quilltap logs for the error.
 

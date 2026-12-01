@@ -17,7 +17,7 @@ After each turn, a background job reads the recent messages and updates a snapsh
 - **Location**: where the scene is taking place.
 - **For each character present**: what they are doing, how they look, and what they are wearing.
 
-The snapshot is updated, not rebuilt. Details that have not changed carry forward, so a character does not lose their clothes between turns unless the story says so. If a character has an outfit equipped in the wardrobe, the clothing line is rebuilt only when the equipped outfit changes.
+The snapshot is updated, not rebuilt. Details that have not changed carry forward, so a character does not lose their clothes between turns unless the story says so. If a character has an outfit equipped in the wardrobe, the clothing line is rebuilt only when the equipped outfit changes. If a character has no wardrobe at all, nothing is worn and the character has nothing it could wear, the clothing line is left unspecified and the model takes it from the story. It is not described as naked. A character who does have a wardrobe and is undressed is described as undressed.
 
 Only characters who are present are tracked. A character who has left the scene, or been removed from the chat, is not.
 
