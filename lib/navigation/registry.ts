@@ -167,19 +167,3 @@ export function navItemTabKinds(item: NavItem): readonly TabKind[] {
   if (item.tabKinds) return item.tabKinds
   return item.target.type === 'destination' ? [item.target.tabKind] : []
 }
-
-/** The menu holding the item that stands for `kind`, or null when none does. */
-export function navGroupForTabKind(kind: TabKind): NavGroupId | null {
-  for (const group of NAV_GROUPS) {
-    if (group.items.some((item) => navItemTabKinds(item).includes(kind))) return group.id
-  }
-  return null
-}
-
-/** The menu an item sits in, or null for a top, pinned or profile item. */
-export function navGroupOfItem(id: string): NavGroupId | null {
-  for (const group of NAV_GROUPS) {
-    if (group.items.some((item) => item.id === id)) return group.id
-  }
-  return null
-}
