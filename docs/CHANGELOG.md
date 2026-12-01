@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Release checklist 5: API standard
+
+- Every API route is under `/api/v1/` except the three sanctioned ones (`/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`). All new and changed routes since 4.14.1 use the context middleware and `?action=` dispatch. The two memory-extraction actions in `app/api/v1/chats/[id]/actions/memories.ts` now answer through `successResponse` instead of a hand-built `NextResponse.json`.
+
 #### Tests: regression coverage for fixes since 4.14.1
 
 - Release checklist item 2. Added a regression test for each fix since `rel/4.14.1` that shipped without one. Each fails with its fix reverted: Profile name and email can be cleared (#371), no Export for the Default theme (#377), restore summary says "Connection Profiles" (#373), an out-of-budget autonomous room says "Start" (#356), the chat Export fallback name ends in `.jsonl` (#366), the Default System Prompts plugin reports its package version (#370), the `chat_settings.timezone` migration (#378), and OpenAI usage excludes prompt-cache hits (cd4adb4df).
