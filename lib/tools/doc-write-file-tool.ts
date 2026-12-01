@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tool definition for writing file contents to document stores, projects, and general files.
+ * @fileoverview Tool definition for writing file contents to document stores, projects, and the Quilltap General store.
  * Replaces entire file contents. Supports optimistic concurrency control via expected_mtime
  * for safer editing workflows with conflict detection.
  */
@@ -20,7 +20,7 @@ export const docWriteFileToolInputSchema = z.object({
   scope: z
     .enum(['document_store', 'project', 'general'])
     .default('document_store')
-    .describe('The file destination scope. "document_store" writes to mounted document stores, "project" writes to project files, "general" writes to general files.')
+    .describe('The file destination scope. "document_store" writes to mounted document stores, "project" writes to project files, "general" writes to the Quilltap General store.')
     .optional(),
   mount_point: z
     .string()
@@ -55,7 +55,7 @@ export const docWriteFileToolDefinition = {
   function: {
     name: 'doc_write_file',
     description:
-      'Write or create a file in a document store, project files, or general files. Replaces the entire file contents. Use expected_mtime for optimistic concurrency when editing existing files.',
+      'Write or create a file in a document store, project files, or the Quilltap General store. Replaces the entire file contents. Use expected_mtime for optimistic concurrency when editing existing files.',
     parameters: zodToOpenAISchema(docWriteFileToolInputSchema),
   },
 };

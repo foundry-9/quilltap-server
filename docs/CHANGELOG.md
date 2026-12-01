@@ -4,6 +4,12 @@
 
 ### 4.16-dev
 
+#### Fixes: document tools (#402, #403, #417)
+
+- **The `general` scope goes through the Quilltap General store** (#402). `doc_*` tools with `scope: 'general'`, and a blank `doc_open_document` from a character off the project roster, wrote to `files/_general/` on disk, out of the Scriptorium and search. Every reader and writer of that space now resolves through the store and refuses when it is missing. Migration `move-general-doc-files-to-store-v1` copies loose files from `files/_general/` into Quilltap General at the same paths (skipping `*_archive` folders and old capabilities reports, and leaving files a `files` row still uses), never overwriting, then moves the originals to `files/_general/_general_store_archive/`.
+- **`doc_open_document` defaults to `scope: 'document_store'`, like the other doc tools** (#403). A `mount_point` with no scope opens from that store. A chat document row and the Librarian's announcement name a store only for `document_store` scope, so `self` is never recorded.
+- **In an autonomous room, `doc_focus` and `doc_close_document` see a document opened earlier in the same turn** (#417). The job child's repository proxy keeps a read-your-writes overlay for `chat_documents`; two opens of one path show one document, and an open followed by a close in one turn leaves nothing open and returns the chat to normal mode.
+
 #### Fixes: document stores (#396–#401)
 
 - **`PUT` to a store file no longer overwrites without `force`** (#396). An existing destination, checked at the stored path after any WebP transcode, is `409 DEST_EXISTS`. `quilltap docs write --base64` exits 2 there like the default write, and no longer reports a checksum mismatch when the store transcoded an image. The Workbench, the custom-tool run dialog and the file browser's upload send `force` where they mean to replace.

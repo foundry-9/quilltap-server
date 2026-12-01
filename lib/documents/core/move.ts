@@ -16,6 +16,7 @@ import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { statDocument, pathTaken } from './read';
 import { afterDocumentWrite } from './write';
 
@@ -137,14 +138,15 @@ interface SweepStore {
  * reference it holds (the store's id, or in an older row its name —
  * `matchStoreRef`), a `project` row through its chat's project's official
  * store — so a `project` row from another project's chat is not swept just
- * because it too says `project`. `general` is a filesystem directory with no
- * store id and matches literally, as does every row when the caller has no
- * store id. Lookups are cached for one sweep.
+ * because it too says `project` — and a `general` row through the Quilltap
+ * General store, which that scope means (#402). Every row matches literally
+ * when the caller has no store id. Lookups are cached for one sweep.
  */
 function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
   const callerMount = store.mountPoint ?? null;
   const byChat = new Map<string, Promise<string | null>>();
   let allStores: Promise<DocMountPoint[]> | null = null;
+  let generalStoreId: Promise<string | null> | null = null;
 
   const storeIdForRef = async (ref: string): Promise<string | null> => {
     allStores ??= repos.docMountPoints.findAll();
@@ -167,7 +169,12 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
 
   return async (row: ChatDocument): Promise<boolean> => {
     const literal = row.scope === store.scope && (row.mountPoint ?? null) === callerMount;
-    if (!store.mountPointId || row.scope === 'general') return literal;
+    if (!store.mountPointId) return literal;
+    if (row.scope === 'general') {
+      if (literal) return true;
+      generalStoreId ??= getGeneralMountPointId();
+      return (await generalStoreId) === store.mountPointId;
+    }
     if (row.scope === 'document_store' && row.mountPoint) {
       if (literal || row.mountPoint === store.mountPointId) return true;
       return (await storeIdForRef(row.mountPoint)) === store.mountPointId;

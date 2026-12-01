@@ -27,12 +27,12 @@ export const docOpenDocumentToolInputSchema = z.object({
     .optional(),
   scope: z
     .enum(['document_store', 'project', 'general'])
-    .default('project')
-    .describe('The file source scope. Only used when path is provided.')
+    .default('document_store')
+    .describe('The file source scope, as for doc_read_file. "document_store" opens from the store named by mount_point, "project" from the project\'s files, "general" from the Quilltap General store. Only used when path is provided.')
     .optional(),
   mount_point: z
     .string()
-    .describe('Mount point name. Required when scope is "document_store". The reserved value "self" addresses your own character vault.')
+    .describe('Mount point name. Required when scope is "document_store", the default. The reserved value "self" addresses your own character vault.')
     .optional(),
   mode: z
     .enum(['split', 'focus'])

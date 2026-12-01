@@ -32,6 +32,7 @@ import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
+import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
 
@@ -108,6 +109,14 @@ interface JobScope {
    */
   memoryRelatedScrubs: Set<string>;
   /**
+   * Read-your-writes overlay for Document Mode's open-document rows (#417),
+   * in the order the job buffered them. `chatDocuments.findOpenForChat`,
+   * `findActiveForChat` and `findByChatId` replay these over the chat's
+   * snapshot rows, so `doc_focus` / `doc_close_document` see a document
+   * `doc_open_document` opened earlier in the same turn.
+   */
+  chatDocumentOps: ChatDocumentOp[];
+  /**
    * How many times this job attempt has admitted each candidate (by content
    * key). With the job id it makes admission's idempotency key: a retry of
    * the job is a new scope, so its counts restart and its candidates map to
@@ -169,6 +178,7 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>): Promise
     removedDocLinkIds: new Set(),
     memories: new Map(),
     memoryRelatedScrubs: new Set(),
+    chatDocumentOps: [],
     admissionOccurrences: new Map(),
   };
   // Nest a fresh per-job folder-ensure memo. It lives in its own
@@ -783,6 +793,345 @@ function applyMemoryOverlay(scope: JobScope, methodName: string, args: unknown[]
 }
 
 // ============================================================================
+// Document Mode open-document read-your-writes overlay (#417)
+// ============================================================================
+
+/** What a buffered `openDocument` asked for, as its replay needs it. */
+interface ChatDocumentOpenData {
+  filePath: string;
+  scope: string;
+  mountPoint: string | null;
+  displayTitle: string | null;
+}
+
+/** One buffered `chatDocuments` write (see {@link JobScope.chatDocumentOps}). */
+type ChatDocumentOp =
+  | {
+      kind: 'open';
+      chatId: string;
+      data: ChatDocumentOpenData;
+      /**
+       * The id the overlay gives the row when no row matches: the parent mints
+       * its own on replay, so this one never reaches the database.
+       */
+      rowId: string;
+      at: string;
+      /** The buffered write, so the open can be withdrawn (see {@link withdrawBufferedOpen}). */
+      write: ChildWritePayload;
+    }
+  | { kind: 'create'; row: ChatDocument }
+  | { kind: 'close'; chatId: string; id: string; at: string }
+  | { kind: 'closeEarliest'; chatId: string; at: string }
+  | { kind: 'update'; id: string; patch: Partial<ChatDocument> }
+  | { kind: 'delete'; id: string }
+  | { kind: 'deleteChat'; chatId: string }
+  | { kind: 'renamePath'; oldPath: string; newPath: string };
+
+type OpenChatDocumentOp = Extract<ChatDocumentOp, { kind: 'open' }>;
+
+/** The reads that answer through the overlay, each in full. */
+const CHAT_DOCUMENT_OVERLAY_READS = new Set(['findOpenForChat', 'findActiveForChat', 'findByChatId']);
+
+/** The fields of a minted row a buffered `update` may carry into its open. */
+const AMENDABLE_OPEN_FIELDS = ['filePath', 'scope', 'mountPoint', 'displayTitle'] as const;
+
+/** `openDocument`'s rule for "this document already has a row in the chat". */
+function sameOpenDocument(
+  row: { filePath: string; scope: string; mountPoint?: string | null },
+  data: ChatDocumentOpenData,
+): boolean {
+  return row.filePath === data.filePath
+    && row.scope === data.scope
+    && (row.mountPoint || null) === (data.mountPoint || null);
+}
+
+function byCreatedAt(a: Pick<ChatDocument, 'createdAt'>, b: Pick<ChatDocument, 'createdAt'>): number {
+  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+}
+
+/** The buffered open that minted `rowId`, when the overlay made that row up. */
+function mintingOpen(scope: JobScope, rowId: unknown): OpenChatDocumentOp | null {
+  if (typeof rowId !== 'string') return null;
+  for (const op of scope.chatDocumentOps) {
+    if (op.kind === 'open' && op.rowId === rowId) return op;
+  }
+  return null;
+}
+
+/**
+ * The buffered opens behind a row the overlay minted: the one that minted it
+ * and every later open of the same document in the same chat (each of which
+ * reactivated it). In the parent the first of these creates the row under an
+ * id of its own and the rest find it.
+ */
+function opensBehind(scope: JobScope, minted: OpenChatDocumentOp): OpenChatDocumentOp[] {
+  const from = scope.chatDocumentOps.indexOf(minted);
+  return scope.chatDocumentOps
+    .slice(from)
+    .filter((op): op is OpenChatDocumentOp =>
+      op.kind === 'open' && op.chatId === minted.chatId && sameOpenDocument(op.data, minted.data));
+}
+
+function dropBufferedWrite(scope: JobScope, write: ChildWritePayload | undefined): void {
+  if (!write) return;
+  const at = scope.writes.indexOf(write);
+  if (at !== -1) scope.writes.splice(at, 1);
+}
+
+/**
+ * Withdraw the buffered opens behind a row this job minted. A close (or a
+ * delete) by the minted id cannot reach the parent's row, whose id the parent
+ * makes up when it replays the open, so the open and its close cancel instead:
+ * the document never gets a row, and nothing is left open in a chat the
+ * handler has already returned to normal mode.
+ */
+function withdrawBufferedOpen(scope: JobScope, minted: OpenChatDocumentOp, reason: string): void {
+  const withdrawn = opensBehind(scope, minted);
+  for (const op of withdrawn) {
+    dropBufferedWrite(scope, op.write);
+    scope.chatDocumentOps.splice(scope.chatDocumentOps.indexOf(op), 1);
+  }
+  log.debug('Withdrew a document opened and closed in the same job', {
+    jobId: scope.jobId,
+    chatId: minted.chatId,
+    filePath: minted.data.filePath,
+    opens: withdrawn.length,
+    reason,
+  });
+}
+
+/**
+ * Record a buffered `chatDocuments` write so later reads in the job see it.
+ * `write` is the payload just appended for it. A write that addresses a row
+ * this job minted by its made-up id is settled here instead of being sent on.
+ */
+function recordBufferedChatDocumentWrite(
+  scope: JobScope,
+  methodName: string,
+  args: unknown[],
+  write: ChildWritePayload | undefined,
+): void {
+  const at = new Date().toISOString();
+  switch (methodName) {
+    case 'openDocument': {
+      const [chatId, raw] = args as [unknown, Partial<ChatDocumentOpenData> | undefined];
+      if (typeof chatId !== 'string' || !raw || typeof raw.filePath !== 'string' || typeof raw.scope !== 'string' || !write) return;
+      scope.chatDocumentOps.push({
+        kind: 'open',
+        chatId,
+        data: {
+          filePath: raw.filePath,
+          scope: raw.scope,
+          mountPoint: raw.mountPoint ?? null,
+          displayTitle: raw.displayTitle ?? null,
+        },
+        rowId: crypto.randomUUID(),
+        at,
+        write,
+      });
+      break;
+    }
+    case 'create': {
+      // `syntheticWriteResult` put the id the parent will use into args[1].
+      const data = args[0] as Partial<ChatDocument> | undefined;
+      const id = (args[1] as { id?: unknown } | undefined)?.id;
+      if (!data || typeof data.chatId !== 'string' || typeof id !== 'string') return;
+      scope.chatDocumentOps.push({
+        kind: 'create',
+        row: {
+          scope: 'project',
+          isActive: true,
+          ...data,
+          id,
+          chatId: data.chatId,
+          filePath: data.filePath ?? '',
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+      break;
+    }
+    case 'closeDocumentById': {
+      const [chatId, id] = args;
+      if (typeof chatId !== 'string' || typeof id !== 'string') return;
+      const minted = mintingOpen(scope, id);
+      if (minted) {
+        if (minted.chatId === chatId) withdrawBufferedOpen(scope, minted, 'closed');
+        dropBufferedWrite(scope, write);
+        return;
+      }
+      scope.chatDocumentOps.push({ kind: 'close', chatId, id, at });
+      break;
+    }
+    case 'closeDocument': {
+      const [chatId] = args;
+      if (typeof chatId !== 'string') return;
+      // Replayed as written: the parent closes its earliest open row, which is
+      // the one the overlay closes (a row the job opened is the newest there too).
+      scope.chatDocumentOps.push({ kind: 'closeEarliest', chatId, at });
+      break;
+    }
+    case 'update': {
+      const [id, patch] = args as [unknown, Partial<ChatDocument> | undefined];
+      if (typeof id !== 'string' || !patch || typeof patch !== 'object') return;
+      const minted = mintingOpen(scope, id);
+      if (minted) {
+        if (patch.isActive === false) {
+          withdrawBufferedOpen(scope, minted, 'deactivated');
+        } else {
+          // Carry the change into the opens the parent will replay.
+          const amend: Partial<ChatDocumentOpenData> = {};
+          for (const field of AMENDABLE_OPEN_FIELDS) {
+            if (field in patch) (amend as Record<string, unknown>)[field] = patch[field] ?? null;
+          }
+          for (const op of opensBehind(scope, minted)) {
+            op.data = { ...op.data, ...amend };
+            op.write.args[1] = { ...(op.write.args[1] as Record<string, unknown>), ...amend };
+          }
+        }
+        dropBufferedWrite(scope, write);
+        return;
+      }
+      scope.chatDocumentOps.push({ kind: 'update', id, patch: { ...patch } });
+      break;
+    }
+    case 'delete': {
+      const [id] = args;
+      if (typeof id !== 'string') return;
+      const minted = mintingOpen(scope, id);
+      if (minted) {
+        withdrawBufferedOpen(scope, minted, 'deleted');
+        dropBufferedWrite(scope, write);
+        return;
+      }
+      scope.chatDocumentOps.push({ kind: 'delete', id });
+      break;
+    }
+    case 'deleteByChatId': {
+      const [chatId] = args;
+      if (typeof chatId === 'string') scope.chatDocumentOps.push({ kind: 'deleteChat', chatId });
+      break;
+    }
+    case 'renameFilePath': {
+      const [oldPath, newPath] = args;
+      if (typeof oldPath === 'string' && typeof newPath === 'string') {
+        scope.chatDocumentOps.push({ kind: 'renamePath', oldPath, newPath });
+      }
+      break;
+    }
+    default:
+      return;
+  }
+  log.debug('Recorded buffered chat-document write for in-job reads', { jobId: scope.jobId, method: methodName });
+}
+
+/** Whether a read of `chatId`'s rows has anything of this job's to show. */
+function chatDocumentOverlayTouches(scope: JobScope | undefined, chatId: unknown): scope is JobScope {
+  if (!scope || scope.chatDocumentOps.length === 0 || typeof chatId !== 'string') return false;
+  return scope.chatDocumentOps.some((op) => {
+    switch (op.kind) {
+      case 'create': return op.row.chatId === chatId;
+      case 'update':
+      case 'delete':
+      case 'renamePath': return true;
+      default: return op.chatId === chatId;
+    }
+  });
+}
+
+/** One chat's rows as the job will leave them: the snapshot with its buffered writes replayed. */
+function replayChatDocuments(scope: JobScope, chatId: string, snapshot: ChatDocument[]): ChatDocument[] {
+  const rows = snapshot.map((row) => ({ ...row }));
+  for (const op of scope.chatDocumentOps) {
+    switch (op.kind) {
+      case 'open': {
+        if (op.chatId !== chatId) break;
+        const existing = rows.find((row) => sameOpenDocument(row, op.data));
+        if (existing) {
+          existing.isActive = true;
+          existing.displayTitle = op.data.displayTitle ?? existing.displayTitle;
+          existing.updatedAt = op.at;
+        } else {
+          rows.push({
+            id: op.rowId,
+            chatId,
+            filePath: op.data.filePath,
+            scope: op.data.scope as ChatDocument['scope'],
+            mountPoint: op.data.mountPoint,
+            displayTitle: op.data.displayTitle,
+            isActive: true,
+            createdAt: op.at,
+            updatedAt: op.at,
+          });
+        }
+        break;
+      }
+      case 'create':
+        if (op.row.chatId === chatId && !rows.some((row) => row.id === op.row.id)) rows.push({ ...op.row });
+        break;
+      case 'close': {
+        if (op.chatId !== chatId) break;
+        const row = rows.find((r) => r.id === op.id);
+        if (row) {
+          row.isActive = false;
+          row.updatedAt = op.at;
+        }
+        break;
+      }
+      case 'closeEarliest': {
+        if (op.chatId !== chatId) break;
+        const earliest = rows.filter((row) => row.isActive).sort(byCreatedAt)[0];
+        if (earliest) {
+          earliest.isActive = false;
+          earliest.updatedAt = op.at;
+        }
+        break;
+      }
+      case 'update': {
+        const row = rows.find((r) => r.id === op.id);
+        if (row) Object.assign(row, op.patch);
+        break;
+      }
+      case 'delete': {
+        const at = rows.findIndex((row) => row.id === op.id);
+        if (at !== -1) rows.splice(at, 1);
+        break;
+      }
+      case 'deleteChat':
+        if (op.chatId === chatId) rows.length = 0;
+        break;
+      case 'renamePath':
+        for (const row of rows) if (row.filePath === op.oldPath) row.filePath = op.newPath;
+        break;
+    }
+  }
+  return rows;
+}
+
+/**
+ * Answer a chat-documents read through the overlay. Every rule replays over
+ * the chat's whole snapshot (closed rows included), since an open reactivates
+ * a closed row rather than adding one.
+ */
+async function overlaidChatDocumentsRead(
+  real: { findByChatId(chatId: string): Promise<ChatDocument[]> },
+  scope: JobScope,
+  method: string,
+  chatId: string,
+): Promise<ChatDocument[] | ChatDocument | null> {
+  const rows = replayChatDocuments(scope, chatId, await real.findByChatId(chatId));
+  if (method === 'findByChatId') return rows;
+  const open = rows.filter((row) => row.isActive).sort(byCreatedAt);
+  log.debug('Chat-document read sees the documents this job opened and closed', {
+    jobId: scope.jobId,
+    chatId,
+    method,
+    open: open.length,
+  });
+  return method === 'findOpenForChat' ? open : open[0] ?? null;
+}
+
+// ============================================================================
 // Method classification
 // ============================================================================
 
@@ -916,6 +1265,17 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
             const buffered = bufferedOutfitFor(scope, args);
             if (buffered) return Promise.resolve(buffered);
           }
+          // #417: Document Mode's open-document reads see the job's own opens
+          // and closes, answered in full (so no read-after-write warning).
+          if (repoKey === 'chatDocuments' && CHAT_DOCUMENT_OVERLAY_READS.has(key)
+            && chatDocumentOverlayTouches(scope, args[0])) {
+            return overlaidChatDocumentsRead(
+              target as unknown as { findByChatId(chatId: string): Promise<ChatDocument[]> },
+              scope,
+              key,
+              args[0] as string,
+            );
+          }
           // Bug 209: memories reads see the job's own buffered writes. The
           // id-addressed reads in MEMORY_OVERLAY_READS are answered in full,
           // so the read-your-writes warning below would be a false alarm for
@@ -971,6 +1331,9 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (scope && repoKey === 'chats') recordBufferedInventoryWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'docMountFileLinks') recordBufferedDocumentWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'memories') recordBufferedMemoryWrite(scope, key, args, result);
+          if (scope && repoKey === 'chatDocuments') {
+            recordBufferedChatDocumentWrite(scope, key, args, scope.writes[scope.writes.length - 1]);
+          }
           // Real repository write methods are async; mirror that here so
           // callers that chain `.then` / `.catch` / `Promise.all` against
           // the proxy don't trip on a synchronous `undefined`.

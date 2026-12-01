@@ -36,6 +36,7 @@ import { handleListFiles } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import {
   actingCharacterIsOpaqueToVaults,
   collectPeerCharacterIdsForReads,
+  resolveGeneralStoreMount,
   type DocEditToolContext,
 } from '@/lib/tools/handlers/doc-edit/shared';
 import { getAccessibleMountPoints, resolveSelfVaultMountPointId, SELF_VAULT_TOKEN } from '@/lib/doc-edit/path-resolver';
@@ -575,7 +576,14 @@ async function fileChoices(
   const store = argString(ctx, source.storeField);
   const scope = argString(ctx, source.scopeField);
   let inStore: DocFileInfo[];
-  if (scope === 'project' || scope === 'general') {
+  if (scope === 'general') {
+    // `general` is the Quilltap General store (#402); the unfiltered listing
+    // shows its files under the store's own name.
+    const general = await resolveGeneralStoreMount();
+    const name = general?.name.toLowerCase();
+    logger.debug('Run Tool: listing the general scope from Quilltap General', { found: !!general });
+    inStore = name ? files.filter((file) => file.mount_point?.toLowerCase() === name) : [];
+  } else if (scope === 'project') {
     inStore = files.filter((file) => file.scope === scope && !file.mount_point);
   } else if (store) {
     const { mounts, selfId } = await loadStores(ctx);

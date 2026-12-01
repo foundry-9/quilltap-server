@@ -279,6 +279,13 @@ describe('doc_open_document (#134)', () => {
   it('records a blank document made in Quilltap General under general, whatever was asked (#137)', async () => {
     mockFilesDir.path = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-open-doc-'));
     fs.mkdirSync(path.join(mockFilesDir.path, '_general'));
+    const GENERAL_STORE = { ...PROJECT_STORE, id: 'mp-general', name: 'Quilltap General' };
+    jest.mocked(getGeneralMountPointId).mockResolvedValue(GENERAL_STORE.id);
+    const repos = jest.mocked(getRepositories)() as unknown as { docMountPoints: { findById: jest.Mock } };
+    repos.docMountPoints.findById.mockImplementation(async (id: string) =>
+      id === GENERAL_STORE.id ? GENERAL_STORE : id === PROJECT_STORE.id ? PROJECT_STORE : null);
+    jest.mocked(databaseDocumentExists).mockResolvedValue(false);
+    jest.mocked(writeDatabaseDocument).mockResolvedValue({ mtime: 1792771330000 } as never);
 
     // No project in this chat: the document can only land in Quilltap General.
     const res = await handleOpenDocument(
@@ -287,10 +294,15 @@ describe('doc_open_document (#134)', () => {
     );
 
     expect(res.success).toBe(true);
-    // Created on disk in the general area, through the store writer.
-    const created = fs.readdirSync(path.join(mockFilesDir.path, '_general'));
-    expect(created).toEqual([expect.stringMatching(/^[0-9a-f-]+\.md$/)]);
-    expect(writeDatabaseDocument).not.toHaveBeenCalled();
+    // Created in the Quilltap General store through the store writer (#402);
+    // nothing new under the legacy `_general` directory.
+    expect(writeDatabaseDocument).toHaveBeenCalledWith(
+      GENERAL_STORE.id,
+      expect.stringMatching(/^[0-9a-f-]+\.md$/),
+      '',
+      undefined,
+    );
+    expect(fs.readdirSync(path.join(mockFilesDir.path, '_general'))).toEqual([]);
     fs.rmSync(mockFilesDir.path, { recursive: true, force: true });
     expect(res.result).toMatchObject({ isNew: true, scope: 'general', mountPoint: undefined });
     expect(mockOpenChatDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({

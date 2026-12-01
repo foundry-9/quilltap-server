@@ -3,8 +3,8 @@
  *
  * Unified path resolution across three scopes:
  * - document_store: files within mounted document stores
- * - project: files within Quilltap project file storage
- * - general: files in general (non-project) file storage
+ * - project: files in the project's official store
+ * - general: files in the instance-wide Quilltap General store
  *
  * All paths are validated against traversal attacks and access control.
  *
@@ -17,6 +17,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { PathOutsideBaseError, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
 import { getFilesDir } from '@/lib/paths';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { projectRosterAdmits, PROJECT_ROSTER_REFUSAL } from '@/lib/projects/roster-access';
 import type { DocMountPoint, DocMountPointType } from '@/lib/schemas/mount-index.types';
 import {
@@ -169,11 +170,16 @@ export interface ResolvedPath {
   absolutePath: string;
   /** The scope that was resolved */
   scope: DocEditScope;
-  /** Mount point ID (only for document_store scope) */
+  /**
+   * The store the path is in: any `document_store` path, a `project` path in
+   * the project's official store, and every `general` path (Quilltap
+   * General). Absent only for a project with no official store yet, which
+   * still reads its legacy directory on disk.
+   */
   mountPointId?: string;
-  /** Mount point name (only for document_store scope) */
+  /** That store's name (present with `mountPointId`) */
   mountPointName?: string;
-  /** Mount point backend type (only for document_store scope) */
+  /** That store's backend type (present with `mountPointId`) */
   mountType?: DocMountPointType;
   /**
    * The relative path within the store or area, in canonical form
@@ -317,8 +323,8 @@ const PROJECT_DIRECTORY_BOUNDARY: BoundaryWording = {
   refusal: 'Path escapes project boundary',
 };
 const GENERAL_BOUNDARY: BoundaryWording = {
-  escaped: 'general directory',
-  refusal: 'Path escapes general storage boundary',
+  escaped: 'Quilltap General store',
+  refusal: 'Path escapes the Quilltap General store',
 };
 
 /**
@@ -354,7 +360,7 @@ async function resolveContained(
  * path is placed inside the mount's base directory ({@link resolveContained}).
  */
 async function resolveInMount(
-  scope: 'document_store' | 'project',
+  scope: DocEditScope,
   mountPoint: Pick<DocMountPoint, 'id' | 'name' | 'mountType' | 'basePath'>,
   relativePath: string,
   boundary: BoundaryWording
@@ -718,15 +724,43 @@ async function resolveProjectPath(
 }
 
 /**
- * Resolve a path within general (non-project) file storage
+ * Resolve a path within the instance-wide Quilltap General store.
+ *
+ * `scope: 'general'` is an alias for that store, as `scope: 'project'` is for
+ * the project's official one (#402): reads and writes land where the
+ * Scriptorium shows them, indexed and searchable, under the per-document
+ * settings. It once meant the loose `<filesDir>/_general/` directory, which
+ * nothing indexed; the `move-general-doc-files-to-store-v1` migration moved
+ * what was left there. The store is provisioned at first boot
+ * (`provision-general-mount-v1`); when it is missing or disabled the call is
+ * refused rather than written anywhere else.
  */
 async function resolveGeneralPath(relativePath: string): Promise<ResolvedPath> {
-  const { realPath } = await resolveContained(
-    path.join(getFilesDir(), '_general'),
+  const generalMountPointId = await getGeneralMountPointId();
+  if (!generalMountPointId) {
+    logger.warn('general scope refused: no Quilltap General store is recorded for this instance');
+    throw new PathResolutionError(
+      'The Quilltap General store is not set up on this instance, so the general scope has nowhere to read or write; nothing was done',
+      'NOT_FOUND'
+    );
+  }
+  const mountPoint = await getRepositories().docMountPoints.findById(generalMountPointId);
+  if (!mountPoint) {
+    logger.warn('general scope refused: the Quilltap General store row is missing', { generalMountPointId });
+    throw new PathResolutionError(
+      'The Quilltap General store could not be found, so the general scope has nowhere to read or write; nothing was done',
+      'NOT_FOUND'
+    );
+  }
+  if (!mountPoint.enabled) {
+    logger.warn('general scope refused: the Quilltap General store is disabled', { generalMountPointId });
+    throw new PathResolutionError('The Quilltap General store is disabled', 'ACCESS_DENIED');
+  }
+  logger.debug('general scope resolved through the Quilltap General store', {
+    mountPointId: mountPoint.id,
     relativePath,
-    GENERAL_BOUNDARY
-  );
-  return { absolutePath: realPath, scope: 'general', relativePath };
+  });
+  return resolveInMount('general', mountPoint, relativePath, GENERAL_BOUNDARY);
 }
 
 function isDatabaseBacked(resolved: ResolvedPath): boolean {

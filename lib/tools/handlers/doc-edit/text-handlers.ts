@@ -62,6 +62,8 @@ import {
   buildDocStoreUriResolver,
   resolveActorOrigin,
   resolveOfficialProjectMount,
+  resolveGeneralStoreMount,
+  type OfficialProjectMount,
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
@@ -1041,7 +1043,6 @@ export async function handleListFiles(
 
   const shouldIncludeDocStore = !input.scope || input.scope === 'document_store' || input.scope === 'group';
   const shouldIncludeProject = !input.scope || input.scope === 'project';
-  const shouldIncludeGeneral = !input.scope || input.scope === 'general';
 
   // Resolve group mount IDs once so per-mount tagging is O(1). A pre-built
   // pool already carries the whole cast's group tier.
@@ -1121,6 +1122,37 @@ export async function handleListFiles(
     }
   }
 
+  // List one store under the name of the scope that means it (`project` for
+  // the project's official store, `general` for Quilltap General), with that
+  // scope's URIs. Only when the caller asked for the scope: a listing of every
+  // scope has already emitted the store in the document-store branch above.
+  const listScopeStore = async (mount: OfficialProjectMount, scope: 'project' | 'general'): Promise<void> => {
+    const makeScopeUri = (relPath: string) => uriResolver.uriForScope(scope, relPath);
+    const blockedPaths = await getCharacterBlockedReadPaths(mount.id, context);
+    const isBlocked = blockedPaths.size > 0
+      ? (rel: string) => blockedPaths.has(rel.toLowerCase())
+      : undefined;
+    logger.debug('doc_list_files: listing a store under its scope', { scope, mountPointId: mount.id, folder: folder ?? '' });
+    if (mount.mountType === 'database') {
+      const dbEntries = await listDatabaseFiles(mount.id, folder ? { folder } : {});
+      for (const entry of dbEntries) {
+        if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
+        if (entry.kind !== 'folder' && isBlocked && isBlocked(entry.relativePath)) continue;
+        files.push({
+          path: entry.relativePath,
+          mount_point: mount.name,
+          uri: makeScopeUri(entry.relativePath),
+          scope,
+          size: entry.fileSizeBytes,
+          modified: new Date(entry.lastModified).getTime(),
+          kind: entry.kind as 'file' | 'folder' | undefined,
+        });
+      }
+    } else if (mount.basePath) {
+      await collectFiles(mount.basePath, scope, mount.name, makeScopeUri, isBlocked);
+    }
+  };
+
   // List project files
   //
   // Once a project has been migrated to a database-backed official store,
@@ -1137,37 +1169,7 @@ export async function handleListFiles(
   ) {
     const officialMount = await resolveOfficialProjectMount(context.projectId);
     if (officialMount) {
-      // When listing every scope (no input.scope filter) the document-store
-      // branch above has already enumerated this mount; only emit it again
-      // when scope was explicitly 'project' so the caller sees results.
-      if (input.scope === 'project') {
-        const makeProjectUri = (relPath: string) => uriResolver.uriForScope('project', relPath);
-        const blockedProjectPaths = await getCharacterBlockedReadPaths(officialMount.id, context);
-        const isProjectBlocked = blockedProjectPaths.size > 0
-          ? (rel: string) => blockedProjectPaths.has(rel.toLowerCase())
-          : undefined;
-        if (officialMount.mountType === 'database') {
-          const dbEntries = await listDatabaseFiles(
-            officialMount.id,
-            folder ? { folder } : {}
-          );
-          for (const entry of dbEntries) {
-            if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
-            if (entry.kind !== 'folder' && isProjectBlocked && isProjectBlocked(entry.relativePath)) continue;
-            files.push({
-              path: entry.relativePath,
-              mount_point: officialMount.name,
-              uri: makeProjectUri(entry.relativePath),
-              scope: 'project',
-              size: entry.fileSizeBytes,
-              modified: new Date(entry.lastModified).getTime(),
-              kind: entry.kind as 'file' | 'folder' | undefined,
-            });
-          }
-        } else if (officialMount.basePath) {
-          await collectFiles(officialMount.basePath, 'project', officialMount.name, makeProjectUri, isProjectBlocked);
-        }
-      }
+      if (input.scope === 'project') await listScopeStore(officialMount, 'project');
     } else {
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
@@ -1177,13 +1179,11 @@ export async function handleListFiles(
     }
   }
 
-  // List general files
-  if (shouldIncludeGeneral) {
-    const { getFilesDir } = await import('@/lib/paths');
-    const generalDir = path.join(getFilesDir(), '_general');
-    await collectFiles(generalDir, 'general', undefined, (relPath) =>
-      uriResolver.uriForScope('general', relPath)
-    );
+  // List general files: `scope: 'general'` is the Quilltap General store
+  // (#402), never the legacy `_general` directory on disk.
+  if (input.scope === 'general') {
+    const generalMount = await resolveGeneralStoreMount();
+    if (generalMount) await listScopeStore(generalMount, 'general');
   }
 
   // Post-collection filter: always strip OS cruft; strip auto-images unless opted in.

@@ -100,7 +100,17 @@ export async function handleOpenDocument(
   }
   const input = applyQtapUriToInput(rawInput);
   const repos = getRepositories();
-  const requestedScope = (input.scope || 'project') as 'document_store' | 'project' | 'general';
+  // The same default as every other doc tool (#403): a `mount_point` names a
+  // store, and a path with neither scope nor store is refused by the resolver
+  // as `doc_read_file` would refuse it, never looked for in the project.
+  const requestedScope = (input.scope || 'document_store') as DocEditScope;
+  if (!input.scope) {
+    logger.debug('doc_open_document: no scope given; reading it as document_store', {
+      chatId: context.chatId,
+      mountPoint: input.mount_point,
+      hasPath: !!input.path,
+    });
+  }
   // What the chat_documents row, the result and the announcement name: the
   // scope the file actually lives in. For an existing file that is the one
   // asked for; a new blank document picks its own (#137).
@@ -159,9 +169,9 @@ export async function handleOpenDocument(
     const uuid = crypto.randomUUID();
     filePath = `${uuid}.md`;
 
-    // Determine save location based on project context
-    // Lands in the project store only when the roster admits the character;
-    // otherwise it falls back to Quilltap General.
+    // Determine save location based on project context: the project's store
+    // when the roster admits the character, otherwise the `general` scope,
+    // which is the Quilltap General store (#402) — never a loose file on disk.
     const targetScope =
       context.projectId && (await projectRosterAdmits(context.projectId, context.characterId))
         ? 'project'

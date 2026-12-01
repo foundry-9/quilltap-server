@@ -312,6 +312,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'provision-user-uploads-mount-v1': 'Provisioning the Quilltap Uploads mount',
   'migrate-remaining-general-to-uploads-v1': 'Sweeping leftover uploads into the Quilltap Uploads mount',
   'provision-general-mount-v1': 'Provisioning the Quilltap General mount',
+  'move-general-doc-files-to-store-v1': 'Gathering the loose papers off the general desk and filing them in the Quilltap General store, the originals boxed up for safekeeping…',
 
   // Memory backfills
   'fix-memory-timestamps-from-source-v1': 'Mending memory timestamps from their source messages',

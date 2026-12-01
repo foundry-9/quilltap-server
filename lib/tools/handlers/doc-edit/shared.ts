@@ -18,6 +18,7 @@ import {
 // handler tests that mock the barrel — never drag in native conversion deps.
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   classifyVaultManagedFile,
   isOwnVaultCorePath,
@@ -52,15 +53,16 @@ export const logger = createServiceLogger('DocEdit:Handler');
  * own name, never the `mount_point` the caller typed. A caller's `self` means
  * the caller's vault; written into a Librarian announcement or a
  * `chat_documents` row, every other reader would follow it into their own
- * vault instead (bug 256). Falls back to the request only outside
- * document-store scope, where the scope itself is the address.
+ * vault instead (bug 256). Outside document-store scope the scope itself is
+ * the address and no store is named: a `mount_point` passed beside `project`
+ * or `general` is not where the file is (#403).
  */
 export function publishedMountPoint(
   resolved: Pick<ResolvedPath, 'scope' | 'mountPointName'> | null | undefined,
   requested: string | undefined,
 ): string | undefined {
-  if (resolved?.scope === 'document_store' && resolved.mountPointName) return resolved.mountPointName;
-  return requested;
+  if (resolved?.scope !== 'document_store') return undefined;
+  return resolved.mountPointName || requested;
 }
 
 /**
@@ -685,6 +687,36 @@ export async function resolveOfficialProjectMount(
   } catch (err) {
     logger.warn('Failed to resolve official project mount; treating project as un-migrated', {
       projectId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+/**
+ * The Quilltap General store, which `scope: 'general'` means (#402), as a
+ * listing needs it. Null when the instance has none recorded, or it is
+ * missing or disabled; unlike the project scope there is no directory on disk
+ * to fall back to.
+ */
+export async function resolveGeneralStoreMount(): Promise<OfficialProjectMount | null> {
+  try {
+    const generalMountPointId = await getGeneralMountPointId();
+    if (!generalMountPointId) {
+      logger.debug('No Quilltap General store is recorded; the general scope lists nothing');
+      return null;
+    }
+    const mp = await getRepositories().docMountPoints.findById(generalMountPointId);
+    if (!mp || !mp.enabled) {
+      logger.debug('The Quilltap General store is missing or disabled; the general scope lists nothing', {
+        generalMountPointId,
+        found: !!mp,
+      });
+      return null;
+    }
+    return { id: mp.id, name: mp.name, basePath: mp.basePath, mountType: mp.mountType };
+  } catch (err) {
+    logger.warn('Failed to resolve the Quilltap General store', {
       error: err instanceof Error ? err.message : String(err),
     });
     return null;

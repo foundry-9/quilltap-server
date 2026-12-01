@@ -81,6 +81,11 @@ describe('recordedMountPoint', () => {
     expect(recordedMountPoint('general', null, undefined)).toBeNull()
   })
 
+  it('records no store reference passed beside project or general scope (#403)', () => {
+    expect(recordedMountPoint('project', { mountPointId: 'mp-official' }, 'self')).toBeNull()
+    expect(recordedMountPoint('general', { mountPointId: 'mp-general' }, 'Novel Drafts')).toBeNull()
+  })
+
   it('falls back to the request only when nothing resolved', () => {
     expect(recordedMountPoint('document_store', null, 'Novel')).toBe('Novel')
   })

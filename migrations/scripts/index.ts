@@ -503,6 +503,8 @@ import { collapseDuplicateProviderModelsMigration } from './collapse-duplicate-p
 import { collapseDuplicateChatDocumentsMigration } from './collapse-duplicate-chat-documents-v1';
 // Files: the document-store link a mount-blob row's write created (#401)
 import { addFilesMountLinkIdMigration } from './add-files-mount-link-id-v1';
+// Document stores: the loose _general/ files moved into the Quilltap General store (#402)
+import { moveGeneralDocFilesToStoreMigration } from './move-general-doc-files-to-store-v1';
 
 /**
  * All available migrations.
@@ -1040,6 +1042,8 @@ export const migrations: Migration[] = [
   collapseDuplicateChatDocumentsMigration,
   // Files: the document-store link a mount-blob row's write created (#401)
   addFilesMountLinkIdMigration,
+  // Document stores: the loose _general/ files moved into the Quilltap General store (#402)
+  moveGeneralDocFilesToStoreMigration,
 ];
 
 export {
@@ -1528,5 +1532,6 @@ export {
   collapseDuplicateProviderModelsMigration,
   collapseDuplicateChatDocumentsMigration,
   addFilesMountLinkIdMigration,
+  moveGeneralDocFilesToStoreMigration,
 };
 

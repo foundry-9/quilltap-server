@@ -1047,5 +1047,9 @@ module.exports = [
   {
     "id": "add-files-mount-link-id-v1",
     "description": "Files: the document-store link a mount-blob row's write created (#401)"
+  },
+  {
+    "id": "move-general-doc-files-to-store-v1",
+    "description": "Document stores: the loose _general/ files moved into the Quilltap General store (#402)"
   }
 ];

@@ -42,8 +42,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // and then writes one, so it is buffered *whole* and replayed by the parent,
   // where the read is true. `doc_open_document` / `doc_close_document` reach
   // `openDocument` and `closeDocumentById` during an autonomous turn and
-  // discard the return (the synthetic `undefined`); a later
-  // `findOpenForChat` in the same job still reads the snapshot.
+  // discard the return (the synthetic `undefined`). The child proxy's
+  // chat-documents overlay records each, so a later `findOpenForChat` /
+  // `findByChatId` in the same job sees them (#417).
   'chatDocuments.openDocument': 'write',
   'chatDocuments.closeDocumentById': 'write',
   'chatDocuments.closeDocument': 'write',

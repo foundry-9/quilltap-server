@@ -367,8 +367,8 @@ export async function discardConsoleAttachment(
     return 'kept-moved'
   }
   // Resolve by the store's id (never its name, which the operator may
-  // change): the doc resolver's `general` scope is the legacy on-disk
-  // `_general` folder, not the Quilltap General store.
+  // change): the link names the store it is in, and that is the one deleted
+  // from, whatever the `general` scope would resolve to at this moment.
   const store = await repos.docMountPoints.findById(link.mountPointId)
   if (!store) {
     logger.warn('discardConsoleAttachment: Quilltap General store row missing', { linkId, mountPointId: link.mountPointId })

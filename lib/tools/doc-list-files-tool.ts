@@ -23,7 +23,7 @@ export const docListFilesToolInputSchema = z.object({
   scope: z
     .enum(['document_store', 'project', 'general', 'group'])
     .describe(
-      'Optional: restrict to files in a specific scope. "document_store" for mounted stores, "project" for project files, "general" for general files, "group" for the document stores of the groups the responding character is a member of.'
+      'Optional: restrict to files in a specific scope. "document_store" for mounted stores, "project" for project files, "general" for the Quilltap General store, "group" for the document stores of the groups the responding character is a member of.'
     )
     .optional(),
   folder: z

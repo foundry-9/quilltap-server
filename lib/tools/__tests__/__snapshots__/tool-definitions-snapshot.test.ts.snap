@@ -276,7 +276,7 @@ exports[`tool definitions: derived OpenAI parameters docCreateFolder: parameters
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -328,7 +328,7 @@ exports[`tool definitions: derived OpenAI parameters docDeleteFile: parameters s
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -359,7 +359,7 @@ exports[`tool definitions: derived OpenAI parameters docDeleteFolder: parameters
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -521,7 +521,7 @@ exports[`tool definitions: derived OpenAI parameters docInsertText: parameters s
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -590,7 +590,7 @@ exports[`tool definitions: derived OpenAI parameters docListFiles: parameters sn
       "type": "boolean",
     },
     "scope": {
-      "description": "Optional: restrict to files in a specific scope. "document_store" for mounted stores, "project" for project files, "general" for general files, "group" for the document stores of the groups the responding character is a member of.",
+      "description": "Optional: restrict to files in a specific scope. "document_store" for mounted stores, "project" for project files, "general" for the Quilltap General store, "group" for the document stores of the groups the responding character is a member of.",
       "enum": [
         "document_store",
         "project",
@@ -626,7 +626,7 @@ exports[`tool definitions: derived OpenAI parameters docMoveFile: parameters sna
     },
     "scope": {
       "default": "document_store",
-      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.",
+      "description": "The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -696,7 +696,7 @@ exports[`tool definitions: derived OpenAI parameters docOpenDocument: parameters
       "type": "string",
     },
     "mount_point": {
-      "description": "Mount point name. Required when scope is "document_store". The reserved value "self" addresses your own character vault.",
+      "description": "Mount point name. Required when scope is "document_store", the default. The reserved value "self" addresses your own character vault.",
       "type": "string",
     },
     "path": {
@@ -704,8 +704,8 @@ exports[`tool definitions: derived OpenAI parameters docOpenDocument: parameters
       "type": "string",
     },
     "scope": {
-      "default": "project",
-      "description": "The file source scope. Only used when path is provided.",
+      "default": "document_store",
+      "description": "The file source scope, as for doc_read_file. "document_store" opens from the store named by mount_point, "project" from the project's files, "general" from the Quilltap General store. Only used when path is provided.",
       "enum": [
         "document_store",
         "project",
@@ -778,7 +778,7 @@ exports[`tool definitions: derived OpenAI parameters docReadFile: parameters sna
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.",
+      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -816,7 +816,7 @@ exports[`tool definitions: derived OpenAI parameters docReadFrontmatter: paramet
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.",
+      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -857,7 +857,7 @@ exports[`tool definitions: derived OpenAI parameters docReadHeading: parameters 
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.",
+      "description": "The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -906,7 +906,7 @@ exports[`tool definitions: derived OpenAI parameters docStrReplace: parameters s
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -946,7 +946,7 @@ exports[`tool definitions: derived OpenAI parameters docUpdateFrontmatter: param
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -1007,7 +1007,7 @@ exports[`tool definitions: derived OpenAI parameters docUpdateHeading: parameter
     },
     "scope": {
       "default": "document_store",
-      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.",
+      "description": "The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.",
       "enum": [
         "document_store",
         "project",
@@ -1094,7 +1094,7 @@ exports[`tool definitions: derived OpenAI parameters docWriteFile: parameters sn
     },
     "scope": {
       "default": "document_store",
-      "description": "The file destination scope. "document_store" writes to mounted document stores, "project" writes to project files, "general" writes to general files.",
+      "description": "The file destination scope. "document_store" writes to mounted document stores, "project" writes to project files, "general" writes to the Quilltap General store.",
       "enum": [
         "document_store",
         "project",

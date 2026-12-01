@@ -2,8 +2,9 @@
  * `doc_list_files` lists a folder of a store the caller can reach, and nothing
  * else: the `folder` argument is canonicalised like any other doc-tool path,
  * and a filesystem listing starts only inside its base directory — in the
- * general area, a project's files (its filesystem store, or the legacy
- * directory) and a filesystem-backed document store alike.
+ * Quilltap General store (the `general` scope), a project's files (its
+ * filesystem store, or the legacy directory) and a filesystem-backed document
+ * store alike. The legacy `files/_general/` directory is never listed (#402).
  *
  * Runs the real handler and path rules against real directories; only the
  * repositories and the database store are mocked.
@@ -59,9 +60,13 @@ const dbStore = { id: 'mp-db', name: 'Archive', enabled: true, mountType: 'datab
  * The repositories for one arrangement of the project's stores: which stores
  * are linked to it, and which (if any) is its official store.
  */
-function mockWorld(opts: { linked: Array<{ id: string }>; officialMountPointId: string | null }) {
+function mockWorld(opts: {
+  linked: Array<{ id: string }>;
+  officialMountPointId: string | null;
+  generalMountPointId?: string | null;
+}) {
   const stores = [fsStore(), dbStore];
-  jest.mocked(getGeneralMountPointId).mockResolvedValue(null);
+  jest.mocked(getGeneralMountPointId).mockResolvedValue(opts.generalMountPointId ?? null);
   jest.mocked(getRepositories).mockReturnValue({
     characters: {
       findById: jest.fn().mockResolvedValue({ id: ACTING, name: 'Amy', systemTransparency: true }),
@@ -102,7 +107,7 @@ const listedPaths = (result: Awaited<ReturnType<typeof handleListFiles>>) =>
 
 beforeEach(async () => {
   jest.clearAllMocks();
-  // <tmp>/instance/files/{_general,proj-1}  — the general area and the legacy project directory
+  // <tmp>/instance/files/{_general,proj-1}  — the retired general directory and the legacy project directory
   // <tmp>/instance/mounts/shelf             — a filesystem-backed store
   // <tmp>/instance/private                  — beside them, inside no store
   tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'qtap-list-folder-')));
@@ -132,7 +137,11 @@ afterEach(async () => {
 
 /** One arrangement per filesystem branch of the listing. */
 const BRANCHES: Array<[string, () => void, Record<string, unknown>]> = [
-  ['the general area', () => mockWorld({ linked: [], officialMountPointId: null }), { scope: 'general' }],
+  [
+    'the Quilltap General store',
+    () => mockWorld({ linked: [], officialMountPointId: null, generalMountPointId: 'mp-shelf' }),
+    { scope: 'general' },
+  ],
   ['a project\'s legacy directory', () => mockWorld({ linked: [], officialMountPointId: null }), { scope: 'project' }],
   [
     'a project\'s filesystem store',
@@ -187,6 +196,30 @@ describe.each(BRANCHES)('doc_list_files in %s', (_where, arrange, address) => {
     const result = await handleListFiles({ ...address } as never, context);
     expect(result.success).toBe(true);
     expect(listedPaths(result)).toEqual(['Notes', 'Notes/Deep', 'Notes/Deep/deeper.md', 'Notes/inside.md', 'top.md']);
+  });
+});
+
+describe('doc_list_files in the general scope (#402)', () => {
+  it('lists the Quilltap General store, never a file left in the retired _general directory', async () => {
+    await fs.writeFile(path.join(dataDir, 'files', '_general', 'legacy-only.md'), 'left behind');
+    mockWorld({ linked: [], officialMountPointId: null, generalMountPointId: 'mp-shelf' });
+    const result = await handleListFiles({ scope: 'general' } as never, context);
+    expect(result.success).toBe(true);
+    expect(listedPaths(result)).not.toContain('legacy-only.md');
+    expect(listedPaths(result)).toContain('top.md');
+  });
+
+  it('asks a database-backed General store for the canonical folder', async () => {
+    mockWorld({ linked: [], officialMountPointId: null, generalMountPointId: 'mp-db' });
+    await handleListFiles({ scope: 'general', folder: './Notes//' } as never, context);
+    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: 'Notes' });
+  });
+
+  it('lists nothing when the instance has no Quilltap General store', async () => {
+    mockWorld({ linked: [], officialMountPointId: null, generalMountPointId: null });
+    const result = await handleListFiles({ scope: 'general' } as never, context);
+    expect(result.success).toBe(true);
+    expect(listedPaths(result)).toEqual([]);
   });
 });
 

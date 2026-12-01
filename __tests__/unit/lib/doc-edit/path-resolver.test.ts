@@ -43,6 +43,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 
+const getGeneralMountPointIdMock = jest.fn<() => Promise<string | null>>();
+
+jest.mock('@/lib/instance-settings', () => ({
+  getGeneralMountPointId: () => getGeneralMountPointIdMock(),
+}));
+
 jest.mock('@/lib/mount-index/database-store', () => ({
   readDatabaseDocument: jest.fn(),
   writeDatabaseDocument: jest.fn(),
@@ -271,15 +277,62 @@ describe('resolveDocEditPath — missing/malformed path guard', () => {
   });
 });
 
-describe('resolveDocEditPath — general scope under a symlinked data directory', () => {
-  it('resolves an existing file in general storage reached through a symlink', async () => {
-    await fs.writeFile(path.join(realFilesDir, '_general', 'Amy.md'), 'character notes', 'utf-8');
+describe('resolveDocEditPath — general scope is the Quilltap General store (#402)', () => {
+  const GENERAL_ID = 'mp-general';
 
-    const resolved = await resolveDocEditPath('general', 'Amy.md', {});
+  afterEach(() => {
+    getGeneralMountPointIdMock.mockReset();
+  });
 
-    expect(resolved.scope).toBe('general');
-    const contents = await fs.readFile(resolved.absolutePath, 'utf-8');
-    expect(contents).toBe('character notes');
+  it('resolves through the Quilltap General store, never the legacy _general directory', async () => {
+    await fs.writeFile(path.join(realFilesDir, '_general', 'Amy.md'), 'a loose legacy file', 'utf-8');
+    getGeneralMountPointIdMock.mockResolvedValue(GENERAL_ID);
+    docMountPointsFindByIdMock.mockResolvedValue({
+      id: GENERAL_ID,
+      name: 'Quilltap General',
+      mountType: 'database',
+      basePath: '',
+      enabled: true,
+    });
+
+    const resolved = await resolveDocEditPath('general', './Notes//Amy.md', {});
+
+    expect(docMountPointsFindByIdMock).toHaveBeenCalledWith(GENERAL_ID);
+    expect(resolved).toEqual({
+      scope: 'general',
+      mountPointId: GENERAL_ID,
+      mountPointName: 'Quilltap General',
+      mountType: 'database',
+      relativePath: 'Notes/Amy.md',
+      absolutePath: '',
+    });
+  });
+
+  it('refuses, writing nowhere, when no General store is recorded', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(null);
+
+    await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({
+      name: 'PathResolutionError',
+      code: 'NOT_FOUND',
+      message: expect.stringContaining('Quilltap General store is not set up'),
+    });
+    expect(docMountPointsFindByIdMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the recorded store is missing or disabled', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(GENERAL_ID);
+    docMountPointsFindByIdMock.mockResolvedValueOnce(null);
+    await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    docMountPointsFindByIdMock.mockResolvedValueOnce({
+      id: GENERAL_ID, name: 'Quilltap General', mountType: 'database', basePath: '', enabled: false,
+    });
+    await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+  });
+
+  it('still refuses traversal in the general scope', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(GENERAL_ID);
+    await expect(resolveDocEditPath('general', '../escape.md', {})).rejects.toBeInstanceOf(PathResolutionError);
   });
 });
 

@@ -72,7 +72,7 @@ Document Mode is a document editor that opens beside the chat. You can also open
 
 | Tool | What it does |
 |---|---|
-| `doc_open_document` | Opens a file in Document Mode. With no path, it starts a new blank document (`title` names it). A path that names no file is an error. Unlike the other tools, its `scope` defaults to `project`; a `qtap://` address avoids any doubt about where the file is. `mode` is `split` (chat and document side by side, the default) or `focus` (the document fills the screen) |
+| `doc_open_document` | Opens a file in Document Mode. With no path, it starts a new blank document (`title` names it). A blank document goes in the project's store when the character is on the project's roster, and otherwise in the Quilltap General store. A path that names no file is an error. Like the other tools, its `scope` defaults to `document_store`, so `mount_point` and `path` together open a file from that store; a `qtap://` address avoids any doubt about where the file is. `mode` is `split` (chat and document side by side, the default) or `focus` (the document fills the screen) |
 | `doc_close_document` | Closes an open document. Unsaved changes are saved first. With several open, `path` chooses which; otherwise the most recently opened one closes. A `path` that matches none of the open documents is an error: nothing is closed, and the reply lists the documents that are open |
 | `doc_focus` | Scrolls an open document to a heading (`anchor`), a line (`line`) or a passage (`highlight`), highlights the passage briefly, and leaves a marker in the margin. `clear_focus` removes the marker |
 
@@ -85,8 +85,8 @@ Quilltap also has `doc_move_folder` and four tools for binary files (`doc_read_b
 Most tools accept a `scope`:
 
 - **`document_store`** (the default) works on a document store. `mount_point` names the store, by name or by its ID.
-- **`project`** works on the project's own file area.
-- **`general`** works on the general shelves, the files that belong to no project (see [Files](files.md)).
+- **`project`** works on the project's own document store.
+- **`general`** works on the Quilltap General store, the shared document store that belongs to no project or character. Files written there appear in the Scriptorium and can be searched like any other store's. Before version 4.16, `general` wrote to a plain folder on disk (`files/_general/`) instead. On upgrade, Quilltap copies those files into Quilltap General at the same paths and moves the originals into `files/_general/_general_store_archive/`. A name already taken in the store gets a numbered copy, such as `notes (2).md`, and pictures are stored as WebP.
 - **`group`** works on the document stores of the Groups the acting character belongs to. It is available on `doc_list_files`, and in search to limit a search to those stores. A character sees only its own Groups' stores, never another character's.
 
 ## Your Own Vault: `self`
@@ -120,8 +120,8 @@ doc_write_file({ uri: "qtap://Project Files/Knowledge/rank_markings.md", content
 The first part after `qtap://` is read in this order:
 
 - `self`: your own vault (`qtap://self/Backstory.md`).
-- `project`: the project's file area (`qtap://project/Outline.md`).
-- `general`: the general shelves (`qtap://general/Scenarios/intro.md`).
+- `project`: the project's document store (`qtap://project/Outline.md`).
+- `general`: the Quilltap General store (`qtap://general/Scenarios/intro.md`).
 - Anything else: a document store's name, or its ID if two stores share a name (`qtap://550e8400-e29b-41d4-a716-446655440000/notes/today.md`).
 
 `self`, `project` and `general` always win. A store really named one of those must be reached by ID. Spaces and colons in names are written as `%20` and `%3A`, though a plain colon is also accepted.
