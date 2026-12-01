@@ -10,6 +10,10 @@
 - `prismjs` is now a direct dependency. `components/code-editor/` imports it, but it was only installed as a dependency of `@lexical/code-prism`.
 - `knip.json`: added the CLI theme-engine entry (`lib/themes/cli/index.ts`, `logger.ts`) and `scripts/theme-probe/run.ts` as entry points; ignored `@quilltap/plugin-utils` (Jest maps it to `packages/plugin-utils/src`) and `playwright-core` (the theme probe loads it from outside the repo). Details in `docs/developer/DEAD-CODE-REPORT.md`.
 
+#### Test: filesystem boundary grep-test
+
+- Added `__tests__/unit/lib/fs-boundary-chokepoint.test.ts`, a ratchet that fails when a module in `lib/`, `app/` or `packages/` (CLI excepted) imports `fs` without being on its allowlist of 83 provider and disk-infrastructure files, or when an allowlisted file stops importing it. Release checklist item 1 audit since `rel/4.14.1` found no violations. Rule recorded in `docs/developer/rules/platform.md`.
+
 #### Plugins rebuilt on plugin-types 2.14.0 and plugin-utils 3.0.1
 
 - Release checklist item 10. All 15 bundled plugins now require `@quilltap/plugin-types` `^2.14.0`; the 14 that use plugin-utils require `@quilltap/plugin-utils` `^3.0.1`. Each got a patch bump (`package.json` and `manifest.json`) and was rebuilt, so the bundles read host services through `readHostServices()`. No behavior change: the globalThis keys are the same.
@@ -22,6 +26,12 @@
 #### Release pass: leftover debug logging pruned
 
 - Removed two per-call browser `console.debug` traces added this cycle: the source-line-to-block result in `app/salon/[id]/components/markdown-source-lines.ts` and the "absorbed re-serialization" note in `app/salon/[id]/hooks/useDocumentMode.ts`. All other logging added since `rel/4.14.1` is deliberate and stays.
+
+#### Tests: regression coverage for fixes since 4.14.1
+
+- Release checklist item 2. Added a regression test for each fix since `rel/4.14.1` that shipped without one. Each fails with its fix reverted: Profile name and email can be cleared (#371), no Export for the Default theme (#377), restore summary says "Connection Profiles" (#373), an out-of-budget autonomous room says "Start" (#356), the chat Export fallback name ends in `.jsonl` (#366), the Default System Prompts plugin reports its package version (#370), the `chat_settings.timezone` migration (#378), and OpenAI usage excludes prompt-cache hits (cd4adb4df).
+- New direct tests for modules that had none: `lib/chat/tool-call-fold.ts`, `lib/services/host-notifications/scenario-kinds.ts`, `app/files/StrayFilesNotice.tsx` and `ComposerDocReferencesSettings.tsx`.
+- With each fix reverted, the tests that came with the other 33 bugfix commits since 4.14.1 fail. No new tests were needed for those.
 
 #### New Chat warns when you have no character
 

@@ -18,6 +18,7 @@ If the user passes `all` as an argument, audit the whole `lib/`, `app/`, and `pa
 
 ## Steps
 
+0. Run the ratchet first: `npx jest __tests__/unit/lib/fs-boundary-chokepoint.test.ts`. It fails on any new `fs` importer outside its allowlist, and on any allowlisted file that no longer imports `fs`. A new importer that is a genuine provider or disk infrastructure goes on the allowlist under the right heading; anything else is a violation to refactor. The grep below still catches `path.join` and calls in files that are already allowlisted.
 1. Grep the in-scope files for raw filesystem access:
    ```bash
    grep -rnE "require\('fs'\)|from '(node:)?fs'|from '(node:)?fs/promises'|fs\.(readFile|writeFile|mkdir|readdir|unlink|stat|createReadStream|createWriteStream)|path\.join\(" \
