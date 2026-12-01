@@ -108,7 +108,10 @@ export function ThemePreviewModal({
                 {name}
               </div>
               {description && (
-                <div className="mt-1 text-sm max-w-2xl" style={{ color: muted }}>
+                <div
+                  className="mt-1 text-sm max-w-2xl"
+                  style={{ color: muted, '--qt-brand-fg': fg } as CSSProperties}
+                >
                   {description}
                 </div>
               )}

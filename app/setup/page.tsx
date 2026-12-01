@@ -313,7 +313,7 @@ export default function SetupPage() {
               disabled={loading}
               hint="If set, you will need to enter this passphrase each time Quilltap starts."
             />
-            {error && <p className="qt-alert qt-alert-error text-sm">{error}</p>}
+            {error && <p role="alert" className="qt-alert qt-alert-error text-sm">{error}</p>}
             <button
               onClick={handleSetup}
               disabled={loading}
@@ -340,7 +340,7 @@ export default function SetupPage() {
               disabled={loading}
               hint="If set, you will need this passphrase when starting without the environment variable."
             />
-            {error && <p className="qt-alert qt-alert-error text-sm">{error}</p>}
+            {error && <p role="alert" className="qt-alert qt-alert-error text-sm">{error}</p>}
             <div className="flex gap-2">
               <button
                 onClick={handleStore}

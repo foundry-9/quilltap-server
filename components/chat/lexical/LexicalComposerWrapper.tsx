@@ -144,9 +144,10 @@ const ComposerPlugins = forwardRef<
           <ContentEditable
             className="qt-chat-composer-input qt-lexical-contenteditable"
             aria-label="Message"
+            aria-multiline
             aria-placeholder={placeholder}
             placeholder={
-              <div className="qt-lexical-placeholder">{placeholder}</div>
+              <div className="qt-lexical-placeholder" aria-hidden="true">{placeholder}</div>
             }
             style={{ lineHeight: '1.5' }}
             spellCheck={spellCheck}

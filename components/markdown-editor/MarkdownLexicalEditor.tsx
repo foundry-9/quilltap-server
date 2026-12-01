@@ -101,6 +101,7 @@ function EditorBody({
             <ContentEditable
               className="qt-doc-editor-area qt-lexical-contenteditable"
               aria-label={ariaLabel ?? 'Markdown editor'}
+              aria-multiline
               style={{ lineHeight: '1.6', minHeight }}
             />
           }

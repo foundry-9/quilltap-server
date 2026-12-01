@@ -125,7 +125,7 @@ A theme only needs to state what it changes. Anything it leaves out keeps the De
 - **Component styles** for buttons, cards, chat bubbles and so on, plus optional style rules of the author's own.
 - **Icons** and **page backgrounds** (below).
 
-The bundled themes are held to the WCAG 2.2 AA legibility standard in each mode: ordinary text has at least a 4.5 to 1 contrast ratio against its background, and focus outlines at least 3 to 1. Themes you make are only checked as a warning; see [Calliope's Atelier](theme-editor.md).
+The bundled themes are held to the WCAG 2.2 AA legibility standard in each mode: ordinary text has at least a 4.5 to 1 contrast ratio against its background. Focus outlines and the borders of text boxes reach at least 3 to 1 on every surface they appear on, including shaded panels, dialogs and pop-up menus. Themes you make are only checked as a warning; see [Calliope's Atelier](theme-editor.md).
 
 ## Custom icons
 

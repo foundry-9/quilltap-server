@@ -4,6 +4,15 @@
 
 ### 4.15-dev
 
+#### Release checklist 14: UI and WCAG 2.2 AA pass
+
+- **Focus ring on muted surfaces** (SC 2.4.7 / 1.4.11). In light mode the ring fell below 3:1 against `--theme-muted`: Art Deco 2.47 (ring `hsl(43 85% 29.5%)` → `hsl(43 85% 25%)`), Great Estate 2.81 (`var(--p-amber-40)` → `hsl(43 70% 37%)`), Rains 2.73 (`hsl(45 6% 54.5%)` → `hsl(45 6% 50%)`).
+- **Input borders on popovers and dialogs in dark mode** (SC 1.4.11). The field border fell just under 3:1 on `--theme-popover` (the emoji picker's search box sits there): default 2.91 (`--theme-input` dark 43.5% → 45.5% lightness, in the registry and `_theme-defaults.css`), Art Deco 2.93 (34.5% → 36%), Great Estate 2.93 (38% → 39.5%), Old School 2.84 (43.5% → 46%). Rains' raised dialog surface measured 2.87 (`--qt-input-border` dark 47% → 50%).
+- Theme versions bumped to 2.0.2: Art Deco, Great Estate, Old School, Rains. Theme snapshots, schemas, `THEME_TOKENS.md` and the CLI theme engine regenerated.
+- **Theme preview dialog lost the "Quilltap" wordmark in dark mode.** The banner paints its own computed colors, but `BrandName` kept `--qt-brand-fg` from the page, so in dark mode it drew near-white on the light banner. `ThemePreviewModal` now sets `--qt-brand-fg` on the description, as `ThemeCard` already did.
+- **Unlock and setup errors are announced** (SC 3.3.1 / 4.1.3). The unlock passphrase error and the two setup-page errors now carry `role="alert"`; the unlock field gets `aria-invalid` and `aria-describedby` pointing at the error.
+- **The Salon composer and the markdown editor declare `aria-multiline`**, and the composer's visual placeholder is `aria-hidden` (it already had `aria-placeholder`, so screen readers announced it twice).
+
 #### Fixes from the release checklist 3 dogfood issues
 
 - **A tools-only turn handed the turn back to the same character** (#393). When a character's turn hit the tool-iteration cap without writing anything, `closeToolsOnly` saved the tool rows but never recorded the turn in `spokenThisCycleParticipantIds` or struck it from `cycleOrderParticipantIds`. The chain then picked the same character again, re-running its tools (three images billed for one asked). The pass and tools-only outcomes now share `spendTurnInCycle` (`lib/services/chat-message/turn-outcome.service.ts`), which also reports whether the turn closed the cycle, so Turns mode stops correctly. Test: `__tests__/unit/lib/services/chat-message/turn-outcome-tools-only.test.ts`.
