@@ -29,7 +29,7 @@
 
 import { logger } from '@/lib/logger';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
-import { parseMountBlobStorageKey } from '@/lib/file-storage/project-store-bridge';
+import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import type { getRepositories } from '@/lib/database/repositories';
 import type { FileEntry } from '@/lib/schemas/types';

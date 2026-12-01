@@ -18,6 +18,18 @@ import { logger } from '@/lib/logger';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
+ * Fold a path for the two sweep lookups ({@link ChatDocumentsRepository.findByFilePath},
+ * {@link ChatDocumentsRepository.findUnderFolder}). A recorded path and a typed
+ * one are compared case-insensitively: every store treats `notes` and `Notes`
+ * as one path (NOCASE rows, case-insensitive disks), so a row recorded in
+ * either casing names the same file (#147). One fold for both lookups, so the
+ * file sweep and the folder sweep cannot disagree about a row.
+ */
+function foldSweepPath(filePath: string): string {
+  return filePath.toLowerCase();
+}
+
+/**
  * Chat Documents Repository
  * Implements CRUD operations for chat-document associations.
  * Several documents may be open (`isActive`) per chat at once — each surfaces
@@ -240,13 +252,26 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   }
 
   /**
-   * Every row (any chat, any scope) whose filePath is exactly `filePath`. The
-   * document core's move sweep reads these and keeps the ones whose recorded
-   * address reaches the moved file's store (`lib/documents/core/move.ts`).
+   * Every row (any chat, any scope) whose filePath is `filePath`, matched
+   * case-insensitively ({@link foldSweepPath}) the way {@link findUnderFolder}
+   * matches its prefix: a move typed as `notes/a.md` moved the file a row
+   * recorded as `Notes/a.md`. The document core's move sweep reads these and
+   * keeps the ones whose recorded address reaches the moved file's store
+   * (`lib/documents/core/move.ts`).
    */
   async findByFilePath(filePath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
-      async () => this.findByFilter({ filePath } as TypedQueryFilter<ChatDocument>),
+      async () => {
+        const wanted = foldSweepPath(filePath);
+        const all = await this.findAll();
+        const found = all.filter(r => foldSweepPath(r.filePath) === wanted);
+        logger.debug('Found chat documents by file path', {
+          context: 'ChatDocumentsRepository.findByFilePath',
+          filePath,
+          found: found.length,
+        });
+        return found;
+      },
       'Error finding chat documents by file path',
       { filePath },
       [],
@@ -255,17 +280,23 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
 
   /**
    * Every row (any chat, any scope) whose filePath sits under `folderPath/`.
-   * The folder counterpart of {@link findByFilePath}. Matched
-   * case-insensitively: every store treats `notes` and `Notes` as one folder
-   * (NOCASE rows, case-insensitive disks), so a row recorded in either casing
-   * is under it (#147).
+   * The folder counterpart of {@link findByFilePath}, matched with the same
+   * fold ({@link foldSweepPath}): every store treats `notes` and `Notes` as
+   * one folder (NOCASE rows, case-insensitive disks), so a row recorded in
+   * either casing is under it (#147).
    */
   async findUnderFolder(folderPath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
       async () => {
-        const prefix = (folderPath.endsWith('/') ? folderPath : `${folderPath}/`).toLowerCase();
+        const prefix = foldSweepPath(folderPath.endsWith('/') ? folderPath : `${folderPath}/`);
         const all = await this.findAll();
-        return all.filter(r => r.filePath.toLowerCase().startsWith(prefix));
+        const found = all.filter(r => foldSweepPath(r.filePath).startsWith(prefix));
+        logger.debug('Found chat documents under a folder', {
+          context: 'ChatDocumentsRepository.findUnderFolder',
+          folderPath,
+          found: found.length,
+        });
+        return found;
       },
       'Error finding chat documents under a folder',
       { folderPath },

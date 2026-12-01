@@ -92,7 +92,6 @@ function resolved(relativePath: string, mountPointId: string | undefined = 'mp-1
     scope: 'document_store',
     mountPointId,
     relativePath,
-    basePath: '/base',
   };
 }
 
@@ -248,5 +247,68 @@ describe('assertFolderHasNoWriteProtectedDescendants', () => {
     await expect(
       assertFolderHasNoWriteProtectedDescendants(resolved('Roleplay'), operatorCtx)
     ).resolves.toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A path the disk opens under another spelling
+// ---------------------------------------------------------------------------
+
+describe('a path the disk spells differently from the caller', () => {
+  // The store's index folds ASCII letters only, so to it `CAFÉ.md` is not
+  // `Café.md`. A disk that ignores case (or Unicode form) opens the one as
+  // the other. The resolver reports the disk's spelling; the gates must ask
+  // the policy under it, or the file is read under a name with no policy row.
+  const asciiFold = (p: string) => p.replace(/[A-Z]+/g, run => run.toLowerCase());
+
+  function wireStore(links: PolicyLink[]) {
+    mockGetRepositories.mockReturnValue({
+      docMountFileLinks: {
+        findByMountPointAndPath: jest.fn(async (_mp: string, rel: string) =>
+          links.find(l => asciiFold(l.relativePath) === asciiFold(rel)) ?? null),
+        findByMountPointId: jest.fn(async () => links),
+      },
+    } as unknown as ReturnType<typeof getRepositories>);
+  }
+
+  const typedAs = (typed: string, onDisk: string): ResolvedPath => ({
+    ...resolved(typed),
+    diskRelativePath: onDisk,
+  });
+
+  it('refuses a read of a character_read:false file reached by a non-ASCII case variant', async () => {
+    wireStore([{ id: 'l1', relativePath: 'Café.md', allowCharacterRead: false }]);
+
+    const err = await expectPathError(assertCharacterMayRead(typedAs('CAFÉ.md', 'Café.md'), charCtx), 'NOT_FOUND');
+
+    // Named as typed: nothing about the stored spelling is given away.
+    expect(err.message).toBe('File not found: CAFÉ.md');
+  });
+
+  it('refuses a write to a character_write:false file reached the same way', async () => {
+    wireStore([{ id: 'l1', relativePath: 'Menus/Café.md', allowCharacterRead: true, allowCharacterWrite: false }]);
+
+    await expectPathError(
+      assertCharacterMayWrite(typedAs('Menus/CAFÉ.md', 'Menus/Café.md'), charCtx),
+      'ACCESS_DENIED',
+    );
+  });
+
+  it('refuses a folder move over a protected file when the folder is typed in another Unicode form', async () => {
+    const stored = 'Caf\u00e9/secret.md';                 // é as one code point
+    const typedFolder = 'Cafe\u0301';                      // e + combining accent
+    wireStore([{ id: 'l1', relativePath: stored, allowCharacterWrite: false }]);
+
+    await expectPathError(
+      assertFolderHasNoWriteProtectedDescendants(typedAs(typedFolder, 'Caf\u00e9'), charCtx),
+      'ACCESS_DENIED',
+    );
+  });
+
+  it('still lets a readable file through, and a path with no row under either spelling', async () => {
+    wireStore([{ id: 'l1', relativePath: 'Café.md', allowCharacterRead: true, allowCharacterWrite: true }]);
+
+    await expect(assertCharacterMayRead(typedAs('CAFÉ.md', 'Café.md'), charCtx)).resolves.toBeUndefined();
+    await expect(assertCharacterMayWrite(typedAs('MENUS/new.md', 'Menus/new.md'), charCtx)).resolves.toBeUndefined();
   });
 });

@@ -40,8 +40,10 @@ jest.mock('@/lib/documents/core', () => ({
   sweepChatDocumentsAfterFolderMove: (...args: unknown[]) => mockSweep(...(args as [])),
 }))
 const mockEnsureFolderPath = jest.fn(async (_id: string, p: string) => `row:${p}`)
+const mockFolderHasContents = jest.fn(async (_id: string, _folderId: string) => false)
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: (id: string, p: string) => mockEnsureFolderPath(id, p),
+  folderHasContents: (id: string, folderId: string) => mockFolderHasContents(id, folderId),
 }))
 
 import { deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
@@ -136,5 +138,35 @@ describe('deleteFolder on a filesystem store', () => {
 
     await expect(fs.access(path.join(base, 'Empty'))).rejects.toThrow()
     expect(mockRepos.docMountFolders.delete).toHaveBeenCalledWith('f-empty')
+  })
+
+  it('removes the row of a folder whose directory has already gone', async () => {
+    // Deleted in Finder: the browser still lists the row, and deleting it
+    // there used to answer "Folder not found" for good.
+    mockRepos.docMountFolders.findByMountPointAndPath.mockResolvedValue({ id: 'f-ghost', path: 'Ghost' })
+
+    await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'Ghost' })).resolves.toMatchObject({
+      mountPointId: 'fs',
+      path: 'Ghost',
+    })
+
+    expect(mockRepos.docMountFolders.delete).toHaveBeenCalledWith('f-ghost')
+  })
+
+  it('keeps such a row while the index still files something under it', async () => {
+    mockRepos.docMountFolders.findByMountPointAndPath.mockResolvedValue({ id: 'f-ghost', path: 'Ghost' })
+    mockFolderHasContents.mockResolvedValueOnce(true)
+
+    await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'Ghost' })).rejects.toMatchObject({ code: 'CONFLICT' })
+
+    expect(mockRepos.docMountFolders.delete).not.toHaveBeenCalled()
+  })
+
+  it('still reports a folder with neither a directory nor a row as not found', async () => {
+    mockRepos.docMountFolders.findByMountPointAndPath.mockResolvedValue(null)
+
+    await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'Nowhere' })).rejects.toMatchObject({
+      code: 'SOURCE_NOT_FOUND',
+    })
   })
 })

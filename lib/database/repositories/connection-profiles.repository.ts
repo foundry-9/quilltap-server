@@ -63,13 +63,6 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
   // ============================================================================
 
   /**
-   * Find connection profiles with a specific tag
-   */
-  async findByTag(tagId: string): Promise<ConnectionProfile[]> {
-    return super.findByTag(tagId);
-  }
-
-  /**
    * Find default connection profile for user
    */
   async findDefault(userId: string): Promise<ConnectionProfile | null> {
@@ -190,20 +183,6 @@ export class ConnectionProfilesRepository extends TaggableBaseRepository<Connect
       'Error deleting connection profile',
       { profileId: id }
     );
-  }
-
-  /**
-   * Add a tag to a connection profile
-   */
-  async addTag(profileId: string, tagId: string): Promise<ConnectionProfile | null> {
-    return super.addTag(profileId, tagId);
-  }
-
-  /**
-   * Remove a tag from a connection profile
-   */
-  async removeTag(profileId: string, tagId: string): Promise<ConnectionProfile | null> {
-    return super.removeTag(profileId, tagId);
   }
 
   // ============================================================================

@@ -10,7 +10,6 @@
 import { logger } from '@/lib/logger';
 import { TfidfVocabulary, TfidfVocabularySchema } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
-import { TypedQueryFilter } from '../interfaces';
 
 /**
  * TF-IDF Vocabulary Repository
@@ -68,21 +67,6 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
       'Error finding TF-IDF vocabulary by profile ID',
       { context: 'TfidfVocabularyRepository.findByProfileId', profileId },
       null
-    );
-  }
-
-  /**
-   * Find vocabulary by user ID
-   */
-  async findByUserId(userId: string): Promise<TfidfVocabulary[]> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        return await collection.find({ userId });
-      },
-      'Error finding TF-IDF vocabularies by user ID',
-      { context: 'TfidfVocabularyRepository.findByUserId', userId },
-      []
     );
   }
 
@@ -177,54 +161,5 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
     }
 
     return this.create(data);
-  }
-
-  /**
-   * Delete a vocabulary record
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        const result = await collection.deleteOne({ id });
-
-        if (result.deletedCount > 0) {
-          logger.info('TF-IDF vocabulary deleted', {
-            context: 'TfidfVocabularyRepository.delete',
-            id,
-          });
-          return true;
-        }
-
-        return false;
-      },
-      'Error deleting TF-IDF vocabulary',
-      { context: 'TfidfVocabularyRepository.delete', id }
-    );
-  }
-
-  /**
-   * Delete vocabulary by profile ID
-   */
-  async deleteByProfileId(profileId: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        const result = await collection.deleteMany({ profileId });
-
-        if (result.deletedCount > 0) {
-          logger.info('TF-IDF vocabulary deleted by profile ID', {
-            context: 'TfidfVocabularyRepository.deleteByProfileId',
-            profileId,
-            deletedCount: result.deletedCount,
-          });
-          return true;
-        }
-
-        return false;
-      },
-      'Error deleting TF-IDF vocabulary by profile ID',
-      { context: 'TfidfVocabularyRepository.deleteByProfileId', profileId }
-    );
   }
 }

@@ -29,12 +29,9 @@
  * @module file-storage/user-uploads-bridge
  */
 
-import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
-import { storeMountFile } from '@/lib/mount-index/store-file';
-import { buildMountBlobStorageKey } from './project-store-bridge';
 import { sanitizeLeafName } from './bridge-path-helpers';
+import { resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
 
 interface UserUploadsTarget {
   mountPointId: string;
@@ -54,22 +51,8 @@ export type UserUploadsSubfolder =
  * Look up the global Quilltap Uploads mount, if provisioned. Returns null
  * when the migration hasn't yet run or the mount row has been deleted.
  */
-export async function getUserUploadsStore(): Promise<UserUploadsTarget | null> {
-  try {
-    const id = await getUserUploadsMountPointId();
-    if (!id) return null;
-    const repos = getRepositories();
-    const mp = await repos.docMountPoints.findById(id);
-    if (!mp) return null;
-    if (mp.mountType !== 'database') return null;
-    return { mountPointId: mp.id };
-  } catch (error) {
-    logger.warn('Failed to resolve Quilltap Uploads store', {
-      context: 'file-storage.user-uploads-bridge',
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
-  }
+export function getUserUploadsStore(): Promise<UserUploadsTarget | null> {
+  return resolveInstanceStore(getUserUploadsMountPointId, 'Quilltap Uploads');
 }
 
 interface WriteUserUploadInput {
@@ -80,58 +63,30 @@ interface WriteUserUploadInput {
   description?: string;
 }
 
-interface WriteUserUploadResult {
-  storageKey: string;
-  mountPointId: string;
-  blobId: string;
-  relativePath: string;
-  storedMimeType: string;
-  sizeBytes: number;
-  sha256: string;
-}
-
 /**
  * Write a file into the Quilltap Uploads mount. Caller must have verified
  * provisioning via `getUserUploadsStore()`; this throws otherwise. Image
  * bytes that sharp can decode are transcoded to WebP — same policy as the
- * other bridges. Non-image uploads (PDFs, text, archives) are stored as-is.
+ * other bridges. Non-image uploads (PDFs, text, archives) are stored as-is,
+ * and their text is indexed so the doc tools and search can read them.
  */
 export async function writeUserUploadToMountStore(
   input: WriteUserUploadInput
-): Promise<WriteUserUploadResult> {
+): Promise<StoredBlob> {
   const target = await getUserUploadsStore();
   if (!target) {
     throw new Error('Quilltap Uploads mount has not been provisioned');
   }
 
   const safeName = sanitizeLeafName(input.filename);
-  const desiredPath = `${input.subfolder}/${safeName}`;
-
-  const result = await storeMountFile({
+  return writeStoreBlob({
     mountPointId: target.mountPointId,
-    relativePath: desiredPath,
-    data: input.content,
-    originalMimeType: input.contentType,
+    relativePath: `${input.subfolder}/${safeName}`,
+    content: input.content,
+    contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
-    collisionStrategy: 'unique-suffix',
-    // Stays a blob so the `files` row can address it by `mount-blob:` key,
-    // but its text is extracted and indexed so doc_read_file, doc_grep and
-    // search can read an uploaded .md / .txt / .json / PDF / DOCX (bug 260).
-    treatNativeTextAsDocument: false,
-    transcodeImages: true,
-    extractText: true,
-    enqueueEmbedding: true,
-    assetStorage: 'database',
+    collision: 'unique-suffix',
+    indexText: true,
   });
-
-  return {
-    storageKey: buildMountBlobStorageKey(result.mountPointId, result.blobId!),
-    mountPointId: result.mountPointId,
-    blobId: result.blobId!,
-    relativePath: result.relativePath,
-    storedMimeType: result.storedMimeType,
-    sizeBytes: result.sizeBytes,
-    sha256: result.sha256,
-  };
 }

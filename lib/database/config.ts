@@ -137,10 +137,24 @@ export function detectBackend(): DatabaseBackendType {
 }
 
 /**
- * Load SQLite configuration from environment
+ * What differs between the three database files' configuration. Everything
+ * else — WAL mode, busy timeout, synchronous, cache size — is read from the
+ * same environment variables for all three.
  */
-export function loadSQLiteConfig(): SQLiteConfig {
-  const dbPath = process.env.SQLITE_PATH || getDefaultSQLitePath();
+interface DatabaseFileSpec {
+  /** The environment variable that overrides where the file lives. */
+  pathEnv: 'SQLITE_PATH' | 'SQLITE_LLM_LOGS_PATH' | 'SQLITE_MOUNT_INDEX_PATH';
+  /** Where the file lives when that variable is unset or empty. */
+  defaultPath: () => string;
+  /** The `foreignKeys` setting this database's connections are opened with. */
+  foreignKeys: boolean;
+}
+
+/**
+ * Load one database file's SQLite configuration from the environment.
+ */
+function loadDatabaseFileConfig(spec: DatabaseFileSpec): SQLiteConfig {
+  const dbPath = process.env[spec.pathEnv] || spec.defaultPath();
 
   // Ensure the parent directory exists
   const dbDir = path.dirname(dbPath);
@@ -152,7 +166,7 @@ export function loadSQLiteConfig(): SQLiteConfig {
     busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
       ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
       : undefined,
-    foreignKeys: process.env.SQLITE_FOREIGN_KEYS !== 'false',
+    foreignKeys: spec.foreignKeys,
     synchronous: process.env.SQLITE_SYNCHRONOUS || undefined,
     cacheSize: process.env.SQLITE_CACHE_SIZE
       ? parseInt(process.env.SQLITE_CACHE_SIZE, 10)
@@ -160,32 +174,36 @@ export function loadSQLiteConfig(): SQLiteConfig {
   });
 }
 
+/**
+ * Load SQLite configuration from environment
+ *
+ * Uses SQLITE_PATH env var or the default path. Foreign keys are on unless
+ * SQLITE_FOREIGN_KEYS is exactly "false".
+ */
+export function loadSQLiteConfig(): SQLiteConfig {
+  return loadDatabaseFileConfig({
+    pathEnv: 'SQLITE_PATH',
+    defaultPath: getDefaultSQLitePath,
+    foreignKeys: process.env.SQLITE_FOREIGN_KEYS !== 'false',
+  });
+}
 
 /**
  * Load SQLite configuration for the dedicated LLM logs database.
  *
  * Uses SQLITE_LLM_LOGS_PATH env var or the default path from lib/paths.ts.
- * Same defaults as the main DB except foreign keys are disabled (the logs
- * DB has no inter-table relationships).
+ * Same defaults as the main DB except `foreignKeys` is false (the logs DB
+ * has no inter-table relationships), whatever SQLITE_FOREIGN_KEYS says.
+ *
+ * `false` means the connection issues no `foreign_keys` pragma, not that it
+ * issues `OFF`: the driver is built with foreign keys on by default, so the
+ * logs connection enforces them all the same. See `sibling-client.ts`.
  */
 export function loadLLMLogsConfig(): SQLiteConfig {
-  const dbPath = process.env.SQLITE_LLM_LOGS_PATH || getLLMLogsDatabasePath();
-
-  // Ensure the parent directory exists
-  const dbDir = path.dirname(dbPath);
-  ensureDataDirectoryExists(dbDir);
-
-  return SQLiteConfigSchema.parse({
-    path: dbPath,
-    walMode: process.env.SQLITE_WAL_MODE === 'true',
-    busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
-      ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
-      : undefined,
-    foreignKeys: false, // No FK constraints for the logs DB
-    synchronous: process.env.SQLITE_SYNCHRONOUS || undefined,
-    cacheSize: process.env.SQLITE_CACHE_SIZE
-      ? parseInt(process.env.SQLITE_CACHE_SIZE, 10)
-      : undefined,
+  return loadDatabaseFileConfig({
+    pathEnv: 'SQLITE_LLM_LOGS_PATH',
+    defaultPath: getLLMLogsDatabasePath,
+    foreignKeys: false,
   });
 }
 
@@ -194,26 +212,14 @@ export function loadLLMLogsConfig(): SQLiteConfig {
  *
  * Uses SQLITE_MOUNT_INDEX_PATH env var or the default path from lib/paths.ts.
  * Same defaults as the main DB — foreign keys are enabled since the mount
- * index has inter-table relationships (chunks → files → mount points).
+ * index has inter-table relationships (chunks → files → mount points),
+ * whatever SQLITE_FOREIGN_KEYS says.
  */
 export function loadMountIndexConfig(): SQLiteConfig {
-  const dbPath = process.env.SQLITE_MOUNT_INDEX_PATH || getMountIndexDatabasePath();
-
-  // Ensure the parent directory exists
-  const dbDir = path.dirname(dbPath);
-  ensureDataDirectoryExists(dbDir);
-
-  return SQLiteConfigSchema.parse({
-    path: dbPath,
-    walMode: process.env.SQLITE_WAL_MODE === 'true',
-    busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
-      ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
-      : undefined,
-    foreignKeys: true, // FK constraints enabled for mount index
-    synchronous: process.env.SQLITE_SYNCHRONOUS || undefined,
-    cacheSize: process.env.SQLITE_CACHE_SIZE
-      ? parseInt(process.env.SQLITE_CACHE_SIZE, 10)
-      : undefined,
+  return loadDatabaseFileConfig({
+    pathEnv: 'SQLITE_MOUNT_INDEX_PATH',
+    defaultPath: getMountIndexDatabasePath,
+    foreignKeys: true,
   });
 }
 

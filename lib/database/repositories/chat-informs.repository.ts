@@ -55,25 +55,6 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
   }
 
   // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<ChatInform, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: import('./base.repository').CreateOptions
-  ): Promise<ChatInform> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<ChatInform>): Promise<ChatInform | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
-  }
-
-  // ============================================================================
   // Reads
   // ============================================================================
 
@@ -309,23 +290,6 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
       },
       'Error deleting pending informs for participant',
       { chatId, participantId },
-      0
-    );
-  }
-
-  /** Cascade cleanup mirror (the FK already cascades; this is for callers that ask). */
-  async deleteByChatId(chatId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const rows = await this.findByChatId(chatId);
-        let count = 0;
-        for (const row of rows) {
-          if (await this.delete(row.id)) count++;
-        }
-        return count;
-      },
-      'Error deleting informs by chat ID',
-      { chatId },
       0
     );
   }

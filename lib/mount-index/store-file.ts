@@ -13,9 +13,11 @@
  *   - mtime-based optimistic concurrency (text path),
  *   - the `emitDocumentWritten` store event.
  *
- * It is deliberately distinct from `file-ops.copyFile`/`moveFile`, which are
- * *byte-preserving* (they must not transcode, so their sha verification holds).
- * Fresh writes ingest; copy/move relocate. See `docs/developer/API.md`.
+ * `file-ops` (the store browser's copy, move and write) hands its bytes here
+ * too whenever the destination is database-backed, so a file that arrives by a
+ * move is stored exactly as the same file uploaded would be. The one writer
+ * that does not come through is the document-store sync, a mirror, which
+ * keeps bytes exactly (`sync/apply-store.ts`). See `docs/developer/API.md`.
  *
  * Runs in the parent (DB-writer) process only: the REST routes are parent-side,
  * and the bridges bounce to the host before calling in here when invoked from a
@@ -32,7 +34,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
-import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath } from './path-utils';
+import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, isValidUtf8 } from './path-utils';
 import { destExists, deleteAtDest, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
 import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
@@ -318,33 +320,42 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // ---------------------------------------------------------------------------
   // Database storage — native-text documents.
   // ---------------------------------------------------------------------------
+  // A text file that is not valid UTF-8 (Latin-1, a stray byte) cannot be a
+  // document: decoding it replaces what it cannot read, and the store would
+  // hold different bytes from the ones it was given. It is kept whole as a
+  // blob below.
   const nativeText = detectNativeText(rel);
-  if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database') {
+  const decodesCleanly = nativeText ? isValidUtf8(input.data) : false;
+  if (nativeText && !decodesCleanly) {
+    logger.debug('storeMountFile: text file is not valid UTF-8; storing its bytes as a blob', {
+      mountPointId: mp.id,
+      relativePath: rel,
+      bytes: input.data.length,
+    });
+  }
+  if (treatNativeTextAsDocument && nativeText && decodesCleanly && mp.mountType === 'database') {
     if (strategy === 'error-if-exists' && (await databaseDocumentExists(mp.id, rel)) && !input.force) {
       throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
     }
     const text = input.data.toString('utf-8');
     // writeDatabaseDocument upserts + enforces the expectedMtime check (throws
-    // DatabaseStoreError 'CONFLICT' → 409 via fileOpStatus) and emits the event.
+    // DatabaseStoreError 'CONFLICT' → 409 via fileOpStatus), chunks what it
+    // wrote and emits the event.
     const { mtime } = await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime);
 
-    if (enqueueEmbedding) {
-      // Fire-and-forget chunk + embedding enqueue (matches the doc-edit handler).
-      reindexSingleFile(mp.id, rel, '')
-        .then(() => Promise.all([
-          enqueueEmbeddingJobsForMountPoint(mp.id),
-          repos.docMountPoints.refreshStats(mp.id),
-        ]))
-        .catch(err => {
-          logger.warn('storeMountFile: background reindex failed for native-text write', {
-            mountPointId: mp.id,
-            relativePath: rel,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        });
-    } else {
-      repos.docMountPoints.refreshStats(mp.id).catch(() => { /* best-effort */ });
-    }
+    // The document is already chunked (`writeDatabaseDocument` does it inline
+    // in this process); a second pass here deleted and rebuilt the same
+    // chunks, discarding their ids. What is left is to queue them.
+    const followUp = enqueueEmbedding
+      ? Promise.all([enqueueEmbeddingJobsForMountPoint(mp.id), repos.docMountPoints.refreshStats(mp.id)])
+      : repos.docMountPoints.refreshStats(mp.id);
+    Promise.resolve(followUp).catch(err => {
+      logger.warn('storeMountFile: follow-up failed after a native-text write', {
+        mountPointId: mp.id,
+        relativePath: rel,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
 
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     const sizeBytes = Buffer.byteLength(text, 'utf-8');
@@ -413,7 +424,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       originalMimeType,
       storedMimeType: transcoded.storedMimeType,
       sha256: transcoded.sha256,
-      description: input.description ?? '',
+      // Passed through as given: omitted is "no opinion", and an overwrite
+      // then keeps the caption the link already has (bug 155).
+      description: input.description,
       data: transcoded.data,
     });
   } finally {

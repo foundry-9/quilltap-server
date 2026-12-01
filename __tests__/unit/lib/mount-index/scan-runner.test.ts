@@ -2,7 +2,8 @@
  * Unit tests for lib/mount-index/scan-runner.ts
  *
  * Tests the orchestration logic that scans all enabled mount points
- * sequentially, validates basePath accessibility, and enqueues embeddings.
+ * sequentially and enqueues embeddings. Whether a store's folder is reachable
+ * is `scanMountPoint`'s own check (scanner-safety.test.ts).
  */
 
 jest.mock('@/lib/logging/create-logger', () => ({
@@ -16,10 +17,6 @@ jest.mock('@/lib/logging/create-logger', () => ({
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
-}))
-
-jest.mock('fs/promises', () => ({
-  access: jest.fn(),
 }))
 
 jest.mock('@/lib/mount-index/scanner', () => ({
@@ -52,13 +49,11 @@ import { scanAllMountPoints } from '@/lib/mount-index/scan-runner'
 import { getRepositories } from '@/lib/repositories/factory'
 import { scanMountPoint } from '@/lib/mount-index/scanner'
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
-import * as fsPromises from 'fs/promises'
 import { startupProgress } from '@/lib/startup/progress'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockScanMountPoint = scanMountPoint as jest.MockedFunction<typeof scanMountPoint>
 const mockEnqueueEmbeddingJobsForMountPoint = enqueueEmbeddingJobsForMountPoint as jest.MockedFunction<typeof enqueueEmbeddingJobsForMountPoint>
-const mockFsAccess = fsPromises.access as jest.MockedFunction<typeof fsPromises.access>
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -107,7 +102,6 @@ function makeRepos(mountPoints: ReturnType<typeof makeMountPoint>[]) {
 describe('scanAllMountPoints', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockFsAccess.mockResolvedValue(undefined)
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1'))
     mockEnqueueEmbeddingJobsForMountPoint.mockResolvedValue(0)
   })
@@ -166,33 +160,23 @@ describe('scanAllMountPoints', () => {
     expect(mockEnqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled()
   })
 
-  it('records an error result (not throws) when basePath is not accessible', async () => {
+  it('passes on the scanner\'s refusal of an unreachable folder as that store\'s result', async () => {
     const mps = [makeMountPoint('mp-1', '/bad/path')]
-    const repos = makeRepos(mps)
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
-    mockFsAccess.mockRejectedValue(new Error('ENOENT'))
+    mockGetRepositories.mockReturnValue(makeRepos(mps) as ReturnType<typeof getRepositories>)
+    mockScanMountPoint.mockResolvedValue({
+      ...makeOkScanResult('mp-1'),
+      filesScanned: 0,
+      filesNew: 0,
+      errors: ["The path '/bad/path' does not exist."],
+      unavailable: "The path '/bad/path' does not exist.",
+    })
 
     const results = await scanAllMountPoints()
 
     expect(results).toHaveLength(1)
-    expect(results[0].errors.length).toBeGreaterThan(0)
+    expect(results[0].errors).toEqual(["The path '/bad/path' does not exist."])
     expect(results[0].filesScanned).toBe(0)
-    expect(mockScanMountPoint).not.toHaveBeenCalled()
-  })
-
-  it('updates scan status to error when basePath is inaccessible', async () => {
-    const mps = [makeMountPoint('mp-1', '/bad/path')]
-    const repos = makeRepos(mps)
-    mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
-    mockFsAccess.mockRejectedValue(new Error('EACCES'))
-
-    await scanAllMountPoints()
-
-    expect(repos.docMountPoints.updateScanStatus).toHaveBeenCalledWith(
-      'mp-1',
-      'error',
-      expect.stringContaining('/bad/path')
-    )
+    expect(mockEnqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled()
   })
 
   it('continues scanning other mount points after one fails', async () => {
@@ -212,16 +196,14 @@ describe('scanAllMountPoints', () => {
     expect(results.find(r => r.mountPointId === 'mp-2')?.errors).toHaveLength(0)
   })
 
-  it('skips basePath accessibility check for database-backed mount points', async () => {
+  it('hands a database-backed mount point to the scanner like any other', async () => {
     const mps = [makeMountPoint('mp-db', '', 'database')]
     const repos = makeRepos(mps)
     mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
-    mockFsAccess.mockRejectedValue(new Error('ENOENT'))
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-db'))
 
     const results = await scanAllMountPoints()
 
-    expect(mockFsAccess).not.toHaveBeenCalled()
     expect(mockScanMountPoint).toHaveBeenCalledTimes(1)
     expect(results[0].errors).toHaveLength(0)
     expect(repos.docMountPoints.updateScanStatus).not.toHaveBeenCalledWith(
@@ -249,7 +231,6 @@ describe('scanAllMountPoints', () => {
       const results = await scanAllMountPoints({ only: 'database' })
 
       expect(results.map(r => r.mountPointId)).toEqual(['db-1', 'db-2'])
-      expect(mockFsAccess).not.toHaveBeenCalled()
     })
 
     it("scans only folders on disk with only: 'filesystem'", async () => {

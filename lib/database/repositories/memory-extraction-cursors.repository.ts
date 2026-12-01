@@ -16,7 +16,7 @@
  * inside a job is buffered and committed with the job's other writes.
  */
 
-import { getRawDatabase } from '../backends/sqlite/client'
+import { requireMainDb } from './main-db'
 import {
   MemoryExtractionCursorSchema,
   extractionCursorId,
@@ -38,14 +38,6 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
     options?: import('./base.repository').CreateOptions,
   ): Promise<MemoryExtractionCursor> {
     return this._create(data, { ...options, id: options?.id ?? extractionCursorId(data.chatId, data.pass) })
-  }
-
-  async update(id: string, data: Partial<MemoryExtractionCursor>): Promise<MemoryExtractionCursor | null> {
-    return this._update(id, data)
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id)
   }
 
   // ============================================================================
@@ -104,8 +96,7 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
       async () => {
         // Ensures the table exists (and validates the shape) before the raw write.
         await this.getCollection()
-        const db = getRawDatabase()
-        if (!db) throw new Error('Extraction cursor: the main database is not initialized')
+        const db = requireMainDb('Extraction cursor')
         const now = this.getCurrentTimestamp()
         db.prepare(
           `INSERT INTO "memory_extraction_cursors" ("id", "chatId", "pass", "messageId", "createdAt", "updatedAt")

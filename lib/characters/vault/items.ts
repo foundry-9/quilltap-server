@@ -94,7 +94,6 @@ async function resolvedVaultPath(ctx: VaultContext, relativePath: string): Promi
     mountPointId: ctx.mountPointId,
     mountPointName: mount?.name,
     mountType: 'database',
-    basePath: '',
     relativePath,
   };
 }

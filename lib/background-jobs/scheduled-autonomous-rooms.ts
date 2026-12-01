@@ -65,18 +65,20 @@ export function isAutonomousRoomsSchedulerRunning(): boolean {
  */
 async function runAutonomousRoomsScheduleTick(): Promise<void> {
   const repos = getRepositories();
-  // Enumerate users with chat_settings — the scheduler tick is per-user so
-  // it scans only that user's autonomous rooms. In a single-user instance
-  // there is exactly one row.
-  const allSettings = await repos.chatSettings.findAll();
-  for (const settings of allSettings) {
-    try {
-      await enqueueAutonomousRoomScheduleTick(settings.userId);
-    } catch (error) {
-      moduleLogger.warn('Failed to enqueue autonomous-room schedule tick for user', {
-        userId: settings.userId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+  // The tick scans one user's autonomous rooms, and an instance has one user.
+  // Its settings row is read through the one door, never the whole table: a
+  // stale row for a retired user id is not a user to tick for.
+  const settings = await repos.chatSettings.findForInstance();
+  if (!settings) {
+    moduleLogger.debug('No chat settings saved yet; skipping the autonomous-room schedule tick');
+    return;
+  }
+  try {
+    await enqueueAutonomousRoomScheduleTick(settings.userId);
+  } catch (error) {
+    moduleLogger.warn('Failed to enqueue autonomous-room schedule tick for user', {
+      userId: settings.userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }

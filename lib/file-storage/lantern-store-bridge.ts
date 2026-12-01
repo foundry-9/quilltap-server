@@ -21,12 +21,9 @@
  * @module file-storage/lantern-store-bridge
  */
 
-import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/factory';
 import { getLanternBackgroundsMountPointId } from '@/lib/instance-settings';
-import { storeMountFile } from '@/lib/mount-index/store-file';
-import { buildMountBlobStorageKey } from './project-store-bridge';
 import { sanitizeLeafName } from './bridge-path-helpers';
+import { resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
 
 interface LanternStoreTarget {
   mountPointId: string;
@@ -36,22 +33,8 @@ interface LanternStoreTarget {
  * Look up the global Lantern Backgrounds mount, if provisioned. Returns null
  * when the migration hasn't yet run or the mount row has been deleted.
  */
-export async function getLanternBackgroundsStore(): Promise<LanternStoreTarget | null> {
-  try {
-    const id = await getLanternBackgroundsMountPointId();
-    if (!id) return null;
-    const repos = getRepositories();
-    const mp = await repos.docMountPoints.findById(id);
-    if (!mp) return null;
-    if (mp.mountType !== 'database') return null;
-    return { mountPointId: mp.id };
-  } catch (error) {
-    logger.warn('Failed to resolve Lantern Backgrounds store', {
-      context: 'file-storage.lantern-store-bridge',
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
-  }
+export function getLanternBackgroundsStore(): Promise<LanternStoreTarget | null> {
+  return resolveInstanceStore(getLanternBackgroundsMountPointId, 'Lantern Backgrounds');
 }
 
 interface WriteLanternBackgroundInput {
@@ -63,16 +46,6 @@ interface WriteLanternBackgroundInput {
   description?: string;
 }
 
-interface WriteLanternBackgroundResult {
-  storageKey: string;
-  mountPointId: string;
-  blobId: string;
-  relativePath: string;
-  storedMimeType: string;
-  sizeBytes: number;
-  sha256: string;
-}
-
 /**
  * Write a generated image into the Lantern Backgrounds mount. Caller must
  * have verified provisioning via `getLanternBackgroundsStore()`; this throws
@@ -80,7 +53,7 @@ interface WriteLanternBackgroundResult {
  */
 export async function writeLanternBackgroundToMountStore(
   input: WriteLanternBackgroundInput
-): Promise<WriteLanternBackgroundResult> {
+): Promise<StoredBlob> {
   // In the forked job child the DB connection is readonly and writes are
   // buffered (no read-your-writes). The `linkBlobContent` insert below returns
   // a server-generated `blobId` (deduped by sha, so it may reference a
@@ -90,7 +63,7 @@ export async function writeLanternBackgroundToMountStore(
   // real result. Mirrors `FileStorageManager.uploadFile`.
   if (process.env.QUILLTAP_JOB_CHILD === '1') {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
-    return callHost<WriteLanternBackgroundResult>(
+    return callHost<StoredBlob>(
       'writeLanternBackgroundToMountStore',
       input,
     );
@@ -102,30 +75,13 @@ export async function writeLanternBackgroundToMountStore(
   }
 
   const safeName = sanitizeLeafName(input.filename);
-  const desiredPath = `${input.subfolder}/${safeName}`;
-
-  const result = await storeMountFile({
+  return writeStoreBlob({
     mountPointId: target.mountPointId,
-    relativePath: desiredPath,
-    data: input.content,
-    originalMimeType: input.contentType,
+    relativePath: `${input.subfolder}/${safeName}`,
+    content: input.content,
+    contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
-    collisionStrategy: 'unique-suffix',
-    treatNativeTextAsDocument: false,
-    transcodeImages: true,
-    extractText: false,
-    enqueueEmbedding: false,
-    assetStorage: 'database',
+    collision: 'unique-suffix',
   });
-
-  return {
-    storageKey: buildMountBlobStorageKey(result.mountPointId, result.blobId!),
-    mountPointId: result.mountPointId,
-    blobId: result.blobId!,
-    relativePath: result.relativePath,
-    storedMimeType: result.storedMimeType,
-    sizeBytes: result.sizeBytes,
-    sha256: result.sha256,
-  };
 }

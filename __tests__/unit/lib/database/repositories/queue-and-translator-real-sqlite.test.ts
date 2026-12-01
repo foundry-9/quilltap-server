@@ -186,8 +186,8 @@ describe('memory text search is literal (#192)', () => {
     // A `.` used to be a one-character wildcard and match "Mrs".
     expect((await repo.searchByContent(CHARACTER, 'Mr.')).map(m => m.id)).toEqual([darcy.id]);
     expect((await repo.searchByContent(CHARACTER, '100%')).map(m => m.id)).toEqual([percent.id]);
-    expect(await repo.countMemoriesWithText(CHARACTER, null, 'odds_on')).toBe(1);
-    expect(await repo.countMemoriesWithText(CHARACTER, null, 'odds-on')).toBe(0);
+    expect((await repo.findMemoriesWithText(CHARACTER, null, 'odds_on')).map(m => m.id)).toEqual([percent.id]);
+    expect(await repo.findMemoriesWithText(CHARACTER, null, 'odds-on')).toEqual([]);
     expect((await repo.findMemoriesWithText(CHARACTER, null, 'darcy')).map(m => m.id).sort())
       .toEqual([darcy.id, plain.id].sort());
   });

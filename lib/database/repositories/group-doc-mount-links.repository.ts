@@ -6,15 +6,21 @@
  * officialMountPointId, not here). The groupId references a group in the main
  * database; the link itself lives in the mount index DB. Linking, unlinking
  * and the finders are inherited from {@link OwnerDocMountLinksRepository}.
+ *
+ * A deleted store's links leave in the store cascade
+ * (`lib/mount-index/delete-store-cascade.ts`), inside its one transaction.
  */
 
 import { GroupDocMountLink, GroupDocMountLinkSchema } from '@/lib/schemas/mount-index.types';
 import { OwnerDocMountLinksRepository } from './owner-doc-mount-links.repository';
-import { TypedQueryFilter } from '../interfaces';
 
 export class GroupDocMountLinksRepository extends OwnerDocMountLinksRepository<GroupDocMountLink> {
   constructor() {
-    super('group_doc_mount_links', GroupDocMountLinkSchema, { ownerKey: 'groupId', ownerNoun: 'group' });
+    super('group_doc_mount_links', GroupDocMountLinkSchema, {
+      ownerKey: 'groupId',
+      ownerNoun: 'group',
+      uniquePairIndex: 'idx_group_doc_mount_links_group_mount',
+    });
   }
 
   /** Find all links for a group. */
@@ -31,22 +37,6 @@ export class GroupDocMountLinksRepository extends OwnerDocMountLinksRepository<G
       () => this.deleteMany(this.ownerFilter(groupId)),
       'Error deleting links by group ID',
       { groupId },
-      0
-    );
-  }
-
-  /**
-   * Delete every link that points at a mount point (used when a store is
-   * deleted). The sibling of {@link deleteByGroupId} on the mount-point axis —
-   * without it, deleting a store left its group's additional-store links
-   * standing (Bug 9).
-   * @returns Number of link rows removed
-   */
-  async deleteByMountPointId(mountPointId: string): Promise<number> {
-    return this.safeQuery(
-      () => this.deleteMany({ mountPointId } as TypedQueryFilter<GroupDocMountLink>),
-      'Error deleting group links by mount point ID',
-      { mountPointId },
       0
     );
   }

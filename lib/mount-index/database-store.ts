@@ -28,7 +28,7 @@ import {
 } from './db-store-events';
 import { detectNativeText, isExtractableBlobPath, normaliseRelativePath as normaliseSharedRelativePath } from './path-utils';
 import { reindexAfterDatabaseWrite } from './post-write-reindex';
-import { sameStorePath } from './store-path-fold';
+import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
 import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 
@@ -273,7 +273,10 @@ export async function writeDatabaseDocument(
   const fileName = path.basename(rel);
 
   // linkDocumentContent handles the full content/link split: find-or-create
-  // the file row by sha, upsert the document row, upsert the link row.
+  // the file row by sha, upsert the document row, upsert the link row. The
+  // timestamp is passed in so the mtime handed back below is the one stored:
+  // the writer's own clock runs a moment later, and a caller that saved again
+  // with the mtime it was given was told its own write was somebody else's.
   await repos.docMountFileLinks.linkDocumentContent({
     mountPointId,
     relativePath: rel,
@@ -284,6 +287,7 @@ export async function writeDatabaseDocument(
     contentSha256,
     plainTextLength: content.length,
     fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
+    lastModified: now,
   });
 
   // Chunk the just-written content so it is immediately searchable. The write
@@ -501,17 +505,17 @@ export async function listDatabaseFiles(
     return entries;
   }
 
-  // Filter to a specific folder.
-  const folderPrefix = `${normalisedFolder}/`;
-
+  // Filter to a specific folder, by the store's own idea of "inside": a
+  // lookup of `lore/notes.md` finds a row stored as `Lore/notes.md`, so a
+  // listing of `lore` shows it too.
   for (const link of links) {
-    if (link.relativePath.startsWith(folderPrefix)) {
+    if (isInsideStoreFolder(link.relativePath, normalisedFolder)) {
       entries.push(linkToEntry(link));
     }
   }
 
   for (const folder of folders) {
-    if (folder.path.startsWith(folderPrefix)) {
+    if (isInsideStoreFolder(folder.path, normalisedFolder)) {
       entries.push(folderEntry(folder));
     }
   }
@@ -586,6 +590,16 @@ export async function moveDatabaseFolder(
     );
   }
 
+  // A folder has to land somewhere, and not inside itself: the destination's
+  // parent would be the folder being moved, which made the row its own parent
+  // and took the whole subtree out of every listing.
+  if (!toRel) {
+    throw new DatabaseStoreError('A folder cannot be moved onto the root of its store', 'INVALID');
+  }
+  if (isInsideStoreFolder(toRel, sourceFolder.path)) {
+    throw new DatabaseStoreError(`A folder cannot be moved inside itself: ${toPath}`, 'INVALID');
+  }
+
   // Check destination doesn't exist. The lookup is case-insensitive, so a
   // case-only rename of the folder itself (lore → Lore) finds the source
   // row — that's allowed; any OTHER folder at the destination (in any
@@ -619,12 +633,12 @@ export async function moveDatabaseFolder(
   }
 
   // Canonicalise: the destination directory may have been addressed in a
-  // different casing than its stored path; the source's descendants share the
-  // source's STORED path prefix, not necessarily the caller-typed one.
+  // different casing than its stored path. What lies inside the source is
+  // decided by the store's fold, not by the source's stored casing: a row
+  // written as `lore/notes.md` belongs to the folder `Lore` and moves with it.
   const newName = path.basename(toRel);
   const canonicalToRel = destParentPath ? `${destParentPath}/${newName}` : newName;
-  const oldPrefix = `${sourceFolder.path}/`;
-  const newPrefix = `${canonicalToRel}/`;
+  const rebase = (inside: string): string => `${canonicalToRel}/${inside.slice(sourceFolder.path.length + 1)}`;
 
   const movedDocuments: Array<{ oldPath: string; newPath: string }> = [];
 
@@ -639,10 +653,9 @@ export async function moveDatabaseFolder(
   const allFolders = await repos.docMountFolders.findByMountPointId(mountPointId);
   for (const folder of allFolders) {
     if (folder.id === sourceFolder.id) continue;
-    if (oldPrefix && folder.path.startsWith(oldPrefix)) {
-      const newPath = newPrefix + folder.path.substring(oldPrefix.length);
+    if (isInsideStoreFolder(folder.path, sourceFolder.path)) {
       await repos.docMountFolders.update(folder.id, {
-        path: newPath,
+        path: rebase(folder.path),
       });
     }
   }
@@ -653,8 +666,8 @@ export async function moveDatabaseFolder(
   // blobs are content-addressable and don't know where they appear.
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
   for (const link of links) {
-    if (oldPrefix && link.relativePath.startsWith(oldPrefix)) {
-      const newPath = newPrefix + link.relativePath.substring(oldPrefix.length);
+    if (isInsideStoreFolder(link.relativePath, sourceFolder.path)) {
+      const newPath = rebase(link.relativePath);
       const newFolderPath = path.dirname(newPath);
       let newFolderId: string | null = null;
       if (newFolderPath !== '.') {

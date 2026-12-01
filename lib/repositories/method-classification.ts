@@ -28,9 +28,31 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'folders.findByPath': 'read',
   'conversationChunks.findByInterchangeIndex': 'read',
   'backgroundJobs.findByUserId': 'read',
-  'backgroundJobs.findDistinctChatIds': 'read',
+  // The project roster gate (`lib/projects/roster-access.ts`). Doc tools and
+  // `search_scriptorium` ask it inside an autonomous room that belongs to a
+  // project; `can` is not a read prefix.
+  'projects.canCharacterParticipate': 'read',
+  // The research kit's document scan: one SELECT over the mount index.
+  // `find_documents` / `list_documents` reach it from a tool loop inside a job
+  // (inline Brahma, a custom tool's researched consult).
+  'docMountFileLinks.scanForResearch': 'read',
 
   // ---- Writes with non-conforming names ------------------------------------
+  // Document Mode's open-document rows. Each of these reads the chat's rows
+  // and then writes one, so it is buffered *whole* and replayed by the parent,
+  // where the read is true. `doc_open_document` / `doc_close_document` reach
+  // `openDocument` and `closeDocumentById` during an autonomous turn and
+  // discard the return (the synthetic `undefined`); a later
+  // `findOpenForChat` in the same job still reads the snapshot.
+  'chatDocuments.openDocument': 'write',
+  'chatDocuments.closeDocumentById': 'write',
+  'chatDocuments.closeDocument': 'write',
+  'chatDocuments.renameFilePath': 'write',
+  // Storyteller bid cards and the API-key usage stamp: parent-only today,
+  // classified so neither can be mistaken for a read. A caller that needs the
+  // row back must not run in the child.
+  'storytellerRounds.recordBid': 'write',
+  'connections.recordApiKeyUsage': 'write',
   // folders: find-or-create. Buffered *whole* so the parent replays it on its
   // RW connection, where read-your-writes and the (userId, projectId, path)
   // unique index make it genuinely idempotent — a child-side read could not see
@@ -68,8 +90,8 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // RW connection *after* the turn's `commitEquippedOutfit` (buffered writes
   // replay in order within the main partition), so its read of the live slots
   // sees the turn's final state, never the child's stale snapshot. Callers
-  // discard the return. `findEntries` / `findCurrent` stay reads and answer
-  // from the job's snapshot.
+  // discard the return. `findEntries` stays a read and answers from the
+  // job's snapshot.
   'wardrobeHistory.settle': 'write',
   // Salon avatar timeline. `record` is the one runtime writer of
   // `chat_avatar_timeline`; the avatar job calls it from the child. Buffered
@@ -89,8 +111,8 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'helpDocs.clearAllEmbeddings': 'write',
   // `replaceForDoc` is buffered whole and replayed by the parent, so its
   // internal creates never run in the child. Its return (a row count) is the
-  // synthetic `undefined` — no caller may consume it. `deleteByDocId` and
-  // `deleteOrphaned` classify as writes from their prefix already.
+  // synthetic `undefined` — no caller may consume it. `deleteByDocId`
+  // classifies as a write from its prefix already.
   'helpDocChunks.replaceForDoc': 'write',
   // llm logs
   'llmLogs.cleanupOldLogs': 'write',
@@ -115,6 +137,14 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // CHILD_UNSUPPORTED_METHODS for why linkFilesystemFile is deliberately excluded.
   'docMountFileLinks.linkDocumentContent': 'write',
   'docMountFileLinks.linkBlobContent': 'write',
+  // The one way a link changes location (and takes its chunks' store with
+  // it). `doc_move_file` reaches it through file-ops' `updateLinkLocation`
+  // during an autonomous turn, where the generic `update` it replaced was a
+  // buffered write by prefix. Buffered whole: the parent runs the link and
+  // chunk updates in one transaction and drops both stores' cached chunks.
+  // That caller discards the return; one that needs the moved link back must
+  // not run in the child.
+  'docMountFileLinks.moveLink': 'write',
 };
 
 /**

@@ -66,11 +66,12 @@ Click the pencil on a card, or click **Edit** on a store's own page. The dialog 
 
 - **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched.
 - **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
-- **Name**, **Contents**, **Type** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
+- **Name**, **Contents** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
+- **Type**: a store that reads a folder can be switched between **Filesystem** and **Obsidian** here. A database-backed store shows a note in place of the choices.
 
 Renaming a store is safe. See "Renaming a store" below for what keeps working.
 
-Switching a store to **Database-backed** in this dialog drops its path. To move the files themselves into the database, use **Convert** instead.
+This dialog cannot move a store between a folder and the database, because that means moving the files as well. Use **Convert** or **Deconvert** on the store's card. See "Converting between filesystem and database storage" below.
 
 ## Delete a store
 
@@ -91,7 +92,7 @@ Database-backed stores accept more:
 
 - Markdown, plain text, JSON and JSONL files are kept as editable text.
 - PDF and Word files are kept as the original file plus an extracted text copy, which is what gets indexed and searched.
-- Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded. WebP images are kept as they are.
+- Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded, and when they are moved or copied in from a store that reads a folder. WebP images are kept as they are. The exception is [sync](cli-sync.md), which keeps every file exactly as it is on disk.
 - When a character reads a PDF or Word file with `doc_read_file`, it receives the extracted text with a note saying the text was taken from the original file.
 - Any other file type can be uploaded. It is stored as is, with no text, so it does not appear in searches. It is still backed up and can be downloaded.
 
@@ -193,11 +194,15 @@ Text already in a chat is not rewritten, so a character may go on using the old 
 You can move a store between the two kinds of storage without losing its search index.
 
 - **Convert** (filesystem or Obsidian store): reads every indexed file from disk and stores it in the encrypted database. Text files become editable documents. PDFs, Word files, images and other files become stored files. Your original files stay on disk, and you can delete them yourself afterward.
-- **Deconvert** (database-backed store): asks for a target folder, which must be empty or not exist yet. Quilltap writes every file to that folder at the same relative path, then switches the store to filesystem storage and starts watching the folder.
+- **Deconvert** (database-backed store): asks for a target folder, which must be empty or not exist yet. Quilltap writes every file to that folder at the same relative path and reads each one back to check it. Only when every file is on disk and checked does it switch the store to filesystem storage and start watching the folder.
 
 In both directions the existing chunks and embeddings are kept, so there is no re-embedding and no extra embedding cost. The one visible change is images: the database stores images as WebP, so a Deconvert writes them out as `.webp` files, not in the format you uploaded.
 
 The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes.
+
+If a Deconvert cannot write or check even one file, it stops and changes nothing: the store stays database-backed with every file still in the database, and the card shows **Conversion error**. The files it had already written stay in the target folder. Fix the cause (a full disk, a folder you cannot write to, or two files whose names differ only in capitals on a disk that treats them as one), then run **Deconvert** again into an empty folder.
+
+If Quilltap is closed while a conversion is running, the conversion does not resume. The next time Quilltap starts, the card shows **Conversion error** with a note that the conversion was interrupted. Nothing is lost: run **Convert** or **Deconvert** again.
 
 ## Hard links
 
@@ -286,13 +291,15 @@ Inside a container, a path that was not shared still accepts files, but they liv
 
 **A button is greyed out.** A scan or conversion is running. Wait for the badge to clear.
 
+**Scan says the path does not exist or cannot be read.** Quilltap could not reach the store's folder, for example because an external drive is unplugged, a network share is not connected, or the folder was moved. The scan is refused and the index is left as it was, so the store's files stay listed and searchable from the last successful scan. Reconnect the drive or correct the **Path** in the edit dialog, then click **Scan** again. The same applies to one unreadable folder inside the store: its files are kept in the index and the scan reports the folder as an error.
+
 **I cannot rename a store or Quilltap says the name is taken.** Names are unique and capitals do not count. Choose another name. To rename a character's vault, rename the character.
 
 **A link written before I renamed a store opens a different store, or nothing.** Another store has since been given the old name, so the name now belongs to that store. Rename that store to something else, or rewrite the link with the first store's current name. See "Renaming a store" above.
 
 **A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
 
-**Convert failed.** Hover over **Conversion error** on the card for the reason. Your original files are unchanged, so you can try again.
+**Convert or Deconvert failed.** Hover over **Conversion error** on the card for the reason. A failed Convert leaves your original files on disk unchanged. A failed Deconvert leaves every file in the database. In both cases you can try again.
 
 ## In-Chat Navigation
 

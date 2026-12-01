@@ -44,19 +44,20 @@ import {
  * Resolve which open document a per-document UI tool (doc_focus / doc_close)
  * targets. With several documents open at once, the caller names one by file
  * path (optionally narrowed by scope / mount_point); when no path is given we
- * default to the most recently opened document. Returns null when nothing is
- * open or the named document isn't currently open.
+ * default to the most recently opened document. `target` is null when nothing
+ * is open or the named document isn't currently open; `open` is every document
+ * the chat has open, so a caller can tell those two apart.
  */
 async function resolveOpenDocTarget(
   context: Pick<DocEditToolContext, 'chatId' | 'characterId'>,
   selector: { path?: string; scope?: string; mount_point?: string },
-): Promise<ChatDocument | null> {
+): Promise<{ target: ChatDocument | null; open: ChatDocument[] }> {
   const repos = getRepositories();
   const open = await repos.chatDocuments.findOpenForChat(context.chatId);
-  if (open.length === 0) return null;
+  if (open.length === 0) return { target: null, open };
   if (!selector.path) {
     // findOpenForChat is oldest-first, so the last entry is the newest open.
-    return open[open.length - 1];
+    return { target: open[open.length - 1], open };
   }
   // A row records its store by id; the caller names it however it likes (its
   // name, `self`, a name it used to carry). Compare the stores, not the words.
@@ -70,7 +71,7 @@ async function resolveOpenDocTarget(
       (selector.scope === undefined || d.scope === selector.scope) &&
       (wanted === undefined || sameStoreRef(d.mountPoint, wanted, stores)),
   );
-  return match ?? null;
+  return { target: match ?? null, open };
 }
 
 /**
@@ -277,29 +278,51 @@ export async function handleCloseDocument(
     // Resolve which open document to close (named by path, or the most recently
     // opened when omitted), then recompute documentMode from what remains so it
     // only returns to 'normal' once the last document closes.
-    const target = await resolveOpenDocTarget(context, {
+    const { target, open } = await resolveOpenDocTarget(context, {
       path: input.path,
       scope: input.scope,
       mount_point: input.mount_point,
     });
 
+    if (!target && open.length > 0) {
+      // Documents are open, and the one named is not among them: nothing is
+      // closed and the chat stays in Document Mode. Say which path missed and
+      // what is open, so the caller can name the one it meant.
+      const openPaths = open.map((d) => `"${d.filePath}"`).join(', ');
+      logger.debug('doc_close_document: no open document matches the one named', {
+        chatId: context.chatId,
+        path: input.path,
+        scope: input.scope,
+        mountPoint: input.mount_point,
+        openCount: open.length,
+      });
+      const error =
+        `No open document matches "${input.path}"; nothing was closed. ` +
+        `Open now: ${openPaths}. Name one of those by its path, or omit \`path\` to close the most recently opened.`;
+      return { success: false, error, formattedText: `Error: ${error}` };
+    }
+
     if (!target) {
-      // Nothing open (or nothing matched) — make sure the flag is consistent.
+      // Nothing is open at all — make sure the mode flag agrees.
+      logger.debug('doc_close_document: nothing open; resetting the chat to normal mode', {
+        chatId: context.chatId,
+      });
       await repos.chats.update(context.chatId, {
         documentMode: 'normal',
       } as Record<string, unknown>);
       return {
         success: true,
         result: { success: true, message: 'No document was open.' },
-        formattedText: input.path
-          ? `No open document matches "${input.path}".`
-          : 'No document was open to close.',
+        formattedText: 'No document was open to close.',
       };
     }
 
     await repos.chatDocuments.closeDocumentById(context.chatId, target.id);
 
-    const remaining = await repos.chatDocuments.findOpenForChat(context.chatId);
+    // What is left open is worked out from the list already in hand, not read
+    // back: in the job child the close is only buffered, so a second read
+    // still shows the document open and the chat never left Document Mode.
+    const remaining = open.filter((d) => d.id !== target.id);
     if (remaining.length === 0) {
       await repos.chats.update(context.chatId, {
         documentMode: 'normal',
@@ -345,7 +368,7 @@ export async function handleDocFocus(
 ): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
   // Resolve which open document this focus targets so the client scrolls the
   // correct pane when several are open. Pass the identity through in the result.
-  const target = await resolveOpenDocTarget(context, {
+  const { target } = await resolveOpenDocTarget(context, {
     path: input.path,
     scope: input.scope,
     mount_point: input.mount_point,

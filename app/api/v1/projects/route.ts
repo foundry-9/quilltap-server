@@ -26,9 +26,9 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
     // Enrich with counts
     const enrichedProjects = await Promise.all(
       projects.map(async (project) => {
-        // Get chats in this project
-        const allChats = await repos.chats.findAll();
-        const projectChats = allChats.filter(c => c.projectId === project.id);
+        // Count chats in this project (indexed on projectId)
+        const chatCount = await repos.chats.count({ projectId: project.id });
+        logger.debug('[Projects v1] Project chat count', { projectId: project.id, chatCount });
 
         // Get files in this project
         const allFiles = await repos.files.findAll();
@@ -37,7 +37,7 @@ export const GET = createContextHandler(async (req: NextRequest, { user, repos }
         return {
           ...project,
           _count: {
-            chats: projectChats.length,
+            chats: chatCount,
             files: projectFiles.length,
             characters: project.characterRoster.length,
           },

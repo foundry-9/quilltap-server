@@ -1,433 +1,109 @@
-# File System Implementation
+# File Storage Implementation
 
-## Overview
+How Quilltap stores the bytes behind a `files` row: where they live, which module is allowed to write, read and delete them, and what keeps the `files/` directory and the database in step.
 
-The file system implementation provides a robust, centralized file management system through the file storage abstraction layer. All project files are stored under a unified directory structure with comprehensive metadata tracking via the database layer.
+This page covers the **file library** (`files` table, `lib/file-storage/`, `lib/files/`). The document stores themselves — links, content rows, chunks, scanning, conversion — are in [rules/document-stores.md](rules/document-stores.md) and [DDL.md](DDL.md). The routes are in [API.md](API.md).
 
-## Architecture Components
+## The two places bytes live
 
-### 1. File Storage Manager
-**Location**: `lib/file-storage/manager.ts`
+A `files` row (`FileEntry`, `lib/schemas/file.types.ts`) describes one file: name, MIME type, size, SHA-256, source, category, what it is linked to, and a `storageKey`. The key is one of two kinds:
 
-Provides the core API for all file operations:
-- `buildStorageKey()` - Generate standardized storage paths
-- `createFile()` - Store new files with metadata and relationships
-- `findFileById()` - Retrieve file metadata and content
-- `deleteFile()` - Remove files with relationship cleanup
-- `listFiles()` - Query files by filters
-- Statistics and utility methods
+| `storageKey` | Where the bytes are | What uses it |
+|---|---|---|
+| `mount-blob:<mountPointId>:<blobId>` | A blob in a database-backed document store (the mount-index database) | Every upload, generated image, avatar and wardrobe picture since the store cutover |
+| anything else | A path under the instance's `files/` directory | Derived data (`_thumbnails/`), archive bundles (`character-archive.qtap`), and uploads that predate the cutover |
 
-### 2. Storage Interfaces
-**Location**: `lib/file-storage/interfaces.ts`
+`lib/file-storage/mount-blob-key.ts` builds, parses and recognises the first kind. It has no imports, so startup code can classify a key without loading the repository layer.
 
-Defines contracts for file storage:
-- `FileStorageBackend` - Pluggable backend interface
-- `StorageConfig` - Configuration options
-- Type definitions for storage operations
+Nothing new is written to `files/` as a user's file. A project-less upload goes to the Quilltap Uploads store, never to the old `_general/` folder on disk.
 
-### 3. Type Schemas
-**Location**: `lib/schemas/file.types.ts`
+## Modules
 
-Core file types:
-- `FileEntry` - File metadata and relationships
-- `FileSource` - Enum for file origins (UPLOADED, GENERATED, IMPORTED, SYSTEM)
-- `FileCategory` - Enum for file types (IMAGE, DOCUMENT, AVATAR, ATTACHMENT, EXPORT)
-- `FileLink` - Relationships to entities (chats, characters, messages, etc.)
+| Module | What it owns |
+|---|---|
+| `lib/file-storage/manager.ts` | `fileStorageManager`: the door for the bytes behind a `files` row. `uploadFile` (into a project's store), `downloadFile`, `deleteFile`, `fileExists`, and the `*Raw` methods for an explicit key under `files/` |
+| `lib/file-storage/store-blob.ts` | The one writer of a blob for the bridges (`writeStoreBlob`), `resolveInstanceStore`, and read / exists / delete by `mount-blob:` key |
+| `lib/file-storage/library-file-writer.ts` | `writeLibraryFileBytes`: the routing rule for bytes about to become a `files` row (project store, or Quilltap Uploads) |
+| `lib/file-storage/*-bridge.ts` | One per destination. Each finds its store and names the path; the write is `writeStoreBlob` |
+| `lib/file-storage/bridge-path-helpers.ts` | `sanitizeLeafName` and `resolveUniqueRelativePath` (the ` (2)` rule) |
+| `lib/file-storage/backends/local/` | `LocalFileStorageBackend`: read, write, list and delete under `files/` by key, with path containment and retry |
+| `lib/file-storage/scanner.ts`, `reconciliation.ts`, `watcher.ts` | Keeping the `files` table in step with the `files/` directory |
+| `lib/file-storage/record-references.ts` | The one rule for "something still points at this row" (a character's avatar, override, archive bundle or archived avatar; a `linkedTo` entry), asked by both reconciliation and the watcher |
+| `lib/file-storage/errors.ts` | `FileContentMissingError`: the row outlived its bytes (a 404, not a 500) |
+| `lib/files/stray-files.ts` | Surveying and settling files found loose in `files/` |
+| `lib/mount-index/store-file.ts` | `storeMountFile`, the ingest pipeline beneath `writeStoreBlob` (transcode, extract text, dedupe by content, link) |
 
-### 4. Database Repository
-**Location**: `lib/database/repositories/files.repository.ts`
+There is no pluggable storage-backend interface. The manager holds a `LocalFileStorageBackend` directly.
 
-Persists file metadata to SQLite:
-- CRUD operations for file entries
-- Query methods for finding files by various criteria
-- Relationship management through the database
-- Integrates with the abstraction layer
-
-### 5. Local File Storage Backend
-**Location**: `lib/file-storage/backends/local/index.ts`
-
-Default file storage implementation:
-- Stores files to `data/files/storage/` on the local filesystem
-- Uses UUID-based naming with original extension
-- Manages physical file operations (read, write, delete)
-- Directory management and cleanup
-
-### 6. File Scanning & Reconciliation
-**Location**: `lib/file-storage/scanner.ts` and `lib/file-storage/reconciliation.ts`
-
-Utilities for managing stored files:
-- **Scanner**: Discovers and catalogs files in storage
-- **Reconciliation**: Validates database entries match physical files
-- Orphan detection and cleanup utilities
-- Safety checks before deletion
-
-## File Storage Structure
+## Writing a file
 
 ```
-data/files/
-├── storage/
-│   ├── users/
-│   │   ├── {userId}/
-│   │   │   ├── {projectId}/
-│   │   │   │   └── {fileId}_{filename}     (files in project)
-│   │   │   └── _general/
-│   │   │       └── {fileId}_{filename}     (files without project)
-│   │   └── system/
-│   │       └── {fileId}_{filename}         (system files)
-│   └── plugins/
-│       └── {pluginId}/
-│           └── {fileId}_{filename}         (plugin storage)
+caller (route, tool, job)
+  └─ writeLibraryFileBytes            project-bound → fileStorageManager.uploadFile → project bridge
+     or a bridge called directly      project-less  → user-uploads bridge
+        └─ writeStoreBlob             lib/file-storage/store-blob.ts
+           └─ storeMountFile          lib/mount-index/store-file.ts
+              └─ linkBlobContent      the links repository
 ```
 
-All file metadata is tracked in the SQLite database with comprehensive relationships to entities (chats, characters, messages, etc.).
+The bridges:
 
-## Key Features
+| Bridge | Store | Path |
+|---|---|---|
+| `project-store-bridge.ts` | The project's own store | The upload's folder and name; a taken name gets ` (2)` |
+| `user-uploads-bridge.ts` | Quilltap Uploads | A subfolder per kind of upload: `chat/`, `images/`, `uploads/`, `photos/`, `imported/`, `restored/`, `recovered/`, `diagnostics/` |
+| `lantern-store-bridge.ts` | Lantern Backgrounds | `generated/` (story backgrounds) and `tool/` (`generate_image` and the image dialog) |
+| `character-vault-bridge.ts` | The character's vault | `images/avatar.webp` (replaced in place) and `images/history/<name>` |
+| `wardrobe-image-bridge.ts` | The store that holds the item | `Wardrobe/images/<itemId>/<timestamp>-<kind>.webp` |
+| `conversation-summary-vault-bridge.ts`, `commonplace-digest-vault-bridge.ts` | A character's vault | Managed Markdown documents, not blobs; they write through `writeDatabaseDocument` |
 
-### 1. Project-Aware Storage
-Files are organized by project context when applicable:
-- Project files stored in project-specific directories
-- General (non-project) files in `_general/` folders
-- System files in dedicated `system/` directory
-- Plugin files in isolated `plugins/` namespace
+Rules every caller follows:
 
-### 2. Centralized Metadata
-SQLite database tracks all file information:
-- Original filename
-- MIME type
-- File size
-- Content hash (SHA256)
-- Creation/modification timestamps
-- Entity relationships (chats, characters, messages, projects)
-- Generation metadata (for AI files)
-- User and project associations
-- Tags and categorization
+- **Record what was stored.** `writeStoreBlob` returns a `StoredBlob` with the stored MIME type, size and SHA-256. Bitmap images are transcoded to WebP on the way in, so these differ from what the caller handed over. A `files` row must carry the stored values; a `files.sha256` that names bytes never stored cannot be joined to its blob.
+- **Say what happens on a name clash.** `collision: 'unique-suffix'` picks a free ` (2)`, ` (3)` name; `'overwrite'` re-points the link that is there. A free name is free of every kind of file at that path, text documents included.
+- **A caption is optional.** Omitting `description` means "no opinion": a new link gets none and an overwritten link keeps the one it had.
+- **Parent process only.** A bridge that can be reached from the background-job child bounces to the host by host-RPC before writing. `fileStorageManager.uploadFile` does this itself.
 
-### 3. Entity Relationship Tracking
-Files maintain relationships to various entities:
-```typescript
-linkedTo: [
-  { entityId: "msg-abc123", entityType: "message" },
-  { entityId: "chat-def456", entityType: "chat" },
-  { entityId: "char-ghi789", entityType: "character" },
-  { entityId: "proj-jkl012", entityType: "project" }
-]
-```
+## Reading and deleting
 
-### 4. Automatic Deduplication
-Files with identical content are deduplicated:
-- Content hash compared before storage
-- Only one physical copy maintained
-- Multiple entities can reference same file
-- Relationships merged automatically on creation
+`fileStorageManager.downloadFile(file)`, `fileExists(file)` and `deleteFile(file)` take the `files` row and branch on the key. A missing blob or path raises `FileContentMissingError`, which the HTTP layer answers with 404.
 
-### 5. Comprehensive Classification
-Files are categorized by source and type:
-- **Source**: UPLOADED, GENERATED, IMPORTED, SYSTEM
-- **Category**: IMAGE, DOCUMENT, AVATAR, ATTACHMENT, EXPORT, PROJECT
+Deleting by `mount-blob:` key is `deleteMountBlob(storageKey, ownerFileId)`. The key names a blob, and a blob is content: the store keeps one copy of identical bytes however many places hold them. So three kinds of other holder survive the row's deletion:
 
-### 6. Generation Metadata
-AI-generated files include:
-- Original prompt
-- Model and provider used
-- Revised/improved prompt (if applicable)
-- Description and generation context
+- **Another store.** The same bytes linked into a different store belong to that store. Only links in the store the key names are considered.
+- **A photo album.** A picture the user kept is a second link under `photos/` in the same vault.
+- **Another `files` row.** The same bytes uploaded twice into one store share one blob, so two rows carry one key. While another row still uses the key, nothing is removed.
 
-## Usage Patterns
+The content row is collected only when its last link goes (`deleteWithGC`).
 
-### Building Storage Keys
+## The `files/` directory
 
-Generate standardized paths for files:
+`_thumbnails/{fileId}_{size}.webp` and other derived data are written with `fileStorageManager.uploadRaw`, listed with `listRaw` and removed with `deleteRaw`. `LocalFileStorageBackend` resolves every key inside the directory and refuses one that escapes it.
 
-```typescript
-import { fileStorageManager } from '@/lib/file-storage/manager';
+Three things keep the `files` table and the directory in step:
 
-// Project file in root
-const key = fileStorageManager.buildStorageKey({
-  userId: 'user-123',
-  fileId: 'file-456',
-  filename: 'document.pdf',
-  projectId: 'proj-789',
-  folderPath: '/',
-});
-// Result: users/user-123/proj-789/file-456_document.pdf
-
-// Project file in subfolder
-const key = fileStorageManager.buildStorageKey({
-  userId: 'user-123',
-  fileId: 'file-456',
-  filename: 'document.pdf',
-  projectId: 'proj-789',
-  folderPath: '/documents/',
-});
-// Result: users/user-123/proj-789/documents/file-456_document.pdf
-
-// General file (no project)
-const key = fileStorageManager.buildStorageKey({
-  userId: 'user-123',
-  fileId: 'file-456',
-  filename: 'avatar.png',
-});
-// Result: users/user-123/_general/file-456_avatar.png
-```
-
-### Creating Files
-
-```typescript
-import { fileStorageManager } from '@/lib/file-storage/manager';
-
-const fileEntry = await fileStorageManager.createFile({
-  userId: 'user-123',
-  projectId: 'proj-789',
-  folderPath: '/documents/',
-  buffer: fileBuffer,
-  filename: 'report.pdf',
-  mimeType: 'application/pdf',
-  source: 'UPLOADED',
-  category: 'DOCUMENT',
-  linkedTo: [
-    { entityId: 'chat-456', entityType: 'chat' },
-    { entityId: 'msg-789', entityType: 'message' }
-  ],
-});
-```
-
-### Querying Files
-
-```typescript
-import { fileStorageManager } from '@/lib/file-storage/manager';
-
-// Find by ID
-const file = await fileStorageManager.findFileById('file-456');
-
-// List project files
-const files = await fileStorageManager.listFiles({
-  userId: 'user-123',
-  projectId: 'proj-789',
-});
-
-// Find by content hash (deduplication)
-const existing = await fileStorageManager.findFileByHash('sha256hash');
-```
-
-### Deleting Files
-
-```typescript
-// Remove file (checks for entity links)
-await fileStorageManager.deleteFile('file-456', {
-  checkEntityLinks: true,
-  cascade: false, // don't delete linked entities
-});
-```
-
-## API Routes
-
-File operations are exposed through versioned REST API routes:
-
-### File Operations
-- **POST `/api/v1/files`** - Create/upload file
-- **GET `/api/v1/files`** - List files with filters
-- **GET `/api/v1/files/[id]`** - Retrieve file metadata
-- **DELETE `/api/v1/files/[id]`** - Delete file
-- **POST `/api/v1/files/[id]?action=link`** - Add entity link
-- **POST `/api/v1/files/[id]?action=unlink`** - Remove entity link
-
-### File Proxy Access
-- **GET `/api/v1/files/proxy/[...key]`** - Serve file by storage key with access control
-
-### Stray Files
-- **GET `/api/v1/mount-points?action=stray-files`** - Count files found loose in the `files/` directory (rows marked `orphaned`, in no store). Changes nothing.
-- **POST `/api/v1/mount-points?action=settle-stray-files`** - Body `{ mode: 'file' | 'discard' }`. Referenced strays are kept; strays whose SHA-256 matches a tracked file are deleted; unique ones are filed into the Quilltap Uploads store under `recovered/` or deleted. The rules are `lib/files/stray-files.ts`.
-
-The legacy `/api/v1/files/folders` routes, `?action=cleanup-orphans`, `?action=sync`, `?action=generate-thumbnails` and the per-file `?action=move` / `?action=promote` were removed with the legacy file browser (refactor 4.12 browser family, phase 5).
-
-### File Permissions
-- **GET `/api/v1/files/write-permissions`** - Check folder write access
-
-### Image Management
-- **POST `/api/v1/images`** - Upload image
-- **GET `/api/v1/images/[id]`** - Retrieve image
-- **DELETE `/api/v1/images/[id]`** - Delete image
-
-### Chat File Operations
-- **POST `/api/v1/chats/[id]/files`** - Upload file to chat
-- **DELETE `/api/v1/chat-files/[id]`** - Delete chat file
-
-## Benefits
-
-1. **Single Source of Truth**: All files in one location
-2. **Under Data Directory**: Files persist with other application data
-3. **Better Tracking**: Comprehensive metadata and relationships
-4. **Deduplication**: Automatic handling of duplicate files
-5. **Simplified Paths**: UUID-based naming eliminates conflicts
-6. **Easier Backups**: Single directory to backup
-7. **Better Recovery**: Files won't be lost after reboots
-8. **Relationship Management**: Track which files belong to which entities
-9. **Generation History**: Full metadata for AI-generated content
-10. **Scalable**: Ready for future enhancements (CDN, etc.)
-
-## Database Schema
-
-File metadata is stored in SQLite with the following key columns:
-
-### Files Table
-```typescript
-interface FileEntry {
-  id: string;                    // UUID identifier
-  userId: string;                // Owner user ID
-  projectId?: string;            // Associated project (optional)
-  filename: string;              // Original filename
-  mimeType: string;              // MIME type
-  size: number;                  // File size in bytes
-  sha256: string;                // Content hash for deduplication
-  source: FileSource;            // UPLOADED | GENERATED | IMPORTED | SYSTEM
-  category: FileCategory;        // IMAGE | DOCUMENT | AVATAR | etc.
-  storageKey: string;            // Path in storage backend
-  linkedTo: FileLink[];          // Entity relationships
-  tags: string[];                // Tag identifiers
-  metadata?: Record<string, any>;// Additional metadata
-  generationMeta?: {             // For AI-generated files
-    prompt: string;
-    provider: string;
-    model: string;
-    revisedPrompt?: string;
-    description?: string;
-  };
-  createdAt: number;             // Timestamp
-  updatedAt: number;             // Timestamp
-}
-```
-
-### FileLink Type
-```typescript
-interface FileLink {
-  entityId: string;              // ID of linked entity
-  entityType: string;            // Entity type (chat, message, character, etc.)
-}
-```
-
-## Scanning and Reconciliation
-
-The system includes utilities to manage stored files:
-
-### Scanner
-Discovers and catalogs files in storage:
-
-```typescript
-import { fileStorageScanner } from '@/lib/file-storage/scanner';
-
-const results = await fileStorageScanner.scan({
-  basePath: 'data/files/storage',
-  pattern: '**/*',
-});
-```
-
-### Reconciliation
-Validates database entries match physical files:
-
-```typescript
-import { reconcileFileStorage } from '@/lib/file-storage/reconciliation';
-
-const report = await reconcileFileStorage({
-  checkOrphans: true,        // Find files without DB entries
-  checkMissing: true,        // Find DB entries without files
-  validateHashes: false,     // Verify SHA256 hashes (slow)
-  autoCleanup: false,        // Delete orphans
-});
-
-console.log(report.orphans);  // Files without DB entries
-console.log(report.missing);  // DB entries without files
-```
-
-## File Watcher
-
-`lib/file-storage/watcher.ts` keeps the `files` table in step with the instance `files/` directory. `instrumentation.ts` starts it with `startWatcher()`; `lib/startup/watcher-shutdown.ts` stops it (and the document-store watchers) on SIGTERM / SIGINT, before the database closes.
-
-It runs on the shared recursive watcher core, `createRecursiveWatcher` (`lib/files/recursive-watcher.ts`), which the document-store watcher (`lib/mount-index/watcher.ts`) also uses. The core owns the native recursive `fs.watch`, the 750 ms per-path debounce, resolving each event with `lstat` (symlinks skipped, evicted iCloud / OneDrive placeholders left unread), and polling — forced by `QUILLTAP_WATCHER_POLLING=1`, or automatic when `fs.watch` refuses a recursive watch. The `files/` watcher supplies only the domain:
-
-- a file that changed or appeared → refresh its record, or create an orphaned one; a SHA-256 match against a pending delete or an existing record is a move
-- a path that vanished → defer-delete its record for 3 s so a move can cancel it; after a rename of a path with no record of its own, every record beneath it too (a folder that left)
-- a folder that arrived by rename → folder records and orphan file records for everything in it
+- **Reconciliation at startup** (`reconciliation.ts`, called from `instrumentation.ts`). It scans the directory (not `_thumbnails`), matches files to rows by key, treats a SHA-256 match between an unmatched file and an unmatched row as a move, and removes rows whose file is gone unless something still references them (`record-references.ts`). If the characters cannot be read, it removes none. Rows with a `mount-blob:` key are not on disk and are left out.
+- **The watcher** (`watcher.ts`, started by `startWatcher()`, stopped by `lib/startup/watcher-shutdown.ts` before the database closes). It runs on the shared recursive watcher core, `createRecursiveWatcher` (`lib/files/recursive-watcher.ts`), which the document-store watcher (`lib/mount-index/watcher.ts`) also uses. The core owns the native recursive `fs.watch`, the 750 ms per-path debounce, resolving each event with `lstat` (symlinks skipped, evicted iCloud / OneDrive placeholders left unread), and polling — forced by `QUILLTAP_WATCHER_POLLING=1`, or automatic when `fs.watch` refuses a recursive watch. The `files/` watcher supplies only the domain:
+  - a file that changed or appeared → refresh its record, or create an orphaned one; a SHA-256 match against a pending delete, or against a record whose own file is gone from `files/`, is a move. A record with a `mount-blob:` key, or one whose file is still there, is never matched: the new file is a copy
+  - a path that vanished → defer-delete its record for 3 s so a move can cancel it, unless something still references it (the same `record-references.ts` rule; the record is also kept when the characters cannot be read); after a rename of a path with no record of its own, every record beneath it too (a folder that left)
+  - a folder that arrived by rename → folder records and orphan file records for everything in it
+- **Stray files** (`lib/files/stray-files.ts`). A file found loose in `files/` with no prior record gets a row marked `orphaned`. The Files page shows a notice (`app/files/StrayFilesNotice.tsx`) offering to file them into the Uploads store under `recovered/` or discard them. A stray that a character's avatar or override uses, or that has `linkedTo` entries (or the same bytes as one that has), is never removed.
 
 Recursive directory walks in the storage layer (`scanDirectory` here, `walkDirectory` / `listFilesystemFolders` in the mount scanner, the sync engine's `walkDisk`) share one skeleton, `walkTree` (`lib/files/walk.ts`), each with its own filter rules.
 
-## Integration Points
+## Routes
 
-### With Projects
-Files are associated with projects through:
-- `projectId` in file metadata
-- Storage path includes project directory
-- Project deletion cascades to project files
+The full reference is [API.md](API.md). The routes that touch the file library:
 
-### With Chats
-Chat files linked through:
-- Entity relationship tracking
-- `linkedTo` array with `entityType: 'chat'`
-- File deletion checks for chat references
-
-### With Characters
-Character avatars and related files:
-- Category: `AVATAR` for character images
-- Entity links to character ID
-- Managed through character API endpoints
-
-### With Messages
-Message attachments tracked via:
-- `linkedTo` array with `entityType: 'message'`
-- File deletion cascade options
-
-### Stray Files UI
-
-The Files page (`/files`) is the Scriptorium's folder browser on the Quilltap Uploads store (`UploadsStoreBrowser`). When the stray-files survey finds any, `app/files/StrayFilesNotice.tsx` shows a notice above the browser with two choices:
-
-- **File them**: unique strays are written into the Uploads store under `recovered/`; copies of tracked files are removed
-- **Discard them**: every stray is deleted, after a confirmation that says how many exist nowhere else
-- **Protection**: a stray that a character's avatar or override uses, or that has `linkedTo` entries (or the same bytes as one), is never removed
-
-**Implementation**: `lib/files/stray-files.ts` (`surveyStrayFiles`, `settleStrayFiles`), reached through the two mount-points collection actions above.
-
-## Future Enhancements
-
-The system is designed to support:
-- Image optimization and resizing
-- File versioning and snapshots
-- Thumbnail generation
-- Advanced search and filtering
-- File analytics and usage tracking
-- CDN/cloud storage backends
-
-## Best Practices
-
-1. **Always specify userId** - Files should be associated with an owner
-2. **Use project context** - Link files to projects when applicable
-3. **Tag related files** - Use tags for logical grouping
-4. **Check relationships** - Verify entity links before deletion
-5. **Monitor storage** - Run reconciliation periodically
-6. **Hash verification** - Leverage SHA256 for deduplication
-7. **Metadata richness** - Populate metadata fields for generation info
+- `GET /api/v1/files`, `POST /api/v1/files?action=upload`
+- `GET /api/v1/files/[id]` (download), `GET /api/v1/files/[id]?action=thumbnail`, `DELETE /api/v1/files/[id]`
+- `GET /api/v1/files/proxy/[...key]` — serve by storage key
+- `GET` / `POST /api/v1/images`, `POST /api/v1/images?action=generate`, `GET` / `DELETE /api/v1/images/[id]`, `POST /api/v1/images/[id]?action=add-tag|remove-tag`
+- `GET` / `POST /api/v1/chats/[id]/files`, `DELETE /api/v1/chat-files/[id]`, `POST /api/v1/chat-files/[id]?action=tag`
+- `GET /api/v1/mount-points?action=stray-files`, `POST /api/v1/mount-points?action=settle-stray-files` (body `{ mode: 'file' | 'discard' }`)
 
 ## Troubleshooting
 
-### Orphaned Files
-Files exist in storage but lack database entries:
-```typescript
-const report = await reconcileFileStorage({ checkOrphans: true });
-if (report.orphans.length > 0) {
-  // Manual review or automatic cleanup
-}
-```
-
-### Missing Files
-Database entries without corresponding files:
-```typescript
-const report = await reconcileFileStorage({ checkMissing: true });
-if (report.missing.length > 0) {
-  // Remove stale DB entries or restore from backup
-}
-```
-
-### Hash Conflicts
-Multiple files with same content:
-```typescript
-const existing = await fileStorageManager.findFileByHash(sha256);
-// Deduplicate by using existing file instead of creating new one
-```
+- **A file's row exists but it will not open.** The blob or path is gone; the read raises `FileContentMissingError` and the route answers 404. Startup reconciliation removes such a row for a path under `files/` unless something still references it.
+- **An upload took a different name or type.** A bitmap is stored as WebP, and a taken name gets a ` (2)` suffix. The `files` row records what was stored.
+- **Files appear on the Files page under a notice.** They were found loose in `files/`. See "Stray files" above.

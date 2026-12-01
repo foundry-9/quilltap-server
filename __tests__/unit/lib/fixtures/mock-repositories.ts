@@ -52,6 +52,7 @@ export interface MockChatsRepository {
   findUnopenedChatStates: jest.Mock<() => Promise<Map<string, 'pending' | 'running' | 'done'>>>;
   findById: jest.Mock<(id: string) => Promise<ChatMetadata | null>>;
   findAll: jest.Mock<() => Promise<ChatMetadata[]>>;
+  findByProjectId: jest.Mock<(projectId: string) => Promise<ChatMetadata[]>>;
   create: jest.Mock<(data: Partial<ChatMetadata>) => Promise<ChatMetadata>>;
   update: jest.Mock<(id: string, data: Partial<ChatMetadata>) => Promise<ChatMetadata | null>>;
   delete: jest.Mock<(id: string) => Promise<boolean>>;
@@ -143,8 +144,7 @@ export interface MockLLMLogsRepository {
   delete: jest.Mock;
   deleteByUserId: jest.Mock;
   findByMessageId: jest.Mock;
-  findByChatId: jest.Mock;
-  findByCharacterId: jest.Mock;
+  findPage: jest.Mock;
   findStandalone: jest.Mock;
   findByType: jest.Mock;
   findRecent: jest.Mock;
@@ -258,6 +258,7 @@ export function createMockChatsRepository(): MockChatsRepository {
   return {
     findById: jest.fn<(id: string) => Promise<ChatMetadata | null>>().mockResolvedValue(null),
     findAll: jest.fn<() => Promise<ChatMetadata[]>>().mockResolvedValue([]),
+    findByProjectId: jest.fn<(projectId: string) => Promise<ChatMetadata[]>>().mockResolvedValue([]),
     create: jest.fn<(data: Partial<ChatMetadata>) => Promise<ChatMetadata>>(),
     update: jest.fn<(id: string, data: Partial<ChatMetadata>) => Promise<ChatMetadata | null>>().mockResolvedValue(null),
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
@@ -405,8 +406,7 @@ export function createMockLLMLogsRepository(): MockLLMLogsRepository {
     delete: jest.fn().mockResolvedValue(true),
     deleteByUserId: jest.fn().mockResolvedValue(0),
     findByMessageId: jest.fn().mockResolvedValue([]),
-    findByChatId: jest.fn().mockResolvedValue([]),
-    findByCharacterId: jest.fn().mockResolvedValue([]),
+    findPage: jest.fn().mockResolvedValue([]),
     findStandalone: jest.fn().mockResolvedValue([]),
     findByType: jest.fn().mockResolvedValue([]),
     findRecent: jest.fn().mockResolvedValue([]),
@@ -659,7 +659,7 @@ export interface MockRepositoryContainer {
   syncMappings: { findAll: jest.Mock; findById: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
   syncOperations: { findAll: jest.Mock; findById: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
   userSyncApiKeys: { findAll: jest.Mock; findById: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
-  chatSettings: { findByUserId: jest.Mock; findAll: jest.Mock; upsert: jest.Mock };
+  chatSettings: { findByUserId: jest.Mock; findForInstance: jest.Mock; upsert: jest.Mock };
 }
 
 /**
@@ -689,7 +689,7 @@ export function createMockRepositoryContainer(): MockRepositoryContainer {
     syncMappings: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
     syncOperations: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
     userSyncApiKeys: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null), findAll: jest.fn().mockResolvedValue([]), upsert: jest.fn() },
+    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null), findForInstance: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
   };
 }
 

@@ -53,10 +53,19 @@ lib/database/
 │       ├── index.ts
 │       ├── backend.ts            # SQLite backend implementation
 │       ├── client.ts             # Main DB better-sqlite3 singleton
-│       ├── llm-logs-client.ts    # LLM logs DB better-sqlite3 singleton
-│       ├── protection.ts         # Main DB integrity/checkpoint lifecycle
-│       ├── llm-logs-protection.ts # LLM logs DB integrity/checkpoint lifecycle
-│       ├── physical-backup.ts    # Hot backups for both databases
+│       ├── sibling-database.ts   # Mount index + LLM logs specs and their globalThis state
+│       ├── sibling-client.ts     # createSiblingClient: open / retry / degrade / close for both siblings
+│       ├── prepare-connection.ts # prepareConnection: key, SQL functions, verify probe
+│       ├── database-protection.ts # createDatabaseProtection: integrity check + checkpoints, all three DBs
+│       ├── llm-logs-client.ts    # LLM logs connection (instance of sibling-client)
+│       ├── mount-index-client.ts # Mount index connection (instance of sibling-client)
+│       ├── llm-logs-guard.ts     # requireLLMLogsDb (over sibling-database)
+│       ├── mount-index-guard.ts  # requireMountIndexDb (over sibling-database)
+│       ├── protection.ts         # Main DB protection (instance of database-protection)
+│       ├── llm-logs-protection.ts # LLM logs protection (instance of database-protection)
+│       ├── mount-index-protection.ts # Mount index protection (instance of database-protection)
+│       ├── readonly-query-client.ts # Read-only connections for run_sql
+│       ├── physical-backup.ts    # Hot backups for all three databases
 │       ├── json-columns.ts       # JSON utilities
 │       └── query-translator.ts   # Query conversion
 └── repositories/
@@ -269,7 +278,7 @@ Quilltap includes multiple layers of SQLite database protection implemented in m
 
 ### Protection Module (`protection.ts`)
 
-Provides database lifecycle protection functions. All functions accept a `Database` instance as parameter to avoid circular imports.
+Provides database lifecycle protection functions for the main database. All functions accept a `Database` instance as parameter to avoid circular imports. The implementation is `createDatabaseProtection(spec)` in `database-protection.ts`, shared by all three databases; `protection.ts` is the main database's instance and keeps its exported names and its `database:protection` log module.
 
 | Function | When | PRAGMA | Purpose |
 |----------|------|--------|---------|
@@ -281,17 +290,22 @@ Provides database lifecycle protection functions. All functions accept a `Databa
 
 The periodic checkpoint interval is stored on `globalThis.__quilltapCheckpointInterval` to survive Next.js hot module replacement. The interval calls `.unref()` so it doesn't prevent process exit.
 
-### LLM Logs Protection Module (`llm-logs-protection.ts`)
+### Sibling Protection Modules (`llm-logs-protection.ts`, `mount-index-protection.ts`)
 
-Mirrors the main protection module for the LLM logs database. Same functions with `LLMLogs` prefix. If the integrity check fails, sets a degraded flag instead of blocking startup.
+The LLM logs and mount index instances of the same `createDatabaseProtection`, built from `siblingProtectionSpec` in `sibling-database.ts`. Same functions with an `LLMLogs` / `MountIndex` prefix. If the integrity check fails, the spec's `onIntegrityFailure` sets that database's degraded flag (`setSiblingDegraded`, `sibling-database.ts`) instead of blocking startup.
+
+### Sibling Connection Modules
+
+The mount index and LLM logs connections are one implementation. `sibling-database.ts` holds each database's spec (`MOUNT_INDEX_DATABASE`, `LLM_LOGS_DATABASE`: labels, log modules, `globalThis` keys, SQL functions) and is the only reader and writer of the open handle and the degraded flag. `sibling-client.ts` (`createSiblingClient`) opens through the cold-open retry ladder, applies the config's pragmas, degrades on failure and closes. `mount-index-client.ts`, `llm-logs-client.ts`, `mount-index-guard.ts` and `llm-logs-guard.ts` are thin instances under their existing export names. `prepareConnection` (`prepare-connection.ts`) keys a sibling or read-only connection, registers `qt_text` and the spec's SQL functions, and reads page 1 to verify the key; `readonly-query-client.ts` uses it with the matching sibling spec (`siblingSpecForHandle`), so `run_sql` gets the same functions as the database's own connection. The main client and the job child's client (`client.ts`, `child-client.ts`) still key and register by hand.
 
 ### Physical Backup Module (`physical-backup.ts`)
 
-Creates hot physical backups using better-sqlite3's `.backup()` API (wraps SQLite's Online Backup API):
+Creates hot physical backups with `VACUUM INTO`, which keeps the encryption key. One `BackupSpec` per database drives one filename builder, one parser and one create routine; the per-database exports are wrappers:
 
 - **`createPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-YYYY-MM-DDTHHmmss.db`. Async, non-blocking. Cleans up partial files on failure.
 - **`createLLMLogsPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-llm-logs-YYYY-MM-DDTHHmmss.db`. Same behavior.
-- **`applyRetentionPolicy()`**: Scans the backups directory and applies a tiered retention policy to both main and LLM logs backups:
+- **`createMountIndexPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-mount-index-YYYY-MM-DDTHHmmss.db`. Same behavior.
+- **`applyRetentionPolicy()`**: Scans the backups directory and applies a tiered retention policy to each database's backups:
   - All backups < 7 days old
   - 1 per week for weeks 1-4
   - 1 per month for months 1-12
@@ -305,8 +319,8 @@ In `SQLiteBackend.connect()`:
 3. Run integrity check (synchronous, logs result, doesn't block)
 4. Start periodic WAL checkpoints
 5. Create physical backup + apply retention (async, non-blocking via `.then()`)
-6. Initialize LLM logs database (wrapped in try/catch — failure is non-fatal):
-   - Open connection (`getLLMLogsSQLiteClient`)
+6. Initialize each sibling database, LLM logs then mount index, by looping over `SIBLING_LIFECYCLES` in `backend.ts` (each wrapped in try/catch — failure is non-fatal):
+   - Open connection (`getLLMLogsSQLiteClient` / `getMountIndexSQLiteClient`)
    - Run integrity check (sets degraded flag on failure)
    - Start periodic WAL checkpoints
    - Create physical backup (async, non-blocking)

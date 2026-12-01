@@ -9,7 +9,7 @@
 
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { TaggableBaseRepository, CreateOptions } from './base.repository';
+import { TaggableBaseRepository } from './base.repository';
 import { TaggableEntity, TypedQueryFilter } from '../interfaces';
 
 /** What a profile must carry for the shared operations. */
@@ -33,13 +33,11 @@ export abstract class DefaultableProfileRepository<
   T extends DefaultableProfile,
 > extends TaggableBaseRepository<T> {
   private readonly noun: string;
-  private readonly capitalNoun: string;
   private readonly onFinderFailure: 'throw' | 'null';
 
   constructor(collectionName: string, schema: z.ZodType, options: DefaultableProfileOptions) {
     super(collectionName, schema);
     this.noun = options.noun;
-    this.capitalNoun = options.noun.charAt(0).toUpperCase() + options.noun.slice(1);
     this.onFinderFailure = options.onFinderFailure;
   }
 
@@ -63,56 +61,6 @@ export abstract class DefaultableProfileRepository<
   /** Find a user's default profile. */
   async findDefault(userId: string): Promise<T | null> {
     return this.findOneProfile({ userId, isDefault: true }, `Error finding default ${this.noun}`, { userId });
-  }
-
-  /**
-   * Create a profile.
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   */
-  async create(
-    data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<T> {
-    const context = { userId: data.userId, name: data.name, provider: data.provider };
-    return this.safeQuery(
-      async () => {
-        const profile = await this._create(data, options);
-        logger.info(`${this.capitalNoun} created successfully`, { profileId: profile.id, ...context });
-        return profile;
-      },
-      `Error creating ${this.noun}`,
-      context
-    );
-  }
-
-  /** Update a profile. `_update` keeps the stored id and createdAt whatever the patch carries. */
-  async update(id: string, data: Partial<T>): Promise<T | null> {
-    return this.safeQuery(
-      async () => {
-        const profile = await this._update(id, data);
-        if (profile) {
-          logger.info(`${this.capitalNoun} updated successfully`, { profileId: id });
-        }
-        return profile;
-      },
-      `Error updating ${this.noun}`,
-      { profileId: id }
-    );
-  }
-
-  /** Delete a profile. */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-        if (result) {
-          logger.info(`${this.capitalNoun} deleted successfully`, { profileId: id });
-        }
-        return result;
-      },
-      `Error deleting ${this.noun}`,
-      { profileId: id }
-    );
   }
 
   /** Clear `isDefault` on every profile a user has, so a new default stands alone. */

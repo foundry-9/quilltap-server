@@ -12,6 +12,7 @@
 
 import { logger } from '@/lib/logger';
 import { readFileWithMtime, readResolvedFileBytes, statResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
+import { getRepositories } from '@/lib/repositories/factory';
 import {
   readDatabaseBlobForDocument,
   readDatabaseBlobBytes,
@@ -124,13 +125,48 @@ export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'fo
 }
 
 /**
- * Whether a path is taken. A database store answers for its documents; on
- * disk, anything at the path counts (a directory too), so a caller about to
- * create a file never writes over one.
+ * Whether a document is at a path. A database store answers for its documents
+ * alone; on disk, anything at the path counts (a directory too). An uploaded
+ * blob is not a document here — a caller about to create, copy or move a file
+ * to the path asks {@link pathTaken} instead.
  */
 export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
   if (resolved.mountType === 'database') {
     return (await statDocument(resolved)) === 'file';
   }
   return (await statDocument(resolved)) !== null;
+}
+
+/**
+ * Whether anything holds a path: the one answer to "is this destination
+ * taken" for a create, a copy or a move, so none of them writes over a file.
+ *
+ * In a store the link row answers first. A document and an uploaded blob hold
+ * their paths alike, and {@link statDocument} alone would call a blob's path
+ * free (to it a blob is not a document); the same goes for a blob filed in a
+ * filesystem-backed store, which has a link row and nothing on disk. Beyond
+ * the link, a folder holds its path, and on disk anything at the path does.
+ */
+export async function pathTaken(resolved: ResolvedPath): Promise<boolean> {
+  if (resolved.mountPointId) {
+    const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(
+      resolved.mountPointId,
+      resolved.relativePath,
+    );
+    if (link) {
+      logger.debug('pathTaken: the store holds a file at the path', {
+        mountPointId: resolved.mountPointId,
+        relativePath: resolved.relativePath,
+        fileType: link.fileType,
+      });
+      return true;
+    }
+  }
+  const occupant = await statDocument(resolved);
+  logger.debug('pathTaken: checked the path', {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+    occupant,
+  });
+  return occupant !== null;
 }

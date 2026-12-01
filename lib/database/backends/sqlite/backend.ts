@@ -517,6 +517,67 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
 // ============================================================================
 
 /**
+ * The lifecycle steps of one sibling database (the LLM logs, the mount
+ * index), as `connect()` and `disconnect()` run them. Each step is the
+ * database's own exported function, named here rather than reached through
+ * the shared sibling modules, because those per-database modules are the
+ * seams callers and tests know.
+ */
+interface SiblingDatabaseLifecycle {
+  loadConfig: () => SQLiteConfig;
+  open: (config: SQLiteConfig) => DatabaseType | null;
+  runIntegrityCheck: (db: DatabaseType) => boolean;
+  startPeriodicCheckpoints: (db: DatabaseType) => void;
+  createPhysicalBackup: (db: DatabaseType) => Promise<string | null>;
+  close: () => void;
+  words: {
+    initFailed: string;
+    backupFailed: string;
+    closeFailed: string;
+  };
+}
+
+/**
+ * The sibling databases, in the order `connect()` opens them and
+ * `disconnect()` closes them: the LLM logs, then the mount index.
+ *
+ * `connect()` opens all three databases, so `disconnect()` must close all
+ * three — otherwise a teardown leaves a sibling pointing at a file that a
+ * caller may be about to replace underneath it (bug 64). A database added
+ * here is opened and closed by both.
+ */
+const SIBLING_LIFECYCLES: readonly SiblingDatabaseLifecycle[] = [
+  {
+    loadConfig: loadLLMLogsConfig,
+    open: getLLMLogsSQLiteClient,
+    runIntegrityCheck: runLLMLogsIntegrityCheck,
+    startPeriodicCheckpoints: startLLMLogsPeriodicCheckpoints,
+    createPhysicalBackup: createLLMLogsPhysicalBackup,
+    close: closeLLMLogsSQLiteClient,
+    words: {
+      initFailed: 'Failed to initialize LLM logs database — logs will be unavailable',
+      backupFailed: 'LLM logs startup physical backup failed',
+      closeFailed: 'Error closing LLM logs database during disconnect',
+    },
+  },
+  {
+    loadConfig: loadMountIndexConfig,
+    open: getMountIndexSQLiteClient,
+    runIntegrityCheck: runMountIndexIntegrityCheck,
+    startPeriodicCheckpoints: startMountIndexPeriodicCheckpoints,
+    // Database-backed document stores keep all of their bytes here, so this
+    // is user data and must be part of the backup sweep.
+    createPhysicalBackup: createMountIndexPhysicalBackup,
+    close: closeMountIndexSQLiteClient,
+    words: {
+      initFailed: 'Failed to initialize mount index database — document mounts will be unavailable',
+      backupFailed: 'Mount index startup physical backup failed',
+      closeFailed: 'Error closing mount index database during disconnect',
+    },
+  },
+];
+
+/**
  * SQLite Database Backend implementation
  */
 export class SQLiteBackend implements DatabaseBackend {
@@ -606,52 +667,30 @@ export class SQLiteBackend implements DatabaseBackend {
           });
         });
 
-      // Initialize the dedicated LLM logs database (failure is non-fatal)
-      try {
-        const llmLogsConfig = loadLLMLogsConfig();
-        const llmLogsDb = getLLMLogsSQLiteClient(llmLogsConfig);
+      // Initialize the dedicated sibling databases, the LLM logs and then the
+      // mount index (failure of either is non-fatal)
+      for (const sibling of SIBLING_LIFECYCLES) {
+        try {
+          const siblingConfig = sibling.loadConfig();
+          const siblingDb = sibling.open(siblingConfig);
 
-        if (llmLogsDb) {
-          runLLMLogsIntegrityCheck(llmLogsDb);
-          startLLMLogsPeriodicCheckpoints(llmLogsDb);
+          if (siblingDb) {
+            sibling.runIntegrityCheck(siblingDb);
+            sibling.startPeriodicCheckpoints(siblingDb);
 
-          // Create a physical backup of the logs DB (async, non-blocking)
-          createLLMLogsPhysicalBackup(llmLogsDb).catch((error) => {
-            logger.error('LLM logs startup physical backup failed', {
-              error: error instanceof Error ? error.message : String(error),
+            // Create a physical backup of the sibling DB (async, non-blocking)
+            sibling.createPhysicalBackup(siblingDb).catch((error) => {
+              logger.error(sibling.words.backupFailed, {
+                error: error instanceof Error ? error.message : String(error),
+              });
             });
+          }
+        } catch (error) {
+          logger.error(sibling.words.initFailed, {
+            error: error instanceof Error ? error.message : String(error),
           });
+          // Do NOT rethrow — main DB is fine, only this sibling is affected
         }
-      } catch (error) {
-        logger.error('Failed to initialize LLM logs database — logs will be unavailable', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        // Do NOT rethrow — main DB is fine, only logs are affected
-      }
-
-      // Initialize the dedicated mount index database (failure is non-fatal)
-      try {
-        const mountIndexConfig = loadMountIndexConfig();
-        const mountIndexDb = getMountIndexSQLiteClient(mountIndexConfig);
-
-        if (mountIndexDb) {
-          runMountIndexIntegrityCheck(mountIndexDb);
-          startMountIndexPeriodicCheckpoints(mountIndexDb);
-
-          // Create a physical backup of the mount index DB (async,
-          // non-blocking). Database-backed document stores keep all of their
-          // bytes here, so this is user data and must be part of the sweep.
-          createMountIndexPhysicalBackup(mountIndexDb).catch((error) => {
-            logger.error('Mount index startup physical backup failed', {
-              error: error instanceof Error ? error.message : String(error),
-            });
-          });
-        }
-      } catch (error) {
-        logger.error('Failed to initialize mount index database — document mounts will be unavailable', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        // Do NOT rethrow — main DB is fine, only mount index is affected
       }
 
       logger.info('SQLite backend connected', { path: this.config.path });
@@ -669,25 +708,17 @@ export class SQLiteBackend implements DatabaseBackend {
    */
   async disconnect(): Promise<void> {
     try {
-      // Close LLM logs DB first (non-fatal)
-      try {
-        closeLLMLogsSQLiteClient();
-      } catch (error) {
-        logger.error('Error closing LLM logs database during disconnect', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-
-      // ...then the mount index (also non-fatal). `connect()` opens all three
-      // databases, so `disconnect()` must close all three — otherwise a
-      // teardown leaves the mount index pointing at a file that a caller may
-      // be about to replace underneath it (bug 64).
-      try {
-        closeMountIndexSQLiteClient();
-      } catch (error) {
-        logger.error('Error closing mount index database during disconnect', {
-          error: error instanceof Error ? error.message : String(error),
-        });
+      // Close the sibling databases first: the LLM logs, then the mount index
+      // (each non-fatal). `connect()` opens all three databases, so
+      // `disconnect()` must close all three — see SIBLING_LIFECYCLES (bug 64).
+      for (const sibling of SIBLING_LIFECYCLES) {
+        try {
+          sibling.close();
+        } catch (error) {
+          logger.error(sibling.words.closeFailed, {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
 
       closeSQLiteClient();

@@ -93,7 +93,6 @@ describe('searchMessagesGlobal', () => {
 
     ops = new ChatSearchReplaceOps(
       {
-        isSQLiteBackend: () => true,
         findById: jest.fn(),
         update: jest.fn(),
         getCollection: jest.fn(),
@@ -132,6 +131,22 @@ describe('searchMessagesGlobal', () => {
 
     const hits = await ops.searchMessagesGlobal(['chat-2'], 'estate')
     expect(hits.map(h => h.messageId)).toEqual(['m2'])
+  })
+
+  it('takes a chat list longer than SQLite\'s bound-variable cap on both paths', async () => {
+    insert('m1', 'the estate in C++', '2026-01-01T00:00:01.000Z', { chatId: 'chat-40000' })
+    insert('m2', 'the estate in C++', '2026-01-01T00:00:02.000Z', { chatId: 'chat-elsewhere' })
+    const chatIds = Array.from({ length: 40_000 }, (_, i) => `chat-${i + 1}`)
+
+    const viaIndex = await ops.searchMessagesGlobal(chatIds, 'estate')
+    const viaScan = await ops.searchMessagesGlobal(chatIds, 'C++')
+
+    expect(viaIndex.map(h => h.messageId)).toEqual(['m1'])
+    expect(viaScan.map(h => h.messageId)).toEqual(['m1'])
+    // One JSON parameter for the list, not one placeholder per chat.
+    for (const [, params] of rawQuery.mock.calls) {
+      expect((params as unknown[]).length).toBeLessThan(5)
+    }
   })
 
   it('decodes a compressed row on the way out', async () => {

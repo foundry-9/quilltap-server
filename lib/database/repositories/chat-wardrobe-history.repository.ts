@@ -27,7 +27,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { getRawDatabase } from '../backends/sqlite/client';
+import { runAtomicallyOnMainDb } from './main-db';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
@@ -49,6 +49,9 @@ import {
 } from '@/lib/schemas/wardrobe.types';
 
 const log = logger.child({ module: 'wardrobe-history' });
+
+/** How this repository names itself to the main-database guard. */
+const MAIN_DB_CALLER = 'Wardrobe history';
 
 /** The slice of the chats repository `settle` reads the live slots through. */
 export interface LiveOutfitReader {
@@ -210,7 +213,7 @@ export class ChatWardrobeHistoryRepository {
 
     // Read, compare and write in one synchronous transaction, so two settles
     // for the same character cannot both claim max + 1.
-    const outcome = this.runAtomically((db): SettleOutcome => {
+    const outcome = runAtomicallyOnMainDb(MAIN_DB_CALLER, (db): SettleOutcome => {
       const rows = (db
         .prepare(`SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? ORDER BY "entryIndex" ASC`)
         .all(chatId, characterId) as RawRow[]).map(normalizeRow);
@@ -287,7 +290,7 @@ export class ChatWardrobeHistoryRepository {
   }
 
   private settleCursor(chatId: string, characterId: string, index: number): SettleOutcome {
-    const outcome = this.runAtomically((db): SettleOutcome => {
+    const outcome = runAtomicallyOnMainDb(MAIN_DB_CALLER, (db): SettleOutcome => {
       const target = db
         .prepare(`SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? AND "entryIndex" = ?`)
         .get(chatId, characterId, index) as RawRow | undefined;
@@ -304,18 +307,6 @@ export class ChatWardrobeHistoryRepository {
       log.debug('Moved wardrobe history cursor', { chatId, characterId, index });
     }
     return outcome;
-  }
-
-  /**
-   * Run `work` in one synchronous better-sqlite3 transaction on the main
-   * connection. Nests as a savepoint inside the job applier's own transaction.
-   */
-  private runAtomically<R>(work: (db: NonNullable<ReturnType<typeof getRawDatabase>>) => R): R {
-    const db = getRawDatabase();
-    if (!db) {
-      throw new Error('Wardrobe history: the main database is not initialized');
-    }
-    return db.transaction(() => work(db))();
   }
 
   // ============================================================================
@@ -377,15 +368,6 @@ export class ChatWardrobeHistoryRepository {
       [chatId, characterId],
     );
     return rows.map(normalizeRow);
-  }
-
-  /** The entry the character is wearing now, or null when there is no history. */
-  async findCurrent(chatId: string, characterId: string): Promise<ChatWardrobeHistoryRow | null> {
-    const rows = await rawQuery<RawRow[]>(
-      `SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? AND "isCurrent" = 1 LIMIT 1`,
-      [chatId, characterId],
-    );
-    return rows.length > 0 ? normalizeRow(rows[0]) : null;
   }
 
   /**

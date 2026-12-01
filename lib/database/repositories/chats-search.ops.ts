@@ -2,7 +2,7 @@
  * Chat Search & Replace Operations
  *
  * Handles text search and replace within chat messages:
- * count matches, find matches, and bulk replace.
+ * count matches, search across chats, and bulk replace.
  */
 
 import { ChatEventSchema } from '@/lib/schemas/types';
@@ -11,9 +11,9 @@ import { logger } from '@/lib/logger';
 import { rawQuery } from '../manager';
 import { chatMessageFtsEligibilitySql } from '../backends/sqlite/chat-message-fts';
 import { buildFtsMatchExpression } from './fts-query';
-import { isCharacterAuthoredMessage } from '@/lib/chat/chat-activity';
 import { escapeLikeLiteral } from './like-escape';
-import type { ChatOpsContext, LegacyChatMessagesDoc } from './chats-ops-context';
+import type { ChatOpsContext } from './chats-ops-context';
+import { sqlInList } from '../backends/sqlite/in-list';
 import { ChatMessagesOps } from './chats-messages.ops';
 import { safeQuery } from './safe-query';
 
@@ -73,13 +73,11 @@ function deferTextDecode(matchingIdsSql: string): string {
  * built under an older, looser rule (#121: Staff whispers were indexed) can
  * never surface a row the current rule excludes, even before it is rebuilt.
  *
- * The `chatId IN (…)` list is kept for PARITY with the pre-index query rather
- * than being replaced with a join on `chats.userId`. It binds the same
- * parameters the `$in` filter always did, so nothing about the caller's
- * contract changes; in a single-user instance it is every chat anyway.
+ * The `chatId IN …` list is built by `sqlInList`: ordinary placeholders for
+ * a short list, and one JSON parameter for a long one, so a caller's list of
+ * every chat in the instance never runs into SQLite's bound-variable cap.
  */
-function buildFtsSearchSql(chatIdCount: number): string {
-  const placeholders = Array.from({ length: chatIdCount }, () => '?').join(', ');
+function buildFtsSearchSql(chatIdList: string): string {
   return deferTextDecode(`
       SELECT x."messageId" AS mid, mm."createdAt" AS ca
         FROM "chat_messages_fts" f
@@ -87,7 +85,7 @@ function buildFtsSearchSql(chatIdCount: number): string {
         JOIN "chat_messages" mm        ON mm."id" = x."messageId"
        WHERE "chat_messages_fts" MATCH ?
          AND ${chatMessageFtsEligibilitySql('mm')}
-         AND mm."chatId" IN (${placeholders})
+         AND mm."chatId" IN ${chatIdList}
        ORDER BY mm."createdAt" DESC
        LIMIT ?
   `);
@@ -105,13 +103,12 @@ function buildFtsSearchSql(chatIdCount: number): string {
  * `$contains` filter because the content column is compressed and must be
  * read through `qt_text()`, which the filter layer does not do.
  */
-function buildLikeSearchSql(chatIdCount: number): string {
-  const placeholders = Array.from({ length: chatIdCount }, () => '?').join(', ');
+function buildLikeSearchSql(chatIdList: string): string {
   return deferTextDecode(`
       SELECT mm."id" AS mid, mm."createdAt" AS ca
         FROM "chat_messages" mm
        WHERE ${chatMessageFtsEligibilitySql('mm')}
-         AND mm."chatId" IN (${placeholders})
+         AND mm."chatId" IN ${chatIdList}
          AND qt_text(mm."content") LIKE ? ESCAPE '\\'
        ORDER BY mm."createdAt" DESC
        LIMIT ?
@@ -153,41 +150,6 @@ export class ChatSearchReplaceOps {
   }
 
   /**
-   * Find messages containing specific text in a chat
-   * @param chatId The chat ID
-   * @param searchText Text to search for
-   * @returns Array of matching messages with their IDs and content
-   */
-  async findMessagesWithText(
-    chatId: string,
-    searchText: string
-  ): Promise<Array<{ messageId: string; content: string; chatId: string }>> {
-    return safeQuery(async () => {
-      if (searchText.length > MAX_SEARCH_QUERY_LENGTH) {
-        logger.warn('Search text exceeds maximum length', {
-          chatId,
-          queryLength: searchText.length,
-          maxLength: MAX_SEARCH_QUERY_LENGTH,
-        });
-        return [];
-      }
-      const messages = await this.messagesOps.getMessages(chatId);
-      const matches: Array<{ messageId: string; content: string; chatId: string }> = [];
-
-      for (const msg of messages) {
-        if (msg.type === 'message' && msg.content.includes(searchText)) {
-          matches.push({
-            messageId: msg.id,
-            content: msg.content,
-            chatId,
-          });
-        }
-      }
-      return matches;
-    }, 'Failed to find messages with text', { chatId }, []);
-  }
-
-  /**
    * Search messages globally across multiple chats
    * @param chatIds Array of chat IDs to search within
    * @param searchText Text to search for (case-insensitive)
@@ -212,82 +174,53 @@ export class ChatSearchReplaceOps {
         return [];
       }
 
-      if (this.ctx.isSQLiteBackend()) {
-        const plan = buildFtsMatchExpression(searchText);
-        logger.debug('Global message search plan', {
-          path: plan.kind,
-          tokens: plan.tokens.length,
-          chatCount: chatIds.length,
-          ...(plan.kind === 'fallback' ? { reason: plan.reason } : {}),
-        });
+      const plan = buildFtsMatchExpression(searchText);
+      const chatIdList = sqlInList(chatIds);
+      logger.debug('Global message search plan', {
+        path: plan.kind,
+        tokens: plan.tokens.length,
+        chatCount: chatIds.length,
+        ...(plan.kind === 'fallback' ? { reason: plan.reason } : {}),
+      });
 
-        let rows: GlobalSearchRow[] | null = null;
+      let rows: GlobalSearchRow[] | null = null;
 
-        if (plan.kind === 'fts') {
-          try {
-            rows = await rawQuery<GlobalSearchRow[]>(buildFtsSearchSql(chatIds.length), [
-              plan.match,
-              ...chatIds,
-              limit,
-            ]);
-          } catch (ftsError) {
-            // The index is created by `create-chat-message-fts-v1` and healed
-            // at every boot, so this should not happen — but a search bar that
-            // returns nothing is a worse failure than a slow one.
-            logger.warn('FTS message search failed; falling back to an exact scan', {
-              error: ftsError instanceof Error ? ftsError.message : String(ftsError),
-            });
-            rows = null;
-          }
-        }
-
-        if (rows === null) {
-          const likePattern =
-            plan.kind === 'fallback' ? plan.likePattern : `%${escapeLikeLiteral(searchText)}%`;
-          rows = await rawQuery<GlobalSearchRow[]>(buildLikeSearchSql(chatIds.length), [
-            ...chatIds,
-            likePattern,
+      if (plan.kind === 'fts') {
+        try {
+          rows = await rawQuery<GlobalSearchRow[]>(buildFtsSearchSql(chatIdList.sql), [
+            plan.match,
+            ...chatIdList.params,
             limit,
           ]);
+        } catch (ftsError) {
+          // The index is created by `create-chat-message-fts-v1` and healed
+          // at every boot, so this should not happen — but a search bar that
+          // returns nothing is a worse failure than a slow one.
+          logger.warn('FTS message search failed; falling back to an exact scan', {
+            error: ftsError instanceof Error ? ftsError.message : String(ftsError),
+          });
+          rows = null;
         }
-
-        return rows.map(row => ({
-          messageId: row.id,
-          content: row.content ?? '',
-          chatId: row.chatId,
-          role: row.role,
-          participantId: row.participantId ?? null,
-          createdAt: row.createdAt,
-        }));
-      } else {
-        // Legacy data compatibility: iterate through each chat's embedded messages
-        const results: GlobalMessageSearchHit[] = [];
-
-        for (const chatId of chatIds) {
-          if (results.length >= limit) break;
-          const messages = await this.messagesOps.getMessages(chatId);
-          const lowerSearch = searchText.toLowerCase();
-
-          for (const msg of messages) {
-            if (results.length >= limit) break;
-            if (
-              isCharacterAuthoredMessage(msg) &&
-              msg.content.toLowerCase().includes(lowerSearch)
-            ) {
-              results.push({
-                messageId: msg.id,
-                content: msg.content,
-                chatId,
-                role: msg.role,
-                participantId: msg.participantId ?? null,
-                createdAt: msg.createdAt || '',
-              });
-            }
-          }
-        }
-
-        return results;
       }
+
+      if (rows === null) {
+        const likePattern =
+          plan.kind === 'fallback' ? plan.likePattern : `%${escapeLikeLiteral(searchText)}%`;
+        rows = await rawQuery<GlobalSearchRow[]>(buildLikeSearchSql(chatIdList.sql), [
+          ...chatIdList.params,
+          likePattern,
+          limit,
+        ]);
+      }
+
+      return rows.map(row => ({
+        messageId: row.id,
+        content: row.content ?? '',
+        chatId: row.chatId,
+        role: row.role,
+        participantId: row.participantId ?? null,
+        createdAt: row.createdAt,
+      }));
     }, 'Failed to search messages globally', { chatCount: chatIds.length }, []);
   }
 
@@ -307,51 +240,18 @@ export class ChatSearchReplaceOps {
       const messages = await this.messagesOps.getMessages(chatId);
       let updatedCount = 0;
 
-      if (this.ctx.isSQLiteBackend()) {
-        const messagesCollection = await this.ctx.getMessagesCollection();
-        // SQLite: Update each matching message row individually
-        for (const msg of messages) {
-          if (msg.type === 'message' && msg.content.includes(searchText)) {
-            const newContent = msg.content.split(searchText).join(replaceText);
-            if (newContent !== msg.content) {
-              const validated = ChatEventSchema.parse({ ...msg, content: newContent });
-              await messagesCollection.updateOne(
-                { id: msg.id } as QueryFilter,
-                { $set: { content: newContent } }
-              );
-              updatedCount++;
-            }
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      for (const msg of messages) {
+        if (msg.type === 'message' && msg.content.includes(searchText)) {
+          const newContent = msg.content.split(searchText).join(replaceText);
+          if (newContent !== msg.content) {
+            ChatEventSchema.parse({ ...msg, content: newContent });
+            await messagesCollection.updateOne(
+              { id: msg.id } as QueryFilter,
+              { $set: { content: newContent } }
+            );
+            updatedCount++;
           }
-        }
-      } else {
-        // Legacy data compatibility: Update entire embedded array
-        let hasChanges = false;
-        const updatedMessages = messages.map(msg => {
-          if (msg.type === 'message' && msg.content.includes(searchText)) {
-            const newContent = msg.content.split(searchText).join(replaceText);
-            if (newContent !== msg.content) {
-              updatedCount++;
-              hasChanges = true;
-              return { ...msg, content: newContent };
-            }
-          }
-          return msg;
-        });
-
-        if (hasChanges) {
-          const validated = updatedMessages.map(msg => ChatEventSchema.parse(msg));
-          const now = this.ctx.getCurrentTimestamp();
-          const messagesCollection = await this.ctx.getMessagesCollection<LegacyChatMessagesDoc>();
-
-          await messagesCollection.updateOne(
-            { chatId } as QueryFilter,
-            {
-              $set: {
-                messages: validated,
-                updatedAt: now,
-              },
-            }
-          );
         }
       }
 

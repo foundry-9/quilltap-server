@@ -29,7 +29,7 @@ import {
   type SettingsWithLegacyImpersonationVoice,
 } from '@/lib/chat/impersonation-voice-legacy';
 import { makeCarriedStoreRowsResolver } from './carried-store-rows';
-import { parseMountBlobStorageKey } from '@/lib/file-storage/project-store-bridge';
+import { parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { getThemesDir } from '@/lib/paths';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { rawQuery } from '@/lib/database/manager';

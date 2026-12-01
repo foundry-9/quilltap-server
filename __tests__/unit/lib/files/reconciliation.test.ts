@@ -666,7 +666,7 @@ describe('reconcileFilesystem', () => {
       )
     })
 
-    it('continues processing remaining records when character lookup fails', async () => {
+    it('deletes no record when the characters cannot be read', async () => {
       const staleRecord1 = makeDbRecord({
         id: 'stale-a',
         storageKey: 'project-1/a.png',
@@ -681,14 +681,13 @@ describe('reconcileFilesystem', () => {
       mockScanDirectory.mockResolvedValue([])
       mockFilesRepo.findByUserId.mockResolvedValue([staleRecord1, staleRecord2])
 
-      // Character lookup throws but reconciliation should proceed cautiously
+      // With the characters unreadable there is no telling which records are
+      // still referenced, so none is deleted on this pass.
       mockCharactersRepo.findAllRaw.mockRejectedValue(new Error('Characters DB error'))
 
       await reconcileFilesystem()
 
-      // Both records should still be processed for deletion
-      // (the code catches the character lookup error and proceeds)
-      expect(mockFilesRepo.delete).toHaveBeenCalledTimes(2)
+      expect(mockFilesRepo.delete).not.toHaveBeenCalled()
     })
 
     it('handles records with null storageKey gracefully', async () => {

@@ -338,8 +338,8 @@ export async function lookupProject(ref: string): Promise<ResearchOutcome<{ conv
   for (let i = 0; i < storeIds.length; i++) {
     stores.push(...(await storeLine(storeIds[i], i === 0 && storeIds[i] === found.officialMountPointId ? 'Official store' : 'Linked store')))
   }
-  const chats = (await repos.chats.findAll())
-    .filter((c) => c.projectId === found.id && CONVERSATION_CHAT_TYPES.has(c.chatType ?? 'salon'))
+  const chats = (await repos.chats.findByProjectId(found.id))
+    .filter((c) => CONVERSATION_CHAT_TYPES.has(c.chatType ?? 'salon'))
     .sort((a, b) => lastActive(b).localeCompare(lastActive(a)))
   const recent = chats.slice(0, 10).map((c) => `- "${c.title || 'Untitled'}" (${c.id}) — ${dateOf(c.createdAt)} to ${dateOf(lastActive(c))}, ${c.messageCount ?? 0} lines`)
   logger.debug('lookup_project completed', { projectId: found.id, stores: storeIds.length, conversations: chats.length })

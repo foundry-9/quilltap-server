@@ -74,8 +74,6 @@ export {
   acquireInstanceLock,
   releaseInstanceLock,
   releaseActiveInstanceLock,
-  overrideInstanceLock,
-  getInstanceLockInfo,
   startLockHeartbeat,
   stopLockHeartbeat,
   InstanceLockError,

@@ -236,8 +236,16 @@ async function handleInvalidate(target: 'vectorStore' | 'mountPoint', key: strin
     const { memoryIndex } = await import('@/lib/memory/index-store');
     memoryIndex.reload(key);
   } else if (target === 'mountPoint') {
+    // The parent's `invalidateMountPoint` / `invalidateAll`, forwarded by its
+    // dispatcher. Nothing is registered to listen here, so the drop stops in
+    // this process.
     const mod = await import('@/lib/mount-index/mount-chunk-cache');
-    mod.invalidateMountPoint(key);
+    if (key === mod.ALL_MOUNT_POINTS) {
+      mod.invalidateAll();
+    } else {
+      mod.invalidateMountPoint(key);
+    }
+    log.debug('Dropped cached mount chunks on the parent\'s word', { mountPointId: key });
   }
 }
 

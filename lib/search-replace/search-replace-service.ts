@@ -119,14 +119,23 @@ export async function getSearchReplacePreview(
       }
     }
 
-    // Count memory matches
+    // Count memory matches: the rows the replacement will change. The read is
+    // a case-folding prefilter and the replacement is case-sensitive, so the
+    // rows are counted through the same plan the execution applies.
     if (request.includeMemories) {
       const memoryQuery = getMemoryQueryForScope(request.scope);
-      const count = await repos.memories.countMemoriesWithText(
+      const candidates = await repos.memories.findMemoriesWithText(
         memoryQuery.characterId,
         memoryQuery.chatId,
         request.searchText
       );
+      const count = candidates.filter(
+        (memory: Memory) => planMemoryReplacement(memory, request.searchText, request.replaceText) !== null
+      ).length;
+      logger.debug('Search/replace preview counted memories', {
+        candidates: candidates.length,
+        willChange: count,
+      });
       memoryMatches = count;
       affectedMemories = count;
     }

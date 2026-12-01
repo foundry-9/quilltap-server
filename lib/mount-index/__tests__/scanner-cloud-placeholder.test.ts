@@ -41,6 +41,13 @@ jest.mock('@/lib/files/cloud-placeholder', () => ({
   isEvictedCloudPlaceholder: jest.fn(),
 }));
 
+// The store's folder is reachable here; what a scan does when it is not is
+// scanner-safety.test.ts.
+jest.mock('@/lib/mount-index/base-path-availability', () => ({
+  checkBasePathAvailability: jest.fn(async () => ({ available: true })),
+  assertBasePathAvailable: jest.fn(async () => undefined),
+}));
+
 import fs from 'fs/promises';
 import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
 import { computeSha256 } from '@/lib/file-storage/scanner';
@@ -76,6 +83,9 @@ function makeRepos(existing: Array<{ id: string; relativePath: string }> = []) {
     },
     docMountFiles: {
       findByMountPointId: jest.fn().mockResolvedValue(existing),
+    },
+    docMountFolders: {
+      findByMountPointId: jest.fn().mockResolvedValue([]),
     },
     docMountChunks: {
       deleteByLinkId: jest.fn(),

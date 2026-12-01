@@ -6,8 +6,8 @@
  * on read, route-and-strip on write, provision on create, the raw readers —
  * through the vault's binding (`lib/characters/vault/binding.ts`). What is
  * here is only what is particular to characters: the archive guard and the
- * store-name reconcile as hooks, the user-owned and tag queries, partner
- * links, favourites, control, Carina, the fact-sheet key patch, and the
+ * store-name reconcile as hooks, the user-owned and tag queries,
+ * favourites, control, Carina, the fact-sheet key patch, and the
  * per-item prompt and scenario operations.
  */
 
@@ -33,7 +33,7 @@ import {
   type LocatedItem,
 } from '@/lib/characters/vault/items';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
-import { processSingleton } from '@/lib/utils/process-singleton';
+import { createKeyedWriteChain } from './keyed-write-chain';
 import { readVaultFileStrict } from '@/lib/characters/vault/readers';
 import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
 
@@ -49,24 +49,11 @@ import { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/cha
  */
 export type CharacterUpdate = Partial<Omit<Character, 'systemPrompts' | 'scenarios'>>;
 
-/** One write chain per key, process-wide (a module-level map is per bundle — bug 235). */
-const characterWriteChains = processSingleton(
-  'characters.repository.writeChains',
-  () => new Map<string, Promise<unknown>>(),
-);
-
-/** Run `fn` after every earlier write queued on `key`. Never re-enter the same key from `fn`. */
-function runSerialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const prev = characterWriteChains.get(key) ?? Promise.resolve();
-  const next = prev.catch(() => {}).then(fn);
-  characterWriteChains.set(key, next);
-  void next
-    .catch(() => {})
-    .finally(() => {
-      if (characterWriteChains.get(key) === next) characterWriteChains.delete(key);
-    });
-  return next;
-}
+/**
+ * One write chain per key, process-wide. Run `fn` after every earlier write
+ * queued on `key`; never re-enter the same key from `fn`.
+ */
+const runSerialized = createKeyedWriteChain('characters.repository.writeChains');
 
 /**
  * A key-level fact-sheet patch found `metadata.json` present but not a JSON
@@ -294,67 +281,6 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     }
     if (!row.tags.includes(tagId)) return this.findById(characterId);
     return this.update(characterId, { tags: row.tags.filter((id) => id !== tagId) });
-  }
-
-  // ============================================================================
-  // PARTNER LINK OPERATIONS
-  // ============================================================================
-
-  /**
-   * Add a partner link to a character
-   * @param characterId The character ID
-   * @param partnerId The partner character ID
-   * @param isDefault Whether this partner should be the default
-   * @returns Promise<Character | null> The updated character if found, null otherwise
-   */
-  async addPartnerLink(characterId: string, partnerId: string, isDefault = false): Promise<Character | null> {
-    return this.safeQuery(
-      async () => {
-        const character = await this.findById(characterId);
-        if (!character) {
-          logger.warn('Character not found for partner link addition', { characterId });
-          return null;
-        }
-
-        const existing = character.partnerLinks.find((link) => link.partnerId === partnerId);
-        if (!existing) {
-          character.partnerLinks.push({ partnerId, isDefault });
-          return await this.update(characterId, { partnerLinks: character.partnerLinks });
-        }
-        return character;
-      },
-      'Error adding partner link to character',
-      { characterId, partnerId }
-    );
-  }
-
-  /**
-   * Remove a partner link from a character
-   * @param characterId The character ID
-   * @param partnerId The partner character ID
-   * @returns Promise<Character | null> The updated character if found, null otherwise
-   */
-  async removePartnerLink(characterId: string, partnerId: string): Promise<Character | null> {
-    return this.safeQuery(
-      async () => {
-        const character = await this.findById(characterId);
-        if (!character) {
-          logger.warn('Character not found for partner link removal', { characterId });
-          return null;
-        }
-
-        const beforeCount = character.partnerLinks.length;
-        character.partnerLinks = character.partnerLinks.filter((link) => link.partnerId !== partnerId);
-        const afterCount = character.partnerLinks.length;
-
-        if (beforeCount !== afterCount) {
-          return await this.update(characterId, { partnerLinks: character.partnerLinks });
-        }
-        return character;
-      },
-      'Error removing partner link from character',
-      { characterId, partnerId }
-    );
   }
 
   // ============================================================================

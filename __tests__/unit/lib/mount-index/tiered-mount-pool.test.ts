@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 
+// The slim-row read (`findByIdRaw`): all the pool needs of a character.
 const mockFindCharacterById = jest.fn()
+// The hydrating read (`findById`), which throws when the character's vault
+// cannot be read. The pool must never call it.
+const mockHydrateCharacter = jest.fn()
 const mockFindProjectMountLinks = jest.fn()
 const mockFindChatById = jest.fn()
 const mockFindProjectByIdRaw = jest.fn()
@@ -54,7 +58,7 @@ describe('tiered-mount-pool', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockGetRepositories.mockReturnValue({
-      characters: { findById: mockFindCharacterById },
+      characters: { findById: mockHydrateCharacter, findByIdRaw: mockFindCharacterById },
       projectDocMountLinks: { findByProjectId: mockFindProjectMountLinks },
       projects: { findByIdRaw: mockFindProjectByIdRaw },
       docMountPoints: { findById: mockFindMountById },
@@ -63,6 +67,7 @@ describe('tiered-mount-pool', () => {
       groups: { findByIdRaw: mockFindGroupByIdRaw },
       groupDocMountLinks: { findByGroupId: mockFindGroupLinks },
     })
+    mockHydrateCharacter.mockRejectedValue(new Error('Character vault is unreadable'))
     mockFindProjectMountLinks.mockResolvedValue([])
     mockFindProjectByIdRaw.mockResolvedValue(null)
     mockFindMountById.mockImplementation(async (id: unknown) => ({ id, enabled: true }))
@@ -268,6 +273,44 @@ describe('tiered-mount-pool', () => {
     })
 
     // ----- Group tier -----
+
+    describe('a character whose vault cannot be read', () => {
+      // Hydrating such a character throws, and a thrown lookup drops the
+      // tier: the character would lose reach to the very vault that holds
+      // the file to repair. The pool reads the row alone.
+      beforeEach(() => {
+        mockFindCharacterById.mockImplementation(async (id: string) => ({
+          id,
+          userId: 'user-1',
+          characterDocumentMountPointId: `${id}-vault`,
+        }))
+      })
+
+      it('still reaches that vault', async () => {
+        const pool = await resolveTieredMountPool({ characterId: 'broken' })
+        expect(pool.characterMountPointId).toBe('broken-vault')
+        expect(mockHydrateCharacter).not.toHaveBeenCalled()
+      })
+
+      it('still reaches it through the ownership gate', async () => {
+        const pool = await resolveTieredMountPool(
+          { userId: 'user-1', characterId: 'broken' },
+          { requireOwnership: true },
+        )
+        expect(pool.characterMountPointId).toBe('broken-vault')
+        expect(mockHydrateCharacter).not.toHaveBeenCalled()
+      })
+
+      it('is still admitted as a participant', async () => {
+        const pool = await resolveTieredMountPool(
+          { characterId: 'speaker', characterIds: ['speaker', 'broken'] },
+          { includeParticipants: true },
+        )
+        expect(pool.characterMountPointId).toBe('speaker-vault')
+        expect(pool.participantMountPointIds).toEqual(['broken-vault'])
+        expect(mockHydrateCharacter).not.toHaveBeenCalled()
+      })
+    })
 
     it('resolves the union of the responding character\'s groups (official + linked stores)', async () => {
       // Character c1 belongs to G1 and G2.

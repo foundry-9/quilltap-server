@@ -7,9 +7,7 @@
  */
 
 import { PluginConfig, PluginConfigSchema } from '@/lib/schemas/types';
-import { UserOwnedBaseRepository, CreateOptions } from './base.repository';
-import { TypedQueryFilter } from '../interfaces';
-import { logger } from '@/lib/logger';
+import { UserOwnedBaseRepository } from './base.repository';
 
 /**
  * Plugin Configuration Repository
@@ -35,86 +33,6 @@ export class PluginConfigRepository extends UserOwnedBaseRepository<PluginConfig
       'Error finding plugin config by user and plugin',
       { userId, pluginName },
       null
-    );
-  }
-
-  /**
-   * Find all plugin configs for a user
-   * @param userId The user ID
-   * @returns Promise<PluginConfig[]> Array of plugin configs for the user
-   */
-  async findByUserId(userId: string): Promise<PluginConfig[]> {
-    const configs = await this.findByFilter({ userId });
-    return configs;
-  }
-
-  /**
-   * Create new plugin config
-   * @param data The plugin config data (without id, createdAt, updatedAt)
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   * @returns Promise<PluginConfig> The created plugin config with generated id and timestamps
-   */
-  async create(
-    data: Omit<PluginConfig, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<PluginConfig> {
-    return this.safeQuery(
-      async () => {
-        const config = await this._create(data, options);
-
-        logger.info('Plugin config created successfully', {
-          pluginConfigId: config.id,
-          userId: data.userId,
-          pluginName: data.pluginName,
-        });
-
-        return config;
-      },
-      'Error creating plugin config',
-      { userId: data.userId, pluginName: data.pluginName }
-    );
-  }
-
-  /**
-   * Update plugin config
-   * @param id The plugin config ID
-   * @param data Partial plugin config data to update
-   * @returns Promise<PluginConfig | null> The updated config if found, null otherwise
-   */
-  async update(id: string, data: Partial<PluginConfig>): Promise<PluginConfig | null> {
-    return this.safeQuery(
-      async () => {
-        const config = await this._update(id, data);
-
-        if (config) {
-          logger.info('Plugin config updated successfully', { pluginConfigId: id });
-        }
-
-        return config;
-      },
-      'Error updating plugin config',
-      { pluginConfigId: id }
-    );
-  }
-
-  /**
-   * Delete plugin config
-   * @param id The plugin config ID
-   * @returns Promise<boolean> True if config was deleted, false if not found
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (result) {
-          logger.info('Plugin config deleted successfully', { pluginConfigId: id });
-        }
-
-        return result;
-      },
-      'Error deleting plugin config',
-      { pluginConfigId: id }
     );
   }
 

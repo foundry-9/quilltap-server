@@ -2,14 +2,13 @@
  * Mount Point Scan Runner
  *
  * Orchestrates scanning all enabled document mount points. Iterates
- * sequentially to avoid disk I/O contention, validates that each mount
- * point's basePath is still accessible, and enqueues embedding jobs
- * for newly created chunks after each scan completes.
+ * sequentially to avoid disk I/O contention and enqueues embedding jobs
+ * for newly created chunks after each scan completes. A store whose
+ * basePath is not there is refused by `scanMountPoint` itself.
  *
  * @module mount-index/scan-runner
  */
 
-import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { scanMountPoint, emptyScanResult, ScanResult } from './scanner';
@@ -32,9 +31,8 @@ export interface ScanAllOptions {
  * Scan enabled mount points sequentially.
  *
  * For each enabled mount point:
- *  1. Verify the basePath is still accessible
- *  2. Run the scanner (walk, hash, convert, chunk, persist)
- *  3. Enqueue embedding jobs for any new chunks
+ *  1. Run the scanner (walk, hash, convert, chunk, persist)
+ *  2. Enqueue embedding jobs for any new chunks
  *
  * @returns Array of ScanResult, one per mount point attempted
  */
@@ -74,29 +72,6 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
       { current: mountIndex, total: mountPoints.length, unit: 'mount points' },
     ]);
     try {
-      // Database-backed stores have no filesystem basePath to validate;
-      // scanMountPoint delegates to the database rescan path directly.
-      if (mountPoint.mountType !== 'database') {
-        // Verify the basePath still exists and is accessible
-        try {
-          await fs.access(mountPoint.basePath);
-        } catch {
-          logger.warn('Mount point base path is not accessible, skipping', {
-            mountPointId: mountPoint.id,
-            basePath: mountPoint.basePath,
-          });
-          await repos.docMountPoints.updateScanStatus(
-            mountPoint.id,
-            'error',
-            `Base path not accessible: ${mountPoint.basePath}`
-          );
-          results.push(
-            emptyScanResult(mountPoint.id, [`Base path not accessible: ${mountPoint.basePath}`]),
-          );
-          continue;
-        }
-      }
-
       const result = await scanMountPoint(mountPoint);
       results.push(result);
 
@@ -163,6 +138,3 @@ async function enqueueEmbeddingJobs(mountPointId: string): Promise<void> {
     });
   }
 }
-
-// Re-export for direct use
-export { scanMountPoint, emptyScanResult, type ScanResult } from './scanner';

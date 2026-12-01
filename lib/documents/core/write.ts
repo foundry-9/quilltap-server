@@ -11,7 +11,7 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
-import { documentExists } from './read';
+import { pathTaken } from './read';
 
 /**
  * The mtime precondition failure as minted by the three store writers
@@ -21,6 +21,30 @@ import { documentExists } from './read';
 function isMtimeConflict(error: unknown): boolean {
   const message = getErrorMessage(error);
   return message.includes('mtime mismatch') || message.includes('modified by another process');
+}
+
+/**
+ * Whether chunking a just-written document is the store writer's business,
+ * not the core's.
+ *
+ * A database-store write goes to `writeDatabaseDocument`, and what happens to
+ * the chunks is decided there (`lib/mount-index/post-write-reindex.ts`):
+ *
+ *  - in the parent process it awaits `reindexAfterDatabaseWrite` before it
+ *    returns, so the document's chunks and every hard-link sibling's are
+ *    rebuilt by then, and a second pass would only delete and rebuild them;
+ *  - in the forked job child the write is buffered, and the link is left at
+ *    `chunkCount = 0`. A re-chunk there reads the revision the write is about
+ *    to replace. It would buffer index rows built from that revision, and
+ *    the parent would apply them on top of the new link. The parent builds
+ *    the chunks itself once the job's batch has committed
+ *    (`rechunkDocumentsAfterCommit` in the job dispatcher).
+ *
+ * A write to disk is on disk at once in either process, and nothing has
+ * chunked it.
+ */
+function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
+  return resolved.mountType === 'database';
 }
 
 /**
@@ -34,19 +58,30 @@ function isMtimeConflict(error: unknown): boolean {
  * periodic scan (#133). Legacy filesystem-only project paths carry no
  * `mountPointId` and are left alone. Hard-linked siblings share the bytes
  * and get their own chunk sets rebuilt.
+ *
+ * A database store's chunks are its writer's to build
+ * ({@link storeWriterOwnsChunking}); the re-chunk is not run here for one, and
+ * only the embedding jobs and the stats refresh follow. The rule is decided
+ * here, not by the caller, so no caller can ask for the pass that would be
+ * wrong.
  */
 export function afterDocumentWrite(resolved: ResolvedPath): void {
   const mountPointId = resolved.mountPointId;
   if (!mountPointId) return;
+  const writerChunks = storeWriterOwnsChunking(resolved);
   logger.debug('afterDocumentWrite: scheduling store refresh', {
     mountPointId,
     relativePath: resolved.relativePath,
+    rechunk: !writerChunks,
   });
-  reindexSingleFile(mountPointId, resolved.relativePath, resolved.absolutePath)
-    .then(async () => {
-      const { reindexLinkGroupSiblings } = await import('@/lib/mount-index/link-groups');
-      await reindexLinkGroupSiblings(mountPointId, resolved.relativePath);
-    })
+  const rechunk = writerChunks
+    ? Promise.resolve()
+    : reindexSingleFile(mountPointId, resolved.relativePath, resolved.absolutePath)
+      .then(async () => {
+        const { reindexLinkGroupSiblings } = await import('@/lib/mount-index/link-groups');
+        await reindexLinkGroupSiblings(mountPointId, resolved.relativePath);
+      });
+  rechunk
     .then(() => Promise.all([
       enqueueEmbeddingJobsForMountPoint(mountPointId),
       getRepositories().docMountPoints.refreshStats(mountPointId),
@@ -62,9 +97,10 @@ export function afterDocumentWrite(resolved: ResolvedPath): void {
 
 /**
  * Write a document's content, with the mtime precondition when
- * `expectedMtime` is given, then {@link afterDocumentWrite}. A stale mtime
- * surfaces as a {@link DocumentConflictError} carrying the writer's message.
- * Creates parent folders (disk) or folder rows (database) as needed.
+ * `expectedMtime` is given, then {@link afterDocumentWrite} — which re-chunks
+ * only a write to disk ({@link storeWriterOwnsChunking}). A stale
+ * mtime surfaces as a {@link DocumentConflictError} carrying the writer's
+ * message. Creates parent folders (disk) or folder rows (database) as needed.
  */
 export async function writeDocument(
   resolved: ResolvedPath,
@@ -98,12 +134,17 @@ export async function writeDocument(
  * Make sure a document exists at the path, creating it blank when nothing is
  * there. Creates through {@link writeDocument} — never raw `fs` — so a
  * database store gets a document row and every store its refresh.
- * `created: false` means something was already there and was left untouched.
+ * `created: false` means something was already there — a document, a folder
+ * or an uploaded blob ({@link pathTaken}) — and was left untouched.
  */
 export async function ensureDocument(
   resolved: ResolvedPath,
 ): Promise<{ created: true; mtime: number } | { created: false }> {
-  if (await documentExists(resolved)) {
+  if (await pathTaken(resolved)) {
+    logger.debug('ensureDocument: the path is taken; nothing created', {
+      relativePath: resolved.relativePath,
+      mountPointId: resolved.mountPointId,
+    });
     return { created: false };
   }
   const { mtime } = await writeDocument(resolved, '');

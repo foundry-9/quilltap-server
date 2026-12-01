@@ -9,9 +9,11 @@
  *
  * Parent-process only. Inside the forked job child a repository write is
  * buffered until the batch ships home, so `reindexSingleFile` would read back
- * content that is not committed yet; in-child writers leave chunking to the
- * next database rescan, which now finds them because `linkDocumentContent`
- * zeroes `chunkCount` whenever it repoints a link.
+ * content that is not committed yet. In-child writers leave chunking to the
+ * parent: the job dispatcher calls this once the batch has committed
+ * (`rechunkDocumentsAfterCommit`). The database rescan is the backstop; it
+ * finds any link left behind because `linkDocumentContent` zeroes
+ * `chunkCount` whenever it repoints a link.
  *
  * Never throws: a failed re-chunk must not undo a successful write. It logs
  * and leaves the link at `chunkCount = 0`, where the rescan collects it.

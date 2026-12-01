@@ -71,15 +71,13 @@ async function executeGetInfo(
     }
   }
 
-  // Count associated items
-  const allChats = await repos.chats.findAll()
-  const chatCount = allChats.filter(c => c.projectId === context.projectId).length
-
-  const allFiles = await repos.files.findAll()
-  const fileCount = allFiles.filter(f => f.projectId === context.projectId).length
-
-  const allMemories = await repos.memories.findAll()
-  const memoryCount = allMemories.filter(m => m.projectId === context.projectId).length
+  // Count associated items in SQL (each table indexes projectId)
+  const [chatCount, fileCount, memoryCount] = await Promise.all([
+    repos.chats.count({ projectId: context.projectId }),
+    repos.files.count({ projectId: context.projectId }),
+    repos.memories.count({ projectId: context.projectId }),
+  ])
+  logger.debug('Project info counts', { projectId: context.projectId, chatCount, fileCount, memoryCount })
 
   const documentStore = await resolveProjectDocumentStore(context.projectId, project.officialMountPointId)
 

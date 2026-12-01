@@ -6,8 +6,8 @@
  */
 
 import { logger } from '@/lib/logger';
-import { FileEntry, FileEntrySchema, FileCategory, FileSource } from '@/lib/schemas/types';
-import { TaggableBaseRepository, CreateOptions } from './base.repository';
+import { FileEntry, FileEntrySchema, FileCategory } from '@/lib/schemas/types';
+import { TaggableBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { UNCENSORED_GENERATION_MODERATIONS } from '@/lib/schemas/file.types';
 
@@ -21,26 +21,6 @@ const SHA_CHUNK = 400;
 export class FilesRepository extends TaggableBaseRepository<FileEntry> {
   constructor() {
     super('files', FileEntrySchema);
-  }
-
-  /**
-   * Find multiple files by their IDs in a single query
-   * @param ids Array of file IDs
-   * @returns Promise<FileEntry[]> Array of found files (may be shorter than input if some IDs don't exist)
-   */
-  async findByIds(ids: string[]): Promise<FileEntry[]> {
-    if (ids.length === 0) {
-      return [];
-    }
-
-    return this.safeQuery(
-      async () => {
-        const files = await this.findByFilter({ id: { $in: ids } });
-        return files;
-      },
-      'Error finding files by IDs',
-      { idCount: ids.length }
-    );
   }
 
   /**
@@ -137,20 +117,6 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
   }
 
   /**
-   * Find files by source
-   */
-  async findBySource(source: FileSource): Promise<FileEntry[]> {
-    return this.safeQuery(
-      async () => {
-        const files = await this.findByFilter({ source });
-        return files;
-      },
-      'Error finding files by source',
-      { source }
-    );
-  }
-
-  /**
    * Find files linked to a specific entity
    */
   async findByLinkedTo(entityId: string): Promise<FileEntry[]> {
@@ -192,87 +158,6 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
   }
 
   /**
-   * Find files by user ID
-   */
-  async findByUserId(userId: string): Promise<FileEntry[]> {
-    return this.safeQuery(
-      async () => {
-        const files = await this.findByFilter({ userId });
-        return files;
-      },
-      'Error finding files by user ID',
-      { userId }
-    );
-  }
-
-  /**
-   * Create new file entry
-   * @param data The file data
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   */
-  async create(
-    data: Omit<FileEntry, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<FileEntry> {
-    return this.safeQuery(
-      async () => {
-        const file = await this._create(data, options);
-        logger.info('File created', {
-          fileId: file.id,
-          userId: file.userId,
-          filename: file.originalFilename,
-        });
-        return file;
-      },
-      'Error creating file',
-      { userId: data.userId, filename: data.originalFilename }
-    );
-  }
-
-  /**
-   * Update file entry
-   */
-  async update(id: string, data: Partial<FileEntry>): Promise<FileEntry | null> {
-    return this.safeQuery(
-      async () => {
-        // `_update` keeps the stored id and createdAt whatever the patch carries
-        const file = await this._update(id, data);
-
-        if (file) {
-          logger.info('File updated', { fileId: id });
-        } else {
-          logger.warn('File not found for update', { fileId: id });
-        }
-
-        return file;
-      },
-      'Error updating file',
-      { fileId: id }
-    );
-  }
-
-  /**
-   * Delete file entry
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (result) {
-          logger.info('File deleted', { fileId: id });
-        } else {
-          logger.warn('File not found for deletion', { fileId: id });
-        }
-
-        return result;
-      },
-      'Error deleting file',
-      { fileId: id }
-    );
-  }
-
-  /**
    * Add entity to linkedTo array
    */
   async addLink(fileId: string, entityId: string): Promise<FileEntry | null> {
@@ -295,68 +180,9 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
     );
   }
 
-  /**
-   * Remove entity from linkedTo array
-   */
-  async removeLink(fileId: string, entityId: string): Promise<FileEntry | null> {
-    return this.safeQuery(
-      async () => {
-        const file = await this.findById(fileId);
-        if (!file) {
-          logger.warn('File not found for removing link', { fileId });
-          return null;
-        }
-
-        const beforeCount = file.linkedTo.length;
-        file.linkedTo = file.linkedTo.filter((id) => id !== entityId);
-        const afterCount = file.linkedTo.length;
-
-        if (beforeCount !== afterCount) {
-          return await this.update(fileId, { linkedTo: file.linkedTo });
-        }
-        return file;
-      },
-      'Error removing link from file',
-      { fileId, entityId }
-    );
-  }
-
   // =========================================================================
   // FOLDER QUERY METHODS
   // =========================================================================
-
-  /**
-   * Find files in a folder and all subfolders (recursive)
-   * @param userId - The user ID for ownership verification
-   * @param projectId - The project ID (null for general files)
-   * @param folderPath - The folder path to search from (use "/" for all files)
-   */
-  async findInFolderRecursive(
-    userId: string,
-    projectId: string | null,
-    folderPath: string
-  ): Promise<FileEntry[]> {
-    return this.safeQuery(
-      async () => {
-        const query: Record<string, unknown> = {
-          userId,
-          ...this.createNullableFilter('projectId', projectId),
-        };
-
-        const files = await this.findByFilter(query as TypedQueryFilter<FileEntry>);
-
-        // Root folder matches everything; otherwise prefix-match in JS.
-        // SQLite's $regex translator cannot express anchored patterns, so an
-        // anchored `^folder` regex silently matches nothing.
-        if (folderPath === '/') {
-          return files;
-        }
-        return files.filter((f) => (f.folderPath ?? '').startsWith(folderPath));
-      },
-      'Error finding files in folder (recursive)',
-      { userId, projectId, folderPath }
-    );
-  }
 
   /**
    * Find files by project ID
@@ -448,20 +274,23 @@ export class FilesRepository extends TaggableBaseRepository<FileEntry> {
   }
 
   /**
-   * Find general files (not in any project)
-   * @param userId - The user ID for ownership verification
+   * Every file row that records this storage key. Identical bytes stored twice
+   * in one document store share a blob, so more than one row can carry the
+   * same `mount-blob:` key; a delete asks this before it lets the bytes go.
+   * Throws when the read fails: "no other row" must not be a guess.
+   * @param storageKey - The storage key to search for
    */
-  async findGeneralFiles(userId: string): Promise<FileEntry[]> {
+  async findAllByStorageKey(storageKey: string): Promise<FileEntry[]> {
     return this.safeQuery(
       async () => {
-        const files = await this.findByFilter({
-          userId,
-          $or: [{ projectId: null }, { projectId: { $exists: false } }],
-        });
-        return files;
+        // Raw rows on purpose: a row the schema would refuse still uses the key.
+        const collection = await this.getCollection();
+        const rows = await collection.find({ storageKey });
+        logger.debug('Found file rows by storage key', { storageKey, count: rows.length });
+        return rows;
       },
-      'Error finding general files',
-      { userId }
+      'Error finding file rows by storage key',
+      { storageKey }
     );
   }
 

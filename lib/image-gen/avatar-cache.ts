@@ -23,7 +23,7 @@
 
 import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
-import { mountBlobExists } from '@/lib/file-storage/project-store-bridge';
+import { mountBlobExists } from '@/lib/file-storage/store-blob';
 import type { FileEntry } from '@/lib/schemas/types';
 import type { ImageGenParams } from '@quilltap/plugin-types';
 import type { getRepositories } from '@/lib/repositories/factory';

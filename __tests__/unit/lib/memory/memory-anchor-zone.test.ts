@@ -98,7 +98,7 @@ beforeEach(() => {
   process.env.QUILLTAP_TIMEZONE = 'UTC'
   mockGenerate.mockResolvedValue({ embedding: new Float32Array([1, 0]), dimensions: 2 } as never)
   mockGetRepositories.mockReturnValue({
-    chatSettings: { findAll: jest.fn().mockResolvedValue([{ timezone: 'Asia/Tokyo' }]) },
+    chatSettings: { findForInstance: jest.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }) },
     memories: {
       findById: jest.fn().mockResolvedValue(tokyoMemory),
       updateForCharacter: jest.fn().mockResolvedValue(tokyoMemory),

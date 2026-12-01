@@ -183,7 +183,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 
   // ============================================================================
   // Public CRUD (default implementations — subclasses override when they need
-  // extra behavior such as logging, overlay application, or input shaping)
+  // extra behavior such as overlay application, a guard, or input shaping)
   // ============================================================================
 
   /**
@@ -208,26 +208,46 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Create a new entity. Subclasses provide their own implementation —
-   * typically a `safeQuery` wrapper that applies defaults, validates, and
-   * logs around {@link _create}.
+   * Create a new entity.
+   *
+   * Default: delegates straight to {@link _create}, which already assigns the
+   * id and timestamps, validates, inserts inside `safeQuery` and logs "Entity
+   * created". Override only to add something of your own: input defaults, a
+   * conflict check, a side effect. Never to wrap the helper in a second
+   * `safeQuery` or a second log line, which logs every failure twice.
    */
-  abstract create(
+  async create(
     data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
-  ): Promise<T>;
+  ): Promise<T> {
+    return this._create(data, options);
+  }
 
   /**
-   * Update an entity. Subclasses provide their own implementation —
-   * typically a `safeQuery` wrapper that logs around {@link _update}.
+   * Update an entity; null when no row has that id.
+   *
+   * Default: delegates straight to {@link _update} (inside `safeQuery`, with a
+   * warning when the row is missing). Override only to add a guard or to
+   * shape the patch.
    */
-  abstract update(id: string, data: Partial<T>): Promise<T | null>;
+  async update(id: string, data: Partial<T>): Promise<T | null> {
+    const updated = await this._update(id, data);
+    if (updated) {
+      logger.debug('Entity updated', { collection: this.collectionName, id });
+    }
+    return updated;
+  }
 
   /**
-   * Delete an entity. Subclasses provide their own implementation —
-   * typically a `safeQuery` wrapper that logs around {@link _delete}.
+   * Delete an entity; false when no row has that id.
+   *
+   * Default: delegates straight to {@link _delete}, which already runs inside
+   * `safeQuery` and logs "Entity deleted". Override only to add a guard, a
+   * cleanup of dependent rows, or a non-throwing fallback.
    */
-  abstract delete(id: string): Promise<boolean>;
+  async delete(id: string): Promise<boolean> {
+    return this._delete(id);
+  }
 
   // ============================================================================
   // Common Implementations
@@ -303,6 +323,45 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 
       return this.validate(result);
     }, 'Error finding entity by filter', {}, null);
+  }
+
+  /**
+   * {@link findByFilter} without the fallback: a failed read throws instead of
+   * returning `[]`. For a read whose caller decides what a failure means — a
+   * dedupe that must not see "nothing queued" when the queue could not be
+   * read, an upsert that must not insert when the lookup failed. Rows that
+   * fail validation are still dropped, as in `findByFilter`.
+   *
+   * @throws whatever the underlying query threw
+   */
+  protected async findByFilterOrThrow(filter: TypedQueryFilter<T>, options?: QueryOptions): Promise<T[]> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const results = await collection.find(filter, options);
+      const valid = results
+        .map((doc) => {
+          const validation = this.validateSafe(doc);
+          return validation.success && validation.data ? validation.data : null;
+        })
+        .filter((item): item is T => item !== null);
+      logger.debug('Strict filter read', { collection: this.collectionName, found: valid.length, read: results.length });
+      return valid;
+    }, 'Error finding entities by filter (strict)');
+  }
+
+  /**
+   * {@link findOneByFilter} without the fallback: null only when no row
+   * matches; a failed read (or a row that fails validation) throws.
+   *
+   * @throws whatever the underlying query or validation threw
+   */
+  protected async findOneByFilterOrThrow(filter: TypedQueryFilter<T>): Promise<T | null> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const result = await collection.findOne(filter);
+      logger.debug('Strict single-row filter read', { collection: this.collectionName, found: result !== null });
+      return result ? this.validate(result) : null;
+    }, 'Error finding entity by filter (strict)');
   }
 
   /**

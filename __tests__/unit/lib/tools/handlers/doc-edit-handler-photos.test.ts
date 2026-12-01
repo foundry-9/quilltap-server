@@ -389,6 +389,82 @@ describe('photo album handlers', () => {
     });
   });
 
+  describe('list_images across shared vaults', () => {
+    // Whose albums a character sees is the doc tools' rule (see
+    // help/character-system-transparency.md): the READING character needs
+    // system transparency on, and the chat needs Shared Vaults on. The other
+    // character's own transparency plays no part.
+    const amyVault = { mountPointId: 'mp-amy', mountPointName: "Amy's Vault" };
+    const amyPhoto = () => buildLink({
+      id: 'link-amy',
+      mountPointId: 'mp-amy',
+      relativePath: 'photos/2026-06-01T10-00-00.000Z-the-harbour.webp',
+    });
+
+    function arrange(opts: { reader: boolean; peer: boolean; sharedVaults: boolean }) {
+      mockRepos.characters.findById.mockImplementation(async (id: string) => {
+        if (id === 'char-friday') return { ...fridayCharacter, systemTransparency: opts.reader };
+        if (id === 'char-amy') {
+          return { id: 'char-amy', name: 'Amy', characterDocumentMountPointId: 'mp-amy', systemTransparency: opts.peer };
+        }
+        return null;
+      });
+      mockGetCharacterVaultStore.mockImplementation(async (id: string) =>
+        (id === 'char-amy' ? amyVault : fridayVault) as never);
+      mockRepos.chats.findById.mockResolvedValue({
+        id: 'chat-1',
+        allowCrossCharacterVaultReads: opts.sharedVaults,
+        participants: [
+          { characterId: 'char-friday', status: 'active' },
+          { characterId: 'char-amy', status: 'active' },
+        ],
+      });
+      mockRepos.docMountFileLinks.findByMountPointId.mockImplementation(async (mountPointId: string) =>
+        mountPointId === 'mp-amy' ? [amyPhoto()] : [buildLink()]);
+    }
+
+    async function listedStores(): Promise<string[]> {
+      const result = await executeDocEditTool('list_images', {}, baseContext);
+      expect(result.success).toBe(true);
+      return (result.result as { images: Array<{ mount_point: string }> }).images.map((i) => i.mount_point).sort();
+    }
+
+    afterEach(() => {
+      mockRepos.chats.findById.mockResolvedValue(null);
+      mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([]);
+    });
+
+    it('a transparent reader sees a present peer\'s album, whatever the peer\'s own setting', async () => {
+      arrange({ reader: true, peer: false, sharedVaults: true });
+      await expect(listedStores()).resolves.toEqual(["Amy's Vault", "Friday's Vault"]);
+    });
+
+    it('a reader without system transparency sees only their own album, whatever the peer\'s setting', async () => {
+      arrange({ reader: false, peer: true, sharedVaults: true });
+      await expect(listedStores()).resolves.toEqual(["Friday's Vault"]);
+    });
+
+    it('two transparent characters see each other\'s albums with Shared Vaults on', async () => {
+      arrange({ reader: true, peer: true, sharedVaults: true });
+      await expect(listedStores()).resolves.toEqual(["Amy's Vault", "Friday's Vault"]);
+    });
+
+    it('nobody sees a peer\'s album with Shared Vaults off', async () => {
+      arrange({ reader: true, peer: true, sharedVaults: false });
+      await expect(listedStores()).resolves.toEqual(["Friday's Vault"]);
+    });
+
+    it('the semantic search is given the same set of vaults', async () => {
+      arrange({ reader: false, peer: true, sharedVaults: true });
+      mockSearchDocChunks.mockResolvedValue([]);
+      await executeDocEditTool('list_images', { query: 'harbour' }, baseContext);
+      expect(mockSearchDocChunks).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ mountPointIds: ['mp-friday'] }),
+      );
+    });
+  });
+
   describe('list_images', () => {
     it('lists photos/ links when no query is given', async () => {
       mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([

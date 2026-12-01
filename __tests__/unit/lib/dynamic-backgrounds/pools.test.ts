@@ -71,7 +71,9 @@ function makeRepos(opts: {
     docMountFileLinks: { findByMountPointId: jest.fn(async () => opts.lanternLinks ?? []) },
     projects: { findById: jest.fn(async () => (opts.project === undefined ? { id: PROJECT } : opts.project)) },
     chats: {
-      findAll: jest.fn(async () => opts.chats ?? []),
+      findByProjectId: jest.fn(async (projectId: string) =>
+        (opts.chats ?? []).filter((c) => c.projectId === projectId),
+      ),
       findByIds: jest.fn(async () => []),
     },
     characters: { findByIdRaw: jest.fn(async () => (opts.character === undefined ? { id: CHARACTER, archivedAt: null } : opts.character)) },

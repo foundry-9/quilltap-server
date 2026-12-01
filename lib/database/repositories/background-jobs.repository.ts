@@ -33,45 +33,18 @@ export interface QueueStats {
 }
 
 /**
+ * The rows {@link BackgroundJobsRepository.findByUserId} returns when the
+ * caller names no limit: a recent-activity window, not the whole set.
+ */
+export const USER_JOBS_DEFAULT_LIMIT = 100;
+
+/**
  * Background Jobs Repository
  * Implements CRUD operations and queue-specific methods for background jobs.
  */
 export class BackgroundJobsRepository extends UserOwnedBaseRepository<BackgroundJob> {
   constructor() {
     super('background_jobs', BackgroundJobSchema);
-  }
-
-  /**
-   * Find a job by ID
-   */
-  async findById(id: string): Promise<BackgroundJob | null> {
-    return this._findById(id);
-  }
-
-  /**
-   * Find all jobs (use with caution - primarily for admin/debugging)
-   */
-  async findAll(): Promise<BackgroundJob[]> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        const results = await collection.find({}, { limit: 1000 });
-
-        const jobs = results
-          .map((doc) => {
-            const validation = this.validateSafe(doc);
-            if (validation.success && validation.data) {
-              return validation.data;
-            }
-            return null;
-          })
-          .filter((job): job is BackgroundJob => job !== null);
-        return jobs;
-      },
-      'Error finding all background jobs',
-      {},
-      []
-    );
   }
 
   /**
@@ -100,16 +73,12 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   /**
    * Find the PENDING or PROCESSING jobs of a type, by status rather than by
    * recency, so a pending job in backoff is never crowded out of a window by
-   * newer finished ones. Used to avoid stacking a second TF-IDF refit.
+   * newer finished ones. Used to avoid stacking a second TF-IDF refit. The
+   * active absorbers of the type, read leniently: `[]` when the read fails.
    */
   async findActiveByType(type: BackgroundJobType): Promise<BackgroundJob[]> {
     return this.safeQuery(
-      async () => {
-        return await this.findByFilter(
-          { type, status: { $in: ['PENDING', 'PROCESSING'] } } as TypedQueryFilter<BackgroundJob>,
-          { sort: { createdAt: 1 } },
-        );
-      },
+      () => this.findAbsorbers(type, ['PENDING', 'PROCESSING']),
       'Error finding active background jobs by type',
       { type },
       []
@@ -117,9 +86,20 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * Find jobs by user ID with optional status filter
+   * A user's jobs, optionally of one status, at most `options.limit` of them
+   * (default {@link USER_JOBS_DEFAULT_LIMIT}). Newest first by default, so
+   * this is a recent-activity window, never the whole set: a count goes
+   * through {@link countByTypes} or `getStats`, a type-scoped read through
+   * {@link findAbsorbers}. `order: 'claim'` reads in the claimer's order
+   * (lane, then oldest), so the window holds the jobs that run next.
    */
-  async findByUserId(userId: string, status?: BackgroundJobStatus): Promise<BackgroundJob[]> {
+  async findByUserId(
+    userId: string,
+    status?: BackgroundJobStatus,
+    options: { limit?: number; order?: 'newest' | 'claim' } = {},
+  ): Promise<BackgroundJob[]> {
+    const limit = options.limit ?? USER_JOBS_DEFAULT_LIMIT;
+    const order = options.order ?? 'newest';
     return this.safeQuery(
       async () => {
         const query: TypedQueryFilter<BackgroundJob> = { userId };
@@ -128,15 +108,62 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         }
 
         const results = await this.findByFilter(query, {
-          sort: { createdAt: -1 },
-          limit: 100,
+          sort: order === 'claim' ? { priority: -1, createdAt: 1 } : { createdAt: -1 },
+          limit,
         });
+        logger.debug('Read a window of user jobs', { userId, status, limit, order, found: results.length });
         return results;
       },
       'Error finding background jobs by user ID',
       { userId },
       []
     );
+  }
+
+  /**
+   * How many of a user's jobs of each type sit in `statuses`, optionally
+   * narrowed to one payload field's value. One indexed COUNT per type and no
+   * row cap, so a backlog of any size is counted whole. Every requested type
+   * is present in the result (0 when none); all zeros when the read fails.
+   */
+  async countByTypes(
+    userId: string,
+    types: readonly BackgroundJobType[],
+    statuses: readonly BackgroundJobStatus[],
+    scope: { payloadField?: 'entityType' | 'chatId'; payloadValue?: string } = {},
+  ): Promise<Partial<Record<BackgroundJobType, number>>> {
+    const zeros = (): Partial<Record<BackgroundJobType, number>> =>
+      Object.fromEntries(types.map((type) => [type, 0]));
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const counts = zeros();
+        for (const type of types) {
+          const filter: QueryFilter = { userId, type, status: { $in: [...statuses] } };
+          if (scope.payloadField && scope.payloadValue !== undefined) {
+            filter[`payload.${scope.payloadField}`] = scope.payloadValue;
+          }
+          counts[type] = await collection.countDocuments(filter as TypedQueryFilter<BackgroundJob>);
+        }
+        logger.debug('Counted user jobs by type', { userId, statuses, ...scope, counts });
+        return counts;
+      },
+      'Error counting background jobs by type',
+      { userId, types, statuses },
+      zeros()
+    );
+  }
+
+  /**
+   * How many of a user's FAILED jobs will be retried (attempts left). 0 when
+   * the read fails.
+   */
+  async countRetryableFailed(userId: string): Promise<number> {
+    return this.count({
+      userId,
+      status: 'FAILED',
+      $expr: { $lt: ['$attempts', '$maxAttempts'] },
+    } as TypedQueryFilter<BackgroundJob>);
   }
 
   /**
@@ -171,8 +198,8 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
    * `payload.entityId`) so a hot type is not read whole on every enqueue.
    *
    * No row cap: a window that crowded out the absorbing job would enqueue a
-   * duplicate. No fallback either: the caller decides what a failed read
-   * means.
+   * duplicate. No fallback either: a failed read throws (a strict read, not
+   * the lenient `findByFilter`), and the caller decides what it means.
    */
   async findAbsorbers(
     type: BackgroundJobType,
@@ -187,7 +214,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         if (scope.payloadField && scope.payloadValue !== undefined) {
           query[`payload.${scope.payloadField}`] = scope.payloadValue;
         }
-        const jobs = await this.findByFilter(query as TypedQueryFilter<BackgroundJob>, { sort: { createdAt: 1 } });
+        const jobs = await this.findByFilterOrThrow(query as TypedQueryFilter<BackgroundJob>, { sort: { createdAt: 1 } });
         logger.debug('Read jobs that may absorb an enqueue', {
           type,
           statuses,

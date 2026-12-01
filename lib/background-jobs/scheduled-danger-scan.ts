@@ -44,6 +44,16 @@ function wantsSummaryClassification(settings: Pick<ChatSettings, 'conciergeSetti
 }
 
 /**
+ * The settings rows the scan acts on: this instance's own, read through the
+ * one door (`chatSettings.findForInstance`), and nothing else. The table can
+ * also hold stale rows for retired user ids; none of those is a user to sweep.
+ */
+async function instanceChatSettings(): Promise<ChatSettings[]> {
+  const settings = await getRepositories().chatSettings.findForInstance();
+  return settings ? [settings] : [];
+}
+
+/**
  * Schedule automatic danger classification scan to run periodically.
  * Checks whether any user has the summary classifier on before starting — if
  * none has, the scheduler is not started.
@@ -54,10 +64,9 @@ export async function scheduleDangerScan(intervalMs: number = DEFAULT_SCAN_INTER
     return;
   }
 
-  // Pre-check: skip unless some user has the summary classifier on
+  // Pre-check: skip unless the instance has the summary classifier on
   try {
-    const repos = getRepositories();
-    const allChatSettings = await repos.chatSettings.findAll();
+    const allChatSettings = await instanceChatSettings();
     const optedIn = allChatSettings.filter(wantsSummaryClassification).length;
     logger.debug('Danger scan scheduler pre-check', {
       users: allChatSettings.length,
@@ -123,8 +132,8 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
   try {
     const repos = getRepositories();
 
-    // Get all users with chat settings
-    const allChatSettings = await repos.chatSettings.findAll();
+    // The instance's settings: one row, or none before the first save
+    const allChatSettings = await instanceChatSettings();
 
     let usersProcessed = 0;
     let chatsEnqueued = 0;

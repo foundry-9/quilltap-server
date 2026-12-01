@@ -67,9 +67,16 @@ Read before changing moderation state, refusal handling, uncensored routing, ima
 Read before changing how a document or store is read, written, named, moved or resolved for a character, project, group or chat.
 
 - Reading and writing a document: `lib/documents/core/`
+- Removing a file from a store: `removeLinkTx`
+- Administering a store: `lib/mount-index/store-admin.ts`
+- What a scan may delete
+- Writing bytes into a store
+- Paths inside a store
+- Which stores a search covers
 - Reach: what a character or a cast can see
-- Store names
+- Store names, references and renames
 - Legacy `folders` rows: `ensureByPath`
+- The general shelves and stray files
 
 ## [Wardrobe, Inventory, Atlas and scenarios](item-families.md)
 
@@ -94,6 +101,8 @@ Read before adding or changing an API route, a WebSocket handler, anything that 
 Read before changing a schema, writing a migration, adding or changing a background job, writing raw SQL against chat messages, publishing a realtime hint, or touching import, restore, backup or export.
 
 - Background jobs
+- Repositories
+- The databases and the instance lock
 - Realtime hints
 - Data and schema changes
 - Writing migrations

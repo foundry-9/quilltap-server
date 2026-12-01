@@ -223,20 +223,29 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
   }
 
   /**
-   * Find all chunks that have embeddings (non-null embedding field)
-   * Used by Scriptorium search to find semantically searchable chunks.
-   * @returns Promise<ConversationChunk[]> Array of chunks with embeddings
+   * The embedded chunks of the given chats — what Scriptorium conversation
+   * search scores. Filtered in SQL on the indexed `chatId` and a non-null
+   * embedding, so no other chat's chunks are read or decoded.
+   * @param chatIds The chats to read
+   * @returns Promise<ConversationChunk[]> Their chunks that carry an embedding
    */
-  async findAllWithEmbeddings(): Promise<ConversationChunk[]> {
+  async findWithEmbeddingsForChats(chatIds: readonly string[]): Promise<ConversationChunk[]> {
+    if (chatIds.length === 0) return [];
     return this.safeQuery(
       async () => {
-        const allChunks = await this._findAll();
-        return allChunks.filter(
-          chunk => chunk.embedding != null && chunk.embedding.length > 0
-        );
+        const chunks = await this.findByFilter({
+          chatId: { $in: [...chatIds] },
+          embedding: { $exists: true },
+        } as TypedQueryFilter<ConversationChunk>);
+        const embedded = chunks.filter(chunk => chunk.embedding != null && chunk.embedding.length > 0);
+        logger.debug('Embedded conversation chunks read for chats', {
+          chatCount: chatIds.length,
+          chunks: embedded.length,
+        });
+        return embedded;
       },
-      'Error finding chunks with embeddings',
-      {},
+      'Error finding embedded chunks for chats',
+      { chatCount: chatIds.length },
       []
     );
   }

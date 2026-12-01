@@ -178,7 +178,7 @@ export class QtapUriError extends Error {
 }
 
 /** True iff the string starts with the qtap:// scheme (cheap guard). */
-export function isQtapUri(s: string): boolean;
+export function isQtapUri(s: unknown): s is string;
 
 /** Parse a qtap:// URI into its parts. Throws QtapUriError on malformed input.
  *  Does NOT touch the database or resolve anything — pure string work. */
@@ -188,11 +188,14 @@ export function parseQtapUri(uri: string): QtapUriParts;
  *  (authority + each path segment percent-encoded; ':' as %3A). */
 export function formatQtapUri(parts: QtapUriParts): string;
 
-/** Convenience: build the {scope, mount_point} the path resolver expects from
- *  a parsed URI. (mountPoint omitted for project/general.) */
-export function qtapUriToResolverInput(parts: QtapUriParts):
-  { scope: DocEditScope; mount_point?: string; path: string };
 ```
+
+`qtap-uri.ts` has no helper that turns parsed parts into resolver input. The doc tools do that with
+`applyQtapUriToInput` (`lib/tools/handlers/doc-edit/shared.ts`), which parses an input's `uri` and
+copies `scope`, `mountPoint` (as `mount_point`), `path`, `heading` and `level` onto the input,
+clearing `uri`. Tools whose inputs differ map the parsed parts themselves: the blob handlers,
+`doc_list_files` (a URI naming a folder), `doc_copy_file`'s `source_uri` / `dest_uri`, `doc_open_document`, and the doc-references
+prompt section.
 
 ### 3.2 Producer-side helpers (so every emitter is consistent)
 

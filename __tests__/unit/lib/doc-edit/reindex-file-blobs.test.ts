@@ -196,6 +196,54 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
     expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
   });
 
+  it('retires the chunks of a PDF that has lost its extracted text', async () => {
+    // New bytes, and the text taken from the old ones is gone. The chunks
+    // built from that text used to stay in the index, answering searches.
+    repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
+      id: EXISTING_LINK_ID, fileId: 'file-existing', mountPointId: MOUNT_ID, chunkCount: 4,
+    });
+    repos.docMountBlobs.findByMountPointAndPath.mockResolvedValue({
+      id: 'blob-3',
+      mountPointId: MOUNT_ID,
+      relativePath: 'docs/report.pdf',
+      sizeBytes: 100,
+      sha256: 'd'.repeat(64),
+      extractedText: null,
+      extractionStatus: 'none',
+      updatedAt: '2026-04-18T00:00:00.000Z',
+    });
+
+    await reindexSingleFile(MOUNT_ID, 'docs/report.pdf', '');
+
+    expect(repos.docMountChunks.deleteByLinkId).toHaveBeenCalledWith(EXISTING_LINK_ID);
+    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(EXISTING_LINK_ID, { chunkCount: 0 });
+    expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
+  });
+
+  it('retires the chunks of a file on disk that has been emptied', async () => {
+    const os = jest.requireActual('os') as typeof import('os');
+    const fsp = jest.requireActual('fs/promises') as typeof import('fs/promises');
+    const nodePath = jest.requireActual('path') as typeof import('path');
+    const dir = await fsp.mkdtemp(nodePath.join(os.tmpdir(), 'qt-reindex-'));
+    try {
+      const abs = nodePath.join(dir, 'draft.md');
+      await fsp.writeFile(abs, '   \n');
+      repos.docMountPoints.findById.mockResolvedValue({ id: MOUNT_ID, mountType: 'filesystem', basePath: dir });
+      repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
+        id: EXISTING_LINK_ID, fileId: 'file-existing', mountPointId: MOUNT_ID, chunkCount: 2,
+      });
+
+      await reindexSingleFile(MOUNT_ID, 'draft.md', abs);
+
+      expect(repos.docMountChunks.deleteByLinkId).toHaveBeenCalledWith(EXISTING_LINK_ID);
+      expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(EXISTING_LINK_ID, { chunkCount: 0 });
+      expect(repos.docMountFileLinks.linkFilesystemFile).not.toHaveBeenCalled();
+      expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('skips reindex (and never forks a file row) when the link is missing', async () => {
     // No link yet — reindex must bail rather than fabricate a content-less
     // file row, which is exactly the orphan this branch guards against.

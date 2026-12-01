@@ -56,6 +56,7 @@ jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
 
 import { deleteStoreCascade } from '../delete-store-cascade';
 import { reapOrphanedStoreChildren } from '../orphan-store-reaper';
+import { removeMountLinksTx } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 
 let db: DatabaseInstance;
@@ -202,9 +203,9 @@ describe('reapOrphanedStoreChildren', () => {
       INSERT INTO doc_mount_documents (id, fileId, content) VALUES ('dDead', 'fDead', 'dead');
     `);
 
-    const swept = reapOrphanedStoreChildren(db);
+    const swept = reapOrphanedStoreChildren(db, removeMountLinksTx);
 
-    expect(swept).toEqual({ links: 1, folders: 1, documents: 1, chunks: 0 });
+    expect(swept).toEqual({ links: 1, folders: 1, documents: 1, chunks: 0, chunksRefiled: 0 });
     // Orphans gone.
     expect(count('doc_mount_file_links', "WHERE id = 'lDead'")).toBe(0);
     expect(count('doc_mount_folders', "WHERE id = 'folDead'")).toBe(0);
@@ -217,6 +218,8 @@ describe('reapOrphanedStoreChildren', () => {
 
   it('is a no-op when there are no orphans', () => {
     db.exec(`INSERT INTO doc_mount_points (id, name) VALUES ('mp', 'Only');`);
-    expect(reapOrphanedStoreChildren(db)).toEqual({ links: 0, folders: 0, documents: 0, chunks: 0 });
+    expect(reapOrphanedStoreChildren(db, removeMountLinksTx)).toEqual({
+      links: 0, folders: 0, documents: 0, chunks: 0, chunksRefiled: 0,
+    });
   });
 });

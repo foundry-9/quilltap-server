@@ -1088,7 +1088,17 @@ export async function enqueueEmbeddingGenerateMany(
   const repos = getRepositories();
   // PENDING only, as enqueueEmbeddingGenerate: a running job may have read
   // the old text (its write is conditional, so it cannot clobber the new one).
-  const queued = await repos.backgroundJobs.findAbsorbers('EMBEDDING_GENERATE', ['PENDING']);
+  // A failed read enqueues the whole batch, as enqueueDeduped does: a
+  // duplicate job is wasteful, a lost one is not recoverable.
+  let queued: BackgroundJob[] = [];
+  try {
+    queued = await repos.backgroundJobs.findAbsorbers('EMBEDDING_GENERATE', ['PENDING']);
+  } catch (error) {
+    logger.warn('Embedding batch: could not read queued jobs; enqueueing every entity', {
+      requested: payloads.length,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
   const busy = new Set(
     queued.map((job) => (job.payload as { entityId?: unknown } | null)?.entityId).filter((id): id is string => typeof id === 'string')
   );

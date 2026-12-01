@@ -84,7 +84,9 @@ async function referencedSets(
   allFiles: FileEntry[],
 ): Promise<{ ids: Set<string>; hashes: Set<string> }> {
   const ids = new Set<string>();
-  const characters = await repos.characters.findAll();
+  // Raw rows: the hydrated read drops a character whose vault is unreadable,
+  // and that character's avatar is the one a discard must not take.
+  const characters = await repos.characters.findAllRaw();
   for (const character of characters) {
     if (character.defaultImageId) ids.add(character.defaultImageId);
     for (const override of character.avatarOverrides ?? []) {
@@ -173,8 +175,10 @@ async function fileIntoUploads(repos: StrayRepos, file: FileEntry): Promise<void
   });
   await repos.files.update(file.id, {
     storageKey: written.storageKey,
+    // All three describe the bytes as stored, which a transcode may have changed.
     mimeType: written.storedMimeType,
     size: written.sizeBytes,
+    sha256: written.sha256,
     projectId: null,
     folderPath: null,
     fileStatus: 'ok',

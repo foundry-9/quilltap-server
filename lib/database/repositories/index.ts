@@ -129,7 +129,6 @@ export interface RepositoryContainer {
   files: FilesRepository;
   folders: FoldersRepository;
   imageProfiles: ImageProfilesRepository;
-  images: FilesRepository; // Alias for backwards compatibility
   llmLogs: LLMLogsRepository;
   logEntries: LogEntriesRepository;
   memories: MemoriesRepository;
@@ -183,7 +182,6 @@ let repositoryInstance: RepositoryContainer | null = null;
  */
 export function createRepositories(): RepositoryContainer {
   try {
-    const filesRepo = new FilesRepository();
     const chatsRepo = new ChatsRepository();
 
     const repositories: RepositoryContainer = {
@@ -193,10 +191,9 @@ export function createRepositories(): RepositoryContainer {
       chatSettings: new ChatSettingsRepository(),
       connections: new ConnectionProfilesRepository(),
       embeddingProfiles: new EmbeddingProfilesRepository(),
-      files: filesRepo,
+      files: new FilesRepository(),
       folders: new FoldersRepository(),
       imageProfiles: new ImageProfilesRepository(),
-      images: filesRepo, // Alias for backwards compatibility
       llmLogs: new LLMLogsRepository(),
       logEntries: new LogEntriesRepository(),
       memories: new MemoriesRepository(),
@@ -260,14 +257,4 @@ export function getRepositories(): RepositoryContainer {
   }
 
   return repositoryInstance;
-}
-
-/**
- * Reset the singleton repository instance.
- * Useful for testing to ensure a clean state between tests.
- *
- * @returns {void}
- */
-export function resetRepositories(): void {
-  repositoryInstance = null;
 }

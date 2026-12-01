@@ -5746,6 +5746,16 @@ Create a mount point. The body is validated: `basePath` is required for `filesys
 
 **Response**: `201 Created` — `{ mountPoint: {...} }`, optionally with `warning` if the `basePath` is not currently accessible. Watchers attach asynchronously after creation. Character-scoped database mounts are scaffolded with a preset folder layout.
 
+**Store administration and its refusals.** Create, `PATCH`, `scan`, `convert` and `deconvert` are thin handlers over one module, `lib/mount-index/store-admin.ts`. A refusal the operator can act on is a `StoreAdminError` and is answered as `{ error, code }` by `storeAdminFailure` (`lib/api/store-admin-failure.ts`):
+
+| `code` | Status | Meaning |
+|---|---|---|
+| `NOT_FOUND` | `404` | No such store |
+| `INVALID` | `400` | The request cannot apply to this store (wrong storage kind, bad target path) |
+| `CONFLICT` | `409` | The store's state forbids it now (name taken, a conversion or scan in progress, a live character vault) |
+| `UNAVAILABLE` | `409` | The store's folder cannot be reached |
+| `INCOMPLETE` | `500` | The request was valid but could not be carried out in full; nothing was changed |
+
 #### `GET /api/v1/mount-points/[id]`
 
 Get a single mount point with computed `embeddedChunkCount` and a derived `capabilities` block.
@@ -5772,6 +5782,8 @@ The `capabilities` object is computed server-side (`deriveMountCapabilities`, `l
 #### `PATCH /api/v1/mount-points/[id]`
 
 Update fields on a mount point. Flipping `storeType` to `character` on a database-backed mount triggers preset scaffolding (missing folders only — existing files are untouched). The watcher is refreshed after the update.
+
+**`mountType` cannot cross between `database` and a folder type here** (`409 CONFLICT`). That change moves the files, which is what `?action=convert` and `?action=deconvert` do; a bare flip left a database store's documents to be deleted from the index by the next scan. `filesystem` ↔ `obsidian` is allowed.
 
 **Renaming.** A new `name` must be free in the case-insensitive namespace (`409` otherwise), and a live character vault cannot be renamed here (`409`: rename the character). A rename needs no follow-up: everything persisted points at the store's id, the name given up is kept in the store's `formerNames` so an address written under it still resolves (until another store takes that name), and a `mountPoints` realtime hint is published. `formerNames` is returned on the store but is not accepted in the body.
 
@@ -5803,7 +5815,6 @@ Run a full scan of the mount point and enqueue embedding jobs for any new or mod
 
 ```json
 {
-  "success": true,
   "scanResult": {
     "filesScanned": 42,
     "filesNew": 3,
@@ -5816,15 +5827,23 @@ Run a full scan of the mount point and enqueue embedding jobs for any new or mod
 }
 ```
 
+`scanResult` also carries `filesInCloud` (files left unread because a cloud-sync provider has evicted them) and, when any were removed, `foldersPruned` (folder rows whose directory is no longer on disk and that nothing is filed under).
+
+A scan never treats "the folder could not be read" as "the folder is empty". When the store's `basePath` is missing, unreadable or not a directory, the scan is refused with `409 UNAVAILABLE`, the store's `scanStatus` becomes `error`, and no file is removed from the index. When one directory inside the store cannot be read, the scan completes, the files indexed under that directory are kept, and the directory is reported in `scanResult.errors`. A scan is also refused (`409 CONFLICT`) while the store is being converted.
+
 #### `POST /api/v1/mount-points/[id]?action=convert`
 
-Convert a `filesystem` or `obsidian` mount to `database`-backed storage. Migrates all files into `doc_mount_documents` / `doc_mount_blobs`, detaches the watcher, and clears `basePath`. The conversion status is tracked on the mount point (`converting` → `idle` or `error`).
+Convert a `filesystem` or `obsidian` mount to `database`-backed storage. Migrates all files into `doc_mount_documents` / `doc_mount_blobs`, detaches the watcher, and clears `basePath`. The conversion status is tracked on the mount point (`converting` → `idle` or `error`). A text file that is not valid UTF-8 is stored as a blob, byte for byte, not decoded.
 
-**Response**: `200 OK` — `{ success: true, mountPoint: {...}, convertResult: { filesMigrated, documentsWritten, blobsWritten, filesSkipped, errors }, previousBasePath }`.
+**Response**: `200 OK` — `{ mountPoint: {...}, convertResult: { mountPointId, filesMigrated, documentsWritten, blobsWritten, filesSkipped, errors }, previousBasePath }`. `400 INVALID` for a store that is already database-backed; `409 CONFLICT` when `capabilities.canConvert` is false (disabled, scanning, or already converting).
+
+A conversion that the process did not live to finish is not resumed. At the next startup `settleInterruptedStoreWork` marks a store left `converting` or `deconverting` as `conversionStatus: 'error'` with a message, and clears a stale `scanStatus: 'scanning'`.
 
 #### `POST /api/v1/mount-points/[id]?action=deconvert`
 
-Convert a `database` mount back to `filesystem`-backed storage at a chosen `targetPath`. The target directory must exist and be empty.
+Convert a `database` mount back to `filesystem`-backed storage at a chosen `targetPath`, an absolute path that is an empty directory or does not exist yet (it is created).
+
+The order is: write every file to the target and read each back against its SHA-256; only then switch the store to `filesystem`, re-point its links at the files on disk (link ids, chunks and embeddings are kept), scan, and collect the database payloads nothing links any more. If any file cannot be written or verified, or the number of files written does not match the store's link count, nothing in the database is changed: the answer is `500 INCOMPLETE`, the store stays `database`-backed with `conversionStatus: 'error'`, and the partial copy is left in the target directory.
 
 **Request Body**:
 
@@ -5834,7 +5853,7 @@ Convert a `database` mount back to `filesystem`-backed storage at a chosen `targ
 }
 ```
 
-**Response**: `200 OK` — `{ success: true, mountPoint: {...}, deconvertResult: { filesWritten, blobsWritten, bytesWritten, errors } }`.
+**Response**: `200 OK` — `{ mountPoint: {...}, deconvertResult: { mountPointId, filesWritten, blobsWritten, bytesWritten, errors }, scanResult: {...} }`. `errors` is always empty on a `200`. `400 INVALID` for a store that is not database-backed or a target that is not absolute, not empty, not writable or (in a container) not on a path shared from the host; `409 CONFLICT` when `capabilities.canConvert` is false.
 
 #### `POST /api/v1/mount-points/[id]?action=sync`
 
@@ -5845,8 +5864,9 @@ manifest shows both sides changed since the last run. Creates the directory
 when absent; never creates a store. Engine: `lib/mount-index/sync/`.
 
 Refused for a non-`database` `mountType`, for an archived character's vault,
-while `conversionStatus !== 'idle'` or `scanStatus === 'scanning'` (409), and
-while another sync of the same store is running (409). A
+while `conversionStatus` is `converting` or `deconverting` or `scanStatus === 'scanning'`
+(409), and while another sync of the same store is running (409). A store whose last
+conversion ended in `error` can be synced. A
 `.quilltap-sync.json` belonging to a different store is a 409.
 
 This schema is the **single source of truth** for `quilltap sync`'s flags —
@@ -6049,10 +6069,15 @@ Delete the blob. If no blob is found at that path, the endpoint falls back to de
 
 Cross-mount and folder operations live on the `[id]` action-dispatch route (they take a destination mount or are mount-scoped, so they don't fit a single item path). All share the error-code → HTTP mapping in `lib/mount-index/file-op-status.ts` (404 not-found, 409 `DEST_EXISTS`/`CONFLICT`/`NOT_EMPTY`, 400 `INVALID_PATH`/`UNSUPPORTED`, 500 `VERIFY_FAILED`).
 
-- `POST /api/v1/mount-points/[id]?action=write-file` — multipart `file`/`path`/`force` write (legacy; prefer `PUT .../files/[...path]`).
+- `POST /api/v1/mount-points/[id]?action=write-file` — multipart `file`/`path`/`force` write (legacy; prefer `PUT .../files/[...path]`). Returns `{ sha256, sizeBytes, destPath, mountPointId }` describing what was **stored**. A database-backed store takes the bytes through `storeMountFile`, the same pipeline as an upload, so a bitmap image comes back with a `.webp` `destPath` and the WebP's `sha256`, and the write is refused (`409 DEST_EXISTS`) when a file already holds that stored path and `force` is not set.
 - `POST /api/v1/mount-points/[id]?action=delete-file` — JSON `{ path }`.
-- `POST /api/v1/mount-points/[id]?action=move-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Cross-mount move (rename / byte-copy / hard-link strategy chosen automatically). Returns `{ strategy, sourceSha256, destSha256, sizeBytes, ... }`.
-- `POST /api/v1/mount-points/[id]?action=copy-file` — JSON `{ sourcePath, destMountPointId, destPath, force? }`. Copies. The result is an **independent** document: it shares a content-addressed row with the source until either side is written and then forks. `force` skips the shared-content path and writes bytes for real; the end state is the same.
+- `POST /api/v1/mount-points/[id]?action=move-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Moves within a store or between two; never overwrites. Returns `{ strategy, sourceSha256, destSha256, sizeBytes, sourcePath, destPath, sourceMountPointId, destMountPointId }`, where `destPath` and `destSha256` describe what the destination holds. By storage:
+  - database → database (`db-link`): the link row is re-pointed (`docMountFileLinks.moveLink`); its chunks, embeddings, caption and hard-link group go with it.
+  - folder → folder (`rename`, or `byte-copy` across devices, verified before the original is removed): the index entry is re-pointed the same way, so nothing is re-embedded.
+  - folder ↔ database (`byte-copy`): the destination is written and checked first, then the source is removed. The file is ingested afresh at the destination (its caption is not carried), and a bitmap image entering a database-backed store is stored as WebP, so `destPath` may end in `.webp` and the two shas differ.
+  - A move inside one store also rewrites the path of any `chat_documents` row that has the file open (`sweepChatDocumentsAfterMove`).
+  - A destination folder-backed store whose `basePath` cannot be reached is refused (`409 CONFLICT`); nothing is created.
+- `POST /api/v1/mount-points/[id]?action=copy-file` — JSON `{ sourcePath, destMountPointId, destPath, force? }`. Copies. The result is an **independent** file. Between database-backed stores it is a second link (`docMountFileLinks.addLinkAt`) that shares a content-addressed row with the source until either side is written and then forks; it carries the source link's caption, extracted text and policy flags, and is chunked at once. Between folder-backed stores it is a byte copy (a copy-on-write clone where the disk supports one), never a hard link. Across storage kinds the bytes go through the destination's writer, as for `move-file`. `force` allows overwriting an existing destination; it does not change how the copy is made.
 - `POST /api/v1/mount-points/[id]?action=link-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Creates a **true hard link** (db→db link row or POSIX `fs.link`); never byte-copies. Both ends are enrolled in a `linkGroupId` (see DDL), so a later write through *either* path repoints both and re-chunks the sibling — unlike `copy-file`, which forks. Cross-storage or cross-device links return `400 UNSUPPORTED`. Never overwrites (`409 DEST_EXISTS`).
 - `POST /api/v1/mount-points/[id]?action=unlink-file` — JSON `{ path }`. Takes the file out of its hard-link group: it keeps its current content and forks on its next write; a group left with one member dissolves. Returns `{ mountPointId, path, groupId, dissolved }` (`groupId: null` when it was in none). `404` for an unknown path.
 - `POST /api/v1/mount-points/[id]?action=delete-folder` — JSON `{ path, recursive? }`. Without `recursive`, empty folders only (`409 NOT_EMPTY` otherwise). With `recursive: true`, every indexed file under it goes through the per-file delete (shared content is reclaimed only with its last link), then its folders, deepest first; a filesystem folder holding files the store does not index is refused (`409 CONFLICT`) before anything is deleted. Returns `{ mountPointId, path, deletedFiles }`.
@@ -6527,7 +6552,7 @@ List LLM logs with filters.
 - `limit` - Max results (default 50, max 100; with `includeMessages=true` default and max 500). A missing, non-numeric or non-positive value is the default.
 - `offset` - Rows to skip (non-negative; anything else is 0)
 
-The user-wide listings (no `messageId` / `chatId` / `characterId`: recent, `type`, `standalone`) page in SQL and report `total` as the count of every matching row. The per-entity listings load the whole set and page it in memory; `total` is that set's size.
+The recent, `type`, `standalone`, `chatId` and `characterId` listings page in SQL and report `total` as the count of every matching row. The `messageId` and `includeMessages=true` listings load the whole set and page it in memory; `total` is that set's size.
 
 **Response**: `200 OK`
 

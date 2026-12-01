@@ -27,6 +27,7 @@ const CONTAINMENT_SITES = [
   'lib/themes/bundle-loader.ts',
   'lib/themes/theme-registry.ts',
   'lib/doc-edit/path-resolver.ts',
+  'lib/tools/handlers/doc-edit/text-handlers.ts',
   'app/api/themes/assets/[...path]/route.ts',
   'app/api/themes/fonts/[...path]/route.ts',
 ]

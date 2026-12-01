@@ -20,7 +20,7 @@ import { getMaxConcurrentJobs } from '@/lib/instance-settings';
 import type { Database } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
-import { firstIdArg, topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
+import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -40,6 +40,8 @@ import {
 import fs from 'fs';
 import path from 'path';
 import { normalizeLinkBlobImage, type NormalizableBlobInput } from '@/lib/mount-index/normalize-blob-image';
+import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk-cache';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import type { ConciergeDangerDetails } from '@/lib/services/concierge-notifications/writer';
 
 const log = logger.child({ module: 'jobs:dispatcher' });
@@ -71,6 +73,11 @@ interface DispatcherState {
   maxInFlight: number;
   /** The start-up lane re-ranking pass; claims wait for it to settle. */
   laneNormalization?: Promise<void> | null;
+  /**
+   * Stores whose cached chunks were dropped while a partition transaction is
+   * open; the child is told once it has committed. Null outside a partition.
+   */
+  heldMountInvalidations?: Set<string> | null;
 }
 
 declare global {
@@ -99,6 +106,10 @@ function getState(): DispatcherState {
 
 export function startDispatcher(): void {
   const state = getState();
+  // The mount-chunk cache's one door (`invalidateMountPoint`) tells the job
+  // child through this listener. Set on every call, not only the first, so a
+  // re-evaluated copy of this module replaces its predecessor's.
+  setMountChunkInvalidationListener(forwardMountInvalidationToChild);
   if (state.running) return;
   state.running = true;
 
@@ -424,6 +435,78 @@ export async function applyWritesUnsafe(
   // so the flip's own writes cannot land in another job's open transaction.
   await runRefusalLedgerChecks(writes, jobId);
   await runClassifierSwitchChecks(writes, jobId);
+
+  // Search chunks for the database documents the batch wrote: the child
+  // cannot build them from a write it has only buffered. Awaited inside the
+  // apply chain for the same reason as the checks above.
+  await rechunkDocumentsAfterCommit(writes, jobId);
+}
+
+/** The buffered write that stores a database document and repoints its link. */
+export const DOCUMENT_CONTENT_WRITE = 'docMountFileLinks.linkDocumentContent';
+
+/**
+ * Every database document this batch wrote, once each, in first-write order.
+ * Two writes to the same path (whatever the ASCII letter case, like the
+ * store's own path index) are one document. Pure; exported for tests.
+ */
+export function documentsWrittenIn(
+  writes: ChildWritePayload[],
+): Array<{ mountPointId: string; relativePath: string }> {
+  const documents = new Map<string, { mountPointId: string; relativePath: string }>();
+  for (const w of writes) {
+    if (w.method !== DOCUMENT_CONTENT_WRITE) continue;
+    const input = w.args[0] as { mountPointId?: unknown; relativePath?: unknown } | null | undefined;
+    if (!input || typeof input.mountPointId !== 'string' || typeof input.relativePath !== 'string') continue;
+    if (!input.mountPointId || !input.relativePath) continue;
+    const key = `${input.mountPointId}\u0000${foldStorePath(input.relativePath)}`;
+    if (!documents.has(key)) {
+      documents.set(key, { mountPointId: input.mountPointId, relativePath: input.relativePath });
+    }
+  }
+  return [...documents.values()];
+}
+
+/**
+ * Build the search chunks for every database document a committed child batch
+ * wrote, then queue their embeddings and refresh each store's stats.
+ *
+ * A document written inside a job reaches the parent with its link at
+ * `chunkCount = 0`: the child's write was only buffered, so a re-chunk there
+ * would have read the revision being replaced, and both the store's writer
+ * (`reindexAfterDatabaseWrite`) and the document core stand down in the
+ * child. Without this pass the document stays out of semantic search and
+ * character context until the store is next scanned.
+ *
+ * Best-effort: the writes are already committed, so a failure here is logged
+ * and never fails the job; the next scan of the store picks the document up.
+ * The mount-index modules are imported dynamically to keep them out of the
+ * dispatcher's static imports.
+ */
+async function rechunkDocumentsAfterCommit(writes: ChildWritePayload[], jobId: string): Promise<void> {
+  const documents = documentsWrittenIn(writes);
+  if (documents.length === 0) return;
+  log.debug('Child batch wrote database documents; building their chunks', {
+    jobId,
+    documents: documents.length,
+  });
+  try {
+    const { reindexAfterDatabaseWrite } = await import('@/lib/mount-index/post-write-reindex');
+    const { enqueueEmbeddingJobsForMountPoint } = await import('@/lib/mount-index/embedding-scheduler');
+    for (const doc of documents) {
+      // Never throws: it logs and leaves the link at chunkCount 0.
+      await reindexAfterDatabaseWrite(doc.mountPointId, doc.relativePath);
+    }
+    for (const mountPointId of new Set(documents.map(d => d.mountPointId))) {
+      await enqueueEmbeddingJobsForMountPoint(mountPointId);
+      await getRepositories().docMountPoints.refreshStats(mountPointId);
+    }
+  } catch (err) {
+    log.error('Could not finish indexing documents after a committed batch', {
+      jobId,
+      error: getErrorMessage(err),
+    });
+  }
 }
 
 /** The buffered write that records a moderation refusal on a chat. */
@@ -610,6 +693,9 @@ async function applyPartition(
   writes = await preNormalizeWrites(writes, jobId);
 
   db.exec('BEGIN IMMEDIATE');
+  // A replayed write drops its store's cached chunks before this transaction
+  // commits. Hold the word to the child until it has (or has rolled back).
+  const tellChild = holdMountInvalidations();
   const yielded = watchForEventLoopYield();
   try {
     for (const raw of writes) {
@@ -650,6 +736,8 @@ async function applyPartition(
       try { fs.renameSync(r.to, r.from); } catch { /* best effort */ }
     }
     throw err;
+  } finally {
+    tellChild();
   }
 }
 
@@ -906,61 +994,75 @@ function dispatchInvalidations(
   }
 
   // Collect unique invalidation targets up front so we don't fire duplicates
-  // when a single batch touches the same character/mount-point repeatedly.
-  // Vector stores are keyed by character; each write method's argument shape
-  // is stated once in vector-store-invalidation.ts (bug 217).
+  // when a single batch touches the same character repeatedly. Vector stores
+  // are keyed by character; each write method's argument shape is stated once
+  // in vector-store-invalidation.ts (bug 217).
+  //
+  // The mount-chunk cache is not handled here. The repository methods that
+  // change a store's chunks drop it themselves through `invalidateMountPoint`
+  // as they are replayed, and that door tells the child (see
+  // `forwardMountInvalidationToChild`).
   const vectorStoreKeys = vectorStoreKeysForWrites(writes, memoryOwners);
-  const mountPointKeys = new Set<string>();
 
-  for (const w of writes) {
-    const mountId = firstIdArg(w.args, 'mountPointId');
-    if (mountId && WRITES_INVALIDATING_MOUNT_CACHE.has(w.method)) {
-      mountPointKeys.add(mountId);
-    }
-  }
-
-  if (vectorStoreKeys.size === 0 && mountPointKeys.size === 0) return;
+  if (vectorStoreKeys.size === 0) return;
 
   // Always notify the child immediately (cheap IPC). The local-side
   // invalidation goes through dynamic `import()` so it survives the
   // various module-loading shapes Next.js webpack uses (`require()`
   // returned a non-namespace object in some configurations).
   for (const key of vectorStoreKeys) notifyChild('vectorStore', key);
-  for (const key of mountPointKeys) notifyChild('mountPoint', key);
 
-  void invalidateLocalCachesAsync(vectorStoreKeys, mountPointKeys);
+  void invalidateLocalCachesAsync(vectorStoreKeys);
 }
 
-async function invalidateLocalCachesAsync(
-  vectorStoreKeys: Set<string>,
-  mountPointKeys: Set<string>,
-): Promise<void> {
-  if (vectorStoreKeys.size > 0) {
-    try {
-      const { memoryIndex } = await import('@/lib/memory/index-store');
-      for (const key of vectorStoreKeys) {
-        try { memoryIndex.reload(key); }
-        catch { /* best effort */ }
-      }
-    } catch { /* best effort */ }
-  }
-
-  if (mountPointKeys.size > 0) {
-    try {
-      const mod = await import('@/lib/mount-index/mount-chunk-cache');
-      for (const key of mountPointKeys) {
-        try { mod.invalidateMountPoint(key); }
-        catch { /* best effort */ }
-      }
-    } catch { /* best effort */ }
-  }
+async function invalidateLocalCachesAsync(vectorStoreKeys: Set<string>): Promise<void> {
+  try {
+    const { memoryIndex } = await import('@/lib/memory/index-store');
+    for (const key of vectorStoreKeys) {
+      try { memoryIndex.reload(key); }
+      catch { /* best effort */ }
+    }
+  } catch { /* best effort */ }
 }
 
-const WRITES_INVALIDATING_MOUNT_CACHE = new Set<string>([
-  'docMountChunks.upsert',
-  'docMountChunks.delete',
-  'docMountChunks.deleteByMountPointId',
-]);
+/**
+ * The mount-chunk cache's invalidation listener, registered by
+ * {@link startDispatcher}: whatever drops a store's cached chunks in the
+ * parent (an operator's delete, a sweep, a job's write being replayed) has the
+ * job child drop them too. `key` is a mount point id, or the cache's
+ * every-store key.
+ *
+ * Inside a partition transaction the forward is held: the child reads through
+ * its own connection, so told before COMMIT it would reload and cache the very
+ * rows it was asked to forget, and nothing would tell it again.
+ */
+function forwardMountInvalidationToChild(key: string): void {
+  const held = getState().heldMountInvalidations;
+  if (held) {
+    held.add(key);
+    return;
+  }
+  notifyChild('mountPoint', key);
+}
+
+/**
+ * Start holding mount invalidations for the child; the returned function
+ * sends what was held and stops holding. Applies are serialized, so one
+ * partition holds at a time; a nested call leaves the release to the outer one.
+ */
+function holdMountInvalidations(): () => void {
+  const state = getState();
+  if (state.heldMountInvalidations) return () => {};
+  const held = new Set<string>();
+  state.heldMountInvalidations = held;
+  return () => {
+    state.heldMountInvalidations = null;
+    for (const key of held) notifyChild('mountPoint', key);
+    if (held.size > 0) {
+      log.debug('Told the job child to drop cached chunks once the partition settled', { stores: held.size });
+    }
+  };
+}
 
 function applyRepositoryWrite(w: ChildWritePayload): unknown {
   const repos = getRepositories();

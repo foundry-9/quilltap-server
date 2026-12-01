@@ -18,6 +18,21 @@
  *   renewal. Ownership is decided by the snapshot taken when we wrote the
  *   lock (PID + startedAt); liveness of a foreign lock is decided by
  *   heartbeat freshness. See bug 126.
+ * - A live writer never leaves a half-written file at the lock path: the first
+ *   write links a finished temp file into place and every later write renames
+ *   one over it. (Where the filesystem has no hard links the first write is an
+ *   exclusive create instead, and counts only if the record is still ours
+ *   when read back.) So a lock file that is not a lock record is what a crash
+ *   or power loss left, and acquisition claims it rather than refusing every
+ *   start-up from then on. A lock file that cannot be read at all is a
+ *   different matter — it may be a live holder's — and is never claimed.
+ *   `readLockFile` tells these apart from a missing file; only a missing file
+ *   is "no lock".
+ * - The liveness decision is the pure function `decideLockClaim`. The CLI
+ *   (`packages/quilltap/lib/lock-helpers.js`) cannot import this module and
+ *   keeps its own copy of the rule; both are run against one table of cases,
+ *   `__tests__/unit/lib/database/instance-lock-verdicts.fixture.json`. Change
+ *   the rule here and that table, and the CLI, must follow.
  * - All operations are synchronous because better-sqlite3's Database
  *   constructor is synchronous.
  * - Module state uses globalThis for Next.js HMR safety.
@@ -25,10 +40,9 @@
  * @module lib/database/backends/sqlite/instance-lock
  */
 
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
-import path from 'path';
-import { execSync } from 'child_process';
 import { logger } from '@/lib/logger';
 
 const moduleLogger = logger.child({ module: 'database:instance-lock' });
@@ -71,6 +85,23 @@ export interface LockFileContent {
   port?: number;
   history: LockHistoryEntry[];
 }
+
+/**
+ * What is at the lock path. Four different states, and only `absent` means
+ * there is no lock:
+ * - `absent`: no file.
+ * - `ok`: a lock record.
+ * - `corrupt`: a file we could read that is not a lock record (empty, partial
+ *   or foreign content). No live writer leaves one (see the module header),
+ *   so this is what a crash or power loss leaves behind.
+ * - `unreadable`: a file is there but reading it failed (EACCES, EIO, ...).
+ *   It may be a live holder's lock; we cannot tell.
+ */
+export type LockFileRead =
+  | { status: 'absent' }
+  | { status: 'ok'; content: LockFileContent }
+  | { status: 'corrupt'; reason: string }
+  | { status: 'unreadable'; reason: string };
 
 // ============================================================================
 // Custom Error
@@ -174,8 +205,11 @@ const HEARTBEAT_INTERVAL_MS = 60_000; // 60 seconds
  * How long a lock's heartbeat may go unrefreshed before the holder is
  * presumed dead. Generous relative to HEARTBEAT_INTERVAL_MS so a process
  * merely paused (laptop asleep, long synchronous migration) is not evicted.
+ *
+ * The CLI keeps the same number (`HEARTBEAT_FRESH_MS` in
+ * `packages/quilltap/lib/lock-helpers.js`); the shared verdict table pins both.
  */
-const HEARTBEAT_FRESH_MS = 5 * 60 * 1000; // 5 minutes
+export const HEARTBEAT_FRESH_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
  * Close databases and exit after losing the lock.
@@ -219,8 +253,8 @@ export function startLockHeartbeat(lockPath: string): void {
 
   const interval = setInterval(() => {
     try {
-      const content = readLockFile(lockPath);
-      if (!content) {
+      const read = readLockFile(lockPath);
+      if (read.status === 'absent') {
         moduleLogger.error('Instance lock file disappeared — another process may claim the database. Shutting down.', {
           lockPath,
         });
@@ -228,6 +262,26 @@ export function startLockHeartbeat(lockPath: string): void {
         shutdownAfterLockLoss();
         return;
       }
+
+      // A tick that cannot read the file, or reads something that is not a
+      // lock record, has learned nothing about who holds the lock. Only a
+      // missing file or another process's record means we have lost it, so
+      // keep the lock and look again at the next tick.
+      if (read.status === 'unreadable') {
+        moduleLogger.warn('Instance lock file could not be read on this heartbeat — keeping the lock and retrying at the next one', {
+          lockPath,
+          reason: read.reason,
+        });
+        return;
+      }
+      if (read.status === 'corrupt') {
+        moduleLogger.warn('Instance lock file is corrupt on this heartbeat — keeping the lock and retrying at the next one', {
+          lockPath,
+          reason: read.reason,
+        });
+        return;
+      }
+      const content = read.content;
 
       // Verify the lock is still the record we wrote. Hostname is logged for
       // diagnostics but is NOT part of the test — see the module header.
@@ -391,43 +445,63 @@ function addHistoryEntry(
 }
 
 /**
- * Read and parse the lock file. Returns null if missing or unparseable.
+ * Read the lock file and say which of four things is there (see
+ * {@link LockFileRead}). Never throws.
  */
-export function readLockFile(lockPath: string): LockFileContent | null {
+export function readLockFile(lockPath: string): LockFileRead {
+  let raw: string;
   try {
-    const raw = fs.readFileSync(lockPath, 'utf8');
-    const parsed = JSON.parse(raw);
-
-    // Basic shape validation
-    if (
-      typeof parsed.pid !== 'number' ||
-      typeof parsed.hostname !== 'string' ||
-      !Array.isArray(parsed.history)
-    ) {
-      moduleLogger.warn('Lock file has invalid structure, treating as corrupt', {
-        lockPath,
-      });
-      return null;
-    }
-
-    return parsed as LockFileContent;
+    raw = fs.readFileSync(lockPath, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return null;
+      return { status: 'absent' };
     }
-    moduleLogger.debug('Could not read lock file, treating as absent', {
-      lockPath,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
+    const reason = error instanceof Error ? error.message : String(error);
+    moduleLogger.debug('Lock file exists but could not be read', { lockPath, reason });
+    return { status: 'unreadable', reason };
   }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const reason = raw.length === 0
+      ? 'the file is empty'
+      : `not valid JSON (${error instanceof Error ? error.message : String(error)})`;
+    moduleLogger.debug('Lock file is not valid JSON', { lockPath, reason, bytes: raw.length });
+    return { status: 'corrupt', reason };
+  }
+
+  // Basic shape validation
+  const record = parsed as Partial<LockFileContent> | null;
+  if (
+    record === null ||
+    typeof record !== 'object' ||
+    typeof record.pid !== 'number' ||
+    typeof record.hostname !== 'string' ||
+    !Array.isArray(record.history)
+  ) {
+    moduleLogger.debug('Lock file is JSON but not a lock record', { lockPath });
+    return { status: 'corrupt', reason: 'valid JSON, but not a lock record' };
+  }
+
+  return { status: 'ok', content: record as LockFileContent };
 }
 
 /**
- * Write lock content atomically via tmp + rename.
+ * A temp name beside the lock that no other writer will pick. Two processes
+ * sharing one temp name could rename each other's half-written file into
+ * place, and a file at the lock path must always be a complete record.
+ */
+function tempPathFor(lockPath: string): string {
+  return `${lockPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+}
+
+/**
+ * Replace the lock file atomically via tmp + rename.
  */
 function writeLockFile(lockPath: string, content: LockFileContent): void {
-  const tmpPath = lockPath + '.tmp';
+  const tmpPath = tempPathFor(lockPath);
   try {
     fs.writeFileSync(tmpPath, JSON.stringify(content, null, 2) + '\n', 'utf8');
     fs.renameSync(tmpPath, lockPath);
@@ -440,6 +514,110 @@ function writeLockFile(lockPath: string, content: LockFileContent): void {
     }
     throw error;
   }
+}
+
+/** Write `data` to an open descriptor and push it to disk where the filesystem can. */
+function writeAndSync(fd: number, data: string): void {
+  fs.writeSync(fd, data, 0, 'utf8');
+  try {
+    fs.fsyncSync(fd);
+  } catch (error) {
+    // Not every filesystem can; nothing depends on it.
+    moduleLogger.debug('Could not fsync the instance lock record', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Create the lock file, failing if one exists, so that it is never visible
+ * half-written.
+ *
+ * The record goes to a temp file first and is then hard-linked into place.
+ * `link()` fails with EEXIST when a lock is already there — the same exclusion
+ * an `O_EXCL` open gives — but the name appears with the whole record behind
+ * it. An `O_EXCL` open followed by a write does not: a crash between the two
+ * leaves an empty file, which is how start-up used to wedge for good.
+ *
+ * @returns true if this process created the lock; false if a lock is there.
+ */
+function createLockFileExclusive(lockPath: string, content: LockFileContent): boolean {
+  const data = JSON.stringify(content, null, 2) + '\n';
+  const tmpPath = tempPathFor(lockPath);
+  try {
+    const fd = fs.openSync(tmpPath, 'wx');
+    try {
+      writeAndSync(fd, data);
+    } finally {
+      fs.closeSync(fd);
+    }
+
+    try {
+      fs.linkSync(tmpPath, lockPath);
+      moduleLogger.debug('Instance lock file linked into place', { lockPath });
+      return true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') {
+        moduleLogger.debug('Instance lock file already exists — not created', { lockPath });
+        return false;
+      }
+      // Any other failure, having just written a file in this directory, means
+      // the filesystem has no hard links (exFAT, some network mounts).
+      moduleLogger.debug('Could not hard-link the instance lock into place — falling back to an exclusive create', {
+        lockPath,
+        code,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  } finally {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup failure
+    }
+  }
+
+  return createLockFileWithoutHardLinks(lockPath, content, data);
+}
+
+/**
+ * Exclusive create for a filesystem without hard links. Still exclusive, but
+ * the file exists empty for an instant before the record lands in it, and a
+ * process reading it in that instant takes it for crash debris and claims it.
+ * So the create only counts if our record is what is there afterwards.
+ */
+function createLockFileWithoutHardLinks(
+  lockPath: string,
+  content: LockFileContent,
+  data: string
+): boolean {
+  let fd: number;
+  try {
+    fd = fs.openSync(
+      lockPath,
+      fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      moduleLogger.debug('Instance lock file already exists — not created', { lockPath });
+      return false;
+    }
+    throw error;
+  }
+  try {
+    writeAndSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  const read = readLockFile(lockPath);
+  const ours =
+    read.status === 'ok' &&
+    read.content.pid === content.pid &&
+    read.content.startedAt === content.startedAt;
+  moduleLogger.debug('Instance lock file created without hard links', { lockPath, ours });
+  return ours;
 }
 
 // ============================================================================
@@ -462,83 +640,6 @@ export function isPidAlive(pid: number): boolean {
     }
     return false; // ESRCH — no such process
   }
-}
-
-/**
- * Verify that a PID corresponds to a Quilltap/Node process, not an
- * unrelated process that reused the PID.
- *
- * Conservative: returns true (assume match) if verification is impossible.
- */
-export function verifyPidMatchesProcess(pid: number, expectedArgv0: string): boolean {
-  try {
-    const platform = process.platform;
-
-    if (platform === 'linux') {
-      // Linux: read /proc/<pid>/cmdline
-      try {
-        const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-        // cmdline uses null bytes as separators
-        const cmd = cmdline.split('\0')[0] || '';
-        return looksLikeNodeProcess(cmd, expectedArgv0);
-      } catch {
-        // /proc not available or permission denied — assume match
-        return true;
-      }
-    }
-
-    if (platform === 'darwin') {
-      // macOS: use ps command
-      try {
-        const output = execSync(`ps -p ${pid} -o comm=`, {
-          encoding: 'utf8',
-          timeout: 2000,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        }).trim();
-        return looksLikeNodeProcess(output, expectedArgv0);
-      } catch {
-        // ps failed — assume match
-        return true;
-      }
-    }
-
-    if (platform === 'win32') {
-      // Windows: use tasklist
-      try {
-        const output = execSync(`tasklist /FI "PID eq ${pid}" /NH`, {
-          encoding: 'utf8',
-          timeout: 2000,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        }).trim();
-        return looksLikeNodeProcess(output, expectedArgv0);
-      } catch {
-        return true;
-      }
-    }
-
-    // Unknown platform — assume match
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Heuristic: does a process command string look like it could be a
- * Node.js / Electron / Quilltap process?
- */
-function looksLikeNodeProcess(processCmd: string, expectedArgv0: string): boolean {
-  const lower = processCmd.toLowerCase();
-  const expectedLower = expectedArgv0.toLowerCase();
-
-  // Direct match
-  if (lower.includes(path.basename(expectedLower))) {
-    return true;
-  }
-
-  // Known Node.js / Electron process names
-  const knownNames = ['node', 'nodejs', 'electron', 'quilltap', 'next-server'];
-  return knownNames.some(name => lower.includes(name));
 }
 
 // ============================================================================
@@ -584,68 +685,269 @@ function claimStaleLock(lockPath: string, existing: LockFileContent, reason: str
 }
 
 /**
+ * Claim a lock file that is not a lock record. No live writer leaves one (see
+ * the module header), so it is what a crash or power loss left behind — and
+ * left alone it would refuse every start-up from then on. There is no history
+ * to preserve; the new record says what it replaced.
+ */
+function claimCorruptLock(lockPath: string, reason: string): void {
+  moduleLogger.warn('Instance lock file is corrupt — treating it as left by a crash and claiming it', {
+    lockPath,
+    reason,
+  });
+
+  let content = buildLockContent();
+  content = addHistoryEntry(content, 'stale-detected', `Lock file was corrupt: ${reason}`);
+  content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid}`);
+
+  writeLockFile(lockPath, content);
+  rememberLockOwner(content);
+  setActiveLockPath(lockPath);
+
+  moduleLogger.info('Instance lock acquired after claiming a corrupt lock file', {
+    lockPath,
+    pid: process.pid,
+  });
+  startLockHeartbeat(lockPath);
+}
+
+/**
+ * How long a lock file that is not a lock record must have sat untouched
+ * before it is taken for a crash's leftover. A current build publishes its
+ * record whole (temp file plus hard link), but two writers do not: the
+ * exclusive-create fallback on a filesystem without hard links, and any older
+ * build of the CLI. Both leave the file empty for an instant, and a server
+ * starting in that instant would claim a lock its writer is about to fill in.
+ * Nothing restarts within this long of losing power.
+ */
+const CORRUPT_LOCK_SETTLE_MS = 5_000;
+
+/** True when a corrupt lock file was written too recently to call abandoned. */
+function corruptLockMayStillBeWritten(lockPath: string): boolean {
+  try {
+    return Date.now() - fs.statSync(lockPath).mtimeMs < CORRUPT_LOCK_SETTLE_MS;
+  } catch {
+    // Gone, or not ours to stat: the claim below rewrites it either way.
+    return false;
+  }
+}
+
+/**
+ * Lock details to carry on an InstanceLockError when the lock file could not
+ * be read, so there is no record to report. Callers and the lock-conflict
+ * screen read `lockInfo` unconditionally; the error's message says what
+ * actually happened.
+ */
+function unreadableLockInfo(): LockFileContent {
+  const now = new Date().toISOString();
+  return {
+    pid: 0,
+    hostname: 'unknown (lock file could not be read)',
+    startedAt: now,
+    lastHeartbeat: now,
+    environment: 'local',
+    processTitle: '',
+    processArgv0: '',
+    history: [],
+  };
+}
+
+// ============================================================================
+// The liveness decision
+// ============================================================================
+
+/**
+ * What this process may do about a lock another record already holds:
+ * - `reentrant`: it is our own (same PID, same hostname) — take it again.
+ * - `held`: someone live has it — refuse.
+ * - `stale`: its holder is gone — claim it.
+ */
+export type LockClaimVerdict = 'reentrant' | 'held' | 'stale';
+
+/** Everything `decideLockClaim` needs to know about the world. */
+export interface LockClaimFacts {
+  /** The hostname this machine reports now. */
+  hostname: string;
+  /** The PID of the process asking. */
+  pid: number;
+  /**
+   * Whether the lock's PID is alive on this machine. Only consulted when the
+   * lock records our hostname; under any other name the PID may belong to
+   * another PID namespace and is not looked at.
+   */
+  pidAlive: boolean;
+  /** The time of asking, in epoch milliseconds. */
+  now: number;
+}
+
+export interface LockClaimDecision {
+  verdict: LockClaimVerdict;
+  /** Whether the lock records the hostname this machine reports now. */
+  sameHost: boolean;
+  /** Age of the lock's heartbeat; Infinity when it records none. */
+  heartbeatAgeMs: number;
+}
+
+/**
+ * Decide whether an existing lock record is held. Pure: this is the rule, and
+ * `acquireInstanceLock` only carries it out.
+ *
+ * - Same hostname: the PID decides. A dead PID is stale at once, whatever the
+ *   heartbeat says; an alive one is held, however old the heartbeat.
+ * - Different hostname: this does NOT establish a different machine — it is
+ *   equally likely to be this machine under a changed OS hostname (see the
+ *   module header), with a live sibling process holding the lock. We cannot
+ *   tell the two apart by name and cannot check PID liveness across a PID
+ *   namespace, so the heartbeat alone decides, in every environment: fresh
+ *   (under HEARTBEAT_FRESH_MS) is held, old or missing is stale.
+ *
+ * The CLI's copy of this rule is `assessLockRecord` in
+ * `packages/quilltap/lib/lock-helpers.js`; both run against
+ * `__tests__/unit/lib/database/instance-lock-verdicts.fixture.json`.
+ */
+export function decideLockClaim(
+  existing: LockFileContent,
+  facts: LockClaimFacts
+): LockClaimDecision {
+  const sameHost = existing.hostname === facts.hostname;
+  const heartbeatAgeMs = existing.lastHeartbeat
+    ? facts.now - new Date(existing.lastHeartbeat).getTime()
+    : Infinity;
+
+  let verdict: LockClaimVerdict;
+  if (sameHost && existing.pid === facts.pid) {
+    verdict = 'reentrant';
+  } else if (sameHost) {
+    verdict = facts.pidAlive ? 'held' : 'stale';
+  } else {
+    verdict = heartbeatAgeMs < HEARTBEAT_FRESH_MS ? 'held' : 'stale';
+  }
+
+  return { verdict, sameHost, heartbeatAgeMs };
+}
+
+/**
+ * How many times acquisition will re-read a lock that another process creates
+ * and removes underneath it before giving up.
+ */
+const MAX_ACQUIRE_ATTEMPTS = 3;
+
+/**
  * Acquire the instance lock for the current process.
  *
- * @throws {InstanceLockError} if another live process holds the lock
+ * @throws {InstanceLockError} if another live process holds the lock, or the
+ *   lock file is there but cannot be read
  */
 export function acquireInstanceLock(lockPath: string): void {
   // Forked job-runner children share the parent's lock; the parent holds it.
   if (process.env.QUILLTAP_JOB_CHILD === '1') return;
 
-  let existing = readLockFile(lockPath);
+  for (let attempt = 1; attempt <= MAX_ACQUIRE_ATTEMPTS; attempt++) {
+    const read = readLockFile(lockPath);
 
-  if (!existing) {
-    // No lock — try atomic creation with O_CREAT | O_EXCL to prevent race conditions.
-    // Only the first process to call openSync succeeds; others get EEXIST.
-    const content = buildLockContent();
-    const withHistory = addHistoryEntry(content, 'acquired', 'Clean acquisition — no prior lock');
-    const jsonData = JSON.stringify(withHistory, null, 2) + '\n';
-
-    try {
-      const fd = fs.openSync(
-        lockPath,
-        fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY
+    if (read.status === 'absent') {
+      // No lock — create it exclusively. Only one process's create succeeds.
+      const content = addHistoryEntry(
+        buildLockContent(),
+        'acquired',
+        'Clean acquisition — no prior lock'
       );
-      try {
-        fs.writeSync(fd, jsonData, 0, 'utf8');
-      } finally {
-        fs.closeSync(fd);
+
+      if (createLockFileExclusive(lockPath, content)) {
+        rememberLockOwner(content);
+        setActiveLockPath(lockPath);
+        moduleLogger.info('Instance lock acquired', {
+          lockPath,
+          pid: process.pid,
+          environment: content.environment,
+        });
+        startLockHeartbeat(lockPath);
+        return;
       }
 
-      rememberLockOwner(withHistory);
-      setActiveLockPath(lockPath);
-      moduleLogger.info('Instance lock acquired', {
+      // Another process created the lock between our read and our create.
+      // Read what it wrote and decide on that.
+      moduleLogger.debug('Instance lock appeared while it was being created — re-reading', {
         lockPath,
-        pid: process.pid,
-        environment: withHistory.environment,
+        attempt,
       });
-      startLockHeartbeat(lockPath);
-      return;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-        // Another process created the file between our read and our create attempt.
-        // Re-read and fall through to stale-check logic below.
-        existing = readLockFile(lockPath);
-        if (!existing) {
-          // File was created but is now gone or unreadable — retry acquisition
-          throw new Error(
-            `Instance lock file at ${lockPath} was transiently created by another process ` +
-            `but could not be read. Retry acquisition.`
-          );
-        }
-      } else {
-        throw error;
-      }
+      continue;
     }
+
+    if (read.status === 'unreadable') {
+      // Something is at the lock path and we cannot see what. It may be a live
+      // holder's lock, so it is not ours to claim.
+      moduleLogger.debug('Instance lock file is unreadable — refusing to acquire', {
+        lockPath,
+        reason: read.reason,
+      });
+      throw new InstanceLockError(
+        `The instance lock file at ${lockPath} could not be read (${read.reason}), ` +
+        `so Quilltap cannot tell whether another instance is using this database and will not open it. ` +
+        `Fix what is stopping the read (for a permissions error, make the file readable by this user) ` +
+        `and start again. If no other instance is running, the lock file can be removed.`,
+        unreadableLockInfo(),
+        lockPath
+      );
+    }
+
+    if (read.status === 'corrupt') {
+      if (corruptLockMayStillBeWritten(lockPath)) {
+        moduleLogger.debug('Instance lock file is incomplete and fresh — leaving it to its writer', {
+          lockPath,
+          reason: read.reason,
+        });
+        throw new InstanceLockError(
+          `The instance lock file at ${lockPath} is incomplete and was written moments ago, ` +
+          `so another Quilltap process may be creating it right now. Start again in a few seconds: ` +
+          `a file left behind by a crash is claimed once it has sat untouched for ` +
+          `${CORRUPT_LOCK_SETTLE_MS / 1000} seconds.`,
+          unreadableLockInfo(),
+          lockPath
+        );
+      }
+      claimCorruptLock(lockPath, read.reason);
+      return;
+    }
+
+    acquireOverExistingLock(lockPath, read.content);
+    return;
   }
 
-  // Lock exists — check if it's stale
-  const sameHost = existing.hostname === os.hostname();
-  const samePid = existing.pid === process.pid;
-  const pidAlive = sameHost && isPidAlive(existing.pid);
+  throw new Error(
+    `Instance lock file at ${lockPath} was created and removed by another process ` +
+    `${MAX_ACQUIRE_ATTEMPTS} times while this one tried to acquire it. Retry acquisition.`
+  );
+}
+
+/**
+ * Carry out `decideLockClaim` on a lock record that is already there: re-take
+ * our own, claim a stale one, or refuse a held one.
+ *
+ * @throws {InstanceLockError} if another live process holds the lock
+ */
+function acquireOverExistingLock(lockPath: string, existing: LockFileContent): void {
+  const hostname = os.hostname();
+  // The PID is only probed when the lock records our hostname; see LockClaimFacts.
+  const pidAlive = existing.hostname === hostname && isPidAlive(existing.pid);
+  const { verdict, sameHost, heartbeatAgeMs } = decideLockClaim(existing, {
+    hostname,
+    pid: process.pid,
+    pidAlive,
+    now: Date.now(),
+  });
+  moduleLogger.debug('Instance lock decision', {
+    lockPath,
+    verdict,
+    sameHost,
+    pidAlive,
+    heartbeatAgeMs,
+    lockPid: existing.pid,
+    lockHostname: existing.hostname,
+  });
 
   // Re-entrant: same PID on same host (HMR or repeated init)
-  if (sameHost && samePid) {
+  if (verdict === 'reentrant') {
     const updated = addHistoryEntry(existing, 'acquired', 'Re-entrant acquisition (same PID)');
     updated.startedAt = new Date().toISOString();
     updated.environment = detectEnvironmentType();
@@ -664,43 +966,13 @@ export function acquireInstanceLock(lockPath: string): void {
   }
 
   // Same host but PID is dead — definitively stale
-  if (sameHost && !pidAlive) {
+  if (verdict === 'stale' && sameHost) {
     claimStaleLock(lockPath, existing, `PID ${existing.pid} is no longer running`);
     return;
   }
 
-  // Different hostname. This does NOT establish that the lock belongs to a
-  // different machine: it is equally likely to be this same machine under a
-  // changed OS hostname (see the module header), in which case a live sibling
-  // process holds the lock and claiming it would corrupt the database — the
-  // exact outcome this module exists to prevent.
-  //
-  // Since we cannot tell the two cases apart by name, and cannot check PID
-  // liveness across a PID namespace, decide on the heartbeat alone:
-  // - Recent heartbeat (< HEARTBEAT_FRESH_MS) → someone live holds it, refuse
-  // - Stale or missing heartbeat → holder is gone, claim it
-  if (!sameHost) {
-    const heartbeatAgeMs = existing.lastHeartbeat
-      ? Date.now() - new Date(existing.lastHeartbeat).getTime()
-      : Infinity;
-
-    if (heartbeatAgeMs < HEARTBEAT_FRESH_MS) {
-      const envLabel = existing.environment === 'docker' ? 'Docker container'
-        : existing.environment === 'electron' ? 'Electron app'
-        : 'local server';
-
-      throw new InstanceLockError(
-        `Another Quilltap instance (${envLabel}, PID ${existing.pid} on ${existing.hostname}) ` +
-        `is already using this database (last heartbeat ${Math.round(heartbeatAgeMs / 1000)}s ago). ` +
-        `If no other instance is running, this machine's hostname may have changed ` +
-        `since the lock was taken (now: ${os.hostname()}); wait ` +
-        `${Math.ceil((HEARTBEAT_FRESH_MS - heartbeatAgeMs) / 1000)}s for the lock to go stale, ` +
-        `or use the lock override to force access.`,
-        existing,
-        lockPath
-      );
-    }
-
+  // Different hostname, heartbeat old or missing — the holder is gone.
+  if (verdict === 'stale') {
     claimStaleLock(
       lockPath,
       existing,
@@ -708,6 +980,26 @@ export function acquireInstanceLock(lockPath: string): void {
       `(last: ${existing.lastHeartbeat || 'never'}, age: ${Math.round(heartbeatAgeMs / 1000)}s)`
     );
     return;
+  }
+
+  // Held under a different hostname: a fresh heartbeat. Claiming it would
+  // corrupt the database of what may be a live sibling on this very machine —
+  // the exact outcome this module exists to prevent.
+  if (!sameHost) {
+    const envLabel = existing.environment === 'docker' ? 'Docker container'
+      : existing.environment === 'electron' ? 'Electron app'
+      : 'local server';
+
+    throw new InstanceLockError(
+      `Another Quilltap instance (${envLabel}, PID ${existing.pid} on ${existing.hostname}) ` +
+      `is already using this database (last heartbeat ${Math.round(heartbeatAgeMs / 1000)}s ago). ` +
+      `If no other instance is running, this machine's hostname may have changed ` +
+      `since the lock was taken (now: ${hostname}); wait ` +
+      `${Math.ceil((HEARTBEAT_FRESH_MS - heartbeatAgeMs) / 1000)}s for the lock to go stale, ` +
+      `or use the lock override to force access.`,
+      existing,
+      lockPath
+    );
   }
 
   // Lock is held by a live, different process on the same host
@@ -733,12 +1025,23 @@ export function releaseInstanceLock(lockPath: string): void {
 
   stopLockHeartbeat();
   try {
-    const existing = readLockFile(lockPath);
+    const read = readLockFile(lockPath);
 
-    if (!existing) {
+    if (read.status === 'absent') {
       moduleLogger.debug('No lock file to release', { lockPath });
       return;
     }
+
+    if (read.status !== 'ok') {
+      // We cannot show the file is ours, so it is not ours to delete.
+      moduleLogger.warn('Lock file could not be read as a lock record, skipping release', {
+        lockPath,
+        status: read.status,
+        reason: read.reason,
+      });
+      return;
+    }
+    const existing = read.content;
 
     if (!isStillOurLock(existing)) {
       moduleLogger.warn('Lock file not owned by this process, skipping release', {
@@ -793,99 +1096,4 @@ export function releaseActiveInstanceLock(): void {
     releaseInstanceLock(lockPath);
     setActiveLockPath(null);
   }
-}
-
-// ============================================================================
-// Manual Override
-// ============================================================================
-
-/**
- * Forcibly override the instance lock.
- *
- * Verifies that the PID in the lock file (if alive) actually corresponds
- * to a Node/Quilltap process before allowing the override. This prevents
- * accidentally killing an unrelated process that reused the PID.
- *
- * @throws {Error} if the lock's PID is alive but doesn't match a Quilltap process
- */
-export function overrideInstanceLock(lockPath: string): void {
-  const existing = readLockFile(lockPath);
-
-  if (!existing) {
-    // No lock to override — just acquire normally
-    acquireInstanceLock(lockPath);
-    return;
-  }
-
-  const sameHost = existing.hostname === os.hostname();
-  const pidAlive = sameHost && isPidAlive(existing.pid);
-
-  if (pidAlive) {
-    // Verify the PID actually belongs to a Quilltap-like process
-    const matches = verifyPidMatchesProcess(existing.pid, existing.processArgv0);
-
-    if (!matches) {
-      const updated = addHistoryEntry(
-        existing,
-        'override-rejected',
-        `PID ${existing.pid} is alive but does not match expected process — possible PID reuse`
-      );
-      writeLockFile(lockPath, updated);
-
-      throw new Error(
-        `Lock override rejected: PID ${existing.pid} is alive but does not appear to be a ` +
-        `Quilltap/Node process. The PID may have been reused by an unrelated process. ` +
-        `Verify manually before proceeding.`
-      );
-    }
-
-    moduleLogger.warn('Overriding instance lock with live process', {
-      lockPath,
-      overriddenPid: existing.pid,
-      overriddenEnvironment: existing.environment,
-    });
-  }
-
-  // Preserve history, override with our info
-  let content = { ...existing };
-  content = addHistoryEntry(
-    content,
-    'override',
-    `Manual override by PID ${process.pid}` +
-    (pidAlive ? ` (overriding live PID ${existing.pid})` : ` (PID ${existing.pid} was dead)`)
-  );
-
-  content.pid = process.pid;
-  content.hostname = os.hostname();
-  content.startedAt = new Date().toISOString();
-  content.environment = detectEnvironmentType();
-  content.processTitle = process.title;
-  content.processArgv0 = process.argv[0] || '';
-  applyListeningPort(content);
-
-  writeLockFile(lockPath, content);
-  rememberLockOwner(content);
-  setActiveLockPath(lockPath);
-
-  moduleLogger.info('Instance lock overridden', {
-    lockPath,
-    pid: process.pid,
-    previousPid: existing.pid,
-  });
-
-  // An overridden lock still needs a heartbeat: freshness is what tells other
-  // machines the holder is alive, so a silent lock reads as abandoned.
-  startLockHeartbeat(lockPath);
-}
-
-// ============================================================================
-// Query
-// ============================================================================
-
-/**
- * Get the current lock file info without modifying it.
- * Returns null if no lock file exists.
- */
-export function getInstanceLockInfo(lockPath: string): LockFileContent | null {
-  return readLockFile(lockPath);
 }

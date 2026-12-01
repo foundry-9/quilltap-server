@@ -42,6 +42,7 @@ import {
   readDocument,
   writeDocument,
   statDocument,
+  pathTaken,
   renameDocument,
   deleteDocument,
   sweepChatDocumentsAfterMove,
@@ -107,13 +108,15 @@ export async function handleMoveFile(
   }
 
   // Keep any chat's Document Mode pointer on the file, under the store name
-  // the rows were recorded with (never a caller's `self`, bug 256).
+  // the rows were recorded with (never a caller's `self`, bug 256) and by the
+  // canonical paths: a row holds the path the store holds, not the spelling
+  // this call happened to type.
   await sweepChatDocumentsAfterMove({
     scope,
     mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
     mountPointId: resolvedSource.mountPointId,
-    oldFilePath: input.path,
-    newFilePath: input.new_path,
+    oldFilePath: resolvedSource.relativePath,
+    newFilePath: resolvedDest.relativePath,
   }, { logFields: { chatId: context.chatId } });
 
   logger.info('Moved document', {
@@ -271,15 +274,20 @@ export async function handleCopyFile(
     return { success: false, error: `Source path is a folder, not a file: ${sourcePath}.` };
   }
 
-  // Refuse to overwrite — match doc_move_file semantics.
-  const destination = await statDocument(resolvedDest);
-  if (destination === 'folder') {
+  // Refuse to overwrite — match doc_move_file semantics. A folder gets its
+  // own answer; anything else that holds the path (a document, or an uploaded
+  // blob, which is no document) is the core's `pathTaken` to say.
+  if ((await statDocument(resolvedDest)) === 'folder') {
     return {
       success: false,
       error: `Destination path ${finalDestRel} resolves to a folder, not a file location.`,
     };
   }
-  if (destination === 'file') {
+  if (await pathTaken(resolvedDest)) {
+    logger.debug('doc_copy_file: destination taken', {
+      mountPointId: resolvedDest.mountPointId,
+      relativePath: resolvedDest.relativePath,
+    });
     return {
       success: false,
       error: `Destination already exists: ${finalDestRel}. Copy will not overwrite existing files; delete it first if you want to replace it.`,
@@ -596,12 +604,13 @@ export async function handleMoveFolder(
         resolvedSource.relativePath,
         resolvedDest.relativePath
       );
+      // By the canonical folder paths, as the file sweep above.
       await sweepChatDocumentsAfterFolderMove({
         scope,
         mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
         mountPointId: resolvedSource.mountPointId,
-        oldFolderPath: input.path,
-        newFolderPath: input.new_path,
+        oldFolderPath: resolvedSource.relativePath,
+        newFolderPath: resolvedDest.relativePath,
       }, { logFields: { chatId: context.chatId } });
       logger.info('Moved database folder', {
         from: input.path,
@@ -671,8 +680,8 @@ export async function handleMoveFolder(
     scope,
     mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
     mountPointId: resolvedSource.mountPointId,
-    oldFolderPath: input.path,
-    newFolderPath: input.new_path,
+    oldFolderPath: resolvedSource.relativePath,
+    newFolderPath: resolvedDest.relativePath,
   }, { logFields: { chatId: context.chatId } });
 
   logger.info('Moved folder', {

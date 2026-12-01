@@ -9,6 +9,11 @@
  * `doc_mount_*` anywhere else are how five copies of the delete drifted apart
  * (#189: chunks left answering search; #191: shared content destroyed).
  *
+ * The link rows themselves have a narrower fence still: only the links
+ * repository deletes from `doc_mount_file_links`. The cascade and the reaper
+ * both reach it through `removeMountLinksTx`, so no link can leave without its
+ * chunks going, its hard-link group being settled and its content collected.
+ *
  * Shipped migrations (`migrations/scripts/`) are history and exempt. So is the
  * CLI (`packages/quilltap/`): it cannot import the repositories, and its one
  * sweep (`sweepOrphanedMountFiles`, `maintenance run`) mirrors
@@ -20,9 +25,11 @@ import path from 'path'
 
 const ROOT = process.cwd()
 
+const LINKS_REPOSITORY = path.join('lib', 'database', 'repositories', 'doc-mount-file-links.repository.ts')
+
 /** The only files allowed to `DELETE FROM doc_mount_*`. */
 const ALLOWED = new Set([
-  path.join('lib', 'database', 'repositories', 'doc-mount-file-links.repository.ts'),
+  LINKS_REPOSITORY,
   path.join('lib', 'mount-index', 'delete-store-cascade.ts'),
   path.join('lib', 'mount-index', 'orphan-store-reaper.ts'),
 ])
@@ -31,6 +38,8 @@ const SCANNED_ROOTS = ['lib', 'app', 'scripts', 'migrations', 'plugins']
 const EXEMPT_DIRS = [path.join('migrations', 'scripts')]
 
 const RAW_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_/i
+/** A delete from the link table itself: the links repository's alone. */
+const RAW_LINK_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_file_links\b/i
 /** A doc-mount repository deleting from its own table by a constant name. */
 const RAW_DELETE_ANY = /DELETE\s+FROM\s/i
 
@@ -77,6 +86,14 @@ describe('mount-index delete chokepoint', () => {
       .map(f => path.relative(ROOT, f))
       .filter(rel => !ALLOWED.has(rel))
       .filter(rel => RAW_DELETE.test(code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
+    expect(offenders).toEqual([])
+  })
+
+  it('only the links repository deletes from doc_mount_file_links', () => {
+    const offenders = files
+      .map(f => path.relative(ROOT, f))
+      .filter(rel => rel !== LINKS_REPOSITORY)
+      .filter(rel => RAW_LINK_DELETE.test(code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
     expect(offenders).toEqual([])
   })
 

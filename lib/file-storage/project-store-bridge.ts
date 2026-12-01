@@ -1,16 +1,10 @@
 /**
  * Project Document Store Bridge
  *
- * When a project has a linked database-backed Scriptorium mount point
- * (established in the Stage 1 migration), writes that would normally land at
- * <filesDir>/{projectId}/... are redirected into that mount point's blob
- * table. The file's storageKey is recorded as:
- *
- *   mount-blob:{mountPointId}:{blobId}
- *
- * so downstream read / delete / exists paths can tell the two storage modes
- * apart. This is Stage 2 of the consolidation — Stage 1 migrated historical
- * bytes; Stage 2 stops new ones from hitting disk in the first place.
+ * A project's uploads go into the project's own database-backed document
+ * store as blobs (`store-blob.ts`), and the `files` row records the
+ * `mount-blob:` key that write returns. This module is the project half: which
+ * store is the project's, and where in it a file goes.
  *
  * Only database-backed mount points participate. Filesystem / obsidian stores
  * are ignored — those already manage their own disk layout and a redirect
@@ -21,20 +15,12 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming';
-import { storeMountFile } from '@/lib/mount-index/store-file';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
   UNSAFE_LEAF_CHARS,
   sanitizeLeafName,
 } from './bridge-path-helpers';
-
-import {
-  isMountBlobStorageKey,
-  parseMountBlobStorageKey,
-  buildMountBlobStorageKey,
-} from './mount-blob-key';
-
-export { isMountBlobStorageKey, parseMountBlobStorageKey, buildMountBlobStorageKey };
+import { writeStoreBlob, type StoredBlob } from './store-blob';
 
 interface ProjectStoreTarget {
   mountPointId: string;
@@ -84,29 +70,19 @@ interface WriteProjectFileInput {
   description?: string;
 }
 
-interface WriteProjectFileResult {
-  storageKey: string;
-  mountPointId: string;
-  blobId: string;
-  relativePath: string;
-  storedMimeType: string;
-  sizeBytes: number;
-  sha256: string;
-}
-
 /**
  * Write a file into the project's linked database-backed mount point.
  *
  * Bitmap images are transcoded to WebP (matching the HTTP blob upload path);
- * other MIME types are stored as-is. A doc_mount_files mirror row is created
- * so the Scriptorium UI lists the file in the project's store.
+ * other MIME types are stored as-is. The file is listed in the project's
+ * store, and its text is indexed so the doc tools and search can read it.
  *
  * Throws if the project has no linked database-backed store — callers should
  * check getProjectDocumentStore() first when a disk fallback is desired.
  */
 export async function writeProjectFileToMountStore(
   input: WriteProjectFileInput
-): Promise<WriteProjectFileResult> {
+): Promise<StoredBlob> {
   const target = await getProjectDocumentStore(input.projectId);
   if (!target) {
     throw new Error(
@@ -117,85 +93,16 @@ export async function writeProjectFileToMountStore(
   const safeName = sanitizeLeafName(input.filename);
   const folderDir = normaliseFolderDir(input.folderPath);
 
-  // Build the desired path (pre-transcode extension; storeMountFile will
-  // normalise the extension and bump collisions via unique-suffix).
-  const desiredPath = folderDir ? `${folderDir}/${safeName}` : safeName;
-
-  const result = await storeMountFile({
+  return writeStoreBlob({
     mountPointId: target.mountPointId,
-    relativePath: desiredPath,
-    data: input.content,
-    originalMimeType: input.contentType,
+    relativePath: folderDir ? `${folderDir}/${safeName}` : safeName,
+    content: input.content,
+    contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
-    collisionStrategy: 'unique-suffix',
-    // Stays a blob so the `files` row can address it by `mount-blob:` key,
-    // but its text is extracted and indexed so doc_read_file, doc_grep and
-    // search can read an uploaded .md / .txt / .json / PDF / DOCX (bug 260).
-    treatNativeTextAsDocument: false,
-    transcodeImages: true,
-    extractText: true,
-    enqueueEmbedding: true,
-    assetStorage: 'database',
+    collision: 'unique-suffix',
+    indexText: true,
   });
-
-  return {
-    storageKey: buildMountBlobStorageKey(result.mountPointId, result.blobId!),
-    mountPointId: result.mountPointId,
-    blobId: result.blobId!,
-    relativePath: result.relativePath,
-    storedMimeType: result.storedMimeType,
-    sizeBytes: result.sizeBytes,
-    sha256: result.sha256,
-  };
-}
-
-/**
- * Read the bytes for a mount-blob storageKey. Returns null if the key is
- * malformed or the blob no longer exists.
- */
-export async function readMountBlob(storageKey: string): Promise<Buffer | null> {
-  const parsed = parseMountBlobStorageKey(storageKey);
-  if (!parsed) return null;
-  const repos = getRepositories();
-  return repos.docMountBlobs.readData(parsed.blobId);
-}
-
-/**
- * True when the blob for a mount-blob storageKey exists.
- */
-export async function mountBlobExists(storageKey: string): Promise<boolean> {
-  const parsed = parseMountBlobStorageKey(storageKey);
-  if (!parsed) return false;
-  const repos = getRepositories();
-  const metadata = await repos.docMountBlobs.findById(parsed.blobId);
-  return !!metadata;
-}
-
-/**
- * Delete the link associated with a mount-blob storageKey. If this was the
- * last link to the underlying file, GC drops the file row and cascades to
- * doc_mount_blobs. No-op when the key is malformed or the blob has already
- * been removed.
- */
-export async function deleteMountBlob(storageKey: string): Promise<void> {
-  const parsed = parseMountBlobStorageKey(storageKey);
-  if (!parsed) return;
-  const repos = getRepositories();
-
-  const blob = await repos.docMountBlobs.findById(parsed.blobId);
-  if (!blob) return;
-
-  // Find every link to this blob's file and drop them with GC. Most blobs
-  // have exactly one link today, but a future hard-linked blob may have
-  // many — we delete them all here because the storageKey was the
-  // user-visible handle for "the file." Callers wanting per-link delete
-  // should call deleteWithGC directly.
-  const links = await repos.docMountFileLinks.findByFileId(blob.fileId);
-  for (const link of links) {
-    await repos.docMountFileLinks.deleteWithGC(link.id);
-    repos.docMountPoints.refreshStats(link.mountPointId).catch(() => { /* best-effort */ });
-  }
 }
 
 // ============================================================================

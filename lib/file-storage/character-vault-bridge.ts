@@ -11,9 +11,9 @@
  *
  * so existing `FileStorageManager.downloadFile`/`fileExists`/`deleteFile`
  * call sites resolve the bytes without any change. The mount-blob helpers
- * (`isMountBlobStorageKey`, `readMountBlob`, etc.) live in `project-store-bridge.ts`
- * and are mount-point-agnostic — they work for any database-backed mount
- * regardless of storeType.
+ * (`readMountBlob`, `mountBlobExists`, `deleteMountBlob`) live in
+ * `store-blob.ts` and are mount-point-agnostic — they work for any
+ * database-backed mount regardless of storeType.
  *
  * Layout inside the vault:
  *
@@ -38,9 +38,9 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { transcodeToWebP } from '@/lib/mount-index/blob-transcode';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
-import { storeMountFile } from '@/lib/mount-index/store-file';
-import { buildMountBlobStorageKey } from './project-store-bridge';
+import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
+import { writeStoreBlob, type StoredBlob } from './store-blob';
 
 interface CharacterVaultTarget {
   mountPointId: string;
@@ -95,22 +95,6 @@ interface WriteAvatarInput {
   description?: string;
 }
 
-interface WriteAvatarResult {
-  storageKey: string;
-  mountPointId: string;
-  blobId: string;
-  /**
-   * `doc_mount_file_links.id` of the freshly-written link. Post-Phase-3
-   * this is what `character.defaultImageId` / `avatarOverrides[].imageId`
-   * should be set to instead of a legacy `files.id`.
-   */
-  linkId: string;
-  relativePath: string;
-  storedMimeType: string;
-  sizeBytes: number;
-  sha256: string;
-}
-
 /**
  * Write an avatar into the character's vault. Caller must have verified that
  * a vault exists via `getCharacterVaultStore()`; this throws otherwise.
@@ -125,7 +109,7 @@ interface WriteAvatarResult {
  */
 export async function writeCharacterAvatarToVault(
   input: WriteAvatarInput
-): Promise<WriteAvatarResult> {
+): Promise<StoredBlob> {
   // In the forked job child the DB connection is readonly and writes are
   // buffered (no read-your-writes). The `linkBlobContent` insert below returns
   // a server-generated `blobId`/`linkId` (deduped by sha, so it may reference a
@@ -135,7 +119,7 @@ export async function writeCharacterAvatarToVault(
   // real result. Mirrors `FileStorageManager.uploadFile`.
   if (process.env.QUILLTAP_JOB_CHILD === '1') {
     const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
-    return callHost<WriteAvatarResult>('writeCharacterAvatarToVault', input);
+    return callHost<StoredBlob>('writeCharacterAvatarToVault', input);
   }
 
   const target = await getCharacterVaultStore(input.characterId);
@@ -146,14 +130,12 @@ export async function writeCharacterAvatarToVault(
   }
 
   // -------------------------------------------------------------------------
-  // `kind: 'main'` — overwrite the canonical main avatar in place.
+  // `kind: 'main'` — replace the canonical main avatar.
   //
-  // This path is intentionally NOT routed through storeMountFile because it
-  // requires a deleteWithGC of the existing link (which cascades to the blob
-  // row when it was the last reference) before writing the replacement.
-  // storeMountFile's 'overwrite' strategy calls deleteAtDest, which is
-  // filesystem-only and does not perform blob GC. Leaving this path as-is
-  // preserves the exact delete-then-insert semantics.
+  // Not routed through the shared blob write: its `overwrite` re-points the
+  // link that is already at the path and so keeps that link's id, where this
+  // path removes the old link and mints a new one. The returned `linkId` is
+  // what callers record as the character's image, so a new avatar is a new id.
   // -------------------------------------------------------------------------
   if (input.kind === 'main') {
     const repos = getRepositories();
@@ -203,38 +185,16 @@ export async function writeCharacterAvatarToVault(
     };
   }
 
-  // -------------------------------------------------------------------------
-  // `kind: 'history'` — append a new blob with unique-suffix collision bumping.
-  //
-  // This path maps cleanly to storeMountFile (sanitize + unique-suffix +
-  // transcode + linkBlobContent), so it is delegated to the pipeline.
-  // -------------------------------------------------------------------------
+  // `kind: 'history'` — a new blob under `images/history/`, bumped to a free
+  // name when the filename is taken.
   const safeName = sanitizeLeafName(input.filename);
-  const desiredPath = `${HISTORY_FOLDER}/${safeName}`;
-
-  const result = await storeMountFile({
+  return writeStoreBlob({
     mountPointId: target.mountPointId,
-    relativePath: desiredPath,
-    data: input.content,
-    originalMimeType: input.contentType,
+    relativePath: `${HISTORY_FOLDER}/${safeName}`,
+    content: input.content,
+    contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
-    collisionStrategy: 'unique-suffix',
-    treatNativeTextAsDocument: false,
-    transcodeImages: true,
-    extractText: false,
-    enqueueEmbedding: false,
-    assetStorage: 'database',
+    collision: 'unique-suffix',
   });
-
-  return {
-    storageKey: buildMountBlobStorageKey(result.mountPointId, result.blobId!),
-    mountPointId: result.mountPointId,
-    blobId: result.blobId!,
-    linkId: result.linkId!,
-    relativePath: result.relativePath,
-    storedMimeType: result.storedMimeType,
-    sizeBytes: result.sizeBytes,
-    sha256: result.sha256,
-  };
 }

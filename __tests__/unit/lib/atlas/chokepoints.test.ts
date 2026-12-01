@@ -6,21 +6,25 @@
  * code, and no Atlas in avatars.
  */
 
-import { execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
 import path from 'path'
 
 const ROOT = path.resolve(__dirname, '../../../..')
 
+// No shell: a pattern may hold a backtick or a quote, and a shell that chokes
+// on one would make the fence pass with nothing searched. `git grep` exits 1
+// when nothing matches; any other failure is the test's to report.
 function grep(pattern: string, dirs: string[]): string[] {
   try {
-    const out = execSync(
-      `git grep --untracked -lE ${JSON.stringify(pattern)} -- ${dirs.map((d) => `'${d}'`).join(' ')}`,
-      { cwd: ROOT, encoding: 'utf8' },
-    )
+    const out = execFileSync('git', ['grep', '--untracked', '-lE', pattern, '--', ...dirs], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    })
     return out.split('\n').filter(Boolean)
-  } catch {
-    return []
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return []
+    throw error
   }
 }
 

@@ -425,6 +425,29 @@ export async function managedFieldNoteFor(
 }
 
 /**
+ * The index row whose policy governs a resolved path: the one at the path as
+ * given, and failing that the one at the path as the disk spells it
+ * (`ResolvedPath.diskRelativePath`). The second look is what stops a file in a
+ * folder-backed store from being opened under a spelling its policy row is
+ * not filed under.
+ */
+async function policyLinkFor(resolved: ResolvedPath) {
+  if (!resolved.mountPointId) return null;
+  const links = getRepositories().docMountFileLinks;
+  const link = await links.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  if (link || !resolved.diskRelativePath) return link;
+  const onDisk = await links.findByMountPointAndPath(resolved.mountPointId, resolved.diskRelativePath);
+  if (onDisk) {
+    logger.debug('Policy looked up under the disk spelling of a path', {
+      mountPointId: resolved.mountPointId,
+      typed: resolved.relativePath,
+      onDisk: resolved.diskRelativePath,
+    });
+  }
+  return onDisk;
+}
+
+/**
  * Throw a not-found-style PathResolutionError when the acting character may not
  * read the resolved document (`character_read:false`). No-op for the operator,
  * for non-mount scopes (project-legacy / general have no policy row), and for
@@ -437,11 +460,7 @@ export async function assertCharacterMayRead(
   if (context.operatorOverride === true) return;
   assertOwnVaultFileOpen(resolved, context);
   if (!resolved.mountPointId) return;
-  const repos = getRepositories();
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(
-    resolved.mountPointId,
-    resolved.relativePath
-  );
+  const link = await policyLinkFor(resolved);
   if (link && link.allowCharacterRead === false) {
     logger.info('Blocked character read of character_read:false document', {
       mountPointId: resolved.mountPointId,
@@ -473,11 +492,7 @@ export async function assertCharacterMayWrite(
   await assertPeerVaultCoreClosedToWrites(resolved, context);
   await assertNotOwnerOverlayFile(resolved, context);
   if (!resolved.mountPointId) return;
-  const repos = getRepositories();
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(
-    resolved.mountPointId,
-    resolved.relativePath
-  );
+  const link = await policyLinkFor(resolved);
   if (!link) return; // creating a new file — no policy row to honour yet
   if (link.allowCharacterRead === false) {
     logger.info('Blocked character write of character_read:false document (reported as not-found)', {
@@ -541,9 +556,14 @@ export async function assertFolderHasNoWriteProtectedDescendants(
   // "Notes" doesn't match "Notes-archive/x.md".
   const folder = resolved.relativePath.replace(/\\/g, '/').replace(/\/+$/, '');
   const prefix = folder === '' ? '' : `${folder.toLowerCase()}/`;
+  // The folder as the disk spells it, when that is another spelling: the
+  // index files its documents under that one.
+  const diskFolder = resolved.diskRelativePath?.replace(/\/+$/, '');
+  const diskPrefix = diskFolder ? `${diskFolder.toLowerCase()}/` : null;
   for (const link of links) {
     const rel = link.relativePath.toLowerCase();
-    const inFolder = prefix === '' ? true : rel.startsWith(prefix);
+    const inFolder =
+      prefix === '' ? true : rel.startsWith(prefix) || (diskPrefix !== null && rel.startsWith(diskPrefix));
     if (!inFolder) continue;
     if (link.allowCharacterWrite === false || link.allowCharacterRead === false) {
       logger.info('Blocked folder operation over a protected document', {

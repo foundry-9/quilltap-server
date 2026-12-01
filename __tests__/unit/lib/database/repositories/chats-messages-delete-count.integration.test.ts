@@ -124,7 +124,6 @@ beforeEach(async () => {
     update: async () => null,
     getCollection: async () => chatCollection as never,
     getMessagesCollection: async () => messagesCollection as never,
-    isSQLiteBackend: () => true,
     generateId: () => PRESENT,
     getCurrentTimestamp: () => NOW,
   } as unknown as ChatOpsContext;

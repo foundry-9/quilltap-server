@@ -44,6 +44,10 @@ import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { readDocument, writeDocument } from '@/lib/documents/core';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
+// Imported from the module, not the barrel: the canonical-path rule is the
+// resolver's own, and the handler tests that mock the barrel must still get it.
+import { canonicaliseDocEditPath, PathResolutionError } from '@/lib/doc-edit/path-resolver';
+import { resolveInside, isPathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { compileSafeRegex } from '@/lib/utils/safe-regex';
 import { resolveGroupMountPointIdsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
 import {
@@ -700,12 +704,9 @@ export async function handleGrep(
     baseDir: string,
     displayPrefix: string,
     mountPointName?: string,
-    folder?: string,
     makeUri?: (relPath: string) => string,
     isBlocked?: (relativePath: string) => boolean
   ): Promise<void> => {
-    const startDir = folder ? path.join(baseDir, folder) : baseDir;
-
     try {
       const walkRecursive = async (dir: string): Promise<void> => {
         if (matches.length >= maxResults) return;
@@ -730,7 +731,7 @@ export async function handleGrep(
         }
       };
 
-      await walkRecursive(startDir);
+      await walkRecursive(baseDir);
     } catch {
     }
   };
@@ -849,7 +850,7 @@ export async function handleGrep(
         }
         continue;
       }
-      await walkAndSearch(mp.basePath, '', mp.name, undefined, makeUri, isBlocked);
+      await walkAndSearch(mp.basePath, '', mp.name, makeUri, isBlocked);
     }
   }
 
@@ -937,6 +938,16 @@ export async function handleListFiles(
       folder: parts.path !== '' ? parts.path : rawInput.folder,
     };
   }
+
+  // The folder is a doc-tool path like any other: canonical before any branch
+  // below matches it against the index, the core guard or a directory, with
+  // an absolute path or a `..` segment refused (a PathResolutionError, which
+  // the dispatcher reports). The store root (`''`) is no folder at all.
+  let folder: string | undefined;
+  if (input.folder !== undefined && input.folder !== null) {
+    folder = canonicaliseDocEditPath(input.folder, { allowRoot: true, scope: 'listing' }) || undefined;
+    logger.debug('doc_list_files: listing a folder', { typed: input.folder, folder: folder ?? '' });
+  }
   const uriResolver = await buildDocStoreUriResolver();
 
   const files: DocFileInfo[] = [];
@@ -953,12 +964,30 @@ export async function handleListFiles(
     baseDir: string,
     scope: DocFileInfo['scope'],
     mountPointName?: string,
-    folder?: string,
     makeUri?: (relPath: string) => string,
     isBlocked?: (relativePath: string) => boolean,
     isHiddenEntry?: (relativePath: string, kind: 'file' | 'folder') => boolean
   ): Promise<void> => {
-    const startDir = folder ? path.join(baseDir, folder) : baseDir;
+    // The walk starts at the base or at the folder inside it — placed there by
+    // the containment rule, symlinks resolved, never by joining the two.
+    let startDir = baseDir;
+    if (folder) {
+      try {
+        startDir = await resolveInside(baseDir, folder, { realpath: true });
+      } catch (error) {
+        if (!isPathOutsideBaseError(error)) throw error;
+        logger.warn('doc_list_files: refused a folder outside its base directory', {
+          scope,
+          mountPoint: mountPointName,
+          folder,
+          reason: error.reason,
+        });
+        throw new PathResolutionError(
+          `The folder "${folder}" is not inside ${mountPointName ? `the document store "${mountPointName}"` : `the ${scope} files`}; nothing was listed.`,
+          'TRAVERSAL_ATTEMPT'
+        );
+      }
+    }
 
     try {
       const walkRecursive = async (dir: string): Promise<void> => {
@@ -1061,17 +1090,17 @@ export async function handleListFiles(
       // The core of an opaque character's own vault: root files, core folders
       // and their contents are left out of the listing entirely.
       const isOwnVaultCore = ownVaultEntryFilter(mp);
-      if (mp.ownVaultGuarded && input.folder && isOwnVaultCore(input.folder, 'folder')) {
+      if (mp.ownVaultGuarded && folder && isOwnVaultCore(folder, 'folder')) {
         logger.debug('doc_list_files: skipped a core folder of the own vault', {
           mountPointId: mp.id,
-          folder: input.folder,
+          folder,
         });
         continue;
       }
       const makeUri = (relPath: string) => uriResolver.uriForMount(mp.name, mp.id, relPath);
       if (mp.mountType === 'database') {
         // Bytes live in doc_mount_documents; list from the mirror doc_mount_files rows.
-        const dbEntries = await listDatabaseFiles(mp.id, input.folder ? { folder: input.folder } : {});
+        const dbEntries = await listDatabaseFiles(mp.id, folder ? { folder } : {});
         for (const entry of dbEntries) {
           if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
           if (entry.kind !== 'folder' && isBlocked && isBlocked(entry.relativePath)) continue;
@@ -1088,7 +1117,7 @@ export async function handleListFiles(
         }
         continue;
       }
-      await collectFiles(mp.basePath, mpScope, mp.name, input.folder, makeUri, isBlocked, isOwnVaultCore);
+      await collectFiles(mp.basePath, mpScope, mp.name, makeUri, isBlocked, isOwnVaultCore);
     }
   }
 
@@ -1120,7 +1149,7 @@ export async function handleListFiles(
         if (officialMount.mountType === 'database') {
           const dbEntries = await listDatabaseFiles(
             officialMount.id,
-            input.folder ? { folder: input.folder } : {}
+            folder ? { folder } : {}
           );
           for (const entry of dbEntries) {
             if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
@@ -1136,13 +1165,13 @@ export async function handleListFiles(
             });
           }
         } else if (officialMount.basePath) {
-          await collectFiles(officialMount.basePath, 'project', officialMount.name, input.folder, makeProjectUri, isProjectBlocked);
+          await collectFiles(officialMount.basePath, 'project', officialMount.name, makeProjectUri, isProjectBlocked);
         }
       }
     } else {
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
-      await collectFiles(projectDir, 'project', undefined, input.folder, (relPath) =>
+      await collectFiles(projectDir, 'project', undefined, (relPath) =>
         uriResolver.uriForScope('project', relPath)
       );
     }
@@ -1152,7 +1181,7 @@ export async function handleListFiles(
   if (shouldIncludeGeneral) {
     const { getFilesDir } = await import('@/lib/paths');
     const generalDir = path.join(getFilesDir(), '_general');
-    await collectFiles(generalDir, 'general', undefined, input.folder, (relPath) =>
+    await collectFiles(generalDir, 'general', undefined, (relPath) =>
       uriResolver.uriForScope('general', relPath)
     );
   }

@@ -18,13 +18,8 @@ import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
+import { sqlInList } from '../backends/sqlite/in-list';
 
-/**
- * The usage/latency/failure projection shared by every per-group roll-up:
- * token sums out of the `usage` JSON, the measured-latency average with its
- * denominator, and the failure count. Column aliases are the row-type field
- * names ({@link LLMLogTypeStatsRow} / {@link LLMLogProfileStatsRow}).
- */
 /**
  * Columns stored brotli-compressed (`lib/database/text-compression.ts`).
  *
@@ -41,6 +36,12 @@ import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
  */
 const LLM_LOG_COMPRESSED_COLUMNS = ['request', 'response'];
 
+/**
+ * The usage/latency/failure projection shared by every per-group roll-up:
+ * token sums out of the `usage` JSON, the measured-latency average with its
+ * denominator, and the failure count. Column aliases are the row-type field
+ * names ({@link LLMLogTypeStatsRow} / {@link LLMLogProfileStatsRow}).
+ */
 const USAGE_AGGREGATE_COLUMNS = `
          COALESCE(SUM(json_extract("usage", '$.promptTokens')), 0)     AS promptTokens,
          COALESCE(SUM(json_extract("usage", '$.completionTokens')), 0) AS completionTokens,
@@ -68,17 +69,23 @@ function profileKey(groupBy: ProfileGroupBy): { keyExpr: string; notNullClause: 
 }
 
 /**
- * LLM Logs Repository
- * Implements CRUD operations and advanced queries for LLM logs.
- * Extends AbstractDedicatedDbRepository (over AbstractBaseRepository, not the
- * user-owned base) since LLMLog schema uses Date type for timestamps.
+ * The listings that page in SQL; `countByScope` totals the same rows.
+ * `chat` is the logs written with that `chatId`; `character` those written
+ * with that `characterId`.
  */
-/** The three listings that page in SQL; `countByScope` totals the same rows. */
 export type LLMLogListScope =
   | { kind: 'recent' }
   | { kind: 'standalone' }
-  | { kind: 'type'; type: LLMLogType };
+  | { kind: 'type'; type: LLMLogType }
+  | { kind: 'chat'; chatId: string }
+  | { kind: 'character'; characterId: string };
 
+/**
+ * LLM Logs Repository
+ * Implements CRUD operations and advanced queries for LLM logs.
+ * Extends AbstractDedicatedDbRepository (over AbstractBaseRepository, not the
+ * user-owned base).
+ */
 export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   constructor() {
     super('llm_logs', LLMLogSchema, {
@@ -139,27 +146,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Find logs by chat ID (for title generation, context compression)
-   * @param chatId The chat ID
-   * @returns Promise<LLMLog[]> Array of logs associated with the chat
-   */
-  async findByChatId(chatId: string): Promise<LLMLog[]> {
-    return this.safeQuery(
-      async () => {
-        const options: QueryOptions = {
-          sort: { createdAt: -1 },
-        };
-
-        const logs = await this.findByFilter({ chatId }, options);
-        return logs;
-      },
-      'Error finding LLM logs by chat ID',
-      { chatId },
-      []
-    );
-  }
-
-  /**
    * Find all logs associated with a chat - both direct chatId matches and
    * logs linked via messageIds belonging to the chat.
    * Used by the LLM Inspector panel to show all activity for a chat.
@@ -193,27 +179,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Find logs by character ID (for character wizard operations)
-   * @param characterId The character ID
-   * @returns Promise<LLMLog[]> Array of logs associated with the character
-   */
-  async findByCharacterId(characterId: string): Promise<LLMLog[]> {
-    return this.safeQuery(
-      async () => {
-        const options: QueryOptions = {
-          sort: { createdAt: -1 },
-        };
-
-        const logs = await this.findByFilter({ characterId }, options);
-        return logs;
-      },
-      'Error finding LLM logs by character ID',
-      { characterId },
-      []
-    );
-  }
-
-  /**
    * The filter behind each paged listing. One builder, so a page and its
    * total can never disagree about which rows they count (#167).
    */
@@ -228,18 +193,22 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         };
       case 'type':
         return { userId, type: scope.type };
+      case 'chat':
+        return { userId, chatId: scope.chatId };
+      case 'character':
+        return { userId, characterId: scope.characterId };
       case 'recent':
         return { userId };
     }
   }
 
   /** One page of a listing, newest first, paged in SQL. */
-  private async findPage(
+  async findPage(
     userId: string,
     scope: LLMLogListScope,
     limit: number,
-    offset: number,
-    errorMessage: string
+    offset: number = 0,
+    errorMessage: string = 'Error finding a page of LLM logs'
   ): Promise<LLMLog[]> {
     return this.safeQuery(
       async () => {
@@ -248,7 +217,9 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
           limit,
           ...(offset > 0 ? { skip: offset } : {}),
         };
-        return this.findByFilter(this.scopeFilter(userId, scope), options);
+        const logs = await this.findByFilter(this.scopeFilter(userId, scope), options);
+        logger.debug('LLM log page read', { scope: scope.kind, limit, offset, rows: logs.length });
+        return logs;
       },
       errorMessage,
       { userId, scope: scope.kind, limit, offset },
@@ -422,24 +393,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       },
       'Error counting LLM logs for user',
       { userId },
-      0
-    );
-  }
-
-  /**
-   * Count logs by type for a user
-   * @param userId The user ID
-   * @param type The log type
-   * @returns Promise<number> Number of logs of the specified type
-   */
-  async countByType(userId: string, type: LLMLogType): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.count({ userId, type });
-        return count;
-      },
-      'Error counting LLM logs by type',
-      { userId, type },
       0
     );
   }
@@ -679,54 +632,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     );
   }
 
-  /**
-   * Delete logs by message ID
-   * @param messageId The message ID
-   * @returns Promise<number> Number of logs deleted
-   */
-  async deleteByMessageId(messageId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.deleteMany({ messageId });
-        return count;
-      },
-      'Error deleting LLM logs by message ID',
-      { messageId }
-    );
-  }
-
-  /**
-   * Delete logs by chat ID
-   * @param chatId The chat ID
-   * @returns Promise<number> Number of logs deleted
-   */
-  async deleteByChatId(chatId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.deleteMany({ chatId });
-        return count;
-      },
-      'Error deleting LLM logs by chat ID',
-      { chatId }
-    );
-  }
-
-  /**
-   * Delete logs by character ID
-   * @param characterId The character ID
-   * @returns Promise<number> Number of logs deleted
-   */
-  async deleteByCharacterId(characterId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.deleteMany({ characterId });
-        return count;
-      },
-      'Error deleting LLM logs by character ID',
-      { characterId }
-    );
-  }
-
   // ==========================================================================
   // Aggregates (The Almanack)
   // ==========================================================================
@@ -741,45 +646,45 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   // NOT `manager.rawQuery`, which addresses the main database.
 
   /**
-   * Run a read-only aggregate against the LLM logs database.
-   *
-   * Returns `fallback` when the DB is degraded/uninitialized or the query
-   * throws — a diagnostic report must never fail because its own source of
-   * numbers is unavailable.
+   * Run a read-only aggregate against the LLM logs database, through
+   * {@link withRawDb}: `fallback` when the DB is degraded, uninitialized or
+   * the query throws — a diagnostic report must never fail because its own
+   * source of numbers is unavailable.
    */
   private aggregate<R>(
     sql: string,
     params: unknown[],
     context: string,
     fallback: R[],
-  ): R[] {
-    if (isLLMLogsDegraded()) {
-      return fallback;
-    }
-    const db = getRawLLMLogsDatabase();
-    if (!db) {
-      return fallback;
-    }
-    try {
-      return db.prepare(sql).all(...(params as never[])) as R[];
-    } catch (error) {
-      logger.warn('LLM logs aggregate query failed', {
-        context,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return fallback;
-    }
+  ): Promise<R[]> {
+    return this.withRawDb(
+      fallback,
+      (db) => db.prepare(sql).all(...(params as never[])) as R[],
+      'LLM logs aggregate query failed',
+      { context },
+    );
   }
 
-  /** Does the table carry the 4.9 profile-attribution columns yet? */
+  /**
+   * Does the table carry the 4.9 profile-attribution columns yet?
+   *
+   * Synchronous, so it reads the raw connection itself rather than through
+   * {@link aggregate}: its caller (the Almanack) branches on the answer
+   * without awaiting. False while the logs database is unavailable.
+   */
   hasProfileAttributionColumns(): boolean {
-    const rows = this.aggregate<{ name: string }>(
-      `PRAGMA table_info("llm_logs")`,
-      [],
-      'llm-logs.hasProfileAttributionColumns',
-      [],
-    );
-    return rows.some(r => r.name === 'connectionProfileId');
+    if (isLLMLogsDegraded()) return false;
+    const db = getRawLLMLogsDatabase();
+    if (!db) return false;
+    try {
+      const rows = db.prepare(`PRAGMA table_info("llm_logs")`).all() as Array<{ name: string }>;
+      return rows.some(r => r.name === 'connectionProfileId');
+    } catch (error) {
+      logger.warn('LLM logs column check failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    }
   }
 
   /**
@@ -799,8 +704,8 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     limit: number,
   ): Promise<NativeToolSampleRow[]> {
     if (profileIds.length === 0) return [];
-    const placeholders = profileIds.map(() => '?').join(', ');
-    const rows = this.aggregate<{
+    const profileList = sqlInList(profileIds);
+    const rows = await this.aggregate<{
       toolCount: number | null;
       toolCalls: string | null;
       finishReason: string | null;
@@ -810,7 +715,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       `WITH recent AS MATERIALIZED (
          SELECT "request", "response", "createdAt"
          FROM "llm_logs"
-         WHERE "connectionProfileId" IN (${placeholders})
+         WHERE "connectionProfileId" IN ${profileList.sql}
          ORDER BY "createdAt" DESC
          LIMIT ?
        ),
@@ -832,7 +737,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
               json_extract(response, '$.error')        AS error,
               json_extract(response, '$.content')      AS content
        FROM native`,
-      [...profileIds, NATIVE_TOOL_SCAN_ROWS, limit],
+      [...profileList.params, NATIVE_TOOL_SCAN_ROWS, limit],
       'llm-logs.findRecentNativeToolSamples',
       [],
     );
@@ -892,10 +797,9 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     const types: readonly LLMLogType[] = options.type === undefined
       ? []
       : typeof options.type === 'string' ? [options.type] : options.type;
-    const typeClause = types.length > 0
-      ? `AND "type" IN (${types.map(() => '?').join(', ')})`
-      : '';
-    const params: unknown[] = [userId, ...types];
+    const typeList = types.length > 0 ? sqlInList(types) : null;
+    const typeClause = typeList ? `AND "type" IN ${typeList.sql}` : '';
+    const params: unknown[] = [userId, ...(typeList?.params ?? [])];
 
     return this.aggregate<LLMLogProfileStatsRow>(
       `SELECT

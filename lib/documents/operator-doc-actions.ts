@@ -32,8 +32,8 @@ import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
-  documentExists,
   ensureDocument,
+  pathTaken,
   readDocument,
   viewTargetFor,
   writeDocument,
@@ -155,7 +155,10 @@ export async function pickUntitledDocumentPath(
     const candidate = i === 1 ? 'Untitled Document.md' : `Untitled Document ${i}.md`;
     const filePath = join(candidate);
     const resolved = await resolveOperatorDocPath(ctx, { scope, filePath, mountPoint });
-    if (!(await documentExists(resolved))) {
+    // "Free" is free of anything, an uploaded file included: `ensureDocument`
+    // will not write over one, so a name only a document-lookup calls free
+    // would be picked and then refused, every time.
+    if (!(await pathTaken(resolved))) {
       return { filePath, resolved };
     }
   }

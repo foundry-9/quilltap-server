@@ -21,7 +21,8 @@ import { convertToPlainText } from './converters';
 import { chunkDocument } from './chunker';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
-import { assertBasePathAvailable } from './base-path-availability';
+import { assertBasePathAvailable, checkBasePathAvailability } from './base-path-availability';
+import { foldStorePath } from './store-path-fold';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
 import { PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
@@ -41,7 +42,18 @@ export interface ScanResult {
    */
   filesInCloud: number;
   chunksCreated: number;
+  /**
+   * Folder rows removed because their directory is no longer on disk and
+   * nothing in the index is filed under them. Absent when none were.
+   */
+  foldersPruned?: number;
   errors: string[];
+  /**
+   * Set when the scan was refused because the store's folder could not be
+   * reached: the operator-facing reason. Nothing was read and the index was
+   * left exactly as it was.
+   */
+  unavailable?: string;
 }
 
 /** A ScanResult with every count at zero, for callers that build one by hand. */
@@ -111,13 +123,18 @@ export function matchesPattern(relativePath: string, pattern: string): boolean {
  * @param includePatterns - Glob-like patterns for files to include
  * @param excludePatterns - Glob-like patterns for files/directories to exclude
  * @param currentRelative - Relative folder to start from; default the root
+ * @param unreadable      - Collects each directory the walk could not read
+ *                          (`''` for the root). A caller that deletes what the
+ *                          walk did not see must pass this: a directory that
+ *                          could not be read says nothing about its contents.
  * @returns Array of { relativePath, absolutePath } for matching files
  */
 export async function walkDirectory(
   basePath: string,
   includePatterns: string[],
   excludePatterns: string[],
-  currentRelative: string = ''
+  currentRelative: string = '',
+  unreadable?: string[],
 ): Promise<{ relativePath: string; absolutePath: string }[]> {
   const results: { relativePath: string; absolutePath: string }[] = [];
 
@@ -140,6 +157,7 @@ export async function walkDirectory(
     {
       from: currentRelative,
       onReadError: (relativeDir, err) => {
+        unreadable?.push(relativeDir);
         logger.warn('Unable to read directory during walk', {
           path: relativeDir ? path.join(basePath, relativeDir) : basePath,
           error: err instanceof Error ? err.message : String(err),
@@ -149,6 +167,77 @@ export async function walkDirectory(
   );
 
   return results;
+}
+
+/** True when `relativePath` is `dir` or lies beneath it (native separators). */
+function isAtOrUnder(relativePath: string, dir: string): boolean {
+  return dir === '' || relativePath === dir || relativePath.startsWith(dir + path.sep);
+}
+
+/**
+ * Remove the folder rows of a folder-backed store whose directory has gone.
+ *
+ * Indexing a file records its folders as rows, and nothing else took them
+ * away again: a directory renamed or deleted outside Quilltap (Finder,
+ * Obsidian, git) left a row the browser went on showing as an empty folder
+ * that could not be opened or deleted. Run after the stale-file pass, so the
+ * files that were in such a directory have already left the index.
+ *
+ * A row survives when its directory is still there, when the walk could not
+ * read it (absence proves nothing), or when a file or a surviving folder row
+ * is still filed under it.
+ *
+ * @returns how many rows were removed
+ */
+async function pruneFolderRowsWithoutDirectory(
+  mountPoint: DocMountPoint,
+  unreadableDirs: readonly string[],
+): Promise<number> {
+  const repos = getRepositories();
+  const rows = await repos.docMountFolders.findByMountPointId(mountPoint.id);
+  if (rows.length === 0) return 0;
+
+  const unreadable = unreadableDirs.map(dir => dir.split(path.sep).join('/'));
+  const underUnreadable = (folderPath: string): boolean =>
+    unreadable.some(dir => dir === '' || folderPath === dir || folderPath.startsWith(`${dir}/`));
+
+  const gone = new Set<string>();
+  for (const row of rows) {
+    if (underUnreadable(row.path)) continue;
+    try {
+      const stat = await fs.stat(await resolveInside(mountPoint.basePath, row.path));
+      if (!stat.isDirectory()) gone.add(row.id);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') gone.add(row.id);
+    }
+  }
+  if (gone.size === 0) return 0;
+
+  // Only now is the store's link list worth reading: most scans find nothing gone.
+  const links = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
+  const filedUnder = new Set(links.map(link => link.folderId).filter((id): id is string => !!id));
+  const childRows = new Map<string, number>();
+  for (const row of rows) {
+    if (row.parentId) childRows.set(row.parentId, (childRows.get(row.parentId) ?? 0) + 1);
+  }
+
+  let pruned = 0;
+  const deepestFirst = [...rows].sort((a, b) => b.path.split('/').length - a.path.split('/').length);
+  for (const row of deepestFirst) {
+    if (!gone.has(row.id) || filedUnder.has(row.id) || (childRows.get(row.id) ?? 0) > 0) continue;
+    await repos.docMountFolders.delete(row.id);
+    if (row.parentId) childRows.set(row.parentId, (childRows.get(row.parentId) ?? 1) - 1);
+    pruned++;
+  }
+
+  logger.debug('Checked folder rows against the directories on disk', {
+    mountPointId: mountPoint.id,
+    folderRows: rows.length,
+    directoriesGone: gone.size,
+    pruned,
+  });
+  return pruned;
 }
 
 /**
@@ -192,12 +281,51 @@ export async function processMountFile(
   );
 
   if (existing && existing.sha256 === sha256) {
+    // The lookup above is case-insensitive, so the same bytes under a
+    // re-cased name are still "unchanged". The disk names the file: take its
+    // spelling, and keep the chunks and embeddings.
+    if (existing.relativePath !== relativePath) {
+      await repos.docMountFileLinks.update(existing.id, {
+        relativePath,
+        fileName: path.basename(relativePath),
+      });
+      logger.debug('Adopted a re-cased path for an unchanged file', {
+        mountPointId: mountPoint.id,
+        from: existing.relativePath,
+        to: relativePath,
+      });
+    }
     return { status: 'unchanged' };
   }
 
   const plainText = await convertToPlainText(absolutePath, fileType);
   if (!plainText || plainText.trim().length === 0) {
-    return { status: 'empty' };
+    if (!existing) return { status: 'empty' };
+    // An indexed file that now has no text: its old chunks describe content
+    // that is gone. Retire them and record the new bytes, so search stops
+    // answering from the previous revision and the next scan sees the file
+    // as unchanged instead of converting it again.
+    await repos.docMountChunks.deleteByLinkId(existing.id);
+    await repos.docMountFileLinks.linkFilesystemFile({
+      mountPointId: mountPoint.id,
+      relativePath,
+      fileName: path.basename(relativePath),
+      fileType,
+      sha256,
+      fileSizeBytes: stat.size,
+      lastModified: stat.mtime.toISOString(),
+      conversionStatus: 'converted',
+      plainTextLength: 0,
+      chunkCount: 0,
+      allowEmbed: existing.allowEmbed,
+      allowCharacterRead: existing.allowCharacterRead,
+      allowCharacterWrite: existing.allowCharacterWrite,
+    });
+    logger.debug('Retired the chunks of a file that no longer has text', {
+      mountPointId: mountPoint.id,
+      relativePath,
+    });
+    return { status: 'modified', chunksCreated: 0 };
   }
 
   const chunks = chunkDocument(plainText);
@@ -335,6 +463,23 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
     return result;
   }
 
+  // A folder that is not there (an unmounted drive, an offline share, a host
+  // path this container was never given) is not an empty folder. Walking it
+  // would find nothing, and the stale sweep below would then delete the whole
+  // index, chunks and embeddings included. Refuse instead, for every caller.
+  const availability = await checkBasePathAvailability(mountPoint.basePath);
+  if (!availability.available) {
+    logger.warn('Mount point base path is not available; scan refused, index left as it is', {
+      mountPointId: mountPoint.id,
+      basePath: mountPoint.basePath,
+      reason: availability.reason,
+    });
+    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', availability.message);
+    result.errors.push(availability.message);
+    result.unavailable = availability.message;
+    return result;
+  }
+
   logger.info('Starting mount point scan', {
     mountPointId: mountPoint.id,
     basePath: mountPoint.basePath,
@@ -346,16 +491,25 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
 
   try {
     // 2. Walk filesystem to get all matching files
+    const unreadableDirs: string[] = [];
     const filesOnDisk = await walkDirectory(
       mountPoint.basePath,
       mountPoint.includePatterns,
-      mountPoint.excludePatterns
+      mountPoint.excludePatterns,
+      '',
+      unreadableDirs,
     );
+    if (unreadableDirs.includes('')) {
+      // The root was there a moment ago and could not be listed now.
+      throw new Error(`The path '${mountPoint.basePath}' could not be read`);
+    }
     result.filesScanned = filesOnDisk.length;
 
-    // 3. Get existing files from database for this mount point
+    // 3. Get existing files from database for this mount point. Keyed the way
+    //    the index compares paths (ASCII case folded), so a file re-cased on
+    //    disk is the same entry, not one deleted and one new.
     const existingFiles = await repos.docMountFiles.findByMountPointId(mountPoint.id);
-    const existingByPath = new Map(existingFiles.map(f => [f.relativePath, f]));
+    const existingByPath = new Map(existingFiles.map(f => [foldStorePath(f.relativePath), f]));
 
     // 4. Track which paths we see on disk (for stale detection). A cloud
     //    placeholder counts as seen, so its index entry survives the sweep.
@@ -363,7 +517,7 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
 
     // 5. Process each file on disk
     for (const { relativePath, absolutePath } of filesOnDisk) {
-      seenPaths.add(relativePath);
+      seenPaths.add(foldStorePath(relativePath));
 
       try {
         const outcome = await processMountFile(mountPoint, absolutePath, relativePath);
@@ -395,7 +549,7 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
         result.errors.push(`${relativePath}: ${errorMsg}`);
 
         // Try to mark the link as failed if it exists in DB.
-        const existing = existingByPath.get(relativePath);
+        const existing = existingByPath.get(foldStorePath(relativePath));
         if (existing) {
           await repos.docMountFileLinks.update(existing.id, {
             conversionStatus: 'failed',
@@ -405,16 +559,36 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
       }
     }
 
-    // 6. Detect deleted files (in DB but not on disk)
-    for (const [existingPath] of existingByPath) {
-      if (!seenPaths.has(existingPath)) {
-        if (await removeMountFile(mountPoint.id, existingPath)) {
-          result.filesDeleted++;
-        }
+    // 6. Detect deleted files (in DB but not on disk). A file under a
+    //    directory the walk could not read was not looked for, so its absence
+    //    from `seenPaths` means nothing: it keeps its index entry.
+    let keptUnderUnreadable = 0;
+    for (const [foldedPath, existing] of existingByPath) {
+      if (seenPaths.has(foldedPath)) continue;
+      if (unreadableDirs.some(dir => isAtOrUnder(existing.relativePath, dir))) {
+        keptUnderUnreadable++;
+        continue;
+      }
+      if (await removeMountFile(mountPoint.id, existing.relativePath)) {
+        result.filesDeleted++;
       }
     }
+    if (unreadableDirs.length > 0) {
+      result.errors.push(
+        ...unreadableDirs.map(dir => `${dir}: directory could not be read; its files were left as indexed`),
+      );
+      logger.warn('Scan could not read some directories; their indexed files were kept', {
+        mountPointId: mountPoint.id,
+        unreadableDirs: unreadableDirs.length,
+        filesKept: keptUnderUnreadable,
+      });
+    }
 
-    // 7. Update mount point with scan results
+    // 7. Folder rows whose directory left with those files.
+    const foldersPruned = await pruneFolderRowsWithoutDirectory(mountPoint, unreadableDirs);
+    if (foldersPruned > 0) result.foldersPruned = foldersPruned;
+
+    // 8. Update mount point with scan results
     await updateMountPointTotals(mountPoint.id);
 
     logger.info('Mount point scan completed', {
@@ -425,6 +599,7 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
       filesDeleted: result.filesDeleted,
       filesInCloud: result.filesInCloud,
       chunksCreated: result.chunksCreated,
+      foldersPruned,
       errorCount: result.errors.length,
     });
 

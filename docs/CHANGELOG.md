@@ -4,6 +4,112 @@
 
 ### 4.16-dev
 
+#### Refactor: database and document stores
+
+A refactor of the document-store and database layers, with the bugs found on the way fixed. Deferred findings are filed as issues #396 to #418.
+
+**Document stores: data safety**
+
+- **Scanning a store whose folder cannot be reached no longer empties its index.** A scan removes what it did not find on disk, and an unplugged drive, an unmounted share or an unshared Docker path looked like an empty folder. The scan is now refused (`409`, `scanStatus: 'error'`) and nothing is removed. A directory inside the store that cannot be read keeps its indexed files, and the scan reports it.
+- **A file renamed on disk only by letter case is no longer dropped from the index.** The scan keeps its entry, chunks and embeddings and takes the new spelling.
+- **A file that has lost all its text no longer keeps its old chunks in search.** The scan and the single-file reindex both retire them.
+- **Deconvert (database to folder) no longer loses files.** It writes every file, reads each back against its SHA-256, and only then switches the store. If any file cannot be written or checked, nothing in the database changes and the store shows a conversion error. It also keeps the store's chunks and embeddings by re-pointing its links at the files on disk (the index used to be emptied and never rebuilt), then scans.
+- **The edit dialog and `PATCH /api/v1/mount-points/[id]` can no longer flip a store between database and folder storage.** The flip left a database store's documents to be deleted from the index by the next scan. Use Convert or Deconvert. Filesystem and Obsidian can still be swapped.
+- **A conversion or scan interrupted by a shutdown no longer leaves the store stuck.** At startup a store left `converting` or `deconverting` is marked with a conversion error and a message; a stale `scanning` mark is cleared.
+- **Convert (folder to database) keeps a text file that is not valid UTF-8 byte for byte**, as a stored file, where it used to be decoded and changed. Converted files now read from the database when reindexed.
+- **Deleting a file no longer removes the same bytes held elsewhere.** A `files` row's delete removed every link to its content, in every store. It now leaves links in other stores, pictures kept in a `photos/` album, and content another `files` row still uses.
+- **An upload no longer overwrites a text document of the same name.** The "find a free name" rule looked only at stored files; it now sees documents too.
+- **A caption is no longer cleared when a file is overwritten** (a regression of bug 155).
+- **A folder in a database-backed store can no longer be moved inside itself**, which made the folder its own parent and hid everything in it. Folder moves and folder listings now match contents without regard to ASCII letter case, as path lookups do, so a file stored as `lore/notes.md` moves with the folder `Lore`.
+- **Saving a document twice in quick succession no longer reports "modified by another process".** The save returned its own clock reading, not the time it stored.
+- **Folder rows whose directory was removed outside Quilltap no longer linger in the browser.** A scan removes them, and deleting one in the browser now works.
+- **A file copied into `files/` while the server runs no longer takes over the record of an upload with the same bytes.** The watcher treated any record with a matching SHA-256 as moved, including one whose bytes are kept in a document store, and re-pointed it at the loose file. It now matches only a record whose own file is gone from `files/`, as startup reconciliation does.
+- **The watcher no longer deletes the record of a vanished file that is still in use**: a character's avatar or archive bundle, or a file linked to a message. Startup reconciliation already kept those; both now ask one rule (`lib/file-storage/record-references.ts`). When the characters cannot be read, neither deletes anything; reconciliation used to delete every such record in that case.
+- Stray files filed into the Uploads store record the SHA-256 of the bytes as stored.
+
+**Document stores: copy, move and write (store browser and CLI)**
+
+- **A copy between two folder-backed stores is now a real copy.** It was a hard link when both were on one disk, so editing the copy changed the original. Where the disk supports it the copy shares blocks until one side changes.
+- **A move between a folder and the database writes and checks the destination before it removes the source.** It used to delete the source first and compare checksums afterwards.
+- **A write, copy or move into a store whose folder is missing is refused** (`409`). It used to create the missing directory tree and report success.
+- **A copy or hard link between database-backed stores carries the original's caption, extracted text and access settings**, and is chunked at once. It used to be created with default settings and no chunks, so it was missing from search until the next restart.
+- **A move between two folder-backed stores keeps the file's index entry**, with its chunks, embeddings and caption. It used to be deleted and indexed again.
+- **Renaming or moving a file in the store browser now updates documents open in a chat**, as the document tools already did.
+- **Bytes written into a database-backed store by the store browser or `quilltap docs write` go through the same pipeline as an upload.** Text extraction, chunking and embedding now happen at once. A bitmap image is stored as WebP, and the response reports the stored path and SHA-256 (`destPath`, `destSha256`); it used to report the requested ones, and a second write of the same image name could overwrite the first without `force`.
+- Files written into a folder-backed store by the browser are queued for embedding at once.
+- `copy-file` with `force` between database stores no longer rewrites bytes; `force` only allows overwriting the destination.
+
+**Document stores: sync**
+
+- **`quilltap sync` no longer converts images.** The store's writer had started converting bitmaps to WebP, so a pushed `.png` landed as `.webp` and was pushed again on every run. Sync now stores bytes exactly, as documented.
+- A text file that is not valid UTF-8 is stored byte for byte instead of being decoded.
+- A PDF or Word file pushed by sync has its text extracted right away. It used to wait for the next restart.
+- A store whose last conversion failed can be synced.
+
+**Document tools**
+
+- Document tools now check a document's access settings against the same path the store reads.
+- `doc_list_files` only lists folders inside the store or area it was asked about.
+- `doc_write_blob` honors a document's write setting and will not replace a document with a binary file. `doc_delete_blob` checks access before it says what is at a path.
+- `list_images` follows the same shared-vault rule as the document tools: the reading character needs System transparency.
+- Copying, moving or creating a document no longer overwrites an uploaded file at the same path. New Document picks a name no file of any kind holds.
+- `doc_close_document` reports an error when its path matches no open document, and no longer leaves Document Mode while other documents are open. It also leaves Document Mode correctly when it runs in a background job.
+- An open document follows a move when the path was typed with different capitalization or separators.
+- Saving a document in a database-backed store builds its search chunks once, not twice.
+- **A document a character writes in an autonomous room is searchable as soon as the turn's writes land.** A document saved from a background job had index data from its previous revision written back over the new one, and a new document had no search chunks until the store was next scanned (a restart or a manual scan). The server now builds the chunks itself once the job's writes are committed, then queues their embeddings.
+- Semantic search of document stores no longer includes the vaults of archived characters when no store is named, and a threshold of 0 is honored.
+
+**Document store data layer**
+
+- Moving a file between two database-backed stores moves its search chunks with it (`docMountFileLinks.moveLink`, one transaction). Emptying or deleting a store no longer removes chunks that belong to a file in another store. The maintenance sweep re-files any chunk filed under the wrong store.
+- Mount-chunk cache: an invalidation made in the parent process now reaches the job child through one door, `invalidateMountPoint`. A notification raised inside a write transaction is sent after it commits. The cache is a process singleton.
+- Overwriting an uploaded PDF, DOCX or text file with different bytes clears the text extracted from the old bytes, its conversion state and its chunks. Captions are kept; images keep their stored text.
+- Startup case repair folds ASCII only, like the unique index, and no longer renames files that differ only in non-ASCII case. It is skipped in the job child.
+- The orphan reaper removes a vanished store's links through `removeMountLinksTx`. Only the links repository may delete link rows.
+- `docMountBlobs.listByMountPoint` escapes `_` and `%` in its folder filter.
+- A `.qtap` import puts every folder, document and file path in the bundle through the same normalisation as a write (`normaliseRelativePath`). A record with no usable path is skipped with a warning; a folder or document name that is missing is taken from its path.
+- `normaliseRelativePath` turns backslashes into separators before it collapses the path, so its result no longer changes when normalised a second time (`.\x.md` came out as `./x.md`).
+- The tiered mount pool reads character rows without loading their vaults, so a character with an unreadable vault file keeps access to that vault.
+- `project_doc_mount_links` and `group_doc_mount_links` get their unique `(owner, mountPointId)` index on first access, not only from migrations. Exact duplicate links are removed first, oldest kept.
+
+**Instance lock**
+
+- **`quilltap db --write`, `db optimize`, `instances restore-key` and `maintenance run` no longer take a running server's lock** when the lock records a hostname other than the one the machine reports now (macOS changes its reported hostname). The CLI took the lock, opened the databases beside the server, and removed the lock on exit, which shut the server down. The CLI and the server now share one tested rule.
+- A CLI write session recognizes its own lock by PID and start time, so a hostname change mid-session no longer stops its heartbeat or strands its lock.
+- An empty or corrupt `quilltap.lock`, left by a crash while the lock was being created, no longer blocks every start. The server claims it after it has sat untouched for five seconds. `quilltap db --lock-clean` now removes such a file on its own (it used to need `--lock-status` as well).
+- A lock file that exists but cannot be read stops startup with a lock-conflict error that says why. It is never claimed or removed.
+- A heartbeat that cannot read the lock file, or finds it corrupt, warns and retries at the next tick instead of shutting the server down.
+- The lock file is created atomically (temp file plus hard link, with an exclusive-create fallback).
+
+**SQLite layer**
+
+- `run_sql` queries using `REGEXP` against the LLM logs database no longer fail with "no such function: REGEXP". The read-only connection registers the same SQL functions as the database's own connection (`prepareConnection`).
+- The mount index and LLM logs connection, guard and protection modules are instances of one implementation (`sibling-database.ts`, `sibling-client.ts`, `database-protection.ts`); the main database's protection uses the same code. Physical backups share one filename builder, parser and create routine. One loader sits behind the three config loaders. Exported names, log lines and backup file names are unchanged.
+
+**Repositories and background jobs**
+
+- Document tools and `search_scriptorium` no longer fail inside an autonomous room that belongs to a project, and `doc_open_document` / `doc_close_document` no longer fail in any autonomous room. The job child could not classify several repository methods. A guard test now requires every public repository method to classify as a read or a write for the child, or be listed as parent-only.
+- A leftover `chat_settings` row for a retired user id no longer decides how long LLM logs are kept. The log cleanup, autonomous-room and danger-scan schedulers and the memory calendar's time zone read this instance's settings (`chatSettings.findForInstance()`).
+- Memory extraction's check for an account a character already told never matched, so a retold account could be recorded twice (`findRecentWithKeyword`).
+- Backfill progress, Regenerate All status, conversation-summary status and the Tasks Queue undercounted or hid jobs once more than 100 were queued. The Tasks Queue lists the jobs that run next.
+- The search-and-replace preview no longer counts memories that match only in a different letter case, which the replacement would not change.
+- Recalling a memory, or the consolidator reviewing it, no longer changes its Updated Date.
+- A failed read of the job queue during enqueue is logged instead of being treated as an empty queue.
+- Wardrobe and Inventory folder writes share one lock per folder across the server process, not one per Next.js bundle.
+- The chat list and home page count each chat's messages with one SQL query. LLM log listings for a chat or a character, the Commonplace Book list (with no search term), embedding profile statistics, project pages and conversation search read only the rows they need.
+- `AbstractBaseRepository` provides `create`, `update` and `delete`; fifty overrides that only delegated are gone. Added `requireMainDb` / `runAtomicallyOnMainDb`, `findByFilterOrThrow` / `findOneByFilterOrThrow`.
+
+**Structure**
+
+- Store administration (create, update, scan, convert, deconvert) has one module, `lib/mount-index/store-admin.ts`; the routes are thin handlers and `mount-points/[id]/route.ts` is half its size. Refusals are `{ error, code }` with one status mapping.
+- The storage bridges write through `writeStoreBlob` (`lib/file-storage/store-blob.ts`), which also owns read, exists and delete by `mount-blob:` key.
+- One rule for which stores a whole-library search covers (`lib/mount-index/searchable-stores.ts`).
+- Removed dead code: the pluggable file-storage backend interface and unused manager and backend methods; the legacy non-SQLite chat-message backend; unused user-scoped repository wrappers; unused methods across the chats, characters, memories, LLM logs, embedding-status, background-jobs, projects, files, tags and template repositories; unused document-editing helpers; the server's unused lock override.
+- `docs/developer/FILE-SYSTEM-IMPLEMENTATION.md` rewritten to describe the current file storage.
+- The two `restructure-file-storage` migrations take their filename rule from `migrations/lib/safe-filename.ts` instead of importing the file-storage manager, and now report progress from their loops.
+- The Atlas write-fence test ran `git grep` through a shell that rejected one of its patterns, so that check searched nothing and passed. It now calls `git grep` directly and fails on any error other than "no match".
+
+
 ### 4.15.0
 
 #### Release checklist 15: documentation freshness

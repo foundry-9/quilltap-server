@@ -1,28 +1,40 @@
 /**
  * File Storage Manager Singleton
  *
- * Thin wrapper around LocalFileStorageBackend for local-only file storage.
- * Provides the same public API surface for all file operations.
+ * The door for the bytes behind a `files` row. A row's `storageKey` is one of
+ * two kinds:
  *
- * Storage key format (new):
- *   {projectId}/{folderPath}/{safeOriginalFilename}    — project files
- *   _general/{folderPath}/{safeOriginalFilename}       — general files
- *   _thumbnails/{fileId}_{size}.webp                   — thumbnails
+ *   mount-blob:{mountPointId}:{blobId}   — bytes in a document store (every
+ *                                          upload since the store cutover)
+ *   {anything else}                      — a path under the instance's
+ *                                          `files/` directory (thumbnails,
+ *                                          archive bundles, legacy uploads)
  *
- * No more users/{userId}/ prefix. No more {fileId}_ prefix on filenames.
- * Folder paths map to real directories on disk.
+ * `uploadFile` writes only into a project's document store; a project-less
+ * upload goes through one of the dedicated bridges beside this module. The
+ * `*Raw` methods read and write the `files/` directory at an explicit key,
+ * for derived data such as `_thumbnails/{fileId}_{size}.webp`.
  *
  * @module file-storage/manager
  */
 
-import type { Readable } from 'stream';
-import type { FileStorageBackend } from './interfaces';
 import { LocalFileStorageBackend } from './backends/local';
 import type { FileEntry } from '@/lib/schemas/file.types';
+import { createLogger } from '@/lib/logging/create-logger';
+import { FileContentMissingError } from './errors';
+import { getFilesDir } from '@/lib/paths';
+import { getProjectDocumentStore, writeProjectFileToMountStore } from './project-store-bridge';
+import { isMountBlobStorageKey } from './mount-blob-key';
+import { readMountBlob, mountBlobExists, deleteMountBlob } from './store-blob';
+
+const logger = createLogger('file-storage:manager');
+
+// ============================================================================
+// TYPES
+// ============================================================================
 
 /**
- * Parameters for uploadRaw — writes content at an explicit storage key,
- * bypassing the normal buildStorageKey() path generation.
+ * Parameters for uploadRaw — writes content at an explicit storage key.
  */
 interface UploadRawParams {
   /** Explicit storage key to write to */
@@ -31,62 +43,9 @@ interface UploadRawParams {
   /** File content */
   content: Buffer;
 
-  /** MIME type */
+  /** MIME type (recorded by the caller on its `files` row, not on disk) */
   contentType: string;
-
-  /** Optional custom metadata (no longer persisted as sidecar; kept for API compat) */
-  metadata?: Record<string, string>;
 }
-
-import { createLogger } from '@/lib/logging/create-logger';
-import { FileContentMissingError } from './errors';
-import { getFilesDir } from '@/lib/paths';
-import {
-  getProjectDocumentStore,
-  writeProjectFileToMountStore,
-  isMountBlobStorageKey,
-  readMountBlob,
-  mountBlobExists,
-  deleteMountBlob,
-} from './project-store-bridge';
-
-const logger = createLogger('file-storage:manager');
-
-// ============================================================================
-// SAFE FILENAME UTILITY
-// ============================================================================
-
-/**
- * Characters that are stripped from filenames for cross-platform safety.
- * Removes path separators, control chars, and Windows-reserved characters.
- */
-const UNSAFE_FILENAME_CHARS = /[\/\\:*?"<>|\x00-\x1f\x7f]/g;
-
-/**
- * Make a filename safe for cross-platform filesystem storage.
- *
- * Keeps original casing and spaces. Strips dangerous characters
- * like path separators and control characters.
- *
- * @param filename - Original filename
- * @returns Safe filename suitable for disk storage
- */
-export function safeFilename(filename: string): string {
-  let safe = filename.replace(UNSAFE_FILENAME_CHARS, '_');
-  // Collapse runs of underscores
-  safe = safe.replace(/_{2,}/g, '_');
-  // Trim leading/trailing underscores and dots (avoid hidden files on Unix)
-  safe = safe.replace(/^[_.]+/, '').replace(/[_.]+$/, '');
-  // Fallback for empty result
-  if (!safe) {
-    safe = 'unnamed';
-  }
-  return safe;
-}
-
-// ============================================================================
-// TYPES
-// ============================================================================
 
 /**
  * Parameters for the uploadFile method
@@ -101,47 +60,10 @@ interface UploadFileParams {
   /** MIME type */
   contentType: string;
 
-  /** Optional project ID for scoped storage */
+  /** The project whose document store receives the file */
   projectId?: string | null;
 
-  /** Optional folder path within project/general files */
-  folderPath?: string;
-
-  /** Optional custom metadata (kept for API compat, not persisted to sidecar) */
-  metadata?: Record<string, string>;
-}
-
-/**
- * Parameters for building a storage key
- */
-interface StorageKeyParams {
-  /** Original filename */
-  filename: string;
-
-  /** Optional project ID */
-  projectId?: string | null;
-
-  /** Optional folder path */
-  folderPath?: string;
-}
-
-/**
- * Parameters for building a legacy storage key (used by migration only)
- */
-interface LegacyStorageKeyParams {
-  /** User ID */
-  userId: string;
-
-  /** File ID */
-  fileId: string;
-
-  /** Original filename */
-  filename: string;
-
-  /** Optional project ID */
-  projectId?: string | null;
-
-  /** Optional folder path */
+  /** Optional folder path within the project's store */
   folderPath?: string;
 }
 
@@ -174,32 +96,9 @@ interface UploadResult {
 // FILE STORAGE MANAGER
 // ============================================================================
 
-/**
- * File Storage Manager Singleton
- *
- * Local-only file storage using LocalFileStorageBackend.
- */
 class FileStorageManager {
-  /** The local file storage backend */
-  private backend: FileStorageBackend | null = null;
-
-  /** Whether the manager has been initialized */
-  private initialized: boolean = false;
-
-  /**
-   * Get effective storage key for a file
-   *
-   * Returns storageKey if present, or null if not available.
-   *
-   * @param file - The file entry
-   * @returns The effective storage key or null
-   */
-  private getEffectiveStorageKey(file: FileEntry): string | null {
-    if (file.storageKey) {
-      return file.storageKey;
-    }
-    return null;
-  }
+  /** The `files/` directory backend */
+  private backend: LocalFileStorageBackend | null = null;
 
   /**
    * Initialize the file storage manager
@@ -212,10 +111,10 @@ class FileStorageManager {
     try {
       const basePath = getFilesDir();
 
-      this.backend = new LocalFileStorageBackend({ basePath });
+      const backend = new LocalFileStorageBackend({ basePath });
 
       // Test connection and ensure directory exists
-      const testResult = await this.backend.testConnection();
+      const testResult = await backend.testConnection();
       if (!testResult.success) {
         logger.warn('Local backend connection test failed', {
           basePath,
@@ -223,7 +122,7 @@ class FileStorageManager {
         });
       }
 
-      this.initialized = true;
+      this.backend = backend;
 
       logger.info('File storage manager initialized', {
         basePath,
@@ -246,32 +145,16 @@ class FileStorageManager {
    * @returns True if initialized, false otherwise
    */
   isInitialized(): boolean {
-    return this.initialized;
+    return this.backend !== null;
   }
 
   /**
-   * Get the base path of the file storage directory
-   *
-   * @returns The absolute path to the files directory
+   * Get the backend instance, initializing on first use
    */
-  getBasePath(): string {
-    return getFilesDir();
-  }
-
-  /**
-   * Ensure the manager is initialized before use
-   */
-  private async ensureInitialized(): Promise<void> {
-    if (!this.initialized) {
+  private async getBackend(): Promise<LocalFileStorageBackend> {
+    if (!this.backend) {
       await this.initialize();
     }
-  }
-
-  /**
-   * Get the backend instance
-   */
-  private async getBackend(): Promise<FileStorageBackend> {
-    await this.ensureInitialized();
 
     if (!this.backend) {
       throw new Error('File storage backend not available. Initialize the manager first.');
@@ -285,10 +168,9 @@ class FileStorageManager {
   // ========================================================================
 
   /**
-   * Upload a file to storage
+   * Upload a file into its project's document store
    *
-   * Generates a storage key and uploads the file to the local backend.
-   * Handles filename collisions by appending (2), (3), etc.
+   * A name already taken in the target folder gets a ` (2)`, ` (3)`, … suffix.
    *
    * @param params - Upload parameters
    * @returns Upload result with storage key
@@ -377,25 +259,25 @@ class FileStorageManager {
    * @throws {Error} If download fails
    */
   async downloadFile(file: FileEntry): Promise<Buffer> {
-    const effectiveStorageKey = this.getEffectiveStorageKey(file);
+    const storageKey = file.storageKey;
     try {
-      if (!effectiveStorageKey) {
+      if (!storageKey) {
         throw new Error('File has no storage key. Cannot download.');
       }
 
-      if (isMountBlobStorageKey(effectiveStorageKey)) {
-        const bytes = await readMountBlob(effectiveStorageKey);
+      if (isMountBlobStorageKey(storageKey)) {
+        const bytes = await readMountBlob(storageKey);
         if (!bytes) {
           throw new FileContentMissingError(
-            effectiveStorageKey,
-            `Mount-blob not found for storageKey: ${effectiveStorageKey}`
+            storageKey,
+            `Mount-blob not found for storageKey: ${storageKey}`
           );
         }
         return bytes;
       }
 
       const backend = await this.getBackend();
-      const content = await backend.download(effectiveStorageKey);
+      const content = await backend.download(storageKey);
 
       return content;
     } catch (error) {
@@ -432,26 +314,26 @@ class FileStorageManager {
    * @throws {Error} If deletion fails
    */
   async deleteFile(file: FileEntry): Promise<void> {
-    const effectiveStorageKey = this.getEffectiveStorageKey(file);
+    const storageKey = file.storageKey;
     try {
-      if (!effectiveStorageKey) {
+      if (!storageKey) {
         logger.warn('File has no storage key. Skipping deletion.', {
           fileId: file.id,
         });
         return;
       }
 
-      if (isMountBlobStorageKey(effectiveStorageKey)) {
-        await deleteMountBlob(effectiveStorageKey);
+      if (isMountBlobStorageKey(storageKey)) {
+        await deleteMountBlob(storageKey, file.id);
         logger.info('Mount-blob deleted successfully', {
           fileId: file.id,
-          storageKey: effectiveStorageKey,
+          storageKey,
         });
         return;
       }
 
       const backend = await this.getBackend();
-      await backend.delete(effectiveStorageKey);
+      await backend.delete(storageKey);
 
       logger.info('File deleted successfully', {
         fileId: file.id,
@@ -474,17 +356,18 @@ class FileStorageManager {
   /**
    * Upload content at an explicit storage key
    *
-   * Unlike uploadFile(), this does NOT generate a storage key from project/filename.
-   * Used for writing derived data (e.g. thumbnails) at a predictable, canonical key.
+   * Unlike uploadFile(), this writes under the `files/` directory at the key
+   * it is given. Used for derived data (e.g. thumbnails) at a predictable,
+   * canonical key.
    *
    * @param params - Upload parameters with explicit key
    * @throws {Error} If upload fails
    */
   async uploadRaw(params: UploadRawParams): Promise<void> {
-    const { storageKey, content, contentType } = params;
+    const { storageKey, content } = params;
     try {
       const backend = await this.getBackend();
-      await backend.upload(storageKey, content, contentType);
+      await backend.upload(storageKey, content);
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : 'Unknown upload error';
 
@@ -512,9 +395,6 @@ class FileStorageManager {
   async listRaw(prefix: string, maxKeys?: number): Promise<string[]> {
     try {
       const backend = await this.getBackend();
-      if (!backend.getMetadata().capabilities.list || !backend.list) {
-        return [];
-      }
       return await backend.list(prefix, maxKeys);
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : 'Unknown listing error';
@@ -553,45 +433,6 @@ class FileStorageManager {
   }
 
   /**
-   * Get a URL for accessing a file
-   *
-   * Returns a proxy URL for the file.
-   *
-   * @param file - The file entry
-   * @returns Access URL for the file
-   * @throws {Error} If URL generation fails
-   */
-  async getFileUrl(file: FileEntry): Promise<string> {
-    const effectiveStorageKey = this.getEffectiveStorageKey(file);
-    try {
-      if (!effectiveStorageKey) {
-        throw new Error('File has no storage key. Cannot generate URL.');
-      }
-
-      // Mount-blob keys are served by the same /api/v1/files/proxy route —
-      // that handler resolves the FileEntry by storageKey and re-dispatches
-      // through downloadFile(), which understands both storage modes.
-      if (isMountBlobStorageKey(effectiveStorageKey)) {
-        return `/api/v1/files/proxy/${encodeURIComponent(effectiveStorageKey)}`;
-      }
-
-      const backend = await this.getBackend();
-      const proxyUrl = backend.getProxyUrl(effectiveStorageKey);
-      return proxyUrl;
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown URL generation error';
-
-      logger.error('Failed to get file URL', {
-        fileId: file.id,
-        error: errorMsg,
-      });
-
-      throw new Error(`Failed to get URL for file: ${errorMsg}`);
-    }
-  }
-
-  /**
    * Check if a file exists in storage
    *
    * @param file - The file entry
@@ -599,21 +440,21 @@ class FileStorageManager {
    * @throws {Error} If check fails
    */
   async fileExists(file: FileEntry): Promise<boolean> {
-    const effectiveStorageKey = this.getEffectiveStorageKey(file);
+    const storageKey = file.storageKey;
     try {
-      if (!effectiveStorageKey) {
+      if (!storageKey) {
         logger.warn('File has no storage key. Assuming does not exist.', {
           fileId: file.id,
         });
         return false;
       }
 
-      if (isMountBlobStorageKey(effectiveStorageKey)) {
-        return await mountBlobExists(effectiveStorageKey);
+      if (isMountBlobStorageKey(storageKey)) {
+        return await mountBlobExists(storageKey);
       }
 
       const backend = await this.getBackend();
-      const exists = await backend.exists(effectiveStorageKey);
+      const exists = await backend.exists(storageKey);
       return exists;
     } catch (error) {
       const errorMsg =
@@ -626,252 +467,6 @@ class FileStorageManager {
 
       throw new Error(`Failed to check if file exists: ${errorMsg}`);
     }
-  }
-
-  /**
-   * Check if a storage key exists in the backend
-   *
-   * @param storageKey - The storage key to check
-   * @returns True if exists, false otherwise
-   */
-  async storageKeyExists(storageKey: string): Promise<boolean> {
-    try {
-      if (isMountBlobStorageKey(storageKey)) {
-        return await mountBlobExists(storageKey);
-      }
-      const backend = await this.getBackend();
-      return await backend.exists(storageKey);
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown existence check error';
-      logger.error('Failed to check if storage key exists', {
-        storageKey,
-        error: errorMsg,
-      });
-      throw new Error(`Failed to check if storage key exists: ${errorMsg}`);
-    }
-  }
-
-  // ========================================================================
-  // FOLDER OPERATIONS
-  // ========================================================================
-
-  /**
-   * Create a folder in storage
-   *
-   * @param params - Folder creation parameters
-   * @throws {Error} If folder creation fails
-   */
-  async createFolder(params: {
-    projectId: string | null;
-    folderPath: string;
-  }): Promise<void> {
-    const { projectId, folderPath } = params;
-    try {
-      const backend = await this.getBackend();
-      const metadata = backend.getMetadata();
-
-      if (!metadata.capabilities.folders || !backend.createFolder) {
-        return;
-      }
-
-      const storagePath = this.buildFolderStoragePath({
-        projectId,
-        folderPath,
-      });
-
-      await backend.createFolder(storagePath);
-
-      logger.info('Created folder in storage', {
-        projectId,
-        folderPath,
-        storagePath,
-      });
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown folder creation error';
-
-      logger.error('Failed to create folder in storage', {
-        projectId,
-        folderPath,
-        error: errorMsg,
-      });
-
-      throw new Error(`Failed to create folder '${folderPath}': ${errorMsg}`);
-    }
-  }
-
-  /**
-   * Delete a folder from storage
-   *
-   * @param params - Folder deletion parameters
-   * @throws {Error} If folder deletion fails
-   */
-  async deleteFolder(params: {
-    projectId: string | null;
-    folderPath: string;
-  }): Promise<void> {
-    const { projectId, folderPath } = params;
-    try {
-      const backend = await this.getBackend();
-      const metadata = backend.getMetadata();
-
-      if (!metadata.capabilities.folders || !backend.deleteFolder) {
-        return;
-      }
-
-      const storagePath = this.buildFolderStoragePath({
-        projectId,
-        folderPath,
-      });
-
-      await backend.deleteFolder(storagePath);
-
-      logger.info('Deleted folder from storage', {
-        projectId,
-        folderPath,
-        storagePath,
-      });
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown folder deletion error';
-
-      logger.error('Failed to delete folder from storage', {
-        projectId,
-        folderPath,
-        error: errorMsg,
-      });
-
-      throw new Error(`Failed to delete folder '${folderPath}': ${errorMsg}`);
-    }
-  }
-
-  /**
-   * Build a storage path for a folder
-   *
-   * New format: `{projectId or '_general'}/{folderPath}`
-   */
-  buildFolderStoragePath(params: {
-    projectId: string | null;
-    folderPath: string;
-  }): string {
-    const { projectId, folderPath } = params;
-
-    const projectPath = projectId ? projectId : '_general';
-    const folder = folderPath.replace(/^\/+|\/+$/g, '');
-
-    const pathParts = [projectPath];
-    if (folder) {
-      pathParts.push(folder);
-    }
-
-    return pathParts.join('/');
-  }
-
-  // ========================================================================
-  // STORAGE KEY GENERATION
-  // ========================================================================
-
-  /**
-   * Build a storage key for a file
-   *
-   * New format: `{projectId or '_general'}/{folderPath}/{safeFilename}`
-   *
-   * No userId prefix. No fileId prefix on filename.
-   * Real directories on disk mirror the logical folder structure.
-   */
-  buildStorageKey(params: StorageKeyParams): string {
-    const {
-      filename,
-      projectId,
-      folderPath,
-    } = params;
-
-    const safe = safeFilename(filename);
-    const projectPath = projectId ? projectId : '_general';
-    const folder = folderPath
-      ? folderPath.replace(/^\/+|\/+$/g, '')
-      : '';
-
-    const pathParts = [projectPath];
-    if (folder) {
-      pathParts.push(folder);
-    }
-
-    const key = `${pathParts.join('/')}/${safe}`;
-    return key;
-  }
-
-  /**
-   * Build a storage key with a collision-avoidance suffix
-   *
-   * Inserts ` (N)` before the file extension.
-   *
-   * @param params - Storage key parameters
-   * @param attempt - Collision attempt number (2, 3, 4, ...)
-   * @returns Storage key with suffix
-   */
-  private buildStorageKeyWithSuffix(params: StorageKeyParams, attempt: number): string {
-    const {
-      filename,
-      projectId,
-      folderPath,
-    } = params;
-
-    const safe = safeFilename(filename);
-    const dotIndex = safe.lastIndexOf('.');
-    let suffixed: string;
-    if (dotIndex > 0) {
-      suffixed = `${safe.slice(0, dotIndex)} (${attempt})${safe.slice(dotIndex)}`;
-    } else {
-      suffixed = `${safe} (${attempt})`;
-    }
-
-    const projectPath = projectId ? projectId : '_general';
-    const folder = folderPath
-      ? folderPath.replace(/^\/+|\/+$/g, '')
-      : '';
-
-    const pathParts = [projectPath];
-    if (folder) {
-      pathParts.push(folder);
-    }
-
-    return `${pathParts.join('/')}/${suffixed}`;
-  }
-
-  /**
-   * Build a legacy-format storage key (used only by migration)
-   *
-   * Old format: `users/{userId}/{projectId or '_general'}/{folderPath}/{fileId}_{sanitizedFilename}`
-   */
-  buildLegacyStorageKey(params: LegacyStorageKeyParams): string {
-    const {
-      userId,
-      fileId,
-      filename,
-      projectId,
-      folderPath,
-    } = params;
-
-    const sanitizedFilename = filename
-      .replace(/[\/\\:*?"<>|]/g, '_')
-      .replace(/\s+/g, '_')
-      .toLowerCase();
-
-    const userPath = `users/${userId}`;
-    const projectPath = projectId ? projectId : '_general';
-    const folder = folderPath
-      ? folderPath.replace(/^\/+|\/+$/g, '')
-      : '';
-
-    const pathParts = [userPath, projectPath];
-    if (folder) {
-      pathParts.push(folder);
-    }
-
-    const key = `${pathParts.join('/')}/${fileId}_${sanitizedFilename}`;
-    return key;
   }
 }
 

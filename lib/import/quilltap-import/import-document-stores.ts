@@ -19,6 +19,27 @@ import type {
 import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts, getPreserveIdsCreateOptions } from './types';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
+import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+
+/**
+ * A path a bundle supplies, in the store's own form. A bundle is a file from
+ * outside: its paths go into the index as given unless they are checked here,
+ * and an index row is trusted by everything that later reads it. Throws on a
+ * path that climbs out of its store; the caller skips that entry and says so.
+ */
+function bundledStorePath(relativePath: unknown): string {
+  if (typeof relativePath !== 'string') {
+    throw new Error('the bundle gives it no path');
+  }
+  return normaliseRelativePath(relativePath);
+}
+
+/** A file name a bundle supplies: a name, never a path. */
+function bundledFileName(fileName: unknown, relativePath: string): string {
+  const leaf = relativePath.slice(relativePath.lastIndexOf('/') + 1);
+  if (typeof fileName !== 'string' || fileName === '' || /[\\/]/.test(fileName)) return leaf;
+  return fileName;
+}
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -202,9 +223,23 @@ export async function importDocumentStores(
     const targetMountId = idMap.get(folder.mountPointId);
     if (!targetMountId) continue;
 
+    let folderPath: string;
+    try {
+      folderPath = bundledStorePath(folder.path);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.warn('Skipped a bundled folder with a path that cannot be stored', {
+        context: 'import-document-stores',
+        mountPointId: targetMountId,
+        error: msg,
+      });
+      warnings.push(`Skipped folder "${String(folder.path)}": ${msg}`);
+      continue;
+    }
+
     const rememberFolder = (createdId: string) => {
       if (folder.id) folderIdBySourceId.set(folder.id, createdId);
-      folderIdByPath.set(folderPathKey(targetMountId, folder.path), createdId);
+      folderIdByPath.set(folderPathKey(targetMountId, folderPath), createdId);
     };
 
     // Skip-if-present rehydrate (spec §6/F4): the folder survived the prune
@@ -222,8 +257,8 @@ export async function importDocumentStores(
       // (parent-first ordering guarantees it is already in the map).
       const preserveFolderId =
         options.preserveIds && folder.id ? { id: folder.id as string } : undefined;
-      const parentPath = folder.path.includes('/')
-        ? folder.path.slice(0, folder.path.lastIndexOf('/'))
+      const parentPath = folderPath.includes('/')
+        ? folderPath.slice(0, folderPath.lastIndexOf('/'))
         : '';
       const parentId = preserveFolderId
         ? folder.parentId ?? null
@@ -235,8 +270,8 @@ export async function importDocumentStores(
         {
           mountPointId: targetMountId,
           parentId,
-          name: folder.name,
-          path: folder.path,
+          name: bundledFileName(folder.name, folderPath),
+          path: folderPath,
         },
         preserveFolderId
       );
@@ -244,7 +279,7 @@ export async function importDocumentStores(
       counts.folders++;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      warnings.push(`Failed to import folder "${folder.path}": ${msg}`);
+      warnings.push(`Failed to import folder "${folderPath}": ${msg}`);
     }
   }
 
@@ -297,11 +332,12 @@ export async function importDocumentStores(
       // linkDocumentContent handles file + document + link in one shot. Under
       // preserveIds the bundle's carried row ids are claimed (they are only
       // honored for rows actually created — content-addressed dedup wins).
+      const relativePath = bundledStorePath(doc.relativePath);
       const { link } = await globalRepos.docMountFileLinks.linkDocumentContent({
         mountPointId: targetMountId,
-        relativePath: doc.relativePath,
-        fileName: doc.fileName,
-        folderId: resolveTargetFolderId(doc.folderId, doc.relativePath, targetMountId),
+        relativePath,
+        fileName: bundledFileName(doc.fileName, relativePath),
+        folderId: resolveTargetFolderId(doc.folderId, relativePath, targetMountId),
         fileType: doc.fileType,
         content: doc.content,
         contentSha256: doc.contentSha256,
@@ -357,7 +393,7 @@ export async function importDocumentStores(
       const data = Buffer.from(blob.dataBase64, 'base64');
       const created = await globalRepos.docMountBlobs.create({
         mountPointId: targetMountId,
-        relativePath: blob.relativePath,
+        relativePath: bundledStorePath(blob.relativePath),
         originalFileName: blob.originalFileName,
         originalMimeType: blob.originalMimeType,
         storedMimeType: blob.storedMimeType,

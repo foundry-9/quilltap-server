@@ -11,10 +11,10 @@
 import { Memory, MemorySchema, MemoryTier } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { logger } from '@/lib/logger';
-import { TypedQueryFilter, DatabaseCollection } from '../interfaces';
+import { TypedQueryFilter, DatabaseCollection, SortSpec } from '../interfaces';
 import { rawQuery, registerBlobColumns } from '../manager';
-import { chunkArray, SQLITE_VARIABLE_CHUNK_SIZE } from '@/lib/utils/chunk';
-import { getRawDatabase } from '../backends/sqlite/client';
+import { chunkArray } from '@/lib/utils/chunk';
+import { requireMainDb, runAtomicallyOnMainDb } from './main-db';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
@@ -50,6 +50,20 @@ export interface DanglingMemoryLinks {
  * hot, never cold.
  */
 const HOT_TIER_SQL = `COALESCE(tier, 'hot') = 'hot'`;
+
+/**
+ * Best first: reinforced importance (the value every importance filter
+ * reads), then the most recently observed (`lastReinforcedAt`, falling back
+ * to `createdAt`), then `id`, so ties resolve the same way every time rather
+ * than in whatever order SQLite returns them. Raw `importance` alone left
+ * most of a large corpus tied near 0.9.
+ */
+const BEST_FIRST_ORDER_SQL = `reinforcedImportance DESC,
+                     COALESCE(lastReinforcedAt, createdAt) DESC,
+                     id ASC`;
+
+/** A JSON id-list column one row's delta write may change. */
+type IdListColumn = 'relatedMemoryIds' | 'consolidatedFrom';
 
 /** A JSON id-list column as stored, read leniently (malformed reads as empty). */
 function parseJsonIdList(raw: string | null | undefined): string[] {
@@ -112,23 +126,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   protected async getCollection(): Promise<DatabaseCollection<Memory>> {
     await registerBlobColumns('memories', ['embedding']);
     return super.getCollection();
-  }
-
-  /**
-   * Find a memory by ID
-   * @param id The memory ID
-   * @returns Promise<Memory | null> The memory if found, null otherwise
-   */
-  async findById(id: string): Promise<Memory | null> {
-    return this._findById(id);
-  }
-
-  /**
-   * Find all memories
-   * @returns Promise<Memory[]> Array of all memories
-   */
-  async findAll(): Promise<Memory[]> {
-    return this._findAll();
   }
 
   /**
@@ -290,21 +287,28 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           filter.keystone = true;
         }
 
-        // Get total count before pagination (but after filtering except search,
-        // since search is applied in-memory)
-        let allMatching = await this.findByFilter(filter, {
-          sort: { [sortBy]: sortOrder === 'desc' ? -1 : 1 },
-        });
+        // `id` breaks ties, so a page boundary falls in the same place on every request.
+        const sort: SortSpec = { [sortBy]: sortOrder === 'desc' ? -1 : 1 };
+        if (sortBy !== 'id') sort.id = 1;
 
-        // Apply text search in-memory (same as existing behavior)
-        if (search) {
-          const searchLower = search.toLowerCase();
-          allMatching = allMatching.filter((memory) =>
-            memory.content.toLowerCase().includes(searchLower) ||
-            memory.summary.toLowerCase().includes(searchLower) ||
-            memory.keywords.some((k) => k.toLowerCase().includes(searchLower))
-          );
+        if (!search) {
+          // No search term: SQL counts and pages, so a page reads only its own rows.
+          const totalCount = await this.count(filter);
+          const memories = limit > 0
+            ? await this.findByFilter(filter, { sort, limit, skip: offset })
+            : [];
+          logger.debug('Paged memories in SQL', { characterId, limit, offset, totalCount, returned: memories.length });
+          return { memories, totalCount };
         }
+
+        // A search term is matched in JS (Unicode case folding, keywords
+        // included), so every row passing the column filters is read.
+        const searchLower = search.toLowerCase();
+        const allMatching = (await this.findByFilter(filter, { sort })).filter((memory) =>
+          memory.content.toLowerCase().includes(searchLower) ||
+          memory.summary.toLowerCase().includes(searchLower) ||
+          memory.keywords.some((k) => k.toLowerCase().includes(searchLower))
+        );
 
         const totalCount = allMatching.length;
         const memories = allMatching.slice(offset, offset + limit);
@@ -374,27 +378,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
-   * Find memories by source type
-   * @param characterId The character ID
-   * @param source Source type ('AUTO' or 'MANUAL')
-   * @returns Promise<Memory[]> Array of memories with the specified source
-   */
-  async findBySource(characterId: string, source: 'AUTO' | 'MANUAL' | 'CONSOLIDATED'): Promise<Memory[]> {
-    return this.safeQuery(
-      async () => {
-        const memories = await this.findByFilter({
-          characterId,
-          source,
-        });
-        return memories;
-      },
-      'Error finding memories by source',
-      { characterId, source },
-      []
-    );
-  }
-
-  /**
    * Find the most recent memories for a character
    * @param characterId The character ID
    * @param limit Maximum number of memories to return (default: 10)
@@ -422,17 +405,19 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * The character's most recent live memories that carry one exact keyword,
    * newest first. Used to find what a character has already told as fact
    * (`STATED_PARTICULARS_KEYWORD`, `lib/memory/extraction/parse.ts`). The
-   * column is a JSON array, so the match is on the quoted keyword; rows a
-   * digest supersedes are left out.
+   * column is a JSON array, so `$in` matches one whole element exactly; rows
+   * a digest supersedes are left out in SQL, before the limit, so they cannot
+   * crowd out a live row.
    */
   async findRecentWithKeyword(characterId: string, keyword: string, limit: number = 40): Promise<Memory[]> {
     return this.safeQuery(
       async () => {
         const memories = await this.findByFilter(
-          { characterId, keywords: { $contains: JSON.stringify(keyword) } },
-          { sort: { createdAt: -1 }, limit },
+          { characterId, keywords: { $in: [keyword] }, supersededById: null } as TypedQueryFilter<Memory>,
+          { sort: { createdAt: -1, id: 1 }, limit },
         );
-        return memories.filter((m) => !m.supersededById);
+        logger.debug('Found recent memories by keyword', { characterId, keyword, limit, found: memories.length });
+        return memories;
       },
       'Error finding recent memories by keyword',
       { characterId, keyword, limit },
@@ -444,12 +429,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * Find the most important memories for a character — the frozen archive's
    * candidate pool.
    *
-   * Ranked on `reinforcedImportance` (importance plus the reinforcement
-   * signal), then `COALESCE(lastReinforcedAt, createdAt)` so a recently
-   * re-observed memory beats a stale one of equal score, then `id` so ties
-   * resolve the same way every time. Raw `importance` alone left most of a
-   * large corpus tied near 0.9, and the pool became whatever order SQLite
-   * returned ties in.
+   * Ranked {@link BEST_FIRST_ORDER_SQL}: reinforced importance, then the most
+   * recently observed, then `id`.
    *
    * @param characterId The character ID
    * @param limit Maximum number of memories to return (default: 10)
@@ -463,9 +444,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           `SELECT * FROM memories
             WHERE characterId = ?
               AND ${HOT_TIER_SQL}
-            ORDER BY reinforcedImportance DESC,
-                     COALESCE(lastReinforcedAt, createdAt) DESC,
-                     id ASC
+            ORDER BY ${BEST_FIRST_ORDER_SQL}
             LIMIT ?`,
           [characterId, limit],
         );
@@ -685,12 +664,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     }
     return this.safeQuery(
       async () => {
-        const db = getRawDatabase();
-        if (!db) {
-          throw new Error('Memory reinforcement: the main database is not initialized');
-        }
         const now = this.getCurrentTimestamp();
-        const result = db.transaction(() => {
+        const result = runAtomicallyOnMainDb('Memory reinforcement', (db) => {
           const row = db
             .prepare('SELECT "importance", "reinforcementCount", "lastReinforcedAt" FROM "memories" WHERE "id" = ? AND "characterId" = ?')
             .get(memoryId, characterId) as
@@ -704,7 +679,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
             'UPDATE "memories" SET "reinforcementCount" = ?, "reinforcedImportance" = ?, "lastReinforcedAt" = ?, "updatedAt" = ? WHERE "id" = ?'
           ).run(reinforcementCount, reinforcedImportance, lastReinforcedAt, now, memoryId);
           return { reinforcementCount, reinforcedImportance, lastReinforcedAt };
-        })();
+        });
 
         if (!result) {
           logger.warn('Memory not found for reinforcement', { memoryId, characterId });
@@ -756,39 +731,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   ): Promise<string[] | null> {
     return this.safeQuery(
       async () => {
-        const db = getRawDatabase();
-        if (!db) {
-          throw new Error('Memory link update: the main database is not initialized');
-        }
-        const delta = Array.from(new Set(ids.filter((id) => typeof id === 'string' && id.length > 0)));
-        const now = this.getCurrentTimestamp();
-        const result = db.transaction(() => {
-          const row = db
-            .prepare('SELECT "relatedMemoryIds" FROM "memories" WHERE "id" = ? AND "characterId" = ?')
-            .get(memoryId, characterId) as { relatedMemoryIds: string | null } | undefined;
-          if (!row) return null;
-          const current = parseJsonIdList(row.relatedMemoryIds);
-          let next: string[];
-          if (op === 'add') {
-            const present = new Set(current);
-            next = [...current];
-            for (const id of delta) {
-              if (id === memoryId || present.has(id)) continue;
-              present.add(id);
-              next.push(id);
-            }
-          } else {
-            const removing = new Set(delta);
-            next = current.filter((id) => !removing.has(id));
-          }
-          if (next.length === current.length && next.every((id, i) => id === current[i])) {
-            return { list: current, changed: false };
-          }
-          db.prepare('UPDATE "memories" SET "relatedMemoryIds" = ?, "updatedAt" = ? WHERE "id" = ?')
-            .run(JSON.stringify(next), now, memoryId);
-          return { list: next, changed: true };
-        })();
-
+        const result = this.mutateIdList('relatedMemoryIds', characterId, memoryId, op, ids, 'Memory link update');
         if (!result) {
           logger.warn('Memory not found for link update', { memoryId, characterId, op });
           return null;
@@ -797,7 +740,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           memoryId,
           characterId,
           op,
-          requested: delta.length,
+          requested: result.requested,
           changed: result.changed,
           size: result.list.length,
         });
@@ -809,9 +752,55 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
+   * Add `ids` to, or remove them from, one row's JSON id-list `column`, in one
+   * synchronous transaction against the row as it stands at write time — the
+   * delta write behind the related-link and digest-member methods. Adding
+   * skips ids already present and the row's own id, and keeps order. Writes
+   * (and moves `updatedAt`) only when the list changes. Null when the row is
+   * missing or belongs to another character.
+   */
+  private mutateIdList(
+    column: IdListColumn,
+    characterId: string,
+    rowId: string,
+    op: 'add' | 'remove',
+    ids: readonly string[],
+    who: string,
+  ): { list: string[]; changed: boolean; requested: number } | null {
+    const delta = Array.from(new Set(ids.filter((id) => typeof id === 'string' && id.length > 0)));
+    const now = this.getCurrentTimestamp();
+    return runAtomicallyOnMainDb(who, (db) => {
+      const row = db
+        .prepare(`SELECT "${column}" AS list FROM "memories" WHERE "id" = ? AND "characterId" = ?`)
+        .get(rowId, characterId) as { list: string | null } | undefined;
+      if (!row) return null;
+      const current = parseJsonIdList(row.list);
+      let next: string[];
+      if (op === 'add') {
+        const present = new Set(current);
+        next = [...current];
+        for (const id of delta) {
+          if (id === rowId || present.has(id)) continue;
+          present.add(id);
+          next.push(id);
+        }
+      } else {
+        const removing = new Set(delta);
+        next = current.filter((id) => !removing.has(id));
+      }
+      if (next.length === current.length && next.every((id, i) => id === current[i])) {
+        return { list: current, changed: false, requested: delta.length };
+      }
+      db.prepare(`UPDATE "memories" SET "${column}" = ?, "updatedAt" = ? WHERE "id" = ?`)
+        .run(JSON.stringify(next), now, rowId);
+      return { list: next, changed: true, requested: delta.length };
+    });
+  }
+
+  /**
    * Remove `ids` from the `relatedMemoryIds` of every row, whichever character
    * holds it, that names any of them — the delete chokepoints' neighbour
-   * scrub. One SQL removal delta per chunk, applied against the rows as they
+   * scrub. One SQL removal delta, applied against the rows as they
    * stand at write time, so two deletes in one job (or in two jobs) each
    * remove only their own id and the replay applies both (bug 234).
    * Instance-wide on purpose: the gate links only within a holder, but an
@@ -824,36 +813,27 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       async () => {
         const removing = Array.from(new Set(ids));
         if (removing.length === 0) return 0;
-        const db = getRawDatabase();
-        if (!db) {
-          throw new Error('Memory link scrub: the main database is not initialized');
-        }
+        const db = requireMainDb('Memory link scrub');
         const now = this.getCurrentTimestamp();
-        let changed = 0;
-        // Each chunk binds its ids twice (the filter and the EXISTS), plus updatedAt.
-        const chunkSize = Math.max(1, Math.floor((SQLITE_VARIABLE_CHUNK_SIZE - 1) / 2));
-        for (const chunk of chunkArray(removing, chunkSize)) {
-          const placeholders = chunk.map(() => '?').join(',');
-          const result = db
-            .prepare(
-              `UPDATE memories
-                  SET relatedMemoryIds = (
-                        SELECT COALESCE(json_group_array(value), '[]')
-                          FROM json_each(memories.relatedMemoryIds)
-                         WHERE value NOT IN (${placeholders})
-                      ),
-                      updatedAt = ?
-                WHERE relatedMemoryIds IS NOT NULL
-                  AND relatedMemoryIds <> '[]'
-                  AND json_valid(relatedMemoryIds)
-                  AND EXISTS (
-                        SELECT 1 FROM json_each(memories.relatedMemoryIds)
-                         WHERE value IN (${placeholders})
-                      )`,
-            )
-            .run(...chunk, now, ...chunk);
-          changed += result.changes;
-        }
+        const list = sqlInList(removing);
+        const changed = db
+          .prepare(
+            `UPDATE memories
+                SET relatedMemoryIds = (
+                      SELECT COALESCE(json_group_array(value), '[]')
+                        FROM json_each(memories.relatedMemoryIds)
+                       WHERE value NOT IN ${list.sql}
+                    ),
+                    updatedAt = ?
+              WHERE relatedMemoryIds IS NOT NULL
+                AND relatedMemoryIds <> '[]'
+                AND json_valid(relatedMemoryIds)
+                AND EXISTS (
+                      SELECT 1 FROM json_each(memories.relatedMemoryIds)
+                       WHERE value IN ${list.sql}
+                    )`,
+          )
+          .run(...list.params, now, ...list.params).changes;
         logger.debug('Scrubbed deleted ids from related links', { ids: removing.length, changed });
         return changed;
       },
@@ -879,12 +859,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   ): Promise<{ content: string; appended: string[] } | null> {
     return this.safeQuery(
       async () => {
-        const db = getRawDatabase();
-        if (!db) {
-          throw new Error('Memory footnotes: the main database is not initialized');
-        }
         const now = this.getCurrentTimestamp();
-        const result = db.transaction(() => {
+        const result = runAtomicallyOnMainDb('Memory footnotes', (db) => {
           const row = db
             .prepare('SELECT "content" FROM "memories" WHERE "id" = ? AND "characterId" = ?')
             .get(memoryId, characterId) as { content: string } | undefined;
@@ -895,7 +871,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
               .run(next.content, now, memoryId);
           }
           return next;
-        })();
+        });
 
         if (!result) {
           logger.warn('Memory not found for reinforcement footnotes', { memoryId, characterId });
@@ -941,15 +917,13 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           return 0;
         }
 
-        // Chunked: the query translator expands `$in` to one bind variable
-        // per ID, and a full-wipe cascade can exceed SQLITE_MAX_VARIABLE_NUMBER.
-        let deletedCount = 0;
-        for (const chunk of chunkArray(memoryIds, SQLITE_VARIABLE_CHUNK_SIZE)) {
-          deletedCount += await this.deleteMany({
-            characterId,
-            id: { $in: chunk },
-          });
-        }
+        // One statement however long the list: the translator binds a long
+        // `$in` as a single parameter (`sqlInList`, #205).
+        const deletedCount = await this.deleteMany({
+          characterId,
+          id: { $in: memoryIds },
+        });
+        logger.debug('Bulk-deleted memory rows', { characterId, requested: memoryIds.length, deletedCount });
         return deletedCount;
       },
       'Error bulk deleting memories for character',
@@ -963,6 +937,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * blended protection score reflects actual usage. Character-scoped so a
    * compromised id list can only affect that character's rows.
    * Returns the number of rows updated.
+   *
+   * Recall is not an edit, so `updatedAt` is left alone (see
+   * {@link stampWithoutTouch}).
    */
   async updateAccessTimeBulk(characterId: string, memoryIds: string[]): Promise<number> {
     return this.safeQuery(
@@ -970,11 +947,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         if (memoryIds.length === 0) {
           return 0;
         }
-        const now = this.getCurrentTimestamp();
-        return await this.updateMany(
-          { characterId, id: { $in: memoryIds } },
-          { lastAccessedAt: now },
-        );
+        const changed = await this.stampWithoutTouch(characterId, memoryIds, { lastAccessedAt: this.getCurrentTimestamp() });
+        logger.debug('Stamped memory access times', { characterId, requested: memoryIds.length, changed });
+        return changed;
       },
       'Error bulk-updating memory access times',
       { characterId, count: memoryIds.length },
@@ -1188,9 +1163,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
               AND source = 'CONSOLIDATED'
               AND ${HOT_TIER_SQL}
               ${subjectSql}
-            ORDER BY reinforcedImportance DESC,
-                     COALESCE(lastReinforcedAt, createdAt) DESC,
-                     id ASC
+            ORDER BY ${BEST_FIRST_ORDER_SQL}
             LIMIT ?`,
           params,
         );
@@ -1219,8 +1192,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         } else {
           const ids = [...new Set(subjects.filter((id) => id && id !== characterId))];
           if (ids.length === 0) return [];
-          subjectSql = `aboutCharacterId IN (${ids.map(() => '?').join(', ')})`;
-          params.push(...ids);
+          const list = sqlInList(ids);
+          subjectSql = `aboutCharacterId IN ${list.sql}`;
+          params.push(...list.params);
         }
         const rows = await rawQuery<Record<string, unknown>[]>(
           `SELECT * FROM memories
@@ -1298,14 +1272,12 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         if (extra.supersededById !== undefined) {
           supersession.supersededAt = extra.supersededById ? now : null;
         }
-        let changed = 0;
-        for (const chunk of chunkArray(memoryIds, SQLITE_VARIABLE_CHUNK_SIZE)) {
-          const result = await this.updateMany(
-            { characterId, id: { $in: chunk } } as TypedQueryFilter<Memory>,
-            { tier, ...extra, ...supersession, updatedAt: now } as Partial<Memory>,
-          );
-          changed += typeof result === 'number' ? result : 0;
-        }
+        // One statement: the translator binds a long `$in` as a single parameter.
+        const result = await this.updateMany(
+          { characterId, id: { $in: memoryIds } } as TypedQueryFilter<Memory>,
+          { tier, ...extra, ...supersession, updatedAt: now } as Partial<Memory>,
+        );
+        const changed = typeof result === 'number' ? result : 0;
         logger.debug('Moved memories between tiers', {
           characterId,
           tier,
@@ -1323,20 +1295,15 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
 
   /**
    * Stamp `consolidatedAt` on rows the consolidator looked at but did not
-   * fold (cluster too small), so they are not re-scanned every run.
+   * fold (cluster too small), so they are not re-scanned every run. Looking
+   * is not an edit, so `updatedAt` is left alone.
    */
   async markConsidered(characterId: string, memoryIds: string[], when: string): Promise<number> {
     return this.safeQuery(
       async () => {
         if (memoryIds.length === 0) return 0;
-        let changed = 0;
-        for (const chunk of chunkArray(memoryIds, SQLITE_VARIABLE_CHUNK_SIZE)) {
-          const result = await this.updateMany(
-            { characterId, id: { $in: chunk } } as TypedQueryFilter<Memory>,
-            { consolidatedAt: when } as Partial<Memory>,
-          );
-          changed += typeof result === 'number' ? result : 0;
-        }
+        const changed = await this.stampWithoutTouch(characterId, memoryIds, { consolidatedAt: when });
+        logger.debug('Marked memories considered', { characterId, requested: memoryIds.length, changed });
         return changed;
       },
       'Error marking memories considered',
@@ -1346,15 +1313,22 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
-   * Find the cold rows a given digest superseded.
+   * Set bookkeeping fields on a character's rows without moving `updatedAt`:
+   * the base `updateMany` stamps it, which would make "Updated Date" mean
+   * "last recalled" or "last looked at by the consolidator". One statement
+   * however many ids (`sqlInList` bounds the `$in`). Returns rows changed.
    */
-  async findSupersededBy(digestId: string): Promise<Memory[]> {
-    return this.safeQuery(
-      async () => this.findByFilter({ supersededById: digestId } as TypedQueryFilter<Memory>),
-      'Error finding memories superseded by digest',
-      { digestId },
-      [],
+  private async stampWithoutTouch(
+    characterId: string,
+    memoryIds: readonly string[],
+    fields: Pick<Partial<Memory>, 'lastAccessedAt' | 'consolidatedAt'>,
+  ): Promise<number> {
+    const collection = await this.getCollection();
+    const result = await collection.updateMany(
+      { characterId, id: { $in: [...memoryIds] } } as TypedQueryFilter<Memory>,
+      { $set: fields },
     );
+    return result.modifiedCount;
   }
 
   /**
@@ -1376,30 +1350,23 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         const members = Array.from(new Set(memberIds));
         if (holders.length === 0 || members.length === 0) return [];
         const found = new Map<string, { id: string; characterId: string; consolidatedFrom: string[] }>();
+        const holderList = sqlInList(holders);
         // Members chunked small: each contributes one LIKE term and one bind.
         const MEMBER_CHUNK = 50;
-        for (const holderChunk of chunkArray(holders, SQLITE_VARIABLE_CHUNK_SIZE - MEMBER_CHUNK)) {
-          for (const memberChunk of chunkArray(members, MEMBER_CHUNK)) {
-            const rows = await rawQuery<Array<{ id: string; characterId: string; consolidatedFrom: string | null }>>(
-              `SELECT id, characterId, consolidatedFrom FROM memories
-                WHERE characterId IN (${holderChunk.map(() => '?').join(',')})
-                  AND (${memberChunk.map(() => 'consolidatedFrom LIKE ?').join(' OR ')})`,
-              [...holderChunk, ...memberChunk.map((id) => `%"${id}"%`)],
-            );
-            for (const row of rows) {
-              if (found.has(row.id)) continue;
-              let parsed: unknown = [];
-              try {
-                parsed = row.consolidatedFrom ? JSON.parse(row.consolidatedFrom) : [];
-              } catch {
-                parsed = [];
-              }
-              found.set(row.id, {
-                id: row.id,
-                characterId: row.characterId,
-                consolidatedFrom: Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [],
-              });
-            }
+        for (const memberChunk of chunkArray(members, MEMBER_CHUNK)) {
+          const rows = await rawQuery<Array<{ id: string; characterId: string; consolidatedFrom: string | null }>>(
+            `SELECT id, characterId, consolidatedFrom FROM memories
+              WHERE characterId IN ${holderList.sql}
+                AND (${memberChunk.map(() => 'consolidatedFrom LIKE ?').join(' OR ')})`,
+            [...holderList.params, ...memberChunk.map((id) => `%"${id}"%`)],
+          );
+          for (const row of rows) {
+            if (found.has(row.id)) continue;
+            found.set(row.id, {
+              id: row.id,
+              characterId: row.characterId,
+              consolidatedFrom: parseJsonIdList(row.consolidatedFrom),
+            });
           }
         }
         logger.debug('Found digests naming doomed members', {
@@ -1428,40 +1395,38 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         const scoped = characterIds ? Array.from(new Set(characterIds)) : null;
         const out: DanglingMemoryLinks = { related: [], consolidatedFrom: [], supersededBy: [] };
         if (scoped && scoped.length === 0) return out;
-        const chunks = scoped ? chunkArray(scoped, SQLITE_VARIABLE_CHUNK_SIZE) : [null];
-        for (const chunk of chunks) {
-          const holder = chunk ? `AND m.characterId IN (${chunk.map(() => '?').join(',')})` : '';
-          const params = chunk ?? [];
-          for (const column of ['relatedMemoryIds', 'consolidatedFrom'] as const) {
-            const rows = await rawQuery<Array<{ id: string; characterId: string; target: string; listLength: number }>>(
-              `SELECT m.id AS id, m.characterId AS characterId, j.value AS target,
-                      json_array_length(m.${column}) AS listLength
-                 FROM memories m, json_each(m.${column}) j
-                WHERE m.${column} IS NOT NULL
-                  AND m.${column} <> '[]'
-                  AND json_valid(m.${column})
-                  ${holder}
-                  AND NOT EXISTS (SELECT 1 FROM memories t WHERE t.id = j.value)`,
-              params,
-            );
-            if (column === 'relatedMemoryIds') {
-              out.related.push(...rows.map(({ id, characterId, target }) => ({ id, characterId, target })));
-            } else {
-              out.consolidatedFrom.push(...rows.map(({ id, characterId, target, listLength }) => ({ id, characterId, target, memberCount: listLength })));
-            }
-          }
-          const superseded = await rawQuery<Array<{ id: string; characterId: string; target: string; tier: string | null }>>(
-            `SELECT m.id AS id, m.characterId AS characterId, m.supersededById AS target, m.tier AS tier
-               FROM memories m
-              WHERE m.supersededById IS NOT NULL
+        const holderList = scoped ? sqlInList(scoped) : null;
+        const holder = holderList ? `AND m.characterId IN ${holderList.sql}` : '';
+        const params = holderList?.params ?? [];
+        for (const column of ['relatedMemoryIds', 'consolidatedFrom'] as const) {
+          const rows = await rawQuery<Array<{ id: string; characterId: string; target: string; listLength: number }>>(
+            `SELECT m.id AS id, m.characterId AS characterId, j.value AS target,
+                    json_array_length(m.${column}) AS listLength
+               FROM memories m, json_each(m.${column}) j
+              WHERE m.${column} IS NOT NULL
+                AND m.${column} <> '[]'
+                AND json_valid(m.${column})
                 ${holder}
-                AND NOT EXISTS (SELECT 1 FROM memories t WHERE t.id = m.supersededById)`,
+                AND NOT EXISTS (SELECT 1 FROM memories t WHERE t.id = j.value)`,
             params,
           );
-          out.supersededBy.push(
-            ...superseded.map((r) => ({ ...r, tier: (r.tier === 'cold' ? 'cold' : 'hot') as MemoryTier })),
-          );
+          if (column === 'relatedMemoryIds') {
+            out.related.push(...rows.map(({ id, characterId, target }) => ({ id, characterId, target })));
+          } else {
+            out.consolidatedFrom.push(...rows.map(({ id, characterId, target, listLength }) => ({ id, characterId, target, memberCount: listLength })));
+          }
         }
+        const superseded = await rawQuery<Array<{ id: string; characterId: string; target: string; tier: string | null }>>(
+          `SELECT m.id AS id, m.characterId AS characterId, m.supersededById AS target, m.tier AS tier
+             FROM memories m
+            WHERE m.supersededById IS NOT NULL
+              ${holder}
+              AND NOT EXISTS (SELECT 1 FROM memories t WHERE t.id = m.supersededById)`,
+          params,
+        );
+        out.supersededBy.push(
+          ...superseded.map((r) => ({ ...r, tier: (r.tier === 'cold' ? 'cold' : 'hot') as MemoryTier })),
+        );
         logger.debug('Scanned for dangling memory links', {
           holders: scoped ? scoped.length : 'all',
           related: out.related.length,
@@ -1489,20 +1454,14 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       async () => {
         const holders = Array.from(new Set(characterIds));
         if (holders.length === 0 || digestIds.length === 0) return [];
-        const out: Array<{ id: string; characterId: string }> = [];
-        const half = Math.floor(SQLITE_VARIABLE_CHUNK_SIZE / 2);
-        for (const holderChunk of chunkArray(holders, half)) {
-          for (const digestChunk of chunkArray(Array.from(digestIds), half)) {
-            const rows = await rawQuery<Array<{ id: string; characterId: string }>>(
-              `SELECT id, characterId FROM memories
-                WHERE supersededById IN (${digestChunk.map(() => '?').join(',')})
-                  AND characterId IN (${holderChunk.map(() => '?').join(',')})`,
-              [...digestChunk, ...holderChunk],
-            );
-            out.push(...rows);
-          }
-        }
-        return out;
+        const digests = sqlInList(Array.from(new Set(digestIds)));
+        const holderList = sqlInList(holders);
+        return await rawQuery<Array<{ id: string; characterId: string }>>(
+          `SELECT id, characterId FROM memories
+            WHERE supersededById IN ${digests.sql}
+              AND characterId IN ${holderList.sql}`,
+          [...digests.params, ...holderList.params],
+        );
       },
       'Error finding members superseded by digests',
       { characters: characterIds.length, digests: digestIds.length },
@@ -1516,8 +1475,10 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * the job child two deletes from one digest each buffer only their own
    * removal, and the parent's replay applies both — a whole-array write built
    * from the child's snapshot would let the second resurrect the first's
-   * member (review of bug 225). Returns rows changed (0 in the job child, where
-   * the write is buffered).
+   * member (review of bug 225). One transaction, through the same delta
+   * helper as {@link addConsolidatedMembers}; nothing is written when none of
+   * `memberIds` is listed. Returns 1 when the list changed, else 0 (0 in the
+   * job child, where the write is buffered).
    */
   async removeConsolidatedMembers(
     characterId: string,
@@ -1526,31 +1487,10 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   ): Promise<number> {
     return this.safeQuery(
       async () => {
-        const members = Array.from(new Set(memberIds));
-        if (members.length === 0) return 0;
-        const db = getRawDatabase();
-        if (!db) {
-          throw new Error('Digest member removal: the main database is not initialized');
-        }
-        const now = this.getCurrentTimestamp();
-        let changed = 0;
-        for (const chunk of chunkArray(members, SQLITE_VARIABLE_CHUNK_SIZE - 3)) {
-          const result = db
-            .prepare(
-              `UPDATE memories
-                  SET consolidatedFrom = (
-                        SELECT COALESCE(json_group_array(value), '[]')
-                          FROM json_each(memories.consolidatedFrom)
-                         WHERE value NOT IN (${chunk.map(() => '?').join(',')})
-                      ),
-                      updatedAt = ?
-                WHERE id = ? AND characterId = ?
-                  AND json_valid(consolidatedFrom)`,
-            )
-            .run(...chunk, now, digestId, characterId);
-          changed = Math.max(changed, result.changes);
-        }
-        logger.debug('Removed members from digest', { characterId, digestId, members: members.length, changed });
+        if (memberIds.length === 0) return 0;
+        const result = this.mutateIdList('consolidatedFrom', characterId, digestId, 'remove', memberIds, 'Digest member removal');
+        const changed = result?.changed ? 1 : 0;
+        logger.debug('Removed members from digest', { characterId, digestId, members: result?.requested ?? 0, changed });
         return changed;
       },
       'Error removing members from digest',
@@ -1575,36 +1515,12 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   ): Promise<string[] | null> {
     return this.safeQuery(
       async () => {
-        const db = getRawDatabase();
-        if (!db) {
-          throw new Error('Digest member add: the main database is not initialized');
-        }
-        const adding = Array.from(new Set(memberIds.filter((id) => typeof id === 'string' && id.length > 0)));
-        const now = this.getCurrentTimestamp();
-        const result = db.transaction(() => {
-          const row = db
-            .prepare('SELECT "consolidatedFrom" FROM "memories" WHERE "id" = ? AND "characterId" = ?')
-            .get(digestId, characterId) as { consolidatedFrom: string | null } | undefined;
-          if (!row) return null;
-          const current = parseJsonIdList(row.consolidatedFrom);
-          const present = new Set(current);
-          const next = [...current];
-          for (const id of adding) {
-            if (id === digestId || present.has(id)) continue;
-            present.add(id);
-            next.push(id);
-          }
-          if (next.length !== current.length) {
-            db.prepare('UPDATE "memories" SET "consolidatedFrom" = ?, "updatedAt" = ? WHERE "id" = ?')
-              .run(JSON.stringify(next), now, digestId);
-          }
-          return { list: next, added: next.length - current.length };
-        })();
+        const result = this.mutateIdList('consolidatedFrom', characterId, digestId, 'add', memberIds, 'Digest member add');
         if (!result) {
           logger.warn('Digest not found for member add', { digestId, characterId });
           return null;
         }
-        logger.debug('Added members to digest', { characterId, digestId, requested: adding.length, added: result.added });
+        logger.debug('Added members to digest', { characterId, digestId, requested: result.requested, changed: result.changed });
         return result.list;
       },
       'Error adding members to digest',
@@ -1626,24 +1542,21 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       async () => {
         const targets = Array.from(new Set(ids));
         if (targets.length === 0) return [];
-        const seen = new Map<string, string[]>();
-        for (const chunk of chunkArray(targets, SQLITE_VARIABLE_CHUNK_SIZE - 1)) {
-          const rows = await rawQuery<Array<{ id: string; relatedMemoryIds: string | null }>>(
-            `SELECT m.id AS id, m.relatedMemoryIds AS relatedMemoryIds
-               FROM memories m
-              WHERE m.characterId = ?
-                AND m.relatedMemoryIds IS NOT NULL
-                AND m.relatedMemoryIds <> '[]'
-                AND json_valid(m.relatedMemoryIds)
-                AND EXISTS (
-                      SELECT 1 FROM json_each(m.relatedMemoryIds)
-                       WHERE value IN (${chunk.map(() => '?').join(',')})
-                    )`,
-            [characterId, ...chunk],
-          );
-          for (const row of rows) seen.set(row.id, parseJsonIdList(row.relatedMemoryIds));
-        }
-        return Array.from(seen, ([id, relatedMemoryIds]) => ({ id, relatedMemoryIds }));
+        const list = sqlInList(targets);
+        const rows = await rawQuery<Array<{ id: string; relatedMemoryIds: string | null }>>(
+          `SELECT m.id AS id, m.relatedMemoryIds AS relatedMemoryIds
+             FROM memories m
+            WHERE m.characterId = ?
+              AND m.relatedMemoryIds IS NOT NULL
+              AND m.relatedMemoryIds <> '[]'
+              AND json_valid(m.relatedMemoryIds)
+              AND EXISTS (
+                    SELECT 1 FROM json_each(m.relatedMemoryIds)
+                     WHERE value IN ${list.sql}
+                  )`,
+          [characterId, ...list.params],
+        );
+        return rows.map((row) => ({ id: row.id, relatedMemoryIds: parseJsonIdList(row.relatedMemoryIds) }));
       },
       'Error finding rows linking to memories',
       { characterId, count: ids.length },
@@ -1661,16 +1574,14 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   ): Promise<Array<{ id: string; characterId: string; aboutCharacterId: string | null }>> {
     return this.safeQuery(
       async () => {
-        const out: Array<{ id: string; characterId: string; aboutCharacterId: string | null }> = [];
-        for (const chunk of chunkArray(Array.from(new Set(ids)), SQLITE_VARIABLE_CHUNK_SIZE)) {
-          const rows = await rawQuery<Array<{ id: string; characterId: string; aboutCharacterId: string | null }>>(
-            `SELECT id, characterId, aboutCharacterId FROM memories
-              WHERE source = 'CONSOLIDATED' AND id IN (${chunk.map(() => '?').join(',')})`,
-            chunk,
-          );
-          out.push(...rows);
-        }
-        return out;
+        const unique = Array.from(new Set(ids));
+        if (unique.length === 0) return [];
+        const list = sqlInList(unique);
+        return await rawQuery<Array<{ id: string; characterId: string; aboutCharacterId: string | null }>>(
+          `SELECT id, characterId, aboutCharacterId FROM memories
+            WHERE source = 'CONSOLIDATED' AND id IN ${list.sql}`,
+          list.params,
+        );
       },
       'Error finding digest subjects',
       { count: ids.length },
@@ -1781,10 +1692,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * capped per about-character via a window function so SQLite ranks and
    * truncates each partition before returning rows.
    *
-   * Sort key approximates salience (`lib/memory/scoring`): reinforced
-   * importance dominates, with `lastReinforcedAt` (falling back to
-   * `createdAt`) breaking ties so a recently-reinforced memory beats a stale
-   * one of equal score.
+   * Sort key approximates salience (`lib/memory/scoring`):
+   * {@link BEST_FIRST_ORDER_SQL}, so a recently-reinforced memory beats a
+   * stale one of equal score and a full tie resolves by id.
    *
    * The caller (context-manager) sizes `limitPerCharacter` from the
    * inter-character whisper budget plus a buffer; any further re-ranking by
@@ -1801,23 +1711,22 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           return [];
         }
 
-        const placeholders = aboutCharacterIds.map(() => '?').join(', ');
+        const list = sqlInList(aboutCharacterIds);
         const sql = `
           WITH ranked AS (
             SELECT *,
               ROW_NUMBER() OVER (
                 PARTITION BY aboutCharacterId
-                ORDER BY COALESCE(reinforcedImportance, importance) DESC,
-                         COALESCE(lastReinforcedAt, createdAt) DESC
+                ORDER BY ${BEST_FIRST_ORDER_SQL}
               ) AS rn
             FROM memories
             WHERE characterId = ?
-              AND aboutCharacterId IN (${placeholders})
+              AND aboutCharacterId IN ${list.sql}
               AND ${HOT_TIER_SQL}
           )
           SELECT * FROM ranked WHERE rn <= ?
         `;
-        const params: unknown[] = [characterId, ...aboutCharacterIds, limitPerCharacter];
+        const params: unknown[] = [characterId, ...list.params, limitPerCharacter];
 
         const rows = await rawQuery<Record<string, unknown>[]>(sql, params);
 
@@ -2007,52 +1916,11 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   // ============================================================================
 
   /**
-   * Count memories containing specific text
-   * Searches in content, summary, and keywords fields
-   * @param characterId Optional character ID filter
-   * @param chatId Optional chat ID filter
-   * @param searchText Text to search for
-   * @returns Number of memories containing the text
-   */
-  async countMemoriesWithText(
-    characterId: string | null,
-    chatId: string | null,
-    searchText: string
-  ): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        if (searchText.length > MAX_SEARCH_QUERY_LENGTH) {
-          logger.warn('Search text exceeds maximum length', {
-            characterId,
-            queryLength: searchText.length,
-            maxLength: MAX_SEARCH_QUERY_LENGTH,
-          });
-          return 0;
-        }
-        // Literal substring in content, summary and keywords (#192).
-        const filter: TypedQueryFilter<Memory> = {
-          $or: [
-            { content: { $contains: searchText } },
-            { summary: { $contains: searchText } },
-            { keywords: { $contains: searchText } },
-          ],
-        };
-
-        if (characterId) filter.characterId = characterId;
-        if (chatId) filter.chatId = chatId;
-
-        const count = await this.count(filter);
-        return count;
-      },
-      'Error counting memories with text',
-      { characterId, chatId },
-      0
-    );
-  }
-
-  /**
-   * Find memories containing specific text
-   * Searches in content, summary, and keywords fields
+   * Find memories containing specific text in content, summary or a keyword —
+   * search and replace's read, for both its preview and its execution. A
+   * literal substring (#192) matched by LIKE, which folds ASCII case, so this
+   * is a prefilter: the replacement is case-sensitive, and the caller counts
+   * and rewrites only the rows `planMemoryReplacement` changes.
    * @param characterId Optional character ID filter
    * @param chatId Optional chat ID filter
    * @param searchText Text to search for
@@ -2073,7 +1941,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           });
           return [];
         }
-        // Literal substring in content, summary and keywords (#192).
         const filter: TypedQueryFilter<Memory> = {
           $or: [
             { content: { $contains: searchText } },
@@ -2086,6 +1953,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         if (chatId) filter.chatId = chatId;
 
         const memories = await this.findByFilter(filter);
+        logger.debug('Found memories containing text', { characterId, chatId, found: memories.length });
         return memories;
       },
       'Error finding memories with text',

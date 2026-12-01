@@ -458,53 +458,25 @@ async function main() {
 // Instance Lock CLI Commands
 // ============================================================================
 
-/**
- * Check whether a PID is alive using signal 0.
- */
-function isPidAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM'; // EPERM = exists but no permission
-  }
-}
-
-/**
- * Verify a PID looks like a Node/Quilltap process (best-effort).
- */
-function verifyPidIsNode(pid, expectedArgv0) {
-  try {
-    if (process.platform === 'linux') {
-      try {
-        const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-        const cmd = cmdline.split('\0')[0] || '';
-        return /node|electron|quilltap|next-server/i.test(cmd);
-      } catch {
-        return true; // Can't read — assume match
-      }
-    }
-    if (process.platform === 'darwin') {
-      const { execSync } = require('child_process');
-      const output = execSync(`ps -p ${pid} -o comm=`, {
-        encoding: 'utf8', timeout: 2000, stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
-      return /node|electron|quilltap|next-server/i.test(output);
-    }
-    if (process.platform === 'win32') {
-      const { execSync } = require('child_process');
-      const output = execSync(`tasklist /FI "PID eq ${pid}" /NH`, {
-        encoding: 'utf8', timeout: 2000, stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
-      return /node|electron|quilltap|next-server/i.test(output);
-    }
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-const HEARTBEAT_FRESH_MS = 5 * 60 * 1000;
+// The lock is read and judged in ../lib/lock-helpers.js. `assessLock` there is
+// the one predicate for "is this lock held", shared with the commands that
+// write (`db --write`, `db optimize`, `instances restore-key`, `maintenance
+// run`); nothing in this file probes a PID or measures a heartbeat itself.
+//
+// The arms below word their output from the facts it returns (`alive`,
+// `isNode`, `heartbeatFresh`, ...). In one case they are more cautious than
+// its verdict: a fresh heartbeat over a dead PID recorded under our own
+// hostname. The verdict there is stale — the server and the writers claim
+// such a lock at once — but `--lock-status` shows it as ACTIVE by heartbeat
+// and `--lock-clean` refuses to remove it until the heartbeat has aged out
+// (lock-clean-refusal.test.ts pins that wording).
+const {
+  HEARTBEAT_FRESH_MS,
+  CORRUPT_LOCK_SETTLE_MS,
+  assessLock,
+  readLockRecord,
+  writeLockFileAtomic,
+} = require('../lib/lock-helpers');
 
 /**
  * The freshness window in words, derived from the constant the check actually
@@ -519,37 +491,6 @@ function describeFreshWindow() {
 }
 
 /**
- * Decide whether a lock record belongs to a live process.
- *
- * A hostname that differs from ours does NOT mean a different machine: macOS
- * derives gethostname() dynamically when `scutil --get HostName` is unset, so
- * one Mac reports e.g. "MacBook-Pro.local" and "Mac" at different times. So
- * check PID liveness regardless of the recorded name, and fall back to
- * heartbeat freshness for any environment rather than only for containers.
- * See bug 126.
- */
-function assessLock(lock, hostname) {
-  const sameHost = lock.hostname === hostname;
-  const alive = isPidAlive(lock.pid);
-  const isNode = alive ? verifyPidIsNode(lock.pid, lock.processArgv0 || '') : false;
-  const heartbeatAgeMs = lock.lastHeartbeat
-    ? Date.now() - new Date(lock.lastHeartbeat).getTime()
-    : Infinity;
-  const heartbeatFresh = heartbeatAgeMs < HEARTBEAT_FRESH_MS;
-
-  return {
-    sameHost,
-    alive,
-    isNode,
-    heartbeatAgeMs,
-    heartbeatFresh,
-    // Held by something running: a confirmed local process, or any holder
-    // still refreshing its heartbeat.
-    live: (alive && isNode) || heartbeatFresh,
-  };
-}
-
-/**
  * Handle --lock-status, --lock-clean, --lock-override commands.
  */
 function handleLockCommand(dataDir, opts) {
@@ -557,23 +498,45 @@ function handleLockCommand(dataDir, opts) {
   const hostname = require('os').hostname();
 
   // Read lock file
-  let lock = null;
-  try {
-    if (fs.existsSync(lockPath)) {
-      const raw = fs.readFileSync(lockPath, 'utf8');
-      lock = JSON.parse(raw);
-    }
-  } catch (err) {
+  const read = readLockRecord(lockPath);
+  if (read.state === 'corrupt') {
     if (opts.lockStatus) {
       console.log('Lock file exists but is corrupt or unreadable.');
       console.log(`  Path: ${lockPath}`);
-      if (opts.lockClean) {
-        fs.unlinkSync(lockPath);
-        console.log('  Removed corrupt lock file.');
+    }
+    // `--lock-clean` works on its own here too: it is what `db --write` tells
+    // the operator to run when it meets a corrupt lock, and it used to do
+    // nothing unless `--lock-status` came with it.
+    if (opts.lockClean) {
+      // A file that could not be read at all (permissions, an I/O error) may be
+      // a live holder's lock, so it is not ours to remove. Only a file that
+      // was read and is not a lock record is a crash's leftover.
+      if (read.error && read.error.code) {
+        console.error(`Lock file could not be read (${read.error.code}), so it will not be removed: ${lockPath}`);
+        console.error('Fix what is stopping the read, or delete the file yourself once nothing is using the instance.');
+        process.exit(1);
       }
+      // A file written moments ago may be a lock some process is still filling
+      // in (the same grace the server gives before it claims one).
+      let ageMs = Infinity;
+      try { ageMs = Date.now() - fs.statSync(lockPath).mtimeMs; } catch { /* gone, or not ours to stat */ }
+      if (ageMs < CORRUPT_LOCK_SETTLE_MS) {
+        console.error(
+          `Lock file is corrupt but was written ${Math.round(ageMs / 1000)}s ago; another process may still be creating it.`
+        );
+        console.error(`Run --lock-clean again in a few seconds. Path: ${lockPath}`);
+        process.exit(1);
+      }
+      fs.unlinkSync(lockPath);
+      console.log(opts.lockStatus ? '  Removed corrupt lock file.' : `Removed corrupt lock file: ${lockPath}`);
+    } else if (!opts.lockStatus) {
+      console.error(`Lock file exists but is corrupt or unreadable: ${lockPath}`);
+      console.error('Remove it with `quilltap db --lock-clean` once nothing is using the instance.');
+      process.exit(1);
     }
     return;
   }
+  const lock = read.state === 'ok' ? read.lock : null;
 
   // --lock-status: display current lock state
   if (opts.lockStatus) {
@@ -694,9 +657,11 @@ function handleLockCommand(dataDir, opts) {
       detail: `Cleaned via CLI (quilltap db --lock-clean)`,
     });
 
-    // Write final state then remove
+    // Write final state then remove. Replaced whole, never rewritten in place:
+    // a lock file caught half-written reads as a crash leftover to a server
+    // starting at that moment.
     try {
-      fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n', 'utf8');
+      writeLockFileAtomic(lockPath, lock);
     } catch { /* best effort */ }
 
     try {
@@ -716,11 +681,12 @@ function handleLockCommand(dataDir, opts) {
       return;
     }
 
-    const sameHost = lock.hostname === hostname;
-    const alive = sameHost && isPidAlive(lock.pid);
+    // Override forces whatever the verdict; the facts only choose the wording,
+    // and stop it when a same-host PID is alive but is not Quilltap's.
+    const { sameHost, alive: pidAlive, isNode } = assessLock(lock, hostname);
+    const alive = sameHost && pidAlive;
 
     if (alive) {
-      const isNode = verifyPidIsNode(lock.pid, lock.processArgv0 || '');
       if (!isNode) {
         console.error(`Lock override rejected: PID ${lock.pid} is alive but does not appear to be`);
         console.error('a Quilltap/Node process. The PID may have been reused. Verify manually.');
@@ -745,7 +711,7 @@ function handleLockCommand(dataDir, opts) {
 
     // Write final state then remove so next startup gets a clean acquire
     try {
-      fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n', 'utf8');
+      writeLockFileAtomic(lockPath, lock);
     } catch { /* best effort */ }
 
     try {

@@ -4,9 +4,10 @@
  *
  * For every group:
  *   1. Ensure `group.officialMountPointId` points at a real, eligible
- *      mount point — adopting an existing linked store via
- *      `pickPrimaryGroupStore` semantics, or creating a fresh
- *      `Group Files: <name>` store as a fallback.
+ *      mount point — adopting an existing linked store
+ *      (`ensureOwnerOfficialStore`, which prefers one named
+ *      `Group Files: …`), or creating a fresh `Group Files: <name>` store
+ *      as a fallback.
  *   2. Ensure the `Scenarios/` folder exists in that store.
  *   3. Ensure the `Knowledge/` folder exists in that store.
  *

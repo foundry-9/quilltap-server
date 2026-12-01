@@ -69,7 +69,7 @@ Lists pictures in the character's album.
 - `saved_by` limits results to pictures saved by one character, by name or ID.
 - `limit` and `offset` page through results. The default is 20 per page, and the most you can ask for is 100.
 
-A character normally sees only their own album. If **Shared Vaults** is on for the chat and the other characters have **System transparency** turned on, those characters' albums are visible too. See [Shared Character Vaults](shared-character-vaults.md).
+A character normally sees only their own album. If **Shared Vaults** is on for the chat and this character has **System transparency** turned on, the other characters' albums are listed too. This is the same rule the document tools follow: it is the reading character's setting that counts, not the other characters'. See [Shared Character Vaults](shared-character-vaults.md).
 
 ## attach_image
 

@@ -39,9 +39,8 @@ export async function handleGetBackground(
 
     // If mode is 'latest_chat', find the most recently updated chat with a background
     if (displayMode === 'latest_chat') {
-      const allChats = await repos.chats.findAll();
-      const projectChats = allChats
-        .filter(c => c.projectId === projectId && c.storyBackgroundImageId)
+      const projectChats = (await repos.chats.findByProjectId(projectId))
+        .filter(c => c.storyBackgroundImageId)
         .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
       if (projectChats.length > 0 && projectChats[0].storyBackgroundImageId) {

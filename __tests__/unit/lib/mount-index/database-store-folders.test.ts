@@ -539,6 +539,84 @@ describe('database-store folder operations', () => {
         /Source folder not found/
       );
     });
+
+    it('refuses to move a folder inside itself, in any casing', async () => {
+      // The destination's parent would be the folder being moved: the row
+      // became its own parent and its subtree left every listing.
+      const sourceFolder = { id: 'folder-src', path: 'Lore', mountPointId: MOUNT_ID, parentId: null, name: 'Lore' };
+      repos.docMountFolders.findByMountPointAndPath.mockImplementation(
+        async (_mpId: string, p: string) => (p.toLowerCase() === 'lore' ? sourceFolder : null)
+      );
+
+      for (const dest of ['Lore/Archive', 'lore/archive/deeper']) {
+        await expect(moveDatabaseFolder(MOUNT_ID, 'Lore', dest)).rejects.toMatchObject({
+          name: 'DatabaseStoreError',
+          code: 'INVALID',
+        });
+      }
+      expect(repos.docMountFolders.update).not.toHaveBeenCalled();
+      expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
+    });
+
+    it('still allows a sibling whose name merely starts with the folder name', async () => {
+      const sourceFolder = { id: 'folder-src', path: 'Lore', mountPointId: MOUNT_ID, parentId: null, name: 'Lore' };
+      repos.docMountFolders.findByMountPointAndPath.mockImplementation(
+        async (_mpId: string, p: string) => (p === 'Lore' ? sourceFolder : null)
+      );
+      repos.docMountFolders.findByMountPointId.mockResolvedValue([sourceFolder]);
+
+      await moveDatabaseFolder(MOUNT_ID, 'Lore', 'Lore-old');
+
+      expect(repos.docMountFolders.update).toHaveBeenCalledWith(
+        'folder-src',
+        expect.objectContaining({ path: 'Lore-old', name: 'Lore-old' })
+      );
+    });
+
+    it('refuses the store root as a destination', async () => {
+      const sourceFolder = { id: 'folder-src', path: 'Lore', mountPointId: MOUNT_ID, parentId: null, name: 'Lore' };
+      repos.docMountFolders.findByMountPointAndPath.mockImplementation(
+        async (_mpId: string, p: string) => (p === 'Lore' ? sourceFolder : null)
+      );
+
+      await expect(moveDatabaseFolder(MOUNT_ID, 'Lore', '/')).rejects.toMatchObject({ code: 'INVALID' });
+      expect(repos.docMountFolders.update).not.toHaveBeenCalled();
+    });
+
+    it('takes along rows whose stored path is cased differently from the folder', async () => {
+      // The store looks paths up without regard to ASCII case, so a file
+      // written as `lore/notes.md` is in the folder `Lore`. A case-sensitive
+      // prefix match left it behind under a folder that no longer existed.
+      const sourceFolder = { id: 'folder-src', path: 'Lore', mountPointId: MOUNT_ID, parentId: null, name: 'Lore' };
+      const subfolder = { id: 'folder-sub', path: 'lore/Places', mountPointId: MOUNT_ID, parentId: 'folder-src', name: 'Places' };
+      const neighbour = { id: 'folder-n', path: 'Lorebook', mountPointId: MOUNT_ID, parentId: null, name: 'Lorebook' };
+      const link = {
+        id: 'link-001', fileId: 'file-001', folderId: 'folder-src', mountPointId: MOUNT_ID,
+        relativePath: 'lore/notes.md', fileName: 'notes.md', fileType: 'markdown',
+      };
+      const neighbourLink = {
+        id: 'link-002', fileId: 'file-002', folderId: 'folder-n', mountPointId: MOUNT_ID,
+        relativePath: 'Lorebook/index.md', fileName: 'index.md', fileType: 'markdown',
+      };
+      repos.docMountFolders.findByMountPointAndPath.mockImplementation(
+        async (_mpId: string, p: string) => (p === 'Lore' ? sourceFolder : null)
+      );
+      repos.docMountFolders.findByMountPointId.mockResolvedValue([sourceFolder, subfolder, neighbour]);
+      repos.docMountFileLinks.findByMountPointId.mockResolvedValue([link, neighbourLink]);
+
+      await moveDatabaseFolder(MOUNT_ID, 'Lore', 'Canon');
+
+      expect(repos.docMountFolders.update).toHaveBeenCalledWith('folder-sub', { path: 'Canon/Places' });
+      expect(repos.docMountFolders.update).not.toHaveBeenCalledWith('folder-n', expect.anything());
+      expect(repos.docMountFileLinks.update).toHaveBeenCalledTimes(1);
+      expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
+        'link-001',
+        expect.objectContaining({ relativePath: 'Canon/notes.md', fileName: 'notes.md' })
+      );
+      expect(emitDocumentMoved).toHaveBeenCalledWith(
+        expect.objectContaining({ fromRelativePath: 'lore/notes.md', toRelativePath: 'Canon/notes.md' })
+      );
+    });
   });
 
   // =========================================================================
@@ -586,6 +664,19 @@ describe('database-store folder operations', () => {
           folderId: null,
         })
       );
+    });
+
+    it('hands back the modification time it stored', async () => {
+      // The time a caller is given is the one it must present to save again.
+      // The link writer stamped its own clock, a moment after this one, so a
+      // second save with the mtime just returned was refused as a conflict.
+      repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue(null);
+
+      const { mtime } = await writeDatabaseDocument(MOUNT_ID, 'note.md', 'hello');
+
+      const written = repos.docMountFileLinks.linkDocumentContent.mock.calls[0][0];
+      expect(typeof written.lastModified).toBe('string');
+      expect(new Date(written.lastModified).getTime()).toBe(mtime);
     });
 
     it('chunks the document inline on a parent write (so it is searchable without a rescan)', async () => {

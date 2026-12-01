@@ -26,11 +26,14 @@ export type NativeTextType = 'markdown' | 'txt' | 'json' | 'jsonl';
  * one unless `allowRoot` is set — then the store root comes back as `''`.
  * Trailing slashes are stripped so folder paths match the form that
  * `folder-paths.ts` writes into `doc_mount_folders.path`.
+ *
+ * Backslashes become separators before anything is collapsed, so the result
+ * is a fixed point: normalising it again changes nothing. (Collapsed first,
+ * `.\x.md` came out as `./x.md` and a doubled backslash as `//`.)
  */
 export function normaliseRelativePath(input: string, opts: { allowRoot?: boolean } = {}): string {
-  const normalised = path
-    .normalize(input || '.')
-    .replace(/\\/g, '/')
+  const normalised = path.posix
+    .normalize((input || '.').replace(/\\/g, '/'))
     .replace(/^\/+/, '')
     .replace(/\/+$/, '');
   if (!normalised || normalised === '.') {
@@ -41,6 +44,15 @@ export function normaliseRelativePath(input: string, opts: { allowRoot?: boolean
     throw new FileOpError(`Path traversal not allowed: ${input}`, 'INVALID_PATH');
   }
   return normalised;
+}
+
+/**
+ * True when `bytes` round-trips through UTF-8 unchanged. A database store
+ * holds text-native content as a string, so only such bytes can be stored as
+ * a document and come back verbatim.
+ */
+export function isValidUtf8(bytes: Buffer): boolean {
+  return Buffer.compare(Buffer.from(bytes.toString('utf-8'), 'utf-8'), bytes) === 0;
 }
 
 /**

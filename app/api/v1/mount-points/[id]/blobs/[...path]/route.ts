@@ -117,7 +117,6 @@ export const DELETE = createContextParamsHandler<Params>(
         scope: 'document_store',
         mountPointId: id,
         mountType: 'database',
-        basePath: '',
         relativePath,
       });
       if (outcome !== 'deleted') {

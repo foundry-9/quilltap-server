@@ -342,11 +342,17 @@ export async function resolveTieredMountPool(
   const repos = getRepositories();
 
   // 1. Responding character's vault (optionally ownership-gated).
+  //
+  //    Every character read in this walk is `findByIdRaw`: the owner and the
+  //    vault pointer are columns on the row, and the hydrating `findById`
+  //    throws when the vault cannot be read. A throw here drops the tier, so
+  //    a character with a broken vault file would lose reach to the vault
+  //    that holds the file to repair.
   let characterMountPointId: string | null = null;
   if (requireOwnership) {
     if (ctx.characterId) {
       try {
-        const character = await repos.characters.findById(ctx.characterId);
+        const character = await repos.characters.findByIdRaw(ctx.characterId);
         if (character && character.userId === ctx.userId) {
           characterMountPointId = character.characterDocumentMountPointId ?? null;
         }
@@ -358,7 +364,7 @@ export async function resolveTieredMountPool(
     characterMountPointId = ctx.characterMountPointId;
   } else if (ctx.characterId) {
     try {
-      const character = await repos.characters.findById(ctx.characterId);
+      const character = await repos.characters.findByIdRaw(ctx.characterId);
       characterMountPointId = character?.characterDocumentMountPointId ?? null;
     } catch (error) {
       logger.warn('Character vault lookup failed', { error: errMsg(error) });
@@ -417,7 +423,7 @@ export async function resolveTieredMountPool(
     for (const characterId of ctx.characterIds) {
       if (!characterId) continue;
       try {
-        const character = await repos.characters.findById(characterId);
+        const character = await repos.characters.findByIdRaw(characterId);
         const mp = character?.characterDocumentMountPointId;
         if (mp && !excluded.has(mp) && !seen.has(mp)) {
           seen.add(mp);
@@ -433,6 +439,14 @@ export async function resolveTieredMountPool(
   }
 
   const pool: TieredMountPool = { ...deduped, participantMountPointIds };
+  logger.debug('Resolved tiered mount pool', {
+    characterId: ctx.characterId ?? null,
+    hasCharacterVault: pool.characterMountPointId !== null,
+    participants: pool.participantMountPointIds.length,
+    groups: pool.groupMountPointIds.length,
+    projects: pool.projectMountPointIds.length,
+    hasGeneral: pool.globalMountPointId !== null,
+  });
   return opts.enabled === 'require' ? dropDisabledMounts(pool) : pool;
 }
 
@@ -478,28 +492,17 @@ async function dropDisabledMounts(pool: TieredMountPool): Promise<TieredMountPoo
  * way the scriptorium search tool does ('character' | 'project' | 'all').
  * `includeParticipants` folds the participant tier into the result (the
  * document path resolver wants it; search does not).
- *
- * `includeCharacterTier` (default true) drops the acting character's OWN vault,
- * the sibling of `includeParticipants`. Set both false to express "every store
- * this character can reach EXCEPT a character vault" — what the doc-tool
- * opacity covenant means (see `actingCharacterIsOpaqueToVaults`). It must be
- * spelled that way rather than by withholding `characterId` from the pool,
- * because the group tier is derived from `characterId` and from nothing else:
- * dropping the character to hide her vault would silently take every group
- * store she belongs to with it (bug 152).
  */
 export function flattenTierPool(
   pool: TieredMountPool,
   opts: {
     scope?: 'all' | 'character' | 'group' | 'project';
     includeParticipants?: boolean;
-    includeCharacterTier?: boolean;
   } = {},
 ): string[] {
-  const { scope = 'all', includeParticipants = false, includeCharacterTier = true } = opts;
+  const { scope = 'all', includeParticipants = false } = opts;
   const ids = new Set<string>();
   const addCharacterTier = () => {
-    if (!includeCharacterTier) return;
     if (pool.characterMountPointId) ids.add(pool.characterMountPointId);
     if (includeParticipants) {
       for (const id of pool.participantMountPointIds) ids.add(id);

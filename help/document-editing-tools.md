@@ -73,7 +73,7 @@ Document Mode is a document editor that opens beside the chat. You can also open
 | Tool | What it does |
 |---|---|
 | `doc_open_document` | Opens a file in Document Mode. With no path, it starts a new blank document (`title` names it). A path that names no file is an error. Unlike the other tools, its `scope` defaults to `project`; a `qtap://` address avoids any doubt about where the file is. `mode` is `split` (chat and document side by side, the default) or `focus` (the document fills the screen) |
-| `doc_close_document` | Closes an open document. Unsaved changes are saved first. With several open, `path` chooses which; otherwise the most recently opened one closes |
+| `doc_close_document` | Closes an open document. Unsaved changes are saved first. With several open, `path` chooses which; otherwise the most recently opened one closes. A `path` that matches none of the open documents is an error: nothing is closed, and the reply lists the documents that are open |
 | `doc_focus` | Scrolls an open document to a heading (`anchor`), a line (`line`) or a passage (`highlight`), highlights the passage briefly, and leaves a marker in the margin. `clear_focus` removes the marker |
 
 ### Tools Held in Reserve

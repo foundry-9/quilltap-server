@@ -51,7 +51,6 @@ function makeOps(messages: Array<Record<string, unknown>>) {
     update: jest.fn(async () => null),
     getCollection: jest.fn(async () => chatCollection as never),
     getMessagesCollection: jest.fn(async () => messagesCollection as never),
-    isSQLiteBackend: () => true,
     generateId: () => '00000000-0000-4000-8000-000000000abc',
     getCurrentTimestamp: () => NOW,
   }

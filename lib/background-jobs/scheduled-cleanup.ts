@@ -66,44 +66,51 @@ export function isCleanupSchedulerRunning(): boolean {
 }
 
 /**
- * Run cleanup for all users with logging enabled
- * This is called automatically on the schedule, or can be called manually
+ * Run cleanup for this instance, if its settings keep LLM logs for a limited
+ * time. Called automatically on the schedule, or manually.
+ *
+ * Reads the instance's settings through the one door
+ * (`chatSettings.findForInstance`), never the whole table: the cleanup job
+ * deletes by age with no user filter, so a stale row for a retired user id
+ * would otherwise shorten the retention the operator chose.
  */
 export async function runScheduledCleanup(): Promise<{ usersProcessed: number; jobsEnqueued: number }> {
   moduleLogger.info('Starting scheduled LLM log cleanup');
 
   try {
     const repos = getRepositories();
-
-    // Get all users with chat settings
-    const allChatSettings = await repos.chatSettings.findAll();
+    const settings = await repos.chatSettings.findForInstance();
 
     let usersProcessed = 0;
     let jobsEnqueued = 0;
 
-    // Enqueue cleanup jobs for each user with logging enabled
-    for (const settings of allChatSettings) {
-      if (settings.llmLoggingSettings?.enabled && settings.llmLoggingSettings.retentionDays > 0) {
-        try {
-          const jobId = await enqueueLLMLogCleanup(settings.userId, {
-            userId: settings.userId,
-            retentionDays: settings.llmLoggingSettings.retentionDays,
-          });
-          jobsEnqueued++;
-          usersProcessed++;
-        } catch (error) {
-          moduleLogger.warn('Failed to enqueue cleanup job for user', {
-            userId: settings.userId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
+    const logging = settings?.llmLoggingSettings;
+    if (settings && logging?.enabled && logging.retentionDays > 0) {
+      try {
+        await enqueueLLMLogCleanup(settings.userId, {
+          userId: settings.userId,
+          retentionDays: logging.retentionDays,
+        });
+        jobsEnqueued++;
+        usersProcessed++;
+      } catch (error) {
+        moduleLogger.warn('Failed to enqueue cleanup job for user', {
+          userId: settings.userId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
+    } else {
+      moduleLogger.debug('No LLM log cleanup to schedule', {
+        hasSettings: settings !== null,
+        loggingEnabled: logging?.enabled ?? null,
+        retentionDays: logging?.retentionDays ?? null,
+      });
     }
 
     moduleLogger.info('Scheduled cleanup completed', {
       usersProcessed,
       jobsEnqueued,
-      totalUsers: allChatSettings.length,
+      totalUsers: settings ? 1 : 0,
     });
 
     return { usersProcessed, jobsEnqueued };

@@ -68,6 +68,8 @@ function createMockRepositories(): RepositoryContainer {
     },
     chats: {
       getMessageCount: jest.fn(),
+      getMessages: jest.fn().mockResolvedValue([]),
+      countMessagesByChatIds: jest.fn().mockResolvedValue(new Map()),
       findById: jest.fn(),
     },
     projects: {
@@ -607,6 +609,24 @@ describe('chat-enrichment.service', () => {
       const result = await enrichChatsForList([never, newer], mockRepos)
 
       expect(result.map((c) => c.id)).toEqual(['chat-newer', 'chat-never'])
+    })
+
+    it('counts every chat\'s messages in one grouped query, never by reading them', async () => {
+      const busy = createMockChat({ id: 'chat-busy', participants: [], tags: [] })
+      const empty = createMockChat({ id: 'chat-empty', participants: [], tags: [] })
+      mockRepos.tags.findByIds.mockResolvedValue([])
+      mockRepos.chats.countMessagesByChatIds.mockResolvedValue(new Map([['chat-busy', 17]]))
+
+      const result = await enrichChatsForList([busy, empty], mockRepos)
+
+      expect(mockRepos.chats.countMessagesByChatIds).toHaveBeenCalledTimes(1)
+      expect(mockRepos.chats.countMessagesByChatIds).toHaveBeenCalledWith(
+        expect.arrayContaining(['chat-busy', 'chat-empty']),
+      )
+      expect(mockRepos.chats.getMessages).not.toHaveBeenCalled()
+      expect(mockRepos.chats.getMessageCount).not.toHaveBeenCalled()
+      const counts = Object.fromEntries(result.map((c) => [c.id, c._count.messages]))
+      expect(counts).toEqual({ 'chat-busy': 17, 'chat-empty': 0 })
     })
   })
 

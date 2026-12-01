@@ -23,7 +23,6 @@ function resolvedAt(rel: string, overrides: Partial<ResolvedPath> = {}): Resolve
   return {
     absolutePath: path.join(dir, rel),
     scope: 'document_store',
-    basePath: dir,
     relativePath: rel,
     ...overrides,
   };

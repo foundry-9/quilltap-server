@@ -19,7 +19,8 @@ import fsSync from 'fs';
 import fsPromises from 'fs/promises';
 import path from 'path';
 import { getFilesDir } from '../../lib/paths';
-import { safeFilename } from '../../lib/file-storage/manager';
+import { safeFilename } from '../lib/safe-filename';
+import { reportProgress } from '../lib/progress';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -129,7 +130,9 @@ async function collectFilesRecursively(dir: string, relativeTo: string): Promise
     return results;
   }
 
+  let seenEntries = 0;
   for (const entry of entries) {
+    reportProgress(++seenEntries, entries.length, 'folder entries');
     const entryPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       const children = await collectFilesRecursively(entryPath, relativeTo);
@@ -157,7 +160,9 @@ async function cleanEmptyTree(dir: string): Promise<boolean> {
     return false;
   }
 
+  let seenTreeEntries = 0;
   for (const entry of entries) {
+    reportProgress(++seenTreeEntries, entries.length, 'folder entries');
     if (entry.isDirectory()) {
       await cleanEmptyTree(path.join(dir, entry.name));
     }
@@ -281,7 +286,9 @@ export const restructureFileStorageCleanupMigration: Migration = {
 
         const dbUpdates: Array<{ id: string; newKey: string; oldKey: string }> = [];
 
+        let relocated = 0;
         for (const record of categoryRecords) {
+          reportProgress(++relocated, categoryRecords.length, 'legacy files');
           try {
             const filenameForKey = record.originalFilename || path.basename(record.storageKey);
             const baseNewKey = buildNewStorageKey(
@@ -326,7 +333,9 @@ export const restructureFileStorageCleanupMigration: Migration = {
             runTransaction();
 
             // Delete old files after DB commit
+            let cleared = 0;
             for (const { oldKey } of dbUpdates) {
+              reportProgress(++cleared, dbUpdates.length, 'old legacy files');
               const oldPath = path.join(filesDir, oldKey);
               try {
                 if (fsSync.existsSync(oldPath)) {
@@ -354,7 +363,9 @@ export const restructureFileStorageCleanupMigration: Migration = {
     if (fsSync.existsSync(usersDir)) {
       const allUsersFiles = await collectFilesRecursively(usersDir, usersDir);
 
+      let sorted = 0;
       for (const file of allUsersFiles) {
+        reportProgress(++sorted, allUsersFiles.length, 'leftover files');
         // Check if it's a thumbnail (in a thumbnails/ dir or matching _thumb_ pattern)
         const inThumbsDir = file.relativePath.includes('/thumbnails/');
         const isThumbFile = THUMB_PATTERN.test(file.name);
@@ -390,11 +401,15 @@ export const restructureFileStorageCleanupMigration: Migration = {
       ...LEGACY_CATEGORY_DIRS.map(c => path.join(filesDir, c)),
     ];
 
+    let swept = 0;
     for (const legacyDir of legacyDirs) {
+      reportProgress(++swept, legacyDirs.length, 'legacy folders');
       if (!fsSync.existsSync(legacyDir)) continue;
 
       const files = await collectFilesRecursively(legacyDir, legacyDir);
+      let checked = 0;
       for (const file of files) {
+        reportProgress(++checked, files.length, 'files');
         if (JUNK_PATTERN.test(file.name)) {
           try {
             await fsPromises.unlink(file.absolutePath);
@@ -414,7 +429,9 @@ export const restructureFileStorageCleanupMigration: Migration = {
     if (fsSync.existsSync(usersDir)) {
       const remainingFiles = await collectFilesRecursively(usersDir, usersDir);
 
+      let removed = 0;
       for (const file of remainingFiles) {
+        reportProgress(++removed, remainingFiles.length, 'leftover files');
         // These are files that still exist under users/ but whose DB
         // records have already been migrated to new paths. They're just
         // leftover copies. Safe to delete.
@@ -447,7 +464,9 @@ export const restructureFileStorageCleanupMigration: Migration = {
     }
 
     // Clean legacy category directories
+    let treesCleaned = 0;
     for (const cat of LEGACY_CATEGORY_DIRS) {
+      reportProgress(++treesCleaned, LEGACY_CATEGORY_DIRS.length, 'legacy folders');
       const catDir = path.join(filesDir, cat);
       if (fsSync.existsSync(catDir)) {
         await cleanEmptyTree(catDir);

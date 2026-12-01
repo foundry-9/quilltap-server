@@ -1,0 +1,378 @@
+/**
+ * @jest-environment node
+ *
+ * The instance lock against a real directory: what happens when the lock file
+ * is there but is not a readable lock record.
+ *
+ * `readLockFile` used to answer `null` for three different things — no file, a
+ * file that could not be read, a file that was not lock JSON — and every caller
+ * read `null` as "no lock":
+ *
+ *   - Start-up. The first write of the lock was an exclusive create followed by
+ *     a separate write, so a crash or power loss between the two left an empty
+ *     file. From then on acquire read "no lock", tried the exclusive create,
+ *     got EEXIST, re-read "no lock" and threw a plain Error — not an
+ *     InstanceLockError, so the lock-conflict screen never showed — on every
+ *     start, for ever.
+ *   - The heartbeat. Any read error at all was "the lock file disappeared", and
+ *     the server shut itself down.
+ *
+ * instance-lock.test.ts beside this file covers the decision logic against a
+ * mocked `fs`; this one uses the filesystem, because the defects were about
+ * what is actually on disk.
+ *
+ * Guards: lib/database/backends/sqlite/instance-lock.ts
+ */
+
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+import {
+  acquireInstanceLock,
+  releaseInstanceLock,
+  stopLockHeartbeat,
+  InstanceLockError,
+} from '@/lib/database/backends/sqlite/instance-lock';
+
+jest.mock('@/lib/logger', () => {
+  const mockChild = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  return {
+    logger: {
+      info: jest.fn(),
+      debug: jest.fn(),
+      warn: jest.fn(),
+      error: jest.fn(),
+      child: jest.fn(() => mockChild),
+    },
+  };
+});
+
+/** The child logger instance-lock.ts logs through. */
+const moduleLogger = (
+  jest.requireMock('@/lib/logger') as { logger: { child: () => Record<'info' | 'debug' | 'warn' | 'error', jest.Mock> } }
+).logger.child();
+
+interface LockOnDisk {
+  pid: number;
+  hostname: string;
+  startedAt: string;
+  lastHeartbeat: string;
+  environment: string;
+  history: Array<{ event: string; pid: number; detail?: string }>;
+}
+
+let dir: string;
+let lockPath: string;
+
+const readLock = (): LockOnDisk => JSON.parse(fs.readFileSync(lockPath, 'utf8')) as LockOnDisk;
+
+function errno(code: string, message: string): NodeJS.ErrnoException {
+  const error = new Error(`${code}: ${message}`) as NodeJS.ErrnoException;
+  error.code = code;
+  return error;
+}
+
+/** Make reads of the lock file (and only the lock file) fail with `code`. */
+function failLockReads(code: string): jest.SpyInstance {
+  const realRead = fs.readFileSync;
+  return jest.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (file === lockPath) throw errno(code, `simulated failure reading ${lockPath}`);
+    return (realRead as (...args: unknown[]) => unknown)(file, ...rest);
+  }) as typeof fs.readFileSync);
+}
+
+/** A lock held by a live process on this host that is not us. */
+function writeLiveForeignLock(): string {
+  const now = new Date().toISOString();
+  const content = JSON.stringify({
+    pid: process.ppid,
+    hostname: os.hostname(),
+    startedAt: now,
+    lastHeartbeat: now,
+    environment: 'local',
+    processTitle: 'node',
+    processArgv0: process.argv[0],
+    history: [],
+  });
+  fs.writeFileSync(lockPath, content);
+  return content;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  delete process.env.QUILLTAP_JOB_CHILD;
+  globalThis.__quilltapInstanceLockPath = undefined;
+  globalThis.__quilltapInstanceHeartbeatInterval = undefined;
+  globalThis.__quilltapInstanceLockOwner = undefined;
+  globalThis.__quilltapInstanceLockShutdownHandler = undefined;
+
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-instance-lock-'));
+  lockPath = path.join(dir, 'quilltap.lock');
+});
+
+afterEach(() => {
+  stopLockHeartbeat();
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+  try {
+    fs.chmodSync(lockPath, 0o600);
+  } catch {
+    // Not there, or not a file we changed the mode of.
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('acquireInstanceLock: the first write', () => {
+  it('leaves a complete lock record and nothing else in the directory', () => {
+    acquireInstanceLock(lockPath);
+
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+    const lock = readLock();
+    expect(lock.pid).toBe(process.pid);
+    expect(lock.history.map((h) => h.event)).toEqual(['acquired']);
+  });
+
+  it('does not overwrite a lock that appeared between the read and the create', () => {
+    const theirs = writeLiveForeignLock();
+    // The first read says "no lock"; by the time we create, theirs is there.
+    const realRead = fs.readFileSync;
+    let reads = 0;
+    jest.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (file === lockPath && reads++ === 0) throw errno('ENOENT', 'no such file or directory');
+      return (realRead as (...args: unknown[]) => unknown)(file, ...rest);
+    }) as typeof fs.readFileSync);
+
+    expect(() => acquireInstanceLock(lockPath)).toThrow(InstanceLockError);
+
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+  });
+
+  describe('on a filesystem without hard links', () => {
+    beforeEach(() => {
+      jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw errno('ENOTSUP', 'operation not supported on socket, link');
+      });
+    });
+
+    it('still acquires, and still leaves nothing but the lock', () => {
+      acquireInstanceLock(lockPath);
+
+      expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+      expect(readLock().pid).toBe(process.pid);
+    });
+
+    it('still refuses to overwrite a lock that appeared between the read and the create', () => {
+      const theirs = writeLiveForeignLock();
+      const realRead = fs.readFileSync;
+      let reads = 0;
+      jest.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+        if (file === lockPath && reads++ === 0) throw errno('ENOENT', 'no such file or directory');
+        return (realRead as (...args: unknown[]) => unknown)(file, ...rest);
+      }) as typeof fs.readFileSync);
+
+      expect(() => acquireInstanceLock(lockPath)).toThrow(InstanceLockError);
+
+      expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+      expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+    });
+  });
+});
+
+describe('acquireInstanceLock: a lock file that is not a lock record', () => {
+  /** A crash's leftover: written, and then left alone for a minute. */
+  function leaveBehind(content: string): void {
+    fs.writeFileSync(lockPath, content);
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    fs.utimesSync(lockPath, aMinuteAgo, aMinuteAgo);
+  }
+
+  it.each([
+    ['empty (a crash right after the create)', ''],
+    ['half-written', '{\n  "pid": 4242,\n  "hostn'],
+    ['garbage', 'not json{{{'],
+    ['JSON that is not a lock record', '{"pid":"4242","hostname":7}'],
+    ['JSON null', 'null'],
+  ])('claims it when it is %s', (_label, content) => {
+    leaveBehind(content);
+
+    expect(() => acquireInstanceLock(lockPath)).not.toThrow();
+
+    // The file afterwards is a valid lock for this process...
+    const lock = readLock();
+    expect(lock.pid).toBe(process.pid);
+    expect(lock.hostname).toBe(os.hostname());
+    expect(Number.isNaN(new Date(lock.startedAt).getTime())).toBe(false);
+    expect(Number.isNaN(new Date(lock.lastHeartbeat).getTime())).toBe(false);
+    expect(lock.history.map((h) => h.event)).toEqual(['stale-detected', 'stale-claimed']);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+
+    // ...said so, naming the path...
+    expect(moduleLogger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/corrupt/i),
+      expect.objectContaining({ lockPath })
+    );
+
+    // ...and it is one this process owns: it heartbeats it and can release it.
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeDefined();
+    releaseInstanceLock(lockPath);
+    expect(fs.existsSync(lockPath)).toBe(false);
+  });
+
+  it('does not treat a corrupt lock as held by anyone: no InstanceLockError', () => {
+    leaveBehind('');
+
+    let thrown: unknown;
+    try {
+      acquireInstanceLock(lockPath);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeUndefined();
+  });
+
+  it('leaves one written a moment ago to the process that may still be writing it', () => {
+    // An older CLI, and the fallback for filesystems without hard links,
+    // create the file and then fill it in. Claimed in between, the lock had
+    // two holders until the next heartbeat.
+    fs.writeFileSync(lockPath, '');
+
+    let thrown: unknown;
+    try {
+      acquireInstanceLock(lockPath);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(InstanceLockError);
+    expect((thrown as Error).message).toMatch(/incomplete and was written moments ago/);
+    // Untouched: still the other writer's to finish.
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe('');
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
+  });
+});
+
+describe('acquireInstanceLock: a lock file that cannot be read', () => {
+  function expectUnreadableRefusal(cause: RegExp): void {
+    let thrown: unknown;
+    try {
+      acquireInstanceLock(lockPath);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(InstanceLockError);
+    const error = thrown as InstanceLockError;
+    expect(error.message).toMatch(/could not be read/i);
+    expect(error.message).toMatch(cause);
+    expect(error.message).toContain(lockPath);
+    expect(error.lockPath).toBe(lockPath);
+    // Not claimed: no heartbeat, no ownership.
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
+    expect(globalThis.__quilltapInstanceLockOwner).toBeUndefined();
+  }
+
+  it('refuses with an InstanceLockError that says why (EIO)', () => {
+    const theirs = writeLiveForeignLock();
+    const spy = failLockReads('EIO');
+
+    expectUnreadableRefusal(/EIO/);
+
+    spy.mockRestore();
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+  });
+
+  it('refuses when something that is not a file sits at the lock path (EISDIR)', () => {
+    fs.mkdirSync(lockPath);
+
+    expectUnreadableRefusal(/EISDIR/);
+
+    expect(fs.statSync(lockPath).isDirectory()).toBe(true);
+  });
+
+  const canDenyRead = process.platform !== 'win32' && process.getuid?.() !== 0;
+  (canDenyRead ? it : it.skip)('refuses when the file is not readable by us (EACCES)', () => {
+    const theirs = writeLiveForeignLock();
+    fs.chmodSync(lockPath, 0o000);
+
+    expectUnreadableRefusal(/EACCES/);
+
+    fs.chmodSync(lockPath, 0o600);
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+  });
+});
+
+describe('lock heartbeat: a tick that cannot make sense of the lock file', () => {
+  let exitSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+  });
+
+  /** One heartbeat interval, then past the 500ms shutdown delay. */
+  function tick(): void {
+    jest.advanceTimersByTime(60_000);
+    jest.advanceTimersByTime(1_000);
+  }
+
+  it('does not exit on a read error, and beats again once the file is readable', () => {
+    acquireInstanceLock(lockPath);
+    const acquired = readLock();
+
+    const spy = failLockReads('EIO');
+    tick();
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeDefined();
+    expect(moduleLogger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/could not be read/i),
+      expect.objectContaining({ lockPath })
+    );
+
+    spy.mockRestore();
+    tick();
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    const beaten = readLock();
+    expect(new Date(beaten.lastHeartbeat).getTime()).toBeGreaterThan(new Date(acquired.lastHeartbeat).getTime());
+    expect(beaten.startedAt).toBe(acquired.startedAt);
+  });
+
+  it('does not exit on a corrupt lock file, and leaves it for the next tick', () => {
+    acquireInstanceLock(lockPath);
+    fs.writeFileSync(lockPath, '{ "pid": ');
+
+    tick();
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeDefined();
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe('{ "pid": ');
+    expect(moduleLogger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/corrupt/i),
+      expect.objectContaining({ lockPath })
+    );
+  });
+
+  it('still exits when the lock file is gone', () => {
+    acquireInstanceLock(lockPath);
+    fs.unlinkSync(lockPath);
+
+    tick();
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
+  });
+
+  it('still exits when the lock now belongs to another process', () => {
+    acquireInstanceLock(lockPath);
+    writeLiveForeignLock();
+
+    tick();
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
+  });
+});

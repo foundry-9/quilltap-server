@@ -24,6 +24,8 @@ import { createLogger } from '@/lib/logging/create-logger';
 import { getFilesDir } from '@/lib/paths';
 import { computeSha256, detectMimeType, scanDirectory } from './scanner';
 import { preservesContentDigest } from './digest-policy';
+import { isMountBlobStorageKey } from './mount-blob-key';
+import { hasOwnerLinks, loadCharacterFileReferences } from './record-references';
 import { deriveFolderPathFromStorageKey } from '@/lib/files/folder-utils';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import {
@@ -111,6 +113,71 @@ async function getSingleUserId(): Promise<string> {
 // ============================================================================
 
 /**
+ * The record a newly seen file was moved from, if any: one with the same
+ * bytes whose own file is gone from disk. The same rule as startup
+ * reconciliation's cross-match.
+ *
+ * A record whose bytes live in a document store (`mount-blob:` key) was never
+ * under `files/`, so a disk file that shares its digest is a copy, not the
+ * record's new home. A record whose own file is still there is a copy too.
+ */
+async function findMovedRecord(
+  filesDir: string,
+  sameBytes: Array<{ id: string; storageKey?: string | null }>,
+  relativePath: string
+): Promise<{ id: string; storageKey?: string | null } | null> {
+  for (const record of sameBytes) {
+    const key = record.storageKey;
+    if (!key || key === relativePath || isMountBlobStorageKey(key)) continue;
+    try {
+      await stat(join(filesDir, key));
+      continue; // still on disk: the new file is a copy
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') continue; // cannot tell: leave it be
+    }
+    return record;
+  }
+  return null;
+}
+
+/**
+ * Delete the record of a file that left `files/`, unless something still
+ * points at it (`record-references.ts`, the rule startup reconciliation
+ * applies). When the references cannot be read the record is kept; the next
+ * startup reconciliation settles it.
+ *
+ * @returns whether the record was deleted
+ */
+async function dropRecordOfGoneFile(
+  repos: Awaited<ReturnType<typeof getRepos>>,
+  record: { id: string; linkedTo?: unknown[] | null; originalFilename?: string },
+  storageKey: string
+): Promise<boolean> {
+  let referenced: boolean;
+  try {
+    // The cheap test first: a plain delete of a linked file reads no characters.
+    referenced = hasOwnerLinks(record) || (await loadCharacterFileReferences(repos)).has(record.id);
+  } catch (error) {
+    logger.warn('Could not read character file references; keeping the record of a file that left', {
+      fileId: record.id,
+      storageKey,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+  if (referenced) {
+    logger.info('Keeping the record of a file that left: it is still referenced', {
+      fileId: record.id,
+      storageKey,
+      filename: record.originalFilename,
+    });
+    return false;
+  }
+  await repos.files.delete(record.id);
+  return true;
+}
+
+/**
  * Handle file addition — create DB record if none exists
  */
 async function handleFileAdd(filesDir: string, relativePath: string): Promise<void> {
@@ -164,8 +231,11 @@ async function handleFileAdd(filesDir: string, relativePath: string): Promise<vo
     }
 
     // Check if sha256 matches a record that lost its file (moved?)
-    const sha256Matches = await repos.files.findBySha256(sha256);
-    const movedRecord = sha256Matches?.find((f: any) => f.storageKey !== relativePath);
+    const movedRecord = await findMovedRecord(
+      filesDir,
+      (await repos.files.findBySha256(sha256)) ?? [],
+      relativePath
+    );
     if (movedRecord) {
       // The record's old path may still be waiting out its deferred delete;
       // it has moved, so the delete must not land.
@@ -293,12 +363,13 @@ async function handleFileUnlink(relativePath: string): Promise<boolean> {
     const timer = setTimeout(async () => {
       pendingUnlinks.delete(relativePath);
       try {
-        await repos.files.delete(existing.id);
-        logger.info('Deleted file record after on-disk removal (deferred)', {
-          fileId: existing.id,
-          storageKey: relativePath,
-          filename: existing.originalFilename,
-        });
+        if (await dropRecordOfGoneFile(repos, existing, relativePath)) {
+          logger.info('Deleted file record after on-disk removal (deferred)', {
+            fileId: existing.id,
+            storageKey: relativePath,
+            filename: existing.originalFilename,
+          });
+        }
       } catch (err) {
         logger.warn('Error executing deferred file deletion', {
           relativePath,
@@ -520,7 +591,7 @@ export async function stopWatcher(
     const repos = await getRepos();
     for (const [storageKey, entry] of pending) {
       try {
-        await repos.files.delete(entry.record.id);
+        await dropRecordOfGoneFile(repos, entry.record, storageKey);
       } catch (err) {
         logger.warn('Error flushing pending unlink deletion', {
           storageKey,

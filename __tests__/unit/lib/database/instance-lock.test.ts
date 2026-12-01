@@ -6,13 +6,20 @@
  * - Lock file reading/parsing
  * - PID liveness checks
  * - Lock acquisition (clean, re-entrant, stale claim)
+ * - The liveness decision, against the verdict table shared with the CLI
  * - Lock release
  * - Lock override with PID verification
  * - Heartbeat start/stop
  * - InstanceLockError
+ *
+ * `fs` is mocked throughout. What the module does with real files — a corrupt
+ * or unreadable lock file at start-up, a heartbeat tick that cannot read the
+ * lock — is in instance-lock-file-states.test.ts beside this file.
  */
 
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+
+import verdictTable from './instance-lock-verdicts.fixture.json';
 
 // ============================================================================
 // Mocks
@@ -40,7 +47,9 @@ const mockFs = {
   unlinkSync: jest.fn(),
   openSync: jest.fn(),
   writeSync: jest.fn(),
+  fsyncSync: jest.fn(),
   closeSync: jest.fn(),
+  linkSync: jest.fn(),
   existsSync: jest.fn(),
   constants: {
     O_CREAT: 0o100,
@@ -50,10 +59,6 @@ const mockFs = {
 };
 jest.mock('fs', () => mockFs);
 
-const mockExecSync = jest.fn();
-jest.mock('child_process', () => ({
-  execSync: (...args: unknown[]) => mockExecSync(...args),
-}));
 
 jest.mock('os', () => ({
   hostname: () => 'test-host',
@@ -73,6 +78,15 @@ interface LockFileContent {
   processArgv0: string;
   port?: number;
   history: Array<{ event: string; pid: number; hostname: string; timestamp: string; detail?: string }>;
+}
+
+/** Any temp file the module writes beside the lock: `<lock>.<pid>.<random>.tmp`. */
+const TMP_PATH = /^\/mock\/data\/quilltap\.lock\.\d+\.[0-9a-f]+\.tmp$/;
+
+function errno(code: string): NodeJS.ErrnoException {
+  const error = new Error(code) as NodeJS.ErrnoException;
+  error.code = code;
+  return error;
 }
 
 function createMockLockContent(overrides?: Partial<LockFileContent>): LockFileContent {
@@ -102,6 +116,10 @@ describe('Instance Lock Manager', () => {
   beforeEach(async () => {
     jest.resetModules();
     jest.clearAllMocks();
+    // clearAllMocks keeps implementations. A link or write a test has rigged
+    // to fail must not carry over into the next test's clean acquisition.
+    (mockFs.linkSync as jest.Mock).mockReset();
+    (mockFs.writeSync as jest.Mock).mockReset();
     jest.useFakeTimers();
 
     // Reset env
@@ -176,60 +194,62 @@ describe('Instance Lock Manager', () => {
   // ==========================================================================
 
   describe('readLockFile', () => {
-    it('should return parsed content for valid lock file', () => {
+    it('should return the record for a valid lock file', () => {
       const content = createMockLockContent();
       (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
 
-      const result = instanceLock.readLockFile(LOCK_PATH);
-      expect(result).not.toBeNull();
-      expect(result?.pid).toBe(12345);
-      expect(result?.hostname).toBe('test-host');
+      expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({ status: 'ok', content });
     });
 
-    it('should return null for missing file (ENOENT)', () => {
-      const error = new Error('ENOENT') as NodeJS.ErrnoException;
-      error.code = 'ENOENT';
-      (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw error; });
+    it('should report a missing file (ENOENT) as absent', () => {
+      (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw errno('ENOENT'); });
 
-      expect(instanceLock.readLockFile(LOCK_PATH)).toBeNull();
+      expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({ status: 'absent' });
     });
 
-    it('should return null for invalid JSON', () => {
+    // A file that is there is never "no lock", whatever is wrong with it.
+    it('should report an empty file as corrupt, not absent', () => {
+      (mockFs.readFileSync as jest.Mock).mockReturnValue('');
+
+      expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({
+        status: 'corrupt',
+        reason: 'the file is empty',
+      });
+    });
+
+    it('should report invalid JSON as corrupt', () => {
       (mockFs.readFileSync as jest.Mock).mockReturnValue('not json{{{');
 
-      expect(instanceLock.readLockFile(LOCK_PATH)).toBeNull();
+      expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({
+        status: 'corrupt',
+        reason: expect.stringContaining('not valid JSON'),
+      });
     });
 
-    it('should return null when pid is not a number', () => {
-      (mockFs.readFileSync as jest.Mock).mockReturnValue(
-        JSON.stringify({ pid: 'not-a-number', hostname: 'test', history: [] })
-      );
+    it.each([
+      ['pid is not a number', { pid: 'not-a-number', hostname: 'test', history: [] }],
+      ['hostname is not a string', { pid: 123, hostname: 456, history: [] }],
+      ['history is not an array', { pid: 123, hostname: 'test', history: 'not-array' }],
+      ['the JSON is null', null],
+      ['the JSON is an array', []],
+    ])('should report JSON that is not a lock record as corrupt when %s', (_label, value) => {
+      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(value));
 
-      expect(instanceLock.readLockFile(LOCK_PATH)).toBeNull();
+      expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({
+        status: 'corrupt',
+        reason: 'valid JSON, but not a lock record',
+      });
     });
 
-    it('should return null when hostname is not a string', () => {
-      (mockFs.readFileSync as jest.Mock).mockReturnValue(
-        JSON.stringify({ pid: 123, hostname: 456, history: [] })
-      );
-
-      expect(instanceLock.readLockFile(LOCK_PATH)).toBeNull();
-    });
-
-    it('should return null when history is not an array', () => {
-      (mockFs.readFileSync as jest.Mock).mockReturnValue(
-        JSON.stringify({ pid: 123, hostname: 'test', history: 'not-array' })
-      );
-
-      expect(instanceLock.readLockFile(LOCK_PATH)).toBeNull();
-    });
-
-    it('should return null on non-ENOENT read errors', () => {
-      const error = new Error('permission denied') as NodeJS.ErrnoException;
+    it('should report a non-ENOENT read error as unreadable, with the reason', () => {
+      const error = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
       error.code = 'EACCES';
       (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw error; });
 
-      expect(instanceLock.readLockFile(LOCK_PATH)).toBeNull();
+      expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({
+        status: 'unreadable',
+        reason: 'EACCES: permission denied',
+      });
     });
   });
 
@@ -266,14 +286,66 @@ describe('Instance Lock Manager', () => {
   // ==========================================================================
 
   describe('acquireInstanceLock', () => {
-    it('should create lock file when no existing lock', () => {
-      // readLockFile returns null (no lock)
-      const enoent = new Error('ENOENT') as NodeJS.ErrnoException;
-      enoent.code = 'ENOENT';
-      (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw enoent; });
-
-      // openSync succeeds (exclusive create)
+    it('should create the lock by linking a finished temp file into place', () => {
+      // No lock on disk.
+      (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw errno('ENOENT'); });
       (mockFs.openSync as jest.Mock).mockReturnValue(42);
+
+      instanceLock.acquireInstanceLock(LOCK_PATH);
+
+      // The whole record goes to a temp file beside the lock...
+      const [tmpPath, flags] = (mockFs.openSync as jest.Mock).mock.calls[0] as [string, string];
+      expect(tmpPath).toMatch(TMP_PATH);
+      expect(flags).toBe('wx');
+      expect(mockFs.writeSync).toHaveBeenCalledWith(42, expect.any(String), 0, 'utf8');
+      const written = JSON.parse((mockFs.writeSync as jest.Mock).mock.calls[0][1] as string);
+      expect(written.pid).toBe(process.pid);
+      expect(mockFs.fsyncSync).toHaveBeenCalledWith(42);
+      expect(mockFs.closeSync).toHaveBeenCalledWith(42);
+
+      // ...and only then appears at the lock path, by a link that fails if a
+      // lock is already there. The temp name is removed afterwards.
+      expect(mockFs.linkSync).toHaveBeenCalledWith(tmpPath, LOCK_PATH);
+      expect((mockFs.writeSync as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (mockFs.linkSync as jest.Mock).mock.invocationCallOrder[0]
+      );
+      expect(mockFs.unlinkSync).toHaveBeenCalledWith(tmpPath);
+
+      // The lock path itself is never opened for writing or renamed onto, so
+      // there is no moment at which it exists half-written.
+      expect(mockFs.openSync).toHaveBeenCalledTimes(1);
+      expect(mockFs.renameSync).not.toHaveBeenCalled();
+    });
+
+    it('should decide on the other record when a lock appears between the read and the create', () => {
+      const theirs = createMockLockContent({ pid: 99999, hostname: 'test-host' });
+      (mockFs.readFileSync as jest.Mock)
+        .mockImplementationOnce(() => { throw errno('ENOENT'); })
+        .mockReturnValue(JSON.stringify(theirs));
+      (mockFs.linkSync as jest.Mock).mockImplementation(() => { throw errno('EEXIST'); });
+      process.kill = jest.fn() as typeof process.kill; // their PID is alive
+
+      expect(() => instanceLock.acquireInstanceLock(LOCK_PATH)).toThrow(
+        instanceLock.InstanceLockError
+      );
+
+      // Their lock was not written over.
+      expect(mockFs.renameSync).not.toHaveBeenCalled();
+    });
+
+    it('should fall back to an exclusive create where the filesystem has no hard links', () => {
+      let onDisk: string | null = null;
+      (mockFs.readFileSync as jest.Mock).mockImplementation(() => {
+        if (onDisk === null) throw errno('ENOENT');
+        return onDisk;
+      });
+      (mockFs.linkSync as jest.Mock).mockImplementation(() => { throw errno('ENOTSUP'); });
+      (mockFs.openSync as jest.Mock).mockReturnValue(42);
+      (mockFs.writeSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+        // Only the write that follows the exclusive open of the lock path lands there.
+        const lastOpen = (mockFs.openSync as jest.Mock).mock.calls.at(-1)?.[0];
+        if (lastOpen === LOCK_PATH) onDisk = args[1] as string;
+      });
 
       instanceLock.acquireInstanceLock(LOCK_PATH);
 
@@ -281,8 +353,38 @@ describe('Instance Lock Manager', () => {
         LOCK_PATH,
         mockFs.constants.O_CREAT | mockFs.constants.O_EXCL | mockFs.constants.O_WRONLY
       );
-      expect(mockFs.writeSync).toHaveBeenCalled();
-      expect(mockFs.closeSync).toHaveBeenCalledWith(42);
+      expect(JSON.parse(onDisk as unknown as string).pid).toBe(process.pid);
+      expect(globalThis.__quilltapInstanceLockOwner?.pid).toBe(process.pid);
+    });
+
+    it('should not count a no-hard-links create that another process claimed over', () => {
+      // Our exclusive create succeeds, but by the time we read the file back it
+      // holds a live process's record: it took our still-empty file for debris.
+      const theirs = createMockLockContent({ pid: 99999, hostname: 'test-host' });
+      (mockFs.readFileSync as jest.Mock)
+        .mockImplementationOnce(() => { throw errno('ENOENT'); })
+        .mockReturnValue(JSON.stringify(theirs));
+      (mockFs.linkSync as jest.Mock).mockImplementation(() => { throw errno('ENOTSUP'); });
+      (mockFs.openSync as jest.Mock).mockReturnValue(42);
+      process.kill = jest.fn() as typeof process.kill; // their PID is alive
+
+      expect(() => instanceLock.acquireInstanceLock(LOCK_PATH)).toThrow(
+        instanceLock.InstanceLockError
+      );
+
+      expect(globalThis.__quilltapInstanceLockOwner).toBeUndefined();
+      expect(mockFs.renameSync).not.toHaveBeenCalled();
+    });
+
+    it('should give up, without claiming anything, on a lock that keeps appearing and vanishing', () => {
+      (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw errno('ENOENT'); });
+      (mockFs.linkSync as jest.Mock).mockImplementation(() => { throw errno('EEXIST'); });
+
+      expect(() => instanceLock.acquireInstanceLock(LOCK_PATH)).toThrow(/Retry acquisition/);
+
+      expect(mockFs.linkSync).toHaveBeenCalledTimes(3);
+      expect(mockFs.renameSync).not.toHaveBeenCalled();
+      expect(globalThis.__quilltapInstanceLockOwner).toBeUndefined();
     });
 
     describe('listening port', () => {
@@ -444,6 +546,80 @@ describe('Instance Lock Manager', () => {
   });
 
   // ==========================================================================
+  // The liveness decision, against the table shared with the CLI
+  // ==========================================================================
+
+  describe('decideLockClaim', () => {
+    type Lock = import('@/lib/database/backends/sqlite/instance-lock').LockFileContent;
+    interface Row {
+      name: string;
+      lock: unknown;
+      pidAlive: boolean;
+      looksLikeNode: boolean;
+      now: string;
+    }
+
+    /** A PID that appears in no row, so no row is a re-entrant acquisition. */
+    const ASKING_PID = 990001;
+
+    // The server does not ask whether the PID looks like Node: `looksLikeNode`
+    // is the CLI's input, and the CLI's `suspect` is a kind of held.
+    const serverVerdict = (cliState: string) => (cliState === 'stale' ? 'stale' : 'held');
+
+    const decide = (row: Row) =>
+      instanceLock.decideLockClaim(row.lock as Lock, {
+        hostname: verdictTable.hostname,
+        pid: ASKING_PID,
+        pidAlive: row.pidAlive,
+        now: new Date(row.now).getTime(),
+      }).verdict;
+
+    it('uses the freshness window the table was written for', () => {
+      expect(instanceLock.HEARTBEAT_FRESH_MS).toBe(verdictTable.heartbeatFreshMs);
+    });
+
+    it.each(verdictTable.agreed.map((row) => [row.name, row] as const))('%s', (_name, row) => {
+      expect(decide(row)).toBe(serverVerdict(row.expected));
+    });
+
+    it.each(verdictTable.cliStricterThanServer.map((row) => [row.name, row] as const))(
+      'where the CLI is deliberately stricter: %s',
+      (_name, row) => {
+        expect(decide(row)).toBe(row.expected.server);
+      }
+    );
+
+    it('calls a lock with our own PID and hostname re-entrant', () => {
+      const lock = createMockLockContent({ pid: ASKING_PID, hostname: 'test-host' }) as Lock;
+
+      const decision = instanceLock.decideLockClaim(lock, {
+        hostname: 'test-host',
+        pid: ASKING_PID,
+        pidAlive: true,
+        now: Date.now(),
+      });
+
+      expect(decision.verdict).toBe('reentrant');
+    });
+
+    it('reports the facts the caller words its messages from', () => {
+      const lock = createMockLockContent({
+        hostname: 'other-host',
+        lastHeartbeat: '2026-06-01T11:59:00.000Z',
+      }) as Lock;
+
+      expect(
+        instanceLock.decideLockClaim(lock, {
+          hostname: 'test-host',
+          pid: ASKING_PID,
+          pidAlive: false,
+          now: new Date('2026-06-01T12:00:00.000Z').getTime(),
+        })
+      ).toEqual({ verdict: 'held', sameHost: false, heartbeatAgeMs: 60_000 });
+    });
+  });
+
+  // ==========================================================================
   // Heartbeat ownership (bug 126)
   // ==========================================================================
 
@@ -480,7 +656,7 @@ describe('Instance Lock Manager', () => {
 
       expect(exitSpy).not.toHaveBeenCalled();
       // ...and it kept heartbeating rather than standing down.
-      expect(mockFs.renameSync).toHaveBeenCalledWith(LOCK_PATH + '.tmp', LOCK_PATH);
+      expect(mockFs.renameSync).toHaveBeenCalledWith(expect.stringMatching(TMP_PATH), LOCK_PATH);
       exitSpy.mockRestore();
     });
 
@@ -591,85 +767,6 @@ describe('Instance Lock Manager', () => {
   });
 
   // ==========================================================================
-  // overrideInstanceLock
-  // ==========================================================================
-
-  describe('overrideInstanceLock', () => {
-    it('should acquire normally when no existing lock', () => {
-      const enoent = new Error('ENOENT') as NodeJS.ErrnoException;
-      enoent.code = 'ENOENT';
-      (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw enoent; });
-      (mockFs.openSync as jest.Mock).mockReturnValue(42);
-
-      instanceLock.overrideInstanceLock(LOCK_PATH);
-
-      expect(mockFs.openSync).toHaveBeenCalled();
-    });
-
-    it('should override lock when PID is dead', () => {
-      const content = createMockLockContent({
-        pid: 99999,
-        hostname: 'test-host',
-      });
-      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
-
-      const esrch = new Error('ESRCH') as NodeJS.ErrnoException;
-      esrch.code = 'ESRCH';
-      process.kill = jest.fn().mockImplementation(() => { throw esrch; }) as typeof process.kill;
-
-      instanceLock.overrideInstanceLock(LOCK_PATH);
-
-      expect(mockFs.writeFileSync).toHaveBeenCalled();
-    });
-
-    it('should override lock when PID is alive and matches process verification', () => {
-      const content = createMockLockContent({
-        pid: 99999,
-        hostname: 'test-host',
-        processArgv0: '/usr/bin/node',
-      });
-      const lockJson = JSON.stringify(content);
-      // Return lock file for lock path, 'node' for /proc/<pid>/cmdline (Linux path)
-      (mockFs.readFileSync as jest.Mock).mockImplementation((...args: unknown[]) => {
-        if (typeof args[0] === 'string' && args[0].startsWith('/proc/')) return 'node\0';
-        return lockJson;
-      });
-
-      // PID is alive
-      process.kill = jest.fn() as typeof process.kill;
-      // verifyPidMatchesProcess returns true (match) — used on macOS/win32
-      mockExecSync.mockReturnValue('node');
-
-      instanceLock.overrideInstanceLock(LOCK_PATH);
-
-      expect(mockFs.writeFileSync).toHaveBeenCalled();
-    });
-
-    it('should throw when PID is alive but does not match (PID reuse)', () => {
-      const content = createMockLockContent({
-        pid: 99999,
-        hostname: 'test-host',
-        processArgv0: '/usr/bin/node',
-      });
-      const lockJson = JSON.stringify(content);
-      // Return lock file for lock path, 'nginx' for /proc/<pid>/cmdline (Linux path)
-      (mockFs.readFileSync as jest.Mock).mockImplementation((...args: unknown[]) => {
-        if (typeof args[0] === 'string' && args[0].startsWith('/proc/')) return 'nginx\0';
-        return lockJson;
-      });
-
-      // PID is alive
-      process.kill = jest.fn() as typeof process.kill;
-      // verifyPidMatchesProcess returns false (some unrelated process like 'nginx') — used on macOS/win32
-      mockExecSync.mockReturnValue('nginx');
-
-      expect(() => instanceLock.overrideInstanceLock(LOCK_PATH)).toThrow(
-        /Lock override rejected/
-      );
-    });
-  });
-
-  // ==========================================================================
   // InstanceLockError
   // ==========================================================================
 
@@ -752,53 +849,6 @@ describe('Instance Lock Manager', () => {
       instanceLock.releaseActiveInstanceLock();
 
       expect(mockFs.unlinkSync).not.toHaveBeenCalled();
-    });
-  });
-
-  // ==========================================================================
-  // getInstanceLockInfo
-  // ==========================================================================
-
-  describe('getInstanceLockInfo', () => {
-    it('should return lock content when file exists', () => {
-      const content = createMockLockContent();
-      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
-
-      const result = instanceLock.getInstanceLockInfo(LOCK_PATH);
-      expect(result).not.toBeNull();
-      expect(result?.pid).toBe(12345);
-    });
-
-    it('should return null when no lock file', () => {
-      const enoent = new Error('ENOENT') as NodeJS.ErrnoException;
-      enoent.code = 'ENOENT';
-      (mockFs.readFileSync as jest.Mock).mockImplementation(() => { throw enoent; });
-
-      expect(instanceLock.getInstanceLockInfo(LOCK_PATH)).toBeNull();
-    });
-  });
-
-  // ==========================================================================
-  // verifyPidMatchesProcess
-  // ==========================================================================
-
-  describe('verifyPidMatchesProcess', () => {
-    it('should return true when process command contains expected basename', () => {
-      mockExecSync.mockReturnValue('node');
-
-      expect(instanceLock.verifyPidMatchesProcess(12345, '/usr/bin/node')).toBe(true);
-    });
-
-    it('should return true when process is a known Node name', () => {
-      mockExecSync.mockReturnValue('electron');
-
-      expect(instanceLock.verifyPidMatchesProcess(12345, '/some/other/path')).toBe(true);
-    });
-
-    it('should return true when verification fails (conservative)', () => {
-      mockExecSync.mockImplementation(() => { throw new Error('ps failed'); });
-
-      expect(instanceLock.verifyPidMatchesProcess(12345, '/usr/bin/node')).toBe(true);
     });
   });
 });

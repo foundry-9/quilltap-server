@@ -30,7 +30,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { getRawDatabase } from '../backends/sqlite/client';
+import { runAtomicallyOnMainDb } from './main-db';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
@@ -112,7 +112,7 @@ export class ChatAvatarTimelineRepository {
     const { chatId, characterId, imageId, source, priorImageId } = input;
     try {
       const at = new Date().toISOString();
-      const outcome = this.runAtomically((db): AvatarTimelineRecordOutcome => {
+      const outcome = runAtomicallyOnMainDb('Avatar timeline', (db): AvatarTimelineRecordOutcome => {
         const latest = db
           .prepare(
             `SELECT * FROM "${CHAT_AVATAR_TIMELINE_TABLE}" WHERE "chatId" = ? AND "characterId" = ?
@@ -172,18 +172,6 @@ export class ChatAvatarTimelineRepository {
       });
       return { kind: 'skipped', reason: 'error' };
     }
-  }
-
-  /**
-   * Run `work` in one synchronous better-sqlite3 transaction on the main
-   * connection. Nests as a savepoint inside the job applier's own transaction.
-   */
-  private runAtomically<R>(work: (db: NonNullable<ReturnType<typeof getRawDatabase>>) => R): R {
-    const db = getRawDatabase();
-    if (!db) {
-      throw new Error('Avatar timeline: the main database is not initialized');
-    }
-    return db.transaction(() => work(db))();
   }
 
   // ============================================================================

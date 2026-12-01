@@ -25,6 +25,50 @@
 import path from 'path';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
+import { publishMountChange } from './realtime';
+
+/** What {@link unlinkFileFromGroup} did. */
+export interface UnlinkFromGroupResult {
+  mountPointId: string;
+  /** The file's stored path. */
+  path: string;
+  /** The group it left; null when it was in none. */
+  groupId: string | null;
+  /** True when the group was left with one member and so ceased to exist. */
+  dissolved: boolean;
+}
+
+/**
+ * Take the file at `(mountPointId, relativePath)` out of its hard-link group.
+ * It keeps its content and forks on its next write; a group left with one
+ * member dissolves. Open browsers of every store the change touched are told.
+ *
+ * @returns null when there is no file at that path
+ */
+export async function unlinkFileFromGroup(
+  mountPointId: string,
+  relativePath: string
+): Promise<UnlinkFromGroupResult | null> {
+  const repos = getRepositories();
+  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  if (!link) return null;
+
+  const result = await repos.docMountFileLinks.clearLinkGroup(link.id);
+  publishMountChange(mountPointId);
+  if (result.dissolved && result.groupId) {
+    // The one member left behind lives in some store; it changed too.
+    const siblings = await repos.docMountFileLinks.findByFileId(link.fileId);
+    for (const sibling of siblings) {
+      if (sibling.mountPointId !== mountPointId) publishMountChange(sibling.mountPointId);
+    }
+  }
+  logger.info('Unlinked file from its hard-link group', {
+    mountPointId,
+    path: link.relativePath,
+    ...result,
+  });
+  return { mountPointId, path: link.relativePath, ...result };
+}
 
 /**
  * Re-index every other member of the hard-link group containing

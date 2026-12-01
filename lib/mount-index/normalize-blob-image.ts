@@ -17,7 +17,11 @@
  * Normalizing here rather than at each caller means a NEW write path cannot
  * reintroduce the problem by forgetting. There are two sanctioned ways out:
  *
- * - `normalizeImages: false`, for byte-fidelity restores only;
+ * - `normalizeImages: false`, for byte fidelity only: restoring a bundle or an
+ *   archive, and the document-store sync (`sync/apply-store.ts`), a mirror
+ *   whose two sides never agree unless the store holds the disk's bytes. The
+ *   store browser's copy, move and write are not among them: they hand their
+ *   bytes to `storeMountFile`, and report the path and sha256 it stored;
  * - a path under `Themes/` in Quilltap General (`isThemeDraftStorePath`,
  *   `lib/themes/drafts/location.ts`), whoever writes it: a theme draft keeps
  *   its author's original images, and only the copy packed at install is

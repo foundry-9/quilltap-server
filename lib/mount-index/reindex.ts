@@ -10,8 +10,8 @@
  */
 
 import fs from 'fs/promises';
-import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkDocument } from './chunker';
@@ -79,9 +79,11 @@ async function readSourceBytes(
   mountPoint: DocMountPoint,
   link: DocMountFileLinkWithContent,
 ): Promise<Buffer> {
-  if (link.source === 'filesystem') {
-    const abs = path.join(mountPoint.basePath, link.relativePath);
-    return fs.readFile(abs);
+  // Where the bytes are is a fact about the store, not about the content row:
+  // a row's `source` is shared by every store that links the same bytes, and
+  // a converted store's rows can still say `filesystem`.
+  if (mountPoint.mountType !== 'database') {
+    return fs.readFile(resolveInsideSync(mountPoint.basePath, link.relativePath));
   }
   // Database-backed: bytes live in doc_mount_blobs or doc_mount_documents.
   const repos = getRepositories();

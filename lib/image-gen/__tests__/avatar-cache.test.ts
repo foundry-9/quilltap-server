@@ -15,7 +15,7 @@ import {
 } from '../avatar-cache';
 import type { ImageGenParams } from '@quilltap/plugin-types';
 
-jest.mock('@/lib/file-storage/project-store-bridge', () => ({
+jest.mock('@/lib/file-storage/store-blob', () => ({
   mountBlobExists: jest.fn(),
 }));
 
@@ -23,7 +23,7 @@ jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-import { mountBlobExists } from '@/lib/file-storage/project-store-bridge';
+import { mountBlobExists } from '@/lib/file-storage/store-blob';
 
 const mockMountBlobExists = mountBlobExists as jest.MockedFunction<typeof mountBlobExists>;
 

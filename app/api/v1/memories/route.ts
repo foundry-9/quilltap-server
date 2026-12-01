@@ -1108,17 +1108,16 @@ async function handleBackfillProgress(
   // Count memories still missing embeddings (across this user's characters)
   const remaining = await repos.memories.countWithoutEmbedding();
 
-  // Count in-flight EMBEDDING_GENERATE jobs for this user
-  const [pending, processing] = await Promise.all([
-    repos.backgroundJobs.findByUserId(user.id, 'PENDING'),
-    repos.backgroundJobs.findByUserId(user.id, 'PROCESSING'),
-  ]);
-  const isEmbeddingMemory = (job: { type: string; payload: unknown }) => {
-    if (job.type !== 'EMBEDDING_GENERATE') return false;
-    const payload = job.payload as { entityType?: string } | undefined;
-    return payload?.entityType === 'MEMORY';
-  };
-  const inFlight = pending.filter(isEmbeddingMemory).length + processing.filter(isEmbeddingMemory).length;
+  // Count in-flight memory EMBEDDING_GENERATE jobs for this user: a count,
+  // not a read, so a batch of any size is counted whole.
+  const counts = await repos.backgroundJobs.countByTypes(
+    user.id,
+    ['EMBEDDING_GENERATE'],
+    ['PENDING', 'PROCESSING'],
+    { payloadField: 'entityType', payloadValue: 'MEMORY' },
+  );
+  const inFlight = counts.EMBEDDING_GENERATE ?? 0;
+  logger.debug('[Memories API] Backfill progress', { userId: user.id, remaining, inFlight });
 
   return NextResponse.json({
     success: true,
@@ -1414,20 +1413,20 @@ async function handleRegenerateAllStatus(
   _req: NextRequest,
   { user, repos }: { user: { id: string }; repos: any },
 ) {
-  const [pending, processing] = await Promise.all([
-    repos.backgroundJobs.findByUserId(user.id, 'PENDING'),
-    repos.backgroundJobs.findByUserId(user.id, 'PROCESSING'),
-  ]);
-  const all = [...pending, ...processing];
-  const inFlightFanOut = all.filter(
-    (j: { type: string }) => j.type === 'MEMORY_REGENERATE_ALL',
-  ).length;
-  const inFlightWipes = all.filter(
-    (j: { type: string }) => j.type === 'MEMORY_REGENERATE_CHAT',
-  ).length;
-  const inFlightExtractions = all.filter(
-    (j: { type: string }) => j.type === 'MEMORY_EXTRACTION',
-  ).length;
+  const counts = await repos.backgroundJobs.countByTypes(
+    user.id,
+    ['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'],
+    ['PENDING', 'PROCESSING'],
+  );
+  const inFlightFanOut = counts.MEMORY_REGENERATE_ALL ?? 0;
+  const inFlightWipes = counts.MEMORY_REGENERATE_CHAT ?? 0;
+  const inFlightExtractions = counts.MEMORY_EXTRACTION ?? 0;
+  logger.debug('[Memories API] Regenerate-all status', {
+    userId: user.id,
+    inFlightFanOut,
+    inFlightWipes,
+    inFlightExtractions,
+  });
   return NextResponse.json({
     success: true,
     inFlightFanOut,

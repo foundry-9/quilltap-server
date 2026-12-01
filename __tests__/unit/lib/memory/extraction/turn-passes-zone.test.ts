@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it } from '@jest/globals'
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(() => ({
     // A settings read would find a different zone; the context's zone must win.
-    chatSettings: { findAll: jest.fn(async () => [{ timezone: 'Europe/London' }]) },
+    chatSettings: { findForInstance: jest.fn(async () => ({ timezone: 'Europe/London' })) },
   })),
 }))
 

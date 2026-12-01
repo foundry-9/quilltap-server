@@ -5,7 +5,7 @@
  * left unchanged and reported.
  */
 
-import { executeSearchReplace, planMemoryReplacement } from '@/lib/search-replace/search-replace-service';
+import { executeSearchReplace, getSearchReplacePreview, planMemoryReplacement } from '@/lib/search-replace/search-replace-service';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
 
@@ -96,5 +96,27 @@ describe('executeSearchReplace — memories (bug 233)', () => {
     expect(result.memoriesUpdated).toBe(1);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toContain('mem-1');
+  });
+});
+
+describe('getSearchReplacePreview — memories', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  // The row read is a case-folding LIKE; the replacement is case-sensitive.
+  // The preview must count what the replacement will change, not what the
+  // LIKE found: "laura" against "Laura" rows changes nothing.
+  it('counts only the memories the replacement will change', async () => {
+    const findMemoriesWithText = jest.fn(async () => [laura, other]);
+    mockRepos.mockReturnValue({
+      memories: { findMemoriesWithText, countMemoriesWithText: jest.fn(async () => 2) },
+    });
+
+    const lower = await getSearchReplacePreview({ ...(request as object), searchText: 'laura' } as never, 'u1');
+    expect(lower.memoryMatches).toBe(0);
+    expect(lower.affectedMemories).toBe(0);
+
+    const exact = await getSearchReplacePreview(request, 'u1');
+    expect(exact.memoryMatches).toBe(2);
+    expect(findMemoriesWithText).toHaveBeenLastCalledWith('char-1', null, 'Laura');
   });
 });

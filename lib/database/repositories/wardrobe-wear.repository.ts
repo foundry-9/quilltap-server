@@ -38,7 +38,7 @@ import { AbstractBaseRepository, type CreateOptions } from './base.repository';
 import { rawQuery } from '../manager';
 import { getRawDatabase } from '../backends/sqlite/client';
 import { logger } from '@/lib/logger';
-import { chunkArray, SQLITE_VARIABLE_CHUNK_SIZE } from '@/lib/utils/chunk';
+import { sqlInList } from '../backends/sqlite/in-list';
 import {
   WARDROBE_WEAR_INCREMENT_SQL,
   WARDROBE_WEAR_STATS_TABLE,
@@ -309,12 +309,11 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
   async deleteByItemIds(itemIds: string[]): Promise<void> {
     const ids = Array.from(new Set(itemIds.filter(Boolean)));
     if (ids.length === 0) return;
-    for (const chunk of chunkArray(ids, SQLITE_VARIABLE_CHUNK_SIZE)) {
-      await rawQuery(
-        `DELETE FROM "${WARDROBE_WEAR_STATS_TABLE}" WHERE "itemId" IN (${chunk.map(() => '?').join(',')})`,
-        chunk,
-      );
-    }
+    const list = sqlInList(ids);
+    await rawQuery(
+      `DELETE FROM "${WARDROBE_WEAR_STATS_TABLE}" WHERE "itemId" IN ${list.sql}`,
+      list.params,
+    );
     log.debug('Dropped wear ledger rows for deleted items', { itemCount: ids.length });
   }
 
@@ -502,15 +501,13 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
   async findRowsForItems(itemIds: string[]): Promise<WardrobeWearStatsRow[]> {
     const ids = Array.from(new Set(itemIds.filter(Boolean)));
     if (ids.length === 0) return [];
-    const rows: WardrobeWearStatsRow[] = [];
-    for (const chunk of chunkArray(ids, SQLITE_VARIABLE_CHUNK_SIZE)) {
-      const found = await rawQuery<RawRow[]>(
-        `SELECT * FROM "${WARDROBE_WEAR_STATS_TABLE}" WHERE "itemId" IN (${chunk.map(() => '?').join(',')})`,
-        chunk,
-      );
-      for (const row of found) rows.push(normalizeRow(row));
-    }
-    return rows;
+    const list = sqlInList(ids);
+    const found = await rawQuery<RawRow[]>(
+      `SELECT * FROM "${WARDROBE_WEAR_STATS_TABLE}" WHERE "itemId" IN ${list.sql}`,
+      list.params,
+    );
+    log.debug('Read wear ledger rows for items', { itemCount: ids.length, rows: found.length });
+    return found.map(normalizeRow);
   }
 
 }

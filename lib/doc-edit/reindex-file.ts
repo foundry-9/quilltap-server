@@ -54,6 +54,27 @@ function detectFileType(filePath: string): 'pdf' | 'docx' | 'markdown' | 'txt' |
  * @param relativePath - Path relative to mount point basePath (or virtual path for database-backed stores)
  * @param absolutePath - Absolute filesystem path to the file, or empty string for database-backed stores
  */
+/**
+ * A file that no longer has any text keeps no chunks. Without this, emptying
+ * a document (or losing a blob's extracted text) left the chunks of its last
+ * revision in the index, where search and every character's context went on
+ * reading them.
+ */
+async function retireChunksOfTextlessFile(mountPointId: string, relativePath: string): Promise<void> {
+  const repos = getRepositories();
+  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  if (!link) return;
+  await repos.docMountChunks.deleteByLinkId(link.id);
+  if (link.chunkCount > 0) {
+    await repos.docMountFileLinks.update(link.id, { chunkCount: 0 });
+  }
+  logger.debug('Retired the chunks of a file that now has no text', {
+    mountPointId,
+    relativePath,
+    hadChunks: link.chunkCount,
+  });
+}
+
 export async function reindexSingleFile(
   mountPointId: string,
   relativePath: string,
@@ -107,6 +128,7 @@ export async function reindexSingleFile(
       } else {
         const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
         if (!blob || !blob.extractedText || blob.extractedText.trim().length === 0) {
+          await retireChunksOfTextlessFile(mountPointId, relativePath);
           return;
         }
         plainText = blob.extractedText;
@@ -121,6 +143,7 @@ export async function reindexSingleFile(
       ]);
       const converted = await convertToPlainText(absolutePath, fileType);
       if (!converted || converted.trim().length === 0) {
+        await retireChunksOfTextlessFile(mountPointId, relativePath);
         return;
       }
       plainText = converted;

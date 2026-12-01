@@ -23,12 +23,11 @@
  * `deleteDocument` above it), which collects the bytes once no link is left.
  */
 
-import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
-import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { DocMountBlobMetadata, DocMountBlobMetadataSchema } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { pathEquals } from './doc-mount-link-projection';
+import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
 
 /**
  * Joined view: a blob row with the link metadata callers need to know where
@@ -81,14 +80,6 @@ const BLOB_WITH_LINK_FROM = 'FROM doc_mount_file_links l JOIN doc_mount_blobs b 
 /** Columns the link repository's raw insert and every reader depend on. */
 const REQUIRED_COLUMNS = ['id', 'fileId', 'sha256', 'sizeBytes', 'storedMimeType', 'data', 'createdAt', 'updatedAt'];
 
-export interface UpsertBlobInput {
-  fileId: string;
-  /** Advisory only — upsertByFileId recomputes sha256 from `data`. */
-  sha256: string;
-  storedMimeType: string;
-  data: Buffer;
-}
-
 /**
  * Legacy "give me a blob row at this (mount, path)" input — preserves the
  * old call shape on top of the new content/link split. Internally this
@@ -121,10 +112,6 @@ export interface CreateBlobInput {
    * archive rehydrate — where the bytes must return exactly as archived.
    */
   normalizeImages?: boolean;
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
 }
 
 function rowToMetadata(row: Record<string, unknown>): DocMountBlobMetadata {
@@ -258,69 +245,6 @@ export class DocMountBlobsRepository {
   }
 
   /**
-   * Insert or replace the blob row for a fileId. If a row already exists,
-   * its bytes are overwritten (preserving the blob's id). If not, a new
-   * row is minted. Callers are responsible for ensuring the file row
-   * already exists in doc_mount_files.
-   */
-  async upsertByFileId(input: UpsertBlobInput): Promise<DocMountBlobMetadata> {
-    const now = nowIso();
-    const sizeBytes = input.data.length;
-    const db = this.db();
-
-    // Recompute the content hash from the actual bytes — the store owns its
-    // own hashes; the caller's sha256 is advisory. Keeps the invariant
-    // sha256 == sha256(stored bytes) (see linkBlobContent for the same rule).
-    const computed = sha256OfBuffer(input.data);
-    logger.debug('upsertByFileId: computed content hash', {
-      fileId: input.fileId,
-      passedSha: input.sha256,
-      computedSha: computed,
-      sizeBytes,
-    });
-    if (input.sha256 !== computed) {
-      logger.warn('upsertByFileId: caller sha256 disagrees with stored bytes; using computed', {
-        fileId: input.fileId,
-        passedSha: input.sha256,
-        computedSha: computed,
-        sizeBytes,
-      });
-    }
-
-    const existing = db.prepare(
-      `SELECT id FROM "${TABLE}" WHERE fileId = ?`
-    ).get(input.fileId) as { id: string } | undefined;
-
-    if (existing) {
-      db.prepare(
-        `UPDATE "${TABLE}" SET
-           sha256 = ?, sizeBytes = ?, storedMimeType = ?, data = ?, updatedAt = ?
-         WHERE id = ?`
-      ).run(computed, sizeBytes, input.storedMimeType, input.data, now, existing.id);
-      const updated = await this.findById(existing.id);
-      if (!updated) {
-        throw new Error(`Blob disappeared after update: ${existing.id}`);
-      }
-      return updated;
-    }
-
-    const id = randomUUID();
-    db.prepare(
-      `INSERT INTO "${TABLE}" (
-         id, fileId, sha256, sizeBytes, storedMimeType, data, createdAt, updatedAt
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id, input.fileId, computed, sizeBytes,
-      input.storedMimeType, input.data, now, now
-    );
-    const created = await this.findById(id);
-    if (!created) {
-      throw new Error(`Blob disappeared immediately after creation: ${id}`);
-    }
-    return created;
-  }
-
-  /**
    * Legacy facade for callers that hold a (mountPointId, relativePath)
    * tuple and want one-call write semantics. Delegates to
    * docMountFileLinks.linkBlobContent, returning the resulting blob row
@@ -411,7 +335,8 @@ export class DocMountBlobsRepository {
   /**
    * List every blob visible at a mount point (joined through links).
    * Honors an optional folder filter — when set, results are limited to
-   * blobs whose relativePath sits inside that folder prefix.
+   * blobs whose relativePath sits inside that folder prefix, taken literally
+   * (LIKE wildcards in the name are escaped) and without regard to ASCII case.
    */
   async listByMountPoint(
     mountPointId: string,
@@ -423,10 +348,13 @@ export class DocMountBlobsRepository {
 
       let rows: DocMountBlobWithLink[];
       if (options.folder !== undefined) {
+        // The folder is a literal prefix: `_` and `%` in its name are
+        // characters, not wildcards (`my_photos` must not list `myXphotos/`).
         const folderPrefix = options.folder.endsWith('/') ? options.folder : `${options.folder}/`;
         rows = db.prepare(
-          `${baseSelect} AND l.relativePath LIKE ? ORDER BY l.relativePath ASC`
-        ).all(mountPointId, `${folderPrefix}%`) as DocMountBlobWithLink[];
+          `${baseSelect} AND l.relativePath LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}' ORDER BY l.relativePath ASC`
+        ).all(mountPointId, `${escapeLikeLiteral(folderPrefix)}%`) as DocMountBlobWithLink[];
+        logger.debug('Listed blobs under a folder', { mountPointId, folder: options.folder, count: rows.length });
       } else {
         rows = db.prepare(
           `${baseSelect} ORDER BY l.relativePath ASC`

@@ -17,7 +17,6 @@
  */
 
 import { GroupCharacterMember, GroupCharacterMemberSchema } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -30,25 +29,6 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 export class GroupCharacterMembersRepository extends AbstractDedicatedDbRepository<GroupCharacterMember> {
   constructor() {
     super('group_character_members', GroupCharacterMemberSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<GroupCharacterMember, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<GroupCharacterMember> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<GroupCharacterMember>): Promise<GroupCharacterMember | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

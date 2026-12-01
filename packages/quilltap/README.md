@@ -211,11 +211,14 @@ In the REPL, `.cols <table>` and `.find <text>` mirror the subcommand helpers.
 
 Everything that writes to an instance claims `<dataDir>/quilltap.lock` — the same lockfile the server itself uses — for the duration, and releases it on exit. That is `db --write` (including `db --repl --write`), `db optimize`, `maintenance run`, and `instances restore-key`. All four **refuse while the lock is held**: stop the server first. Read-only work — plain `db`, the `docs` read verbs, `memories`, `logs`, `migrations`, `maintenance status`, `db backup`, `db integrity` — never touches the lock and is safe alongside a running instance.
 
-### The five-minute heartbeat window
+### When a lock counts as held
 
-A lock counts as held until its heartbeat is **five minutes** stale, whether or not the process that set it is still alive. Freshness is the fallback for every environment, not just containers: a PID check is not reliable everywhere, and cleaning a *live* instance's lock is much the worse failure.
+The server and the CLI's writers decide the same way; one table of cases is tested against both.
 
-So for up to five minutes after stopping the server, `--write`, `optimize`, `maintenance run`, `restore-key`, and `--lock-clean` all still refuse. That is correct behaviour, not a stale lock. Wait it out; the next startup reclaims the lock regardless.
+- **The lock was written on this machine, under the hostname it reports now.** The process decides. If the process that wrote the lock is gone, the lock is stale at once, and the next writer (a server starting, `--write`, `optimize`, `maintenance run`, `restore-key`) claims it. If that process is alive, the lock is held, however old its heartbeat.
+- **The lock was written under another hostname** (a Docker container, another machine sharing the folder, or a Mac whose reported hostname has changed). The process cannot be checked reliably, so the heartbeat decides: the lock is held until its heartbeat is **five minutes** stale. The CLI adds one caution: if the recorded PID is alive on this machine and looks like Node or Quilltap, the lock is held whatever the heartbeat says, because on a Mac whose hostname changed that process is the running server.
+
+`--lock-status` and `--lock-clean` are more cautious than a writer. They treat any lock with a fresh heartbeat as active, even when its process is gone, and `--lock-clean` will not remove it until the heartbeat is five minutes stale. Cleaning a *live* instance's lock is much the worse failure.
 
 ```bash
 quilltap db --lock-status      # Who holds it, and how old the heartbeat is
@@ -233,6 +236,10 @@ Wait it out, or use --lock-override to force.
 When a live process really does hold the lock, it refuses with "Lock is held by a live Quilltap process" instead.
 
 **`--lock-override` exists and is almost never the right answer** — it defeats the protection the lock provides. Reach for `--lock-status` first.
+
+### A damaged lock file
+
+A crash or power loss while the lock is being created can leave `quilltap.lock` empty or half-written. The server claims such a file at start-up, with a warning in its log, once the file has sat untouched for five seconds. The CLI's writers refuse it and say it is corrupt; `quilltap db --lock-clean` removes it (also only after those five seconds, in case another process is still writing it). A lock file that exists but cannot be read at all, for example because of its permissions, is never claimed or removed: fix the permissions, or delete the file yourself once nothing is using the instance.
 
 ## Document Stores (Scriptorium)
 

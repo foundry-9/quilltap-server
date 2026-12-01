@@ -24,8 +24,11 @@ import {
 export async function refreshMemoryTimeZone(nowMs: number = Date.now()): Promise<string> {
   if (!isMemoryTimeZoneStale(nowMs)) return getMemoryTimeZone()
   try {
-    const all = (await getRepositories().chatSettings.findAll()) as Array<{ timezone?: string | null }>
-    const configured = all.find(s => isValidTimeZone(s?.timezone))?.timezone ?? null
+    // The instance's own row, never the first row in the table that happens to
+    // carry a zone: a stale row for a retired user id must not set the calendar.
+    const settings = await getRepositories().chatSettings.findForInstance()
+    const zone = settings?.timezone
+    const configured = isValidTimeZone(zone) ? zone : null
     setCachedInstanceTimeZone(configured, nowMs)
     logger.debug('[MemoryCalendar] Instance timezone refreshed', {
       instanceTimeZone: configured,

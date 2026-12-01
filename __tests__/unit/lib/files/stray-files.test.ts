@@ -58,7 +58,8 @@ function makeRepos(files: Row[], characters: Array<Record<string, unknown>> = []
       delete: jest.fn(async () => true),
     },
     characters: {
-      findAll: jest.fn(async () => characters),
+      // Raw rows: a character whose vault is unreadable still protects its avatar.
+      findAllRaw: jest.fn(async () => characters),
     },
   }
 }
@@ -72,6 +73,7 @@ beforeEach(() => {
     relativePath: 'recovered/unique.txt',
     storedMimeType: 'text/plain',
     sizeBytes: 5,
+    sha256: 'sha-as-stored',
   })
 })
 
@@ -154,6 +156,9 @@ describe('settleStrayFiles', () => {
       storageKey: 'mount-blob:mp-uploads:blob-1',
       mimeType: 'text/plain',
       size: 5,
+      // The hash of the bytes as stored, not of the loose file: a picture is
+      // transcoded on the way in.
+      sha256: 'sha-as-stored',
       projectId: null,
       folderPath: null,
       fileStatus: 'ok',

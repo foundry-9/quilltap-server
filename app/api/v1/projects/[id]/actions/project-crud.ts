@@ -24,8 +24,7 @@ type StoredProject = NonNullable<Awaited<ReturnType<Repos['projects']['findById'
  */
 async function enrichProject(project: StoredProject, repos: Repos) {
   // Get chats in this project
-  const allChats = await repos.chats.findAll();
-  const projectChats = allChats.filter(c => c.projectId === project.id);
+  const projectChats = await repos.chats.findByProjectId(project.id);
 
   // Get files in this project
   const allFiles = await repos.files.findAll();
@@ -130,8 +129,7 @@ export async function handleDeleteProject(
     }
 
     // Remove projectId from associated chats
-    const allChats = await repos.chats.findAll();
-    const projectChats = allChats.filter(c => c.projectId === projectId);
+    const projectChats = await repos.chats.findByProjectId(projectId);
     for (const chat of projectChats) {
       await repos.chats.update(chat.id, { projectId: null });
     }

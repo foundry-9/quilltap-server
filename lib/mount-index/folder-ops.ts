@@ -28,6 +28,7 @@ import { FileOpError } from './file-op-error';
 import { normaliseRelativePath } from './path-utils';
 import { copyFile, deleteFile, moveFile, resolveFsAbsolute } from './file-ops';
 import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
+import { folderHasContents } from './folder-paths';
 import { emitDocumentMoved } from './db-store-events';
 import { createFilesystemFolder, listFilesystemFolders } from './scanner';
 import { publishMountChange } from './realtime';
@@ -68,12 +69,32 @@ async function deleteEmptyFolder(input: {
   }
 
   const abs = resolveFsAbsolute(mp, rel);
+  const repos = getRepositories();
+  // The scanner's row for the folder goes with it, or the listing keeps it.
+  const removeRow = async (): Promise<boolean> => {
+    const row = await repos.docMountFolders.findByMountPointAndPath(mp.id, rel);
+    if (!row) return false;
+    await repos.docMountFolders.delete(row.id);
+    logger.debug('Removed filesystem folder row with the folder', { mountPointId: mp.id, path: rel });
+    return true;
+  };
+
   let entries: string[];
   try {
     entries = await fs.readdir(abs);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new FileOpError(`Folder not found: ${rel}`, 'SOURCE_NOT_FOUND');
+      // The directory left by other hands and only its row remains: the
+      // browser still lists it, so deleting it has to work. The row goes only
+      // when nothing is filed under it; a folder with neither row nor
+      // directory was never there.
+      const ghost = await repos.docMountFolders.findByMountPointAndPath(mp.id, rel);
+      if (!ghost) throw new FileOpError(`Folder not found: ${rel}`, 'SOURCE_NOT_FOUND');
+      if (await folderHasContents(mp.id, ghost.id)) {
+        throw new FileOpError(`Folder is not empty: ${rel}. Only empty folders can be deleted.`, 'CONFLICT');
+      }
+      await removeRow();
+      return { mountPointId: mp.id, path: rel };
     }
     throw err;
   }
@@ -81,13 +102,7 @@ async function deleteEmptyFolder(input: {
     throw new FileOpError(`Folder is not empty: ${rel}. Only empty folders can be deleted.`, 'CONFLICT');
   }
   await fs.rmdir(abs);
-  // The scanner's row for the folder goes with it, or the listing keeps it.
-  const repos = getRepositories();
-  const row = await repos.docMountFolders.findByMountPointAndPath(mp.id, rel);
-  if (row) {
-    await repos.docMountFolders.delete(row.id);
-    logger.debug('Removed filesystem folder row with the folder', { mountPointId: mp.id, path: rel });
-  }
+  await removeRow();
   return { mountPointId: mp.id, path: rel };
 }
 

@@ -15,7 +15,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
-import { statDocument } from './read';
+import { statDocument, pathTaken } from './read';
 import { afterDocumentWrite } from './write';
 
 export type RenameDocumentResult =
@@ -34,8 +34,10 @@ function isCaseOnlyRename(from: string, to: string): boolean {
  * Move a document from one resolved path to another in the same store. A
  * database store moves the link row (`moveDatabaseDocument`); a filesystem
  * path is renamed on disk and then refreshed ({@link afterDocumentWrite}).
- * Never overwrites. `DatabaseStoreError` UNSUPPORTED (a target extension the
- * database store cannot hold) bubbles.
+ * Never overwrites: the source must be a file ({@link statDocument}), and the
+ * destination must be held by nothing — a document, a folder or an uploaded
+ * blob ({@link pathTaken}). `DatabaseStoreError` UNSUPPORTED (a target
+ * extension the database store cannot hold) bubbles.
  */
 export async function renameDocument(
   from: ResolvedPath,
@@ -47,7 +49,12 @@ export async function renameDocument(
 
   if (from.mountType === 'database' && from.mountPointId) {
     if (!isCaseOnlyRename(from.relativePath, to.relativePath)
-      && (await statDocument({ ...to, mountPointId: from.mountPointId }))) {
+      && (await pathTaken({ ...to, mountPointId: from.mountPointId }))) {
+      logger.debug('renameDocument: destination taken', {
+        mountPointId: from.mountPointId,
+        from: from.relativePath,
+        to: to.relativePath,
+      });
       return { ok: false, reason: 'destination-taken' };
     }
     try {
@@ -66,7 +73,8 @@ export async function renameDocument(
     return { ok: true };
   }
 
-  if (!isCaseOnlyRename(from.absolutePath, to.absolutePath) && (await statDocument(to)) !== null) {
+  if (!isCaseOnlyRename(from.absolutePath, to.absolutePath) && (await pathTaken(to))) {
+    logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
     return { ok: false, reason: 'destination-taken' };
   }
   await moveResolvedFile(from, to);

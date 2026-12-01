@@ -31,6 +31,7 @@ import {
   logger,
   type DocEditToolContext,
   collectPeerCharacterIdsForReads,
+  actingCharacterIsOpaqueToVaults,
 } from './shared';
 
 interface ResolvedCharacterVault {
@@ -172,8 +173,17 @@ async function collectVisiblePhotoVaults(
     mountPointName: selfVault.mountPointName,
   }];
 
-  // Honour the Shared Vaults + systemTransparency gate that the rest of the
-  // doc-edit tools use for cross-character reads.
+  // The doc tools' rule for another character's vault, through the doc tools'
+  // own helpers: the chat has Shared Vaults on (`collectPeerCharacterIdsForReads`)
+  // and the READING character has system transparency
+  // (`actingCharacterIsOpaqueToVaults`). A peer's own transparency setting
+  // plays no part — it governs what that peer may see, not who may see them.
+  if (await actingCharacterIsOpaqueToVaults(context)) {
+    logger.debug('list_images: acting character is opaque to vaults; listing their own album only', {
+      characterId: context.characterId,
+    });
+    return vaults;
+  }
   const peerIds = await collectPeerCharacterIdsForReads(context);
   if (peerIds.length === 0) return vaults;
 
@@ -181,7 +191,6 @@ async function collectVisiblePhotoVaults(
   for (const peerId of peerIds) {
     const peer = await repos.characters.findById(peerId);
     if (!peer) continue;
-    if (peer.systemTransparency !== true) continue;
     const peerVault = await getCharacterVaultStore(peerId);
     if (!peerVault) continue;
     vaults.push({
@@ -191,6 +200,10 @@ async function collectVisiblePhotoVaults(
       mountPointName: peerVault.mountPointName,
     });
   }
+  logger.debug('list_images: peer albums admitted by Shared Vaults', {
+    characterId: context.characterId,
+    peerCount: vaults.length - 1,
+  });
   return vaults;
 }
 

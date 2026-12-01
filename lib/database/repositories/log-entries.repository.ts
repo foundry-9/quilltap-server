@@ -16,7 +16,6 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { LogEntry, LogEntrySchema } from '@/lib/schemas/log-entry.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { REGEXP_FUNCTION_NAME } from '../backends/sqlite/regexp-function';
@@ -43,25 +42,6 @@ export class LogEntriesRepository extends AbstractDedicatedDbRepository<LogEntry
   protected override onTableEnsured(db: DatabaseType): void {
     db.exec(`CREATE INDEX IF NOT EXISTS idx_log_entries_chatId ON log_entries ("chatId", "createdAt" DESC)`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_log_entries_characterId ON log_entries ("characterId", "createdAt" DESC)`);
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<LogEntry, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<LogEntry> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<LogEntry>): Promise<LogEntry | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

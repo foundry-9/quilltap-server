@@ -459,6 +459,17 @@ describe('lanes: every enqueue stamps the priority job-lanes.ts gives it', () =>
     });
   });
 
+  it('an embedding batch whose queued-job read fails enqueues every entity rather than throwing', async () => {
+    backgroundJobs.findAbsorbers.mockRejectedValueOnce(new Error('database is locked'));
+    const payloads = [
+      { entityType: 'MEMORY' as const, entityId: 'm1', profileId: 'p' },
+      { entityType: 'MEMORY' as const, entityId: 'm2', profileId: 'p' },
+    ];
+
+    await expect(enqueueEmbeddingGenerateMany('u', payloads)).resolves.toEqual(['job-1', 'job-2']);
+    expect(backgroundJobs.createBatch.mock.calls[0][0]).toHaveLength(2);
+  });
+
   it('the batch paths insert what newJobRow builds', async () => {
     const scheduledAt = new Date('2026-01-01T00:00:00.000Z');
 

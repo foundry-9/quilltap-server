@@ -18,8 +18,10 @@
  * a model should compile it first ({@link compileSqlRegexp}) and answer the
  * mistake in plain words.
  *
- * Registered on the LLM logs connection (`llm-logs-client.ts`), where the
- * `log_entries` table that `log_grep` searches lives.
+ * Registered on every connection to the LLM logs database, where the
+ * `log_entries` table that `log_grep` searches lives: it is one of that
+ * database's `sqlFunctions` (`LLM_LOGS_DATABASE`, `sibling-database.ts`), so
+ * the read-write connection and the read-only one `run_sql` uses both have it.
  *
  * @module lib/database/backends/sqlite/regexp-function
  */

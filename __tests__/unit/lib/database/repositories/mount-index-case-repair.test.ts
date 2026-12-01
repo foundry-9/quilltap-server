@@ -13,6 +13,8 @@
  *   - lib/mount-index/unique-mount-point-name.ts (case-insensitive matching)
  */
 
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 jest.mock('@/lib/logger', () => ({
@@ -26,7 +28,9 @@ jest.mock('@/lib/logger', () => ({
 
 import {
   ensureFolderNocaseUniqueIndex,
+  ensureLinkGroupColumn,
   ensureLinkNocaseUniqueIndex,
+  isReadOnlyHandle,
   repairMountPointNameCollisions,
   ensureMountPointNameUniqueIndex,
   MOUNT_POINT_NAME_NOCASE_INDEX,
@@ -44,8 +48,8 @@ const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite
 
 const MP = 'mp-1';
 
-function freshDb() {
-  const db = new Database(':memory:');
+function freshDb(file = ':memory:') {
+  const db = new Database(file);
   db.exec(`
     CREATE TABLE doc_mount_points (
       id TEXT PRIMARY KEY,
@@ -153,18 +157,38 @@ describe('ensureFolderNocaseUniqueIndex', () => {
     expect(db.prepare(`SELECT COUNT(*) AS n FROM doc_mount_folders`).get().n).toBe(1);
   });
 
-  it('repairs non-ASCII case-collisions the ASCII-only NOCASE index tolerates', () => {
+  it('leaves non-ASCII case variants alone: the store holds them as two folders', () => {
     db = freshDb();
     ensureFolderNocaseUniqueIndex(db);
-    // NOCASE folds ASCII only, so these two insert cleanly past the index —
-    // the startup double-check (JS toLowerCase grouping) must catch them.
-    insertFolder(db, 'keep', null, 'Ärger', 'Ärger', '2024-01-01T00:00:00.000Z');
-    insertFolder(db, 'lose', null, 'ärger', 'ärger', '2024-06-01T00:00:00.000Z');
+    // NOCASE folds ASCII only, so the index, the lookups and the writers all
+    // treat these as two different folders. The repair must agree with them
+    // (`foldStorePath`), not with `toLowerCase()`.
+    insertFolder(db, 'older', null, 'Ärger', 'Ärger', '2024-01-01T00:00:00.000Z');
+    insertFolder(db, 'newer', null, 'ärger', 'ärger', '2024-06-01T00:00:00.000Z');
+    insertLink(db, 'l1', 'ärger/notes.md', 'newer', '2024-06-03T00:00:00.000Z');
 
     ensureFolderNocaseUniqueIndex(db);
 
-    const renamed = db.prepare(`SELECT name, path FROM doc_mount_folders WHERE id = 'lose'`).get();
-    expect(renamed).toEqual({ name: 'ärger (2)', path: 'ärger (2)' });
+    const rows = db.prepare(`SELECT id, name, path FROM doc_mount_folders ORDER BY id`).all();
+    expect(rows).toEqual([
+      { id: 'newer', name: 'ärger', path: 'ärger' },
+      { id: 'older', name: 'Ärger', path: 'Ärger' },
+    ]);
+    expect(db.prepare(`SELECT relativePath FROM doc_mount_file_links WHERE id = 'l1'`).get())
+      .toEqual({ relativePath: 'ärger/notes.md' });
+  });
+
+  it('still repairs siblings that differ only in ASCII case, whatever else is in the name', () => {
+    db = freshDb();
+    // No index yet, as on a database that predates it.
+    db.exec(`DROP INDEX IF EXISTS "idx_doc_mount_folders_mp_parent_name"`);
+    insertFolder(db, 'keep', null, 'Café Notes', 'Café Notes', '2024-01-01T00:00:00.000Z');
+    insertFolder(db, 'lose', null, 'café notes', 'café notes', '2024-06-01T00:00:00.000Z');
+
+    ensureFolderNocaseUniqueIndex(db);
+
+    expect(db.prepare(`SELECT name FROM doc_mount_folders WHERE id = 'keep'`).get()).toEqual({ name: 'Café Notes' });
+    expect(db.prepare(`SELECT name FROM doc_mount_folders WHERE id = 'lose'`).get()).toEqual({ name: 'café notes (2)' });
   });
 
   it('replaces a tampered index that has the right name but the wrong definition', () => {
@@ -212,16 +236,134 @@ describe('ensureLinkNocaseUniqueIndex', () => {
     ).toThrow(/UNIQUE/i);
   });
 
-  it('repairs non-ASCII case-collisions the ASCII-only NOCASE index tolerates', () => {
+  it('leaves non-ASCII case variants alone: the store holds them as two files', () => {
     db = freshDb();
     ensureLinkNocaseUniqueIndex(db);
-    insertLink(db, 'keep', 'Ärger.md', null, '2024-01-01T00:00:00.000Z');
-    insertLink(db, 'lose', 'ärger.md', null, '2024-06-01T00:00:00.000Z');
+    // `Café.md` and `CAFÉ.md` differ in `é`/`É`, which NOCASE does not fold:
+    // two rows to the index, to `pathEquals` and to the writers (#224).
+    insertLink(db, 'older', 'Café.md', null, '2024-01-01T00:00:00.000Z');
+    insertLink(db, 'newer', 'CAFÉ.md', null, '2024-06-01T00:00:00.000Z');
+
+    ensureLinkNocaseUniqueIndex(db);
+    // Every start runs it again; neither may ever be renamed.
+    ensureLinkNocaseUniqueIndex(db);
+
+    const rows = db.prepare(`SELECT id, relativePath, fileName FROM doc_mount_file_links ORDER BY id`).all();
+    expect(rows).toEqual([
+      { id: 'newer', relativePath: 'CAFÉ.md', fileName: 'CAFÉ.md' },
+      { id: 'older', relativePath: 'Café.md', fileName: 'Café.md' },
+    ]);
+  });
+
+  it('still repairs paths that differ only in ASCII case, whatever else is in the name', () => {
+    db = freshDb();
+    insertLink(db, 'old', 'Café/Menü.md', null, '2024-01-01T00:00:00.000Z');
+    insertLink(db, 'new', 'café/menü.md', null, '2024-06-01T00:00:00.000Z');
 
     ensureLinkNocaseUniqueIndex(db);
 
-    const renamed = db.prepare(`SELECT relativePath, fileName FROM doc_mount_file_links WHERE id = 'lose'`).get();
-    expect(renamed).toEqual({ relativePath: 'ärger (2).md', fileName: 'ärger (2).md' });
+    const rows = db.prepare(`SELECT id, relativePath, fileName FROM doc_mount_file_links ORDER BY id DESC`).all();
+    expect(rows).toEqual([
+      { id: 'old', relativePath: 'Café/Menü.md', fileName: 'Menü.md' },
+      { id: 'new', relativePath: 'café/menü (2).md', fileName: 'menü (2).md' },
+    ]);
+  });
+
+  it('a suffix chosen for a loser never lands on a path the store would call taken', () => {
+    db = freshDb();
+    insertLink(db, 'old', 'Plan.md', null, '2024-01-01T00:00:00.000Z');
+    insertLink(db, 'new', 'plan.md', null, '2024-06-01T00:00:00.000Z');
+    insertLink(db, 'squatter', 'PLAN (2).md', null, '2024-03-01T00:00:00.000Z');
+
+    ensureLinkNocaseUniqueIndex(db);
+
+    expect(db.prepare(`SELECT relativePath FROM doc_mount_file_links WHERE id = 'new'`).get())
+      .toEqual({ relativePath: 'plan (3).md' });
+  });
+});
+
+describe('on a handle that must not be written', () => {
+  let dir: string;
+  let db: any;
+
+  /** Case-colliding rows and no index: everything the repair would act on. */
+  function seedCollisions(target: any) {
+    target.exec(`DROP INDEX IF EXISTS "idx_doc_mount_folders_mp_parent_name"`);
+    target.exec(`DROP INDEX IF EXISTS "idx_doc_mount_file_links_mp_path"`);
+    insertFolder(target, 'f-old', null, 'Lore', 'Lore', '2024-01-01T00:00:00.000Z');
+    insertFolder(target, 'f-new', null, 'lore', 'lore', '2024-06-01T00:00:00.000Z');
+    insertLink(target, 'l-old', 'notes/Plan.md', null, '2024-01-01T00:00:00.000Z');
+    insertLink(target, 'l-new', 'notes/plan.md', null, '2024-06-01T00:00:00.000Z');
+    const ins = target.prepare(`INSERT INTO doc_mount_points (id, name, createdAt) VALUES (?, ?, ?)`);
+    ins.run('s-old', 'My Vault', '2024-01-01T00:00:00.000Z');
+    ins.run('s-new', 'my vault', '2024-02-01T00:00:00.000Z');
+  }
+
+  function expectUntouched(target: any) {
+    expect(target.prepare(`SELECT name FROM doc_mount_folders WHERE id = 'f-new'`).get()).toEqual({ name: 'lore' });
+    expect(target.prepare(`SELECT relativePath FROM doc_mount_file_links WHERE id = 'l-new'`).get())
+      .toEqual({ relativePath: 'notes/plan.md' });
+    expect(target.prepare(`SELECT name FROM doc_mount_points WHERE id = 's-new'`).get()).toEqual({ name: 'my vault' });
+    expect(indexExists(target, FOLDER_NOCASE_INDEX)).toBe(false);
+    expect(indexExists(target, LINK_NOCASE_INDEX)).toBe(false);
+    expect(indexExists(target, MOUNT_POINT_NAME_NOCASE_INDEX)).toBe(false);
+  }
+
+  function runEveryEnsure(target: any) {
+    ensureLinkGroupColumn(target);
+    ensureFolderNocaseUniqueIndex(target);
+    ensureLinkNocaseUniqueIndex(target);
+    ensureMountPointNameUniqueIndex(target);
+  }
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-case-repair-'));
+  });
+
+  afterEach(() => {
+    delete process.env.QUILLTAP_JOB_CHILD;
+    try { db?.close(); } catch { /* ignore */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('a read-only connection is left as it is found, without a throw', () => {
+    const file = path.join(dir, 'index.db');
+    const writable = freshDb(file);
+    seedCollisions(writable);
+    writable.close();
+    db = new Database(file, { readonly: true });
+
+    expect(() => runEveryEnsure(db)).not.toThrow();
+
+    expectUntouched(db);
+    expect(isReadOnlyHandle(db)).toBe(true);
+  });
+
+  it('the job child repairs nothing, whatever its connection allows', () => {
+    db = freshDb();
+    seedCollisions(db);
+    process.env.QUILLTAP_JOB_CHILD = '1';
+
+    runEveryEnsure(db);
+
+    expectUntouched(db);
+    const columns = db.prepare('PRAGMA table_info("doc_mount_file_links")').all() as Array<{ name: string }>;
+    expect(columns.some(c => c.name === 'linkGroupId')).toBe(false);
+    expect(isReadOnlyHandle(db)).toBe(true);
+  });
+
+  it('the parent, on its ordinary connection, repairs as before', () => {
+    db = freshDb();
+    seedCollisions(db);
+
+    expect(isReadOnlyHandle(db)).toBe(false);
+    runEveryEnsure(db);
+
+    expect(db.prepare(`SELECT name FROM doc_mount_folders WHERE id = 'f-new'`).get()).toEqual({ name: 'lore (2)' });
+    expect(db.prepare(`SELECT relativePath FROM doc_mount_file_links WHERE id = 'l-new'`).get())
+      .toEqual({ relativePath: 'notes/plan (2).md' });
+    expect(db.prepare(`SELECT name FROM doc_mount_points WHERE id = 's-new'`).get()).toEqual({ name: 'my vault (2)' });
+    expect(indexExists(db, LINK_NOCASE_INDEX)).toBe(true);
   });
 });
 

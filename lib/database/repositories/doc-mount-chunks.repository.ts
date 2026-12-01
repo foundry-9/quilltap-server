@@ -85,8 +85,26 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
     return this._update(id, data);
   }
 
+  /**
+   * Delete one chunk and drop the cached chunks of the store it was filed
+   * under. The store is read off the row first: a chunk id says nothing about
+   * which store to invalidate.
+   */
   async delete(id: string): Promise<boolean> {
-    return this._delete(id);
+    const mountPointId = await this.withRawDb(
+      null,
+      (db) => (db.prepare(
+        'SELECT mountPointId FROM doc_mount_chunks WHERE id = ?'
+      ).get(id) as { mountPointId: string } | undefined)?.mountPointId ?? null,
+      'Error finding a chunk\'s mount point before deleting it',
+      { id },
+    );
+    const deleted = await this._delete(id);
+    if (deleted && mountPointId) {
+      invalidateMountPoint(mountPointId);
+    }
+    logger.debug('Deleted doc mount chunk', { id, mountPointId, deleted });
+    return deleted;
   }
 
   // ============================================================================
@@ -302,23 +320,6 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
-   * Delete all chunks for a mount point.
-   */
-  async deleteByMountPointId(mountPointId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.deleteMany(
-          { mountPointId } as TypedQueryFilter<DocMountChunk>
-        );
-        invalidateMountPoint(mountPointId);
-        return count;
-      },
-      'Error deleting chunks by mount point ID',
-      { mountPointId }
-    );
-  }
-
-  /**
    * Update the embedding vector for a chunk.
    *
    * With `expectedTextHash` (an embedding job's write), the vector lands only
@@ -363,23 +364,6 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       'Error updating doc mount chunk embedding',
       { id }
     );
-  }
-
-  // ============================================================================
-  // Legacy-name aliases — callers that used to hold a "fileId" actually held a
-  // link id under the old 1:1 schema. After the content/link split they hold
-  // the link's UUID. These aliases let those callers keep their variable
-  // names while gradually migrating.
-  // ============================================================================
-
-  /** Alias for findByLinkId. The argument now is treated as a linkId. */
-  async findByFileId(linkId: string): Promise<DocMountChunk[]> {
-    return this.findByLinkId(linkId);
-  }
-
-  /** Alias for deleteByLinkId. The argument now is treated as a linkId. */
-  async deleteByFileId(linkId: string): Promise<number> {
-    return this.deleteByLinkId(linkId);
   }
 
   /**

@@ -73,6 +73,10 @@ describe('ChatWardrobeHistoryRepository', () => {
   const rows = (characterId = CHAR_A) =>
     db.prepare('SELECT * FROM "chat_wardrobe_history" WHERE "characterId" = ? ORDER BY "entryIndex"').all(characterId)
 
+  /** The index the cursor sits on, read straight from the table. */
+  const currentIndex = (characterId = CHAR_A) =>
+    rows(characterId).find((r: any) => r.isCurrent === 1)?.entryIndex
+
   const assertInvariants = (characterId = CHAR_A) => {
     const all = rows(characterId)
     if (all.length === 0) return
@@ -219,9 +223,9 @@ describe('ChatWardrobeHistoryRepository', () => {
     }
     // Entries 0 (seeded empty), 1, 2, 3.
     await repo.settle(CHAT, CHAR_A, { kind: 'cursor', index: 1 })
-    expect((await repo.findCurrent(CHAT, CHAR_A))?.entryIndex).toBe(1)
+    expect(currentIndex()).toBe(1)
     await repo.settle(CHAT, CHAR_A, { kind: 'cursor', index: 2 })
-    expect((await repo.findCurrent(CHAT, CHAR_A))?.entryIndex).toBe(2)
+    expect(currentIndex()).toBe(2)
     expect(rows()).toHaveLength(4)
     assertInvariants()
   })
@@ -231,7 +235,7 @@ describe('ChatWardrobeHistoryRepository', () => {
     await repo.settle(CHAT, CHAR_A, { kind: 'append', provenance: { source: 'chat-start' } })
     const outcome = await repo.settle(CHAT, CHAR_A, { kind: 'cursor', index: 7 })
     expect(outcome).toEqual({ kind: 'skipped', reason: 'missing-index' })
-    expect((await repo.findCurrent(CHAT, CHAR_A))?.entryIndex).toBe(0)
+    expect(currentIndex()).toBe(0)
   })
 
   it('never throws: a database failure is logged and swallowed', async () => {

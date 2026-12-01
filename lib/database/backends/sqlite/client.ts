@@ -28,7 +28,7 @@ import { releaseActiveInstanceLock, registerInstanceLockShutdownHandler } from '
 // would then see `null` even though another bundle's instance had opened
 // the connection. Stashing on `globalThis` keeps a single shared handle
 // across reloads and bundles, matching the pattern in
-// `llm-logs-client.ts`, `mount-index-client.ts`, and `manager.ts`.
+// `sibling-database.ts` (the mount index and LLM logs handles) and `manager.ts`.
 declare global {
   var __quilltapMainDatabase: DatabaseType | undefined;
   var __quilltapMainDatabaseInitialized: boolean | undefined;

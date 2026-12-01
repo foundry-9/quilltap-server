@@ -1,10 +1,12 @@
 /**
  * @jest-environment node
  *
- * `ChatDocumentsRepository.findUnderFolder` matches the folder prefix
- * case-insensitively (#147). Every store treats `notes` and `Notes` as one
- * folder — the database store's NOCASE rows and a case-insensitive disk — so a
- * Document-Mode row recorded as `Notes/a.md` is under a move of `notes`.
+ * The two lookups behind the document core's `chat_documents` sweep match a
+ * path the same way: case-insensitively. Every store treats `notes` and
+ * `Notes` as one path — the database store's NOCASE rows and a
+ * case-insensitive disk — so a Document-Mode row recorded as `Notes/a.md` is
+ * under a move of `notes` (`findUnderFolder`, #147) and is the file a move of
+ * `notes/A.md` moved (`findByFilePath`).
  */
 
 jest.mock('@/lib/logger', () => {
@@ -14,13 +16,22 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { ChatDocumentsRepository } from '@/lib/database/repositories/chat-documents.repository'
+import { sweepChatDocumentsAfterMove } from '@/lib/documents/core/move'
+
+jest.mock('@/lib/doc-edit', () => ({ moveResolvedFile: jest.fn() }))
+jest.mock('@/lib/mount-index/database-store', () => ({ moveDatabaseDocument: jest.fn(), DatabaseStoreError: jest.fn() }))
+jest.mock('@/lib/documents/core/read', () => ({ statDocument: jest.fn(), pathTaken: jest.fn() }))
+jest.mock('@/lib/documents/core/write', () => ({ afterDocumentWrite: jest.fn() }))
 
 function repoWith(paths: string[]) {
+  const rows = paths.map((filePath, i) => ({ id: `r${i}`, chatId: 'chat-1', scope: 'general', mountPoint: null, filePath }))
   const repo = new ChatDocumentsRepository()
-  ;(repo as unknown as { findAll: jest.Mock }).findAll = jest
-    .fn()
-    .mockResolvedValue(paths.map((filePath, i) => ({ id: `r${i}`, filePath })))
-  return repo
+  const stubs = repo as unknown as { findAll: jest.Mock; findByFilter: jest.Mock; update: jest.Mock }
+  stubs.findAll = jest.fn().mockResolvedValue(rows)
+  // The store's own equality filter is exact: it knows nothing of casing.
+  stubs.findByFilter = jest.fn(async (filter: { filePath?: string }) => rows.filter((r) => r.filePath === filter.filePath))
+  stubs.update = jest.fn(async (id: string, data: object) => ({ id, ...data }))
+  return Object.assign(repo, { stubs })
 }
 
 describe('ChatDocumentsRepository.findUnderFolder', () => {
@@ -34,5 +45,47 @@ describe('ChatDocumentsRepository.findUnderFolder', () => {
     const repo = repoWith(['Notes/a.md', 'Notesbook/b.md'])
     const found = await repo.findUnderFolder('NOTES/')
     expect(found.map((r) => r.filePath)).toEqual(['Notes/a.md'])
+  })
+})
+
+describe('ChatDocumentsRepository.findByFilePath', () => {
+  it('finds a row recorded in another casing', async () => {
+    const repo = repoWith(['Notes/Draft.md', 'Notes/Other.md'])
+    const found = await repo.findByFilePath('notes/draft.MD')
+    expect(found.map((r) => r.filePath)).toEqual(['Notes/Draft.md'])
+  })
+
+  it('finds a row recorded in the same casing', async () => {
+    const repo = repoWith(['Notes/Draft.md', 'Notes/Other.md'])
+    const found = await repo.findByFilePath('Notes/Draft.md')
+    expect(found.map((r) => r.filePath)).toEqual(['Notes/Draft.md'])
+  })
+
+  it('does not match a path that only shares a prefix, or a file in the folder of that name', async () => {
+    const repo = repoWith(['Notes/Draft.md.bak', 'Notes/Draft.md/inner.md', 'Notes/Draft'])
+    await expect(repo.findByFilePath('notes/draft.md')).resolves.toEqual([])
+  })
+
+  it('matches the way the folder lookup does, for the same row', async () => {
+    const repo = repoWith(['Élan/Résumé.md'])
+    const byFile = await repo.findByFilePath('élan/résumé.md')
+    const byFolder = await repo.findUnderFolder('élan')
+    expect(byFile.map((r) => r.id)).toEqual(byFolder.map((r) => r.id))
+    expect(byFile).toHaveLength(1)
+  })
+})
+
+describe('the move sweep over the repository', () => {
+  it('a move typed in another casing still updates the open row', async () => {
+    const repo = repoWith(['Notes/Draft.md', 'Notes/Other.md'])
+
+    const moved = await sweepChatDocumentsAfterMove(
+      { scope: 'general', mountPoint: null, oldFilePath: 'NOTES/draft.md', newFilePath: 'Archive/Draft.md' },
+      { repos: { chatDocuments: repo } as never },
+    )
+
+    expect(moved).toBe(1)
+    expect(repo.stubs.update).toHaveBeenCalledTimes(1)
+    expect(repo.stubs.update).toHaveBeenCalledWith('r0', { filePath: 'Archive/Draft.md', displayTitle: 'Draft.md' })
   })
 })

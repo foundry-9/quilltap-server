@@ -54,6 +54,8 @@ export interface ChatListPreloaded {
   projects: Map<string, Project>
   /** Memory counts per chatId (zero when absent). */
   memoryCounts: Map<string, number>
+  /** Message-row counts per chatId (zero when absent). */
+  messageCounts: Map<string, number>
   /**
    * Conversation-chunk totals per chatId (absent when no chunks exist).
    * The sole input to `scriptoriumStatus` (see lib/scriptorium/status.ts).
@@ -550,7 +552,9 @@ export async function enrichChatForList(
 
   const tags = await enrichTags(chat.tags, repos)
 
-  const messageCount = await repos.chats.getMessageCount(chat.id)
+  const messageCount = preloaded
+    ? preloaded.messageCounts.get(chat.id) ?? 0
+    : await repos.chats.getMessageCount(chat.id)
 
   let project: EnrichedProject | null = null
   if (chat.projectId) {
@@ -667,7 +671,7 @@ export async function enrichChatsForList(
 
   const chatIds = sortedChats.map((c) => c.id)
 
-  const [files, links, projects, memoryCounts, conversationChunkCounts] = await Promise.all([
+  const [files, links, projects, memoryCounts, conversationChunkCounts, messageCounts] = await Promise.all([
     fileIds.size > 0 ? repos.files.findByIds(Array.from(fileIds)) : Promise.resolve([] as FileEntry[]),
     characterAvatarIds.size > 0
       ? repos.docMountFileLinks.findByIdsWithContent(Array.from(characterAvatarIds))
@@ -679,6 +683,9 @@ export async function enrichChatsForList(
     chatIds.length > 0
       ? repos.conversationChunks.countByChatIds(chatIds)
       : Promise.resolve(new Map<string, { total: number; embedded: number }>()),
+    chatIds.length > 0
+      ? repos.chats.countMessagesByChatIds(chatIds)
+      : Promise.resolve(new Map<string, number>()),
   ])
 
   const preloaded: ChatListPreloaded = {
@@ -688,7 +695,13 @@ export async function enrichChatsForList(
     projects: new Map(projects.map(p => [p.id, p])),
     memoryCounts,
     conversationChunkCounts,
+    messageCounts,
   }
+  logger.debug('Chat list counts preloaded', {
+    chats: chatIds.length,
+    withMessages: messageCounts.size,
+    withMemories: memoryCounts.size,
+  })
 
   return Promise.all(sortedChats.map(chat => enrichChatForList(chat, repos, preloaded)))
 }

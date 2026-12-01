@@ -27,11 +27,8 @@ import {
   writeWardrobeItemImage,
   type WardrobeImageKind,
 } from '@/lib/file-storage/wardrobe-image-bridge';
-import {
-  buildMountBlobStorageKey,
-  parseMountBlobStorageKey,
-  readMountBlob,
-} from '@/lib/file-storage/project-store-bridge';
+import { buildMountBlobStorageKey, parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { readMountBlob } from '@/lib/file-storage/store-blob';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { FileEntry, FileSource } from '@/lib/schemas/file.types';

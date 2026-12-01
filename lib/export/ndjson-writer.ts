@@ -600,8 +600,8 @@ async function* streamProjects(
       if (character) characterRosterNames.push(character.name);
     }
 
-    const allChats = await repos.chats.findAll();
-    const chatCount = allChats.filter((c) => c.projectId === id).length;
+    const chatCount = await getRepositories().chats.count({ projectId: id, userId });
+    logger.debug('Counted project chats for export', { projectId: id, chatCount });
 
     const allFiles = await repos.files.findAll();
     const fileCount = allFiles.filter((f) => f.linkedTo?.includes(id)).length;

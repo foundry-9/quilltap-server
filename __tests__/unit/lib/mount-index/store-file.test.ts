@@ -202,6 +202,39 @@ describe('storeMountFile — binary blobs', () => {
     );
   });
 
+  it('an overwrite that names no caption passes none, so the stored one is kept (bug 155)', async () => {
+    // The link writer keeps a caption only when `description` is absent; an
+    // empty string is an order to clear it.
+    await storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'data/raw.bin',
+      data: Buffer.from('new bytes'),
+      originalMimeType: 'application/octet-stream',
+      transcodeImages: false,
+      collisionStrategy: 'overwrite',
+      enqueueEmbedding: false,
+    });
+    const passed = repos.docMountFileLinks.linkBlobContent.mock.calls[0][0];
+    expect(passed.description).toBeUndefined();
+  });
+
+  it('passes a caption the caller did give, an empty one included', async () => {
+    for (const description of ['A portrait at dusk', '']) {
+      repos.docMountFileLinks.linkBlobContent.mockClear();
+      await storeMountFile({
+        mountPointId: MOUNT_ID,
+        relativePath: 'data/raw.bin',
+        data: Buffer.from('new bytes'),
+        originalMimeType: 'application/octet-stream',
+        transcodeImages: false,
+        collisionStrategy: 'overwrite',
+        enqueueEmbedding: false,
+        description,
+      });
+      expect(repos.docMountFileLinks.linkBlobContent.mock.calls[0][0].description).toBe(description);
+    }
+  });
+
   it('extracts text from a PDF and marks the link converted', async () => {
     transcodeMock.mockResolvedValue({
       data: Buffer.from('%PDF'), storedMimeType: 'application/pdf', sizeBytes: 4, sha256: 'sha-pdf',

@@ -52,8 +52,8 @@ export interface MountCapabilities {
  *   is quiesced: no writes, deletes, folder creates, or move/copy in either
  *   direction, and no fresh conversion may be kicked off.
  * - A disabled mount allows nothing.
- * - `canConvert` additionally refuses while a scan is running, mirroring the
- *   guards already enforced server-side in `handleConvert` / `handleDeconvert`.
+ * - `canConvert` additionally refuses while a scan is running. The conversions
+ *   themselves read this flag as their guard (`store-admin.ts`).
  *
  * When a persisted per-mount read-only flag lands later (currently deferred),
  * thread it through here as an additional `&& !mp.readOnly` — this stays the

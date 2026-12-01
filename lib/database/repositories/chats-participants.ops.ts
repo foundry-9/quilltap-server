@@ -1,8 +1,8 @@
 /**
  * Chat Participants Operations
  *
- * Handles participant CRUD within a chat: add, update, remove,
- * and filtered queries (character, active, LLM-controlled, user-controlled).
+ * Handles participant CRUD within a chat: add, update, remove and
+ * set status.
  */
 
 import {
@@ -182,35 +182,5 @@ export class ChatParticipantsOps {
       const updatedChat = await this.ctx.update(chatId, { participants });
       return { chat: updatedChat, oldStatus };
     }, 'Failed to set participant status', { chatId, participantId, newStatus });
-  }
-
-  /**
-   * Get all character participants from a chat
-   */
-  getCharacterParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return chat.participants.filter(p => p.type === 'CHARACTER');
-  }
-
-  /**
-   * Get active participants only
-   */
-  getActiveParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return chat.participants.filter(p => isParticipantPresent(p.status));
-  }
-
-  /**
-   * Get LLM-controlled participants (controlledBy === 'llm')
-   */
-  getLLMControlledParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    const participants = chat.participants.filter(p => p.controlledBy === 'llm');
-    return participants;
-  }
-
-  /**
-   * Get user-controlled participants (controlledBy === 'user')
-   */
-  getUserControlledParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    const participants = chat.participants.filter(p => p.controlledBy === 'user');
-    return participants;
   }
 }

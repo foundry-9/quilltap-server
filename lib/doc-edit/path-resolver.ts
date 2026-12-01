@@ -18,7 +18,7 @@ import { PathOutsideBaseError, resolveInsideDetailed } from '@/lib/paths/resolve
 import { getFilesDir } from '@/lib/paths';
 import { getRepositories } from '@/lib/repositories/factory';
 import { projectRosterAdmits, PROJECT_ROSTER_REFUSAL } from '@/lib/projects/roster-access';
-import type { DocMountPointType } from '@/lib/schemas/mount-index.types';
+import type { DocMountPoint, DocMountPointType } from '@/lib/schemas/mount-index.types';
 import {
   isUnderCoreFolder,
   ownVaultCoreRefusal,
@@ -35,6 +35,8 @@ import {
   flattenTierPool,
 } from '@/lib/mount-index/tiered-mount-pool';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
+import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -173,10 +175,21 @@ export interface ResolvedPath {
   mountPointName?: string;
   /** Mount point backend type (only for document_store scope) */
   mountType?: DocMountPointType;
-  /** The base directory that this path is relative to */
-  basePath: string;
-  /** The relative path within the base */
+  /**
+   * The relative path within the store or area, in canonical form
+   * (`canonicaliseDocEditPath`): the spelling the store's index holds.
+   */
   relativePath: string;
+  /**
+   * For a folder-backed store only, and only when it differs from
+   * `relativePath`: the same path as the disk spells it. A disk that ignores
+   * letter case or Unicode form opens `CAFÉ.md` as the file stored `Café.md`,
+   * while the index, which holds the disk's spelling and folds ASCII only,
+   * has no row under the name as typed. Anything that looks a file's policy up
+   * by path must try this spelling too (`policyLinkFor`), or the file is read
+   * under a name its policy was never asked about.
+   */
+  diskRelativePath?: string;
   /**
    * True when this is the acting character's own vault resolved under
    * `guardOwnVault`: the per-file gates must then refuse a root-level file
@@ -196,43 +209,190 @@ export class PathResolutionError extends Error {
 }
 
 /**
- * Check if a path contains traversal attempts (.. segments)
+ * Canonicalise a caller-supplied relative path, once, before anything names a
+ * document by it.
+ *
+ * Paths are canonicalised before the policy lookup: the per-document gates,
+ * the Librarian's read-policy check and the store's own readers and writers
+ * must all look a document up under one spelling, and the store's is
+ * `normaliseRelativePath` (`lib/mount-index/path-utils.ts`) — a leading `./`,
+ * repeated or trailing separators and backslashes are folded away. The result
+ * is a fixed point of that rule, so a reader that normalises it again arrives
+ * at the same string. Every resolution returns this form as `relativePath`; a
+ * handler that addresses a store without `resolveDocEditPath` (the blob tools,
+ * a listing's folder) calls this itself.
+ *
+ * Refused: a value that is not a string, an absolute path under either
+ * separator (never re-rooted), and any `..` segment under either separator.
+ * The store root is `''`, or a refusal when `allowRoot` is false (the caller
+ * means a file).
  */
-function hasTraversalSegments(p: string): boolean {
-  const segments = p.split(path.sep);
-  return segments.includes('..');
+export function canonicaliseDocEditPath(
+  relativePath: string,
+  opts: { allowRoot?: boolean; scope?: string } = {}
+): string {
+  const where = opts.scope ? `${opts.scope} scope` : 'a store path';
+
+  // Guard against a missing/malformed path before anything tries to split
+  // it. A tool call truncated at the model's output-token limit can arrive
+  // with `path` undefined (the arguments JSON was cut off mid-stream); surface
+  // a clean, recoverable error rather than a TypeError the model cannot act on.
+  if (typeof relativePath !== 'string') {
+    logger.warn(`Missing or non-string path in ${where}`, { received: typeof relativePath });
+    throw new PathResolutionError(
+      `A file path is required, but none was provided (the tool call may have been cut off before its arguments finished generating).`,
+      'INVALID_PATH'
+    );
+  }
+
+  // Both separators are one separator from here on, folded before the store's
+  // rule runs so that the result is a fixed point of it: normalising the
+  // canonical path again changes nothing.
+  const slashed = relativePath.replace(/\\/g, '/');
+
+  // `normaliseRelativePath` strips a leading separator, so an absolute path
+  // has to be refused before it runs.
+  if (path.isAbsolute(relativePath) || path.isAbsolute(slashed)) {
+    logger.warn(`Absolute path refused in ${where}: ${relativePath}`);
+    throw new PathResolutionError(
+      `Path must be relative, not absolute`,
+      'INVALID_PATH'
+    );
+  }
+
+  const refuseTraversal = (): never => {
+    logger.warn(`Traversal segment refused in ${where}: ${relativePath}`);
+    throw new PathResolutionError(
+      `Path contains traversal segments (..)`,
+      'TRAVERSAL_ATTEMPT'
+    );
+  };
+
+  // Every `..` segment is refused, not folded: `normaliseRelativePath` alone
+  // reads `a/../b` as `b`, and a doc tool has no use for one.
+  if (slashed.split('/').includes('..')) refuseTraversal();
+
+  let canonical: string;
+  try {
+    canonical = normaliseRelativePath(slashed, { allowRoot: true });
+  } catch (error) {
+    // With the root allowed, the store's rule objects only to a path that
+    // climbs out of the store.
+    if (error instanceof FileOpError) refuseTraversal();
+    throw error;
+  }
+
+  if (canonical === '' && opts.allowRoot === false) {
+    logger.warn(`Store root refused where a file is meant in ${where}: ${relativePath}`);
+    throw new PathResolutionError(
+      `A file path is required: "${relativePath}" names the store root, not a file.`,
+      'INVALID_PATH'
+    );
+  }
+
+  if (canonical !== relativePath) {
+    logger.debug('Canonicalised a doc-edit path', { where, typed: relativePath, canonical });
+  }
+  return canonical;
 }
 
-/**
- * Check if a path is absolute (Unix or Windows style)
- */
-function isAbsolutePath(p: string): boolean {
-  return path.isAbsolute(p);
+/** How a base directory is named when a path leaves it. */
+interface BoundaryWording {
+  /** Completes "Path resolution escaped …" in the log. */
+  escaped: string;
+  /** The refusal the caller reads. */
+  refusal: string;
 }
 
+const MOUNT_BOUNDARY: BoundaryWording = {
+  escaped: 'base directory',
+  refusal: 'Path escapes mount point boundary',
+};
+const PROJECT_MOUNT_BOUNDARY: BoundaryWording = {
+  escaped: 'official project mount',
+  refusal: 'Path escapes project boundary',
+};
+const PROJECT_DIRECTORY_BOUNDARY: BoundaryWording = {
+  escaped: 'project directory',
+  refusal: 'Path escapes project boundary',
+};
+const GENERAL_BOUNDARY: BoundaryWording = {
+  escaped: 'general directory',
+  refusal: 'Path escapes general storage boundary',
+};
+
 /**
- * Resolve `relativePath` under `baseDir` with symlinks resolved on both sides
- * (`resolveInsideDetailed`). A leaf that does not exist yet is resolved
- * through its deepest existing ancestor, so data directories behind a symlink
- * (e.g. `~/iCloud` on macOS) compare correctly, and a link inside the base
- * that points elsewhere is reported as outside.
+ * Place `relativePath` inside `baseDir` with symlinks resolved on both sides
+ * (`resolveInsideDetailed`), or refuse it. A leaf that does not exist yet is
+ * resolved through its deepest existing ancestor, so data directories behind a
+ * symlink (e.g. `~/iCloud` on macOS) compare correctly, and a link inside the
+ * base that points elsewhere is outside it.
  */
-async function containedRealpaths(
+async function resolveContained(
   baseDir: string,
-  relativePath: string
-): Promise<{ realBase: string; realPath: string; inside: boolean }> {
+  relativePath: string,
+  boundary: BoundaryWording
+): Promise<{ realBase: string; realPath: string }> {
   try {
     const resolved = await resolveInsideDetailed(baseDir, relativePath, { realpath: true });
-    return { realBase: resolved.realBase, realPath: resolved.realPath, inside: true };
+    return { realBase: resolved.realBase, realPath: resolved.realPath };
   } catch (err) {
     if (!(err instanceof PathOutsideBaseError)) throw err;
-    return { realBase: baseDir, realPath: path.resolve(baseDir, relativePath), inside: false };
+    logger.warn(
+      `Path resolution escaped ${boundary.escaped}: ${relativePath} -> ${path.resolve(baseDir, relativePath)} (base: ${baseDir})`
+    );
+    throw new PathResolutionError(boundary.refusal, 'TRAVERSAL_ATTEMPT');
   }
 }
 
 /**
+ * A path in a mounted store, as a ResolvedPath.
+ *
+ * A database-backed store has no filesystem path: everything the doc-edit
+ * helpers need comes from (mountPointId, relativePath), and callers dispatch
+ * on `mountType` to read from disk or from the database. Any other store's
+ * path is placed inside the mount's base directory ({@link resolveContained}).
+ */
+async function resolveInMount(
+  scope: 'document_store' | 'project',
+  mountPoint: Pick<DocMountPoint, 'id' | 'name' | 'mountType' | 'basePath'>,
+  relativePath: string,
+  boundary: BoundaryWording
+): Promise<ResolvedPath> {
+  const inStore = {
+    scope,
+    mountPointId: mountPoint.id,
+    mountPointName: mountPoint.name,
+    relativePath,
+  };
+  if (mountPoint.mountType === 'database') {
+    return { ...inStore, absolutePath: '', mountType: 'database' };
+  }
+  const { realBase, realPath } = await resolveContained(mountPoint.basePath, relativePath, boundary);
+  // Both ends come back as the disk spells them, so what lies between them is
+  // the disk's spelling of the path inside the store.
+  const onDisk = path.relative(realBase, realPath).split(path.sep).join('/');
+  const spelledOtherwise = onDisk !== '' && onDisk !== relativePath && !onDisk.startsWith('..');
+  if (spelledOtherwise) {
+    logger.debug('The disk spells this store path differently from the caller', {
+      mountPointId: mountPoint.id,
+      typed: relativePath,
+      onDisk,
+    });
+  }
+  return {
+    ...inStore,
+    absolutePath: realPath,
+    mountType: mountPoint.mountType,
+    ...(spelledOtherwise ? { diskRelativePath: onDisk } : {}),
+  };
+}
+
+/**
  * Resolve a doc-edit path to an absolute filesystem path.
- * Validates security constraints and access control.
+ * Validates security constraints and access control. The `relativePath` it
+ * returns is the canonical form ({@link canonicaliseDocEditPath}), never the
+ * path as typed.
  */
 export async function resolveDocEditPath(
   scope: DocEditScope,
@@ -240,44 +400,16 @@ export async function resolveDocEditPath(
   context: PathResolutionContext
 ): Promise<ResolvedPath> {
 
-  // Guard against a missing/malformed path before anything tries to .split()
-  // it. A tool call truncated at the model's output-token limit can arrive
-  // with `path` undefined (the arguments JSON was cut off mid-stream); without
-  // this guard the very next line crashed with an opaque
-  // "Cannot read properties of undefined (reading 'split')" that the model
-  // could not act on. Surface a clean, recoverable error instead.
-  if (typeof relativePath !== 'string') {
-    logger.warn(`Missing or non-string path in ${scope} scope`, { received: typeof relativePath });
-    throw new PathResolutionError(
-      `A file path is required, but none was provided (the tool call may have been cut off before its arguments finished generating).`,
-      'INVALID_PATH'
-    );
-  }
-
-  // Security check: reject traversal attempts
-  if (hasTraversalSegments(relativePath)) {
-    logger.warn(`Traversal attempt detected in ${scope} scope: ${relativePath}`);
-    throw new PathResolutionError(
-      `Path contains traversal segments (..)`,
-      'TRAVERSAL_ATTEMPT'
-    );
-  }
-
-  // Security check: reject absolute paths
-  if (isAbsolutePath(relativePath)) {
-    logger.warn(`Absolute path attempt in ${scope} scope: ${relativePath}`);
-    throw new PathResolutionError(
-      `Path must be relative, not absolute`,
-      'INVALID_PATH'
-    );
-  }
+  // One spelling from here on: every branch below looks the store up, checks
+  // containment and returns `relativePath` in this canonical form.
+  const canonicalPath = canonicaliseDocEditPath(relativePath, { scope });
 
   if (scope === 'document_store') {
-    return await resolveDocumentStorePath(relativePath, context);
+    return await resolveDocumentStorePath(canonicalPath, context);
   } else if (scope === 'project') {
-    return await resolveProjectPath(relativePath, context);
+    return await resolveProjectPath(canonicalPath, context);
   } else if (scope === 'general') {
-    return await resolveGeneralPath(relativePath, context);
+    return await resolveGeneralPath(canonicalPath);
   }
 
   throw new PathResolutionError(
@@ -526,44 +658,8 @@ async function resolveDocumentStorePath(
   }
   const guardFlag = ownVaultGuarded ? { ownVaultGuarded: true } : {};
 
-  // Database-backed stores have no filesystem path. Everything the doc-edit
-  // helpers need comes from (mountPointId, relativePath); callers dispatch
-  // on `mountType` to decide whether to read from disk or from the DB.
-  if (mountPoint.mountType === 'database') {
-    return {
-      absolutePath: '',
-      scope: 'document_store',
-      mountPointId: mountPoint.id,
-      mountPointName: mountPoint.name,
-      mountType: 'database',
-      basePath: '',
-      relativePath,
-      ...guardFlag,
-    };
-  }
-
-  const baseDir = mountPoint.basePath;
-  const { realBase, realPath, inside } = await containedRealpaths(baseDir, relativePath);
-
-  // Verify path stays within base directory
-  if (!inside) {
-    logger.warn(
-      `Path resolution escaped base directory: ${relativePath} -> ${realPath} (base: ${realBase})`
-    );
-    throw new PathResolutionError(
-      `Path escapes mount point boundary`,
-      'TRAVERSAL_ATTEMPT'
-    );
-  }
-
   return {
-    absolutePath: realPath,
-    scope: 'document_store',
-    mountPointId: mountPoint.id,
-    mountPointName: mountPoint.name,
-    mountType: mountPoint.mountType,
-    basePath: baseDir,
-    relativePath,
+    ...(await resolveInMount('document_store', mountPoint, relativePath, MOUNT_BOUNDARY)),
     ...guardFlag,
   };
 }
@@ -606,106 +702,31 @@ async function resolveProjectPath(
   if (officialMountPointId) {
     const mountPoint = await repos.docMountPoints.findById(officialMountPointId);
     if (mountPoint && mountPoint.enabled) {
-      if (mountPoint.mountType === 'database') {
-        return {
-          absolutePath: '',
-          scope: 'project',
-          mountPointId: mountPoint.id,
-          mountPointName: mountPoint.name,
-          mountType: 'database',
-          basePath: '',
-          relativePath,
-        };
-      }
-
-      const baseDir = mountPoint.basePath;
-      const { realBase, realPath, inside } = await containedRealpaths(baseDir, relativePath);
-      if (!inside) {
-        logger.warn(
-          `Path resolution escaped official project mount: ${relativePath} -> ${realPath} (base: ${realBase})`
-        );
-        throw new PathResolutionError(
-          `Path escapes project boundary`,
-          'TRAVERSAL_ATTEMPT'
-        );
-      }
-      return {
-        absolutePath: realPath,
-        scope: 'project',
-        mountPointId: mountPoint.id,
-        mountPointName: mountPoint.name,
-        mountType: mountPoint.mountType,
-        basePath: realBase,
-        relativePath,
-      };
+      return resolveInMount('project', mountPoint, relativePath, PROJECT_MOUNT_BOUNDARY);
     }
     logger.warn(
       `Project ${context.projectId} has officialMountPointId=${officialMountPointId} but mount point is missing or disabled — falling back to legacy filesystem path`
     );
   }
 
-  const filesDir = getFilesDir();
-  const baseDir = path.join(filesDir, context.projectId);
-  const { realBase, realPath, inside } = await containedRealpaths(baseDir, relativePath);
-
-  // Verify path stays within project directory
-  if (!inside) {
-    logger.warn(
-      `Path resolution escaped project directory: ${relativePath} -> ${realPath} (base: ${realBase})`
-    );
-    throw new PathResolutionError(
-      `Path escapes project boundary`,
-      'TRAVERSAL_ATTEMPT'
-    );
-  }
-
-  return {
-    absolutePath: realPath,
-    scope: 'project',
-    basePath: realBase,
+  const { realPath } = await resolveContained(
+    path.join(getFilesDir(), context.projectId),
     relativePath,
-  };
+    PROJECT_DIRECTORY_BOUNDARY
+  );
+  return { absolutePath: realPath, scope: 'project', relativePath };
 }
 
 /**
  * Resolve a path within general (non-project) file storage
  */
-async function resolveGeneralPath(
-  relativePath: string,
-  context: PathResolutionContext
-): Promise<ResolvedPath> {
-  const filesDir = getFilesDir();
-  const baseDir = path.join(filesDir, '_general');
-  const { realBase, realPath, inside } = await containedRealpaths(baseDir, relativePath);
-
-  // Verify path stays within general directory
-  if (!inside) {
-    logger.warn(
-      `Path resolution escaped general directory: ${relativePath} -> ${realPath} (base: ${realBase})`
-    );
-    throw new PathResolutionError(
-      `Path escapes general storage boundary`,
-      'TRAVERSAL_ATTEMPT'
-    );
-  }
-
-  return {
-    absolutePath: realPath,
-    scope: 'general',
-    basePath: realBase,
+async function resolveGeneralPath(relativePath: string): Promise<ResolvedPath> {
+  const { realPath } = await resolveContained(
+    path.join(getFilesDir(), '_general'),
     relativePath,
-  };
-}
-
-/**
- * Input to the dispatching read/write helpers. Either a bare absolute path
- * (legacy, filesystem-only) or a ResolvedPath — the latter lets us route
- * database-backed mount points through the database-store module.
- */
-export type ReadWriteTarget = string | ResolvedPath;
-
-function isResolvedPath(target: ReadWriteTarget): target is ResolvedPath {
-  return typeof target !== 'string';
+    GENERAL_BOUNDARY
+  );
+  return { absolutePath: realPath, scope: 'general', relativePath };
 }
 
 function isDatabaseBacked(resolved: ResolvedPath): boolean {
@@ -718,13 +739,13 @@ function isDatabaseBacked(resolved: ResolvedPath): boolean {
  * stores, the bytes are fetched from doc_mount_documents instead of disk.
  */
 export async function readFileWithMtime(
-  target: ReadWriteTarget
+  target: ResolvedPath
 ): Promise<{
   content: string;
   mtime: number;
   size: number;
 }> {
-  if (isResolvedPath(target) && isDatabaseBacked(target)) {
+  if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
       throw new Error('Database-backed ResolvedPath is missing mountPointId');
     }
@@ -744,7 +765,7 @@ export async function readFileWithMtime(
     }
   }
 
-  const absolutePath = isResolvedPath(target) ? target.absolutePath : target;
+  const absolutePath = target.absolutePath;
   try {
     const [content, stats] = await Promise.all([
       fs.readFile(absolutePath, 'utf-8'),
@@ -838,11 +859,11 @@ export async function deleteResolvedFile(resolved: ResolvedPath): Promise<void> 
  * lastModified timestamp.
  */
 export async function writeFileWithMtimeCheck(
-  target: ReadWriteTarget,
+  target: ResolvedPath,
   content: string,
   expectedMtime?: number
 ): Promise<{ mtime: number }> {
-  if (isResolvedPath(target) && isDatabaseBacked(target)) {
+  if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
       throw new Error('Database-backed ResolvedPath is missing mountPointId');
     }
@@ -854,7 +875,7 @@ export async function writeFileWithMtimeCheck(
     );
   }
 
-  const absolutePath = isResolvedPath(target) ? target.absolutePath : target;
+  const absolutePath = target.absolutePath;
   try {
     // If expectedMtime is provided, verify the file hasn't changed
     if (expectedMtime !== undefined) {
@@ -1036,10 +1057,5 @@ export function isTextFile(filePath: string): boolean {
   ]);
 
   const ext = path.extname(filePath).toLowerCase();
-  const isAllowed = allowedExtensions.has(ext);
-
-  if (!isAllowed) {
-  }
-
-  return isAllowed;
+  return allowedExtensions.has(ext);
 }

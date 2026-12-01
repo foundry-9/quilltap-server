@@ -13,6 +13,10 @@
  * daily maintenance sweep. Healthy rows (whose mount point still exists) are
  * left untouched.
  *
+ * It is not a second way to delete a link: an orphaned store's links leave
+ * through the links repository's `removeMountLinksTx`, which the caller hands
+ * in. Nothing here deletes from `doc_mount_file_links`.
+ *
  * @module mount-index/orphan-store-reaper
  */
 
@@ -96,44 +100,98 @@ export interface OrphanedStoreChildrenSwept {
   folders: number;
   documents: number;
   chunks: number;
+  /** Chunks moved back under the store their link lives in. */
+  chunksRefiled: number;
 }
+
+/**
+ * What the reaper needs of the links repository's `removeMountLinksTx`: empty
+ * one store through the one link-delete door and say what went. Handed in
+ * rather than imported, because the links repository imports this module.
+ */
+export type MountLinksRemover = (
+  db: DatabaseType,
+  mountPointId: string,
+) => { links: number; chunks: number; documents: number };
 
 /**
  * Reap orphaned store children in one transaction. Returns the per-table
  * counts removed.
+ *
+ * A vanished store's links leave through `removeMountLinks` (the links
+ * repository's `removeMountLinksTx`), like every other link delete: each takes
+ * its chunks with it, a hard-link group left with one member is dissolved, and
+ * content no surviving link references is collected at once. The folder, chunk
+ * and document arms after it are backstops for rows stranded without a link,
+ * each skipped when its table has never been created. Without a
+ * `doc_mount_points` table nothing can be called orphaned, so the store-keyed
+ * arms do nothing.
  */
-export function reapOrphanedStoreChildren(db: DatabaseType): OrphanedStoreChildrenSwept {
-  const result: OrphanedStoreChildrenSwept = { links: 0, folders: 0, documents: 0, chunks: 0 };
+export function reapOrphanedStoreChildren(
+  db: DatabaseType,
+  removeMountLinks: MountLinksRemover,
+): OrphanedStoreChildrenSwept {
+  const result: OrphanedStoreChildrenSwept = { links: 0, folders: 0, documents: 0, chunks: 0, chunksRefiled: 0 };
+  const hasStores = tableExists(db, 'doc_mount_points');
+  const hasLinks = tableExists(db, 'doc_mount_file_links');
   const tx = db.transaction(() => {
-    // Links whose mount point is gone.
-    result.links = db.prepare(
-      `DELETE FROM doc_mount_file_links
-       WHERE mountPointId NOT IN (SELECT id FROM doc_mount_points)`
-    ).run().changes;
+    // Links whose mount point is gone, a store at a time through the door.
+    if (hasStores && hasLinks) {
+      const orphanedMounts = db.prepare(
+        `SELECT DISTINCT mountPointId FROM doc_mount_file_links
+         WHERE mountPointId NOT IN (SELECT id FROM doc_mount_points)`
+      ).all() as { mountPointId: string }[];
+      for (const { mountPointId } of orphanedMounts) {
+        const removed = removeMountLinks(db, mountPointId);
+        result.links += removed.links;
+        result.chunks += removed.chunks;
+        result.documents += removed.documents;
+      }
+    }
     // Folders whose mount point is gone.
-    result.folders = db.prepare(
-      `DELETE FROM doc_mount_folders
-       WHERE mountPointId NOT IN (SELECT id FROM doc_mount_points)`
-    ).run().changes;
+    if (hasStores && tableExists(db, 'doc_mount_folders')) {
+      result.folders = db.prepare(
+        `DELETE FROM doc_mount_folders
+         WHERE mountPointId NOT IN (SELECT id FROM doc_mount_points)`
+      ).run().changes;
+    }
     // Chunks whose link is gone (#189). Chunks are keyed by linkId and the
     // ON DELETE CASCADE that should collect them exists only on tables the
     // pre-4.5 migration built; schema-translator tables carry no foreign keys,
     // so a deleted, moved or sync-deleted document left its chunks — and their
-    // embeddings — answering semantic search. Runs after the link reap above
-    // so a link reaped there takes its chunks with it.
-    if (tableExists(db, 'doc_mount_chunks')) {
-      result.chunks = db.prepare(
+    // embeddings — answering semantic search.
+    if (hasLinks && tableExists(db, 'doc_mount_chunks')) {
+      result.chunks += db.prepare(
         `DELETE FROM doc_mount_chunks
          WHERE linkId NOT IN (SELECT id FROM doc_mount_file_links)`
       ).run().changes;
+      // Chunks filed under a store their link is not in. A chunk's
+      // `mountPointId` is denormalised off its link and both searches select
+      // by it, so a link moved between stores before chunks followed their
+      // link left them answering for the store the document had left. Every
+      // chunk that survives the delete above has a link to take its store from.
+      result.chunksRefiled = db.prepare(
+        `UPDATE doc_mount_chunks
+            SET mountPointId = (
+              SELECT l.mountPointId FROM doc_mount_file_links l WHERE l.id = doc_mount_chunks.linkId
+            )
+          WHERE EXISTS (
+              SELECT 1 FROM doc_mount_file_links l
+               WHERE l.id = doc_mount_chunks.linkId
+                 AND l.mountPointId <> doc_mount_chunks.mountPointId
+            )`
+      ).run().changes;
     }
-    // Text documents whose file no longer has any link — including files whose
-    // last link was just reaped above. Documents carry no mountPointId, so this
-    // is the join-through path for "mount point no longer exists."
-    result.documents = db.prepare(
-      `DELETE FROM doc_mount_documents
-       WHERE fileId NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)`
-    ).run().changes;
+    // Text documents whose file no longer has any link. Documents carry no
+    // mountPointId, so this is the join-through path for "mount point no
+    // longer exists"; the link reap above has already collected the ones it
+    // orphaned.
+    if (hasLinks && tableExists(db, 'doc_mount_documents')) {
+      result.documents += db.prepare(
+        `DELETE FROM doc_mount_documents
+         WHERE fileId NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)`
+      ).run().changes;
+    }
   });
   tx();
   return result;

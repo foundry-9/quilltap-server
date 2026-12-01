@@ -14,7 +14,6 @@ import {
   ConversationAnnotationSchema,
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
-import { logger } from '@/lib/logger';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
@@ -25,25 +24,6 @@ import { TypedQueryFilter } from '../interfaces';
 export class ConversationAnnotationsRepository extends AbstractBaseRepository<ConversationAnnotation> {
   constructor() {
     super('conversation_annotations', ConversationAnnotationSchema);
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<ConversationAnnotation, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: import('./base.repository').CreateOptions
-  ): Promise<ConversationAnnotation> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<ConversationAnnotation>): Promise<ConversationAnnotation | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================
@@ -167,9 +147,7 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
    */
   async deleteAllForChat(chatId: string): Promise<void> {
     await this.safeQuery(
-      async () => {
-        const count = await this.deleteMany({ chatId } as TypedQueryFilter<ConversationAnnotation>);
-      },
+      () => this.deleteMany({ chatId } as TypedQueryFilter<ConversationAnnotation>),
       'Error deleting all annotations for chat',
       { chatId }
     );

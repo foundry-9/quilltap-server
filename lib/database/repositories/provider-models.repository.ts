@@ -9,7 +9,7 @@
 
 import { logger } from '@/lib/logger';
 import { ProviderModelSchema, type ProviderModel, type ModelType } from '@/lib/schemas/types';
-import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
@@ -19,72 +19,6 @@ import { TypedQueryFilter } from '../interfaces';
 export class ProviderModelsRepository extends AbstractBaseRepository<ProviderModel> {
   constructor() {
     super('provider_models', ProviderModelSchema);
-  }
-
-  // ============================================================================
-  // REQUIRED ABSTRACT METHODS
-  // ============================================================================
-
-  /**
-   * Create a new provider model
-   */
-  async create(
-    data: Omit<ProviderModel, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<ProviderModel> {
-    return this.safeQuery(
-      async () => {
-        const model = await this._create(data, options);
-
-        logger.info('Provider model created successfully', {
-          id: model.id,
-          provider: data.provider,
-          modelId: data.modelId,
-        });
-
-        return model;
-      },
-      'Error creating provider model',
-      { provider: data.provider, modelId: data.modelId }
-    );
-  }
-
-  /**
-   * Update a provider model
-   */
-  async update(id: string, data: Partial<ProviderModel>): Promise<ProviderModel | null> {
-    return this.safeQuery(
-      async () => {
-        const model = await this._update(id, data);
-
-        if (model) {
-          logger.info('Provider model updated successfully', { modelId: id });
-        }
-
-        return model;
-      },
-      'Error updating provider model',
-      { modelId: id }
-    );
-  }
-
-  /**
-   * Delete a provider model
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (result) {
-          logger.info('Provider model deleted successfully', { modelId: id });
-        }
-
-        return result;
-      },
-      'Error deleting provider model',
-      { modelId: id }
-    );
   }
 
   // ============================================================================
