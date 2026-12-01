@@ -10,6 +10,10 @@
 - `prismjs` is now a direct dependency. `components/code-editor/` imports it, but it was only installed as a dependency of `@lexical/code-prism`.
 - `knip.json`: added the CLI theme-engine entry (`lib/themes/cli/index.ts`, `logger.ts`) and `scripts/theme-probe/run.ts` as entry points; ignored `@quilltap/plugin-utils` (Jest maps it to `packages/plugin-utils/src`) and `playwright-core` (the theme probe loads it from outside the repo). Details in `docs/developer/DEAD-CODE-REPORT.md`.
 
+#### Release checklist 5: API standard
+
+- Every API route is under `/api/v1/` except the three sanctioned ones (`/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`). All new and changed routes since 4.14.1 use the context middleware and `?action=` dispatch. The two memory-extraction actions in `app/api/v1/chats/[id]/actions/memories.ts` now answer through `successResponse` instead of a hand-built `NextResponse.json`.
+
 #### New Chat warns when you have no character
 
 - The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)
