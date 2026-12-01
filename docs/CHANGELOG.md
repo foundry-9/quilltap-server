@@ -4,6 +4,12 @@
 
 ### 4.15-dev
 
+#### Dead code sweep (release checklist 6)
+
+- Removed exports with no production caller: `navGroupForTabKind` and `navGroupOfItem` (`lib/navigation/registry.ts`), `isDirectlyUnderBrahma` (`lib/brahma-console/attachments.ts`), `WIZARD_REASONING_HEADROOM` (`lib/services/character-wizard.service.ts`; it was an alias of `REASONING_HEADROOM_TOKENS`), `RESEARCH_DOCUMENT_TOOL_NAMES` / `RESEARCH_RECORD_TOOL_NAMES` / `RESEARCH_KIT_TOOL_NAMES` (`lib/tools/handlers/research-kit-handler.ts`), and the unused type aliases `DraftSaver`, `BuiltinCharacterName` and `ItemImages`. Their tests now compute the same values locally, so no assertion was dropped.
+- `prismjs` is now a direct dependency. `components/code-editor/` imports it, but it was only installed as a dependency of `@lexical/code-prism`.
+- `knip.json`: added the CLI theme-engine entry (`lib/themes/cli/index.ts`, `logger.ts`) and `scripts/theme-probe/run.ts` as entry points; ignored `@quilltap/plugin-utils` (Jest maps it to `packages/plugin-utils/src`) and `playwright-core` (the theme probe loads it from outside the repo). Details in `docs/developer/DEAD-CODE-REPORT.md`.
+
 #### New Chat warns when you have no character
 
 - The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)
