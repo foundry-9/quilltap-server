@@ -284,6 +284,8 @@ describe('carryItemImages', () => {
       {
         fileId: 'file-a',
         storageKey: 'mount-blob:vault-dest:blob-dest-file-a.webp',
+        // The destination link the row will own once it is repointed (#401).
+        linkId: 'link-x',
         sourceLink: { mountPointId: 'vault-src', leafName: 'file-a.webp' },
       },
     ]))
@@ -318,6 +320,8 @@ describe('carryItemImages', () => {
       expect(data.linkedTo).toEqual(['item-copy'])
       expect(data.tags).toEqual(['item-copy'])
       expect(String(data.storageKey)).toMatch(/^mount-blob:vault-dest:/)
+      // The copy's own link, never the source row's (#401).
+      expect(data.mountLinkId).toBe('link-x')
       expect(data.category).toBe('IMAGE')
       expect(data.id).toBeUndefined()
     }
@@ -351,12 +355,12 @@ describe('commitMovedImages', () => {
     })
     await commitMovedImages(repos, ITEM_ID, {
       repoints: [
-        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
-        { fileId: 'file-b', storageKey: 'mount-blob:vault-dest:b', sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
-        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', sourceLink: null },
+        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { fileId: 'file-b', storageKey: 'mount-blob:vault-dest:b', linkId: 'link-b', sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
+        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', sourceLink: null },
       ],
     })
-    expect(repos.files.update).toHaveBeenCalledWith('file-a', { storageKey: 'mount-blob:vault-dest:a' })
+    expect(repos.files.update).toHaveBeenCalledWith('file-a', { storageKey: 'mount-blob:vault-dest:a', mountLinkId: 'link-a' })
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'a.webp')
     // file-b failed to repoint, so its source link — still its only home — stays.
     expect(mockDeleteLink).not.toHaveBeenCalledWith('vault-src', ITEM_ID, 'b.webp')

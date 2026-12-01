@@ -97,7 +97,8 @@ export interface CreateBlobInput {
   description?: string;
   fileName?: string;
   folderId?: string | null;
-  fileType?: 'pdf' | 'docx' | 'markdown' | 'txt' | 'json' | 'jsonl' | 'blob';
+  /** A blob's own kinds only; text held in the database is a document. */
+  fileType?: 'pdf' | 'docx' | 'blob';
   /**
    * Explicit row ids for `preserveIds` imports (archive/rehydrate, spec F4).
    * Forwarded to linkBlobContent, which honors each only when the row in

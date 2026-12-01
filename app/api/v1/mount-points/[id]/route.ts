@@ -334,17 +334,27 @@ const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id })
  * with its result": the body's schema, the 400 it answers when the body does
  * not fit, a verb phrase for logs and failures, and the op itself.
  */
-function fileOpAction<S extends z.ZodType>(spec: {
+function fileOpAction<S extends z.ZodType, R extends object>(spec: {
   schema: S;
   invalid: string;
   label: string;
-  run: (mountPointId: string, body: z.infer<S>) => Promise<object>;
+  run: (mountPointId: string, body: z.infer<S>) => Promise<R>;
+  /** When set and true for the result, the op found nothing: a 404 naming `missingLabel`. */
+  missing?: (result: R) => boolean;
+  missingLabel?: string;
 }): ActionHandler<IdParams> {
   return async (req, { user }, { id }) => {
     const body = await parseActionBody(req, spec.schema, spec.invalid);
     if (!body.ok) return body.response;
     try {
       const result = await spec.run(id, body.data);
+      if (spec.missing?.(result)) {
+        logger.debug('[Mount Points v1] File operation found nothing at the path', {
+          operation: spec.label,
+          mountPointId: id,
+        });
+        return notFound(spec.missingLabel ?? 'File');
+      }
       logger.info('[Mount Points v1] File operation completed', {
         operation: spec.label,
         ...result,
@@ -383,6 +393,9 @@ const handleDeleteFile = fileOpAction({
   invalid: 'Missing "path" field',
   label: 'delete file',
   run: (id, body) => deleteFile({ mountPointId: id, relativePath: body.path }),
+  // Same answer as `DELETE .../files/<path>`: nothing at the path is a 404.
+  missing: (result) => result.deleted === false,
+  missingLabel: 'File',
 });
 
 const handleDeleteFolder = fileOpAction({

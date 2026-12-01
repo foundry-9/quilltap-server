@@ -20,7 +20,7 @@ import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
-import { LINK_FILE_COLUMNS, LINK_FILE_FROM, mapLinkFileRow, pathEquals } from './doc-mount-link-projection';
+import { LINK_FILE_COLUMNS, LINK_FILE_FROM, mapLinkFileRow, pathEquals, resolveLinkSources } from './doc-mount-link-projection';
 
 export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMountFile> {
   constructor() {
@@ -128,5 +128,5 @@ function queryLinks(
   params: unknown[]
 ): DocMountFileLinkWithContent[] {
   const sql = `SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} ${whereClause}`;
-  return (db.prepare(sql).all(...params) as Array<Record<string, unknown>>).map(mapLinkFileRow);
+  return resolveLinkSources(db, (db.prepare(sql).all(...params) as Array<Record<string, unknown>>).map(mapLinkFileRow));
 }

@@ -23,6 +23,14 @@ const CYAN = '\x1b[36m';
 const TEXT_FILE_TYPES = new Set(['markdown', 'txt', 'json', 'jsonl']);
 const BINARY_FILE_TYPES = new Set(['pdf', 'docx', 'blob']);
 
+// Where a link's bytes live, as the server's link projection reports it: a link
+// in a database-backed store reads from the database whatever its content row
+// says. A content row is shared by every link to the same bytes, and one
+// written before 4.16 can say `filesystem` under a database store's link
+// (#398), so `f.source` alone is not to be trusted.
+const LINK_SOURCE_SQL = `(CASE WHEN (SELECT mp.mountType FROM doc_mount_points mp WHERE mp.id = l.mountPointId) = 'database'
+           THEN 'database' ELSE f.source END) AS source`;
+
 // Single-character markers for the `ls` "text" column:
 //   =   raw bytes are already textual (markdown/txt/json/jsonl)
 //   T   separately-extracted plaintext is stored on the link row
@@ -665,7 +673,7 @@ async function handleFiles(flags, id) {
     if (flags.folder) {
       const prefix = flags.folder.replace(/\/+$/, '') + '/';
       rows = db.prepare(`
-        SELECT l.relativePath, f.fileType, f.source, f.fileSizeBytes,
+        SELECT l.relativePath, f.fileType, ${LINK_SOURCE_SQL}, f.fileSizeBytes,
                l.chunkCount, l.conversionStatus
         FROM doc_mount_file_links l
         JOIN doc_mount_files f ON f.id = l.fileId
@@ -674,7 +682,7 @@ async function handleFiles(flags, id) {
       `).all(mount.id, prefix + '%');
     } else {
       rows = db.prepare(`
-        SELECT l.relativePath, f.fileType, f.source, f.fileSizeBytes,
+        SELECT l.relativePath, f.fileType, ${LINK_SOURCE_SQL}, f.fileSizeBytes,
                l.chunkCount, l.conversionStatus
         FROM doc_mount_file_links l
         JOIN doc_mount_files f ON f.id = l.fileId
@@ -761,7 +769,7 @@ function lsFileColumns(db) {
   ${linkGroupId} AS linkGroupId,
   l.id AS linkId, l.fileId, l.relativePath, l.fileName, l.lastModified,
   l.extractionStatus, l.extractedTextSha256, l.chunkCount,
-  f.fileType, f.fileSizeBytes, f.source, f.sha256,
+  f.fileType, f.fileSizeBytes, ${LINK_SOURCE_SQL}, f.sha256,
   ${linkCount} AS linkCount,
   (SELECT COUNT(*) FROM doc_mount_chunks
     WHERE linkId = l.id AND embedding IS NOT NULL) AS embeddedChunkCount
@@ -1388,7 +1396,7 @@ async function handleRead(flags, id, relativePath) {
 
 function readRaw(db, mount, relativePath, flags) {
   const file = db.prepare(`
-    SELECT l.fileId, f.source, f.fileType
+    SELECT l.fileId, ${LINK_SOURCE_SQL}, f.fileType
     FROM doc_mount_file_links l
     JOIN doc_mount_files f ON f.id = l.fileId
     WHERE l.mountPointId = ? AND l.relativePath = ?
@@ -1448,7 +1456,7 @@ function readRendered(db, mount, relativePath) {
   // 1. Look up the link row (it carries extractedText now).
   const file = db.prepare(`
     SELECT l.id AS linkId, l.fileId, l.extractedText,
-           f.source, f.fileType
+           ${LINK_SOURCE_SQL}, f.fileType
     FROM doc_mount_file_links l
     JOIN doc_mount_files f ON f.id = l.fileId
     WHERE l.mountPointId = ? AND l.relativePath = ?
@@ -1529,7 +1537,7 @@ async function handleExport(flags, id, outputDir) {
     const mount = requireMount(db, id);
 
     const files = db.prepare(`
-      SELECT l.fileId, l.relativePath, f.source, f.fileType
+      SELECT l.fileId, l.relativePath, ${LINK_SOURCE_SQL}, f.fileType
       FROM doc_mount_file_links l
       JOIN doc_mount_files f ON f.id = l.fileId
       WHERE l.mountPointId = ?
@@ -1821,15 +1829,22 @@ async function handleWrite(flags, positional) {
       process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
     }
     const r = http.result;
-    if (r.sha256 !== sourceSha) {
+    // A database-backed store transcodes bitmaps to WebP, so it reports a
+    // different stored path and the sha256 of the stored bytes. That is the
+    // store doing its job, not corruption: only a mismatch at the path we
+    // asked for is one.
+    const storedPath = r.relativePath ?? relativePath;
+    const transcoded = storedPath.replace(/^\/+/, '') !== relativePath.replace(/^\/+/, '');
+    if (r.sha256 !== sourceSha && !transcoded) {
       console.error(`Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`);
       process.exit(1);
     }
     if (flags.json) {
-      process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha }, null, 2) + '\n');
+      process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
       return;
     }
-    console.log(`${GREEN}Wrote${RESET} ${mount.name}:${r.relativePath ?? relativePath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)`);
+    const note = transcoded ? ` ${DIM}[stored as ${storedPath}; the store converted it]${RESET}` : '';
+    console.log(`${GREEN}Wrote${RESET} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
     return;
   }
 
@@ -1924,6 +1939,17 @@ async function handleDelete(flags, positional) {
 
   const http = await deleteViaHttp(flags.port, mount.id, relativePath);
   if (http.reachable) {
+    if (!http.ok && http.status === 404) {
+      // The server answers 404 for a path that holds nothing; for the CLI that
+      // is still the no-op it has always been.
+      const r = { deleted: false, mountPointId: mount.id, path: relativePath };
+      if (flags.json) {
+        process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+        return;
+      }
+      console.log(`${DIM}No-op${RESET} ${mount.name}:${relativePath} (did not exist)`);
+      return;
+    }
     if (!http.ok) {
       console.error(`Delete failed: ${http.error}`);
       process.exit(1);
@@ -2630,7 +2656,7 @@ async function handleGrep(flags, positional) {
 
     const linksByMount = db.prepare(`
       SELECT l.id AS linkId, l.fileId, l.relativePath, l.extractedText,
-             f.source, f.fileType
+             ${LINK_SOURCE_SQL}, f.fileType
       FROM doc_mount_file_links l
       JOIN doc_mount_files f ON f.id = l.fileId
       WHERE l.mountPointId = ?

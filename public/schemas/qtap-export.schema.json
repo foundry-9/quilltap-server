@@ -1933,7 +1933,7 @@
 
     "ExportedFile": {
       "type": "object",
-      "description": "A general-library file: metadata plus base64 bytes. `userId` and `storageKey` never travel — a storage key names a location inside the exporting instance's own storage (commonly 'mount-blob:<mountPointId>:<blobId>'). It rides as `_sourceStorageKey` provenance and the importer discards it, recording whatever key its own upload bridge returns. Backup files (category 'BACKUP' or folderPath '/backups') and character-archive bundles (category 'ARCHIVE' or folderPath '/archives') are never exported — both are `.qtap` archives in their own right and do not nest inside another export.",
+      "description": "A general-library file: metadata plus base64 bytes. `userId` and `storageKey` never travel — a storage key names a location inside the exporting instance's own storage (commonly 'mount-blob:<mountPointId>:<blobId>'). It rides as `_sourceStorageKey` provenance and the importer discards it, recording whatever key its own upload bridge returns. `mountLinkId` (the document-store link a row owns on the exporting instance) is not exported either; the importer records the link its own write created. Backup files (category 'BACKUP' or folderPath '/backups') and character-archive bundles (category 'ARCHIVE' or folderPath '/archives') are never exported — both are `.qtap` archives in their own right and do not nest inside another export.",
       "required": ["id", "sha256", "originalFilename", "mimeType", "size", "source", "category"],
       "additionalProperties": true,
       "properties": {

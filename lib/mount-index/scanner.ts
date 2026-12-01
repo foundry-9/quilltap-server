@@ -15,14 +15,15 @@
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { computeSha256 } from '@/lib/file-storage/scanner';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
-import { convertToPlainText } from './converters';
+import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkDocument } from './chunker';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
 import { assertBasePathAvailable, checkBasePathAvailability } from './base-path-availability';
 import { foldStorePath } from './store-path-fold';
+import { withIndexPathLock } from './index-path-lock';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
 import { PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
@@ -79,20 +80,29 @@ export type ProcessFileOutcome =
   | { status: 'modified'; chunksCreated: number };
 
 /**
- * Detect file type from extension.
+ * The type the indexer converts a file as, from its extension in any case.
+ * Every type here has a converter (`convertBufferToPlainText`); whether a
+ * given store indexes the file is {@link indexedFileType}.
  *
  * @param filePath - File path (relative or absolute)
- * @returns The logical file type, or null if not supported
+ * @returns The logical file type, or null if the indexer cannot read it
  */
-export function detectFileType(filePath: string): 'pdf' | 'docx' | 'markdown' | 'txt' | null {
+export function detectFileType(filePath: string): SupportedFileType | null {
   const ext = path.extname(filePath).toLowerCase();
   switch (ext) {
     case '.pdf': return 'pdf';
     case '.docx': return 'docx';
     case '.md': case '.markdown': return 'markdown';
     case '.txt': return 'txt';
+    case '.json': return 'json';
+    case '.jsonl': case '.ndjson': return 'jsonl';
     default: return null;
   }
+}
+
+/** A store-relative path's segments, split on either separator. */
+function pathSegments(relativePath: string): string[] {
+  return relativePath.split(/[\\/]/);
 }
 
 /**
@@ -101,18 +111,65 @@ export function detectFileType(filePath: string): 'pdf' | 'docx' | 'markdown' | 
  *  - `*.md`, `*.txt` — file extension matching
  *  - `.git`, `node_modules` — directory/file name matching against any path segment
  *
+ * Letters are compared without regard to case (ASCII, the way the index folds
+ * paths), so `*.pdf` takes `Report.PDF` and `.trash` takes `.Trash` (#400).
+ *
  * @param relativePath - Path relative to the mount point basePath
  * @param pattern      - The include/exclude pattern
  * @returns True if the path matches the pattern
  */
 export function matchesPattern(relativePath: string, pattern: string): boolean {
+  const folded = foldStorePath(pattern);
   if (pattern.startsWith('*.')) {
     // File extension match — compare the suffix after the '*'
-    return relativePath.endsWith(pattern.substring(1));
+    return foldStorePath(relativePath).endsWith(folded.substring(1));
   }
   // Directory/file name match — check if any path segment matches exactly
-  const segments = relativePath.split(path.sep);
-  return segments.some(seg => seg === pattern);
+  return pathSegments(relativePath).some(seg => foldStorePath(seg) === folded);
+}
+
+/** Include patterns: an empty list takes every file, otherwise one must match. */
+function includedByPatterns(relativePath: string, includePatterns: readonly string[]): boolean {
+  return includePatterns.length === 0 || includePatterns.some(pattern => matchesPattern(relativePath, pattern));
+}
+
+/**
+ * Exclude patterns, applied as the walk applies them: to every folder on the
+ * way down and then to the file, so a file inside an excluded folder is out.
+ */
+function excludedByPatterns(relativePath: string, excludePatterns: readonly string[]): boolean {
+  if (excludePatterns.length === 0) return false;
+  const segments = pathSegments(relativePath);
+  for (let depth = 1; depth <= segments.length; depth++) {
+    const atDepth = segments.slice(0, depth).join('/');
+    if (excludePatterns.some(pattern => matchesPattern(atDepth, pattern))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a store indexes this path, and as what: the one file-type gate
+ * every indexer asks (#400) — the scan and the watcher, the document core's
+ * re-chunk after a write, an operator reindex.
+ *
+ * A folder-backed store indexes a file whose type the indexer can read and
+ * whose path its include and exclude patterns admit, exactly the files a
+ * scan walks to. A database-backed store has nothing to walk: what its
+ * writers put in it is indexed by type alone.
+ *
+ * Two indexers that disagreed here are how a `.json` a tool wrote into a
+ * folder store was chunked at once and then dropped by the next scan.
+ *
+ * @returns the type to convert the file as, or null when the store does not index it
+ */
+export function indexedFileType(
+  mountPoint: Pick<DocMountPoint, 'mountType' | 'includePatterns' | 'excludePatterns'>,
+  relativePath: string,
+): SupportedFileType | null {
+  const fileType = detectFileType(relativePath);
+  if (!fileType || mountPoint.mountType === 'database') return fileType;
+  if (excludedByPatterns(relativePath, mountPoint.excludePatterns ?? [])) return null;
+  return includedByPatterns(relativePath, mountPoint.includePatterns ?? []) ? fileType : null;
 }
 
 /**
@@ -146,10 +203,7 @@ export async function walkDirectory(
       if (excludePatterns.some(pattern => matchesPattern(relativePath, pattern))) return false;
       if (dirent.isDirectory()) return true;
       // Include patterns: empty list means "all", otherwise must match one
-      if (
-        dirent.isFile() &&
-        (includePatterns.length === 0 || includePatterns.some(pattern => matchesPattern(relativePath, pattern)))
-      ) {
+      if (dirent.isFile() && includedByPatterns(relativePath, includePatterns)) {
         results.push({ relativePath, absolutePath });
       }
       return false;
@@ -240,10 +294,63 @@ async function pruneFolderRowsWithoutDirectory(
   return pruned;
 }
 
+type LinkFilesystemFileInput = Parameters<
+  ReturnType<typeof getRepositories>['docMountFileLinks']['linkFilesystemFile']
+>[0];
+
+/**
+ * Record a file on disk in the index: its link and content row, and its
+ * chunks. The chunks and the link's chunk count change in one transaction
+ * (`replaceForLink`); the link's own upsert is a second one, and the order
+ * of the two is what makes a failure between them heal at the next scan:
+ *
+ *  - a file already indexed gets its chunks first, keyed to its link, and its
+ *    new bytes recorded after. Fail in between and the link still carries the
+ *    old sha, so the next scan sees the file as changed and does it again;
+ *  - a new file's link is created first, with no chunks, and taken out again
+ *    if its chunks cannot be written, so the next scan sees it as new.
+ */
+async function recordIndexedFile(
+  existingLinkId: string | null,
+  link: Omit<LinkFilesystemFileInput, 'chunkCount'>,
+  chunks: ReturnType<typeof chunkDocument>,
+): Promise<void> {
+  const repos = getRepositories();
+  if (existingLinkId) {
+    await repos.docMountChunks.replaceForLink(existingLinkId, link.mountPointId, chunks);
+    await repos.docMountFileLinks.linkFilesystemFile({ ...link, chunkCount: chunks.length });
+    return;
+  }
+  const created = await repos.docMountFileLinks.linkFilesystemFile({ ...link, chunkCount: 0 });
+  try {
+    await repos.docMountChunks.replaceForLink(created.id, link.mountPointId, chunks);
+  } catch (err) {
+    logger.warn('Could not write the chunks of a newly indexed file; taking its link out again', {
+      mountPointId: link.mountPointId,
+      relativePath: link.relativePath,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    await repos.docMountFileLinks.deleteWithGC(created.id).catch(gcErr => {
+      logger.warn('Could not take out the link of a file whose chunks failed; the next scan may skip it', {
+        mountPointId: link.mountPointId,
+        relativePath: link.relativePath,
+        error: gcErr instanceof Error ? gcErr.message : String(gcErr),
+      });
+    });
+    throw err;
+  }
+}
+
 /**
  * Process a single file under a mount point — hash, compare, convert, chunk,
  * and persist if changed. Does NOT enqueue embedding jobs; callers are
  * responsible for that.
+ *
+ * This is the one way a file on disk is indexed: the scan, the watcher, the
+ * store's file operations and the document core's re-chunk after a write
+ * (`reindexSingleFile`) all come here. A path the store does not index
+ * ({@link indexedFileType}) is `unsupported`, whoever asks. Indexers of the
+ * same file run one after another (`withIndexPathLock`).
  *
  * Idempotent: if the on-disk sha256 matches the stored record, returns
  * { status: 'unchanged' } without touching the database.
@@ -261,10 +368,22 @@ export async function processMountFile(
   absolutePath: string,
   relativePath: string
 ): Promise<ProcessFileOutcome> {
-  const repos = getRepositories();
-
-  const fileType = detectFileType(relativePath);
+  const fileType = indexedFileType(mountPoint, relativePath);
   if (!fileType) return { status: 'unsupported' };
+
+  return withIndexPathLock(mountPoint.id, relativePath, () =>
+    indexFileOnDisk(mountPoint, absolutePath, relativePath, fileType),
+  );
+}
+
+/** {@link processMountFile}'s pass over one file, behind its indexing lock. */
+async function indexFileOnDisk(
+  mountPoint: DocMountPoint,
+  absolutePath: string,
+  relativePath: string,
+  fileType: SupportedFileType,
+): Promise<ProcessFileOutcome> {
+  const repos = getRepositories();
 
   const stat = await fs.stat(absolutePath);
   // No per-file log here: a scan of an iCloud-synced folder meets thousands
@@ -274,7 +393,9 @@ export async function processMountFile(
     return { status: 'in-cloud' };
   }
 
-  const sha256 = await computeSha256(absolutePath);
+  // One read: the bytes that are hashed are the bytes that are chunked.
+  const bytes = await fs.readFile(absolutePath);
+  const sha256 = sha256OfBuffer(bytes);
   const existing = await repos.docMountFileLinks.findByMountPointAndPath(
     mountPoint.id,
     relativePath
@@ -298,58 +419,13 @@ export async function processMountFile(
     return { status: 'unchanged' };
   }
 
-  const plainText = await convertToPlainText(absolutePath, fileType);
-  if (!plainText || plainText.trim().length === 0) {
-    if (!existing) return { status: 'empty' };
-    // An indexed file that now has no text: its old chunks describe content
-    // that is gone. Retire them and record the new bytes, so search stops
-    // answering from the previous revision and the next scan sees the file
-    // as unchanged instead of converting it again.
-    await repos.docMountChunks.deleteByLinkId(existing.id);
-    await repos.docMountFileLinks.linkFilesystemFile({
-      mountPointId: mountPoint.id,
-      relativePath,
-      fileName: path.basename(relativePath),
-      fileType,
-      sha256,
-      fileSizeBytes: stat.size,
-      lastModified: stat.mtime.toISOString(),
-      conversionStatus: 'converted',
-      plainTextLength: 0,
-      chunkCount: 0,
-      allowEmbed: existing.allowEmbed,
-      allowCharacterRead: existing.allowCharacterRead,
-      allowCharacterWrite: existing.allowCharacterWrite,
-    });
-    logger.debug('Retired the chunks of a file that no longer has text', {
-      mountPointId: mountPoint.id,
-      relativePath,
-    });
-    return { status: 'modified', chunksCreated: 0 };
-  }
-
-  const chunks = chunkDocument(plainText);
-
-  // Per-document policy lives in the markdown frontmatter, which
-  // convertToPlainText has already stripped — parse it from the raw bytes.
-  // Non-markdown files keep the permissive defaults.
-  let policy = DEFAULT_DOCUMENT_POLICY;
-  if (fileType === 'markdown') {
-    try {
-      policy = policyFromContent(await fs.readFile(absolutePath, 'utf-8'));
-    } catch {
-      policy = DEFAULT_DOCUMENT_POLICY;
-    }
-  }
-
-  if (existing) {
-    await repos.docMountChunks.deleteByLinkId(existing.id);
-  }
-
-  // Upsert the (file, link) pair. linkFilesystemFile finds-or-creates the
-  // content row by sha (keeping its UUID stable across rewrites) and
-  // (re)points the link at the new content.
-  const link = await repos.docMountFileLinks.linkFilesystemFile({
+  // The text chunked is the text a database-backed store chunks for the same
+  // file (`convertBufferToPlainText`): a text file's own characters, its
+  // Markdown headings included, and the extracted text of a PDF or DOCX. The
+  // stripped Markdown this path used to chunk had lost every `#`, so no chunk
+  // of a folder-backed store ever knew its section (#400).
+  const text = await convertBufferToPlainText(bytes, fileType);
+  const content = {
     mountPointId: mountPoint.id,
     relativePath,
     fileName: path.basename(relativePath),
@@ -357,35 +433,61 @@ export async function processMountFile(
     sha256,
     fileSizeBytes: stat.size,
     lastModified: stat.mtime.toISOString(),
-    conversionStatus: 'converted',
-    plainTextLength: plainText.length,
-    chunkCount: chunks.length,
+    conversionStatus: 'converted' as const,
+  };
+
+  if (!text || text.trim().length === 0) {
+    if (!existing) return { status: 'empty' };
+    // An indexed file that now has no text: its old chunks describe content
+    // that is gone. Retire them and record the new bytes, so search stops
+    // answering from the previous revision and the next scan sees the file
+    // as unchanged instead of converting it again.
+    await recordIndexedFile(existing.id, {
+      ...content,
+      plainTextLength: 0,
+      allowEmbed: existing.allowEmbed,
+      allowCharacterRead: existing.allowCharacterRead,
+      allowCharacterWrite: existing.allowCharacterWrite,
+    }, []);
+    logger.debug('Retired the chunks of a file that no longer has text', {
+      mountPointId: mountPoint.id,
+      relativePath,
+    });
+    return { status: 'modified', chunksCreated: 0 };
+  }
+
+  const chunks = chunkDocument(text);
+
+  // Per-document policy lives in the markdown frontmatter, which the text
+  // still carries. Non-markdown files keep the permissive defaults.
+  const policy = fileType === 'markdown' ? policyFromContent(text) : DEFAULT_DOCUMENT_POLICY;
+
+  // linkFilesystemFile finds-or-creates the content row by sha (keeping its
+  // UUID stable across rewrites) and (re)points the link at the new content.
+  await recordIndexedFile(existing?.id ?? null, {
+    ...content,
+    plainTextLength: text.length,
     allowEmbed: policy.embed,
     allowCharacterRead: policy.characterRead,
     allowCharacterWrite: policy.characterWrite,
-  });
+  }, chunks);
 
   const outcome: 'new' | 'modified' = existing ? 'modified' : 'new';
-
-  if (chunks.length > 0) {
-    await repos.docMountChunks.bulkInsert(
-      chunks.map(chunk => ({
-        linkId: link.id,
-        mountPointId: mountPoint.id,
-        chunkIndex: chunk.chunkIndex,
-        content: chunk.content,
-        tokenCount: chunk.tokenCount,
-        headingContext: chunk.headingContext,
-        embedding: null,
-      }))
-    );
-  }
-
+  logger.debug('Indexed a file on disk', {
+    mountPointId: mountPoint.id,
+    relativePath,
+    fileType,
+    status: outcome,
+    chunks: chunks.length,
+    withHeadings: chunks.filter(chunk => chunk.headingContext).length,
+  });
   return { status: outcome, chunksCreated: chunks.length };
 }
 
 /**
- * Remove a file and its chunks from the mount index.
+ * Remove a file and its chunks from the mount index. Waits for any indexer
+ * of the same file to finish first, so a removal never lands between another
+ * pass's lookup of the link and its write.
  *
  * @param mountPointId - The mount point containing the file
  * @param relativePath - Path relative to the mount point's basePath
@@ -395,16 +497,19 @@ export async function removeMountFile(
   mountPointId: string,
   relativePath: string
 ): Promise<boolean> {
-  const repos = getRepositories();
+  return withIndexPathLock(mountPointId, relativePath, async () => {
+    const repos = getRepositories();
 
-  const existing = await repos.docMountFileLinks.findByMountPointAndPath(
-    mountPointId,
-    relativePath
-  );
-  if (!existing) return false;
+    const existing = await repos.docMountFileLinks.findByMountPointAndPath(
+      mountPointId,
+      relativePath
+    );
+    if (!existing) return false;
 
-  await repos.docMountFileLinks.deleteWithGC(existing.id);
-  return true;
+    await repos.docMountFileLinks.deleteWithGC(existing.id);
+    logger.debug('Removed a file from the index', { mountPointId, relativePath });
+    return true;
+  });
 }
 
 /**
@@ -561,10 +666,19 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
 
     // 6. Detect deleted files (in DB but not on disk). A file under a
     //    directory the walk could not read was not looked for, so its absence
-    //    from `seenPaths` means nothing: it keeps its index entry.
+    //    from `seenPaths` means nothing: it keeps its index entry. Nor does a
+    //    file whose bytes the store keeps in the database (a blob written with
+    //    `assetStorage: 'database'`, e.g. a Console attachment in Quilltap
+    //    General after a Deconvert): it was never on disk, and removing its
+    //    link would garbage-collect the only copy of the bytes.
     let keptUnderUnreadable = 0;
+    let keptDatabaseHeld = 0;
     for (const [foldedPath, existing] of existingByPath) {
       if (seenPaths.has(foldedPath)) continue;
+      if (existing.source === 'database') {
+        keptDatabaseHeld++;
+        continue;
+      }
       if (unreadableDirs.some(dir => isAtOrUnder(existing.relativePath, dir))) {
         keptUnderUnreadable++;
         continue;
@@ -572,6 +686,12 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
       if (await removeMountFile(mountPoint.id, existing.relativePath)) {
         result.filesDeleted++;
       }
+    }
+    if (keptDatabaseHeld > 0) {
+      logger.debug('Scan kept database-held files that have no copy on disk', {
+        mountPointId: mountPoint.id,
+        filesKept: keptDatabaseHeld,
+      });
     }
     if (unreadableDirs.length > 0) {
       result.errors.push(

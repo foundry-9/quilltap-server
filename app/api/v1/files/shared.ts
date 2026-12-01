@@ -104,6 +104,8 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
   let storageKey: string;
   let storedMimeType: string;
   let storedSize: number;
+  // The link the write created: the row's own path in the store (#401).
+  let mountLinkId: string;
   if (options.projectId) {
     const uploaded = await fileStorageManager.uploadFile({
       filename: sanitizedFilename,
@@ -115,6 +117,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
     storageKey = uploaded.storageKey;
     storedMimeType = uploaded.storedMimeType;
     storedSize = uploaded.sizeBytes;
+    mountLinkId = uploaded.linkId;
   } else {
     const subfolder = options.category === 'IMAGE' ? 'images' : 'uploads';
     const written = await writeUserUploadToMountStore({
@@ -126,6 +129,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
     storageKey = written.storageKey;
     storedMimeType = written.storedMimeType;
     storedSize = written.sizeBytes;
+    mountLinkId = written.linkId;
   }
 
   const fileId = overwrite ? overwrite.fileId : randomUUID();
@@ -136,6 +140,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
       mimeType: storedMimeType,
       size: storedSize,
       storageKey,
+      mountLinkId,
     });
 
     logger.info(options.overwriteLogMessage, {
@@ -161,6 +166,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
     source: 'UPLOADED',
     category: options.category,
     storageKey,
+    mountLinkId,
     projectId: options.projectId,
     folderPath: options.folderPath,
     linkedTo: options.linkedTo,

@@ -265,7 +265,7 @@ describe('writeStoreToDirectory', () => {
 });
 
 describe('adoptDiskAsSource', () => {
-  it('keeps each link row and its chunks, and leaves the database payload unlinked', async () => {
+  it('keeps each link row and its chunks, and collects the database payload it leaves', async () => {
     const doc = await writeDoc('notes/a.md', '# A');
     const pdf = await writeBlob('scans/report.pdf', PDF);
     const chunkId = addChunk(doc.id);
@@ -282,10 +282,11 @@ describe('adoptDiskAsSource', () => {
     // The chunk (and its embedding) is still there, under the same link.
     expect(db.prepare('SELECT linkId FROM doc_mount_chunks WHERE id = ?').get(chunkId)).toEqual({ linkId: doc.id });
 
-    // The database copies are now orphans, and the sweep collects them.
-    expect(await links.sweepOrphanedFiles()).toBe(2);
+    // The database copies went as their last link left them (#398), so the
+    // sweep has nothing left to collect.
     expect(count('doc_mount_documents')).toBe(0);
     expect(count('doc_mount_blobs')).toBe(0);
+    expect(await links.sweepOrphanedFiles()).toBe(0);
     expect(count('doc_mount_chunks')).toBe(1);
   });
 

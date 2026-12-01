@@ -25,7 +25,8 @@ import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
-import { isValidUtf8 } from './path-utils';
+import { detectBlobFileType, isValidUtf8 } from './path-utils';
+import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
@@ -157,8 +158,10 @@ export async function convertMountPointToDatabase(
 
       // A database store holds text as a string. A text-named file that is
       // not valid UTF-8 would not survive that, so it keeps its bytes as a
-      // blob instead.
-      const textType = file.fileType === 'markdown' || file.fileType === 'txt' ? file.fileType : null;
+      // blob instead. Every text type the store keeps as a document goes in as
+      // one: a `.json` stored as a blob under a text type was a file the
+      // database store looked for in its documents and did not find.
+      const textType = isTextDocumentFileType(file.fileType) ? file.fileType : null;
       let contentRow: DocMountFile;
       if (textType && isValidUtf8(bytes)) {
         const content = bytes.toString('utf-8');
@@ -185,7 +188,7 @@ export async function convertMountPointToDatabase(
             relativePath: file.relativePath,
           });
         }
-        const blobFileType: DocMountFile['fileType'] = isText ? 'blob' : file.fileType;
+        const blobFileType = isText ? 'blob' : detectBlobFileType(file.relativePath);
         const storedMimeType = mimeTypeForFileType(blobFileType);
         const sha256 = sha256OfBuffer(bytes);
         const linked = await repos.docMountFileLinks.linkBlobContent({
@@ -204,10 +207,16 @@ export async function convertMountPointToDatabase(
         result.blobsWritten += 1;
       }
 
-      // Both writers find the content row by its hash and so reuse the row the
-      // scanner made, which still says the bytes are on disk. Where every link
-      // of that row is in this store, the bytes are now in the database.
-      await markContentInDatabase(mountPoint.id, contentRow);
+      // Both writers find a database content row for the bytes (or make one)
+      // and re-point the link at it; the row the scanner made, which says the
+      // bytes are on disk, is collected once no folder-backed store's link
+      // still reads it. The link keeps its chunks: the bytes did not change.
+      logger.debug('Converted a file into the database', {
+        mountPointId: mountPoint.id,
+        relativePath: file.relativePath,
+        fileId: contentRow.id,
+        fileType: contentRow.fileType,
+      });
       result.filesMigrated += 1;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -445,8 +454,9 @@ export interface AdoptDiskResult {
  * Re-point every link of a store that has just been written to disk
  * ({@link writeStoreToDirectory}) at a filesystem-source content row, in
  * place. The link rows keep their ids, so their chunks and embeddings stay,
- * and the next scan finds each file unchanged. The database payloads the links
- * leave behind are collected by the caller's orphan sweep.
+ * and the next scan finds each file unchanged. A database payload is collected
+ * as its last link leaves it (`linkFilesystemFile`); one another store still
+ * links stays, and the caller's orphan sweep catches anything left over.
  *
  * `mountPoint` is the store as it is NOW: filesystem-backed, with `basePath`
  * the directory that was written. A link whose file is not there is left
@@ -456,9 +466,10 @@ export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<Adop
   const repos = getRepositories();
   const result: AdoptDiskResult = { linksAdopted: 0, linksLeft: 0 };
 
+  // Every link of the store: the store was database-backed until now, so each
+  // read its bytes from the database, whatever its content row once said.
   const links = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
   for (const link of links) {
-    if (link.source !== 'database') continue;
     try {
       const stat = await fs.stat(containedPath(mountPoint.basePath, link.relativePath));
       // A file on disk cannot share its bytes with a file in another store the
@@ -534,16 +545,3 @@ function containedPath(base: string, relativePath: string): string {
   }
 }
 
-/**
- * Record that a content row's bytes are in the database, where no link in any
- * other store still reads them from disk.
- */
-async function markContentInDatabase(mountPointId: string, contentRow: DocMountFile): Promise<void> {
-  if (contentRow.source === 'database') return;
-  const repos = getRepositories();
-  const sharers = await repos.docMountFileLinks.findByFileId(contentRow.id);
-  if (sharers.every(l => l.mountPointId === mountPointId)) {
-    await repos.docMountFiles.update(contentRow.id, { source: 'database' });
-    logger.debug('Content row now reads from the database', { mountPointId, fileId: contentRow.id });
-  }
-}

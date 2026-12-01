@@ -181,6 +181,7 @@ async function createFile(params: CreateFileParams): Promise<FileEntry> {
     description: description || null,
     tags: finalTags,
     storageKey: written.storageKey,
+    mountLinkId: written.linkId,
   }, { id: fileId });
   return fileEntry;
 }

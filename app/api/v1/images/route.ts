@@ -550,6 +550,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
         generationModeration: failover.moderation,
         tags: inheritedTags,
         storageKey,
+        mountLinkId: written.linkId,
       }, { id: fileId });
 
       // Use API route for file path

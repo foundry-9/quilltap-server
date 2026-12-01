@@ -145,6 +145,11 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // That caller discards the return; one that needs the moved link back must
   // not run in the child.
   'docMountFileLinks.moveLink': 'write',
+  // The one way an indexer writes a link's chunks (drop, insert and the
+  // link's chunkCount in one transaction, #400). Buffered whole and replayed
+  // by the parent, where it nests inside the applier's transaction; its
+  // return (a row count) is the synthetic `undefined`, which no caller reads.
+  'docMountChunks.replaceForLink': 'write',
 };
 
 /**

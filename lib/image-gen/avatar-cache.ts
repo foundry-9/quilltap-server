@@ -136,10 +136,11 @@ export function deriveAvatarCacheKeys(input: AvatarCacheKeyInput): AvatarCacheKe
  * and options in force back then match the ones in force now, and a second
  * indexed read costs nothing.
  *
- * A row whose blob has since been deleted counts as a miss. `deleteMountBlob`
- * drops every link to a blob's file, and a cache means many chats point at one
- * file id, so this check is what keeps one deletion from wedging every chat
- * that shared the image: the caller regenerates and rebinds the key.
+ * A row whose blob has since been deleted counts as a miss. Deleting the row
+ * (`deleteMountBlob`) takes its link, and with the last link the blob, while a
+ * cache means many chats point at one file id, so this check is what keeps
+ * one deletion from wedging every chat that shared the image: the caller
+ * regenerates and rebinds the key.
  *
  * @returns the cached file, or null when the configuration has no usable image.
  */

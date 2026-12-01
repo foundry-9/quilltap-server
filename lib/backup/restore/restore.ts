@@ -747,6 +747,7 @@ export async function restore(
         storedMimeType: restoredMimeType,
         sizeBytes: restoredSize,
         sha256: restoredSha256,
+        linkId: restoredLinkId,
       } = await writeLibraryFileBytes({
         filename: file.originalFilename,
         content: fileBuffer,
@@ -763,6 +764,8 @@ export async function restore(
           size: restoredSize,
           sha256: restoredSha256,
           storageKey: restoredStorageKey,
+          // The link the replay just made, not whatever the backup row named.
+          mountLinkId: restoredLinkId,
         },
         { id: file.id }
       );

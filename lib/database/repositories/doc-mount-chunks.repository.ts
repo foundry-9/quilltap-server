@@ -23,6 +23,7 @@ import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { resetLinkChunksTx } from './doc-mount-file-links.repository';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
 import { embeddedTextHash } from '@/lib/embedding/embedded-text-hash';
@@ -317,6 +318,79 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       'Error deleting chunks by link ID',
       { linkId }
     );
+  }
+
+  /**
+   * Replace every chunk of one link with `chunks`, and set the link's
+   * `chunkCount` to match, in one synchronous transaction. This is how an
+   * indexer writes a file's chunks (#400): a delete followed by row-by-row
+   * inserts, each its own await, let two indexers of one file interleave and
+   * leave both sets behind, and let a reader see the file half-chunked.
+   * Nothing here awaits inside the transaction, so nothing else on the
+   * connection can join it; inside the job applier's own transaction it nests
+   * as a savepoint. Every embedding starts null for the embedding job to fill.
+   *
+   * Throws when the mount index cannot be written: an indexer must not go on
+   * to record the file as indexed. Its return (the count written) is the
+   * synthetic `undefined` in the job child, so no caller may depend on it.
+   *
+   * @param chunks the chunker's output, in order; `[]` retires the link's chunks
+   * @returns how many chunk rows were written
+   */
+  async replaceForLink(
+    linkId: string,
+    mountPointId: string,
+    chunks: ReadonlyArray<Pick<DocMountChunk, 'chunkIndex' | 'content' | 'tokenCount' | 'headingContext'>>,
+  ): Promise<number> {
+    const db = await this.ensureRawDb();
+    const now = this.getCurrentTimestamp();
+    // Validated before the transaction opens, so a bad row refuses the whole
+    // replace without anything having been dropped.
+    const rows = chunks.map(chunk => this.validate({
+      id: this.generateId(),
+      linkId,
+      mountPointId,
+      chunkIndex: chunk.chunkIndex,
+      content: chunk.content,
+      tokenCount: chunk.tokenCount,
+      headingContext: chunk.headingContext ?? null,
+      embedding: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    const insert = db.prepare(
+      `INSERT INTO doc_mount_chunks
+         (id, linkId, mountPointId, chunkIndex, content, tokenCount, headingContext, embedding, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+    );
+    const formerStores = db.prepare(
+      'SELECT DISTINCT mountPointId FROM doc_mount_chunks WHERE linkId = ?'
+    );
+
+    const { dropped, touched } = db.transaction(() => {
+      const stores = (formerStores.all(linkId) as { mountPointId: string }[]).map(r => r.mountPointId);
+      const gone = resetLinkChunksTx(db, linkId, rows.length);
+      for (const row of rows) {
+        insert.run(
+          row.id, row.linkId, row.mountPointId, row.chunkIndex, row.content,
+          row.tokenCount, row.headingContext ?? null, row.createdAt, row.updatedAt,
+        );
+      }
+      return { dropped: gone, touched: new Set([...stores, mountPointId]) };
+    })();
+
+    // After the commit: a cached copy dropped earlier could be refilled from
+    // the rows being replaced.
+    for (const store of touched) invalidateMountPoint(store);
+
+    logger.debug('Replaced a link\'s chunks', {
+      linkId,
+      mountPointId,
+      dropped,
+      written: rows.length,
+    });
+    return rows.length;
   }
 
   /**

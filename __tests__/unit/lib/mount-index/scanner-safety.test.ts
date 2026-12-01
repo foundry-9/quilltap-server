@@ -30,8 +30,7 @@ jest.mock('@/lib/logging/create-logger', () => {
 
 jest.mock('@/lib/mount-index/converters', () => ({
   // Markdown and text are their own plain text.
-  convertToPlainText: jest.fn(async (absolutePath: string) =>
-    (jest.requireActual('fs') as typeof import('fs')).readFileSync(absolutePath, 'utf-8')),
+  convertBufferToPlainText: jest.fn(async (bytes: Buffer) => bytes.toString('utf-8')),
 }));
 
 import { getRepositories } from '@/lib/repositories/factory';
@@ -151,11 +150,11 @@ function makeIndex(
       }),
     },
     docMountChunks: {
-      deleteByLinkId: jest.fn(async (id: string) => {
-        chunksByLink.set(id, 0);
-      }),
-      bulkInsert: jest.fn(async (rows: Array<{ linkId: string }>) => {
-        for (const row of rows) chunksByLink.set(row.linkId, (chunksByLink.get(row.linkId) ?? 0) + 1);
+      replaceForLink: jest.fn(async (linkId: string, _mp: string, rows: unknown[]) => {
+        chunksByLink.set(linkId, rows.length);
+        const link = links.find(l => l.id === linkId);
+        if (link) link.chunkCount = rows.length;
+        return rows.length;
       }),
     },
   };
@@ -337,7 +336,7 @@ describe('scanMountPoint — a file re-cased on disk', () => {
     expect(index.links).toHaveLength(1);
     expect(index.links[0]).toMatchObject({ id: link.id, relativePath: 'Notes.md', fileName: 'Notes.md' });
     expect(index.chunksByLink.get(link.id)).toBe(3);
-    expect(index.repos.docMountChunks.deleteByLinkId).not.toHaveBeenCalled();
+    expect(index.repos.docMountChunks.replaceForLink).not.toHaveBeenCalled();
   });
 });
 

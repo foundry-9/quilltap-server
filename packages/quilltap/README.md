@@ -305,7 +305,7 @@ The URI authority is matched name-first, then UUID, then a former name — the s
 
 ### `--base64` flag
 
-`write --base64`: reads the source bytes and sends them to the server via `PUT /api/v1/mount-points/{mountId}/files/{path}` with `{content: <base64>, encoding: "base64"}`. This is the portable path the file browser uses and handles arbitrary binary files cleanly. Server-required; the direct filesystem fallback is not available with this flag.
+`write --base64`: reads the source bytes and sends them to the server via `PUT /api/v1/mount-points/{mountId}/files/{path}` with `{content: <base64>, encoding: "base64", force}`. This is the portable path the file browser uses and handles arbitrary binary files cleanly. Like the default write, it refuses to replace an existing file (`DEST_EXISTS`, exit code 2) unless `--force` is given. A database-backed store converts bitmap images to WebP, so the file lands at a `.webp` path with the WebP's checksum; the CLI reports the stored path and does not treat the different checksum as an error, and the existing-file check applies to that stored path. Server-required; the direct filesystem fallback is not available with this flag.
 
 `read --base64`: fetches raw bytes via `GET /api/v1/mount-points/{mountId}/files/{path}?encoding=base64` and emits the decoded bytes to stdout, suitable for binary round-trips. Server-required.
 

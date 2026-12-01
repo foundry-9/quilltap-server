@@ -497,10 +497,11 @@ export interface ExportedFolder {
  * mount-index database — and transferring it verbatim would produce a row
  * whose bytes live nowhere. It travels as `_sourceStorageKey` provenance
  * only, and the importer discards it in favour of the key its own upload
- * bridge returns.
+ * bridge returns. `mountLinkId` (the store link the row owns) is dropped for
+ * the same reason; the importer records the link its own write created.
  */
 export interface ExportedFile
-  extends Omit<import('@/lib/schemas/file.types').FileEntry, 'userId' | 'storageKey'> {
+  extends Omit<import('@/lib/schemas/file.types').FileEntry, 'userId' | 'storageKey' | 'mountLinkId'> {
   /** Where the bytes lived on the exporting instance. Provenance only. */
   _sourceStorageKey?: string | null;
   /** Set when the bytes could not be read at export time; metadata still travels. */

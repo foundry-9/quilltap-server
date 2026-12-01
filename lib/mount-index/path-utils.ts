@@ -12,6 +12,7 @@
 
 import path from 'path';
 import { FileOpError } from './file-op-error';
+import { EDITABLE_TEXT_FILE_TYPES, isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 
 /**
  * Native-text extensions that belong in `doc_mount_documents` (chunkable text)
@@ -104,6 +105,36 @@ export function detectBlobFileType(relativePath: string): 'pdf' | 'docx' | 'blob
   if (ext === '.pdf') return 'pdf';
   if (ext === '.docx') return 'docx';
   return 'blob';
+}
+
+/** A content row's `fileType` (`doc_mount_files.fileType`). */
+export type ContentFileType = NativeTextType | 'pdf' | 'docx' | 'blob';
+
+/** The content types whose bytes are kept whole: a blob, a PDF, a DOCX. */
+export const BINARY_CONTENT_FILE_TYPES: readonly ContentFileType[] = ['pdf', 'docx', 'blob'];
+
+/**
+ * The content types a content row may share with `fileType`: the text types
+ * for text, the binary ones otherwise. A content row is found by its bytes,
+ * where they live and this kind, so a document and a blob of the same bytes
+ * never share one, and every link of a row agrees on what kind of file it is.
+ */
+export function contentKindTypes(fileType: ContentFileType): readonly ContentFileType[] {
+  return isTextDocumentFileType(fileType) ? EDITABLE_TEXT_FILE_TYPES : BINARY_CONTENT_FILE_TYPES;
+}
+
+/**
+ * The file type one location of some content reports. The content row records
+ * what every location of the bytes shares; the specific text type is the
+ * location's own name, since `notes.md` and `notes.txt` holding the same text
+ * are a markdown file and a plain-text one. A text row's location therefore
+ * reports the text type its extension names (the row's own type when the
+ * extension names none); a binary row's location reports the row's type.
+ * Renaming a file never needs to touch the shared row.
+ */
+export function locationFileType(relativePath: string, contentFileType: ContentFileType): ContentFileType {
+  if (!isTextDocumentFileType(contentFileType)) return contentFileType;
+  return detectNativeText(relativePath) ?? contentFileType;
 }
 
 /**

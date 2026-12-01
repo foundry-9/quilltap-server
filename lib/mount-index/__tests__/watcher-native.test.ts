@@ -30,6 +30,7 @@ jest.mock('@/lib/mount-index/scanner', () => {
   const actual = jest.requireActual('@/lib/mount-index/scanner');
   return {
     detectFileType: actual.detectFileType,
+    indexedFileType: actual.indexedFileType,
     matchesPattern: actual.matchesPattern,
     processMountFile: jest.fn(),
     removeMountFile: jest.fn(),

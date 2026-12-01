@@ -186,6 +186,23 @@ describe('storeMountFile — binary blobs', () => {
     expect(result.relativePath).toBe('images/portrait.webp');
   });
 
+  it('error-if-exists refuses a bitmap whose transcoded path (.webp) is already occupied (#396)', async () => {
+    transcodeMock.mockResolvedValue({
+      data: Buffer.from('webp-bytes'), storedMimeType: 'image/webp', sizeBytes: 10, sha256: 'sha-webp',
+    });
+    destExistsMock.mockImplementation(async (_mp: unknown, p: string) => p === 'images/portrait.webp');
+    await expect(storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'images/portrait.png',
+      data: Buffer.from('png-bytes'),
+      originalMimeType: 'image/png',
+      collisionStrategy: 'error-if-exists',
+      enqueueEmbedding: false,
+    })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    expect(repos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+    expect(deleteAtDestMock).not.toHaveBeenCalled();
+  });
+
   it('transcodeImages=false stores bytes verbatim', async () => {
     await storeMountFile({
       mountPointId: MOUNT_ID,

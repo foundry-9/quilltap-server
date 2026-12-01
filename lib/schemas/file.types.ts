@@ -116,6 +116,13 @@ export const FileEntrySchema = z.object({
   // Storage key for local file storage
   storageKey: z.string().nullable().optional(),
 
+  // The document-store link (`doc_mount_file_links.id`) this row's write
+  // created, for a `mount-blob:` storageKey. The key names content, which a
+  // store shares between every path holding the same bytes; this names the
+  // one path that is the row's, so deleting the row deletes that path and no
+  // other (#401). Null on rows written before 4.16 and on non-store keys.
+  mountLinkId: UUIDSchema.nullable().optional(),
+
   // File status for filesystem sync tracking
   // 'ok' = normal file, 'orphaned' = found on disk with no prior DB record
   fileStatus: FileStatusEnum.default('ok').optional(),

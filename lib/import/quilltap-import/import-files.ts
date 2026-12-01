@@ -10,6 +10,9 @@
  *     naming a row in *that* instance's mount-index database). We discard it
  *     and record whatever key our own upload bridge hands back. The exported
  *     value survives as `_sourceStorageKey` provenance and nothing reads it.
+ *     The same goes for `mountLinkId`, which names a link in the exporting
+ *     instance's store: it is not exported, and the row records the link our
+ *     own write created.
  *  2. **Post-bridge mime/size win.** The bridges transcode bitmaps to WebP,
  *     so the archive's `mimeType`/`size` describe bytes that no longer exist
  *     once written. Recording the archive's values would re-introduce the
@@ -248,6 +251,7 @@ export async function importFiles(
             storedMimeType,
             sizeBytes,
             sha256: storedSha256,
+            linkId: mountLinkId,
           } = await writeLibraryFileBytes({
             filename: file.originalFilename,
             content: bytes,
@@ -291,6 +295,8 @@ export async function importFiles(
               size: sizeBytes,
               sha256: storedSha256,
               storageKey,
+              // The link this import's write created; an archive never carries one.
+              mountLinkId,
             },
             id ? { id } : undefined
           );

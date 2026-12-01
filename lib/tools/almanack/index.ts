@@ -277,6 +277,8 @@ export async function generateAndSaveAlmanack(
     persist: (input: {
       filename: string;
       storageKey: string;
+      /** The store link the report was written to, which the `files` row owns (#401). */
+      mountLinkId: string;
       size: number;
       content: string;
     }) => Promise<string>;
@@ -313,6 +315,7 @@ export async function generateAndSaveAlmanack(
     const reportId = await options.persist({
       filename,
       storageKey: uploadResult.storageKey,
+      mountLinkId: uploadResult.linkId,
       size: buffer.length,
       content: markdown,
     });

@@ -42,6 +42,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   detectFileType,
+  indexedFileType,
   matchesPattern,
   processMountFile,
   removeMountFile,
@@ -156,24 +157,9 @@ onDocumentMoved(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
 // HELPERS
 // ============================================================================
 
+/** Whether the store indexes this path at all: the scanner's one gate. */
 function shouldProcess(relativePath: string, mountPoint: DocMountPoint): boolean {
-  // File must have a supported extension
-  if (!detectFileType(relativePath)) return false;
-
-  // Respect exclude patterns on any path segment
-  if (mountPoint.excludePatterns.some(p => matchesPattern(relativePath, p))) {
-    return false;
-  }
-
-  // Include patterns: empty list means "all", otherwise must match one
-  if (
-    mountPoint.includePatterns.length > 0 &&
-    !mountPoint.includePatterns.some(p => matchesPattern(relativePath, p))
-  ) {
-    return false;
-  }
-
-  return true;
+  return indexedFileType(mountPoint, relativePath) !== null;
 }
 
 function scheduleEmbedding(watcher: MountWatcher): void {

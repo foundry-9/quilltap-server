@@ -483,6 +483,7 @@ export async function carryItemImages(
       pendingMove.repoints.push({
         fileId: file.id,
         storageKey,
+        linkId: written.linkId,
         sourceLink: parsed.mountPointId !== args.destinationMountPointId
           ? { mountPointId: parsed.mountPointId, leafName: file.originalFilename }
           : null,
@@ -497,6 +498,8 @@ export async function carryItemImages(
           linkedTo: [args.destinationItemId],
           tags: [args.destinationItemId],
           storageKey,
+          // The copy's own link, not the source row's (#401).
+          mountLinkId: written.linkId,
         },
         { id: randomUUID() },
       );
@@ -522,6 +525,8 @@ export interface PendingImageMove {
   repoints: Array<{
     fileId: string;
     storageKey: string;
+    /** The destination link the row will own (`files.mountLinkId`). */
+    linkId: string;
     /** The link to drop once the row points at the destination; null when there is none. */
     sourceLink: { mountPointId: string; leafName: string } | null;
   }>;
@@ -540,9 +545,9 @@ export async function commitMovedImages(
   imagesFolder?: string,
 ): Promise<void> {
   const toDrop: Array<{ mountPointId: string; leafName: string }> = [];
-  for (const { fileId, storageKey, sourceLink } of pending.repoints) {
+  for (const { fileId, storageKey, linkId, sourceLink } of pending.repoints) {
     try {
-      await repos.files.update(fileId, { storageKey });
+      await repos.files.update(fileId, { storageKey, mountLinkId: linkId });
       if (sourceLink) toDrop.push(sourceLink);
     } catch (error) {
       logger.warn('[WardrobeImages] Failed to repoint a moved wardrobe picture; keeping its source link', {

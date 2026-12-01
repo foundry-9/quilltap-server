@@ -34,7 +34,7 @@ You can convert a store from one kind to the other later. See "Converting betwee
 4. Choose **Contents**: **Documents** (notes, references, research) or **Character** (character sheets and related material). The default is **Documents**.
 5. Choose the **Type**.
 6. For a filesystem or Obsidian store, choose the **Path**: the absolute path of the folder. The folder picker helps you find it.
-7. For a filesystem or Obsidian store, optionally change **Include Patterns** and **Exclude Patterns**. These are comma-separated patterns. The defaults are `*.md, *.txt, *.pdf, *.docx` to include and `.git, node_modules, .obsidian, .trash` to exclude.
+7. For a filesystem or Obsidian store, optionally change **Include Patterns** and **Exclude Patterns**. These are comma-separated patterns, and capital letters do not matter (`*.md` also matches `Notes.MD`). The defaults are `*.md, *.txt, *.pdf, *.docx` to include and `.git, node_modules, .obsidian, .trash` to exclude. JSON files (`.json`, `.jsonl`, `.ndjson`) are indexed only if you add a pattern for them, such as `*.json`. The patterns apply to every file in the folder, including files a character writes there with a document tool.
 8. Click **Add Store**.
 
 Quilltap scans the folder and starts indexing. A database-backed store starts empty. Add files with **Upload here** (see "Browsing a store").
@@ -108,6 +108,8 @@ Quilltap uses two mechanisms:
 If a change is not picked up, click **Scan** on the store's card. On a database-backed store's own page the same button is named **Re-chunk**. It re-chunks and re-embeds every document, which is what you want after changing your embedding profile.
 
 Files are cut into chunks of roughly 800 to 1,200 tokens, with 200 tokens of overlap between neighbors. Chunks follow paragraph boundaries where possible and remember which heading they sit under. A token is a small piece of text, about four characters.
+
+Before version 4.16, Markdown files in filesystem and Obsidian stores lost their headings when they were chunked, so their search results could not say which section they came from. A file gets its headings back the next time it changes. To rebuild a whole store at once, run `npx quilltap docs reindex "<store name>" --force`. This re-chunks every file and clears its embeddings, so the store is embedded again afterward, which costs a pass through your embedding provider.
 
 ## Files stored in the cloud
 
@@ -285,7 +287,7 @@ Inside a container, a path that was not shared still accepts files, but they liv
 
 **My files are listed but not found by search.** Check that the store card shows **Embedded**. A percentage means embedding is still running. If you have no embedding profile, or the provider is unreachable, nothing is embedded. See [Embedding Profiles](embedding-profiles.md). After you change profiles, click **Re-chunk** (database-backed) or **Scan** to rebuild.
 
-**A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds, that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
+**A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds (or matches a pattern you added), that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
 
 **A file in a Docker store lists but will not open.** The folder was not shared with the container. See "Running Quilltap in Docker" above.
 

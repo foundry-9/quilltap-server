@@ -956,8 +956,10 @@ async function* streamFiles(
 
     // storageKey never travels verbatim: it points into this instance's
     // storage (commonly `mount-blob:<mountPointId>:<blobId>`). It rides as
-    // provenance only and the importer discards it.
-    const { userId: _ownerId, storageKey, ...fileRest } = file;
+    // provenance only and the importer discards it. mountLinkId names a link
+    // in this instance's store and does not travel at all: the importer's
+    // own write makes the row's link.
+    const { userId: _ownerId, storageKey, mountLinkId: _mountLinkId, ...fileRest } = file;
     yield {
       kind: 'file',
       data: {

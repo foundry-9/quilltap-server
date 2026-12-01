@@ -175,6 +175,7 @@ async function fileIntoUploads(repos: StrayRepos, file: FileEntry): Promise<void
   });
   await repos.files.update(file.id, {
     storageKey: written.storageKey,
+    mountLinkId: written.linkId,
     // All three describe the bytes as stored, which a transcode may have changed.
     mimeType: written.storedMimeType,
     size: written.sizeBytes,

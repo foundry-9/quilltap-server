@@ -224,6 +224,9 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'file', path: 'linkedTo[]', target: 'any', onMissing: 'keep', bespoke: { import: LINKED_TO, restore: LINKED_TO } },
   { entity: 'file', path: 'tags[]', target: 'any', onMissing: 'keep', bespoke: { import: 'importFiles: through the tag map', restore: LINKED_TO } },
   { entity: 'file', path: 'projectId', target: 'project', onMissing: 'keep' },
+  // The store link the row owns (#401). Restore remaps it with the archived
+  // links a carried row restores beside; a replayed row takes its new write's.
+  { entity: 'file', path: 'mountLinkId', target: 'docMountFileLink', onMissing: 'null', bespoke: { import: 'importFiles: never exported; the row records the link its own write made' } },
   { entity: 'folder', path: 'parentFolderId', target: 'folder', onMissing: 'keep' },
   { entity: 'folder', path: 'projectId', target: 'project', onMissing: 'keep' },
 

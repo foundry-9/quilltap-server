@@ -15,6 +15,7 @@ import { resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkDocument } from './chunker';
+import { withIndexPathLock } from './index-path-lock';
 import type {
   DocMountPoint,
   DocMountFileLinkWithContent,
@@ -97,6 +98,73 @@ async function readSourceBytes(
   return bytes;
 }
 
+/**
+ * Re-extract and re-chunk one link. The chunks and the link's count are
+ * replaced in one transaction (`replaceForLink`).
+ *
+ * @returns null when the link was re-chunked, or why it failed
+ */
+async function reindexLink(
+  mountPoint: DocMountPoint,
+  link: DocMountFileLinkWithContent,
+): Promise<string | null> {
+  const repos = getRepositories();
+  try {
+    const buf = await readSourceBytes(mountPoint, link);
+    // shouldProcess already excluded fileType === 'blob'; narrow for the
+    // converter dispatch which is typed only over extractable file types.
+    const plainText = await convertBufferToPlainText(buf, link.fileType as SupportedFileType);
+    const trimmed = plainText ? plainText.trim() : '';
+
+    if (trimmed.length === 0) {
+      await repos.docMountChunks.replaceForLink(link.id, mountPoint.id, []);
+      await repos.docMountFileLinks.update(link.id, {
+        extractionStatus: 'failed',
+        extractedText: null,
+        extractedTextSha256: null,
+        extractionError: 'extractor returned empty text',
+        chunkCount: 0,
+      });
+      return 'extractor returned empty text';
+    }
+
+    const chunks = chunkDocument(plainText);
+    await repos.docMountChunks.replaceForLink(link.id, mountPoint.id, chunks);
+    const isTextNative = isTextDocumentFileType(link.fileType);
+    await repos.docMountFileLinks.update(link.id, {
+      extractedText: isTextNative ? null : plainText,
+      extractedTextSha256: isTextNative ? null : sha256OfString(plainText),
+      extractionStatus: isTextNative ? 'none' : 'converted',
+      extractionError: null,
+      plainTextLength: plainText.length,
+      chunkCount: chunks.length,
+    });
+    logger.debug('Re-chunked a link', {
+      mountPointId: mountPoint.id,
+      relativePath: link.relativePath,
+      chunks: chunks.length,
+    });
+    return null;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn('Reindex failed for link', {
+      mountPointId: mountPoint.id,
+      linkId: link.id,
+      relativePath: link.relativePath,
+      error: msg,
+    });
+    try {
+      await repos.docMountFileLinks.update(link.id, {
+        extractionStatus: 'failed',
+        extractionError: msg.slice(0, 500),
+      });
+    } catch {
+      // best-effort status update
+    }
+    return msg;
+  }
+}
+
 export async function reindexLinks(
   mountPoint: DocMountPoint,
   options: ReindexOptions = {},
@@ -120,70 +188,14 @@ export async function reindexLinks(
       continue;
     }
     processed++;
-    try {
-      const buf = await readSourceBytes(mountPoint, link);
-      // shouldProcess already excluded fileType === 'blob'; narrow for the
-      // converter dispatch which is typed only over extractable file types.
-      const plainText = await convertBufferToPlainText(buf, link.fileType as SupportedFileType);
-      const trimmed = plainText ? plainText.trim() : '';
-
-      if (trimmed.length === 0) {
-        await repos.docMountFileLinks.update(link.id, {
-          extractionStatus: 'failed',
-          extractedText: null,
-          extractedTextSha256: null,
-          extractionError: 'extractor returned empty text',
-          chunkCount: 0,
-        });
-        await repos.docMountChunks.deleteByLinkId(link.id);
-        failed++;
-        errors.push({ relativePath: link.relativePath, error: 'extractor returned empty text' });
-        continue;
-      }
-
-      const chunks = chunkDocument(plainText);
-      await repos.docMountChunks.deleteByLinkId(link.id);
-      if (chunks.length > 0) {
-        await repos.docMountChunks.bulkInsert(
-          chunks.map(c => ({
-            linkId: link.id,
-            mountPointId: mountPoint.id,
-            chunkIndex: c.chunkIndex,
-            content: c.content,
-            tokenCount: c.tokenCount,
-            headingContext: c.headingContext,
-            embedding: null,
-          })),
-        );
-      }
-      const isTextNative = isTextDocumentFileType(link.fileType);
-      await repos.docMountFileLinks.update(link.id, {
-        extractedText: isTextNative ? null : plainText,
-        extractedTextSha256: isTextNative ? null : sha256OfString(plainText),
-        extractionStatus: isTextNative ? 'none' : 'converted',
-        extractionError: null,
-        plainTextLength: plainText.length,
-        chunkCount: chunks.length,
-      });
+    // Behind the file's indexing lock, like every other indexer: the watcher
+    // or a write's re-chunk may be on the same file.
+    const error = await withIndexPathLock(mountPoint.id, link.relativePath, () => reindexLink(mountPoint, link));
+    if (error === null) {
       succeeded++;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.warn('Reindex failed for link', {
-        mountPointId: mountPoint.id,
-        linkId: link.id,
-        relativePath: link.relativePath,
-        error: msg,
-      });
-      try {
-        await repos.docMountFileLinks.update(link.id, {
-          extractionStatus: 'failed',
-          extractionError: msg.slice(0, 500),
-        });
-      } catch {
-        // best-effort status update
-      }
+    } else {
       failed++;
-      errors.push({ relativePath: link.relativePath, error: msg });
+      errors.push({ relativePath: link.relativePath, error });
     }
   }
 

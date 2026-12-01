@@ -82,6 +82,7 @@ const LORE = '# Harbour\nThe lamplighter keeps a ledger of every lantern.';
 let db: any;
 let links: DocMountFileLinksRepository;
 let chunks: DocMountChunksRepository;
+let documents: DocMountDocumentsRepository;
 
 async function writeDoc(mountPointId: string, relativePath: string, content: string) {
   const { link } = await links.linkDocumentContent({
@@ -135,7 +136,8 @@ beforeEach(async () => {
   const folders = new DocMountFoldersRepository();
   await new DocMountFilesRepository().findBySha256('seed');
   await folders.findByMountPointId('seed');
-  await new DocMountDocumentsRepository().findByFileId('seed');
+  documents = new DocMountDocumentsRepository();
+  await documents.findByFileId('seed');
   await chunks.findByLinkId('seed');
   await new DocMountBlobsRepository().findByFileId('seed');
   await links.findByMountPointId('seed');
@@ -148,6 +150,8 @@ beforeEach(async () => {
     docMountFileLinks: links,
     docMountChunks: chunks,
     docMountFolders: folders,
+    // The database store's move reads the document it is moving.
+    docMountDocuments: documents,
     docMountPoints: {
       findById: async (id: string) =>
         id === MP_A || id === MP_B ? { id, name: id === MP_A ? 'Store A' : 'Store B', mountType: 'database', basePath: '' } : null,

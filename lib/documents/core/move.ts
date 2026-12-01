@@ -15,6 +15,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
+import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
 import { statDocument, pathTaken } from './read';
 import { afterDocumentWrite } from './write';
 
@@ -190,6 +191,11 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
  *
  * `mountPoint` is the store the caller addressed — the resolved store's id or
  * name, never a caller's `self` (bug 256).
+ *
+ * A move into another store passes `newMountPointId`: every swept row is then
+ * re-addressed to that store (`document_store` scope, the store's id, as
+ * {@link recordedMountPoint} records it), since the old address — a `project`
+ * scope, or the old store's reference — no longer reaches the file (#399).
  */
 export async function sweepChatDocumentsAfterMove(
   params: SweepStore & {
@@ -197,6 +203,8 @@ export async function sweepChatDocumentsAfterMove(
     newFilePath: string;
     /** Defaults to the new path's basename. */
     newDisplayTitle?: string;
+    /** The store the file moved into, when it left the one it was in. */
+    newMountPointId?: string | null;
   },
   opts: { repos?: RepositoryContainer; logFields?: Record<string, unknown> } = {},
 ): Promise<number> {
@@ -204,12 +212,20 @@ export async function sweepChatDocumentsAfterMove(
     const repos = opts.repos ?? getRepositories();
     const sameStore = sameStoreMatcher(params, repos);
     const newDisplayTitle = params.newDisplayTitle ?? path.basename(params.newFilePath);
+    const changesStore = !!params.newMountPointId && params.newMountPointId !== params.mountPointId;
+    const newAddress = changesStore
+      ? {
+          scope: 'document_store' as const,
+          mountPoint: recordedMountPoint('document_store', { mountPointId: params.newMountPointId }),
+        }
+      : {};
     let rowsUpdated = 0;
     for (const row of await repos.chatDocuments.findByFilePath(params.oldFilePath)) {
       if (!(await sameStore(row))) continue;
       const updated = await repos.chatDocuments.update(row.id, {
         filePath: params.newFilePath,
         displayTitle: newDisplayTitle,
+        ...newAddress,
       });
       if (updated) rowsUpdated++;
     }
@@ -219,6 +235,7 @@ export async function sweepChatDocumentsAfterMove(
         scope: params.scope,
         mountPoint: params.mountPoint,
         mountPointId: params.mountPointId ?? null,
+        newMountPointId: changesStore ? params.newMountPointId : undefined,
         from: params.oldFilePath,
         to: params.newFilePath,
         rowsUpdated,

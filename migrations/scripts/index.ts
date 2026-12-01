@@ -501,6 +501,8 @@ import { addDynamicBackgroundsSettingsFieldMigration } from './add-dynamic-backg
 import { collapseDuplicateProviderModelsMigration } from './collapse-duplicate-provider-models-v1';
 // Chat documents: one row per document per chat, the store compared through COALESCE (#414)
 import { collapseDuplicateChatDocumentsMigration } from './collapse-duplicate-chat-documents-v1';
+// Files: the document-store link a mount-blob row's write created (#401)
+import { addFilesMountLinkIdMigration } from './add-files-mount-link-id-v1';
 
 /**
  * All available migrations.
@@ -1036,6 +1038,8 @@ export const migrations: Migration[] = [
   collapseDuplicateProviderModelsMigration,
   // Chat documents: duplicates collapsed, then the store compared through COALESCE (#414)
   collapseDuplicateChatDocumentsMigration,
+  // Files: the document-store link a mount-blob row's write created (#401)
+  addFilesMountLinkIdMigration,
 ];
 
 export {
@@ -1523,5 +1527,6 @@ export {
   addChatSettingsTimezoneMigration,
   collapseDuplicateProviderModelsMigration,
   collapseDuplicateChatDocumentsMigration,
+  addFilesMountLinkIdMigration,
 };
 

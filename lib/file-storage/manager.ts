@@ -90,6 +90,12 @@ interface UploadResult {
    * the stored bytes, which may have been transcoded.
    */
   sha256: string;
+  /**
+   * The document-store link the write created. A caller creating a `files`
+   * row records it as `mountLinkId`, so deleting the row deletes this path
+   * and no other holder of the same bytes (#401).
+   */
+  linkId: string;
 }
 
 // ============================================================================
@@ -237,6 +243,7 @@ class FileStorageManager {
         storedMimeType: result.storedMimeType,
         sizeBytes: result.sizeBytes,
         sha256: result.sha256,
+        linkId: result.linkId,
       };
     } catch (error) {
       const errorMsg =
@@ -324,7 +331,7 @@ class FileStorageManager {
       }
 
       if (isMountBlobStorageKey(storageKey)) {
-        await deleteMountBlob(storageKey, file.id);
+        await deleteMountBlob(storageKey, file);
         logger.info('Mount-blob deleted successfully', {
           fileId: file.id,
           storageKey,

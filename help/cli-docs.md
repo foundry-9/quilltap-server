@@ -130,7 +130,7 @@ quilltap docs rmdir <mount> <path>
 quilltap docs mvdir <mount> <fromPath> <toPath>
 ```
 
-- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap docs write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 2 if the destination exists. Use `--base64` for binary files such as images.
+- **write** stores a file, taking the content from `localFile` or, if you leave it out, from standard input (`cat draft.md | quilltap docs write notes today.md`). It will not overwrite an existing file unless you add `--force`; it exits with status 2 if the destination exists. This holds with or without `--base64`. Use `--base64` for binary files such as images. A store kept in the database saves pictures as WebP, so `photo.png` is stored as `photo.webp`. The command prints the stored name, and the existing-file check looks at that name.
 - **delete** removes a file. Deleting a file that is already gone is not an error.
 - **mkdir** creates a folder. If it already exists, nothing happens.
 - **move** relocates a file. It never overwrites, and it exits with status 2 if the destination exists.

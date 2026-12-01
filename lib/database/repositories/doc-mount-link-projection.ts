@@ -15,10 +15,25 @@
  * bare `=` is case-sensitive where the namespace is not (#147). JavaScript
  * that must agree with it folds through `foldStorePath`.
  *
+ * Two of the joined row's fields describe a location, not the content row
+ * every location of the same bytes shares (#398):
+ *
+ * - `fileType` is the location's own: a text row's link reports the text type
+ *   its name says (`locationFileType`), so `notes.md` and `notes.txt` holding
+ *   the same text are a markdown file and a plain-text one.
+ * - `source` says where the location's bytes are read from. A database-backed
+ *   store keeps every file's bytes in the database, whatever an older content
+ *   row says; a folder-backed store reads from disk, except a blob uploaded
+ *   into it through the blob route, which sits on a database content row.
+ *   {@link resolveLinkSources} applies the store half after a read.
+ *
  * @module database/repositories/doc-mount-link-projection
  */
 
+import { logger } from '@/lib/logger';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import { locationFileType } from '@/lib/mount-index/path-utils';
+import { sqlInList } from '../backends/sqlite/in-list';
 
 /** Link columns of the joined row, in order, under alias `l`. */
 const LINK_COLUMN_NAMES = [
@@ -106,9 +121,51 @@ export function mapLinkFileRow(row: Record<string, unknown>): DocMountFileLinkWi
     updatedAt: r.updatedAt,
     sha256: r.sha256,
     fileSizeBytes: r.fileSizeBytes,
-    fileType: r.fileType,
+    fileType: locationFileType(r.relativePath, r.fileType),
     source: r.source,
   };
+}
+
+/** What {@link resolveLinkSources} needs of a synchronous SQLite handle. */
+interface StoreKindDb {
+  prepare(sql: string): { all(...params: unknown[]): unknown[] };
+}
+
+/**
+ * Correct `source` on joined rows by the store each link sits in: a link in a
+ * database-backed store reads its bytes from the database, whatever content
+ * row it points at. A link on a database content row already says so; the
+ * rest are looked up, one query for their stores. A mount index whose store
+ * table cannot be read (one not yet created, a test double) leaves the rows
+ * as their content rows describe them.
+ */
+export function resolveLinkSources<T extends Pick<DocMountFileLinkWithContent, 'mountPointId' | 'source'>>(
+  db: StoreKindDb,
+  rows: T[],
+): T[] {
+  const askAbout = Array.from(new Set(rows.filter(r => r.source !== 'database').map(r => r.mountPointId)));
+  if (askAbout.length === 0) return rows;
+
+  let databaseStores: Set<string>;
+  try {
+    const list = sqlInList(askAbout);
+    databaseStores = new Set(
+      (db.prepare(`SELECT id FROM doc_mount_points WHERE mountType = 'database' AND id IN ${list.sql}`)
+        .all(...list.params) as Array<{ id: string }>).map(r => r.id),
+    );
+  } catch (error) {
+    logger.debug('Store kinds unreadable; links keep the source their content rows give', {
+      stores: askAbout.length,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return rows;
+  }
+  if (databaseStores.size === 0) return rows;
+
+  logger.debug('Links in database-backed stores read as database-sourced', {
+    stores: databaseStores.size,
+  });
+  return rows.map(r => (r.source !== 'database' && databaseStores.has(r.mountPointId) ? { ...r, source: 'database' } : r));
 }
 
 /**

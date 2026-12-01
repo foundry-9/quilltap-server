@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { createDatabaseFolder } from '@/lib/mount-index/database-store';
@@ -21,8 +22,9 @@ const createFolderSchema = z.object({
   path: z.string().min(1).max(1024),
 });
 
+// No actions on POST: an unknown `?action=` is a 400 and creates nothing.
 export const POST = createContextParamsHandler<{ id: string }>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  async (req: NextRequest, { user, repos }: RequestContext, { id }) => dispatchAction(req, {}, async () => {
     try {
       const body = await req.json().catch(() => ({}));
       const parsed = createFolderSchema.safeParse(body);
@@ -103,5 +105,5 @@ export const POST = createContextParamsHandler<{ id: string }>(
       );
       return serverError('Failed to create folder');
     }
-  }
+  })
 );

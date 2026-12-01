@@ -19,6 +19,8 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import type { FileEntry } from '@/lib/schemas/file.types';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { buildMountBlobStorageKey, parseMountBlobStorageKey } from './mount-blob-key';
@@ -35,7 +37,10 @@ export interface StoredBlob {
   storageKey: string;
   mountPointId: string;
   blobId: string;
-  /** The `doc_mount_file_links` row this write created or re-pointed. */
+  /**
+   * The `doc_mount_file_links` row this write created or re-pointed — what a
+   * `files` row records as `mountLinkId`, so its delete takes this path only.
+   */
   linkId: string;
   /** The path actually written (after any transcode rename or ` (2)` bump). */
   relativePath: string;
@@ -167,30 +172,64 @@ export async function mountBlobExists(storageKey: string): Promise<boolean> {
   return !!metadata;
 }
 
+/** The `files` row a mount-blob delete is for: who it is, and which link is its own. */
+export type MountBlobOwner = Pick<FileEntry, 'id'> &
+  Partial<Pick<FileEntry, 'mountLinkId' | 'originalFilename' | 'createdAt'>>;
+
+/** The slice of a link the delete judges by. */
+type CandidateLink = Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath' | 'fileName' | 'originalFileName' | 'createdAt'>;
+
+/**
+ * The link a row written before `files.mountLinkId` most likely made: one
+ * whose name is the row's file name if any is, and of those the one created
+ * nearest the row (a write makes its link and its row together; a copy made
+ * later is further off). Null when there are no candidates.
+ */
+function likelyLinkOf(row: MountBlobOwner, candidates: CandidateLink[]): CandidateLink | null {
+  if (candidates.length === 0) return null;
+  const named = row.originalFilename
+    ? candidates.filter(l => l.originalFileName === row.originalFilename || l.fileName === row.originalFilename)
+    : [];
+  const pool = named.length > 0 ? named : candidates;
+  const rowTime = row.createdAt ? Date.parse(row.createdAt) : NaN;
+  const distance = (l: CandidateLink): number => {
+    const linkTime = l.createdAt ? Date.parse(l.createdAt) : NaN;
+    return Number.isNaN(rowTime) || Number.isNaN(linkTime) ? 0 : Math.abs(linkTime - rowTime);
+  };
+  return [...pool].sort((a, b) =>
+    distance(a) - distance(b)
+    || (a.createdAt ?? '').localeCompare(b.createdAt ?? '')
+    || a.id.localeCompare(b.id),
+  )[0];
+}
+
 /**
  * Delete what a `files` row with this mount-blob storageKey owns in its store.
  *
  * The key names a blob, and a blob is content: the store keeps one copy of
- * identical bytes however many places hold them. So the key alone does not
- * say which link is this row's, and three kinds of other holder must survive
- * the row's deletion:
+ * identical bytes however many paths hold them. A row owns one path — the
+ * link its write created, which it records as `mountLinkId` — and only that
+ * link goes (#401). Every other holder of the same bytes survives: a copy
+ * elsewhere in the store, a second upload of the same bytes, the same bytes
+ * linked into another store, a picture kept in a photo album (`photos/`).
  *
- *   - **another store.** The same bytes linked into a different store (a chat
- *     image saved to a project, a file moved by the operator) are that store's.
- *     Only links in the store the key names are considered.
- *   - **a photo album.** A picture the operator kept is a second link under
- *     `photos/` in the same vault as the roll it was kept from.
- *   - **another `files` row.** The same bytes uploaded twice into one store
- *     dedupe onto one blob, so two rows carry one key. While another row still
- *     uses it, nothing is removed; the last row to go takes the links.
+ *   - **A row that names its link** deletes that link, provided it is still
+ *     in the key's store, outside `photos/`, still holds the key's bytes, and
+ *     no other row names it too. A link that is gone, or that a later write
+ *     re-pointed at other bytes, is not the row's any more: nothing is taken.
+ *   - **A row written before the column** (`mountLinkId` null) takes the link
+ *     its file name and age point to ({@link likelyLinkOf}) among the key's
+ *     links in the key's store that no other row names. When another such
+ *     row would point to the same link, the delete cannot tell whose it is
+ *     and leaves it: a stray link is visible and can be deleted, a file taken
+ *     from its owner cannot be put back.
  *
  * A link's content is collected with it only when it was the last link
  * (`deleteWithGC`). No-op when the key is malformed or the blob is gone.
  *
- * @param ownerFileId the `files` row being deleted, so it is not counted as
- *                    "another row" using the key
+ * @param owner the `files` row being deleted
  */
-export async function deleteMountBlob(storageKey: string, ownerFileId?: string): Promise<void> {
+export async function deleteMountBlob(storageKey: string, owner: MountBlobOwner): Promise<void> {
   const parsed = parseMountBlobStorageKey(storageKey);
   if (!parsed) return;
   const repos = getRepositories();
@@ -198,31 +237,62 @@ export async function deleteMountBlob(storageKey: string, ownerFileId?: string):
   const blob = await repos.docMountBlobs.findById(parsed.blobId);
   if (!blob) return;
 
-  const otherRows = (await repos.files.findAllByStorageKey(storageKey)).filter(f => f.id !== ownerFileId);
-  if (otherRows.length > 0) {
-    logger.debug('Mount-blob left in place: another file row still uses its key', {
-      context: LOG_CONTEXT,
-      storageKey,
-      otherRows: otherRows.length,
-    });
-    return;
-  }
-
+  const otherRows = (await repos.files.findAllByStorageKey(storageKey)).filter(f => f.id !== owner.id);
   const links = await repos.docMountFileLinks.findByFileId(blob.fileId);
-  const own = links.filter(
-    link => link.mountPointId === parsed.mountPointId && !isPhotosRelativePath(link.relativePath),
-  );
-  for (const link of own) {
-    await repos.docMountFileLinks.deleteWithGC(link.id);
-  }
-  if (own.length > 0) {
-    repos.docMountPoints.refreshStats(parsed.mountPointId).catch(() => { /* best-effort */ });
+  const claimedByOthers = new Set(otherRows.map(f => f.mountLinkId).filter((id): id is string => !!id));
+  const inKeyStore = (link: CandidateLink) =>
+    link.mountPointId === parsed.mountPointId && !isPhotosRelativePath(link.relativePath);
+
+  let target: CandidateLink | null = null;
+  if (owner.mountLinkId) {
+    const own = links.find(link => link.id === owner.mountLinkId) ?? null;
+    if (!own || !inKeyStore(own)) {
+      logger.debug('Mount-blob row\'s own link is gone or no longer holds its bytes; nothing taken', {
+        context: LOG_CONTEXT,
+        storageKey,
+        fileId: owner.id,
+        mountLinkId: owner.mountLinkId,
+      });
+      return;
+    }
+    if (claimedByOthers.has(own.id)) {
+      logger.debug('Mount-blob link left in place: another file row names it too', {
+        context: LOG_CONTEXT,
+        storageKey,
+        fileId: owner.id,
+        mountLinkId: own.id,
+      });
+      return;
+    }
+    target = own;
+  } else {
+    const candidates = links.filter(link => inKeyStore(link) && !claimedByOthers.has(link.id));
+    target = likelyLinkOf(owner, candidates);
+    const contested = target
+      ? otherRows.filter(f => !f.mountLinkId).some(f => likelyLinkOf(f, candidates)?.id === target!.id)
+      : false;
+    if (!target || contested) {
+      logger.debug('Mount-blob left in place: no link is plainly this older row\'s', {
+        context: LOG_CONTEXT,
+        storageKey,
+        fileId: owner.id,
+        candidates: candidates.length,
+        contested,
+      });
+      return;
+    }
   }
 
-  logger.debug('Deleted the links a mount-blob key owned', {
+  await repos.docMountFileLinks.deleteWithGC(target.id);
+  repos.docMountPoints.refreshStats(parsed.mountPointId).catch(() => { /* best-effort */ });
+
+  logger.debug('Deleted the link a mount-blob row owned', {
     context: LOG_CONTEXT,
     storageKey,
-    linksDeleted: own.length,
-    linksKept: links.length - own.length,
+    fileId: owner.id,
+    linkId: target.id,
+    relativePath: target.relativePath,
+    recorded: !!owner.mountLinkId,
+    linksKept: links.length - 1,
   });
 }

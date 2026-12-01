@@ -119,8 +119,7 @@ function makeRepos(over: Partial<{
     },
     docMountChunks: {
       findByMountPointId: jest.fn().mockResolvedValue(chunks),
-      deleteByLinkId: jest.fn().mockResolvedValue(0),
-      bulkInsert: jest.fn().mockResolvedValue(undefined),
+      replaceForLink: jest.fn().mockResolvedValue(1),
     },
     docMountBlobs: {
       readDataByFileId: jest.fn().mockResolvedValue(Buffer.from('fake bytes')),
@@ -161,8 +160,8 @@ describe('reindexLinks', () => {
 
     expect(result.processed).toBe(1);
     expect(result.succeeded).toBe(1);
-    expect(repos.docMountChunks.deleteByLinkId).toHaveBeenCalledWith('l-1');
-    expect(repos.docMountChunks.bulkInsert).toHaveBeenCalled();
+    // Old chunks out and new ones in, in one replace.
+    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith('l-1', 'mp-1', [expect.any(Object)]);
     expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
       'l-1',
       expect.objectContaining({ extractionStatus: 'converted', chunkCount: 1 }),
@@ -179,7 +178,7 @@ describe('reindexLinks', () => {
 
     expect(result.processed).toBe(0);
     expect(result.skipped).toBe(1);
-    expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
+    expect(repos.docMountChunks.replaceForLink).not.toHaveBeenCalled();
   });
 
   it('includes already-converted PDFs when --force is set', async () => {
@@ -260,7 +259,7 @@ describe('reindexLinks', () => {
     const result = await reindexLinks(mp());
 
     expect(result.failed).toBe(1);
-    expect(repos.docMountChunks.deleteByLinkId).toHaveBeenCalledWith('l-1');
+    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith('l-1', 'mp-1', []);
     expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
       'l-1',
       expect.objectContaining({ extractionStatus: 'failed' }),

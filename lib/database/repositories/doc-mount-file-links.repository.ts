@@ -44,13 +44,14 @@ import { ensureLinkNocaseUniqueIndex, ensureLinkGroupColumn } from './mount-inde
 import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
-import { isExtractableBlobPath } from '@/lib/mount-index/path-utils';
+import { contentKindTypes, isExtractableBlobPath, locationFileType } from '@/lib/mount-index/path-utils';
 import {
   LINK_FILE_COLUMNS,
   LINK_FILE_COLUMNS_WITHOUT_TEXT,
   LINK_FILE_FROM,
   mapLinkFileRow,
   pathEquals,
+  resolveLinkSources,
 } from './doc-mount-link-projection';
 import {
   gcOrphanedFileRow,
@@ -313,9 +314,11 @@ export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLin
  * the caller (see reindexGroupSiblings), not here.
  *
  * What a member had DERIVED from the old bytes is another matter: it is
- * retired for each member whose content actually moved — a document member's
+ * retired for each member whose bytes actually changed — a document member's
  * chunks, and a blob member's extracted text, conversion state and chunks
  * where the pipeline extracts text from its path ({@link retireDerivedBlobState}).
+ * Bytes, not content rows: a member moved onto another row holding the same
+ * bytes (a store converted between disk and database) keeps what it derived.
  *
  * Runs synchronously inside the caller's `db.transaction(...)`.
  *
@@ -327,7 +330,7 @@ function fanOutGroupFileId(
   db: SyncDb,
   groupId: string | null,
   excludeLinkId: string,
-  newFileId: string,
+  newFile: { id: string; sha256: string },
   /** Per-location mtime to stamp on the siblings (the writer's, not the clock's). */
   lastModified: string,
   now: string,
@@ -337,23 +340,26 @@ function fanOutGroupFileId(
   blobConversionStatus: DocMountFileLink['conversionStatus'] = 'skipped',
 ): { siblings: GroupSibling[]; retired: GroupSibling[] } {
   if (!groupId) return { siblings: [], retired: [] };
+  const newFileId = newFile.id;
 
   const siblings = db.prepare(
-    `SELECT id, mountPointId, relativePath, fileId FROM doc_mount_file_links
-     WHERE linkGroupId = ? AND id <> ?`
-  ).all(groupId, excludeLinkId) as (GroupSibling & { fileId: string })[];
+    `SELECT l.id, l.mountPointId, l.relativePath, l.fileId, f.sha256 AS sha256
+       FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
+      WHERE l.linkGroupId = ? AND l.id <> ?`
+  ).all(groupId, excludeLinkId) as (GroupSibling & { fileId: string; sha256: string | null })[];
   if (siblings.length === 0) return { siblings: [], retired: [] };
 
   const asSibling = ({ id, mountPointId, relativePath }: GroupSibling): GroupSibling => ({ id, mountPointId, relativePath });
+  const bytesChanged = (sib: { sha256: string | null }) => sib.sha256 !== newFile.sha256;
   let retired: GroupSibling[] = [];
 
   if (textState) {
     // Bug 156, the sibling half: each member keeps its own chunks, so a
     // repointed sibling's chunks are as stale as the writer's own. Drop them
-    // and zero the count for exactly the members whose content moved, so
+    // and zero the count for exactly the members whose bytes changed, so
     // `reindexLinkGroupSiblings` (parent) or the next rescan (child) rebuilds
     // them rather than leaving the previous revision answering searches.
-    const moved = siblings.filter(sib => sib.fileId !== newFileId).map(sib => sib.id);
+    const moved = siblings.filter(bytesChanged).map(sib => sib.id);
     if (moved.length > 0) {
       dropChunksForLinks(db, moved);
       db.prepare(
@@ -376,13 +382,19 @@ function fanOutGroupFileId(
     // The blob half of the same rule: a member keeps its caption, but the
     // text a member derived from the old bytes (and the chunks built from it)
     // is as stale as the writer's own once the bytes move.
-    const stale = siblings.filter(sib => sib.fileId !== newFileId && isExtractableBlobPath(sib.relativePath));
+    const stale = siblings.filter(sib => bytesChanged(sib) && isExtractableBlobPath(sib.relativePath));
     retireDerivedBlobState(db, stale.map(sib => sib.id), blobConversionStatus);
     retired = stale.map(asSibling);
     db.prepare(
       `UPDATE doc_mount_file_links SET fileId = ?, lastModified = ?, updatedAt = ?
        WHERE linkGroupId = ? AND id <> ?`
     ).run(newFileId, lastModified, now, groupId, excludeLinkId);
+  }
+
+  // A member that sat on a content row of its own leaves it behind; collect
+  // it once nothing links it (the writer collects the row it left itself).
+  for (const oldFileId of new Set(siblings.map(sib => sib.fileId).filter(id => id !== newFileId))) {
+    gcOrphanedFileRow(db, oldFileId);
   }
 
   return { siblings: siblings.map(asSibling), retired };
@@ -466,6 +478,43 @@ function ensureLinkFolderId(
 
 export type FileType = DocMountFile['fileType'];
 export type FileSource = DocMountFile['source'];
+/** What a blob's content row may say it is: text goes to a document. */
+export type BlobFileType = Extract<FileType, 'pdf' | 'docx' | 'blob'>;
+
+/**
+ * The content row a writer reuses for some bytes: the one with this sha256,
+ * held in the same place (`source`: on disk, or in the database) and of the
+ * same kind (`contentKindTypes`: text, or bytes kept whole). Each writer asks
+ * for its own place and kind, so a database link never adopts a row whose
+ * bytes are on disk (and whose payload would then live as long as the file),
+ * a file on disk never adopts a database row, and a document and a blob of
+ * the same bytes keep rows of their own (#398). Older databases may hold more
+ * than one row for a sha; the oldest wins, deterministically.
+ */
+function findContentRow(db: SyncDb, sha256: string, source: FileSource, fileType: FileType): DocMountFile | undefined {
+  const kinds = contentKindTypes(fileType);
+  return db.prepare(
+    `SELECT id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt
+       FROM doc_mount_files
+      WHERE sha256 = ? AND source = ? AND fileType IN (${kinds.map(() => '?').join(', ')})
+      ORDER BY createdAt, id
+      LIMIT 1`
+  ).get(sha256, source, ...kinds) as DocMountFile | undefined;
+}
+
+/** The link at a store path (NOCASE), with the sha256 of the bytes it holds now. */
+function findLinkAtPath(
+  db: SyncDb,
+  mountPointId: string,
+  relativePath: string,
+): { id: string; fileId: string; linkGroupId: string | null; sha256: string | null } | undefined {
+  return db.prepare(
+    `SELECT l.id, l.fileId, l.linkGroupId, f.sha256 AS sha256
+       FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
+      WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
+  ).get(mountPointId, relativePath) as
+    { id: string; fileId: string; linkGroupId: string | null; sha256: string | null } | undefined;
+}
 
 /** The three per-document policy flags, in their positive-sense column form. */
 export interface LinkPolicyFlags {
@@ -483,8 +532,10 @@ interface LinkBlobInput {
    * File-row fileType. Defaults to `'blob'` (no chunkable text). PDFs and
    * DOCX files store bytes in doc_mount_blobs as well, but declare their
    * fileType so the conversion pipeline picks them up for text extraction.
+   * Never a text type: text held in the database is a document
+   * (`linkDocumentContent`), and a blob's row is found among blob rows.
    */
-  fileType?: FileType;
+  fileType?: BlobFileType;
   originalFileName: string;
   originalMimeType: string;
   storedMimeType: string;
@@ -679,34 +730,24 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   // Abstract method implementations
   // ============================================================================
 
+  /**
+   * Insert a link row as given: the restore's replay of a backed-up link
+   * (`lib/backup/restore/restore.ts`, step 22d). Ordinary writes go through the
+   * `link*` writers below. A content row is content, not a file, so any
+   * number of links may share one: two identical files in a folder-backed
+   * store are two links on one `filesystem` row, and a restore brings both
+   * back (#398).
+   */
   async create(
     data: Omit<DocMountFileLink, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<DocMountFileLink> {
-    // Enforce: a filesystem-source file may have at most one link, because
-    // its bytes live at a single basePath/relativePath. Database-source
-    // files can be hard-linked freely.
-    await this.withRawDb(
-      undefined,
-      (db) => {
-        const existing = db.prepare(
-          `SELECT f.source AS source, COUNT(l.id) AS linkCount
-           FROM doc_mount_files f
-           LEFT JOIN doc_mount_file_links l ON l.fileId = f.id
-           WHERE f.id = ?
-           GROUP BY f.id`
-        ).get(data.fileId) as { source: string; linkCount: number } | undefined;
-        if (existing && existing.source === 'filesystem' && existing.linkCount > 0) {
-          throw new Error(
-            `Cannot create a second link for filesystem-source file ${data.fileId}: ` +
-            `filesystem files are constrained to one link per file.`
-          );
-        }
-      },
-      'Error checking the one-link constraint for a filesystem-source file',
-      { fileId: data.fileId },
-      'rethrow',
-    );
+    logger.debug('Creating a doc-mount link row', {
+      fileId: data.fileId,
+      mountPointId: data.mountPointId,
+      relativePath: data.relativePath,
+      presetId: options?.id ?? null,
+    });
     return this._create(data, options);
   }
 
@@ -978,7 +1019,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           since = ' AND l.lastModified >= ?';
           params.push(opts.modifiedSince);
         }
-        return db.prepare(
+        const rows = db.prepare(
           `SELECT l.id AS linkId, l.mountPointId, l.relativePath, l.fileName, l.fileId,
                   f.fileType, f.fileSizeBytes, l.lastModified, ${textColumn} AS text
              FROM doc_mount_file_links l
@@ -986,6 +1027,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
              LEFT JOIN doc_mount_documents d ON d.fileId = l.fileId
             WHERE l.mountPointId IN (${placeholders})${since}`
         ).all(...params) as DocMountResearchRow[];
+        // The location's own type, as every joined read reports it (#398).
+        return rows.map(row => ({ ...row, fileType: locationFileType(row.relativePath, row.fileType as FileType) }));
       },
       'Error scanning file links for research',
       { mountPointIdCount: mountPointIds.length, withText: opts.withText }
@@ -1072,10 +1115,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           WHERE l.mountPointId = ?
         `).all(mountPointId) as Array<Record<string, unknown>>;
         logger.debug('Listed file links for browser', { mountPointId, count: rows.length });
-        return rows.map((row): DocMountBrowserEntry => {
+        return resolveLinkSources(db, rows.map((row): DocMountBrowserEntry => {
           const { extractedText: _extractedText, ...entry } = mapLinkFileRow(row);
           return { ...entry, linkGroupId: entry.linkGroupId ?? null, linkCount: Number(row.linkCount) || 1 };
-        });
+        }));
       },
       'Error listing file links for browser',
       { mountPointId },
@@ -1383,14 +1426,12 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       });
     }
 
-    // Find-or-create the content row by sha. UUID stability invariant: if
-    // a content row already exists for these bytes, reuse its id.
-    let fileRow = db.prepare(
-      `SELECT id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt
-       FROM doc_mount_files WHERE sha256 = ?`
-    ).get(computed) as DocMountFile | undefined;
+    const fileType: BlobFileType = input.fileType ?? 'blob';
 
-    const fileType: FileType = input.fileType ?? 'blob';
+    // Find-or-create the content row: these bytes, held in the database, as a
+    // blob (`findContentRow`). UUID stability invariant: if such a row exists,
+    // reuse its id.
+    let fileRow = findContentRow(db, computed, 'database', fileType);
     // Default per-link conversion lifecycle: blob fileType has no chunkable
     // text (skipped), pdf/docx start out pending and the conversion runner
     // picks them up later.
@@ -1456,11 +1497,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // relativePath/fileName casing. NOCASE folds ASCII only; JS code that
       // must agree with this lookup compares through `foldStorePath`
       // (`lib/mount-index/store-path-fold.ts`), never `toLowerCase()` (#224).
-      const existingLink = db.prepare(
-        `SELECT id, fileId, linkGroupId FROM doc_mount_file_links
-         WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
-      ).get(input.mountPointId, canonicalRel) as
-        { id: string; fileId: string; linkGroupId: string | null } | undefined;
+      const existingLink = findLinkAtPath(db, input.mountPointId, canonicalRel);
 
       const description = input.description ?? '';
       const descriptionUpdatedAt = description ? now : null;
@@ -1509,8 +1546,11 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         // the caller did name still wins. Blobs the pipeline extracts nothing
         // from are untouched: their link text was never derived from the
         // bytes (bug 155).
+        // "Old bytes" is a different sha256, not a different content row: a
+        // link moved onto another row holding the same bytes (a store
+        // converted from disk) keeps the text it extracted.
         if (
-          existingLink.fileId !== fileRow.id &&
+          existingLink.sha256 !== fileRow.sha256 &&
           input.extractedText === undefined &&
           isExtractableBlobPath(canonicalRel)
         ) {
@@ -1525,7 +1565,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         // Bytes are shared, so the whole group moves; each member keeps its own
         // description, and loses only what it had derived from the old bytes.
         const fanned = fanOutGroupFileId(
-          db, existingLink.linkGroupId, linkId, fileRow.id, linkModified, now, null, conversionStatus,
+          db, existingLink.linkGroupId, linkId, fileRow, linkModified, now, null, conversionStatus,
         );
         groupSiblings = fanned.siblings;
         retiredSiblings = fanned.retired;
@@ -1612,10 +1652,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
 
     const now = new Date().toISOString();
 
-    let fileRow = db.prepare(
-      `SELECT id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt
-       FROM doc_mount_files WHERE sha256 = ?`
-    ).get(input.contentSha256) as DocMountFile | undefined;
+    // These bytes, held in the database, as text (`findContentRow`): never a
+    // blob's row or a file on disk that happens to hold the same bytes.
+    let fileRow = findContentRow(db, input.contentSha256, 'database', input.fileType);
 
     const tx = db.transaction(() => {
       if (!fileRow) {
@@ -1666,11 +1705,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // Case-insensitive, case-preserving upsert: a write to `NOTES.md`
       // updates the row stored as `notes.md` and keeps its casing. ASCII-only
       // (NOCASE); the JS twin of this rule is `foldStorePath` (#224).
-      const existingLink = db.prepare(
-        `SELECT id, fileId, linkGroupId FROM doc_mount_file_links
-         WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
-      ).get(input.mountPointId, canonicalRel) as
-        { id: string; fileId: string; linkGroupId: string | null } | undefined;
+      const existingLink = findLinkAtPath(db, input.mountPointId, canonicalRel);
 
       // Per-document policy. For markdown, derive it from the frontmatter in
       // `content` unless the caller passed explicit flags; other native text
@@ -1703,7 +1738,12 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         // moments later; writers that do not — the byte-preserving file-ops
         // path, and every in-child `doc_write_file` — are caught by the next
         // rescan instead of never.
-        contentChanged = existingLink.fileId !== fileRow.id;
+        //
+        // "Different content" is different bytes. A link moved onto another
+        // row holding the same bytes (a store converted from disk, an uploaded
+        // text blob saved as a document) keeps its chunks and embeddings.
+        contentChanged = existingLink.sha256 !== fileRow.sha256;
+        const repointed = existingLink.fileId !== fileRow.id;
         if (contentChanged) {
           dropChunksForLinks(db, [linkId]);
         }
@@ -1731,11 +1771,11 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         );
         // Deliberate hard links move together, then the abandoned content row
         // (if this write orphaned it) is collected.
-        groupSiblings = fanOutGroupFileId(db, existingLink.linkGroupId, linkId, fileRow.id, linkModified, now, {
+        groupSiblings = fanOutGroupFileId(db, existingLink.linkGroupId, linkId, fileRow, linkModified, now, {
           plainTextLength: input.plainTextLength,
           allowEmbed, allowCharacterRead, allowCharacterWrite,
         }).siblings;
-        if (contentChanged) {
+        if (repointed) {
           gcOrphanedFileRow(db, existingLink.fileId);
         }
       } else {
@@ -1793,9 +1833,11 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   /**
    * Register (or update) a link for a filesystem-source file. Used by the
    * scanner: the bytes already live on disk under the mount's basePath, so
-   * we only record the file row + link row. Filesystem-source files are
-   * constrained to one link (enforced via create() when a second link is
-   * attempted).
+   * we only record the file row + link row. Identical files on disk share
+   * one content row (`findContentRow`), each with its own link; a link that
+   * moves to another row (its file changed, or a deconverted store's link
+   * adopting its file on disk) leaves the old row to be collected once
+   * nothing links it.
    */
   async linkFilesystemFile(input: LinkFilesystemFileInput): Promise<DocMountFileLinkWithContent> {
     const db = await this.ensureRawDb();
@@ -1803,10 +1845,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const now = new Date().toISOString();
 
     const source: FileSource = input.source ?? 'filesystem';
-    let fileRow = db.prepare(
-      `SELECT id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt
-       FROM doc_mount_files WHERE sha256 = ? AND source = ?`
-    ).get(input.sha256, source) as DocMountFile | undefined;
+    let fileRow = findContentRow(db, input.sha256, source, input.fileType);
 
     const tx = db.transaction(() => {
       if (!fileRow) {
@@ -1844,9 +1883,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // instead of minting a case-variant duplicate. Unlike the database-store
       // writers, the update below ADOPTS the scanned casing — the filesystem
       // is the source of truth for these rows.
-      const existingLink = db.prepare(
-        `SELECT id FROM doc_mount_file_links WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
-      ).get(input.mountPointId, input.relativePath) as { id: string } | undefined;
+      const existingLink = findLinkAtPath(db, input.mountPointId, input.relativePath);
 
       let linkId: string;
       const conversionStatus = input.conversionStatus ?? 'pending';
@@ -1875,6 +1912,19 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           allowEmbed, allowCharacterRead, allowCharacterWrite,
           input.lastModified, now, linkId
         );
+        // The row this link left (the file's previous bytes, or the database
+        // copy a deconverted store's link pointed at) goes once nothing else
+        // links it, as the other two writers' do (#398).
+        if (existingLink.fileId !== fileRow.id) {
+          const collected = gcOrphanedFileRow(db, existingLink.fileId);
+          logger.debug('linkFilesystemFile: re-pointed a link at another content row', {
+            mountPointId: input.mountPointId,
+            relativePath: input.relativePath,
+            fromFileId: existingLink.fileId,
+            toFileId: fileRow.id,
+            previousRowCollected: collected !== null,
+          });
+        }
       } else {
         linkId = randomUUID();
         db.prepare(
@@ -1998,11 +2048,25 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       (db) => {
         const sql = `SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} ${whereClause}`;
         const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
-        return rows.map(mapLinkFileRow);
+        return resolveLinkSources(db, rows.map(mapLinkFileRow));
       },
       'Error querying joined file links',
       { whereClause },
     );
   }
 
+}
+
+/**
+ * Clear one link's chunks and set its `chunkCount` to the number about to
+ * take their place. Synchronous, inside the caller's transaction: the chunk
+ * repository's `replaceForLink` inserts the new chunks in the same one, so a
+ * link's chunks and its count change together or not at all (#400). The
+ * caller drops the mount's cached chunks after the commit. Returns how many
+ * chunks went.
+ */
+export function resetLinkChunksTx(db: SyncDb, linkId: string, chunkCount: number): number {
+  const dropped = dropChunksForLinks(db, [linkId]);
+  db.prepare('UPDATE doc_mount_file_links SET chunkCount = ? WHERE id = ?').run(chunkCount, linkId);
+  return dropped;
 }

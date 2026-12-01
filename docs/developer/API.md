@@ -5984,7 +5984,7 @@ Read a single file's content. This is the canonical per-file read for the CLI an
 
 #### `PUT /api/v1/mount-points/[id]/files/[...path]`
 
-Write (create or overwrite) a single file. Routes through the canonical ingest pipeline (`storeMountFile`): native text lands in `doc_mount_documents`, binary in `doc_mount_blobs` (with image→WebP transcode and PDF/DOCX text extraction) on database mounts, or on disk for filesystem mounts.
+Write a single file. An existing file is **not** replaced unless `force` is `true`: the write answers `409 DEST_EXISTS` and the original is untouched. The check applies to the path the file is finally stored at, so on a database-backed store a bitmap sent as `pic.png` (stored as `pic.webp`) is refused when `pic.webp` already exists. With `expected_mtime` and no `force`, an existing file is still refused; send both to replace a file you opened and keep the conflict check. Routes through the canonical ingest pipeline (`storeMountFile`): native text lands in `doc_mount_documents`, binary in `doc_mount_blobs` (with image→WebP transcode and PDF/DOCX text extraction) on database mounts, or on disk for filesystem mounts.
 
 **Request Body** (JSON):
 
@@ -5994,7 +5994,7 @@ Write (create or overwrite) a single file. Routes through the canonical ingest p
 
 `encoding` is `utf-8` or `base64` (base64 lets you write any binary file as JSON). `expected_mtime` enables optimistic concurrency — a mismatch returns `409 Conflict` (code `CONFLICT`) so an editor can prompt to reload. Alternatively send `multipart/form-data` with a `file` field (plus optional `expected_mtime`/`force`) for large binaries.
 
-**Response**: `200 OK` — `{ mountPointId, relativePath, kind, fileType, sha256, sizeBytes, mimeType, mtime }`.
+**Response**: `200 OK` — `{ mountPointId, relativePath, kind, fileType, sha256, sizeBytes, mimeType, mtime }`. `relativePath` and `sha256` describe what was **stored**, which differs from what was sent when a database-backed store converted a bitmap to WebP. `PUT`, `PATCH` and `DELETE` on this route take no actions: any `?action=` is a `400` and nothing is written.
 
 #### `DELETE /api/v1/mount-points/[id]/files/[...path]`
 
@@ -6002,7 +6002,7 @@ Delete a single file. `200 OK` with `{ deleted, mountPointId, path }`, or `404` 
 
 #### `PATCH /api/v1/mount-points/[id]/files/[...path]`
 
-Update file metadata: `rename` (same-mount move) and/or `description` (binary blobs only).
+Update file metadata: `rename` (same-mount move) and/or `description` (binary blobs only; at most 10,000 characters).
 
 **Request Body** (at least one field required):
 
@@ -6022,7 +6022,7 @@ Create a folder inside a mount point. The path is normalised and validated to pr
 }
 ```
 
-**Response**: `200 OK` — `{ success: true, path: "notes/2026" }`.
+**Response**: `200 OK` — `{ success: true, path: "notes/2026" }`. Takes no actions: any `?action=` is a `400`.
 
 #### `GET /api/v1/mount-points/[id]/blobs`
 
@@ -6042,7 +6042,7 @@ Upload a blob via `multipart/form-data`. Thin adapter over the canonical `storeM
 - `path` (required) — relative path inside the mount point
 - `description` (optional)
 
-**Response**: `201 Created` — `{ blob: {...} }`.
+**Response**: `201 Created` — `{ blob: {...} }`. Takes no actions: any `?action=` is a `400` and nothing is uploaded.
 
 #### `GET /api/v1/mount-points/[id]/blobs/[...path]`
 
@@ -6055,7 +6055,7 @@ Response headers include `Content-Type`, `Content-Length`, `Cache-Control: priva
 
 #### `PATCH /api/v1/mount-points/[id]/blobs/[...path]`
 
-Update the blob's `description`.
+Update the blob's `description`. Same rules as `PATCH .../files/[...path]`: `description` is required and must be a string of at most 10,000 characters, and a missing or non-string field or a malformed JSON body is a `400` that leaves the caption alone. `404` when no blob sits at the path. A malformed percent-encoded path is a `400` on every `/blobs/[...path]` method. Takes no actions.
 
 **Request Body**:
 
@@ -6067,14 +6067,14 @@ Update the blob's `description`.
 
 #### `DELETE /api/v1/mount-points/[id]/blobs/[...path]`
 
-Delete the blob. If no blob is found at that path, the endpoint falls back to deleting the matching text document (and its chunks and `doc_mount_files` row).
+Delete the blob. The store is loaded first (`404` for an unknown one) and its real storage kind decides where the delete looks. If no blob is found at that path, the endpoint falls back to deleting the matching text document (and its chunks and `doc_mount_files` row).
 
 #### File & folder operations (action dispatch)
 
 Cross-mount and folder operations live on the `[id]` action-dispatch route (they take a destination mount or are mount-scoped, so they don't fit a single item path). All share the error-code → HTTP mapping in `lib/mount-index/file-op-status.ts` (404 not-found, 409 `DEST_EXISTS`/`CONFLICT`/`NOT_EMPTY`, 400 `INVALID_PATH`/`UNSUPPORTED`, 500 `VERIFY_FAILED`).
 
 - `POST /api/v1/mount-points/[id]?action=write-file` — multipart `file`/`path`/`force` write (legacy; prefer `PUT .../files/[...path]`). Returns `{ sha256, sizeBytes, destPath, mountPointId }` describing what was **stored**. A database-backed store takes the bytes through `storeMountFile`, the same pipeline as an upload, so a bitmap image comes back with a `.webp` `destPath` and the WebP's `sha256`, and the write is refused (`409 DEST_EXISTS`) when a file already holds that stored path and `force` is not set.
-- `POST /api/v1/mount-points/[id]?action=delete-file` — JSON `{ path }`.
+- `POST /api/v1/mount-points/[id]?action=delete-file` — JSON `{ path }`. `200 { deleted: true, mountPointId, path }`, or `404` when nothing is at the path (the same answer as `DELETE .../files/[...path]`).
 - `POST /api/v1/mount-points/[id]?action=move-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Moves within a store or between two; never overwrites. Returns `{ strategy, sourceSha256, destSha256, sizeBytes, sourcePath, destPath, sourceMountPointId, destMountPointId }`, where `destPath` and `destSha256` describe what the destination holds. By storage:
   - database → database (`db-link`): the link row is re-pointed (`docMountFileLinks.moveLink`); its chunks, embeddings, caption and hard-link group go with it.
   - folder → folder (`rename`, or `byte-copy` across devices, verified before the original is removed): the index entry is re-pointed the same way, so nothing is re-embedded.

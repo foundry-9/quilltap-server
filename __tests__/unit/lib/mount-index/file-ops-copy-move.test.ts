@@ -39,10 +39,10 @@ jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   getChunksForMountPoints: jest.fn(),
 }));
 
+// Text is its own text; a PDF or DOCX yields none here.
 jest.mock('@/lib/mount-index/converters', () => ({
-  convertToPlainText: jest.fn(async (absolutePath: string) =>
-    (jest.requireActual('fs') as typeof import('fs')).readFileSync(absolutePath, 'utf-8')),
-  convertBufferToPlainText: jest.fn(async () => ''),
+  convertBufferToPlainText: jest.fn(async (bytes: Buffer, fileType: string) =>
+    fileType === 'pdf' || fileType === 'docx' ? '' : bytes.toString('utf-8')),
 }));
 
 // The chunking pass and the embedding queue are observed, not run.
@@ -378,12 +378,20 @@ describe('a move inside one store', () => {
     });
   });
 
-  it('leaves them alone for a move to another store, which a path alone cannot describe', async () => {
+  it('takes them along on a move to another store, re-addressed to that store (#399)', async () => {
     await writeDoc(DB_A, 'draft.md', 'words');
 
-    await moveFile({ sourceMountPointId: DB_A, sourcePath: 'draft.md', destMountPointId: DB_B, destPath: 'draft.md' });
+    await moveFile({ sourceMountPointId: DB_A, sourcePath: 'draft.md', destMountPointId: DB_B, destPath: 'drafts/draft.md' });
 
-    expect(sweepChatDocumentsAfterMove).not.toHaveBeenCalled();
+    // Found by the store the file left, re-addressed to the one it reached.
+    expect(sweepChatDocumentsAfterMove).toHaveBeenCalledWith({
+      scope: 'document_store',
+      mountPoint: 'Lore',
+      mountPointId: DB_A,
+      oldFilePath: 'draft.md',
+      newFilePath: 'drafts/draft.md',
+      newMountPointId: DB_B,
+    });
   });
 });
 

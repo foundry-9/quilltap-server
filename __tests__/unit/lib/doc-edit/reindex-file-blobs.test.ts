@@ -75,9 +75,7 @@ interface Repos {
     update: jest.Mock;
   };
   docMountChunks: {
-    deleteByFileId: jest.Mock;
-    deleteByLinkId: jest.Mock;
-    bulkInsert: jest.Mock;
+    replaceForLink: jest.Mock;
   };
 }
 
@@ -116,9 +114,7 @@ function createRepos(): Repos {
       update: jest.fn().mockResolvedValue(undefined),
     },
     docMountChunks: {
-      deleteByFileId: jest.fn().mockResolvedValue(undefined),
-      deleteByLinkId: jest.fn().mockResolvedValue(undefined),
-      bulkInsert: jest.fn().mockResolvedValue(undefined),
+      replaceForLink: jest.fn().mockResolvedValue(undefined),
     },
   };
 }
@@ -154,7 +150,6 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
     expect(repos.docMountFileLinks.linkFilesystemFile).not.toHaveBeenCalled();
 
     // Chunk metadata is refreshed on the existing link in place.
-    expect(repos.docMountChunks.deleteByLinkId).toHaveBeenCalledWith(EXISTING_LINK_ID);
     expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
       EXISTING_LINK_ID,
       expect.objectContaining({
@@ -165,15 +160,12 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
       })
     );
 
-    // Chunks were written for the extracted text, keyed by the existing link id.
-    expect(repos.docMountChunks.bulkInsert).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({
-          mountPointId: MOUNT_ID,
-          linkId: EXISTING_LINK_ID,
-          content: 'Hello chunk',
-        }),
-      ])
+    // Chunks were written for the extracted text, keyed by the existing link
+    // id, replacing the old ones in one call.
+    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith(
+      EXISTING_LINK_ID,
+      MOUNT_ID,
+      [expect.objectContaining({ content: 'Hello chunk' })],
     );
   });
 
@@ -193,7 +185,10 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
 
     expect(repos.docMountFileLinks.linkFilesystemFile).not.toHaveBeenCalled();
     expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
-    expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
+    // No chunks are written for it; any it had are retired.
+    for (const [, , chunks] of repos.docMountChunks.replaceForLink.mock.calls) {
+      expect(chunks).toEqual([]);
+    }
   });
 
   it('retires the chunks of a PDF that has lost its extracted text', async () => {
@@ -215,9 +210,9 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
 
     await reindexSingleFile(MOUNT_ID, 'docs/report.pdf', '');
 
-    expect(repos.docMountChunks.deleteByLinkId).toHaveBeenCalledWith(EXISTING_LINK_ID);
-    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(EXISTING_LINK_ID, { chunkCount: 0 });
-    expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
+    // Dropped, and the link's count zeroed with them, in one call.
+    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith(EXISTING_LINK_ID, MOUNT_ID, []);
+    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledTimes(1);
   });
 
   it('retires the chunks of a file on disk that has been emptied', async () => {
@@ -235,10 +230,14 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
 
       await reindexSingleFile(MOUNT_ID, 'draft.md', abs);
 
-      expect(repos.docMountChunks.deleteByLinkId).toHaveBeenCalledWith(EXISTING_LINK_ID);
-      expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(EXISTING_LINK_ID, { chunkCount: 0 });
-      expect(repos.docMountFileLinks.linkFilesystemFile).not.toHaveBeenCalled();
-      expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
+      // The scanner's pass: the chunks go first, then the new bytes are
+      // recorded, so the next scan sees the file as unchanged.
+      expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith(EXISTING_LINK_ID, MOUNT_ID, []);
+      expect(repos.docMountFileLinks.linkFilesystemFile).toHaveBeenCalledWith(
+        expect.objectContaining({ relativePath: 'draft.md', plainTextLength: 0, chunkCount: 0 }),
+      );
+      expect(repos.docMountChunks.replaceForLink.mock.invocationCallOrder[0])
+        .toBeLessThan(repos.docMountFileLinks.linkFilesystemFile.mock.invocationCallOrder[0]);
     } finally {
       await fsp.rm(dir, { recursive: true, force: true });
     }
@@ -261,7 +260,7 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
 
     expect(repos.docMountFileLinks.linkFilesystemFile).not.toHaveBeenCalled();
     expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
-    expect(repos.docMountChunks.bulkInsert).not.toHaveBeenCalled();
+    expect(repos.docMountChunks.replaceForLink).not.toHaveBeenCalled();
   });
 
   it('prefers doc_mount_documents over blob when both exist', async () => {

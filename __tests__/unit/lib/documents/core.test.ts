@@ -520,6 +520,29 @@ describe('sweepChatDocumentsAfterMove', () => {
     expect(mockUpdateChatDocument).toHaveBeenCalledWith('r-name', { filePath: 'Ledgers/a.md', displayTitle: 'a.md' })
   })
 
+  it('re-addresses every swept row to the store a file moved into (#399)', async () => {
+    await expect(sweepChatDocumentsAfterMove({
+      scope: 'document_store',
+      mountPoint: 'Project Files: P',
+      mountPointId: 'mp-proj',
+      oldFilePath: 'a.md',
+      newFilePath: 'Ledgers/a.md',
+      newMountPointId: 'mp-shelf',
+    })).resolves.toBe(3)
+
+    // The same rows a move inside the store would sweep — found by the store
+    // the file left — each now naming the store and path it reached.
+    expect(updatedIds()).toEqual(['r-case', 'r-name', 'r-project'])
+    for (const id of ['r-case', 'r-name', 'r-project']) {
+      expect(mockUpdateChatDocument).toHaveBeenCalledWith(id, {
+        filePath: 'Ledgers/a.md',
+        displayTitle: 'a.md',
+        scope: 'document_store',
+        mountPoint: 'mp-shelf',
+      })
+    }
+  })
+
   it('follows a row that records the store by id, or by a name the store has since given up', async () => {
     mockFindByFilePath.mockResolvedValue([
       { id: 'r-id', chatId: 'chat-other', scope: 'document_store', mountPoint: 'mp-proj', filePath: 'a.md' },

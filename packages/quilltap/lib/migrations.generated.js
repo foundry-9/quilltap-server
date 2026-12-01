@@ -1043,5 +1043,9 @@ module.exports = [
   {
     "id": "collapse-duplicate-chat-documents-v1",
     "description": "Chat documents: one row per document per chat, the store compared through COALESCE (#414)"
+  },
+  {
+    "id": "add-files-mount-link-id-v1",
+    "description": "Files: the document-store link a mount-blob row's write created (#401)"
   }
 ];

@@ -379,6 +379,7 @@ async function uploadFileToProject(
     storedMimeType,
     sizeBytes: storedSize,
     sha256: storedSha256,
+    linkId: mountLinkId,
   } = await writeLibraryFileBytes({
     filename,
     content: buffer,
@@ -427,6 +428,7 @@ async function uploadFileToProject(
     projectId: fileProjectId,
     folderPath: fileFolderPath,
     storageKey,
+    mountLinkId,
   }, { id: fileId });
 
   // Fire-and-forget vision-describe for image uploads. The describe call

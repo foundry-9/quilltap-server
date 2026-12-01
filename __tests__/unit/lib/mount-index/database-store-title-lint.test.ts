@@ -38,8 +38,9 @@ const linkDocumentContent = jest.fn(async () => {
 const deleteWithGC = jest.fn(async () => {
   order.push('delete');
 });
-const updateLink = jest.fn(async () => {
+const moveLink = jest.fn(async () => {
   order.push('move');
+  return null;
 });
 
 beforeEach(() => {
@@ -55,9 +56,11 @@ beforeEach(() => {
     },
     docMountFileLinks: {
       linkDocumentContent,
-      findByMountPointAndPath: jest.fn(async () => ({ id: 'link-1', fileId: 'file-1', fileType: 'json' })),
+      // A file everywhere but the move's destination, which must be free.
+      findByMountPointAndPath: jest.fn(async (_mp: string, path: string) =>
+        (path.startsWith('Attic/') ? null : { id: 'link-1', fileId: 'file-1', fileType: 'json' })),
       deleteWithGC,
-      update: updateLink,
+      moveLink,
     },
     docMountFiles: { update: jest.fn() },
   });

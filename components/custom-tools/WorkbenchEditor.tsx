@@ -281,10 +281,13 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
 
   const putFile = async (mountPointId: string, path: string, content: string, opts: { expectedMtime?: number | null; force?: boolean }) => {
     const body: Record<string, unknown> = { content }
-    if (opts.expectedMtime !== null && opts.expectedMtime !== undefined && !opts.force) {
-      body.expected_mtime = opts.expectedMtime
-    }
-    if (opts.force) body.force = true
+    // The server refuses to replace an existing file unless `force` is sent. A
+    // save over the file we opened carries its mtime and still gets the
+    // conflict check; sending `force` alongside it only acknowledges the
+    // replacement.
+    const hasMtime = opts.expectedMtime !== null && opts.expectedMtime !== undefined && !opts.force
+    if (hasMtime) body.expected_mtime = opts.expectedMtime
+    if (opts.force || hasMtime) body.force = true
     return apiFetch<{ mtime: number }>(buildMountFileItemUrl(mountPointId, path), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

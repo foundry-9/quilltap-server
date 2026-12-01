@@ -20,7 +20,7 @@ import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
-import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
   emitDocumentDeleted,
   emitDocumentMoved,
@@ -354,6 +354,168 @@ export async function deleteDatabaseDocumentIfExists(
 // MOVE / RENAME
 // ============================================================================
 
+/** A file in a database-backed store: the store and the path inside it. */
+export interface DatabaseFileLocation {
+  mountPointId: string;
+  relativePath: string;
+}
+
+/** A file found at a location, with its document when it is one. */
+interface FoundDatabaseFile {
+  link: DocMountFileLinkWithContent;
+  document: { content: string } | null;
+}
+
+async function findDatabaseFile(mountPointId: string, rel: string): Promise<FoundDatabaseFile | null> {
+  const repos = getRepositories();
+  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rel);
+  if (!link) return null;
+  const document = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, rel);
+  return { link, document: document ? { content: document.content } : null };
+}
+
+/**
+ * The name a file may take in a database-backed store. A document is text the
+ * store holds as a string, so only a text name fits it: `notes.md` renamed to
+ * `notes.png` would keep a text document under an image name, which the
+ * document tools refuse. A blob whose name is not a text name holds bytes
+ * that are not a text document, and a text name would have the store read
+ * those bytes as one, so that is refused as well. An uploaded text file kept
+ * as a blob may take any name.
+ */
+function assertNameSuitsContent(file: FoundDatabaseFile, fromRel: string, toRel: string): void {
+  if (file.document && !detectNativeText(toRel)) {
+    throw new DatabaseStoreError(
+      `Target path has unsupported extension: ${path.extname(toRel) || '(none)'}. A text document keeps a text name (.md, .markdown, .txt, .json, .jsonl, .ndjson).`,
+      'UNSUPPORTED'
+    );
+  }
+  if (!file.document && !detectNativeText(fromRel) && detectNativeText(toRel)) {
+    throw new DatabaseStoreError(
+      `Target path has unsupported extension: ${path.extname(toRel)}. ${fromRel} is not a text document and cannot take a text document's name.`,
+      'UNSUPPORTED'
+    );
+  }
+}
+
+/**
+ * What the Inventory title lint is shown of a file arriving at `toRel`: its
+ * text. Read only when the lint will look (an `Inventory/*.json` or
+ * `Tools/*.tool.json` path), from the document, or from an uploaded blob's
+ * bytes.
+ */
+async function arrivingContent(file: FoundDatabaseFile): Promise<string> {
+  if (file.document) return file.document.content;
+  const bytes = await getRepositories().docMountBlobs.readDataByFileId(file.link.fileId);
+  return bytes ? bytes.toString('utf-8') : '';
+}
+
+/**
+ * Lint a file arriving at a path in another store (a copy, a link, the far
+ * end of a cross-store move). Nothing to lint off the lint's paths.
+ */
+async function lintArrival(file: FoundDatabaseFile, to: DatabaseFileLocation): Promise<() => void> {
+  if (!isTitleLintPath(to.relativePath) || inventoryWritesAreLinted()) return () => undefined;
+  return lintInventoryChange({
+    kind: 'write',
+    mountPointId: to.mountPointId,
+    relativePath: to.relativePath,
+    content: await arrivingContent(file),
+  });
+}
+
+/** The folder a destination path sits in, made if it is not there. */
+async function destinationFolderId(mountPointId: string, rel: string): Promise<string | null> {
+  const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
+  const dir = path.dirname(rel);
+  return dir !== '.' ? ensureFolderPath(mountPointId, dir) : null;
+}
+
+/**
+ * Move or rename a file (a document or an uploaded blob) inside a
+ * database-backed store or into another one. The one move for database
+ * stores: `moveDatabaseDocument` (the document core, scenarios, summaries) and
+ * the store browser's and CLI's moves (`file-ops.ts`) both come here.
+ *
+ * - The new name must suit the content (`assertNameSuitsContent`).
+ * - The destination must be free; a case-only rename in one store is allowed
+ *   ("case-only" is the store's NOCASE rule, `sameStorePath`: `Café.md →
+ *   CAFÉ.md` is two rows to the store, so it takes the conflict check, #224).
+ * - The Inventory title lint sees it: a move inside a store as a move, one
+ *   between stores as the file leaving one store and arriving in the other.
+ * - The link moves whole (`moveLink`): its id, caption, extracted text and
+ *   chunks go with it. The type the file reports follows its new name
+ *   (`locationFileType`); nothing shared with other copies of the bytes is
+ *   rewritten (#398).
+ */
+export async function moveDatabaseFile(
+  from: DatabaseFileLocation,
+  to: DatabaseFileLocation,
+): Promise<DocMountFileLinkWithContent | null> {
+  const repos = getRepositories();
+  const fromRel = normaliseRelativePath(from.relativePath);
+  const toRel = normaliseRelativePath(to.relativePath);
+  if (!toRel) {
+    throw new DatabaseStoreError('A file cannot be moved onto the root of a store', 'INVALID');
+  }
+  const sameStore = from.mountPointId === to.mountPointId;
+
+  const file = await findDatabaseFile(from.mountPointId, fromRel);
+  if (!file) {
+    throw new DatabaseStoreError(`Source file not found: ${fromRel}`, 'NOT_FOUND');
+  }
+  assertNameSuitsContent(file, fromRel, toRel);
+
+  const caseOnlyRename = sameStore && fromRel !== toRel && sameStorePath(fromRel, toRel);
+  if (caseOnlyRename) {
+    logger.debug('Case-only rename in a database store; skipping the conflict probe', {
+      mountPointId: from.mountPointId, fromRelativePath: fromRel, toRelativePath: toRel,
+    });
+  } else if (await repos.docMountFileLinks.findByMountPointAndPath(to.mountPointId, toRel)) {
+    throw new DatabaseStoreError(`Target already exists: ${toRel}`, 'CONFLICT');
+  }
+
+  let afterLint: () => void;
+  if (sameStore) {
+    afterLint = await lintInventoryChange({ kind: 'move', mountPointId: from.mountPointId, fromPath: fromRel, toPath: toRel });
+  } else {
+    // Both halves are linted before either lands; a refusal from the second
+    // leaves nothing done.
+    const leaving = await lintInventoryChange({ kind: 'delete', mountPointId: from.mountPointId, relativePath: fromRel });
+    const arriving = await lintArrival(file, { mountPointId: to.mountPointId, relativePath: toRel });
+    afterLint = () => { leaving(); arriving(); };
+  }
+
+  const folderId = await destinationFolderId(to.mountPointId, toRel);
+  const moved = await repos.docMountFileLinks.moveLink(file.link.id, {
+    mountPointId: to.mountPointId,
+    relativePath: toRel,
+    fileName: path.basename(toRel),
+    folderId,
+  });
+
+  if (sameStore) {
+    emitDocumentMoved({ mountPointId: from.mountPointId, fromRelativePath: fromRel, toRelativePath: toRel });
+  } else {
+    emitDocumentDeleted({ mountPointId: from.mountPointId, relativePath: fromRel });
+    emitDocumentWritten({ mountPointId: to.mountPointId, relativePath: toRel });
+  }
+  afterLint();
+  logger.debug('Moved a file in a database-backed store', {
+    linkId: file.link.id,
+    fromMountPointId: from.mountPointId,
+    fromRelativePath: fromRel,
+    toMountPointId: to.mountPointId,
+    toRelativePath: toRel,
+    document: !!file.document,
+  });
+  return moved;
+}
+
+/**
+ * Move a document within one database-backed store: {@link moveDatabaseFile}
+ * for a path that must hold a document (`NOT_FOUND` otherwise).
+ */
 export async function moveDatabaseDocument(
   mountPointId: string,
   fromRelativePath: string,
@@ -361,7 +523,6 @@ export async function moveDatabaseDocument(
 ): Promise<void> {
   const repos = getRepositories();
   const fromRel = normaliseRelativePath(fromRelativePath);
-  const toRel = normaliseRelativePath(toRelativePath);
 
   const existing = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, fromRel);
   if (!existing) {
@@ -370,58 +531,73 @@ export async function moveDatabaseDocument(
       'NOT_FOUND'
     );
   }
-  const fileType = detectNativeText(toRel);
-  if (!fileType) {
-    throw new DatabaseStoreError(
-      `Target path has unsupported extension: ${path.extname(toRel)}`,
-      'UNSUPPORTED'
-    );
+  await moveDatabaseFile(
+    { mountPointId, relativePath: fromRel },
+    { mountPointId, relativePath: toRelativePath },
+  );
+}
+
+/**
+ * Copy a file (a document or an uploaded blob) to another path in a
+ * database-backed store, or into another one: a second link on the same
+ * content row (`addLinkAt`), carrying the source's caption, extracted text
+ * and policy flags. With `bindGroup` it is a hard link instead
+ * (`bindLinkGroup`): a write through either path then changes both. The new
+ * name must suit the content and the destination must be free, as for a
+ * move, and the Inventory title lint sees the file arrive. The copy is
+ * chunked before this returns, so search finds it at once.
+ *
+ * @returns the new link's id
+ */
+export async function copyDatabaseFile(
+  from: DatabaseFileLocation,
+  to: DatabaseFileLocation,
+  opts: { bindGroup: boolean },
+): Promise<string> {
+  const repos = getRepositories();
+  const fromRel = normaliseRelativePath(from.relativePath);
+  const toRel = normaliseRelativePath(to.relativePath);
+
+  const file = await findDatabaseFile(from.mountPointId, fromRel);
+  if (!file) {
+    throw new DatabaseStoreError(`Source file not found: ${fromRel}`, 'NOT_FOUND');
   }
-  // Case-only rename of the same document (notes.md → Notes.md) is allowed —
-  // the case-insensitive lookup would otherwise find the source itself and
-  // report a bogus conflict. "Case-only" is the store's NOCASE rule (ASCII
-  // only, `sameStorePath`): `Café.md → CAFÉ.md` is two rows to the store, so
-  // it takes the ordinary conflict check (#224).
-  const caseOnlyRename = fromRel !== toRel && sameStorePath(fromRel, toRel);
-  if (caseOnlyRename) {
-    logger.debug('Case-only rename of a database document; skipping the conflict probe', {
-      mountPointId, fromRelativePath: fromRel, toRelativePath: toRel,
-    });
-  } else {
-    const conflict = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, toRel);
-    if (conflict) {
-      throw new DatabaseStoreError(
-        `Target already exists: ${toRel}`,
-        'CONFLICT'
-      );
-    }
-  }
-
-  const afterLint = await lintInventoryChange({ kind: 'move', mountPointId, fromPath: fromRel, toPath: toRel });
-
-  // Ensure destination folder exists and get its ID
-  const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
-  const destFolderPath = path.dirname(toRel);
-  const destFolderId = destFolderPath !== '.' ? await ensureFolderPath(mountPointId, destFolderPath) : null;
-
-  // Move = update the link row at the source path. fileType lives on the
-  // content row so it doesn't move with the rename, but the fileType
-  // detected from the new path may differ; we update the file row's
-  // fileType when it changed.
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, fromRel);
-  if (link) {
-    await repos.docMountFileLinks.update(link.id, {
-      relativePath: toRel,
-      fileName: path.basename(toRel),
-      folderId: destFolderId,
-    });
-    if (link.fileType !== fileType) {
-      await repos.docMountFiles.update(link.fileId, { fileType });
-    }
+  assertNameSuitsContent(file, fromRel, toRel);
+  if (await repos.docMountFileLinks.findByMountPointAndPath(to.mountPointId, toRel)) {
+    throw new DatabaseStoreError(`Target already exists: ${toRel}`, 'CONFLICT');
   }
 
-  emitDocumentMoved({ mountPointId, fromRelativePath: fromRel, toRelativePath: toRel });
+  const afterLint = await lintArrival(file, { mountPointId: to.mountPointId, relativePath: toRel });
+
+  const folderId = await destinationFolderId(to.mountPointId, toRel);
+  const linkId = await repos.docMountFileLinks.addLinkAt(file.link.id, {
+    mountPointId: to.mountPointId,
+    relativePath: toRel,
+    fileName: path.basename(toRel),
+    folderId,
+  });
+  if (!linkId) {
+    throw new DatabaseStoreError(`Source file disappeared: ${fromRel}`, 'NOT_FOUND');
+  }
+  if (opts.bindGroup) {
+    await repos.docMountFileLinks.bindLinkGroup(file.link.id, linkId);
+  }
+
+  // Chunks are per link, and the new link has none: without this the file was
+  // missing from search at its new address until the next start-up rescan.
+  await reindexAfterDatabaseWrite(to.mountPointId, toRel);
+  emitDocumentWritten({ mountPointId: to.mountPointId, relativePath: toRel });
   afterLint();
+  logger.debug('Copied a file in a database-backed store', {
+    sourceLinkId: file.link.id,
+    linkId,
+    fromMountPointId: from.mountPointId,
+    fromRelativePath: fromRel,
+    toMountPointId: to.mountPointId,
+    toRelativePath: toRel,
+    bindGroup: opts.bindGroup,
+  });
+  return linkId;
 }
 
 // ============================================================================
