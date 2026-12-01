@@ -10,6 +10,10 @@
 - `prismjs` is now a direct dependency. `components/code-editor/` imports it, but it was only installed as a dependency of `@lexical/code-prism`.
 - `knip.json`: added the CLI theme-engine entry (`lib/themes/cli/index.ts`, `logger.ts`) and `scripts/theme-probe/run.ts` as entry points; ignored `@quilltap/plugin-utils` (Jest maps it to `packages/plugin-utils/src`) and `playwright-core` (the theme probe loads it from outside the repo). Details in `docs/developer/DEAD-CODE-REPORT.md`.
 
+#### Release checklist 13: CLI docs
+
+- CLI changes since `rel/4.14.1` added no commands or flags; the completion scripts and `--help` text were already current (completion-coverage test passes). `packages/quilltap/README.md` now documents three behavior changes it missed: `instances remove` clears the default when it removes the default instance, `migrations` in an npm-installed CLI reads the list bundled with its release, and `file-verify` reports nothing as evicted off macOS (says so, and adds `detectionSupported` to `--json`).
+
 #### Test: filesystem boundary grep-test
 
 - Added `__tests__/unit/lib/fs-boundary-chokepoint.test.ts`, a ratchet that fails when a module in `lib/`, `app/` or `packages/` (CLI excepted) imports `fs` without being on its allowlist of 83 provider and disk-infrastructure files, or when an allowlisted file stops importing it. Release checklist item 1 audit since `rel/4.14.1` found no violations. Rule recorded in `docs/developer/rules/platform.md`.
