@@ -32,6 +32,14 @@
 - Release checklist item 10. All 15 bundled plugins now require `@quilltap/plugin-types` `^2.14.0`; the 14 that use plugin-utils require `@quilltap/plugin-utils` `^3.0.1`. Each got a patch bump (`package.json` and `manifest.json`) and was rebuilt, so the bundles read host services through `readHostServices()`. No behavior change: the globalThis keys are the same.
 - Fresh installs also picked up in-range SDK updates: `openai` 7.65.0 → 7.66.0 (openai, grok, z-ai, deepseek, nanogpt, openai-compatible) and `@openrouter/sdk` 1.5.147 → 1.5.151 (openrouter).
 
+#### Release checklist 3: fresh-instance dogfood fixes
+
+A full first-run pass on a new instance (NanoGPT for chat, embeddings and images) found these:
+
+- **A character with no wardrobe was described as naked.** The operator's own character starts with no wardrobe. Every new chat gave it empty outfit slots, and the scene-state tracker described empty slots as "completely naked and unadorned". It passed that to the cheap LLM as the clothing baseline, and the characters reacted to it. `describeEquippedOutfitTitleOnly` (`lib/wardrobe/resolve-equipped.ts`) now returns nothing when nothing is worn and the character has nothing it could wear. The scene-state prompt (`lib/memory/cheap-llm-tasks/image-scene-tasks.ts`) then says the clothing is unspecified and should be taken from the narrative. A character with a wardrobe that has been undressed is still described as naked. Chats that already have the old scene state keep it until the next scene update. Test: `__tests__/unit/lib/wardrobe/describe-equipped-title-only.test.ts`.
+- **Tasks Queue undercounted Active Jobs.** It counted the job list, and each status in that list stops at 100 rows, so the first-run embedding backlog read 104 when 177 were waiting. `handleTasksQueue` (`lib/system-tools/tasks-queue.ts`) now adds up the status counts. Test: `tasks-queue-claim-order.test.ts`.
+- **Help:** `help/setup-wizard.md` now says that picking an image provider does not turn on story backgrounds, and gives the setting that does.
+
 #### Release checklist 5: API standard
 
 - Every API route is under `/api/v1/` except the three sanctioned ones (`/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`). All new and changed routes since 4.14.1 use the context middleware and `?action=` dispatch. The two memory-extraction actions in `app/api/v1/chats/[id]/actions/memories.ts` now answer through `successResponse` instead of a hand-built `NextResponse.json`.

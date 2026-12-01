@@ -801,7 +801,7 @@ export async function updateSceneState(
         : ''
       return `${char.characterName} (ID: ${char.characterId}):
   - Appearance: ${char.physicalDescription}${form}
-  - Clothing: ${char.clothingDescription}${char.scenario ? `\n  - Scenario context: ${char.scenario}` : ''}`
+  - Clothing: ${char.clothingDescription || '_unspecified_ (no wardrobe on record; take it from the narrative, never assume naked)'}${char.scenario ? `\n  - Scenario context: ${char.scenario}` : ''}`
     })
     .join('\n\n')
 

@@ -6,7 +6,9 @@
  * oldest), then jobs not yet claimable by when they are scheduled.
  */
 
-import { sortInClaimOrder } from '@/lib/system-tools/tasks-queue';
+import { handleTasksQueue, sortInClaimOrder } from '@/lib/system-tools/tasks-queue';
+import type { NextRequest } from 'next/server';
+import type { RequestContext } from '@/lib/api/middleware';
 import type { BackgroundJob } from '@/lib/schemas/types';
 
 jest.mock('@/lib/logger', () => {
@@ -36,6 +38,7 @@ function job(id: string, overrides: Partial<BackgroundJob>): BackgroundJob {
     priority: 200,
     scheduledAt: '2026-06-01T11:00:00.000Z',
     createdAt: '2026-06-01T11:00:00.000Z',
+    payload: {},
     ...overrides,
   } as BackgroundJob;
 }
@@ -67,4 +70,31 @@ it('lists running jobs, then claimable jobs by lane and age, then the rest by sc
     'backoff',
     'held',
   ]);
+});
+
+// The Active Jobs tile counts from the queue stats, not from the job list,
+// which is capped at 100 rows per status. A fresh instance's first embedding
+// reindex queues ~180 jobs; the tile read 104 while the row below it said 177.
+it('counts every active job in activeTotal, not just the capped list', async () => {
+  const pending = Array.from({ length: 100 }, (_, i) => job(`p${i}`, { userId: 'u1' }));
+  const processing = Array.from({ length: 4 }, (_, i) => job(`r${i}`, { status: 'PROCESSING', userId: 'u1' }));
+  const failed = [
+    job('retryable', { status: 'FAILED', attempts: 1, maxAttempts: 3 }),
+    job('spent', { status: 'FAILED', attempts: 3, maxAttempts: 3 }),
+  ];
+  const byStatus: Record<string, BackgroundJob[]> = { PENDING: pending, PROCESSING: processing, FAILED: failed, PAUSED: [] };
+  const repos = {
+    backgroundJobs: {
+      getStats: jest.fn().mockResolvedValue({ pending: 173, processing: 4, completed: 263, failed: 2, dead: 0, paused: 1 }),
+      findByUserId: jest.fn(async (_u: string, status: string) => byStatus[status] ?? []),
+    },
+    characters: { findById: jest.fn() },
+  };
+  const context = { user: { id: 'u1' }, repos } as unknown as RequestContext;
+
+  const response = await handleTasksQueue({} as NextRequest, context);
+  const body = await response.json();
+
+  // 173 pending + 4 processing + 1 paused + 1 retryable failure
+  expect(body.stats.activeTotal).toBe(179);
 });

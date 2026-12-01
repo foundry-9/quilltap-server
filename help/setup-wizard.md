@@ -88,7 +88,7 @@ The last step shows a summary table of the chat model, background model, embeddi
 2. Click **Save & Complete**. Quilltap creates or updates all the profiles together.
 3. Click **Continue to Quilltap**.
 
-Some things are not tested. Built-in (TF-IDF) has nothing to connect to. Image generation is left untested because a test would create, and charge you for, a real picture. Try the Lantern after you finish.
+Some things are not tested. Built-in (TF-IDF) has nothing to connect to. Image generation is left untested because a test would create, and charge you for, a real picture. Try the Lantern after you finish. Choosing an image provider here does not turn on story backgrounds (the pictures behind your chats). That feature starts switched off; turn it on in **Settings → Images → Story Backgrounds**. See [Story Backgrounds](story-backgrounds.md).
 
 The saved profiles get automatic names, such as "Anthropic - model-name". The chat profile becomes your default. The cheap profile, if you chose Manual, gets a name starting "Cheap -".
 

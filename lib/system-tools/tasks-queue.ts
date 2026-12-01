@@ -208,7 +208,14 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         completed: stats.completed,
         dead: stats.dead,
         paused: stats.paused,
-        activeTotal: activeJobs.length,
+        // From the counts, not the job list: each status list is capped at
+        // 100 rows, so a backlog (the first-run embedding reindex) would
+        // otherwise read as 104 active while 177 are pending.
+        activeTotal:
+          stats.pending +
+          stats.processing +
+          stats.paused +
+          failedJobs.filter((j: BackgroundJob) => j.attempts < j.maxAttempts).length,
       },
       jobs: jobDetails,
       totalEstimatedTokens,
