@@ -4,6 +4,11 @@
 
 ### 4.15-dev
 
+#### Release checklist 8: theme classes on new controls
+
+- Four inputs added since 4.14.1 colored themselves with raw `accent-[var(--color-primary)]`. They now use the token-driven `qt-checkbox` / `qt-radio` hooks, so themes control their fill, border, size and focus ring: `components/characters/CanDrawDiagramsToggle.tsx`, `components/wardrobe/CanChooseOutfitToggle.tsx`, `components/wardrobe/outfit-selector.tsx` (radio), `components/chat/MergeConversationModal.tsx`.
+- The bordered segmented groups in Pascal's Workbench (`WorkbenchEditor.tsx`, `BuilderForm.tsx`, `GateSection.tsx`, `ProvingBench.tsx`) now name `qt-border-default` instead of relying on the global border-color fallback.
+
 #### New Chat warns when you have no character
 
 - The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)

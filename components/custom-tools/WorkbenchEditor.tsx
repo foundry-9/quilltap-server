@@ -514,7 +514,7 @@ export function WorkbenchEditor({ source, create, onBack, onOpenOther }: Readonl
             {/* Form ⇄ JSON switch */}
             <SegmentedRadioGroup
               ariaLabel="Editor mode"
-              className="flex rounded overflow-hidden border"
+              className="flex rounded overflow-hidden border qt-border-default"
               options={[
                 {
                   value: 'form',

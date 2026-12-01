@@ -160,7 +160,7 @@ export function GateSection({ draft, issues, onChange, disabled = false }: Reado
         </div>
         <SegmentedRadioGroup
           ariaLabel="Availability"
-          className="flex rounded overflow-hidden border"
+          className="flex rounded overflow-hidden border qt-border-default"
           options={MODE_OPTIONS.map((option) => ({ value: option.mode, label: option.label, title: option.title }))}
           value={draft.gateMode}
           onSelect={setMode}
