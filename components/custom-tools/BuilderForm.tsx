@@ -607,7 +607,7 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
           </h2>
           <SegmentedRadioGroup
             ariaLabel="Roll form"
-            className="flex rounded overflow-hidden border"
+            className="flex rounded overflow-hidden border qt-border-default"
             options={[
               { value: 'range', label: 'Range' },
               { value: 'dice', label: 'Dice' },
@@ -753,7 +753,7 @@ export function BuilderForm({ draft, issues, onChange, disabled = false }: Reado
               </span>
               <SegmentedRadioGroup
                 ariaLabel="Research"
-                className="flex rounded overflow-hidden border w-fit"
+                className="flex rounded overflow-hidden border qt-border-default w-fit"
                 options={RESEARCH_OPTIONS.map(({ value, label, helper }) => ({ value, label, title: helper }))}
                 value={draft.llmResearch}
                 onSelect={(llmResearch) => update({ llmResearch })}

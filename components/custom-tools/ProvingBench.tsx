@@ -496,7 +496,7 @@ export function ProvingBench({ draft, valid, onMatched, vantage: sharedVantage, 
           it rolls as nobody in particular.
         </p>
         <SegmentedRadioGroup
-          className="flex rounded overflow-hidden border w-fit"
+          className="flex rounded overflow-hidden border qt-border-default w-fit"
           ariaLabel="Fact sheet mode"
           options={[
             { value: 'character', label: 'Pick a character' },
@@ -714,7 +714,7 @@ export function ProvingBench({ draft, valid, onMatched, vantage: sharedVantage, 
             This tool consults a model mid-run. Script its answer here, or spend a real consult on a single roll.
           </p>
           <SegmentedRadioGroup
-            className="flex rounded overflow-hidden border w-fit"
+            className="flex rounded overflow-hidden border qt-border-default w-fit"
             ariaLabel="Oracle mode"
             options={[
               { value: 'scripted', label: 'Scripted answer' },
