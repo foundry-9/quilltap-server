@@ -25,10 +25,33 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 
+// node_modules/@quilltap/plugin-types/dist/index.mjs
+var HOST_SERVICE_GLOBALS = {
+  createLogger: "__quilltap_logger_factory",
+  appVersion: "__quilltap_app_version"
+};
+var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
+function hostGlobals() {
+  return globalThis;
+}
+function readHostServices() {
+  const globals = hostGlobals();
+  const services = {};
+  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
+  if (typeof createLogger === "function") {
+    services.createLogger = createLogger;
+  }
+  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
+  if (typeof appVersion === "string") {
+    services.appVersion = appVersion;
+  }
+  return services;
+}
+
 // node_modules/@quilltap/plugin-utils/dist/index.mjs
 var import_fs = require("fs");
 function getCoreLoggerFactory() {
-  return globalThis.__quilltap_logger_factory ?? null;
+  return readHostServices().createLogger ?? null;
 }
 function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
   const levels = ["debug", "info", "warn", "error"];

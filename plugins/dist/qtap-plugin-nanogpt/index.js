@@ -71,6 +71,29 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 
+// node_modules/@quilltap/plugin-types/dist/index.mjs
+var HOST_SERVICE_GLOBALS = {
+  createLogger: "__quilltap_logger_factory",
+  appVersion: "__quilltap_app_version"
+};
+var SERVICE_NAMES = Object.keys(HOST_SERVICE_GLOBALS);
+function hostGlobals() {
+  return globalThis;
+}
+function readHostServices() {
+  const globals = hostGlobals();
+  const services = {};
+  const createLogger = globals[HOST_SERVICE_GLOBALS.createLogger];
+  if (typeof createLogger === "function") {
+    services.createLogger = createLogger;
+  }
+  const appVersion = globals[HOST_SERVICE_GLOBALS.appVersion];
+  if (typeof appVersion === "string") {
+    services.appVersion = appVersion;
+  }
+  return services;
+}
+
 // node_modules/@quilltap/plugin-utils/dist/index.mjs
 var import_fs = require("fs");
 function parseOpenAIToolCalls(response) {
@@ -116,7 +139,7 @@ function parseOpenAIToolCalls(response) {
   return toolCalls;
 }
 function getCoreLoggerFactory() {
-  return globalThis.__quilltap_logger_factory ?? null;
+  return readHostServices().createLogger ?? null;
 }
 function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = {}) {
   const levels = ["debug", "info", "warn", "error"];
@@ -168,10 +191,8 @@ function createPluginLogger(pluginName, minLevel = "debug") {
   return createConsoleLoggerWithChild(pluginName, minLevel);
 }
 var rewriteLogger = createPluginLogger("host-rewrite");
-var GLOBAL_VERSION_KEY = "__quilltap_app_version";
 function getQuilltapVersion() {
-  const version = globalThis[GLOBAL_VERSION_KEY];
-  return typeof version === "string" ? version : "unknown";
+  return readHostServices().appVersion ?? "unknown";
 }
 function getQuilltapUserAgent() {
   return `Quilltap/${getQuilltapVersion()}`;
@@ -1957,7 +1978,7 @@ function addRequestID(value, response) {
 }
 
 // node_modules/openai/version.mjs
-var VERSION = "7.65.0";
+var VERSION = "7.66.0";
 
 // node_modules/openai/internal/detect-platform.mjs
 var isRunningInBrowser = () => {
@@ -2984,7 +3005,7 @@ var WorkloadIdentityAuth = class _WorkloadIdentityAuth {
     });
     if (!response.ok) {
       const errorText = await response.text();
-      let body2 = void 0;
+      let body2;
       try {
         body2 = JSON.parse(errorText);
       } catch {
@@ -18472,6 +18493,12 @@ function resolveResourceRequestOptions81(options, buildOptions) {
 var OutputItems = class extends APIResource {
   /**
    * Get an evaluation run output item by ID.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   retrieve(outputItemID, params, options) {
     const { eval_id, run_id } = params;
@@ -18479,6 +18506,12 @@ var OutputItems = class extends APIResource {
   }
   /**
    * Get a list of output items for an evaluation run.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   list(runID, params, options) {
     const { eval_id, ...query } = params;
@@ -18545,6 +18578,12 @@ var Runs2 = class extends APIResource {
    * Kicks off a new run for a given evaluation, specifying the data source, and what
    * model configuration to use to test. The datasource will be validated against the
    * schema specified in the config of the evaluation.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   create(evalID, body, options) {
     return this._client.post(path`/evals/${evalID}/runs`, resolveResourceRequestOptions82(options, (options2) => ({
@@ -18555,6 +18594,12 @@ var Runs2 = class extends APIResource {
   }
   /**
    * Get an evaluation run by ID.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   retrieve(runID, params, options) {
     const { eval_id } = params;
@@ -18575,6 +18620,12 @@ var Runs2 = class extends APIResource {
   }
   /**
    * Delete an eval run.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   delete(runID, params, options) {
     const { eval_id } = params;
@@ -18582,6 +18633,12 @@ var Runs2 = class extends APIResource {
   }
   /**
    * Cancel an ongoing evaluation run.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   cancel(runID, params, options) {
     const { eval_id } = params;
@@ -18648,6 +18705,12 @@ var Evals = class extends APIResource {
    * creating an evaluation, you can run it on different models and model parameters.
    * We support several types of graders and datasources. For more information, see
    * the [Evals guide](https://developers.openai.com/api/docs/guides/evals).
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   create(body, options) {
     return this._client.post("/evals", resolveResourceRequestOptions83(options, (options2) => ({
@@ -18658,12 +18721,24 @@ var Evals = class extends APIResource {
   }
   /**
    * Get an evaluation by ID.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   retrieve(evalID, options) {
     return this._client.get(path`/evals/${evalID}`, resolveResourceRequestOptions83(options, (options2) => ({ ...options2, __security: { bearerAuth: true } })));
   }
   /**
    * Update certain properties of an evaluation.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   update(evalID, body, options) {
     return this._client.post(path`/evals/${evalID}`, resolveResourceRequestOptions83(options, (options2) => ({
@@ -18687,6 +18762,12 @@ var Evals = class extends APIResource {
   }
   /**
    * Delete an evaluation.
+   *
+   * Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30,
+   * 2026.
+   * [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
+   *
+   * @deprecated The Evals API is deprecated. OpenAI scheduled its shutdown for November 30, 2026. Use Promptfoo instead.
    */
   delete(evalID, options) {
     return this._client.delete(path`/evals/${evalID}`, resolveResourceRequestOptions83(options, (options2) => ({ ...options2, __security: { bearerAuth: true } })));
@@ -24774,7 +24855,7 @@ _a4 = brand_privateBedrockClient;
 
 // node_modules/@quilltap/plugin-utils/dist/openai-compatible.mjs
 function getCoreLoggerFactory2() {
-  return globalThis.__quilltap_logger_factory ?? null;
+  return readHostServices().createLogger ?? null;
 }
 function createConsoleLoggerWithChild2(prefix, minLevel = "debug", baseContext = {}) {
   const levels = ["debug", "info", "warn", "error"];
@@ -24825,10 +24906,8 @@ function createPluginLogger2(pluginName, minLevel = "debug") {
   }
   return createConsoleLoggerWithChild2(pluginName, minLevel);
 }
-var GLOBAL_VERSION_KEY2 = "__quilltap_app_version";
 function getQuilltapVersion2() {
-  const version = globalThis[GLOBAL_VERSION_KEY2];
-  return typeof version === "string" ? version : "unknown";
+  return readHostServices().appVersion ?? "unknown";
 }
 function getQuilltapUserAgent2() {
   return `Quilltap/${getQuilltapVersion2()}`;
