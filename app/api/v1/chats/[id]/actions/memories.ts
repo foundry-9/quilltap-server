@@ -21,7 +21,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
-import { badRequest } from '@/lib/api/responses';
+import { badRequest, successResponse } from '@/lib/api/responses';
 import { enqueueMemoryExtractionBatch, enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/background-jobs';
 import {
   buildExtractionContext,
@@ -107,7 +107,7 @@ export async function handleReextractMemories(
     turnCount: prepared.turns.length,
   });
 
-  return NextResponse.json({
+  return successResponse({
     success: true,
     chatId,
     jobId,
@@ -150,7 +150,7 @@ export async function handleQueueMemories(
 
   ensureProcessorRunning();
 
-  return NextResponse.json({
+  return successResponse({
     success: true,
     jobCount: jobIds.length,
     chatId,

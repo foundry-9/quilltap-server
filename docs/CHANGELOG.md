@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### Release checklist 5: API standard
+
+- Every API route is under `/api/v1/` except the three sanctioned ones (`/api/health`, `/api/plugin-routes/[...path]`, `/api/themes/*`). All new and changed routes since 4.14.1 use the context middleware and `?action=` dispatch. The two memory-extraction actions in `app/api/v1/chats/[id]/actions/memories.ts` now answer through `successResponse` instead of a hand-built `NextResponse.json`.
+
 #### New Chat warns when you have no character
 
 - The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)
