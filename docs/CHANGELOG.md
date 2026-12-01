@@ -4,6 +4,10 @@
 
 ### 4.15-dev
 
+#### New Chat warns when you have no character
+
+- The New Chat dialog now shows a warning under **Play As (Optional)** when no cast member is set to Play As, so the user would enter as themselves with no character. It is not shown for an autonomous room. The chat can still be started. (`components/new-chat/NewChatForm.tsx`, with tests in `NewChatForm.test.tsx`; help: `help/chats.md`.)
+
 #### Docs: 4.15.0 release notes draft
 
 - Added `docs/releases/4.15.0.md`, covering everything since `rel/4.14.0` that 4.14.1 did not announce, including the unreleased `### 4.14.2` section below. `pubDate` and the signature date are placeholders (2026-11-30) to be set at release.

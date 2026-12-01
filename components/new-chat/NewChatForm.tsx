@@ -551,6 +551,21 @@ export function NewChatForm({ showSingleCharacterControls = false }: NewChatForm
                 </option>
               ))}
             </select>
+            {!hasUserControlled && (
+              <div
+                role="note"
+                data-testid="new-chat-no-player-warning"
+                className="mt-2 rounded-lg border qt-border-warning/50 qt-bg-warning/10 p-3 qt-text-warning"
+              >
+                <p className="qt-label">You have not taken a seat at the table</p>
+                <p className="mt-1 qt-body-sm">
+                  No character is set to Play As, so you will enter as yourself, a guest with no
+                  name, no face and no history the cast can remember. For a proper roleplay, add
+                  your own character to the cast and choose it here. If you meant for the cast to
+                  carry on without you, tick &ldquo;Make this an autonomous room&rdquo; above.
+                </p>
+              </div>
+            )}
           </div>
         )}
 

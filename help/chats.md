@@ -58,7 +58,7 @@ Most options can be changed later in the Chat Sidebar. The ones you can set befo
 
 ## Playing as a character
 
-By default you take part as yourself. To write as one of your characters instead:
+By default you take part as yourself, with no character. The models then know nothing about who you are. While no character is set to **Play As**, the New Chat dialog shows a warning under that control. The warning does not appear for an autonomous room, which has no human. To write as one of your characters instead:
 
 1. In the New Chat dialog, add that character to the cast, as you would any other.
 2. Open **Play As (Optional)** and choose the character.
