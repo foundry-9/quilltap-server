@@ -69,7 +69,7 @@ export function otherTurnPass(): ExtractionPass {
           holders: [observer],
           logCharacterId: observer.characterId,
           messages: buildOtherTurnMessages({
-            transcript: view,
+            transcript: ctx.transcriptFor(observer.characterId, view),
             observer: { name: observer.name, pronouns: observer.pronouns },
             subjects: subjects.map(s => s.input),
             cap,

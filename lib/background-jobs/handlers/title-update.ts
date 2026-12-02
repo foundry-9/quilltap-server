@@ -18,7 +18,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import {
   considerTitleUpdate,
   considerHelpChatTitleUpdate,
-  extractVisibleConversation,
+  extractRoomConversation,
   throwIfLostToTimeout,
 } from '@/lib/memory/cheap-llm-tasks';
 import { getCheapLLMProvider, CheapLLMConfig, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm';
@@ -118,7 +118,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   const allMessages = await repos.chats.getMessages(payload.chatId);
 
   // Extract only visible conversational messages (USER/ASSISTANT, tool artifacts stripped)
-  const chatMessages = extractVisibleConversation(allMessages);
+  const chatMessages = extractRoomConversation(allMessages);
 
   // Use last 5 messages or fewer if the chat is shorter
   const recentMessages = chatMessages.slice(-5);

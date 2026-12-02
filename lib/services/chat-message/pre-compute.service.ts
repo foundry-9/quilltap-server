@@ -29,6 +29,7 @@ import {
 } from './compression-cache.service'
 import { extractMemorySearchKeywords, extractVisibleConversation, stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import { buildRecallQuery } from '@/lib/memory/recall/query'
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
@@ -185,8 +186,12 @@ async function proactiveRecallTask(
   if (!cheapLLMSelection || !character.id) return undefined
 
   // Filter to actual message events with proper type narrowing.
-  const messageEvents = existingMessages
-    .filter((m): m is MessageEvent => m.type === 'message' && 'role' in m && 'content' in m)
+  // Only what this seat could hear: a whisper to another seat is not
+  // theirs to search their memories on.
+  const messageEvents = filterWhisperMessages(
+    existingMessages.filter((m): m is MessageEvent => m.type === 'message' && 'role' in m && 'content' in m),
+    characterParticipant.id,
+  )
 
   // Find messages since this character last spoke.
   const characterMessages = messageEvents.filter(

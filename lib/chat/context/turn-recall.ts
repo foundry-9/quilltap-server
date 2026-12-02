@@ -37,7 +37,18 @@ import type {
   Provider,
 } from '@/lib/schemas/types'
 
-type HistoryRow = { role: string; content: string; participantId?: string | null }
+type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null }
+
+/**
+ * Whether a row is one the responding seat could hear: a public line, or a
+ * whisper it sent or was sent. With no seat known, public lines only.
+ */
+function audibleTo(row: HistoryRow, seatId: string | null): boolean {
+  const targets = row.targetParticipantIds
+  if (!targets || targets.length === 0) return true
+  if (!seatId) return false
+  return row.participantId === seatId || targets.includes(seatId)
+}
 
 /** Max characters of recent-window prose used as the memory-search query. */
 const RECENT_WINDOW_QUERY_MAX_CHARS = 600
@@ -62,10 +73,15 @@ function conversationText(m: HistoryRow): string {
  * are joined as prose, so the query represents *what this moment is about*.
  * Cheap (no LLM); the most recent text is kept when truncating.
  */
-export function buildRecentWindowQuery(existingMessages: ReadonlyArray<HistoryRow>, newUserMessage?: string): string {
+export function buildRecentWindowQuery(
+  existingMessages: ReadonlyArray<HistoryRow>,
+  newUserMessage?: string,
+  respondingSeatId: string | null = null,
+): string {
   const parts: string[] = []
   for (let i = existingMessages.length - 1; i >= 0 && parts.length < 3; i--) {
     const m = existingMessages[i]
+    if (!audibleTo(m, respondingSeatId)) continue
     const role = m.role.toLowerCase()
     if (role !== 'user' && role !== 'assistant') continue
     const trimmed = conversationText(m).trim()
@@ -215,7 +231,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
       ? findActiveUserParticipant(chat.participants, chat.activeTypingParticipantId, chat.impersonatingParticipantIds)
       : null
     const messages: ChatMessage[] = [
-      ...existingMessages.slice(-DISTILL_WINDOW_ROWS)
+      ...existingMessages.filter(m => audibleTo(m, respondingSeatId)).slice(-DISTILL_WINDOW_ROWS)
         .map((m): ChatMessage => ({
           role: m.role.toLowerCase() as ChatMessage['role'],
           content: conversationText(m),

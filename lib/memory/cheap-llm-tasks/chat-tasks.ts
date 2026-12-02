@@ -202,6 +202,21 @@ export function extractVisibleConversation(
   return result
 }
 
+/**
+ * The conversation as the whole room heard it: {@link extractVisibleConversation}
+ * without whispers. For readers whose output every seat meets or that speak
+ * for the room (the title, the scene state, the story background): a line
+ * meant for one seat — a whisper, a Staff note to one character — is not the
+ * room's to know.
+ */
+export function extractRoomConversation(
+  messages: Array<VisibleConversationCandidate>
+): ChatMessage[] {
+  return extractVisibleConversation(
+    messages.filter(m => !Array.isArray(m.targetParticipantIds) || m.targetParticipantIds.length === 0),
+  )
+}
+
 /** The fields `toVisibleConversationMessage` reads from any message-like row. */
 export type VisibleConversationCandidate = {
   type?: string
@@ -212,6 +227,8 @@ export type VisibleConversationCandidate = {
   isEstablishedFact?: boolean | null
   /** Carried onto the output line so the transcript can name the speaker. */
   participantId?: string | null
+  /** A whisper's recipients; read only by {@link extractRoomConversation}. */
+  targetParticipantIds?: string[] | null
 }
 
 /**

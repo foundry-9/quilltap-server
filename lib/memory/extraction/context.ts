@@ -22,7 +22,7 @@ import type { Character, ChatMetadata, ConnectionProfile, MessageEvent } from '@
 import type { Pronouns } from '@/lib/schemas/character.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript'
+import { loadChatMessageEvents, type TurnTranscript, type TurnCharacterSlice } from '@/lib/services/chat-message/turn-transcript'
 import { resolveMemorySettings, type MemorySettings } from '../settings'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import type { MemoryClock } from '../time/clock'
@@ -43,6 +43,12 @@ import { STATED_PARTICULARS_KEYWORD } from './parse'
 const PRIOR_TELLINGS_POOL = 40
 
 /** One character the unit of work may extract for or about. */
+/** How a holder names a speaker in a transcript. */
+interface SpeakerLabel {
+  name: string
+  pronouns: Pronouns | null
+}
+
 export interface CastMember {
   characterId: string
   /** The seat in this chat, or null for a character outside it (a Carina answerer). */
@@ -70,6 +76,13 @@ export interface ExtractionContext {
    * outside the chat are as in {@link cast}. Memoised per holder.
    */
   castFor(holderId: string): ReadonlyMap<string, CastMember>
+  /**
+   * A turn transcript as one holder heard it: every other speaker's slice
+   * (and the user's line) labelled with the name and pronouns that holder's
+   * seat knows them by — a disguise's to a stranger, "P (W in disguise)" to
+   * someone in on it. The holder's own slices keep their own name.
+   */
+  transcriptFor(holderId: string, transcript: TurnTranscript): TurnTranscript
   /** The user-controlled character, when one is seated. */
   userCharacter: CastMember | null
   speakerNames: SpeakerNames
@@ -279,14 +292,25 @@ export async function buildExtractionContext(
   // Each holder's view of the room, from the characters already hydrated.
   const hydrated = new Map([...cast.values()].map(m => [m.characterId, m.character]))
   const holderCasts = new Map<string, ReadonlyMap<string, CastMember>>()
+  const holderLabels = new Map<string, ReadonlyMap<string, SpeakerLabel>>()
   const castFor = (holderId: string): ReadonlyMap<string, CastMember> => {
     let view = holderCasts.get(holderId)
     if (view) return view
     const holderSeat = cast.get(holderId)?.participantId ?? null
     const outwardCast = buildOutwardCast(chat, holderSeat ? seatViewer(holderSeat) : ROOM_VIEWER, hydrated, { ledger })
     const next = new Map<string, CastMember>()
+    const labels = new Map<string, SpeakerLabel>()
     for (const [id, m] of cast) {
       const seat = m.participantId ? outwardCast.seat(m.participantId) : null
+      // How the holder names whoever speaks from this seat: the face they
+      // see, and the wearer too when they are in on it.
+      if (seat && id !== holderId) {
+        const placed = seat.outward.knownCharacterId === id
+        labels.set(id, {
+          name: placed && seat.knownWearing ? `${seat.outward.name} (${m.character.name} in disguise)` : seat.outward.name,
+          pronouns: seat.outward.pronouns,
+        })
+      }
       // A seat the holder cannot place is not this character to them; it
       // keeps no entry under the real character's id (a memory about the
       // disguise is stored by its name, never the wearer's id).
@@ -305,8 +329,26 @@ export async function buildExtractionContext(
       members: next.size,
     })
     holderCasts.set(holderId, next)
+    holderLabels.set(holderId, labels)
     view = next
     return view
+  }
+
+  const transcriptFor = (holderId: string, transcript: TurnTranscript): TurnTranscript => {
+    castFor(holderId)
+    const labels = holderLabels.get(holderId) ?? new Map<string, SpeakerLabel>()
+    if (labels.size === 0) return transcript
+    const relabel = (slice: TurnCharacterSlice): TurnCharacterSlice => {
+      const label = labels.get(slice.characterId)
+      return label ? { ...slice, characterName: label.name, characterPronouns: label.pronouns } : slice
+    }
+    const userLabel = transcript.userCharacterId ? labels.get(transcript.userCharacterId) : undefined
+    return {
+      ...transcript,
+      characterSlices: transcript.characterSlices.map(relabel),
+      ...(transcript.priorSlices ? { priorSlices: transcript.priorSlices.map(relabel) } : {}),
+      ...(userLabel ? { userCharacterName: userLabel.name, userCharacterPronouns: userLabel.pronouns } : {}),
+    }
   }
 
   const selfCanon = new Map<string, Promise<string>>()
@@ -321,6 +363,7 @@ export async function buildExtractionContext(
     settings: settings.extraction,
     cast,
     castFor,
+    transcriptFor,
     userCharacter,
     speakerNames,
     canonForSelf(holderId) {

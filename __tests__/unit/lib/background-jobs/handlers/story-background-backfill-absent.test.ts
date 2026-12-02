@@ -22,7 +22,7 @@ import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/l
 import {
   craftStoryBackgroundPrompt,
   deriveSceneContext,
-  extractVisibleConversation,
+  extractRoomConversation,
 } from '@/lib/memory/cheap-llm-tasks'
 import { resolveUncensoredImageUnderstudy } from '@/lib/services/dangerous-content/understudy'
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
@@ -66,7 +66,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   CONCEALMENT_MARKER: 'Undressed in this scene; depict with cinematic concealment.',
   craftStoryBackgroundPrompt: jest.fn(),
   deriveSceneContext: jest.fn(),
-  extractVisibleConversation: jest.fn(),
+  extractRoomConversation: jest.fn(),
 }))
 jest.mock('@/lib/image-gen/appearance-resolution', () => ({
   resolveCharacterAppearances: jest.fn(),
@@ -99,7 +99,7 @@ const mockShouldUseUncensoredRoute = jest.mocked(shouldUseUncensoredRoute)
 const mockGetCheapLLM = jest.mocked(getCheapLLMProvider)
 const mockResolveUncensoredCheap = jest.mocked(resolveUncensoredCheapLLMSelection)
 const mockCraftPrompt = jest.mocked(craftStoryBackgroundPrompt)
-const mockExtractConversation = jest.mocked(extractVisibleConversation)
+const mockExtractConversation = jest.mocked(extractRoomConversation)
 const mockDeriveScene = jest.mocked(deriveSceneContext)
 const mockResolveReroute = jest.mocked(resolveUncensoredImageUnderstudy)
 const mockWriteLantern = jest.mocked(writeLanternBackgroundToMountStore)

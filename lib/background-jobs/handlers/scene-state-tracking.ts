@@ -10,7 +10,7 @@ import { BackgroundJob, MessageEvent, isParticipantPresent } from '@/lib/schemas
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getCheapLLMProvider, CheapLLMConfig, type CheapLLMSelection, resolveUncensoredCheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
-import { updateSceneState, extractVisibleConversation, throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
+import { updateSceneState, extractRoomConversation, throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
 import { createSystemEvent } from '@/lib/services/system-events.service';
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
@@ -113,7 +113,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
 
   // 7. Get messages since last update (or all messages for first turn)
   const allEvents = await repos.chats.getMessages(payload.chatId);
-  const allMessages = extractVisibleConversation(allEvents);
+  const allMessages = extractRoomConversation(allEvents);
 
   // For subsequent turns, only get messages since last update
   // We use a simple approach: skip the first N messages where N = messages at last update

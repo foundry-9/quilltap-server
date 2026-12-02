@@ -264,7 +264,7 @@ export interface BuildContextOptions {
   /** Chat metadata */
   chat: ChatMetadataBase
   /** Existing messages in the conversation */
-  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null }>
+  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null }>
   /** New user message being sent (optional for continue mode) */
   newUserMessage?: string
   /**
@@ -624,7 +624,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
 
   // 4. Recall and knowledge, from one recent-window query (which works in
   // continue mode too), then memory compression.
-  const recentWindow = buildRecentWindowQuery(existingMessages, newUserMessage)
+  const recentWindow = buildRecentWindowQuery(existingMessages, newUserMessage, respondingParticipant?.id ?? null)
   const tRecallStart = performance.now()
   // The recent spoken window and the workspace's characters are read once
   // and shared: the referent ledger names the people, the lore the things,

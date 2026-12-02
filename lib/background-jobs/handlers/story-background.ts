@@ -13,7 +13,7 @@ import {
   writeLanternBackgroundToMountStore,
 } from '@/lib/file-storage/lantern-store-bridge';
 
-import { CONCEALMENT_MARKER, craftStoryBackgroundPrompt, deriveSceneContext, extractVisibleConversation, throwIfLostToTimeout, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
+import { CONCEALMENT_MARKER, craftStoryBackgroundPrompt, deriveSceneContext, extractRoomConversation, throwIfLostToTimeout, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
 import { parseStoredSceneState, isParticipantPresent, type SceneState } from '@/lib/schemas/chat.types';
 import { type CheapLLMSelection, resolveUncensoredCheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
@@ -293,7 +293,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
 
   // 7. Fetch recent messages (needed for both scene context and appearance resolution)
   const chatEvents = await repos.chats.getMessages(payload.chatId);
-  const recentMessages: ChatMessage[] = extractVisibleConversation(chatEvents).slice(-20);
+  const recentMessages: ChatMessage[] = extractRoomConversation(chatEvents).slice(-20);
 
   // 8. Derive scene context AND resolve character appearances in parallel
   let sceneContext = payload.sceneContext || chat.title;

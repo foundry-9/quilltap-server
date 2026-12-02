@@ -111,13 +111,12 @@ async function outwardSceneOverlay(
     if (wanted.length === 0) return scene
     const rows: Character[] = await getRepositories().characters.findByIds(wanted)
     const real = new Map(rows.map(c => [c.id, c]))
-    const cast = buildOutwardCast(chat, ROOM_VIEWER, real, { ledger: await loadOutwardLedger(chat.id) })
-    const outwardByCharacterId = new Map(
-      cast
-        .seated()
-        .filter(s => !!s.participant.characterId)
-        .map(s => [s.participant.characterId as string, s.outward] as const),
-    )
+    const ledger = await loadOutwardLedger(chat.id)
+    const cast = buildOutwardCast(chat, ROOM_VIEWER, real, { ledger })
+    const seats = cast.seated().filter(s => !!s.participant.characterId)
+    const outwardByCharacterId = new Map(seats.map(s => [s.participant.characterId as string, s.outward] as const))
+    const seatIdByCharacterId = new Map(seats.map(s => [s.participant.characterId as string, s.participant.id] as const))
+    const sceneAt = Date.parse(scene.updatedAt)
     let overlaid = 0
     const characters = scene.characters.map(entry => {
       const character = real.get(entry.characterId)
@@ -128,6 +127,12 @@ async function outwardSceneOverlay(
       if (outward.name !== character.name) {
         next.characterName = outward.name
         changed = true
+        // The tracker last ran before this face came in: its action is the
+        // wearer's, told under the wearer's name. To the room the newcomer
+        // has done nothing yet, so the old telling is dropped (rule 2).
+        const seatId = seatIdByCharacterId.get(entry.characterId)
+        const wearing = seatId ? ledger.currentWearing(seatId) : null
+        if (wearing && !(Date.parse(wearing.from) <= sceneAt)) next.action = ''
       }
       const outwardAppearance = pickPhysicalDescription(outward.physicalDescription, 'scene')
       if (outwardAppearance !== pickPhysicalDescription(character.physicalDescription, 'scene')) {

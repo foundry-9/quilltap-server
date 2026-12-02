@@ -10,6 +10,7 @@
 
 import type { Character, ChatMetadata, ChatParticipantBase, MessageEvent } from '@/lib/schemas/types'
 import type { CastMember, ExtractionContext } from '@/lib/memory/extraction/context'
+import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { memoryCursorStore } from '@/lib/memory/extraction/cursors'
 import { createRateLimiter } from '@/lib/memory/extraction/rate-limit'
 import type { MemoryExtractionLimits, MemoryExtractionModeSettings } from '@/lib/schemas/settings.types'
@@ -125,6 +126,7 @@ export function makeExtractionContext(opts: TestContextOptions = {}): Extraction
     },
     cast,
     castFor: () => cast,
+    transcriptFor: (_holderId: string, transcript: TurnTranscript) => transcript,
     userCharacter: userSeat ? cast.get(userSeat.characterId) ?? null : null,
     speakerNames,
     canonForSelf: async (holderId: string) => `SELF CANON ${holderId}`,

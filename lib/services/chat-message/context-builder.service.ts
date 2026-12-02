@@ -767,7 +767,7 @@ export function buildConversationMessages(
   isMultiCharacter: boolean,
   toolResultVerbatimTurns: number = DEFAULT_TOOL_RESULT_VERBATIM_TURNS,
 ): {
-  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null }>
+  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null }>
   messagesWithParticipants?: MessageWithParticipant[]
 } {
   // Filtered sequence: only type=message, roles USER/ASSISTANT/TOOL.
@@ -809,6 +809,11 @@ export function buildConversationMessages(
         content: msg.content as string,
         id: msg.id,
         thoughtSignature: msg.role === 'ASSISTANT' ? msg.thoughtSignature : undefined,
+        // Who said it and who it was for: recall's transcripts read only
+        // what the responding seat could hear (a whisper to another seat
+        // is not theirs to search on).
+        ...(msg.participantId ? { participantId: msg.participantId } : {}),
+        ...(msg.targetParticipantIds?.length ? { targetParticipantIds: msg.targetParticipantIds } : {}),
       }
     })
     .filter((msg): msg is NonNullable<typeof msg> => msg !== null)
