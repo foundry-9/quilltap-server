@@ -24,7 +24,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { isParticipantPresent, parseStoredSceneState } from '@/lib/schemas/chat.types'
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { resolveProjectMountPointIds } from '@/lib/mount-index/reach'
 import { loadEquippedSet } from '@/lib/inventory/equipped-set'
 import { inventoryDisplayName } from '@/lib/inventory/resolve'
@@ -110,7 +110,7 @@ export async function lookupChatState(
   const chat = await targetConversation(q, ctx)
   if ('error' in chat) return { ok: false, error: chat.error }
 
-  const names = await resolveSpeakerNames(chat)
+  const names = await loadSpeakerNames(chat)
   const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId ?? null)
   const scene = parseStoredSceneState(chat.sceneState)
   const actionByCharacter = new Map((scene?.characters ?? []).map((c) => [c.characterId, c.action ?? '']))

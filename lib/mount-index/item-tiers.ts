@@ -15,8 +15,8 @@
 
 import { logger } from '@/lib/logger';
 
-/** The three item families. Their folder name and log context. */
-export type ItemFamilyKind = 'wardrobe' | 'inventory' | 'atlas';
+/** The four item families. Their realtime topic and log context. */
+export type ItemFamilyKind = 'wardrobe' | 'inventory' | 'atlas' | 'disguises';
 
 /** A source the reach could not read, and why. */
 export interface UnreadMount {

@@ -41,7 +41,8 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { normalizeLinkBlobImage } from '@/lib/mount-index/normalize-blob-image';
 import { invalidateAll, invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { ensureLinkNocaseUniqueIndex, ensureLinkGroupColumn } from './mount-index-case-repair';
-import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
+import { policyFor } from '@/lib/doc-edit/document-policy';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
 import { contentKindTypes, isExtractableBlobPath, locationFileType } from '@/lib/mount-index/path-utils';
@@ -514,6 +515,52 @@ function findLinkAtPath(
       WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
   ).get(mountPointId, relativePath) as
     { id: string; fileId: string; linkGroupId: string | null; sha256: string | null } | undefined;
+}
+
+/**
+ * Re-derive a link's policy flags after it changed path, when either path is
+ * under `Disguises/` (`policyFor`): a file moved or copied in is closed; one
+ * moved out takes what its content says. A database document's text is read
+ * from its content row; a file whose text is not held here (a folder-backed
+ * store's) keeps its closed flags until its next scan re-derives them —
+ * closed is the safe side. Anywhere else the flags already say what the
+ * content says, and are left alone. Returns whether it wrote. Runs inside the
+ * caller's transaction.
+ */
+function rederivePolicyForMove(db: SyncDb, linkId: string, fromPath: string, toPath: string): boolean {
+  const into = isUnderDisguisesFolder(toPath);
+  const outOf = isUnderDisguisesFolder(fromPath);
+  if (!into && !outOf) return false;
+  let policy;
+  if (into) {
+    policy = policyFor(toPath, null, null);
+  } else {
+    const withDocuments = tableExists(db, 'doc_mount_documents');
+    const row = db.prepare(
+      `SELECT f.fileType AS fileType, ${withDocuments ? 'd.content' : 'NULL'} AS content
+         FROM doc_mount_file_links l
+         JOIN doc_mount_files f ON f.id = l.fileId
+         ${withDocuments ? 'LEFT JOIN doc_mount_documents d ON d.fileId = l.fileId' : ''}
+        WHERE l.id = ?`
+    ).get(linkId) as { fileType: FileType; content: string | null } | undefined;
+    if (!row) return false;
+    const fileType = locationFileType(toPath, row.fileType);
+    if (fileType === 'markdown' && typeof row.content !== 'string') return false;
+    policy = policyFor(toPath, fileType, row.content);
+  }
+  db.prepare(
+    `UPDATE doc_mount_file_links
+        SET allowEmbed = ?, allowCharacterRead = ?, allowCharacterWrite = ?
+      WHERE id = ?`
+  ).run(policy.embed ? 1 : 0, policy.characterRead ? 1 : 0, policy.characterWrite ? 1 : 0, linkId);
+  logger.debug('Re-derived a link\'s policy from its new path', {
+    linkId,
+    fromPath,
+    toPath,
+    characterRead: policy.characterRead,
+    embed: policy.embed,
+  });
+  return true;
 }
 
 /** The three per-document policy flags, in their positive-sense column form. */
@@ -1232,8 +1279,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const moved = await this.safeQuery(
       async () => db.transaction(() => {
         const before = db.prepare(
-          'SELECT mountPointId FROM doc_mount_file_links WHERE id = ?'
-        ).get(linkId) as { mountPointId: string } | undefined;
+          'SELECT mountPointId, relativePath FROM doc_mount_file_links WHERE id = ?'
+        ).get(linkId) as { mountPointId: string; relativePath: string } | undefined;
         if (!before) return null;
 
         db.prepare(
@@ -1242,6 +1289,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
             WHERE id = ?`
         ).run(dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, new Date().toISOString(), linkId);
 
+        // The policy follows the path: into `Disguises/` closes the file, out
+        // of it re-derives the flags from what the file says.
+        const repoliced = rederivePolicyForMove(db, linkId, before.relativePath, dest.relativePath);
+
         // The chunks table is minted lazily; a store nothing has chunked yet
         // has none to move.
         const chunks = tableExists(db, 'doc_mount_chunks')
@@ -1249,7 +1300,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
               'UPDATE doc_mount_chunks SET mountPointId = ? WHERE linkId = ? AND mountPointId <> ?'
             ).run(dest.mountPointId, linkId, dest.mountPointId).changes
           : 0;
-        return { fromMountPointId: before.mountPointId, chunks };
+        return { fromMountPointId: before.mountPointId, chunks, repoliced };
       })(),
       'Error moving file link',
       { linkId, toMountPointId: dest.mountPointId, toRelativePath: dest.relativePath },
@@ -1269,6 +1320,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       toMountPointId: dest.mountPointId,
       toRelativePath: dest.relativePath,
       chunksRefiled: moved.chunks,
+      policyRederived: moved.repoliced,
     });
     return this.findByIdWithContent(linkId);
   }
@@ -1333,6 +1385,15 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       logger.debug('addLinkAt: no such source link', { sourceLinkId });
       return null;
     }
+    // The copy carries the source's flags; its own path may say otherwise
+    // (a copy into `Disguises/` is closed, one out of it re-derives).
+    const sourcePath = (db.prepare('SELECT relativePath FROM doc_mount_file_links WHERE id = ?')
+      .get(sourceLinkId) as { relativePath: string } | undefined)?.relativePath ?? '';
+    await this.safeQuery(
+      async () => rederivePolicyForMove(db, linkId, sourcePath, dest.relativePath),
+      'Error re-deriving a copied link\'s policy',
+      { linkId, toRelativePath: dest.relativePath },
+    );
     logger.debug('Added a link to existing content', {
       sourceLinkId,
       linkId,
@@ -1574,6 +1635,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         }
       } else {
         linkId = input.linkId ?? randomUUID();
+        // A blob carries no frontmatter: its policy is its path's (`policyFor`),
+        // closed under `Disguises/`, the permissive default elsewhere.
+        const blobPolicy = policyFor(canonicalRel, input.fileType ?? 'blob', null);
         db.prepare(
           `INSERT INTO doc_mount_file_links (
              id, fileId, mountPointId, relativePath, fileName, folderId,
@@ -1581,14 +1645,16 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
              description, descriptionUpdatedAt,
              conversionStatus, conversionError, plainTextLength,
              extractedText, extractedTextSha256, extractionStatus, extractionError,
-             chunkCount, lastModified, createdAt, updatedAt
+             chunkCount, allowEmbed, allowCharacterRead, allowCharacterWrite,
+             lastModified, createdAt, updatedAt
            ) VALUES (
              ?, ?, ?, ?, ?, ?,
              ?, ?,
              ?, ?,
              ?, NULL, NULL,
              ?, ?, ?, NULL,
-             0, ?, ?, ?
+             0, ?, ?, ?,
+             ?, ?, ?
            )`
         ).run(
           linkId, fileRow.id, input.mountPointId, canonicalRel, input.fileName, folderId,
@@ -1596,6 +1662,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           description, descriptionUpdatedAt,
           conversionStatus,
           extractedText, extractedTextSha256, extractionStatus,
+          blobPolicy.embed ? 1 : 0, blobPolicy.characterRead ? 1 : 0, blobPolicy.characterWrite ? 1 : 0,
           linkModified, input.createdAt ?? now, now
         );
       }
@@ -1707,17 +1774,17 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // (NOCASE); the JS twin of this rule is `foldStorePath` (#224).
       const existingLink = findLinkAtPath(db, input.mountPointId, canonicalRel);
 
-      // Per-document policy. For markdown, derive it from the frontmatter in
-      // `content` unless the caller passed explicit flags; other native text
-      // (txt/json) carries no policy frontmatter → permissive. This keeps every
-      // database write self-correcting, including in-child autonomous writes
-      // that never reach the reindex pass.
-      const parsedPolicy = input.fileType === 'markdown'
-        ? policyFromContent(input.content)
-        : DEFAULT_DOCUMENT_POLICY;
-      const allowEmbed = (input.allowEmbed ?? parsedPolicy.embed) ? 1 : 0;
-      const allowCharacterRead = (input.allowCharacterRead ?? parsedPolicy.characterRead) ? 1 : 0;
-      const allowCharacterWrite = (input.allowCharacterWrite ?? parsedPolicy.characterWrite) ? 1 : 0;
+      // Per-document policy (`policyFor`): closed under `Disguises/` whatever
+      // the caller says; for markdown elsewhere, the frontmatter in `content`
+      // unless the caller passed explicit flags; other native text (txt/json)
+      // carries no policy frontmatter → permissive. This keeps every database
+      // write self-correcting, including in-child autonomous writes that never
+      // reach the reindex pass.
+      const parsedPolicy = policyFor(canonicalRel, input.fileType, input.content);
+      const pathClosed = isUnderDisguisesFolder(canonicalRel);
+      const allowEmbed = (pathClosed ? false : input.allowEmbed ?? parsedPolicy.embed) ? 1 : 0;
+      const allowCharacterRead = (pathClosed ? false : input.allowCharacterRead ?? parsedPolicy.characterRead) ? 1 : 0;
+      const allowCharacterWrite = (pathClosed ? false : input.allowCharacterWrite ?? parsedPolicy.characterWrite) ? 1 : 0;
 
       const linkModified = input.lastModified ?? now;
 

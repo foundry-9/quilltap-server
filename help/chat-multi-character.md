@@ -50,6 +50,10 @@ If you do not choose, Quilltap picks a sensible one for each character:
 
 In a group, each character's folded panel carries a badge: **Defaults**, **Composed**, **Dress Themselves**, **Undressed** or **Same as Last**. You can see the whole cast at a glance. For wardrobes themselves, see [The Wardrobe](wardrobe.md).
 
+## Arriving in Disguise
+
+Under the Starting Outfit, an **Arrives as** row lets a character join the scene wearing a disguise, so the others meet a different name, look and portrait. Each character who can reach a disguise has a row, showing **As themself** until you choose otherwise. Tick **The company knows who it is** if the others should know who is under it. A character who arrives in disguise writes an opening line instead of using their scripted first message. During the chat, the mask button on a participant card puts a disguise on, changes it or takes it off. See [Disguises](disguises.md).
+
 ## How Turns Work
 
 In **Normal** turn mode, a round works like this:
@@ -231,3 +235,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Storyteller Mode](storyteller-mode.md) — Choosing who answers each post
 - [Message Actions](chat-message-actions.md) — Editing and managing messages
 - [Characters](characters.md) — Creating and managing characters
+- [Disguises](disguises.md) — A character appearing to the others as someone else

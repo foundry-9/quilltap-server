@@ -14,7 +14,7 @@
 import { logger } from '@/lib/logger';
 import { validateSendMailInput } from '../send-mail-tool';
 import type { SendMailToolOutput } from '../send-mail-tool';
-import { resolveCharacterByNameOrId } from '@/lib/services/character-resolver';
+import { postalIdentityFor, resolveMailRecipient } from '@/lib/post-office/address';
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
 import { getRepositories } from '@/lib/repositories/factory';
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers';
@@ -57,25 +57,45 @@ export async function executeSendMailTool(
       return fail('That character is archived; rehydrate it to continue.');
     }
 
-    const recipient = await resolveCharacterByNameOrId(context.userId, parsed.character);
-    if (!recipient) {
+    const inReplyTo = parsed.in_reply_to ?? null;
+    const target = await resolveMailRecipient(parsed.character, {
+      userId: context.userId,
+      chatId: context.chatId,
+      sender,
+      inReplyTo,
+    });
+    if (!target) {
       return fail('No soul by that name keeps a postbox here.');
     }
-    if (recipient.archivedAt) {
+    if (target.kind === 'character' && target.character.archivedAt) {
       return fail('That recipient is archived; rehydrate them to continue.');
     }
+    // Signed by the disguise the sender wears here, or answers as (D65, D66).
+    const signer = await postalIdentityFor(context.chatId, sender, inReplyTo);
 
     // Compose + deliver via the shared Post Office service (the same path the
     // Salon "Compose Mail" action uses), so the tool and the UI stay in lockstep.
     const result = await composeAndDeliverLetter({
       sender,
-      recipient,
+      signer,
+      recipient: target,
       message: parsed.message,
-      inReplyTo: parsed.in_reply_to ?? null,
+      inReplyTo,
     });
     if (!result.ok) {
       return fail("That letter isn't in your own postbox, so there's nothing to reply to.");
     }
+
+    // A letter for a disguise names no postbox: the address would be its wearer's vault.
+    if (target.kind === 'disguise' || result.path === null) {
+      const name = target.kind === 'disguise' ? target.disguiseName : target.character.name;
+      return {
+        success: true,
+        message: `Suparṇā has the letter in hand for ${name}.`,
+        path: result.path ?? '',
+      };
+    }
+    const recipient = target.character;
 
     // The confirmation describes the RECIPIENT's postbox, so address it with
     // the recipient store's qtap:// URI (its name, UUID fallback if ambiguous)

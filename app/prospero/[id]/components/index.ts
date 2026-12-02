@@ -18,6 +18,7 @@ export { ScenariosCard } from './ScenariosCard'
 export { WardrobeCard } from './WardrobeCard'
 export { InventoryCard } from './InventoryCard'
 export { AtlasCard } from './AtlasCard'
+export { DisguisesCard } from './DisguisesCard'
 
 // Legacy tab components (kept for backwards compatibility)
 export { ChatsTab } from './ChatsTab'

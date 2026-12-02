@@ -23,6 +23,7 @@ import { useInventoryDialogOptional } from '@/components/providers/inventory-dia
 import type { TurnOrderStatus } from '@/lib/chat/turn-manager'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import { SubpromptPicker } from '@/components/subprompts'
+import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
 
 // Special constant for user impersonation selection
 const USER_IMPERSONATION_VALUE = '__user__'
@@ -126,6 +127,8 @@ interface ParticipantCardProps {
   chatId?: string
   // Avatar regeneration
   onRegenerateAvatar?: (participantId: string) => void
+  /** Open "A Change of Face" (the disguise dialog) for this seat. */
+  onDisguise?: (participantId: string) => void
   // Danger state — when the Concierge has flagged this chat
   isDangerousChat?: boolean
 }
@@ -161,10 +164,13 @@ export function ParticipantCard({
   onWhisper,
   chatId,
   onRegenerateAvatar,
+  onDisguise,
   isDangerousChat = false,
 }: ParticipantCardProps) {
   const wardrobeDialog = useWardrobeDialogOptional()
   const inventoryDialog = useInventoryDialogOptional()
+  // The disguise is an overlay from the chat's ledger; the card keeps the real character.
+  const disguise = useDisguiseOverlay().disguiseAt(participant.id)
   const talkId = useId()
   const [localTalkativeness, setLocalTalkativeness] = useState(
     participant.character?.talkativeness ?? 0.5
@@ -175,8 +181,10 @@ export function ParticipantCard({
     return null
   }
 
-  const name = entity.name
-  const title = entity.title
+  const realName = entity.name
+  // The name the room knows the seat by; the real name stays on the wearer line.
+  const name = disguise?.name ?? realName
+  const title = disguise ? null : entity.title
   const participantStatus = participant.status || 'active'
   const isInactive = turnStatus === 'inactive' || turnStatus === 'absent'
 
@@ -312,13 +320,29 @@ export function ParticipantCard({
         {/* Avatar + tool buttons (regenerate / wardrobe) stacked below it */}
         <div className="flex-shrink-0 flex flex-col items-center gap-1">
           <div className="relative">
-            <Avatar
-              name={name}
-              src={entity}
-              size="md"
-              isActive={isCurrentTurn}
-              styleOverride="RECTANGULAR"
-            />
+            {disguise && !disguise.portraitUrl ? (
+              <span
+                role="img"
+                aria-label={`${name}: no portrait yet`}
+                className="qt-disguise-placeholder"
+                style={{ width: 48, height: 60 }}
+              >
+                <Icon name="mask" className="w-6 h-6" />
+              </span>
+            ) : (
+              <Avatar
+                name={name}
+                src={disguise ? disguise.portraitUrl : entity}
+                size="md"
+                isActive={isCurrentTurn}
+                styleOverride="RECTANGULAR"
+              />
+            )}
+            {disguise && (
+              <div className="qt-disguise-mask-badge" title={`${realName}, as ${name}`}>
+                <Icon name="mask" className="w-3 h-3" />
+              </div>
+            )}
             {/* Status overlay icon — visible even when sidebar is collapsed */}
             {participantStatus === 'silent' && (
               <div className="qt-participant-status-overlay qt-participant-status-overlay-silent" title="Silent">
@@ -331,7 +355,7 @@ export function ParticipantCard({
               </div>
             )}
           </div>
-          {(onRegenerateAvatar || (participant.character?.id && wardrobeDialog)) && (
+          {(onRegenerateAvatar || onDisguise || (participant.character?.id && wardrobeDialog)) && (
             <div className="qt-participant-avatar-tools">
               {onRegenerateAvatar && (
                 <button
@@ -355,8 +379,8 @@ export function ParticipantCard({
                     ...(chatId ? { chatId } : {}),
                   })}
                   className="qt-participant-avatar-tool-button"
-                  title={`Open ${name}'s wardrobe`}
-                  aria-label={`Open ${name}'s wardrobe`}
+                  title={`Open ${realName}'s wardrobe`}
+                  aria-label={`Open ${realName}'s wardrobe`}
                 >
                   <Icon name="wardrobe" className="w-3.5 h-3.5" />
                 </button>
@@ -369,10 +393,25 @@ export function ParticipantCard({
                     ...(chatId ? { chatId } : {}),
                   })}
                   className="qt-participant-avatar-tool-button"
-                  title={`Open ${name}'s inventory`}
-                  aria-label={`Open ${name}'s inventory`}
+                  title={`Open ${realName}'s inventory`}
+                  aria-label={`Open ${realName}'s inventory`}
                 >
                   <Icon name="inventory" className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onDisguise && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onDisguise(participant.id)
+                  }}
+                  className="qt-participant-avatar-tool-button"
+                  title={`A change of face for ${realName}`}
+                  aria-label={`A change of face for ${realName}`}
+                  data-testid="participant-disguise-button"
+                >
+                  <Icon name="mask" className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
@@ -421,6 +460,12 @@ export function ParticipantCard({
             )}
           </div>
 
+          {disguise && (
+            <div className="qt-disguise-wearer-line" data-testid="participant-disguise-wearer">
+              <Icon name="mask" className="w-3 h-3" />
+              <span className="truncate">{realName}, in disguise</span>
+            </div>
+          )}
           {title && (
             <div className="qt-participant-card-status italic truncate">
               {title}

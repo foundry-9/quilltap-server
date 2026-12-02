@@ -43,6 +43,9 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.atlas.folderLists,
   queryKeys.atlas.overlapLists,
   queryKeys.chats.atlasMentionLists,
+  queryKeys.disguises.lists,
+  queryKeys.disguises.folderLists,
+  queryKeys.disguises.reachLists,
   // Held custom-tool runs (operator intervention). Also under the custom-tools
   // namespace the popup reads, which a reconnect may as well refresh too.
   queryKeys.customTools.all,
@@ -89,6 +92,9 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
             // a hand-set one) is recorded by the timeline's writer, which
             // publishes `chats`.
             queryKeys.chats.avatarTimeline(id),
+            // The disguise ledger: who wears what face, and since when.
+            // Its writer (`disguiseTimeline.record`) publishes `chats`.
+            queryKeys.chats.disguiseLedger(id),
             // Name chips for absent characters. A new message — the only
             // thing that can name someone — publishes `chats`.
             queryKeys.chats.absentMentions(id),
@@ -194,6 +200,12 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
         queryKeys.atlas.overlapLists,
         queryKeys.chats.atlasMentionLists,
       ]
+
+    case 'disguises':
+      // A disguise file or folder was written — through any disguise location,
+      // or by a job child's document write under `Disguises/`. The library's
+      // lists and folders re-read, and so does every wearer's picker.
+      return [queryKeys.disguises.lists, queryKeys.disguises.folderLists, queryKeys.disguises.reachLists]
 
     case 'wardrobe':
       // A wardrobe file or folder was written — through any wardrobe location

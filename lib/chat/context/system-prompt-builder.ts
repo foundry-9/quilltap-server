@@ -12,7 +12,8 @@ import { processTemplate, type TemplateContext } from '@/lib/templates/processor
 import { firstActiveScenarioContent } from '@/lib/characters/active-scenarios'
 import type { SubpromptForPrompt } from '@/lib/subprompts/subprompts'
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description'
-import { publicIdentityFacts, renderPublicIdentityFacts } from '@/lib/characters/public-identity'
+import { outwardIdentityFacts, renderPublicIdentityFacts } from '@/lib/characters/public-identity'
+import { outwardOf, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward'
 import { buildStoryCharacterSection } from './story-character-section'
 
 /**
@@ -304,20 +305,33 @@ export const NO_PUBLIC_IDENTITY_FALLBACK =
  * generic "User").
  */
 export function buildPublicIdentityCard(character: Character, userName?: string | null): string {
-  const templateContext: TemplateContext = { char: character.name, user: userName || 'User' }
+  return buildOutwardIdentityCard(outwardOf(character, ROOM_VIEWER), character.title, userName)
+}
+
+/**
+ * {@link buildPublicIdentityCard} for a character as one viewer meets them
+ * (the outward door). `title` is the real character's title, passed only when
+ * the viewer knows who this is: the door does not carry it.
+ */
+export function buildOutwardIdentityCard(
+  outward: OutwardCharacter,
+  title: string | null | undefined,
+  userName?: string | null,
+): string {
+  const templateContext: TemplateContext = { char: outward.name, user: userName || 'User' }
   const render = (value: string) => processTemplate(value, templateContext).trim()
 
-  const lines: string[] = [`**${character.name}**`]
-  if (character.title) {
-    const title = render(character.title)
-    if (title) lines.push(`Title: ${title}`)
+  const lines: string[] = [`**${outward.name}**`]
+  if (title) {
+    const rendered = render(title)
+    if (rendered) lines.push(`Title: ${rendered}`)
   }
-  if (character.aliases && character.aliases.length > 0) {
-    lines.push(`Also known as: ${character.aliases.join(', ')}`)
+  if (outward.aliases.length > 0) {
+    lines.push(`Also known as: ${outward.aliases.join(', ')}`)
   }
   // Age, public progressions, pronouns — the known facts, before the prose.
-  lines.push(...renderPublicIdentityFacts(publicIdentityFacts(character)))
-  const body = render(character.identity?.trim() || character.description?.trim() || '')
+  lines.push(...renderPublicIdentityFacts(outwardIdentityFacts(outward)))
+  const body = render(outward.identity?.trim() || outward.description?.trim() || '')
   lines.push(body || NO_PUBLIC_IDENTITY_FALLBACK)
   return lines.join('\n')
 }

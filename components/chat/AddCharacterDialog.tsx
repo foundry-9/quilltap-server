@@ -29,6 +29,9 @@ import MarkdownLexicalEditor from '@/components/markdown-editor/MarkdownLexicalE
 import { OutfitSelector } from '@/components/wardrobe'
 import type { OutfitSelection } from '@/components/wardrobe'
 import type { OutfitSelectionMode } from '@/lib/schemas/wardrobe.types'
+import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
+import { DisguiseSelector, type DisguiseSelection, type PreviousDisguises } from '@/components/disguises/disguise-selector'
+import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 
@@ -90,6 +93,7 @@ export default function AddCharacterDialog({
   const [isCreateNPCOpen, setIsCreateNPCOpen] = useState(false)
   const [isSummonOpen, setIsSummonOpen] = useState(false)
   const [outfitSelection, setOutfitSelection] = useState<OutfitSelection | null>(null)
+  const [disguiseSelection, setDisguiseSelection] = useState<DisguiseSelection | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   // The character the profile default was last applied for, so a background
   // refetch never overwrites the operator's own "Controlled By" pick (#274).
@@ -124,6 +128,7 @@ export default function AddCharacterDialog({
       setIsCreateNPCOpen(false)
       setIsSummonOpen(false)
       setOutfitSelection(null)
+      setDisguiseSelection(null)
     }
   }, [isOpen, isLoading])
 
@@ -206,6 +211,11 @@ export default function AddCharacterDialog({
         participantData.outfitSelection = outfitSelection
       }
 
+      // "Arrives as": sent only when the operator changed it.
+      if (disguiseSelection) {
+        participantData.disguiseSelection = disguiseSelection
+      }
+
       // The Salon is watching: ask for the arrival to be narrated.
       if (onArrivalStream) {
         participantData.narrate = true
@@ -246,6 +256,10 @@ export default function AddCharacterDialog({
     setOutfitSelection(selections[0] ?? null)
   }, [])
 
+  const handleDisguiseSelectionsChange = useCallback((selections: DisguiseSelection[]) => {
+    setDisguiseSelection(selections[0] ?? null)
+  }, [])
+
   // The server's one outfit rule for this arrival (`defaultOutfitMode`), shown
   // as the starting mode; nothing is sent unless the operator changes it.
   const addAsUser = selectedConnectionProfileId === USER_IMPERSONATION_VALUE
@@ -260,11 +274,32 @@ export default function AddCharacterDialog({
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ action: 'casting-defaults', characterIds: selectedCharacterId ?? '' })
       if (addAsUser && selectedCharacterId) params.set('userCharacterIds', selectedCharacterId)
-      return apiFetch<{ defaults: { outfitModes: Record<string, OutfitSelectionMode> } }>(`/api/v1/chats?${params.toString()}`, { signal })
+      return apiFetch<{ defaults: { outfitModes: Record<string, OutfitSelectionMode>; disguiseModes?: Record<string, DisguiseSelectionMode> } }>(`/api/v1/chats?${params.toString()}`, { signal })
     },
-    select: (data) => data.defaults.outfitModes,
+    select: (data) => data.defaults,
     enabled: isOpen && !!selectedCharacterId,
   })
+
+  // A seat removed while disguised returns in the disguise unless the
+  // operator says otherwise (the server's rule): "as before" is the disguise
+  // that seat still has on in this chat's ledger.
+  const chatDisguises = useDisguiseLedger(isOpen ? chatId : null)
+  const returning = useMemo(() => {
+    if (!selectedCharacterId) return null
+    const wearing = chatDisguises.ledger.currentWearings().find(w => w.characterId === selectedCharacterId)
+    if (!wearing) return null
+    const portraitId = wearing.snapshot.portraitImageId
+    return { name: wearing.snapshot.name, portraitUrl: portraitId ? chatDisguises.portraitUrls[portraitId] ?? null : null }
+  }, [chatDisguises, selectedCharacterId])
+  const previousDisguises = useMemo<PreviousDisguises | null>(
+    () => (returning && selectedCharacterId ? { [selectedCharacterId]: returning } : null),
+    [returning, selectedCharacterId],
+  )
+  const disguiseModes = useMemo<Record<string, DisguiseSelectionMode> | null>(() => {
+    if (!selectedCharacterId) return null
+    if (returning) return { [selectedCharacterId]: 'previous_chat' }
+    return arrivalDefaults?.disguiseModes ?? null
+  }, [selectedCharacterId, returning, arrivalDefaults])
 
   const outfitCharacters = useMemo(() => {
     if (!selectedCharacter) return []
@@ -629,7 +664,20 @@ export default function AddCharacterDialog({
                 onSelectionsChange={handleOutfitSelectionsChange}
                 disabled={isAdding}
                 chatId={chatId}
-                defaultModes={arrivalDefaults ?? null}
+                defaultModes={arrivalDefaults?.outfitModes ?? null}
+              />
+            )}
+
+            {/* Arrives as */}
+            {selectedCharacterId && outfitCharacters.length > 0 && (
+              <DisguiseSelector
+                key={`disguise-${selectedCharacterId}`}
+                characters={outfitCharacters}
+                onSelectionsChange={handleDisguiseSelectionsChange}
+                defaultModes={disguiseModes}
+                previousDisguises={previousDisguises}
+                disabled={isAdding}
+                chatId={chatId}
               />
             )}
           </div>

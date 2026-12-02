@@ -9,6 +9,7 @@
  * @module tools/handlers/doc-edit/shared
  */
 
+import { hiddenPeerCharacterIds } from '@/lib/disguises/vault-privacy';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import {
   PathResolutionError,
@@ -18,6 +19,7 @@ import {
 // handler tests that mock the barrel — never drag in native conversion deps.
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getRepositories } from '@/lib/repositories/factory';
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   classifyVaultManagedFile,
@@ -80,12 +82,38 @@ export async function resolveActorOrigin(
     const repos = getRepositories();
     const character = await repos.characters.findById(context.characterId);
     if (character?.name) {
-      return { kind: 'by-character', characterName: character.name };
+      return { kind: 'by-character', characterName: await seatNameInForce(context, character.name) };
     }
   } catch {
     // Fall through to user attribution on lookup failure.
   }
   return { kind: 'by-user' };
+}
+
+/**
+ * The acting character's name as the room knows it: the name in force of
+ * their seat in the chat (the outward door), or the character's own name when
+ * they hold no seat or the chat cannot be read.
+ */
+async function seatNameInForce(context: DocEditToolContext, fallback: string): Promise<string> {
+  if (!context.chatId || !context.characterId) return fallback;
+  try {
+    const chat = await getRepositories().chats.findById(context.chatId);
+    if (!chat) return fallback;
+    const seat =
+      chat.participants.find((p) => p.characterId === context.characterId && p.status !== 'removed') ??
+      chat.participants.find((p) => p.characterId === context.characterId);
+    const name = seat ? nameInForce(await loadSpeakerNames(chat), seat.id) : undefined;
+    logger.debug('Librarian actor named by the seat in force', {
+      chatId: context.chatId,
+      characterId: context.characterId,
+      participantId: seat?.id ?? null,
+      fromSeat: name !== undefined,
+    });
+    return name ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
@@ -175,11 +203,14 @@ export async function collectPeerCharacterIdsForReads(
   if (!chat || !chat.allowCrossCharacterVaultReads) return [];
 
   const acting = context.characterId;
+  // A disguised wearer's vault would name them: hidden from anyone not in on it.
+  const hidden = await hiddenPeerCharacterIds(chat, acting);
   const peers = new Set<string>();
   for (const p of chat.participants) {
     if (!p.characterId) continue;
     if (p.characterId === acting) continue;
     if (!isParticipantPresent(p.status)) continue;
+    if (hidden.has(p.characterId)) continue;
     peers.add(p.characterId);
   }
   return Array.from(peers);

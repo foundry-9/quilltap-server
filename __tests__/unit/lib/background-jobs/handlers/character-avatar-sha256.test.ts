@@ -112,6 +112,9 @@ beforeEach(() => {
         characterAvatars: {},
         messageCount: 0,
         title: 'A Chat',
+        participants: [
+          { id: 'p-tess', type: 'CHARACTER', characterId: CHARACTER_ID, status: 'active', controlledBy: 'llm', displayOrder: 0 },
+        ],
       }),
       getEquippedOutfitForCharacter: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockResolvedValue(undefined),
@@ -124,6 +127,9 @@ beforeEach(() => {
         pronouns: null,
         avatarOverrides: [],
       }),
+      findByIds: jest.fn().mockResolvedValue([
+        { id: CHARACTER_ID, name: 'Tess', pronouns: null, avatarOverrides: [] },
+      ]),
       update: jest.fn().mockResolvedValue(undefined),
     },
     imageProfiles: {
@@ -315,10 +321,22 @@ describe('character-avatar handler — refresh held for the next turn', () => {
       messageCount: 0,
       title: 'A Chat',
       avatarGenerationEnabled: true,
+      participants: [],
     })
 
     await handleCharacterAvatarGeneration(heldJob())
 
     expect(avatarTimelineRecord).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('character-avatar handler — the room view of the seat', () => {
+  it('draws the seat holding the character as the room sees it, the outfit keyed by the real character', async () => {
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockBuildPrompt).toHaveBeenCalledTimes(1)
+    const [, figure] = mockBuildPrompt.mock.calls[0]
+    expect(figure.characterId).toBe(CHARACTER_ID)
+    expect(figure.outward).toEqual(expect.objectContaining({ name: 'Tess', knownCharacterId: CHARACTER_ID }))
   })
 })

@@ -16,6 +16,9 @@ import { useAvatarDisplay } from '@/hooks/useAvatarDisplay'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { useStoryBackground } from '@/hooks/useStoryBackground'
 import { ChatActionsProvider, type ChatActions } from '@/components/providers/chat-context'
+import { DisguiseOverlayProvider } from '@/components/disguises/disguise-overlay-context'
+import { DisguiseDialog } from '@/components/disguises/DisguiseDialog'
+import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { usePageToolbar } from '@/components/providers/page-toolbar-provider'
 import { ImagesHiddenProvider } from '@/components/quick-hide/images-hidden-context'
@@ -221,6 +224,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   const [pendingToolResults, setPendingToolResults] = useState<PendingToolResult[]>([])
   const [showAllWhispers, setShowAllWhispers] = useState(false)
   const [whisperTarget, setWhisperTarget] = useState<{ participantId: string; name: string } | null>(null)
+  // The seat whose face "A Change of Face" is changing, or null.
+  const [disguiseTargetId, setDisguiseTargetId] = useState<string | null>(null)
   const [saveImageTarget, setSaveImageTarget] = useState<{ messageId: string; attachmentId: string } | null>(null)
 
   // --- Refs ---
@@ -250,18 +255,25 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     if (value === '') inputRef.current?.setMarkdown('')
   }, [setInput])
 
+  // --- Disguises: the chat's ledger, drawn over the real characters ---
+  // Every name and face the Salon prints for a seat goes through this overlay
+  // (a line carries the name it was spoken under); the participants keep the
+  // real characters.
+  const disguises = useDisguiseLedger(id)
+
   // --- Whisper support ---
+  // Seat → the name it goes by now (a disguise's, while one is worn).
   const participantNames = useMemo(() => {
     const names: Record<string, string> = {}
     if (chat?.participants) {
       for (const p of chat.participants) {
         if (p.character?.name) {
-          names[p.id] = p.character.name
+          names[p.id] = disguises.shownName(p.id, p.character.name)
         }
       }
     }
     return names
-  }, [chat?.participants])
+  }, [chat?.participants, disguises])
 
   // Character id → name, for the Staff bar of a message a character announces
   // (`customAnnouncer`) — participants first, then the off-scene cards.
@@ -295,9 +307,13 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
 
   const handleWhisper = useCallback((participantId: string) => {
     const participant = chat?.participants.find(p => p.id === participantId)
-    const name = participant?.character?.name || 'Unknown'
+    const name = disguises.shownName(participantId, participant?.character?.name || 'Unknown')
     setWhisperTarget({ participantId, name })
-  }, [chat?.participants])
+  }, [chat?.participants, disguises])
+
+  const handleDisguise = useCallback((participantId: string) => {
+    setDisguiseTargetId(participantId)
+  }, [])
 
   const userParticipantIdSet = useMemo(() => {
     if (!chat?.participants) return new Set<string>()
@@ -610,6 +626,14 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   const speakingAsSeat = useMemo(() => {
     const p = speakingSeat
     if (!p?.character) return null
+    const disguise = disguises.disguiseAt(p.id)
+    if (disguise) {
+      return {
+        name: disguise.name,
+        title: null,
+        character: { defaultImage: null, avatarUrl: disguise.portraitUrl },
+      }
+    }
     return {
       name: p.character.name,
       title: p.character.title ?? null,
@@ -618,7 +642,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
         avatarUrl: p.character.avatarUrl ?? null,
       },
     }
-  }, [speakingSeat])
+  }, [speakingSeat, disguises])
 
   // In Their Own Words: when the instance setting is not 'off' and the composer
   // will attribute this message to a seat the human is *impersonating*, the
@@ -1091,7 +1115,16 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   // (useParticipants returns a new array reference each time). It carries
   // every field the header reads, so a rename or a new avatar redraws the
   // chips (#305).
-  const llmCharacters = participantsWithImpersonation.llmCharacters
+  // The header names the company as the room knows it: a disguised seat by
+  // the disguise's name and portrait.
+  const rawLlmCharacters = participantsWithImpersonation.llmCharacters
+  const llmCharacters = useMemo(() => rawLlmCharacters.map(character => {
+    const seat = chat?.participants.find(p => p.character?.id === character.id)
+    const disguise = seat ? disguises.disguiseAt(seat.id) : null
+    return disguise
+      ? { ...character, name: disguise.name, avatarUrl: disguise.portraitUrl ?? undefined, defaultImage: null }
+      : character
+  }), [rawLlmCharacters, chat?.participants, disguises])
   const llmCharacterKey = llmCharacters
     .map(c => [c.id, c.name, characterAvatarSrc(c) ?? ''].join('|'))
     .join(',')
@@ -1212,6 +1245,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     chat,
     fetchChat,
     participants: participantsWithImpersonation,
+    disguises,
   })
 
   // --- UI helpers ---
@@ -1223,18 +1257,36 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
 
   const announcerNameFor = useCallback((participantId: string | null | undefined) => {
     if (!participantId) return undefined
-    return chat?.participants.find(p => p.id === participantId)?.character?.name
-  }, [chat?.participants])
+    const own = chat?.participants.find(p => p.id === participantId)?.character?.name
+    return own ? disguises.shownName(participantId, own) : undefined
+  }, [chat?.participants, disguises])
 
-  const getRespondingCharacter = useCallback(() => {
-    if (respondingParticipantId) {
-      const participant = chat?.participants.find(p => p.id === respondingParticipantId)
-      if (participant?.character) {
-        return participant.character
-      }
+  // A streaming bubble's author, wearing the face the room sees now: a
+  // disguised seat streams under the disguise's name and portrait, or the
+  // mask when the disguise has no portrait yet.
+  const shownCharacterFor = useCallback((participantId: string | null | undefined): CharacterData | undefined => {
+    if (!participantId) return undefined
+    const character = chat?.participants.find(p => p.id === participantId)?.character
+    if (!character) return undefined
+    const disguise = disguises.disguiseAt(participantId)
+    if (!disguise) return character
+    return {
+      ...character,
+      name: disguise.name,
+      title: null,
+      avatarUrl: disguise.portraitUrl ?? undefined,
+      defaultImage: null,
+      disguisePlaceholder: !disguise.portraitUrl,
     }
+  }, [chat?.participants, disguises])
+  const respondingCharacter = useMemo(
+    () => shownCharacterFor(respondingParticipantId),
+    [shownCharacterFor, respondingParticipantId],
+  )
+  const getRespondingCharacter = useCallback(() => {
+    if (respondingCharacter) return respondingCharacter
     return participantsWithImpersonation.getFirstCharacter() ?? undefined
-  }, [respondingParticipantId, chat?.participants, participantsWithImpersonation])
+  }, [respondingCharacter, participantsWithImpersonation])
 
   // --- In-conversation search and reveal (header search bar, `?msg=` links) ---
   useMessageReveal({
@@ -1338,6 +1390,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     onSubpromptsChange: chatControls.handleSubpromptsChange,
     onRebuildSystemPrompt: chatControls.handleRebuildSystemPrompt,
     onRegenerateAvatar: handleRegenerateAvatar,
+    onDisguise: handleDisguise,
   }), [
     turnManagement.handleNudge,
     turnManagement.handleQueue,
@@ -1352,6 +1405,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     chatControls.handleSubpromptsChange,
     chatControls.handleRebuildSystemPrompt,
     handleRegenerateAvatar,
+    handleDisguise,
   ])
 
   // --- Early returns ---
@@ -1388,6 +1442,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   return (
     <ImagesHiddenProvider hidden={hideSalonImages}>
     <TerminalModeContext.Provider value={terminalCtxValue}>
+    <DisguiseOverlayProvider value={disguises}>
     <div
       className="qt-chat-layout"
       style={visibleStoryBackgroundUrl ? { '--story-background-url': `url('${visibleStoryBackgroundUrl}')` } as React.CSSProperties : undefined}
@@ -1437,7 +1492,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           waitingForResponse={sseStreaming.waitingForResponse}
           concurrentStreams={sseStreaming.concurrentStreams.map((stream) => ({
             ...stream,
-            character: chat?.participants.find(p => p.id === stream.participantId)?.character ?? undefined,
+            character: shownCharacterFor(stream.participantId),
           }))}
           chatId={id}
           regeneration={regenerationController.regeneration}
@@ -1478,7 +1533,13 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
         {participantsWithImpersonation.controlledCharacters.length >= 2 && (
           <div className="qt-chat-speaker-selector px-4 py-2 border-t qt-border-default">
             <SpeakerSelector
-              characters={participantsWithImpersonation.controlledCharacters}
+              characters={participantsWithImpersonation.controlledCharacters.map(c => {
+                // A disguised seat reads "P (W)" here, with the disguise's face.
+                const disguise = disguises.disguiseAt(c.participantId)
+                return disguise
+                  ? { ...c, name: `${disguise.name} (${c.name})`, character: { defaultImage: null, avatarUrl: disguise.portraitUrl } }
+                  : c
+              })}
               activeParticipantId={impersonation.activeTypingParticipantId}
               onSelect={impersonation.handleSetActiveSpeaker}
               disabled={isResponding}
@@ -1518,7 +1579,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             ? participantsWithImpersonation.participantData.find(pp => pp.id === floorSeatId) ?? null
             : null
           if (!seat || !isUserDrivenSeat({ id: seat.id, controlledBy: seat.controlledBy ?? 'llm' }, impersonation.impersonatingParticipantIds)) return null
-          const name = seat.character?.name ?? 'this character'
+          const name = seat.character?.name ? disguises.shownName(seat.id, seat.character.name) : 'this character'
           const isSeatsTurn = turnSelectionResult?.nextSpeakerId === seat.id
           // The composer is pointed somewhere else — say so rather than inviting
           // words that would land in another character's voice. Normally the Bug
@@ -1578,6 +1639,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             chatId={id}
             busy={isGenerating}
             avatarFor={(participantId) => {
+              const disguise = disguises.disguiseAt(participantId)
+              if (disguise) return disguise.portraitUrl
               const character = chat?.participants.find(p => p.id === participantId)?.character
               return character as unknown as AvatarImageSource | undefined
             }}
@@ -1974,7 +2037,28 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
         />
       )}
 
+      {disguiseTargetId && (() => {
+        const seated = (chat?.participants ?? []).filter(p => p.type === 'CHARACTER' && !p.removedAt && p.status !== 'removed' && p.character)
+        const target = seated.find(p => p.id === disguiseTargetId)
+        if (!target?.character) return null
+        const runBlocked = chat?.chatType === 'autonomous' && chat?.runState === 'running'
+        return (
+          <DisguiseDialog
+            isOpen
+            onClose={() => setDisguiseTargetId(null)}
+            chatId={id}
+            projectId={chat?.projectId ?? null}
+            seat={{ participantId: target.id, characterId: target.character.id, name: target.character.name }}
+            otherSeats={seated
+              .filter(p => p.id !== target.id)
+              .map(p => ({ participantId: p.id, characterId: p.character!.id, name: p.character!.name }))}
+            blockedReason={runBlocked ? 'The autonomous room is running. Pause it before anyone changes their face.' : null}
+          />
+        )
+      })()}
+
     </div>
+    </DisguiseOverlayProvider>
     </TerminalModeContext.Provider>
     </ImagesHiddenProvider>
   )

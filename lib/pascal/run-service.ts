@@ -43,6 +43,7 @@ import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/tu
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
 import {
   executeCustomTool,
   CustomToolRunError,
@@ -143,8 +144,6 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
   // the one clock reading. Costs no reads: progressions live in the metadata.
   const progress = flattenProgressions(metadata, nowMs);
 
-  const characterName = await resolveCharacterName(characterId, params.characterName, chatId);
-
   // The group tier is scoped to the rolling character's own groups, or skipped
   // for a run nobody made rather than borrowing an arbitrary participant's.
   let cascade: StateCascadeResult | null = null;
@@ -166,6 +165,14 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
     });
     cascade = null;
   }
+
+  const characterName = await resolveCharacterName(
+    characterId,
+    params.characterName,
+    chatId,
+    chat,
+    params.callerParticipantId,
+  );
 
   const inventory = await loadRunInventory(entry.definition, characterId, chatId);
 
@@ -441,16 +448,35 @@ export function consultContextOf(
 }
 
 /**
- * The rolling character's name for `{{character}}`: the entrance's copy when it
- * has one, else a raw read (a broken vault costs the placeholder, never the
- * run). null for a run nobody made.
+ * The rolling character's name for `{{character}}`: the name in force of their
+ * seat in the chat (the outward door), else the entrance's copy when it has
+ * one, else a raw read (a broken vault costs the placeholder, never the run).
+ * null for a run nobody made.
  */
 async function resolveCharacterName(
   characterId: string | null,
   supplied: string | null | undefined,
-  chatId: string
+  chatId: string,
+  chat: Pick<ChatMetadata, 'id' | 'participants'> | null,
+  callerParticipantId: string | null,
 ): Promise<string | null> {
   if (!characterId) return null;
+  const participants = chat?.participants ?? [];
+  const seat =
+    participants.find((p) => p.id === callerParticipantId && p.characterId === characterId) ??
+    participants.find((p) => p.characterId === characterId && p.status !== 'removed') ??
+    participants.find((p) => p.characterId === characterId);
+  if (chat && seat) {
+    const inForce = nameInForce(await loadSpeakerNames(chat), seat.id)?.trim();
+    logger.debug('Custom tool run: rolling character named by the seat in force', {
+      context: CONTEXT,
+      chatId,
+      characterId,
+      participantId: seat.id,
+      fromSeat: !!inForce,
+    });
+    if (inForce) return inForce;
+  }
   if (supplied !== undefined) return supplied?.trim() || null;
   try {
     const character = await getRepositories().characters.findByIdRaw(characterId);

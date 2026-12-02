@@ -1506,6 +1506,7 @@ export async function buildMessageContext(
           connectionProfile.parameters as Record<string, unknown> | null | undefined
         )
       ),
+      builtContext.seatNames?.anchorName ?? character.name,
     )
   }
 

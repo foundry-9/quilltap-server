@@ -64,6 +64,8 @@ function defaultsFor(characterIds: string[]): CastingDefaults {
     scenario: both ? { kind: 'general', path: 'Scenarios/atrium.md' } : { kind: 'general', path: 'Scenarios/moor.md' },
     outfitModes: Object.fromEntries(characterIds.map((id) => [id, 'default'])),
     previousOutfits: null,
+    disguiseModes: {},
+    previousDisguises: {},
   }
 }
 

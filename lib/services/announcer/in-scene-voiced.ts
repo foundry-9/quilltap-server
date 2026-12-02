@@ -42,6 +42,7 @@ import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-
 import { getTabooSettings } from '@/lib/instance-settings'
 import { getRoleplayTemplate } from '@/lib/services/chat-message/participant-resolver.service'
 import { resolveUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import {
   attributeMessagesForCharacter,
   computePresenceWindowsForParticipant,
@@ -245,32 +246,9 @@ export async function generateInSceneVoicedLine(
     // multi-character room and the seat's own lines as `assistant`.
     const events = await repos.chats.getMessages(chat.id)
     const shaped = buildTranscriptForSeat(events, participant)
-    const participantCharacters = new Map<string, Character>()
-    for (const p of chat.participants) {
-      if (!p.characterId || participantCharacters.has(p.characterId)) continue
-      if (p.characterId === character.id) {
-        participantCharacters.set(p.characterId, character)
-        continue
-      }
-      try {
-        const other = await repos.characters.findById(p.characterId)
-        if (other) participantCharacters.set(p.characterId, other)
-      } catch (error) {
-        // A broken vault on a bystander must not cost the rehearsal; the
-        // message simply goes unattributed.
-        logger.warn(`${LOG_CONTEXT} Could not load a participant character for attribution`, {
-          chatId: chat.id,
-          characterId: p.characterId,
-          error: getErrorMessage(error),
-        })
-      }
-    }
-    const attributed = attributeMessagesForCharacter(
-      shaped,
-      participant.id,
-      participantCharacters,
-      chat.participants,
-    )
+    // Every seat by the name it went by when it spoke, removed ones included.
+    const speakerNames = await loadSpeakerNames(chat)
+    const attributed = attributeMessagesForCharacter(shaped, participant.id, speakerNames)
     const transcriptMessages: LLMMessage[] = formatMessagesForProvider(
       attributed,
       profile.provider,

@@ -63,6 +63,10 @@ Places, vehicles, houses and other things kept in [the Atlas](atlas.md) work in 
 
 Atlas words are matched in any case, so "car" finds "the car" and "Car!", but never inside another word, so "cars" and "carpet" are skipped.
 
+## A character in disguise
+
+When a seated character wears a [disguise](disguises.md), presence follows appearances. The disguise's name and aliases count as someone in the room. The wearer's real name does not: if it is mentioned, its chip shows the wearer's real public card, as for any absent character. In the private note, a character who is not in on the disguise is told about the wearer as someone absent; a character who is in on it knows the wearer is present. The disguise itself never gets a chip, because it is in the room.
+
 ## What this does not do
 
 - **It does not add the character to the chat.** To seat them, open the chat sidebar, go to the **Participants** section, and click **Add Character**. The chip goes away once they are seated.
@@ -92,3 +96,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Atlas](atlas.md) — named things that are not characters
 - [Autonomous Rooms](autonomous-rooms.md) — chats with no user character
 - [Chats Overview](chats.md) — basic chat features
+- [Disguises](disguises.md) — a seated character appearing as someone else

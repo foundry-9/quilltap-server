@@ -21,6 +21,7 @@ import { ConciergeOffDutyHint } from './ConciergeOffDutyHint'
 import { Icon } from '@/components/ui/icon'
 import { ParticipantCard, type ParticipantData } from './ParticipantCard'
 import { useChatActions } from '@/components/providers/chat-context'
+import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
 import { CopyChatIdButton } from './CopyChatIdButton'
 import { ChatScenarioControl } from './ChatScenarioControl'
 import { ChatConceptsNamed } from './ChatConceptsNamed'
@@ -682,6 +683,7 @@ function CollapsedStrip({
   onTogglePause,
   expandSidebar,
 }: CollapsedStripProps) {
+  const disguises = useDisguiseOverlay()
   return (
     <div ref={rootRef} className={['qt-chat-sidebar-collapsed', ...baseClasses].join(' ')}>
       <button
@@ -717,9 +719,11 @@ function CollapsedStrip({
           const isCurrentTurn = currentSpeakerId === participant.id || (isUserParticipant && isUserTurn)
           const isActivelyGenerating = currentSpeakerId === participant.id && isGenerating
 
-          const name = participant.character?.name || 'Unknown'
-          const avatarUrl = participant.character?.avatarUrl || null
-          const defaultImage = participant.character?.defaultImage || null
+          // A disguised seat shows the disguise's name and portrait, with a mask dot.
+          const disguise = disguises.disguiseAt(participant.id)
+          const name = disguise?.name ?? (participant.character?.name || 'Unknown')
+          const avatarUrl = disguise ? disguise.portraitUrl : participant.character?.avatarUrl || null
+          const defaultImage = disguise ? null : participant.character?.defaultImage || null
 
           const positionBadgeClass = turnEntry ? getCollapsedPositionBadgeClass(turnEntry.status) : ''
           const participantStatus = participant.status || 'active'
@@ -745,11 +749,22 @@ function CollapsedStrip({
               aria-label={`${name}${statusLabel}${turnEntry?.position ? ` ${turnEntry.position}` : ''}, expand sidebar`}
             >
               <div className="relative">
-                <Avatar
-                  name={name}
-                  src={avatarUrl ? { avatarUrl } : defaultImage ? { defaultImage } : undefined}
-                  size="sm"
-                />
+                {disguise && !disguise.portraitUrl ? (
+                  <span role="img" aria-label={`${name}: no portrait yet`} className="qt-disguise-placeholder" style={{ width: 40, height: 40 }}>
+                    <Icon name="mask" className="w-5 h-5" />
+                  </span>
+                ) : (
+                  <Avatar
+                    name={name}
+                    src={avatarUrl ? { avatarUrl } : defaultImage ? { defaultImage } : undefined}
+                    size="sm"
+                  />
+                )}
+                {disguise && (
+                  <span className="qt-disguise-mask-dot" aria-hidden="true">
+                    <Icon name="mask" className="w-2 h-2" />
+                  </span>
+                )}
                 {participantStatus === 'silent' && (
                   <div className="qt-participant-status-overlay qt-participant-status-overlay-silent">
                     <Icon name="ban" className="w-2.5 h-2.5" />
@@ -976,6 +991,7 @@ function ParticipantsSection(p: ParticipantsSectionProps) {
               onWhisper={activeParticipantCount >= 3 ? p.onWhisper : undefined}
               chatId={p.chatId}
               onRegenerateAvatar={actions.onRegenerateAvatar}
+              onDisguise={actions.onDisguise}
               isDangerousChat={shouldShowDangerStyling({ conciergeState: p.conciergeState })}
             />
           )

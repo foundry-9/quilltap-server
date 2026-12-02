@@ -10,8 +10,8 @@
  * matcher (`name-mentions.ts`) and the same card fields (`offSceneCardFields`)
  * the model's side uses, so what the operator reads is what the model was told.
  *
- * "Absent" is {@link presenceOf}: seated (not removed) characters are in the
- * room, and so is an unseated persona wherever the operator speaks without a
+ * "Absent" is {@link presenceOf}: characters the room cast shows on a seat
+ * (not removed) are in the room, and so is an unseated persona wherever the operator speaks without a
  * seat (in an autonomous room nobody speaks as them, so they are absent, bug
  * 172). The context builder's ledger asks the same function.
  */
@@ -21,8 +21,9 @@ import { buildNameMatcher, firstNameMatch } from '@/lib/chat/name-mentions'
 import { stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import { offSceneCardFields, type OffSceneCardFields } from '@/lib/services/host-notifications/writer'
 import { operatorSpeaksWithoutSeat } from '@/lib/schemas/chat.types'
+import { outwardOf, OPERATOR_VIEWER, type OutwardCast, type OutwardSubject } from '@/lib/characters/outward'
 import type { Character } from '@/lib/schemas/character.types'
-import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
+import type { ChatMetadataBase } from '@/lib/schemas/chat.types'
 
 const CONTEXT = 'chat.absent-mentions'
 
@@ -36,29 +37,22 @@ export interface AbsentMention {
 }
 
 /** The characters a mention scan may name. */
-export type MentionCandidate = Pick<
-  Character,
-  'id' | 'name' | 'aliases' | 'pronouns' | 'birthday' | 'metadata' | 'identity' | 'description'
->
+export type MentionCandidate = OutwardSubject
 
 /**
- * Who is in the room. Seated (not removed) characters always; an unseated
- * persona, matched by name, only where the operator speaks without a seat.
+ * Who is in the room. Whoever the room cast shows on a seat that has not been
+ * removed (`cast.isPresent`); an unseated persona, matched by name, only where
+ * the operator speaks without a seat.
  */
 export function presenceOf(input: {
-  participants: ReadonlyArray<ChatParticipantBase> | null | undefined
+  cast: Pick<OutwardCast, 'isPresent'>
   chatType: ChatMetadataBase['chatType']
   personaName?: string | null
 }): (c: Pick<Character, 'id' | 'name'>) => boolean {
-  const seated = new Set(
-    (input.participants ?? [])
-      .filter(p => p.status !== 'removed' && p.characterId)
-      .map(p => p.characterId as string),
-  )
   const persona = operatorSpeaksWithoutSeat(input.chatType)
     ? input.personaName?.trim().toLowerCase()
     : undefined
-  return c => seated.has(c.id) || (!!persona && c.name.trim().toLowerCase() === persona)
+  return c => input.cast.isPresent(c) || (!!persona && c.name.trim().toLowerCase() === persona)
 }
 
 /** A line someone actually said: no Staff message, no tool chatter. */
@@ -105,19 +99,7 @@ export function findAbsentMentions(input: {
         messageId: m.id,
         characterId: c.id,
         text: hit.text,
-        card: offSceneCardFields(
-          {
-            id: c.id,
-            name: c.name,
-            aliases: c.aliases ?? undefined,
-            pronouns: c.pronouns ?? undefined,
-            birthday: c.birthday ?? undefined,
-            metadata: c.metadata,
-            identity: c.identity ?? undefined,
-            description: c.description ?? undefined,
-          },
-          input.userCharacterName,
-        ),
+        card: offSceneCardFields({ id: c.id, outward: outwardOf(c, OPERATOR_VIEWER) }, input.userCharacterName),
       })
       pending.splice(i, 1)
     }

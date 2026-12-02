@@ -50,6 +50,8 @@ import type { ChatInform } from '@/lib/schemas/chat-inform.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
+import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import type { LogEntry } from '@/lib/schemas/log-entry.types';
 import type { TextReplacementRule } from '@/lib/schemas/text-replacement.types';
 import type {
@@ -301,6 +303,9 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
     const wardrobeHistory = await readJsonArrayFileOptional<ChatWardrobeHistoryRow>(rootPath, 'data/wardrobe-history.json', []);
     // Salon avatar timeline — optional, so an older archive just has none.
     const avatarTimeline = await readJsonArrayFileOptional<ChatAvatarTimelineRow>(rootPath, 'data/avatar-timeline.json', []);
+    // Disguise ledger and held mail — optional, so an older archive just has none.
+    const disguiseTimeline = await readJsonArrayFileOptional<ChatDisguiseTimelineRow>(rootPath, 'data/disguise-timeline.json', []);
+    const heldMail = await readJsonArrayFileOptional<HeldMailRow>(rootPath, 'data/held-mail.json', []);
     const logEntries = await readJsonArrayFileOptional<LogEntry>(rootPath, 'data/log-entries.json', []);
 
     moduleLogger.info('Parsed backup ZIP', {
@@ -352,6 +357,8 @@ export async function parseBackupZip(zipPath: string): Promise<{ data: BackupDat
       wardrobeWear,
       wardrobeHistory,
       avatarTimeline,
+      disguiseTimeline,
+      heldMail,
       logEntries,
     };
 

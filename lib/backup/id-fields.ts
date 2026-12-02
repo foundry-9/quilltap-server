@@ -61,6 +61,8 @@ export type IdEntity =
   | 'conversationChunk'
   | 'wardrobeHistory'
   | 'avatarTimeline'
+  | 'disguiseTimeline'
+  | 'heldMail'
   | 'wardrobeWear'
   | 'characterPluginData'
   | 'tfidfVocabulary'
@@ -131,6 +133,9 @@ const IMPORT_INFORM = 'remapChatInform: verified against the seats and messages 
 const WARDROBE_ITEMS = 'wardrobe item ids live in vault frontmatter (buildWardrobeItemIdRemap / buildImportedWardrobeItemIdMap)';
 const LINKED_TO = 'polymorphic; restore remapLinkId (wardrobe and verbatim item ids), import remapLinkedTo';
 const RESTORE_TIMELINE_CHARACTER = 'uuid-remap.ts: a row for a character the backup does not carry is dropped';
+const IMPORT_DISGUISE_LEDGER = 'importDisguiseTimeline: remapped at insert, verified against the seats and messages that landed';
+const DISGUISE_KNOWN_TO = 'remapDisguiseKnownTo (backup/disguise-known-to.ts): the value may be the string "everyone", kept as is; an unknown seat is dropped from the array';
+const IMPORT_HELD_MAIL = 'importHeldMail: remapped at insert through the character map';
 
 export const ID_FIELDS: readonly IdField[] = [
   // ── character ─────────────────────────────────────────────────────────
@@ -277,10 +282,24 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'avatarTimeline', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
   { entity: 'avatarTimeline', path: 'characterId', target: 'character', onMissing: 'keep', bespoke: { restore: RESTORE_TIMELINE_CHARACTER } },
   { entity: 'avatarTimeline', path: 'imageId', target: 'any', onMissing: 'keep' },
+  // The disguise ledger: per chat, keyed by seat (participantId) and wearer.
+  { entity: 'disguiseTimeline', path: 'chatId', target: 'chat', onMissing: 'drop-row', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
+  { entity: 'disguiseTimeline', path: 'participantId', target: 'participant', onMissing: 'drop-row', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
+  { entity: 'disguiseTimeline', path: 'characterId', target: 'character', onMissing: 'keep', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
+  { entity: 'disguiseTimeline', path: 'knownTo[]', target: 'participant', onMissing: 'null', bespoke: { import: DISGUISE_KNOWN_TO, restore: DISGUISE_KNOWN_TO } },
+  { entity: 'disguiseTimeline', path: 'hostMessageId', target: 'message', onMissing: 'null', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
+  { entity: 'disguiseTimeline', path: 'sourceMountPointId', target: 'mountPoint', onMissing: 'null', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
+  { entity: 'disguiseTimeline', path: 'snapshot.portraitImageId', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
+  // The file the snapshot was taken from, as the snapshot recorded it (beside the row's own sourceMountPointId).
+  { entity: 'disguiseTimeline', path: 'snapshot.source.mountPointId', target: 'mountPoint', onMissing: 'keep', bespoke: { import: IMPORT_DISGUISE_LEDGER } },
   { entity: 'wardrobeWear', path: 'itemId', target: 'any', onMissing: 'keep', bespoke: { import: WARDROBE_ITEMS, restore: WARDROBE_ITEMS } },
   { entity: 'wardrobeWear', path: 'wearerCharacterId', target: 'character', onMissing: 'keep' },
   { entity: 'wardrobeWear', path: 'lastWornChatId', target: 'chat', onMissing: 'keep' },
   { entity: 'characterPluginData', path: 'characterId', target: 'character', onMissing: 'drop-row' },
+
+  // ── held mail (instance-wide) ─────────────────────────────────────────
+  // A character's id or a disguise's (disguise ids travel verbatim in their files).
+  { entity: 'heldMail', path: 'fromPostalId', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_HELD_MAIL } },
 
   // ── embeddings ────────────────────────────────────────────────────────
   { entity: 'tfidfVocabulary', path: 'profileId', target: 'embeddingProfile', onMissing: 'drop-row' },
@@ -323,6 +342,7 @@ export const ID_FIELD_EXEMPTIONS: ReadonlyArray<{ entity: IdEntity; path: string
   { entity: 'connectionProfile', path: 'apiKeyId', reason: 'keys never travel; a created profile has none and an overwritten one keeps its own' },
   { entity: 'imageProfile', path: 'apiKeyId', reason: 'keys never travel' },
   { entity: 'embeddingProfile', path: 'apiKeyId', reason: 'keys never travel' },
+  { entity: 'disguiseTimeline', path: 'snapshot.disguiseId', reason: 'a disguise id (frontmatter `id:`); travels verbatim with the disguise file' },
   { entity: 'chatInform', path: 'batchId', reason: 'a group key, not a row reference (restore reissues it consistently)' },
   { entity: 'llmLog', path: 'autonomousRunId', reason: 'an opaque run token, not a row reference' },
   { entity: 'llmLog', path: 'storytellerRoundId', reason: 'an opaque round token, not a row reference' },

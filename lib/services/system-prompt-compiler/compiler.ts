@@ -34,6 +34,7 @@
  * cache write couldn't complete; the read-through fallback covers it.
  */
 
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -95,27 +96,17 @@ export function getCompiledIdentityStack(
 }
 
 /**
- * Find the user-controlled character (impersonating participant) on a chat,
- * if any. Used to populate the `{{user}}` and `{{persona}}` template
- * variables in the identity stack. The first user-controlled CHARACTER
- * participant wins — matches `buildOtherParticipantsInfo` semantics.
+ * The `{{user}}` and `{{persona}}` binding: the operator's character as every
+ * other seat is told of it, through the outward door (`cast.userBinding()`).
+ * The same for every seat, in on a disguise or not.
  */
 async function resolveUserCharacter(
   chat: ChatMetadataBase,
 ): Promise<{ name: string; description: string } | null> {
-  const repos = getRepositories();
-  const userParticipant = chat.participants.find(
-    (p) => p.type === 'CHARACTER' && p.controlledBy === 'user' && p.characterId,
-  );
-  if (!userParticipant?.characterId) return null;
   try {
-    const character = await repos.characters.findById(userParticipant.characterId);
-    if (!character) return null;
-    return {
-      name: character.name,
-      description: character.description ?? '',
-    };
-  } catch (error) {
+    const binding = (await loadOutwardCast(chat, ROOM_VIEWER)).userBinding();
+    return binding ? { name: binding.name, description: binding.description } : null;
+  } catch {
     return null;
   }
 }

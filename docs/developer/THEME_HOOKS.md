@@ -170,7 +170,7 @@ The catalogue version rises by one in any change that removes a hook, removes a 
 | `.qt-character-stats` | Character stats. The counts line (chats, memories, photos, …). | `.qt-character-identity` |  |  |
 | `.qt-character-actions` | Character actions. Start a chat, and the action menus. | `.qt-character-header` |  |  |
 | `.qt-character-archived-banner` | Archived banner. Shown when the character rests in the archive. | `.qt-character-page` |  |  |
-| `.qt-section-card` | Character field section. One card of a character-page section. Also a `qt-card`. | `.qt-character-page` | `data-section`: `facts`, `dossier`, `metadata`, `physical-description`, `scenarios`, `vault`, `conversations`, `memories`, `bulk-edits`, `wardrobe`, `inventory`, `atlas`, `photos`, `depiction-guidelines`, `trust`, `talents`, `wardrobe-permissions`, `control`, `connection-profile`, `conversation-partner`, `image-profile`, `timestamps`, `chat-tools` |  |
+| `.qt-section-card` | Character field section. One card of a character-page section. Also a `qt-card`. | `.qt-character-page` | `data-section`: `facts`, `dossier`, `metadata`, `physical-description`, `scenarios`, `vault`, `conversations`, `memories`, `bulk-edits`, `wardrobe`, `inventory`, `atlas`, `disguises`, `photos`, `depiction-guidelines`, `trust`, `talents`, `wardrobe-permissions`, `control`, `connection-profile`, `conversation-partner`, `image-profile`, `timestamps`, `chat-tools` |  |
 | `.qt-section-card-header` | Field section header | `.qt-section-card` |  |  |
 | `.qt-section-card-body` | Field section body | `.qt-section-card` |  |  |
 

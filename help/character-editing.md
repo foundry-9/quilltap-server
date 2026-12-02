@@ -42,7 +42,7 @@ Below the header are six sections, shown as tabs. Each has its own address, such
 |---|---|
 | **Details** | Facts, Dossier (the character's main text fields), Progressions, Vault, Metadata |
 | **Prompts** | System prompts, Subprompts, Scenarios |
-| **Appearance** | Photos, Physical description, Depiction guidelines, Wardrobe, Inventory, Atlas |
+| **Appearance** | Photos, Physical description, Depiction guidelines, Wardrobe, Inventory, Atlas, Disguises |
 | **Abilities** | Trust and perception, Tools and talents, Wardrobe and inventory permissions, Control |
 | **Chat Defaults** | What a new chat with this character starts with |
 | **History** | Conversations, Memories, Bulk edits, LLM logs |
@@ -262,6 +262,8 @@ notice small details others miss. Stay in character as Sarah always.
 
 **The Atlas.** **Open atlas** shows a private atlas of things only this character knows about, such as a hidden room. When one is mentioned in a chat, only this character is told what is written there. See [The Atlas](atlas.md).
 
+**Disguises.** The card counts the disguises kept in the character's own vault. **Open disguises** opens the disguise library on that shelf, where you make and edit false faces for this character to wear in a chat. Only this character can be given the disguises kept here; their groups', the chat's project's and Quilltap General's shelves are open to them too. No character can read any of them. See [Disguises](disguises.md).
+
 ## Appearance: physical description
 
 A character has exactly one physical description. It helps the AI keep the character's looks consistent and gives image generators something accurate to paint. The card has no **Save** button. Text fields save as the Dossier fields do, and **Humanoid** saves when you click it.
@@ -422,3 +424,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Organizing Characters](character-organization.md) — tags and management
 - [Chats](chats.md) — testing a character in conversation
 - [Characters Overview](characters.md) — about characters
+- [Disguises](disguises.md) — false faces a character can wear in a chat

@@ -59,7 +59,8 @@ export {
 export {
   coercePolicyBool,
   policyFromFrontmatterData,
-  policyFromContent,
+  policyFor,
+  CLOSED_DOCUMENT_POLICY,
   DEFAULT_DOCUMENT_POLICY,
   type DocumentPolicy,
 } from './document-policy';

@@ -10,6 +10,14 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { Character } from '@/lib/schemas/character.types'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import { outwardOf } from '@/lib/characters/outward/outward-of'
+import { ROOM_VIEWER } from '@/lib/characters/outward/types'
+
+// The figure as a seat's room view draws it: the character as themself.
+const asFigure = (c: Character | Record<string, unknown>) => {
+  const character = c as Character
+  return { characterId: character.id, outward: outwardOf(character, ROOM_VIEWER) }
+}
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -208,7 +216,7 @@ describe('buildCharacterAvatarPrompt (refactored onto buildFigureIdentityBlock)'
       id: 'char-1',
       ...owner,
     } as unknown as Character
-    const { prompt, hasAppearance } = await buildCharacterAvatarPrompt({} as never, character, {})
+    const { prompt, hasAppearance } = await buildCharacterAvatarPrompt({} as never, asFigure(character), {})
 
     expect(hasAppearance).toBe(true)
     expect(prompt).toContain('Solo portrait of a single woman: Lady Agatha.')

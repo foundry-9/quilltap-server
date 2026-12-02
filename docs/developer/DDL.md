@@ -606,7 +606,7 @@ CREATE TABLE "chat_avatar_timeline" (
   "characterId" TEXT NOT NULL,   -- no FK: characters may be archived tombstones
   "imageId" TEXT,                -- vault link id or legacy files.id; NULL = the character's own avatar from here on
   "effectiveAt" TEXT NOT NULL,   -- ISO time the avatar took effect (the bind); baselines use 1970-01-01T00:00:00.000Z
-  "source" TEXT NOT NULL,        -- baseline | generated | cache | operator | operator-removed
+  "source" TEXT NOT NULL,        -- baseline | generated | cache | operator | operator-removed | disguise | disguise-removed
   "createdAt" TEXT NOT NULL
 );
 
@@ -634,6 +634,93 @@ Salon bubble is drawn with the avatar in force when it was written
 - Exported in `.qtap` bundles as `avatar_timeline` records and included in backups
   (`data/avatar-timeline.json`).
 - DDL single source: `lib/database/backends/sqlite/chat-avatar-timeline-ddl.ts`.
+
+### chat_disguise_timeline
+
+```sql
+CREATE TABLE "chat_disguise_timeline" (
+  "id" TEXT PRIMARY KEY,
+  "chatId" TEXT NOT NULL REFERENCES "chats"("id") ON DELETE CASCADE,
+  "participantId" TEXT NOT NULL,   -- the seat (a chat participant id)
+  "characterId" TEXT NOT NULL,     -- the wearer; no FK: characters may be archived tombstones
+  "entryIndex" INTEGER NOT NULL,   -- 0-based, contiguous per (chatId, participantId)
+  "effectiveAt" TEXT NOT NULL,     -- ISO time the row takes effect; chat-start rows use 1970-01-01T00:00:00.000Z
+  "kind" TEXT NOT NULL,            -- on | off | refresh | audience
+  "disguiseId" TEXT,               -- the disguise's frontmatter id; NULL on an off row
+  "disguiseName" TEXT,             -- its name at that moment
+  "snapshot" TEXT,                 -- JSON DisguiseSnapshot; NULL on an off row
+  "announcement" TEXT NOT NULL,    -- arrival | swap | reveal | none
+  "knownTo" TEXT NOT NULL,         -- JSON: "everyone" or an array of participant ids
+  "outfitEntryBefore" INTEGER,     -- the outfit-history entry current before the disguise's outfit went on
+  "sourceMountPointId" TEXT,       -- the store the snapshot was taken from
+  "sourcePath" TEXT,               -- the file the snapshot was taken from
+  "hostMessageId" TEXT,            -- the public Host row this change posted, if any
+  "source" TEXT NOT NULL,          -- operator | chat-start | participant-added | merge | continuation
+  "createdAt" TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX "idx_chat_disguise_timeline_entry"
+  ON "chat_disguise_timeline" ("chatId", "participantId", "entryIndex");
+CREATE INDEX "idx_chat_disguise_timeline_at"
+  ON "chat_disguise_timeline" ("chatId", "participantId", "effectiveAt");
+CREATE INDEX "idx_chat_disguise_timeline_disguise"
+  ON "chat_disguise_timeline" ("disguiseId");
+```
+
+The disguise ledger (added 4.16 by `add-chat-disguise-timeline-table-v1`, no
+seeding). Per seat per chat, the dated rows that put a disguise on, take it off,
+refresh its snapshot or let more seats in on it. The only place a chat's
+disguise state exists: a seat's current state is its latest row, the past the
+rows before it. Append-only.
+
+- The only runtime writer is `ChatDisguiseTimelineRepository.record`
+  (`lib/database/repositories/chat-disguise-timeline.repository.ts`), called from
+  `lib/disguises/wear.ts` and the arrival step. One transaction assigns
+  `entryIndex`. From the job child it is buffered whole and replayed in the
+  parent. `upsertRows` is for restore, import and a continuation's copy.
+- Keyed by seat, not character: the same character in two seats wears two
+  ledgers.
+- Chat deletion cascades. Character deletion calls `deleteByCharacter`.
+- Exported in `.qtap` bundles as `disguise_timeline` records (with their chat,
+  after its messages) and included in backups (`data/disguise-timeline.json`).
+  Import keeps `participantId` (seats keep their ids with the chat) but drops a
+  row whose seat the imported chat lacks, and filters `knownTo` to the chat's
+  seats; `"everyone"` is kept.
+- DDL single source: `lib/database/backends/sqlite/chat-disguise-timeline-ddl.ts`.
+
+### held_mail
+
+```sql
+CREATE TABLE "held_mail" (
+  "id" TEXT PRIMARY KEY,
+  "disguiseId" TEXT NOT NULL,      -- the disguise the letter is addressed to (no FK: disguises are vault files)
+  "disguiseName" TEXT NOT NULL,    -- the name the letter addressed
+  "fromName" TEXT NOT NULL,
+  "fromPostalId" TEXT NOT NULL,    -- a character id or a disguise id, stamped fromCharacterId on delivery
+  "sentAt" TEXT NOT NULL,
+  "body" TEXT NOT NULL,            -- the letter as it will be delivered, reply preface included
+  "inReplyTo" TEXT,                -- mail path of the letter answered, if any
+  "createdAt" TEXT NOT NULL
+);
+
+CREATE INDEX "idx_held_mail_disguise"
+  ON "held_mail" ("disguiseId", "sentAt");
+```
+
+Held mail (added 4.16 by `add-held-mail-table-v1`). Letters addressed to a
+disguise nobody is wearing, waiting for someone to put it on. Instance-wide (no
+chat, no owner).
+
+- Read and written only by `lib/post-office/` (`HeldMailRepository`,
+  `lib/database/repositories/held-mail.repository.ts`), plus `findAll` /
+  `upsertRows` for backup, restore, export and import. A release is serialised
+  per disguise in the parent.
+- Deleting a disguise deletes its held mail (`deleteByDisguise`).
+- Exported in `.qtap` bundles as `held_mail` records by characters and
+  document-stores exports, for the disguises whose files the export carries;
+  the importer remaps `fromPostalId` when it names an imported character. Included
+  in backups (`data/held-mail.json`).
+- DDL single source: `lib/database/backends/sqlite/held-mail-ddl.ts`.
 
 ### outfit_presets — REMOVED in 4.5
 

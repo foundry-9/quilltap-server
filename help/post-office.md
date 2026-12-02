@@ -36,6 +36,8 @@ You can post a letter signed as a character you are playing.
 
 The letter is delivered exactly as if the character had used `send_mail`.
 
+If the signing character is wearing a disguise in this chat, **Signed by** lists them as the disguise's name followed by the character's name in brackets, and the letter is signed by the disguise. When disguises have been worn in the chat, **Addressed to** has two groups: **Characters**, and **Disguises worn in this chat**, each marked "(a disguise)". In **In reply to**, a letter that was addressed to a disguise shows "addressed to" and the disguise's name.
+
 ## Where letters are stored
 
 Each letter is a document in the recipient's vault, in a folder called `Mail/`, which the Post Office creates the first time something is delivered. The file name combines the time and the sender, for example `Mail/1718370000000-from-ariadne.md`. The file name is also the letter's id. Characters use it to read, answer or discard the letter.
@@ -69,6 +71,18 @@ A character can do this even when System Transparency is off for them (see [Char
 
 Suparṇā's announcements give the file name for each letter, so the calls she suggests are the ones that work.
 
+## Letters to and from a disguise
+
+A character wearing a [disguise](disguises.md) sends and receives letters as the disguise.
+
+- **Signing.** A letter sent by a disguised character is signed by the disguise they wear in the chat where they write it. A reply to a letter that was addressed to a disguise is signed by that disguise, wherever it is written. The letter looks like any other letter, and the wearer's own name does not appear in it.
+- **Addressing.** `send_mail` with a disguise's name reaches it when the sender has met that disguise in a chat they sit in. If a real character has the same name, the letter goes to the real character.
+- **Delivery.** If someone in the sending chat wears the disguise, the letter goes to that wearer's `Mail/` folder. Otherwise it waits. A waiting letter is delivered when someone puts the disguise on, or when a character already wearing it next has their mail checked. It keeps its original date.
+- **Reading.** Suparṇā's announcement, `list_mail` and `read_mail` say the letter was addressed to the character as the disguise. A letter delivered this way is hidden from the document tools and search, so nobody can learn whose postbox takes the disguise's mail. The mail tools still read it.
+- **The sender's confirmation** says only that Suparṇā has the letter in hand for the disguise. It does not name a postbox.
+
+You can read and discard waiting letters under **Letters waiting** in the disguise's editor. Deleting a disguise also deletes its waiting letters.
+
 ## Common questions
 
 **The recipient has not mentioned the letter.** Letters are announced when the recipient next takes a turn. If they are silent or absent in a chat, that may not happen soon. Check the Scriptorium for a file in their `Mail/` folder to confirm it was delivered.
@@ -93,3 +107,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Document Editing Tools](document-editing-tools.md) — `doc_read_file`, `doc_delete_file` and the rest
 - [Multi-Character Chats](chat-multi-character.md) — Several characters in one chat
 - [Memory When Playing a Character](memory-playing-a-character.md) — Character memory and recall
+- [Disguises](disguises.md) — Letters to and from a character in disguise

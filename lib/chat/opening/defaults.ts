@@ -26,6 +26,10 @@
  * @module chat/opening/defaults
  */
 
+import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
+import { sourceWearingFor } from '@/lib/disguises/arrival'
+import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -35,8 +39,9 @@ import type { ConciergeState } from '@/lib/services/dangerous-content/chat-overr
 import { resolveScenarioLocation } from '@/lib/scenarios/location'
 import { buildOutfitSummary, type OutfitSummary } from '@/lib/wardrobe/outfit-summary'
 import { requestedConciergeStateAtCreation } from './concierge'
-import { chatHasOutfitFor, defaultOutfitMode } from './arrival'
+import { chatHasOutfitFor, defaultDisguiseMode, defaultOutfitMode } from './arrival'
 import { SCENARIO_KEYS, type CreateChatInput } from './schema'
+import { outwardOf, ROOM_VIEWER } from '@/lib/characters/outward'
 
 /** A prospective seat, as the defaults need to see it. */
 export interface CastingSeat {
@@ -66,6 +71,10 @@ export interface CastingDefaults {
   outfitModes: Record<string, OutfitSelectionMode>
   /** A continuation's source chat's outfits, by character; null otherwise. */
   previousOutfits: OutfitSummary | null
+  /** characterId → the disguise mode that seat arrives in when none is chosen. */
+  disguiseModes: Record<string, DisguiseSelectionMode>
+  /** characterId → the disguise the source chat has them in now (name, portrait). */
+  previousDisguises: Record<string, { name: string; portraitUrl: string | null }>
 }
 
 export interface ResolveCastingDefaultsInput {
@@ -159,9 +168,28 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
     })
   }
   const previousOutfits = sourceChat ? await buildOutfitSummary(repos, sourceChat.id) : null
+  const disguiseModes: Record<string, DisguiseSelectionMode> = {}
+  const previousDisguises: Record<string, { name: string; portraitUrl: string | null }> = {}
+  const sourceLedger = sourceChat ? await loadDisguiseLedger(sourceChat.id) : null
+  for (const seat of seats) {
+    const worn = sourceChat ? await sourceWearingFor(sourceChat, seat.character.id, sourceLedger ?? undefined) : null
+    disguiseModes[seat.character.id] = defaultDisguiseMode({ sourceHasDisguise: !!worn })
+    if (worn) {
+      let portraitUrl: string | null = null
+      if (worn.snapshot.portraitImageId) {
+        try {
+          portraitUrl = (await resolveCharacterAvatar(worn.snapshot.portraitImageId, repos))?.url ?? null
+        } catch {
+          portraitUrl = null
+        }
+      }
+      previousDisguises[seat.character.id] = { name: worn.snapshot.name, portraitUrl }
+    }
+  }
 
   const defaults: CastingDefaults = {
-    title: request?.title || titleForCast(llmSeats.map((s) => s.character.name)),
+    // The title is shared with the room: it names each seat as the room knows it.
+    title: request?.title || titleForCast(llmSeats.map((s) => outwardOf(s.character, ROOM_VIEWER).name)),
     timestampConfig,
     imageProfileId,
     roleplayTemplateId,
@@ -175,6 +203,8 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
     scenario,
     outfitModes,
     previousOutfits,
+    disguiseModes,
+    previousDisguises,
   }
   logger.debug('[Casting] Resolved casting defaults', {
     userId,

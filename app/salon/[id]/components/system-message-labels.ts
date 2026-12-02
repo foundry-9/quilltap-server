@@ -15,6 +15,9 @@ const KIND_DISPLAY_OVERRIDES: Record<string, string> = {
   'relevant-memories': 'relevant memories',
   'inter-character-memories': 'inter-character memories',
   'opening-outfit': 'opening outfit',
+  'disguise-swap': 'Disguise',
+  'disguise-reveal': 'Unmasking',
+  'disguise-note': 'Disguise (private)',
   'outfit-change': 'outfit change',
   'opened-by-user': 'opened by user',
   'opened-by-character': 'opened by character',
@@ -363,6 +366,10 @@ const IMPORTANCE_TABLE: Record<NonNullable<Message['systemSender']>, Record<stri
     nudge: 'medium',
     // An established fact (Deus Ex Machina) changes what is true in the story.
     'established-fact': 'high',
+    // A change of face is a change of who is in the room.
+    'disguise-swap': 'high',
+    'disguise-reveal': 'high',
+    'disguise-note': 'high',
     '*': 'medium',
   },
   concierge: { danger: 'high', refusal: 'high', '*': 'high' },

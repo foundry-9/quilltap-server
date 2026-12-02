@@ -16,6 +16,7 @@
  * never the turn.
  */
 
+import { releaseHeldMailForSeat } from '@/lib/post-office/address'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -215,6 +216,10 @@ export async function announceTurnMail(input: {
 
   if (vaultId && !input.isRegeneration) {
     try {
+      // Letters held for a disguise this seat is wearing come in first.
+      if (input.targetParticipantId) {
+        await releaseHeldMailForSeat(chat.id, input.targetParticipantId, character)
+      }
       const unalerted = await collectUnalertedMail(vaultId)
       if (unalerted.length > 0) {
         await postSuparnaMailWhisper({

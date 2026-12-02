@@ -46,7 +46,7 @@ import { readDocument, writeDocument } from '@/lib/documents/core';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
 // resolver's own, and the handler tests that mock the barrel must still get it.
-import { canonicaliseDocEditPath, PathResolutionError } from '@/lib/doc-edit/path-resolver';
+import { canonicaliseDocEditPath, isHiddenFromCharacterCaller, PathResolutionError } from '@/lib/doc-edit/path-resolver';
 import { resolveInside, isPathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { compileSafeRegex } from '@/lib/utils/safe-regex';
 import { resolveGroupMountPointIdsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
@@ -307,7 +307,7 @@ export async function handleWriteFile(
   const origin = await resolveActorOrigin(context);
   // Derived from the content just written — a character_read:false document
   // (including a brand-new one) must not be announced to characters.
-  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite);
+  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite, resolved.relativePath);
   if (previousContent === null) {
     await postLibrarianWriteAnnouncement({
       chatId: context.chatId,
@@ -446,7 +446,7 @@ export async function handleStrReplace(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
   const result: DocStrReplaceOutput = {
@@ -569,7 +569,7 @@ export async function handleInsertText(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
   const result: DocInsertTextOutput = {
@@ -882,6 +882,14 @@ export async function handleGrep(
     }
   }
 
+  // `Disguises/` is never named to a character: its files are closed by their
+  // link flags already, and this drops anything a walk found there too.
+  const visibleMatches = matches.filter((m) => !isHiddenFromCharacterCaller(m.path, context));
+  if (visibleMatches.length !== matches.length) {
+    logger.debug('doc_grep: left Disguises/ matches out for a character', { dropped: matches.length - visibleMatches.length });
+    matches.splice(0, matches.length, ...visibleMatches);
+  }
+
   const result: DocGrepOutput = {
     matches,
     total_matches: matches.length,
@@ -1188,6 +1196,10 @@ export async function handleListFiles(
 
   // Post-collection filter: always strip OS cruft; strip auto-images unless opted in.
   const filteredFiles = files.filter(entry => {
+    // `Disguises/` is never named to a character, not even as a folder.
+    if (isHiddenFromCharacterCaller(entry.path, context)) {
+      return false;
+    }
     const segments = entry.path.split('/');
     const basename = segments[segments.length - 1] ?? '';
     if (isOsCruftName(basename)) {

@@ -28,15 +28,20 @@ export async function subjectInputsFor(
   pool: ReadonlyArray<CastMember>,
 ): Promise<Array<{ member: CastMember; input: OtherSubjectInput; canonSource: string }>> {
   const out: Array<{ member: CastMember; input: OtherSubjectInput; canonSource: string }> = []
+  // Each subject is named as the observer knows them.
+  const known = ctx.castFor(observer.characterId)
   for (const subject of pool) {
     if (subject.characterId === observer.characterId) continue
+    // A cast member the observer's view leaves out is someone it cannot place.
+    const seen = known.get(subject.characterId) ?? (ctx.cast.has(subject.characterId) ? null : subject)
+    if (!seen) continue
     const canon = await ctx.canonFor(observer.characterId, subject.characterId)
     out.push({
       member: subject,
       input: {
         id: subject.characterId,
-        name: subject.name,
-        pronouns: subject.pronouns,
+        name: seen.name,
+        pronouns: seen.pronouns,
         isUser: subject.isUser,
         canonBlock: canon.block,
       },

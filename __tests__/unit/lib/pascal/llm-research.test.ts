@@ -26,7 +26,7 @@ jest.mock('@/lib/chat/turn-control', () => ({
 }))
 jest.mock('@/lib/chat/speaker-names', () => ({
   ...jest.requireActual('@/lib/chat/speaker-names'),
-  resolveSpeakerNames: jest.fn(async () => new Map([['seat-riya', 'Riya'], ['seat-marcus', 'Marcus']])),
+  loadSpeakerNames: jest.fn(async () => new Map([['seat-riya', 'Riya'], ['seat-marcus', 'Marcus']])),
 }))
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({ resolveTieredMountPool: jest.fn() }))
 jest.mock('@/lib/mount-index/reach', () => ({ resolveCastPool: jest.fn() }))

@@ -18,6 +18,8 @@
  * also gets the Host's yield note and stops the chain.
  */
 
+import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
+import { disguisedVaultTargets } from '@/lib/disguises/vault-privacy'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
   computeCycleOrderAfterSkip,
@@ -140,9 +142,15 @@ export interface SettleTurnParams {
   repos: ReturnType<typeof getRepositories>
   chatId: string
   userId: string
-  chat: Pick<ChatMetadataBase, 'isPaused' | 'allowCrossCharacterVaultReads'>
+  chat: Pick<ChatMetadataBase, 'isPaused' | 'allowCrossCharacterVaultReads'> & Partial<Pick<ChatMetadataBase, 'participants'>>
   character: { id: string; name: string; aliases?: string[] | null }
   characterParticipant: { id: string }
+  /**
+   * The seat's own name handling (`BuiltContext.seatNames`): the names its
+   * reply may open with, and the name the room knows it by for the Host's
+   * pass and yield lines. Absent outside a multi-character chat.
+   */
+  seatNames?: SeatNameTerms | null
   isMultiCharacter: boolean
   userParticipantId: string | null
   /** The name the Host's yield note gives the operator. */
@@ -163,6 +171,11 @@ export interface SettleTurnParams {
   finalizeReply: () => Promise<ProcessMessageResult>
   controller: ReadableStreamDefaultController<Uint8Array>
   encoder: TextEncoder
+}
+
+/** The name the room knows the speaking seat by now (the outward door). */
+function shownName(params: Pick<SettleTurnParams, 'seatNames' | 'character'>): string {
+  return params.seatNames?.anchorName ?? params.character.name
 }
 
 /**
@@ -197,7 +210,9 @@ export async function settleTurn(params: SettleTurnParams): Promise<ProcessMessa
       stopped,
       offerYield: params.offerYield,
       turnSkip: params.turnSkip,
-      character,
+      character: params.seatNames && params.seatNames.ownTerms.length > 0
+        ? { name: params.seatNames.ownTerms[0], aliases: params.seatNames.ownTerms.slice(1) }
+        : character,
     })
     streaming.fullResponse = outcome.response
     logOutcome(params, outcome)
@@ -205,7 +220,7 @@ export async function settleTurn(params: SettleTurnParams): Promise<ProcessMessa
     if (outcome.handAnswered) {
       safeEnqueue(controller, encodeHandAnsweredEvent(encoder, {
         participantId: characterParticipant.id,
-        characterName: character.name,
+        characterName: shownName(params),
         yielded: outcome.handAnswered.yielded,
       }))
     }
@@ -281,7 +296,7 @@ async function withYield(
 async function announceTurnYield(params: SettleTurnParams): Promise<void> {
   const hostMessage = await postHostTurnYieldAnnouncement({
     chatId: params.chatId,
-    characterName: params.character.name,
+    characterName: shownName(params),
     participantId: params.characterParticipant.id,
     operatorName: params.operatorName,
   })
@@ -339,7 +354,7 @@ async function closePass(params: SettleTurnParams): Promise<ProcessMessageResult
 
   const hostMessage = await postHostTurnPassAnnouncement({
     chatId,
-    characterName: character.name,
+    characterName: shownName(params),
     participantId: characterParticipant.id,
     source: 'llm',
   })
@@ -438,6 +453,13 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
     {
       userParticipantId: params.userParticipantId,
       allowCrossCharacterVaultReads: params.chat.allowCrossCharacterVaultReads === true,
+      disguisedVaultTargets: 'participants' in params.chat && Array.isArray(params.chat.participants)
+        ? await disguisedVaultTargets(
+            { id: chatId, participants: params.chat.participants },
+            characterParticipant.id,
+            params.userParticipantId,
+          )
+        : null,
     }
   )
 

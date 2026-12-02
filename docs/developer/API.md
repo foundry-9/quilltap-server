@@ -2585,6 +2585,36 @@ Brahma drafts one entry from the operator's lore (`lib/atlas/routes/lore-draft.t
 - `GET /api/v1/chats/[id]?action=atlas-mentions` — `{ mentions: [{ messageId, entryId, text, card: { entryId, name, aliases, graphicPrompt, knowledge, origin, imageFileId } }] }`: for each entry of the chat's cast view (present seats' vaults, the cast's groups, the project, General; shadowed by canonical name), the first spoken line or Host `scenario` / `scenario-change` row that names it. Terms a workspace character answers to are excluded.
 ---
 
+### Disguises
+
+One `.md` file per disguise under a tier's `Disguises/` folder (frontmatter: `id`, `name`, `aliases`, `pronouns`, `age`, `physicalPrompts`, `humanoid`, `outfit`, `imageFileId`, `metadata`, `archivedAt`, timestamps; body headings `## Identity`, `## Description`, `## Physical description`, `## Notes for the wearer`); four tiers, one route factory (`lib/disguises/routes/disguise-route-factory.ts`) on the shared item-route preamble. Every disguise on the wire carries its `origin` and `mountPointId`. Refusals answer with `details.code`: `NAME_TAKEN` (409), `INVALID_SHAPE` (400). Design of record: [features/disguises.md](features/disguises.md).
+
+#### Collection — `/api/v1/characters/[id]/disguises`, `/api/v1/groups/[id]/disguises`, `/api/v1/projects/[id]/disguises`, `/api/v1/disguises` (Quilltap General)
+
+- `GET` — the tier's disguises (`?includeArchived=true`), `?action=folders`. The character collection also answers `?reach=true&projectId=&chatId=` with the wearer's pool (own vault, groups, project, General; not shadowed): `{ characterId, projectId, disguises, unread }`.
+- `POST` — create; `?action=duplicate`, `copy-from-character` (`{ characterId, name?, folder? }`), `create-folder`, `rename-folder`, `delete-folder`, `move-items`, `copy-items`; General only: `move-to-tier`, `copy-to-tier`.
+
+#### Item — `…/disguises/[disguiseId]`
+
+- `GET` — one disguise; `?action=held-mail` → `{ letters: [{ id, fromName, sentAt, body }] }` (letters waiting for it).
+- `PUT` — any editable field, `archived`, `imageFileId`.
+- `DELETE` — the file, its portraits and the letters held for it.
+- `POST ?action=discard-held-mail` — `{ ids: string[] | 'all' }`.
+
+#### Portraits — `/api/v1/disguises/[disguiseId]/images`
+
+Through `createItemImagesRoute` (`logType: 'DISGUISE_IMAGE'`).
+
+#### Wearing — `POST /api/v1/chats/[id]?action=disguise`
+
+`{ participantId, op: 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience', disguise?: { mountPointId, path }, announce?: 'swap' | 'reveal' | 'none', knownTo?: 'everyone' | participantId[], dress?: boolean, changeBack?: boolean }` → `{ row, hostMessageId, impostorOf, outfitSkipped, mailReleased }`. Waits for a running turn chain. Refusals `{ error, code }`: `RUN_IN_PROGRESS` (409, an autonomous run is running), `SEAT_NOT_PRESENT`, `CHARACTER_ARCHIVED`, `DISGUISE_NOT_FOUND` (404), `NOT_REACHABLE`, `DISGUISE_ARCHIVED`, `ALREADY_WORN` (409), `NAME_IN_ROOM` (409), `NOT_DISGUISED`, `NO_SOURCE`.
+
+`GET /api/v1/chats/[id]?action=disguise-ledger` → `{ rows, portraitUrls }`: the chat's ledger rows (operator view) and their portraits resolved.
+
+Arrivals: `POST /api/v1/chats` takes `disguiseSelections`, `?action=add-participant` takes `disguiseSelection`, `?action=merge` takes `disguiseSelections` (`{ characterId, mode: 'none' | 'chosen' | 'previous_chat', disguise?, inOnIt?: 'nobody' | 'everyone' }`); `?action=casting-defaults` answers `disguiseModes` and `previousDisguises`. Compose Mail (`?action=send-mail`) takes `toDisguiseId` in place of `toCharacterId`.
+
+---
+
 ### Chats
 
 #### `GET /api/v1/chats`

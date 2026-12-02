@@ -58,6 +58,12 @@ const DELEGATED_DISPLAY_TOOLS = new Set<string>([
 export interface ToolWhisperContext {
   userParticipantId: string | null
   allowCrossCharacterVaultReads: boolean
+  /**
+   * The caller's seat wears a disguise: its vault reads are seen only by these
+   * seats (the operator's and those in on it — `disguisedVaultTargets`), even
+   * with shared vaults on, since the vault would name the wearer.
+   */
+  disguisedVaultTargets?: string[] | null
 }
 
 /**
@@ -71,6 +77,9 @@ function computeToolMessageTargets(
   if (!whisperContext) return null
   const isAlwaysPrivate = ALWAYS_PRIVATE_TOOLS.has(toolName)
   const isVaultRead = VAULT_READ_TOOLS.has(toolName)
+  if (isVaultRead && whisperContext.disguisedVaultTargets && !isAlwaysPrivate) {
+    return whisperContext.disguisedVaultTargets
+  }
   const shouldWhisper = isAlwaysPrivate
     || (isVaultRead && !whisperContext.allowCrossCharacterVaultReads)
   if (!shouldWhisper) return null

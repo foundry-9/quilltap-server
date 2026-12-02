@@ -80,6 +80,10 @@ Transparency off closes doors only to other characters' vaults and to the charac
 - The character's own memories, wardrobe, inventory and mail, through their own tools.
 - Reading and discarding their own post.
 
+## The Disguises Folder Is Always Closed
+
+No character can read the `Disguises/` folder in any vault or store, whether their transparency is on or off, and even when they are the one wearing the disguise. The document tools answer that nothing is there, and listings and search leave the folder out. A letter delivered to a character for a disguise they wear is closed the same way, though their mail tools still read it. Disguises are yours to manage from the Salon and Aurora. See [Disguises](disguises.md).
+
 ## When the Switch Is On
 
 When transparency is on, none of the limits above are forced. The chat's and the project's own settings decide each matter as they normally would. For example, if a chat or project has turned off `self_inventory`, a transparent character does not get it either, and a peer's vault is readable only when the chat has **Shared Vaults** on.
@@ -126,3 +130,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Shared Character Vaults](shared-character-vaults.md) — The chat-level switch that lets present characters read each other's vaults
 - [Document Editing Tools](document-editing-tools.md) — The `doc_*` tools that this switch limits
 - [Progressions](character-progressions.md) — Timed facts stored in a character's vault
+- [Disguises](disguises.md) — false faces a character can wear in a chat

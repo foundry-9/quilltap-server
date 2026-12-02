@@ -303,6 +303,14 @@ Write the page to the character in the second person: "You prefer practical twee
 - It is optional. Clearing the panel and saving removes the page.
 - It is stored as `instructions.md` in the wardrobe's folder and travels with exports and backups. It is never treated as a garment.
 
+### An outfit that comes with a disguise
+
+A [disguise](disguises.md) can name an outfit: wardrobe items, picked by item or typed by title, that go on with the disguise and come off with it. Each piece is looked for in the wearer's own wardrobes when the disguise goes on, and a piece that cannot be found is skipped.
+
+- **Putting a disguise on.** With **Dress the part** ticked (the default), the outfit is put on as one change. Aurora's announcement follows the way the room hears of the disguise: after **Slip out, stroll in**, she describes what the newcomer is wearing; after **Before their very eyes**, she announces the change of clothes; after **Not a word**, she says nothing.
+- **Taking it off.** With **Change back (when taking it off)** ticked (the default), the outfit returns to what the character wore before the disguise. Items archived or deleted since then are left off.
+- **Arriving in a disguise.** The disguise's outfit is the starting outfit, unless you chose one in the Starting Outfit section.
+
 ## Characters and the wardrobe tools
 
 Characters with the right permissions change their own clothes in a chat with these tools. A character sees its own items plus the shared items from its groups, the project and Quilltap General. Shared items can be worn but not changed by a character.
@@ -462,3 +470,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Tools](tools.md) — overview of the tools available to characters
 - [Using Tools in Chat](tools-usage.md) — how tools work during conversation
 - [The Scriptorium](scriptorium.md) — the document stores that hold wardrobe files
+- [Disguises](disguises.md) — false faces that can bring their own outfit

@@ -12,31 +12,11 @@
  */
 
 import { useId, useState, type ReactNode } from 'react'
-import { STANDARD_PRONOUNS } from '@/lib/characters/pronoun-presets'
 import { ageOn, dateStampIn } from '@/lib/characters/birthday'
+import { PronounsField } from './PronounsField'
 import type { Pronouns, TextFieldBinding, ValueBinding } from './types'
 
-const PRONOUN_PRESETS = [
-  { label: 'Not set', value: null },
-  ...STANDARD_PRONOUNS,
-  { label: 'Custom', value: 'custom' as const },
-] as const
-
-export function pronounPresetLabel(pronouns: Pronouns | null): string {
-  if (!pronouns) return 'Not set'
-  for (const preset of PRONOUN_PRESETS) {
-    if (
-      preset.value &&
-      preset.value !== 'custom' &&
-      preset.value.subject === pronouns.subject &&
-      preset.value.object === pronouns.object &&
-      preset.value.possessive === pronouns.possessive
-    ) {
-      return preset.label
-    }
-  }
-  return 'Custom'
-}
+export { pronounPresetLabel } from './PronounsField'
 
 function AliasInput({ onAdd, disabled }: { onAdd: (alias: string) => void; disabled?: boolean }) {
   const [value, setValue] = useState('')
@@ -105,8 +85,6 @@ export function CharacterFactsFields({
   // differ only for the hours around midnight on the day itself.)
   const [today] = useState(() => dateStampIn(Date.now()))
   const age = birthday.value ? ageOn(birthday.value, today) : null
-  const pronounValue = pronouns.value
-  const isCustom = pronounValue !== null && pronounPresetLabel(pronounValue) === 'Custom'
 
   return (
     <div className="space-y-5">
@@ -192,63 +170,12 @@ export function CharacterFactsFields({
         />
       </div>
 
-      {/* Pronouns */}
-      <div>
-        <label htmlFor={`${fieldId}-pronouns`} className="block qt-text-label mb-1">
-          Pronouns
-        </label>
-        <p className="text-xs qt-text-secondary mb-2">
-          Included in system prompts so the model refers to the character correctly.
-        </p>
-        <select
-          id={`${fieldId}-pronouns`}
-          value={pronounPresetLabel(pronounValue)}
-          disabled={disabled}
-          onChange={(e) => {
-            const selected = PRONOUN_PRESETS.find((p) => p.label === e.target.value)
-            if (!selected) return
-            if (selected.value === null) {
-              pronouns.onChange(null)
-              pronouns.onCommit?.()
-            } else if (selected.value === 'custom') {
-              // Custom parts are committed as each one is left.
-              pronouns.onChange(pronounValue || { subject: '', object: '', possessive: '' })
-            } else {
-              pronouns.onChange({ ...selected.value })
-              pronouns.onCommit?.()
-            }
-          }}
-          className="qt-select"
-        >
-          {PRONOUN_PRESETS.map((preset) => (
-            <option key={preset.label} value={preset.label}>
-              {preset.label}
-            </option>
-          ))}
-        </select>
-        {pronounValue && isCustom && (
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {(['subject', 'object', 'possessive'] as const).map((part, i) => (
-              <div key={part}>
-                <label htmlFor={`${fieldId}-pronoun-${part}`} className="block text-xs qt-text-secondary mb-1">
-                  {part[0].toUpperCase() + part.slice(1)}
-                </label>
-                <input
-                  id={`${fieldId}-pronoun-${part}`}
-                  type="text"
-                  value={pronounValue[part]}
-                  disabled={disabled}
-                  onChange={(e) => pronouns.onChange({ ...pronounValue, [part]: e.target.value })}
-                  onBlur={() => pronouns.onCommit?.()}
-                  onKeyDown={commitOnEnter(pronouns)}
-                  placeholder={['e.g., they', 'e.g., them', 'e.g., their'][i]}
-                  className="qt-input"
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <PronounsField
+        id={`${fieldId}-pronouns`}
+        pronouns={pronouns}
+        description="Included in system prompts so the model refers to the character correctly."
+        disabled={disabled}
+      />
 
       {/* Birthday */}
       <div>

@@ -25,6 +25,14 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { InventoryRefusal } from '@/lib/inventory/errors';
 import { dropCarriedEverywhere, seatedCharacterIds, type EquipChat, type InventoryChangeContext } from '@/lib/inventory/equip';
+import {
+  buildOutwardCast,
+  ROOM_VIEWER,
+  seatViewer,
+  type OutwardSubject,
+  loadOutwardLedger,
+} from '@/lib/characters/outward';
+import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { notifyInventoryChanged } from '@/lib/inventory/equip-effects';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
 import { inventoryLabel } from '@/lib/inventory/resolve';
@@ -51,7 +59,7 @@ export interface GiveReceiver {
  */
 export async function resolveGiveReceiver(
   repos: Pick<RepositoryContainer, 'characters'>,
-  chat: Pick<EquipChat, 'participants'>,
+  chat: Pick<EquipChat, 'id' | 'participants'>,
   giverId: string,
   to: string,
 ): Promise<GiveReceiver> {
@@ -63,14 +71,42 @@ export async function resolveGiveReceiver(
   const candidates = byId
     ? [{ id: byId, character: await repos.characters.findByIdRaw(byId) }]
     : await Promise.all(seated.map(async (id) => ({ id, character: await repos.characters.findByIdRaw(id) })));
+
+  // The room as the giver knows it (the outward door): a name is matched
+  // against the name each seat goes by — the name alone, never an alias.
+  const loaded = new Map<string, OutwardSubject>();
+  // The raw row carries no vault fields; the give rule reads the name alone.
+  for (const { id, character } of candidates) if (character) loaded.set(id, { aliases: [], ...character });
+  // `loadEquipChat` holds the whole chat row; the equip view types only what it reads.
+  const participants = (chat.participants ?? []) as ChatParticipantBase[];
+  const giverSeat = participants.find((p) => p.characterId === giverId && p.status !== 'removed');
+  const cast = buildOutwardCast(
+    { id: chat.id, participants },
+    giverSeat ? seatViewer(giverSeat.id) : ROOM_VIEWER,
+    loaded,
+    { ledger: await loadOutwardLedger(chat.id) },
+  );
+  const seatOf = (characterId: string) => {
+    const participant = participants.find((p) => p.characterId === characterId && p.status !== 'removed');
+    return participant ? cast.seat(participant.id) : null;
+  };
+  logger.debug('[InventoryGive] Resolving the receiver from the giver\'s cast', {
+    byId: !!byId,
+    candidates: loaded.size,
+    viewer: cast.viewer.kind,
+  });
+
   for (const { id, character } of candidates) {
     if (!character) continue;
-    if (!byId && character.name.trim().toLowerCase() !== wanted) continue;
+    const seat = seatOf(id);
+    if (!seat) continue;
+    const name = seat.outward.name;
+    if (!byId && name.trim().toLowerCase() !== wanted) continue;
     if (id === giverId) throw new InventoryGiveRefusal('You cannot give an object to yourself.', { to: id });
     if (character.archivedAt) {
-      throw new InventoryGiveRefusal(`${character.name} is archived and cannot receive anything.`, { to: id });
+      throw new InventoryGiveRefusal(`${name} is archived and cannot receive anything.`, { to: id });
     }
-    return { id, name: character.name };
+    return { id, name };
   }
   throw new InventoryGiveRefusal(`No one named "${to}" is in this chat to receive it.`, { to });
 }
@@ -124,7 +160,7 @@ export async function giveInventoryItem(
     repos,
     { id: chatId },
     giverId,
-    { equipped: [], unequipped: [], given: { item: moved, toName: receiver.name } },
+    { equipped: [], unequipped: [], given: { item: moved, toName: receiver.name, toCharacterId: receiver.id } },
     change,
   );
   logger.debug('[InventoryGive] Object handed over', {

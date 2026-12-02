@@ -327,9 +327,16 @@ export async function findRollsForCharacter(
   characterId: string,
   repos: ReturnType<typeof getRepositories>
 ): Promise<FileEntry[]> {
-  const tagged = await repos.files.findByTag(characterId);
+  const [tagged, wornDisguiseIds] = await Promise.all([
+    repos.files.findByTag(characterId),
+    repos.disguiseTimeline.findDisguiseIdsWornBy(characterId),
+  ]);
+  // A picture drawn while the character wore a disguise is the disguise's
+  // face, not theirs: the avatar job links it to the disguise's id.
+  const worn = new Set(wornDisguiseIds);
   return tagged
     .filter(isRoll)
+    .filter((file) => !(file.linkedTo ?? []).some((id) => worn.has(id)))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 

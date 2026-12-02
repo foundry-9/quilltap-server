@@ -187,7 +187,7 @@ export interface RecallPlan {
     messages: ChatMessage[]
     selection: CheapLLMSelection
     clockIso: string
-    /** participantId → name for labelling `messages` (`resolveSpeakerNames`); absent, `User` / `Character`. */
+    /** participantId → name for labelling `messages` (`loadSpeakerNames`); absent, `User` / `Character`. */
     speakerNames?: SpeakerNames
   }
   preRecall?: PreRecall | null

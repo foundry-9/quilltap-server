@@ -33,6 +33,7 @@ The Characters page shows a card for every character you have. At the top is a r
 | **Reset Built-in Characters** | Restores Lorian and Riya, the two guides that come with Quilltap. |
 | **Import from SillyTavern** | Imports a character file (PNG or JSON) made for SillyTavern. |
 | **Summon From Lore** | Has an AI build a character from source text such as a wiki page or notes. See [AI Character Import](ai-character-import.md). |
+| **Disguises** | Opens the disguise library: false faces a character can wear in a chat. It opens on Quilltap General, and the dropdown at the top reaches every character's, group's and project's shelf. See [Disguises](disguises.md). |
 | **Create Group** | Makes a group of characters. See [Groups](groups.md). |
 | **Create Character** | Opens the New Character form. See [Creating Characters](character-creation.md). |
 
@@ -85,7 +86,7 @@ Buttons in the header:
 
 **Prompts** holds the character's system prompts, subprompts and scenarios. A system prompt marked with the star is the default. A subprompt is a smaller instruction you can switch on for a single chat. A scenario is a scene description a chat can begin in.
 
-**Appearance** holds **Photos**, **Physical description**, **Depiction guidelines**, **Wardrobe**, **Inventory** and **The Atlas** cards.
+**Appearance** holds **Photos**, **Physical description**, **Depiction guidelines**, **Wardrobe**, **Inventory**, **The Atlas** and **Disguises** cards.
 
 **Abilities** holds what the character may do: **System transparency**, **Aurora's Core whisper**, **Can answer @-queries (Carina)**, **Edits their own memories**, drawing diagrams, the wardrobe and inventory permissions, **You play this character** and **Non-player character**.
 
@@ -153,3 +154,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Importing and Exporting Characters](character-import-export.md) — backup, sharing and import
 - [Chats](chats.md) — talking to your characters
 - [Tags](tags.md) — what tags are and where they are used
+- [Disguises](disguises.md) — false faces a character can wear in a chat

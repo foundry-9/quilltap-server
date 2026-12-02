@@ -14,7 +14,7 @@ import { stripTextBlockMarkers } from '../legacy/text-block-parser';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { canReceiveWhisper } from '@/lib/schemas/chat.types';
-import type { Character } from '@/lib/schemas/types';
+import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
 
 /**
  * Sanitize whisper message content.
@@ -97,40 +97,34 @@ export async function executeWhisperTool(
     const activeParticipants = chat.participants.filter(p => canReceiveWhisper(p.status));
     const targetLower = target.toLowerCase();
 
-    // Resolve each active participant's character once, then derive both the
-    // match set and the (fallback) available-names list from it — no second
-    // per-character query.
-    const resolved: Array<{ participantId: string; character: Character }> = [];
+    // The room as the whispering seat knows it (the outward door): each active
+    // participant's name and the terms it answers to, read in one batch.
+    const cast = await loadOutwardCast(
+      chat,
+      context.callingParticipantId ? seatViewer(context.callingParticipantId) : ROOM_VIEWER,
+    );
+    const resolved: Array<{ participantId: string; name: string; terms: string[] }> = [];
     for (const participant of activeParticipants) {
       if (!participant.characterId) continue;
-      const character = await repos.characters.findById(participant.characterId);
-      if (!character) continue;
-      resolved.push({ participantId: participant.id, character });
+      const seat = cast.seat(participant.id);
+      if (!seat) continue;
+      resolved.push({ participantId: participant.id, name: seat.outward.name, terms: cast.termsFor(participant.id) });
     }
+    logger.debug('Whisper target candidates from the caller\'s cast', {
+      chatId: context.chatId,
+      candidates: resolved.length,
+    });
 
-    // Try matching by character name first, then aliases
+    // Match the name or any alias (case-insensitive).
     const matches: Array<{ participantId: string; characterName: string }> = [];
-
-    for (const { participantId, character } of resolved) {
-      // Exact name match (case-insensitive)
-      if (character.name.toLowerCase() === targetLower) {
-        matches.push({ participantId, characterName: character.name });
-        continue;
-      }
-
-      // Alias match (case-insensitive)
-      if (character.aliases && Array.isArray(character.aliases)) {
-        for (const alias of character.aliases) {
-          if (typeof alias === 'string' && alias.toLowerCase() === targetLower) {
-            matches.push({ participantId, characterName: character.name });
-            break;
-          }
-        }
+    for (const { participantId, name, terms } of resolved) {
+      if (terms.some(term => term.toLowerCase() === targetLower)) {
+        matches.push({ participantId, characterName: name });
       }
     }
 
     if (matches.length === 0) {
-      const availableNames = resolved.map(r => r.character.name);
+      const availableNames = resolved.map(r => r.name);
       return {
         success: false,
         error: `No character found matching "${target}". Available characters: ${availableNames.join(', ')}`,

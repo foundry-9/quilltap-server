@@ -23,6 +23,7 @@ import {
 } from '@/lib/wardrobe/outfit-description';
 import { resolveEquippedOutfitForCharacter } from '@/lib/wardrobe/resolve-equipped';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
+import type { DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { figureGenderNoun } from '@/lib/characters/pronoun-gender';
 import {
   isHumanoid,
@@ -165,17 +166,24 @@ interface BuildPromptResult {
 }
 
 /**
- * Build the portrait prompt for a character, optionally including their
+ * Build the portrait prompt for a figure, optionally including their
  * equipped outfit. Composites in `equippedSlots` are expanded to leaves and
  * decorated with `(description)` where present.
+ *
+ * The figure's face is its outward character — the name, the
+ * head-and-shoulders pick, the pronouns behind the gender anchor and the
+ * `humanoid` flag are what the room sees (a seat's room-view
+ * `OutwardCharacter`). The outfit is the real character's: equipped items
+ * resolve from `subject.characterId`'s wearable pool.
  */
 export async function buildCharacterAvatarPrompt(
   repos: ReturnType<typeof getRepositories>,
-  character: Character,
+  subject: DepictedFigure,
   options: BuildPromptOptions = {},
 ): Promise<BuildPromptResult> {
   const { equippedSlots } = options;
   const projectMountPointIds = options.projectMountPointIds;
+  const character = subject.outward;
 
   const leafCounts = bySlot(() => 0);
 
@@ -193,7 +201,7 @@ export async function buildCharacterAvatarPrompt(
     // include "top" still bubbles up into the rendered top.
     // No project context reads as no project tier — never a chat lookup.
     const resolved = resolveEquippedOutfitForCharacter(
-      await loadWearablePool(repos, character.id, projectMountPointIds ?? []),
+      await loadWearablePool(repos, subject.characterId, projectMountPointIds ?? []),
       equippedSlots,
     );
     for (const slot of WARDROBE_SLOT_TYPES) {

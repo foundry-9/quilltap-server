@@ -20,7 +20,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { resolveOwnerStore, resolveProjectMountPointIds } from '@/lib/mount-index/reach'
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { memoryDateStamp } from '@/lib/memory/time/clock'
 import { getMemoryTimeZone } from '@/lib/memory/time/calendar'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -131,7 +131,7 @@ export async function resolveConsoleContext(
         markMissing(ref, `chat type ${chat.chatType} is not a conversation`)
         continue
       }
-      const names = await resolveSpeakerNames(chat)
+      const names = await loadSpeakerNames(chat)
       const cast: ResolvedContextConversation['cast'] = []
       const seenCharacters = new Set<string>()
       for (const p of chat.participants ?? []) {

@@ -10,6 +10,7 @@ import { showErrorToast, showInfoToast } from '@/lib/toast'
 import { BRAHMA_CARINA_ANSWERER_ID } from '@/lib/services/carina/brahma-answerer'
 import { staffAvatar } from '@/lib/chat/staff-display-names'
 import { avatarAt, indexAvatarTimeline, type SalonAvatarSegment } from '@/lib/chat/salon-avatar'
+import { EMPTY_DISGUISE_OVERLAY, type DisguiseOverlay } from '@/lib/hooks/use-disguise-ledger'
 import type { Chat, CharacterData, Message } from '../types'
 import type { useParticipants } from './useParticipants'
 
@@ -23,18 +24,23 @@ const AVATAR_TIMELINE_FALLBACK_POLL_MS = 30_000
 /**
  * The Salon's faces: the regenerate-avatar action with its watch for the new
  * image, and `getMessageAvatar` — the name, title and face each bubble wears,
- * from the chat's avatar timeline (`lib/chat/salon-avatar.ts`).
+ * from the chat's avatar timeline (`lib/chat/salon-avatar.ts`) and, for a
+ * seat in disguise, its disguise ledger: a bubble carries the name in force
+ * when it was written, with a mask glyph ("W, as P") for the operator.
  */
 export function useSalonAvatars({
   chatId: id,
   chat,
   fetchChat,
   participants,
+  disguises = EMPTY_DISGUISE_OVERLAY,
 }: {
   chatId: string
   chat: Chat | null
   fetchChat: () => Promise<void>
   participants: Pick<ReturnType<typeof useParticipants>, 'getParticipantById' | 'getFirstUserCharacter' | 'getFirstCharacter'>
+  /** The chat's disguise overlay (`useDisguiseLedger`); empty when nobody is disguised. */
+  disguises?: DisguiseOverlay
 }) {
   // --- Avatar generation watch ---
   // After triggering avatar generation, watch for the participant's avatar URL
@@ -142,13 +148,30 @@ export function useSalonAvatars({
   const faceAt = useCallback((
     character: { id: string; avatarUrl?: string | null; defaultImage?: CharacterData['defaultImage'] | null },
     message: Message,
-  ): { avatarUrl: string | null; defaultImage: CharacterData['defaultImage'] | null } => {
+  ): { avatarUrl: string | null; defaultImage: CharacterData['defaultImage'] | null; placeholder?: boolean } => {
     const answer = avatarAt(avatarTimelineIndex, character.id, message.createdAt, character.avatarUrl ?? null)
     if (answer.from === 'character-current') {
       return { avatarUrl: character.avatarUrl ?? null, defaultImage: character.defaultImage ?? null }
     }
+    // A disguise with no portrait yet: the mask, never the character's face.
+    if (answer.placeholder) return { avatarUrl: null, defaultImage: null, placeholder: true }
     return { avatarUrl: answer.url, defaultImage: null }
   }, [avatarTimelineIndex])
+
+  /**
+   * A seat's line under the name in force when it was written. A disguised
+   * line takes the disguise's name (no title) and carries `disguise` for the
+   * mask glyph; any other line is left as it was.
+   */
+  const asSpoken = useCallback(<T extends { name: string; title: string | null | undefined }>(
+    participantId: string | null | undefined,
+    message: Message,
+    avatar: T,
+  ): T & { disguise?: { name: string; wearerName: string } } => {
+    const disguiseName = disguises.nameAt(participantId, message.createdAt)
+    if (!disguiseName) return avatar
+    return { ...avatar, name: disguiseName, title: null, disguise: { name: disguiseName, wearerName: avatar.name } }
+  }, [disguises])
 
   // Read off the chat once, so the memo below names exactly what it uses.
   const chatParticipants = chat?.participants
@@ -165,19 +188,19 @@ export function useSalonAvatars({
   const castMemberAvatar = useCallback((characterId: string, message: Message) => {
     const participant = chatParticipants?.find(p => p.character?.id === characterId)
     if (participant?.character) {
-      return {
+      return asSpoken(participant.id, message, {
         name: participant.character.name,
         characterId: participant.character.id,
         title: participant.character.title ?? null,
         ...faceAt(participant.character, message),
-      }
+      })
     }
     const offScene = offSceneCharacters?.find(c => c.id === characterId)
     if (offScene) {
       return { name: offScene.name, title: offScene.title, avatarUrl: offScene.avatarUrl, defaultImage: null }
     }
     return undefined
-  }, [chatParticipants, offSceneCharacters, faceAt])
+  }, [chatParticipants, offSceneCharacters, faceAt, asSpoken])
 
   const getMessageAvatar = useCallback((message: Message) => {
     // Ad-hoc announcement bubble (Insert Announcement composer button), or a
@@ -229,25 +252,27 @@ export function useSalonAvatars({
       const participant = getParticipantById(message.participantId)
       if (participant) {
         if (participant.type === 'CHARACTER' && participant.character) {
-          return { name: participant.character.name, characterId: participant.character.id, title: participant.character.title, ...faceAt(participant.character, message) }
+          return asSpoken(participant.id, message, { name: participant.character.name, characterId: participant.character.id, title: participant.character.title, ...faceAt(participant.character, message) })
         }
       }
     }
     if (message.role === 'USER') {
       const userChar = getFirstUserCharacter()
       if (userChar) {
-        return { name: userChar.name, characterId: userChar.id, title: userChar.title, ...faceAt(userChar, message) }
+        const seatId = chatParticipants?.find(p => p.character?.id === userChar.id)?.id
+        return asSpoken(seatId, message, { name: userChar.name, characterId: userChar.id, title: userChar.title, ...faceAt(userChar, message) })
       } else if (chatUser) {
         return { name: chatUser.name || 'User', title: null, avatarUrl: chatUser.image ?? null, defaultImage: null }
       }
     } else if (message.role === 'ASSISTANT') {
       const character = getFirstCharacter()
       if (character) {
-        return { name: character.name, characterId: character.id, title: character.title, ...faceAt(character, message) }
+        const seatId = chatParticipants?.find(p => p.character?.id === character.id)?.id
+        return asSpoken(seatId, message, { name: character.name, characterId: character.id, title: character.title, ...faceAt(character, message) })
       }
     }
     return null
-  }, [getParticipantById, getFirstUserCharacter, getFirstCharacter, chatUser, castMemberAvatar, faceAt])
+  }, [getParticipantById, getFirstUserCharacter, getFirstCharacter, chatUser, castMemberAvatar, faceAt, asSpoken, chatParticipants])
 
   return { handleRegenerateAvatar, getMessageAvatar }
 }

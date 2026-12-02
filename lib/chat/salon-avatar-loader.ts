@@ -46,11 +46,23 @@ export async function loadAvatarTimeline(
   // avatar. Resolved once per character that has such a row.
   const ownUrls = new Map<string, string | null>();
   for (const row of rows) {
-    if (row.imageId || ownUrls.has(row.characterId)) continue;
+    if (row.imageId || row.source === 'disguise' || ownUrls.has(row.characterId)) continue;
     ownUrls.set(row.characterId, await resolveOwnAvatarUrl(row.characterId, repos, chatId));
   }
 
   const segments = rows.map((row): SalonAvatarSegment => {
+    if (!row.imageId && row.source === 'disguise') {
+      return {
+        characterId: row.characterId,
+        effectiveAt: row.effectiveAt,
+        imageId: null,
+        imageUrl: null,
+        ownAvatar: false,
+        source: row.source,
+        missing: false,
+        placeholder: true,
+      };
+    }
     if (!row.imageId) {
       return {
         characterId: row.characterId,

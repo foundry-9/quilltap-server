@@ -47,6 +47,11 @@ export interface SalonAvatarSegment {
   source: AvatarTimelineSource;
   /** The row named an image that no longer exists. */
   missing: boolean;
+  /**
+   * A disguise went on with no portrait yet: the mask placeholder, not the
+   * character's own avatar, until a redraw lands. Absent on older rows.
+   */
+  placeholder?: boolean;
 }
 
 /** The avatar in force for one character at one moment. */
@@ -56,6 +61,8 @@ export interface SalonAvatar {
   from: 'timeline' | 'chat-latest' | 'character-current';
   /** `effectiveAt` of the segment that answered, when one did. */
   effectiveAt: string | null;
+  /** The face in force is a disguise's mask placeholder (draw the mask, not the character). */
+  placeholder?: boolean;
 }
 
 /** Segments grouped by character, each list ascending by `effectiveAt`. */
@@ -113,12 +120,16 @@ export function avatarAt(
   // as the earliest segment so a clock skew never shows a later look.
   const segment = list[found >= 0 ? found : 0];
 
+  // A disguise with no portrait yet: the mask, never an earlier face.
+  if (segment.placeholder) {
+    return { url: null, from: 'timeline', effectiveAt: segment.effectiveAt, placeholder: true };
+  }
   if (segment.ownAvatar || segment.imageUrl) {
     // An own-avatar row with no default image answers null: the placeholder.
     return { url: segment.imageUrl, from: 'timeline', effectiveAt: segment.effectiveAt };
   }
   for (let i = list.length - 1; i >= 0; i -= 1) {
-    if (!list[i].ownAvatar && list[i].imageUrl) {
+    if (!list[i].ownAvatar && !list[i].placeholder && list[i].imageUrl) {
       return { url: list[i].imageUrl, from: 'chat-latest', effectiveAt: list[i].effectiveAt };
     }
   }

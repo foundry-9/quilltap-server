@@ -55,6 +55,8 @@ import {
 } from '@/lib/services/dangerous-content/image-failover';
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
+import { buildOutwardCast, ROOM_VIEWER, loadOutwardLedger } from '@/lib/characters/outward';
 import { resolveProjectMountPointIdsForChat } from '@/lib/mount-index/tiered-mount-pool';
 import {
   resolveAesthetic,
@@ -115,6 +117,13 @@ async function resolveRequesterName(
     if (!chat) return 'the storyteller';
     const participant = chat.participants.find(p => p.id === callingParticipantId);
     if (!participant?.characterId) return 'the storyteller';
+    const inForce = nameInForce(await loadSpeakerNames(chat), callingParticipantId);
+    logger.debug('[ImageGeneration] Requester named by the seat in force', {
+      chatId,
+      participantId: callingParticipantId,
+      fromBook: inForce !== undefined,
+    });
+    if (inForce) return inForce;
     const character = await repos.characters.findById(participant.characterId);
     return character?.name || 'the storyteller';
   } catch {
@@ -468,7 +477,10 @@ async function resolvePromptAtlas(
     const chat = chatId ? await repos.chats.findById(chatId) : null;
     const view = await loadImageAtlasView(repos, { chat, projectId: chat?.projectId ?? null, path: 'generate-image' });
     if (view.entries.length === 0) return { prompt, knownThings: [] };
-    const people = (await repos.characters.findByUserId(userId)).map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
+    const workspace = await repos.characters.findByUserId(userId);
+    const people = workspace.map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
+    // A picture is the room's: every seat's outward names are people's too.
+    const roomCast = chat ? buildOutwardCast(chat, ROOM_VIEWER, new Map(workspace.map(c => [c.id, c])), { ledger: await loadOutwardLedger(chat.id) }) : null;
     const personKeys = new Set<string>();
     for (const person of people) {
       for (const term of [person.name, ...person.aliases]) if (term?.trim()) personKeys.add(term.trim().toLowerCase());
@@ -478,7 +490,7 @@ async function resolvePromptAtlas(
       return PERSON_PLACEHOLDERS.has(key) || personKeys.has(key);
     };
     const rewritten = resolveAtlasPlaceholders(prompt, view, isCharacter);
-    const knownThings = resolveAtlasImageReferences({ view, texts: [rewritten.prompt], people, path: 'generate-image' });
+    const knownThings = resolveAtlasImageReferences({ view, texts: [rewritten.prompt], people, cast: roomCast, path: 'generate-image' });
     if (rewritten.names.length > 0 || knownThings.length > 0) {
       logger.debug('[Image Generation] Atlas things named in the prompt', {
         chatId,
@@ -604,17 +616,23 @@ async function expandPromptWithDescriptions(
         resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId }),
         resolveAesthetic({ kind: 'aurora', projectOfficialMountPointId }),
       ]);
-      const entityIds = Array.from(
-        new Set(
-          resolvedPlaceholders
-            .map(p => p.entityId)
-            .filter((id): id is string => Boolean(id)),
-        ),
-      );
+      // One subject per real character, with the face the picture shows it
+      // under; the vault is read only for a figure drawn as themself.
+      const outwardByEntity = new Map<string, NonNullable<(typeof resolvedPlaceholders)[number]['outward']>>();
+      for (const p of resolvedPlaceholders) {
+        if (p.entityId && p.outward && !outwardByEntity.has(p.entityId)) outwardByEntity.set(p.entityId, p.outward);
+      }
+      const entityIds = Array.from(outwardByEntity.keys());
       if (entityIds.length > 0) {
         const depicted = (await Promise.all(entityIds.map(id => repos.characters.findById(id))))
           .filter((c): c is NonNullable<typeof c> => Boolean(c));
-        depictionGuidelines = await resolveDepictionGuidelines(depicted);
+        logger.debug('[Image Generation] Reading depiction guidelines for the depicted characters', {
+          chatId,
+          characterIds: depicted.map(c => c.id),
+        });
+        depictionGuidelines = await resolveDepictionGuidelines(
+          depicted.map(character => ({ character, outward: outwardByEntity.get(character.id)! })),
+        );
       }
     } catch (err) {
       logger.warn('[Image Generation] Failed to resolve aesthetics; proceeding without', {

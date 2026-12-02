@@ -204,12 +204,18 @@ describe('writeAestheticForMount', () => {
 // ── resolveDepictionGuidelines (the Ariel Clause) ─────────────────────────────
 
 describe('resolveDepictionGuidelines', () => {
+  /** A figure drawn as themself — the only kind whose vault is read. */
+  const self = (character: { id: string; name: string; characterDocumentMountPointId: string | null }) => ({
+    character,
+    outward: { knownCharacterId: character.id, name: character.name },
+  });
+
   it('returns a guideline for a single character with a vault file', async () => {
     setRepos(
       makeRepos({ 'vault-1': { [DEPICTION_GUIDELINES_FILENAME]: 'never show her face' } }),
     );
     const result = await resolveDepictionGuidelines([
-      { id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' },
+      self({ id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' }),
     ]);
     expect(result).toEqual([
       { characterId: 'c1', characterName: 'Ariel', content: 'never show her face' },
@@ -224,8 +230,8 @@ describe('resolveDepictionGuidelines', () => {
       }),
     );
     const result = await resolveDepictionGuidelines([
-      { id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' },
-      { id: 'c2', name: 'Triton', characterDocumentMountPointId: 'vault-2' },
+      self({ id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' }),
+      self({ id: 'c2', name: 'Triton', characterDocumentMountPointId: 'vault-2' }),
     ]);
     expect(result).toEqual([
       { characterId: 'c1', characterName: 'Ariel', content: 'rule A' },
@@ -236,9 +242,9 @@ describe('resolveDepictionGuidelines', () => {
   it('skips characters without a vault and without the file', async () => {
     setRepos(makeRepos({ 'vault-2': { [DEPICTION_GUIDELINES_FILENAME]: 'rule B' } }));
     const result = await resolveDepictionGuidelines([
-      { id: 'c0', name: 'NoVault', characterDocumentMountPointId: null },
-      { id: 'c1', name: 'EmptyVault', characterDocumentMountPointId: 'vault-1' }, // no file
-      { id: 'c2', name: 'Triton', characterDocumentMountPointId: 'vault-2' },
+      self({ id: 'c0', name: 'NoVault', characterDocumentMountPointId: null }),
+      self({ id: 'c1', name: 'EmptyVault', characterDocumentMountPointId: 'vault-1' }), // no file
+      self({ id: 'c2', name: 'Triton', characterDocumentMountPointId: 'vault-2' }),
     ]);
     expect(result).toEqual([
       { characterId: 'c2', characterName: 'Triton', content: 'rule B' },
@@ -254,18 +260,31 @@ describe('resolveDepictionGuidelines', () => {
     });
     setRepos(repos);
     const result = await resolveDepictionGuidelines([
-      { id: 'c1', name: 'Broken', characterDocumentMountPointId: 'vault-1' },
-      { id: 'c2', name: 'Triton', characterDocumentMountPointId: 'vault-2' },
+      self({ id: 'c1', name: 'Broken', characterDocumentMountPointId: 'vault-1' }),
+      self({ id: 'c2', name: 'Triton', characterDocumentMountPointId: 'vault-2' }),
     ]);
     expect(result).toEqual([
       { characterId: 'c2', characterName: 'Triton', content: 'rule B' },
     ]);
   });
 
+  it('skips a figure drawn as somebody else without opening its vault', async () => {
+    const repos = makeRepos({ 'vault-1': { [DEPICTION_GUIDELINES_FILENAME]: 'rule A' } });
+    setRepos(repos);
+    const result = await resolveDepictionGuidelines([
+      {
+        character: { id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' },
+        outward: { knownCharacterId: null, name: 'The Stranger' },
+      },
+    ]);
+    expect(result).toEqual([]);
+    expect(repos.docMountDocuments.findByMountPointAndPath).not.toHaveBeenCalled();
+  });
+
   it('caps each guideline at maxCharsEach', async () => {
     setRepos(makeRepos({ 'vault-1': { [DEPICTION_GUIDELINES_FILENAME]: 'y'.repeat(40) } }));
     const result = await resolveDepictionGuidelines(
-      [{ id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' }],
+      [self({ id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' })],
       10,
     );
     expect(result[0].content).toBe('y'.repeat(10));

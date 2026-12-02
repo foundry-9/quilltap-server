@@ -38,6 +38,7 @@ import {
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -395,10 +396,40 @@ async function resolveInMount(
 }
 
 /**
+ * True when the caller of a resolution is a character: a context that names
+ * an acting character (or the chat's characters) and is not the human
+ * operator's override. The operator's surfaces — Document Mode, the
+ * Scriptorium, Brahma — set `operatorOverride`; a character's doc tools never
+ * do.
+ */
+export function isCharacterCaller(
+  context: Pick<PathResolutionContext, 'operatorOverride' | 'characterId' | 'characterIds'>
+): boolean {
+  if (context.operatorOverride === true) return false;
+  return Boolean(context.characterId) || (context.characterIds?.length ?? 0) > 0;
+}
+
+/**
+ * True when a store path is one a character may never see: anything under a
+ * store's `Disguises/` folder, for a character caller. Enumerators drop such
+ * entries; the resolver refuses them as not found.
+ */
+export function isHiddenFromCharacterCaller(
+  relativePath: string | null | undefined,
+  context: Pick<PathResolutionContext, 'operatorOverride' | 'characterId' | 'characterIds'>
+): boolean {
+  return isUnderDisguisesFolder(relativePath) && isCharacterCaller(context);
+}
+
+/**
  * Resolve a doc-edit path to an absolute filesystem path.
  * Validates security constraints and access control. The `relativePath` it
  * returns is the canonical form ({@link canonicaliseDocEditPath}), never the
  * path as typed.
+ *
+ * A character caller ({@link isCharacterCaller}) is answered NOT_FOUND for any
+ * path under a store's `Disguises/` folder, in every scope — the same answer
+ * as a missing file, so the refusal does not confirm the folder exists.
  */
 export async function resolveDocEditPath(
   scope: DocEditScope,
@@ -409,6 +440,15 @@ export async function resolveDocEditPath(
   // One spelling from here on: every branch below looks the store up, checks
   // containment and returns `relativePath` in this canonical form.
   const canonicalPath = canonicaliseDocEditPath(relativePath, { scope });
+
+  if (isHiddenFromCharacterCaller(canonicalPath, context)) {
+    logger.debug('Path resolver: Disguises/ is closed to characters; answered as not found', {
+      scope,
+      characterId: context.characterId,
+      context: 'disguises',
+    });
+    throw new PathResolutionError(`File not found: ${canonicalPath}`, 'NOT_FOUND');
+  }
 
   if (scope === 'document_store') {
     return await resolveDocumentStorePath(canonicalPath, context);

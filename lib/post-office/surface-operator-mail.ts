@@ -37,6 +37,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { collectUnalertedMail, markAlerted } from '@/lib/post-office/mailbox';
+import { releaseHeldMailForSeat } from './address';
 import {
   buildSuparnaMailWhisper,
   postSuparnaMailWhisper,
@@ -70,6 +71,8 @@ export async function surfaceOperatorMailForChat(
       const vaultId = character?.characterDocumentMountPointId ?? null;
       if (!vaultId) continue;
 
+      // Letters held for a disguise this seat is wearing come in first.
+      if (character) await releaseHeldMailForSeat(chatId, participant.id, character);
       const unalerted = await collectUnalertedMail(vaultId);
       if (unalerted.length === 0) continue;
 

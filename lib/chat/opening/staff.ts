@@ -16,6 +16,7 @@
 
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import {
@@ -123,9 +124,14 @@ export async function postHostUserCharacterOpening(repos: RepositoryContainer, c
   if (hasRow(await staffRows(repos, chat.id, opts), 'host', ['user-character'])) return
   const userCharacter = await repos.characters.findById(userSeat.characterId).catch(() => null)
   if (!userCharacter) return
+  const userCharacterName = nameInForce(await loadSpeakerNames(chat), userSeat.id) ?? userCharacter.name
+  logger.debug('[Opening] The Host introduces the operator\'s character by the name in force', {
+    chatId: chat.id,
+    participantId: userSeat.id,
+  })
   await postHostUserCharacterAnnouncement({
     chatId: chat.id,
-    userCharacterName: userCharacter.name,
+    userCharacterName,
     userCharacterDescription: userCharacter.description ?? null,
   })
 }

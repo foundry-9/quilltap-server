@@ -26,9 +26,8 @@ import type { EquippedSlots, WardrobeItemType } from '@/lib/schemas/wardrobe.typ
 import { loadWearablePool, type WearablePool } from '@/lib/wardrobe/pool';
 import { buildOutfitSummary } from '@/lib/wardrobe/outfit-summary';
 import { notifyWardrobeChanged } from '@/lib/wardrobe/outfit-change-effects';
-import { wornBundlesFor, type WornBundle } from '@/lib/wardrobe/slot-ops';
+import { commitFitting } from '@/lib/wardrobe/fitting';
 import { resolveWearable, wearItem, type PutOnMode } from '@/lib/wardrobe/wear-ops';
-import { newlyWornArchivedItems, wearRefusal } from '@/lib/wardrobe/wearable';
 import { rollbackWardrobe } from '@/lib/wardrobe/history/rollback';
 import { changedByLabel, resolveHistorySlots, summarizeHistorySlots } from '@/lib/wardrobe/history/describe-entry';
 import { operatorWardrobeProvenance } from '@/lib/wardrobe/history/operator-provenance';
@@ -130,31 +129,7 @@ export async function handleGetOutfitSummary(
   }
 }
 
-/**
- * Turn a `set_all` request's `wornBundleIds` into the ledger's composite
- * credit. Ids the character cannot reach, and items that are not composites,
- * are dropped (a client cannot credit a garment it cannot see); each survivor
- * is expanded to its leaves over the pool.
- */
-function resolveWornBundles(pool: WearablePool, wornBundleIds: string[]): WornBundle[] {
-  const ids = Array.from(new Set(wornBundleIds));
-  if (ids.length === 0) return [];
-  const result = pool
-    .getMany(ids)
-    .filter(isComposite)
-    .flatMap((bundle) => wornBundlesFor(bundle, pool.byId));
-  if (result.length !== ids.length) {
-    logger.debug('[Chats v1] Some claimed worn bundles were not credited', {
-      characterId: pool.characterId,
-      claimed: ids.length,
-      resolved: result.length,
-      context: 'wardrobe',
-    });
-  }
-  return result;
-}
-
-/** Commit a whole fitting at once (the dialog's Done / "Wear this fitting"). */
+/** Commit a whole fitting at once (the dialog's Done / "Wear this fitting"), through `commitFitting`. */
 async function setAll(
   { repos }: RequestContext,
   chatId: string,
@@ -162,36 +137,9 @@ async function setAll(
   slots: EquippedSlots,
   wornBundleIds: string[],
 ): Promise<NextResponse | EquippedSlots> {
-  const characterId = pool.characterId;
-  // Every id must be something this character can reach, and none may be an
-  // archived item being newly put on.
-  const allIds = Array.from(new Set(WARDROBE_SLOT_TYPES.flatMap((key) => slots[key])));
-  const found = pool.getMany(allIds);
-  if (found.length !== allIds.length) {
-    const foundIds = new Set(found.map((i) => i.id));
-    const missing = allIds.find((id) => !foundIds.has(id));
-    return badRequest(`Wardrobe item ${missing} not available to this character`);
-  }
-  const current = await repos.chats.getEquippedOutfitForCharacter(chatId, characterId);
-  const archived = newlyWornArchivedItems(found, current);
-  if (archived.length > 0) {
-    logger.info('[Chats v1] Refused a fitting that puts on an archived item', {
-      chatId, characterId, itemIds: archived.map((i) => i.id), context: 'wardrobe',
-    });
-    return badRequest(wearRefusal(archived[0])!);
-  }
-  const wornBundles = resolveWornBundles(pool, wornBundleIds);
-  await repos.wardrobeWear.commitEquippedOutfit({
-    chatId,
-    characterId,
-    nextSlots: slots,
-    wornBundles,
-    source: 'ui',
-  });
-  logger.info('[Chats v1] Equipped outfit replaced (set_all)', {
-    chatId, characterId, wornBundleCount: wornBundles.length, context: 'wardrobe',
-  });
-  return slots;
+  const outcome = await commitFitting(repos, { chatId, pool, slots, wornBundleIds, source: 'ui' });
+  if (!outcome.ok) return badRequest(outcome.message);
+  return outcome.slots;
 }
 
 /**

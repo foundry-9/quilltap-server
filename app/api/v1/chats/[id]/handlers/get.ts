@@ -40,6 +40,7 @@ import { projectChatTranscript } from '@/lib/chat/transcript-projection';
 import {
   handleGetAvatars,
   handleGetAvatarTimeline,
+  handleGetDisguiseLedger,
   handleGetState,
   handleGetOutfit,
   handleGetOutfitSummary,
@@ -77,6 +78,7 @@ export async function handleGet(
       'export-markdown': () => handleExportMarkdown(chatId, ctx),
       'get-avatars': () => handleGetAvatars(chatId, ctx),
       'avatar-timeline': () => handleGetAvatarTimeline(chatId, ctx),
+      'disguise-ledger': () => handleGetDisguiseLedger(chatId, ctx),
       'get-state': () => handleGetState(chatId, ctx),
       'outfit': () => handleGetOutfit(chatId, ctx),
       'outfit-summary': () => handleGetOutfitSummary(chatId, ctx),
@@ -340,6 +342,7 @@ async function handleGetChat(
       // Surfaced so the Salon sidebar can gate the "Edit Enclave" control to
       // autonomous rooms. Defaults to 'salon' for legacy rows without the column.
       chatType: chatMetadata.chatType ?? 'salon',
+      runState: chatMetadata.runState ?? null,
       openingState: opening.state,
       contextSummary: chatMetadata.contextSummary,
       roleplayTemplateId: chatMetadata.roleplayTemplateId,

@@ -1051,5 +1051,13 @@ module.exports = [
   {
     "id": "move-general-doc-files-to-store-v1",
     "description": "Document stores: the loose _general/ files moved into the Quilltap General store (#402)"
+  },
+  {
+    "id": "add-chat-disguise-timeline-table-v1",
+    "description": "add-chat-disguise-timeline-table-v1"
+  },
+  {
+    "id": "add-held-mail-table-v1",
+    "description": "add-held-mail-table-v1"
   }
 ];

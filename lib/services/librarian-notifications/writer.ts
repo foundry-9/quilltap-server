@@ -27,12 +27,13 @@
  * announcement couldn't be written.
  */
 
+import { narrowRowNamingDisguisedVault } from '@/lib/disguises/vault-privacy';
 import { randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { formatScopedUri, formatDocStoreUri } from '@/lib/doc-edit/qtap-uri';
-import { policyFromContent } from '@/lib/doc-edit/document-policy';
+import { policyFor } from '@/lib/doc-edit/document-policy';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import type { MessageEvent } from '@/lib/schemas/types';
 
@@ -56,8 +57,8 @@ import type { MessageEvent } from '@/lib/schemas/types';
 // ---------------------------------------------------------------------------
 
 /** True when a document's own frontmatter hides it from characters. Pure. */
-export function contentHiddenFromCharacters(content: string): boolean {
-  return !policyFromContent(content).characterRead;
+export function contentHiddenFromCharacters(content: string, relativePath?: string | null): boolean {
+  return !policyFor(relativePath, 'markdown', content).characterRead;
 }
 
 /**
@@ -357,6 +358,10 @@ async function postLibrarianMessage(
     if (!chat) {
       return null;
     }
+
+    // A row that names a disguised wearer's own vault goes only to those who know.
+    const narrowed = await narrowRowNamingDisguisedVault(chat, `${content}\n${opaqueContent ?? ''}`, targetParticipantIds);
+    if (narrowed) targetParticipantIds = narrowed;
 
     const messageId = randomUUID();
     const now = new Date().toISOString();

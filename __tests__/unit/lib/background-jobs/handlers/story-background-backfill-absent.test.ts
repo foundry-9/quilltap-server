@@ -237,3 +237,29 @@ describe('story-background back-fill — absent participants', () => {
     expect(generatedPrompt()).not.toMatch(/Alice:/)
   })
 })
+
+describe('story-background — the room cast', () => {
+  it('resolves the present seat from its room view, keyed by the real character', async () => {
+    await handleStoryBackgroundGeneration(makeJob())
+
+    const inputs = mockResolveAppearances.mock.calls[0][0]
+    expect(inputs).toEqual([{
+      characterId: ALICE.id,
+      characterName: 'Alice',
+      physicalDescription: ALICE.physicalDescription,
+      equippedWardrobeItems: undefined,
+    }])
+    const crafted = mockCraftPrompt.mock.calls[0][0] as { characters: Array<{ name: string; description: string }> }
+    expect(crafted.characters).toEqual([
+      { name: 'Alice', description: 'Alice, painted in oils' },
+    ])
+  })
+
+  it('back-fills an unaffiliated character byte for byte as before', async () => {
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(generatedPrompt()).toContain(
+      `${CRAFTED_PROMPT} Mrs Gregson: Mrs Gregson, painted in oils.`,
+    )
+  })
+})

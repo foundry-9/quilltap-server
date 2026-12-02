@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { Character } from '@/lib/schemas/character.types'
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types'
+import { outwardOf } from '@/lib/characters/outward/outward-of'
+import { ROOM_VIEWER } from '@/lib/characters/outward/types'
+
+// The figure as a seat's room view draws it: the character as themself.
+const asFigure = (c: Character | Record<string, unknown>) => {
+  const character = c as Character
+  return { characterId: character.id, outward: outwardOf(character, ROOM_VIEWER) }
+}
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -64,7 +72,7 @@ describe('buildCharacterAvatarPrompt', () => {
   })
 
   it('separates the outfit list from surrounding text with blank lines', async () => {
-    const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, baseCharacter, {
+    const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, asFigure(baseCharacter), {
       equippedSlots: equipped,
     })
 
@@ -78,7 +86,7 @@ describe('buildCharacterAvatarPrompt', () => {
   })
 
   it('omits the outfit block entirely when no equipped slots are passed', async () => {
-    const { prompt } = await buildCharacterAvatarPrompt(repos, baseCharacter, {})
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(baseCharacter), {})
     expect(prompt).not.toMatch(/\n\n- /)
     expect(prompt).toMatch(/three-quarter view\. Portrait of a middle-aged man/)
     expect(prompt).toMatch(/background\. Character portrait/)
@@ -86,14 +94,14 @@ describe('buildCharacterAvatarPrompt', () => {
 
   it('returns an empty prompt when neither physical description nor outfit is available', async () => {
     const blank: Character = { ...baseCharacter, physicalDescription: null } as Character
-    const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, blank, {})
+    const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, asFigure(blank), {})
     expect(hasAppearance).toBe(false)
     expect(prompt).toBe('')
   })
 
   it('handles outfit-only characters by leading the list with a blank line after the intro', async () => {
     const blank: Character = { ...baseCharacter, physicalDescription: null } as Character
-    const { prompt } = await buildCharacterAvatarPrompt(repos, blank, { equippedSlots: equipped })
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(blank), { equippedSlots: equipped })
     expect(prompt).toMatch(/three-quarter view\.\n\n- \*\*/)
     expect(prompt).toMatch(/\n\nCharacter portrait, detailed/)
   })
@@ -107,7 +115,7 @@ describe('buildCharacterAvatarPrompt', () => {
         mediumPrompt: 'Full body, hourglass figure, full breasts, narrow waist, curved hips.',
       },
     } as unknown as Character
-    const { prompt } = await buildCharacterAvatarPrompt(repos, char, {})
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(char), {})
     expect(prompt).toMatch(/Head-and-shoulders crop: warm smile/)
     // The full-body medium prompt (with below-crop anatomy) must NOT be used.
     expect(prompt).not.toMatch(/hourglass figure/)
@@ -122,7 +130,7 @@ describe('buildCharacterAvatarPrompt', () => {
         mediumPrompt: 'Portrait of a middle-aged man with fair skin and short, spiky gray hair.',
       },
     } as unknown as Character
-    const { prompt } = await buildCharacterAvatarPrompt(repos, char, {})
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(char), {})
     expect(prompt).toMatch(/Portrait of a middle-aged man/)
   })
 
@@ -136,7 +144,7 @@ describe('buildCharacterAvatarPrompt', () => {
         hair: [],
       },
     })
-    const { prompt } = await buildCharacterAvatarPrompt(repos, baseCharacter, { equippedSlots: equipped })
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(baseCharacter), { equippedSlots: equipped })
     // Tighter framing that keeps the chest out of frame.
     expect(prompt).toMatch(/cropped at the collarbone/)
     expect(prompt).toMatch(/chest and torso are outside the frame/)
@@ -153,7 +161,7 @@ describe('buildCharacterAvatarPrompt', () => {
     mockResolve.mockReturnValue({
       leafItemsBySlot: { top: [], bottom: [], footwear: [], accessories: [], hair: [] },
     })
-    const { prompt } = await buildCharacterAvatarPrompt(repos, baseCharacter, { equippedSlots: equipped })
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(baseCharacter), { equippedSlots: equipped })
     expect(prompt).toMatch(/cropped at the collarbone/)
     expect(prompt).not.toMatch(/topless/)
     expect(prompt).not.toMatch(/naked/)
@@ -174,7 +182,7 @@ describe('buildCharacterAvatarPrompt', () => {
         hair: [{ title: 'marcel waves' }],
       },
     })
-    const { prompt } = await buildCharacterAvatarPrompt(repos, baseCharacter, {
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(baseCharacter), {
       equippedSlots: equipped,
     })
     expect(prompt).toMatch(/marcel waves/)
@@ -191,7 +199,7 @@ describe('buildCharacterAvatarPrompt', () => {
         hair: [{ title: 'a severe bun' }],
       },
     })
-    const { prompt } = await buildCharacterAvatarPrompt(repos, baseCharacter, {
+    const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(baseCharacter), {
       equippedSlots: equipped,
     })
     expect(prompt).toMatch(/cropped at the collarbone/)
@@ -213,7 +221,7 @@ describe('buildCharacterAvatarPrompt', () => {
         hair: [{ title: 'braided crown' }],
       },
     })
-    const { leafCounts } = await buildCharacterAvatarPrompt(repos, baseCharacter, {
+    const { leafCounts } = await buildCharacterAvatarPrompt(repos, asFigure(baseCharacter), {
       equippedSlots: equipped,
     })
     expect(leafCounts.hair).toBe(1)
@@ -233,7 +241,7 @@ describe('buildCharacterAvatarPrompt', () => {
     } as unknown as Character
 
     it('drops the crop and the pronoun anchor, and says it is not humanoid', async () => {
-      const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, spheres)
+      const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, asFigure(spheres))
       expect(hasAppearance).toBe(true)
       expect(prompt).toContain('single non-humanoid entity: Orrery')
       expect(prompt).toContain('its whole form in frame')
@@ -248,14 +256,14 @@ describe('buildCharacterAvatarPrompt', () => {
       mockResolve.mockReturnValue({
         leafItemsBySlot: { top: [], bottom: [], footwear: [], accessories: [{ title: 'silver chain' }], hair: [] },
       })
-      const { prompt } = await buildCharacterAvatarPrompt(repos, spheres, { equippedSlots: equipped })
+      const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(spheres), { equippedSlots: equipped })
       expect(prompt).toContain('silver chain')
       expect(prompt).not.toMatch(/naked|unadorned|collarbone/)
     })
 
     it('still builds a prompt with no prompt text and nothing equipped', async () => {
       const bare = { ...spheres, physicalDescription: { id: 'pd-3', humanoid: false } } as unknown as Character
-      const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, bare)
+      const { prompt, hasAppearance } = await buildCharacterAvatarPrompt(repos, asFigure(bare))
       expect(hasAppearance).toBe(true)
       expect(prompt).toMatch(/Not humanoid: no head/)
     })
@@ -264,7 +272,7 @@ describe('buildCharacterAvatarPrompt', () => {
       mockResolve.mockReturnValue({
         leafItemsBySlot: { top: [], bottom: [], footwear: [], accessories: [], hair: [] },
       })
-      const { prompt } = await buildCharacterAvatarPrompt(repos, spheres, { equippedSlots: equipped })
+      const { prompt } = await buildCharacterAvatarPrompt(repos, asFigure(spheres), { equippedSlots: equipped })
       expect(prompt).not.toMatch(/naked|unadorned|- \*\*/)
     })
   })

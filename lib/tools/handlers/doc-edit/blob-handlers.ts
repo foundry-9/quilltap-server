@@ -9,7 +9,7 @@ import path from 'path';
 import { getAccessibleMountPoints, resolveMountPointRef, parseQtapUri, type ResolvedPath } from '@/lib/doc-edit';
 // Imported from the module, not the barrel: the canonical-path rule is the
 // resolver's own, and the handler tests that mock the barrel must still get it.
-import { canonicaliseDocEditPath } from '@/lib/doc-edit/path-resolver';
+import { canonicaliseDocEditPath, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
 import { deleteDocument } from '@/lib/documents/core';
 import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
@@ -134,13 +134,21 @@ async function resolveBlobMountPointForWrite(
 /**
  * The own-vault core guard for a blob path: a refusal result when an opaque
  * character addresses a root-level file or a core folder of her own vault,
- * else null.
+ * else null. A path under `Disguises/` is answered as a missing blob to every
+ * character (the portraits there are never a character's to see).
  */
 function ownVaultBlobRefusal(
   mp: { id: string; ownVaultGuarded?: boolean },
   relativePath: string,
   context: DocEditToolContext
 ): { success: false; error: string } | null {
+  if (isHiddenFromCharacterCaller(relativePath, context)) {
+    logger.debug('Blob tools: Disguises/ is closed to characters; answered as not found', {
+      mountPointId: mp.id,
+      characterId: context.characterId,
+    });
+    return { success: false, error: `Blob not found: ${relativePath}` };
+  }
   try {
     assertOwnVaultFileOpen({ ownVaultGuarded: mp.ownVaultGuarded, relativePath, mountPointId: mp.id }, context);
     return null;
@@ -386,10 +394,11 @@ export async function handleListBlobs(
     return { success: false, error: ownVaultCoreRefusal(folder) };
   }
   const repos = getRepositories();
+  // `Disguises/` is never listed to a character; listing it lists nothing.
   const metas = (await repos.docMountBlobs.listByMountPoint(
     mp.id,
     folder ? { folder } : {}
-  )).filter(m => !isOwnVaultCore(m.relativePath, 'file'));
+  )).filter(m => !isOwnVaultCore(m.relativePath, 'file') && !isHiddenFromCharacterCaller(m.relativePath, context));
   const uriResolver = await buildDocStoreUriResolver();
   const result: DocListBlobsOutput = {
     mount_point: mp.name,

@@ -16,6 +16,8 @@ import { ChatDocumentSchema } from '@/lib/schemas/chat-document.types'
 import { ChatInformSchema } from '@/lib/schemas/chat-inform.types'
 import { ChatWardrobeHistoryRowSchema } from '@/lib/schemas/chat-wardrobe-history.types'
 import { ChatAvatarTimelineRowSchema } from '@/lib/schemas/chat-avatar-timeline.types'
+import { ChatDisguiseTimelineRowSchema } from '@/lib/schemas/chat-disguise-timeline.types'
+import { HeldMailRowSchema } from '@/lib/schemas/held-mail.types'
 import { WardrobeWearStatsRowSchema } from '@/lib/schemas/wardrobe-wear.types'
 import { CharacterPluginDataSchema } from '@/lib/schemas/character-plugin-data.types'
 import { LogEntrySchema } from '@/lib/schemas/log-entry.types'
@@ -48,6 +50,8 @@ const SCHEMAS: Record<IdEntity, z.ZodType> = {
   conversationChunk: ConversationChunkSchema,
   wardrobeHistory: ChatWardrobeHistoryRowSchema,
   avatarTimeline: ChatAvatarTimelineRowSchema,
+  disguiseTimeline: ChatDisguiseTimelineRowSchema,
+  heldMail: HeldMailRowSchema,
   wardrobeWear: WardrobeWearStatsRowSchema,
   characterPluginData: CharacterPluginDataSchema,
   tfidfVocabulary: TfidfVocabularySchema,

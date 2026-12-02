@@ -54,6 +54,7 @@ Most options can be changed later in the Chat Sidebar. The ones you can set befo
 - **Auto-generate character avatars.** Makes new portraits when outfits change. This uses your image provider, which may cost money.
 - **Reality Injection Mode.** The timestamp settings. These control whether, how and in what time zone the current date and time is shown to the characters, and whether the chat runs on a fictional clock.
 - **File this chat under a project.** Choose a project or **None (General)**.
+- **Arrives as.** Under the Starting Outfit, for each character who can reach a disguise: whether they start the chat as themself or wearing a disguise. See [Disguises](disguises.md).
 - **Make this an autonomous room.** Turns the chat into an autonomous room. This is unavailable while any character is set to **Play As**.
 
 ## Playing as a character
@@ -250,6 +251,7 @@ Quilltap then:
 - Names any character from the old chat who did not come along, at the end of the carried history, so the others know they are gone. Their own lines are left out of the carryover. Other people's lines to them are kept. See [The Host's Introductions](salon-host-introductions.md).
 - Keeps the turn order, whose turn it is and whether the chat is paused.
 - Keeps the old chat's moderation posture. You can change it in the dialog.
+- Keeps each travelling character's disguise, and who was in on it. See [Disguises](disguises.md).
 
 The old chat is not deleted. The new chat becomes the main thread.
 
@@ -261,7 +263,7 @@ You can also turn the chat into an autonomous room here. Remove your own charact
 
 1. In the Chat Sidebar, expand **Organize** and press **Merge In…**. It is not offered in autonomous rooms.
 2. Choose a conversation from the list of your recent chats.
-3. In the dialog, untick any characters you do not want to bring over. Characters already in this chat are not listed. Choose a wardrobe option for each, which defaults to **Same as last conversation**.
+3. In the dialog, untick any characters you do not want to bring over. Characters already in this chat are not listed. Choose a wardrobe option for each, which defaults to **Same as last conversation**. A character who is disguised in the other chat arrives in the same disguise by default (the **Arrives as** row); nobody here is in on it unless you tick **The company knows who it is**.
 4. Press **Merge In**.
 
 Each newcomer joins as an LLM-controlled character. If the other chat had a character you controlled, it joins as LLM-controlled here, because you already have a voice in this chat. The Host posts a recap with a link and the other chat's summary, and a matching notice appears in the other chat. No old messages are copied over, so the conversation carries on as it was.
@@ -348,4 +350,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Scenario Builder](scenario-builder.md) — Having the Host draft a starting scene
 - [The Scenario Browser](scenario-browser.md) — Choosing a scene from any shelf
 - [The Concierge](the-concierge.md) — What to do when a provider refuses a reply
+- [Disguises](disguises.md) — Letting a character appear as someone else
 - [Import & Export Data](system-import-export.md) — Moving chats between Quilltap installs

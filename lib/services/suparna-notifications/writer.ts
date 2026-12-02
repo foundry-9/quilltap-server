@@ -51,7 +51,7 @@ export function buildSuparnaMailWhisper(letters: DeliveredLetterSummary[]): stri
       ? 'Suparṇā glides in from the Post Office, a single letter held out for you.'
       : `Suparṇā glides in from the Post Office with an armful of ${count} letters for you.`;
   const parts = letters.map((letter) => {
-    const head = `**A letter from ${letter.from}**, posted ${formatLetterDate(letter.sentAt)}:`;
+    const head = `**A letter from ${letter.from}**${letter.forDisguiseName ? `, addressed to you as ${letter.forDisguiseName}` : ''}, posted ${formatLetterDate(letter.sentAt)}:`;
     return `${head}\n\n${quoteBody(letter.body)}\n\n${formatLetterActions(letter)}`;
   });
   return `${opener}\n\n${parts.join('\n\n---\n\n')}`;
@@ -69,7 +69,7 @@ export function buildSuparnaMailLLMContext(letters: DeliveredLetterSummary[]): s
     `${letters.length === 1 ? '' : ` (${letters.length} letters)`}. Each letter is below.`;
   const parts = letters.map((letter) =>
     [
-      `Letter from ${letter.from}, delivered ${formatLetterDate(letter.sentAt)} (letter: ${letterFileName(letter.path)}):`,
+      `Letter from ${letter.from}${letter.forDisguiseName ? `, addressed to you as ${letter.forDisguiseName}` : ''}, delivered ${formatLetterDate(letter.sentAt)} (letter: ${letterFileName(letter.path)}):`,
       letter.body.trim() || '(the letter is blank)',
     ].join('\n'),
   );

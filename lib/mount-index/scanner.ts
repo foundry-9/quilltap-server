@@ -20,7 +20,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkDocument } from './chunker';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
+import { policyFor } from '@/lib/doc-edit/document-policy';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { assertBasePathAvailable, checkBasePathAvailability } from './base-path-availability';
 import { foldStorePath } from './store-path-fold';
 import { withIndexPathLock } from './index-path-lock';
@@ -416,6 +417,21 @@ async function indexFileOnDisk(
         to: relativePath,
       });
     }
+    // Unchanged bytes keep their flags — unless the path closes them: a file
+    // already under `Disguises/` when the folder became closed to characters
+    // is closed by its next scan, not only by its next write.
+    if (isUnderDisguisesFolder(relativePath) && (existing.allowCharacterRead || existing.allowCharacterWrite || existing.allowEmbed)) {
+      const closed = policyFor(relativePath, fileType, null);
+      await repos.docMountFileLinks.updatePolicyFlags(existing.id, {
+        allowEmbed: closed.embed,
+        allowCharacterRead: closed.characterRead,
+        allowCharacterWrite: closed.characterWrite,
+      });
+      logger.debug('Closed an unchanged file under Disguises/ to characters', {
+        mountPointId: mountPoint.id,
+        relativePath,
+      });
+    }
     return { status: 'unchanged' };
   }
 
@@ -458,9 +474,10 @@ async function indexFileOnDisk(
 
   const chunks = chunkDocument(text);
 
-  // Per-document policy lives in the markdown frontmatter, which the text
-  // still carries. Non-markdown files keep the permissive defaults.
-  const policy = fileType === 'markdown' ? policyFromContent(text) : DEFAULT_DOCUMENT_POLICY;
+  // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
+  // the markdown frontmatter, which the text still carries. Non-markdown files
+  // keep the permissive defaults.
+  const policy = policyFor(relativePath, fileType, text);
 
   // linkFilesystemFile finds-or-creates the content row by sha (keeping its
   // UUID stable across rewrites) and (re)points the link at the new content.

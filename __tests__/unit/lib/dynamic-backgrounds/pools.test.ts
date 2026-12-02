@@ -69,6 +69,7 @@ function makeRepos(opts: {
       findUncensoredBySha256s: jest.fn(async () => []),
     },
     docMountFileLinks: { findByMountPointId: jest.fn(async () => opts.lanternLinks ?? []) },
+    disguiseTimeline: { findDisguiseIdsWornBy: jest.fn(async () => []) },
     projects: { findById: jest.fn(async () => (opts.project === undefined ? { id: PROJECT } : opts.project)) },
     chats: {
       findByProjectId: jest.fn(async (projectId: string) =>

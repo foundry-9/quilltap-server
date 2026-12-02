@@ -1,6 +1,6 @@
 # Feature: Disguises — a face a character can wear and discard
 
-**Status:** Designed 2026-12-02 for 4.16-dev (the release is assumed; nobody has said otherwise). Not started. Every question raised while writing this was answered by the operator the same day; the answers are the [decisions of record](#decisions-of-record) at the end.
+**Status:** Designed and implemented 2026-12-02 for 4.16-dev. Every question raised while writing this was answered by the operator the same day; the answers are the [decisions of record](#decisions-of-record) at the end. Gaps left at implementation: the Concepts Named row for the operator does not yet say "present, disguised as P".
 
 The operator can put a **disguise** on one seated character in a Salon chat. While it is worn, everyone else in that chat — the other characters' prompts, the Staff's announcements, the image pipelines, the summaries, the tools, the post — meets a different person: another name, other aliases, pronouns, age, identity, description, body and portrait. Nothing of the wearer shows through, so a disguise can be a change of sex or of shape as easily as a false moustache. The character underneath is unchanged and knows who they are. The operator takes the disguise off again when they please.
 
@@ -527,7 +527,7 @@ CREATE TABLE "held_mail" (
 CREATE INDEX "idx_held_mail_disguise" ON "held_mail" ("disguiseId", "sentAt");
 ```
 
-`HeldMailRepository` (`repos.heldMail`): `createHeld`, `findByDisguise`, `deleteByIds`, `findAll`, `upsertRows`; every method classified for the job child. A release is serialised per disguise in the parent. In the child the deliveries and the deletes are buffered together; a letter is never read back.
+`HeldMailRepository` (`repos.heldMail`): `addHeld`, `findByDisguise`, `deleteByIds`, `findAll`, `upsertRows`; every method classified for the job child. A release is serialised per disguise in the parent. In the child the deliveries and the deletes are buffered together; a letter is never read back.
 
 **The operator's views.** Compose Mail lists a disguised seat of the operator's as "P (W)" and offers the disguises worn in the chat as recipients. The mailbox view badges a letter addressed to a disguise. A disguise's editor shows the letters waiting for it, each of which can be discarded.
 

@@ -69,7 +69,10 @@ import {
 import { createTurnTranscript, minutesSinceLastHostTimestamp, type TurnTranscript } from './context/turn-transcript'
 import { buildEstablishedFactReminder } from './context/established-fact-reminder'
 import { buildWhisperReplyNote } from './context/whisper-privacy'
-import { resolveSpeakerNames } from './speaker-names'
+import { loadSpeakerNames, SpeakerNameBook, type SpeakerNames } from './speaker-names'
+import { buildDisguiseSection } from '@/lib/disguises/prompt-section'
+import { loadOutwardCast, seatViewer } from '@/lib/characters/outward'
+import { seatNameTerms, type SeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { announceTurnMail, offerCoreWhisper, postCommonplaceWhispers, postTurnTimestamp } from './context/turn-whispers'
 import { buildReferentSections, buildTurnNotes, composeTrailingMessage, recentSpokenLines } from './context/turn-trailing'
 import {
@@ -195,6 +198,12 @@ export interface BuiltContext {
    * See `markMailAlertsDelivered` (`lib/post-office/mailbox.ts`).
    */
   mailAlertsOwed: MailAlertsOwed | null
+  /**
+   * The responding seat's own name handling, through the outward door: the
+   * `[Name]` prefill, the names its reply may open with, and the names of the
+   * other present seats. Null outside a multi-character chat.
+   */
+  seatNames: SeatNameTerms | null
   /** Warnings generated during context building */
   warnings: string[]
   /** Debug info: the actual memories that were included */
@@ -483,11 +492,11 @@ export function calculateContextBudget(
  * — a chat is multi-character when the caller passed everything attribution
  * needs and more than one participant is seated.
  */
-function resolveCast(options: BuildContextOptions): HistoryCast | undefined {
+function resolveCast(options: BuildContextOptions, speakerNames: SpeakerNames): HistoryCast | undefined {
   const { respondingParticipant, allParticipants, participantCharacters, messagesWithParticipants } = options
   if (!respondingParticipant || !allParticipants || allParticipants.length <= 1) return undefined
   if (!participantCharacters || !messagesWithParticipants) return undefined
-  return { respondingParticipant, allParticipants, participantCharacters, messagesWithParticipants }
+  return { respondingParticipant, allParticipants, participantCharacters, speakerNames, messagesWithParticipants }
 }
 
 /**
@@ -536,7 +545,16 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   const skipMemories = options.skipMemories ?? false
   const warnings: string[] = []
   const budget = calculateContextBudget(provider, options.modelName, options.connectionProfile)
-  const cast = resolveCast(options)
+  // Every seat's names by time, read once for the turn: history attribution,
+  // the established-fact reminder and the whisper-reply note all label by it.
+  const speakerNames = await loadSpeakerNames(chat)
+  const cast = resolveCast(options, speakerNames)
+  // The room as the responding seat meets it (the outward door).
+  const outwardCast = cast
+    ? await loadOutwardCast(chat, seatViewer(cast.respondingParticipant.id), {
+        characters: options.participantCharacters,
+      })
+    : null
   const userName = userCharacter?.name || 'User'
   // The scope every per-recipient Staff whisper this turn is addressed to: the
   // responding participant in a multi-character chat, untargeted otherwise.
@@ -812,7 +830,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
           joinedAt: respondingParticipant.createdAt,
           hasHistoryAccess: respondingParticipant.hasHistoryAccess,
           regenerationOfMessageIds: options.regenerationOfMessageIds,
-          loadSpeakerNames: () => resolveSpeakerNames(chat),
+          loadSpeakerNames: async () => speakerNames,
           chatId: chat.id,
         })).catch(error => {
           // Never fails the turn: the facts are still in history.
@@ -834,7 +852,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
           allParticipants: cast.allParticipants,
           whisperToolOffered: options.whisperToolOffered === true,
           regenerationOfMessageIds: options.regenerationOfMessageIds,
-          loadSpeakerNames: () => resolveSpeakerNames(chat),
+          loadSpeakerNames: async () => speakerNames,
           chatId: chat.id,
         })).catch(error => {
           logger.warn('[WhisperReply] Could not build the whisper-reply note', {
@@ -867,6 +885,15 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     mail: mail.llmContext,
     progressions,
     inventory,
+    disguise: outwardCast && respondingParticipant
+      ? buildDisguiseSection({
+          ledger: outwardCast.ledger,
+          participantId: respondingParticipant.id,
+          ownNames: speakerNames instanceof SpeakerNameBook ? speakerNames.ownNames : speakerNames,
+          namesNow: speakerNames,
+          presentParticipantIds: outwardCast.present().map(s => s.participant.id),
+        })
+      : '',
     inform: inform.content,
     establishedFacts,
     docReferences: options.docReferencesSection,
@@ -878,8 +905,8 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     turnOpening: notes.turnOpening,
     storyteller: options.storytellerSection,
   }
-  const newUserName = newUserMessage && cast
-    ? findUserParticipantName(cast.allParticipants, cast.participantCharacters, options.activeUserParticipantId, chat.impersonatingParticipantIds)
+  const newUserName = newUserMessage && cast && outwardCast
+    ? findUserParticipantName(cast.allParticipants, outwardCast, options.activeUserParticipantId, chat.impersonatingParticipantIds)
     : undefined
   const composeTrailing = (narrationAnchor: string) =>
     composeTrailingMessage({ newUserMessage, newUserName, sections, narrationAnchor })
@@ -891,10 +918,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     historyWindow,
     humanTurnMessageIds: options.humanTurnMessageIds,
     userName,
-    nameForParticipant: participantId => {
-      const seat = options.allParticipants?.find(p => p.id === participantId)
-      return seat?.characterId ? options.participantCharacters?.get(seat.characterId)?.name : undefined
-    },
+    nameForParticipant: participantId => outwardCast?.seat(participantId)?.outward.name,
   })
 
   // 7. History, packed into what is left under `safeInputLimit` once every
@@ -995,6 +1019,9 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     // never here. Empty on a swipe: a swipe re-applies, it never consumes.
     informRowIds: inform.rowIds,
     mailAlertsOwed: mail.owed,
+    seatNames: outwardCast && respondingParticipant
+      ? seatNameTerms(outwardCast, speakerNames, respondingParticipant.id)
+      : null,
     warnings,
     debugMemories: recall.debugMemories,
     debugInterCharacterMemories: recall.debugInterCharacterMemories.length > 0 ? recall.debugInterCharacterMemories : undefined,

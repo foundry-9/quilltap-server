@@ -123,6 +123,8 @@ export function resolveTurnSkipOffer(params: {
   isStorytellerTurn: boolean
   isBid: boolean
   summoned: boolean
+  /** The names the seat answers to (`termsFor`, the outward door); defaults to the character's own. */
+  addressTerms?: string[] | null
 }): TurnSkipOffer | undefined {
   const { chat, character, characterParticipant } = params
   if (params.isStorytellerTurn) {
@@ -135,7 +137,9 @@ export function resolveTurnSkipOffer(params: {
     events: params.existingMessages,
     participants: chat.participants,
     respondingParticipantId: characterParticipant.id,
-    respondingCharacter: character,
+    respondingCharacter: params.addressTerms && params.addressTerms.length > 0
+      ? { name: params.addressTerms[0], aliases: params.addressTerms.slice(1) }
+      : character,
     summoned: params.summoned,
     turnSkippingEnabled: chat.turnSkippingEnabled !== false,
   })

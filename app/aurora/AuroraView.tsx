@@ -27,6 +27,7 @@ import { Icon } from '@/components/ui/icon'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
+import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { workspaceInPlaceProps } from '@/components/workspace/WorkspaceLinkInterceptor'
 
 const AIImportWizard = dynamic(() => import('@/components/settings/ai-import/AIImportWizard'), {
@@ -78,6 +79,7 @@ export interface AuroraViewProps {
 
 export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   const fieldId = useId()
+  const disguisesDialog = useDisguisesDialogOptional()
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [aiImportDialogOpen, setAIImportDialogOpen] = useState(false)
   const [resetBuiltinsDialogOpen, setResetBuiltinsDialogOpen] = useState(false)
@@ -377,6 +379,16 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
             title="AI generation of character from any text source"
           >
             Summon From Lore
+          </button>
+          <button
+            type="button"
+            onClick={() => disguisesDialog?.open()}
+            disabled={!disguisesDialog}
+            className="qt-button character-toolbar__button inline-flex items-center gap-1.5 rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            title="The library of false faces: General's shelf, and every character's, group's and project's"
+          >
+            <Icon name="mask" className="w-4 h-4" />
+            Disguises
           </button>
           <button
             onClick={() => setCreateGroupDialogOpen(true)}

@@ -124,6 +124,7 @@ export function makeExtractionContext(opts: TestContextOptions = {}): Extraction
       limits,
     },
     cast,
+    castFor: () => cast,
     userCharacter: userSeat ? cast.get(userSeat.characterId) ?? null : null,
     speakerNames,
     canonForSelf: async (holderId: string) => `SELF CANON ${holderId}`,

@@ -36,7 +36,7 @@ export interface GlobalMessageSearchHit {
   content: string;
   chatId: string;
   role: string;
-  /** The seat that spoke the line (resolve with `resolveSpeakerNames`). */
+  /** The seat that spoke the line (resolve with `loadSpeakerNames`). */
   participantId: string | null;
   createdAt: string;
 }

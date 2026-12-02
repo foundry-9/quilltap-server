@@ -13,8 +13,10 @@
  * @module memory/extraction/context
  */
 
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import { getRepositories } from '@/lib/repositories/factory'
-import { resolveSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
+import { buildOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward'
 import { isParticipantPresent } from '@/lib/schemas/types'
 import type { Character, ChatMetadata, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { Pronouns } from '@/lib/schemas/character.types'
@@ -62,6 +64,12 @@ export interface ExtractionContext {
   settings: MemorySettings['extraction']
   /** characterId → member: every CHARACTER seat (the user's included), plus any extra character asked for. */
   cast: ReadonlyMap<string, CastMember>
+  /**
+   * The cast as one holder knows the room: each seated member's name and
+   * pronouns as the holder's seat sees them (the outward door). Members
+   * outside the chat are as in {@link cast}. Memoised per holder.
+   */
+  castFor(holderId: string): ReadonlyMap<string, CastMember>
   /** The user-controlled character, when one is seated. */
   userCharacter: CastMember | null
   speakerNames: SpeakerNames
@@ -259,13 +267,47 @@ export async function buildExtractionContext(
   const userCharacter = userSeat?.characterId ? cast.get(userSeat.characterId) ?? null : null
 
   const projectId = chat.projectId ?? null
-  const [projectDescription, speakerNames] = await Promise.all([
+  const [projectDescription, ledger] = await Promise.all([
     loadProjectDescription(projectId, chatId),
-    resolveSpeakerNames(chat),
+    loadDisguiseLedger(chat.id),
   ])
+  const speakerNames = await loadSpeakerNames(chat, { ledger })
 
   const route = resolveExtractionRoute({ chat, connectionProfile, chatSettings, availableProfiles })
   const dryRun = opts.dryRun === true
+
+  // Each holder's view of the room, from the characters already hydrated.
+  const hydrated = new Map([...cast.values()].map(m => [m.characterId, m.character]))
+  const holderCasts = new Map<string, ReadonlyMap<string, CastMember>>()
+  const castFor = (holderId: string): ReadonlyMap<string, CastMember> => {
+    let view = holderCasts.get(holderId)
+    if (view) return view
+    const holderSeat = cast.get(holderId)?.participantId ?? null
+    const outwardCast = buildOutwardCast(chat, holderSeat ? seatViewer(holderSeat) : ROOM_VIEWER, hydrated, { ledger })
+    const next = new Map<string, CastMember>()
+    for (const [id, m] of cast) {
+      const seat = m.participantId ? outwardCast.seat(m.participantId) : null
+      // A seat the holder cannot place is not this character to them; it
+      // keeps no entry under the real character's id (a memory about the
+      // disguise is stored by its name, never the wearer's id).
+      if (seat && seat.outward.knownCharacterId !== id) continue
+      // Someone in on another's disguise knows both: "P (W in disguise)".
+      const disguisedToHolder = seat?.knownWearing && id !== holderId
+      const name = seat
+        ? (disguisedToHolder ? `${seat.outward.name} (${m.character.name} in disguise)` : seat.outward.name)
+        : m.name
+      next.set(id, seat ? { ...m, name, pronouns: seat.outward.pronouns } : m)
+    }
+    logger.debug('[Extraction] Built the holder\'s view of the cast', {
+      chatId: chat.id,
+      holderId,
+      viewer: outwardCast.viewer.kind,
+      members: next.size,
+    })
+    holderCasts.set(holderId, next)
+    view = next
+    return view
+  }
 
   const selfCanon = new Map<string, Promise<string>>()
   const tellings = new Map<string, Promise<string[]>>()
@@ -278,6 +320,7 @@ export async function buildExtractionContext(
     clock: { timeZone, nowMs: Date.now(), timelineMode: chat.timelineMode ?? 'realtime' },
     settings: settings.extraction,
     cast,
+    castFor,
     userCharacter,
     speakerNames,
     canonForSelf(holderId) {
@@ -292,7 +335,15 @@ export async function buildExtractionContext(
           description: c?.description ?? null,
           identity: c?.identity ?? null,
           mountPointId: c?.characterDocumentMountPointId ?? null,
-        }).then(renderSelfCanonBlock)
+        }).then(renderSelfCanonBlock).then(text => {
+          // The wearer's own lines carry a disguise's name: say so.
+          const seatId = cast.get(holderId)?.participantId
+          const worn = seatId ? ledger.wearingsOf(seatId).map(w => w.snapshot.name) : []
+          if (worn.length === 0) return text
+          const who = c?.name ?? cast.get(holderId)?.name ?? 'You'
+          const line = `In this conversation ${who} appeared to the others as ${[...new Set(worn)].join(', then as ')}.`
+          return text ? `${text}\n\n${line}` : line
+        })
         selfCanon.set(holderId, block)
       }
       return block

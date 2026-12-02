@@ -28,7 +28,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { extractMemorySearchKeywords, stripToolArtifacts } from '../cheap-llm-tasks'
 import { getMemoryRecallSettings } from '@/lib/instance-settings'
 import { partitionMessagesIntoTurns } from '@/lib/chat/context-summary'
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { MessageEvent } from '@/lib/schemas/types'
 import type { EmbeddingResult } from '@/lib/embedding/embedding-service'
@@ -254,7 +254,7 @@ export async function runRecallReplay(input: RunRecallReplayInput): Promise<Reca
     signals = input.signals
     logger.debug('Recall replay using pinned signals', { chatId: input.chatId, turnIndex })
   } else {
-    const speakerNames = await resolveSpeakerNames(chat)
+    const speakerNames = await loadSpeakerNames(chat)
     logger.debug('Recall replay distilling signals', {
       chatId: input.chatId,
       turnIndex,

@@ -1201,6 +1201,40 @@ export async function restore(
       restored: avatarTimelineRestored,
     });
 
+    // 22n-ter-ter. The disguise ledger. After the chats it cascades from; rows
+    // go in whole (ids preserved); a failing row is logged and skipped.
+    let disguiseTimelineRestored = 0;
+    const disguiseTimelineRows = data.disguiseTimeline || [];
+    if (disguiseTimelineRows.length > 0) {
+      try {
+        disguiseTimelineRestored = await globalRepos.disguiseTimeline.upsertRows(disguiseTimelineRows);
+      } catch (error) {
+        warnings.push(`Failed to restore the disguise ledger: ${error instanceof Error ? error.message : String(error)}`);
+        moduleLogger.warn('Failed to restore disguise ledger', { rowCount: disguiseTimelineRows.length, error });
+      }
+    }
+    moduleLogger.debug('Restored disguise ledger', {
+      total: disguiseTimelineRows.length,
+      restored: disguiseTimelineRestored,
+    });
+
+    // 22n-ter-quater. Held mail. Instance-wide, no foreign keys; rows go in
+    // whole (ids preserved); a failing row is logged and skipped.
+    let heldMailRestored = 0;
+    const heldMailRows = data.heldMail || [];
+    if (heldMailRows.length > 0) {
+      try {
+        heldMailRestored = await globalRepos.heldMail.upsertRows(heldMailRows);
+      } catch (error) {
+        warnings.push(`Failed to restore held mail: ${error instanceof Error ? error.message : String(error)}`);
+        moduleLogger.warn('Failed to restore held mail', { rowCount: heldMailRows.length, error });
+      }
+    }
+    moduleLogger.debug('Restored held mail', {
+      total: heldMailRows.length,
+      restored: heldMailRestored,
+    });
+
     // 22n-quater. The Log. Lives in the LLM logs database, so it is skipped
     // with the LLM logs when that database is degraded. Lines are written once
     // and never edited, so each keeps its id and both timestamps.
@@ -1444,6 +1478,8 @@ export async function restore(
       wardrobeWear: wardrobeWearRestored,
       wardrobeHistory: wardrobeHistoryRestored,
       avatarTimeline: avatarTimelineRestored,
+      disguiseTimeline: disguiseTimelineRestored,
+      heldMail: heldMailRestored,
       logEntries: logEntryTally.written,
       embeddingReconcile: {
         targetDimensions: reconcileResult.targetDimensions,

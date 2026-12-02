@@ -123,6 +123,9 @@ export class ChatAvatarTimelineRepository {
 
         let baseline = false;
         let previousImageId: string | null;
+        // A disguise row with no image is the mask placeholder, not "the
+        // character's own avatar": the same null means something else.
+        const previousPlaceholder = latest?.source === 'disguise' && !latest.imageId;
         if (!latest) {
           insert.run(...insertParams({
             id: randomUUID(),
@@ -139,7 +142,8 @@ export class ChatAvatarTimelineRepository {
           previousImageId = latest.imageId ?? null;
         }
 
-        if (previousImageId === (imageId ?? null)) {
+        const placeholder = source === 'disguise' && !imageId;
+        if (previousImageId === (imageId ?? null) && previousPlaceholder === placeholder) {
           return baseline ? { kind: 'appended', baseline: true } : { kind: 'unchanged' };
         }
 

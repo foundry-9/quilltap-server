@@ -35,6 +35,7 @@ import {
   WardrobeCard,
   InventoryCard,
   AtlasCard,
+  DisguisesCard,
 } from './components'
 
 interface ImageProfileOption {
@@ -206,6 +207,11 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
           projectId={projectId}
           expanded={cardState.atlas}
           onToggle={() => toggleCard('atlas')}
+        />
+        <DisguisesCard
+          projectId={projectId}
+          expanded={cardState.disguises}
+          onToggle={() => toggleCard('disguises')}
         />
         <CharactersCard
           project={project}

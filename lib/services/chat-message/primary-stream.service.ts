@@ -27,6 +27,7 @@
  * whole turn — subsequent callers no-op.
  */
 
+import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { markMailAlertsDelivered, type MailAlertsOwed } from '@/lib/post-office/mailbox'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
@@ -64,6 +65,8 @@ import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/r
 const logger = createServiceLogger('PrimaryStream')
 
 export interface MakePreservePartialOnErrorOptions {
+  /** The seat's own name terms (`BuiltContext.seatNames`), for stripping a leading `[Name]`. */
+  seatNames?: SeatNameTerms | null
   repos: ReturnType<typeof getRepositories>
   chatId: string
   character: Character
@@ -118,7 +121,9 @@ export function makePreservePartialOnError(
     const { toolMessages, generatedImagePaths } = getToolArtifacts?.() ?? { toolMessages: [], generatedImagePaths: [] }
     const errorReason = error instanceof Error ? error.message : String(error)
     const normalizedPartial = normalizeContentBlockFormat(streaming.fullResponse)
-    const cleanedPartial = stripCharacterNamePrefix(normalizedPartial, character.name, character.aliases)
+    const cleanedPartial = opts.seatNames
+      ? stripCharacterNamePrefix(normalizedPartial, opts.seatNames.ownTerms[0], opts.seatNames.ownTerms.slice(1))
+      : stripCharacterNamePrefix(normalizedPartial, character.name, character.aliases)
     const preservedContent = `${cleanedPartial.trimEnd()}\n\n{{OOC: stream ended abruptly (${errorReason})}}`
 
     try {
@@ -198,6 +203,8 @@ export interface RunPrimaryStreamOptions {
   resolvedToolMode: TurnToolMode
   /** `TurnToolSlate.formatToolsFor`: a stand-in's tools in its own shape (#181). */
   formatToolsFor: FormatToolsFor
+  /** The seat's own name terms (`BuiltContext.seatNames`): a stand-in's `[Name]` prefill. */
+  seatNames?: SeatNameTerms | null
   preGeneratedAssistantMessageId: string
   attachedFiles: AttachedFile[]
   originalMessage?: string
@@ -442,6 +449,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         alreadyTried: [],
       },
       formattedMessages,
+      seatNames: opts.seatNames,
       modelParams,
       actualTools,
       useNativeWebSearch,

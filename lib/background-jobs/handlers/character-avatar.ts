@@ -39,7 +39,10 @@ import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
 import { deriveAvatarCacheKeys, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
+import { buildOutwardCast, ROOM_VIEWER, loadOutwardLedger } from '@/lib/characters/outward';
+import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
 
 /**
  * Point a chat (and the character's per-chat override) at an avatar image.
@@ -185,7 +188,29 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // What the character carries in this chat (the Inventory's image phrase),
   // beside the outfit. Null when nothing carried is depicted.
   const carrying = await loadCarryingPhrase(repos, chat, payload.characterId);
-  const { prompt, hasAppearance, leafCounts } = await buildCharacterAvatarPrompt(repos, character, {
+  // The face is what the room sees of the character's seat (the outward
+  // door); the outfit and what they carry stay the real character's. The
+  // seat is found by the character it holds — a present one first.
+  const ledger = await loadOutwardLedger(chat.id);
+  const figure = figureInCast(
+    buildOutwardCast(chat, ROOM_VIEWER, new Map([[character.id, character]]), { ledger }),
+    chat.participants,
+    character,
+  );
+  // A picture drawn while the seat wears a disguise is linked to the
+  // disguise, which keeps it out of the wearer's own avatar rolls.
+  const wornDisguiseId = (() => {
+    const seatId = seatIdForCharacter(chat.participants, character.id);
+    return seatId ? ledger.currentWearing(seatId)?.snapshot.disguiseId ?? null : null;
+  })();
+  logger.debug('[CharacterAvatar] Drawing the room view of the seat', {
+    context: 'background-jobs.character-avatar',
+    jobId: job.id,
+    chatId: payload.chatId,
+    characterId: payload.characterId,
+    outwardName: figure.outward.name,
+  });
+  const { prompt, hasAppearance, leafCounts } = await buildCharacterAvatarPrompt(repos, figure, {
     equippedSlots,
     projectMountPointIds: avatarProjectMountPointIds,
     characterAesthetic,
@@ -479,7 +504,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       stored: written,
       width: decoded.width,
       height: decoded.height,
-      linkedTo: [payload.chatId, payload.characterId],
+      linkedTo: wornDisguiseId ? [payload.chatId, payload.characterId, wornDisguiseId] : [payload.chatId, payload.characterId],
       tags: [payload.characterId],
       generation: {
         prompt,
@@ -526,10 +551,22 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     fileId,
   });
 
+  // The portrait notice names the sitter by the seat's name in force.
+  const sitterSeat = chat.participants.find(
+    (p) => p.type === 'CHARACTER' && p.characterId === payload.characterId && p.status !== 'removed',
+  ) ?? chat.participants.find((p) => p.characterId === payload.characterId);
+  const sitterName = (sitterSeat ? nameInForce(await loadSpeakerNames(chat), sitterSeat.id) : undefined)
+    ?? character.name;
+  logger.debug('[CharacterAvatar] Portrait notice names the seat in force', {
+    context: 'background-jobs.character-avatar',
+    jobId: job.id,
+    participantId: sitterSeat?.id ?? null,
+  });
+
   await postLanternImageNotification({
     chatId: payload.chatId,
     fileId,
-    kind: { kind: 'avatar', characterName: character.name },
+    kind: { kind: 'avatar', characterName: sitterName },
     prompt,
     routeTrail: failover.trail,
   });

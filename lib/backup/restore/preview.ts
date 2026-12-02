@@ -74,6 +74,8 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
       wardrobeWear: data.wardrobeWear?.length || 0,
       wardrobeHistory: data.wardrobeHistory?.length || 0,
       avatarTimeline: data.avatarTimeline?.length || 0,
+      disguiseTimeline: data.disguiseTimeline?.length || 0,
+      heldMail: data.heldMail?.length || 0,
       logEntries: data.logEntries?.length || 0,
       warnings: [],
     };

@@ -85,11 +85,20 @@ export interface ResolvedCharacterAppearance {
 }
 
 /**
- * Input for the appearance resolution pipeline
+ * Input for the appearance resolution pipeline.
+ *
+ * `characterId` is the real character on the seat — mechanics: the equipped
+ * outfit, the Inventory's carrying phrase and scene-state matching key on it.
+ * `characterName` and `physicalDescription` are what the picture shows: the
+ * outward door's room view of that seat (`lib/image-gen/depicted-figure.ts`),
+ * never read off the character row by a caller.
  */
 export interface AppearanceResolutionInput {
+  /** The real character (mechanics only). */
   characterId: string
+  /** The name the room knows the figure by. */
   characterName: string
+  /** The body the room sees. */
   physicalDescription: PhysicalDescription | null
   /** Equipped wardrobe items (from the wardrobe system) */
   equippedWardrobeItems?: Array<{
@@ -273,9 +282,9 @@ export async function resolveCharacterAppearances(
 async function speakerNamesForChat(chatId: string): Promise<SpeakerNames> {
   try {
     const { getRepositories } = await import('@/lib/repositories/factory')
-    const { resolveSpeakerNames } = await import('@/lib/chat/speaker-names')
+    const { loadSpeakerNames } = await import('@/lib/chat/speaker-names')
     const chat = await getRepositories().chats.findById(chatId)
-    const names = chat ? await resolveSpeakerNames(chat) : new Map<string, string>()
+    const names = chat ? await loadSpeakerNames(chat) : new Map<string, string>()
     logger.debug('[AppearanceResolution] Resolved transcript speaker names', {
       context: 'image-gen.appearance-resolution',
       chatId,

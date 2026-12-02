@@ -43,7 +43,7 @@ jest.mock('@/lib/memory/time/calendar-refresh', () => ({
 
 jest.mock('@/lib/chat/speaker-names', () => ({
   ...jest.requireActual('@/lib/chat/speaker-names'),
-  resolveSpeakerNames: jest.fn(async () => new Map([
+  loadSpeakerNames: jest.fn(async () => new Map([
     ['p-amy', 'Amy'],
     ['p-ben', 'Ben'],
     ['p-cleo', 'Cleo'],

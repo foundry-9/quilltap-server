@@ -46,6 +46,7 @@ import type {
 } from '../types'
 import type { TimestampConfig } from '@/lib/schemas/types'
 import type { OutfitSelectionMode } from '@/lib/schemas/wardrobe.types'
+import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import type { ConciergeState } from '@/lib/services/dangerous-content/chat-override'
 import type { CastingDefaults } from '@/lib/chat/opening/defaults'
 import type { PreviousOutfitSummary } from '@/components/wardrobe'
@@ -127,6 +128,10 @@ export interface UseNewChatReturn {
   outfitModes: Record<string, OutfitSelectionMode>
   /** A continuation's source-chat outfits, for "Same as last conversation". */
   previousOutfitSummary: PreviousOutfitSummary | null
+  /** characterId → how that seat arrives untouched ("Arrives as"). */
+  disguiseModes: Record<string, DisguiseSelectionMode>
+  /** characterId → the disguise "as before" means (a continuation). */
+  previousDisguises: Record<string, { name: string; portraitUrl: string | null }> | null
   autonomousSettingsHint: AutonomousSettingsHint | undefined
   continuationFromChatId: string | null
   // Form state
@@ -164,6 +169,7 @@ const EMPTY_TEMPLATES: RoleplayTemplateOption[] = []
 const EMPTY_SCENARIOS: ScenarioOption[] = []
 const EMPTY_GROUP_SCENARIOS: GroupScenarioOption[] = []
 const EMPTY_MODES: Record<string, OutfitSelectionMode> = {}
+const EMPTY_DISGUISE_MODES: Record<string, DisguiseSelectionMode> = {}
 
 type GroupScenariosResponse = {
   groupScenarios?: Array<{ groupId: string; groupName: string; scenarios?: ScenarioOption[] }>
@@ -618,6 +624,8 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     const castIds = new Set(selectedCharacters.map((sc) => sc.character.id))
     const outfitSelections = (overrides.outfitSelections ?? []).filter((s) => castIds.has(s.characterId))
     if (outfitSelections.length > 0) body.outfitSelections = outfitSelections
+    const disguiseSelections = (overrides.disguiseSelections ?? []).filter((s) => castIds.has(s.characterId))
+    if (disguiseSelections.length > 0) body.disguiseSelections = disguiseSelections
     if (autonomousEnabled) Object.assign(body, autonomousOverridesAsRequest(overrides.autonomous))
 
     try {
@@ -664,6 +672,8 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     conciergeOnDuty,
     outfitModes: defaults?.outfitModes ?? EMPTY_MODES,
     previousOutfitSummary: defaults?.previousOutfits ?? null,
+    disguiseModes: defaults?.disguiseModes ?? EMPTY_DISGUISE_MODES,
+    previousDisguises: defaults?.previousDisguises ?? null,
     autonomousSettingsHint,
     continuationFromChatId: continuationFromChatId ?? null,
     selectedCharacters,

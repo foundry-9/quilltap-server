@@ -22,10 +22,18 @@
  * `allow*` columns) so the scheduler and RAG path read them without re-parsing
  * disk on every call; see the columns' semantics in DDL.md.
  *
+ * A link's policy is a function of its path as well as its content:
+ * {@link policyFor} is the one door every indexer and writer asks. A file under
+ * a store's `Disguises/` folder is closed to characters and never embedded,
+ * whatever its type or frontmatter says (`docs/developer/features/disguises.md`,
+ * "Keeping characters out of `Disguises/`"). `policyFromContent` is its
+ * frontmatter half, called from nowhere else (a grep-test holds it).
+ *
  * @module doc-edit/document-policy
  */
 
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 
 export interface DocumentPolicy {
   /** Embed for semantic retrieval. Default true. */
@@ -106,4 +114,32 @@ export function policyFromContent(content: string): DocumentPolicy {
   } catch {
     return { ...DEFAULT_DOCUMENT_POLICY };
   }
+}
+
+/** What every file under `Disguises/` gets: closed to characters, never embedded. */
+export const CLOSED_DOCUMENT_POLICY: DocumentPolicy = {
+  embed: false,
+  characterRead: false,
+  characterWrite: false,
+};
+
+/**
+ * The policy of the file at `relativePath`: the one door for the link flags.
+ *
+ *   - Under a store's `Disguises/` folder (any depth, any file type): closed
+ *     ({@link CLOSED_DOCUMENT_POLICY}).
+ *   - Markdown with content: its frontmatter ({@link policyFromContent}).
+ *   - Anything else: the permissive default.
+ *
+ * `fileType` is the location's file type (`'markdown'`, `'txt'`, `'blob'`, …);
+ * `content` the RAW text, frontmatter included, when there is any.
+ */
+export function policyFor(
+  relativePath: string | null | undefined,
+  fileType: string | null | undefined,
+  content: string | null | undefined
+): DocumentPolicy {
+  if (isUnderDisguisesFolder(relativePath)) return { ...CLOSED_DOCUMENT_POLICY };
+  if (fileType === 'markdown' && typeof content === 'string') return policyFromContent(content);
+  return { ...DEFAULT_DOCUMENT_POLICY };
 }

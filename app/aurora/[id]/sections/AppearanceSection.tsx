@@ -3,7 +3,7 @@
 /**
  * Appearance — *What do they look like, and what do they wear?* Photos, the
  * physical description (autosaved, no Save button), depiction guidelines, the
- * wardrobe, the inventory and the character's own Atlas.
+ * wardrobe, the inventory, the character's own Atlas and their own disguises.
  *
  * @module app/aurora/[id]/sections/AppearanceSection
  */
@@ -15,6 +15,8 @@ import { useWardrobeDialogOptional } from '@/components/providers/wardrobe-dialo
 import { useInventoryDialogOptional } from '@/components/providers/inventory-dialog-provider'
 import { useAtlasDialogOptional } from '@/components/providers/atlas-dialog-provider'
 import { useAtlasList } from '@/lib/hooks/use-atlas'
+import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
+import { useDisguiseList } from '@/lib/hooks/use-disguises'
 import { useCharacterWardrobeItems } from '@/lib/hooks/use-character-wardrobe-items'
 import { useInventoryList } from '@/lib/hooks/use-inventory'
 import { SectionCard } from '../components/SectionCard'
@@ -153,6 +155,36 @@ function AtlasCard() {
   )
 }
 
+function DisguisesCard() {
+  const { characterId, character, readOnly } = useCharacterPage()
+  const disguisesDialog = useDisguisesDialogOptional()
+  const { disguises } = useDisguiseList({ scope: 'character', id: characterId }, { includeArchived: false })
+
+  return (
+    <SectionCard
+      title="Disguises"
+      anchor="disguises"
+      description={`${plural(disguises.length, 'disguise', 'disguises')} kept in ${character.name}'s own vault.`}
+      actions={
+        <button
+          type="button"
+          onClick={() => disguisesDialog?.open({ characterId })}
+          disabled={!disguisesDialog || readOnly}
+          className="qt-button-primary"
+        >
+          Open disguises
+        </button>
+      }
+    >
+      <p className="qt-text-small qt-text-secondary">
+        False faces for {character.name} to wear in a chat — a name, a manner and a look that are not their own. Only
+        {' '}{character.name} may be given the ones kept here; their groups&rsquo;, the project&rsquo;s and General&rsquo;s
+        shelves are open to them too. No character can read a word of any of them.
+      </p>
+    </SectionCard>
+  )
+}
+
 export function AppearanceSection() {
   const { characterId, character, reload, autosave } = useCharacterPage()
   const depictionAutosave = {
@@ -193,6 +225,7 @@ export function AppearanceSection() {
       <WardrobeCard />
       <InventoryCard />
       <AtlasCard />
+      <DisguisesCard />
     </div>
   )
 }

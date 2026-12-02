@@ -12,6 +12,7 @@ jest.mock('@/app/api/v1/chats/[id]/helpers', () => ({
   handleParticipantUpdate: jest.fn(),
   handleRemoveParticipant: (...args: unknown[]) => handleRemoveParticipant(...args),
   resolveParticipantCharacterName: (...args: unknown[]) => resolveParticipantCharacterName(...args),
+  resolveSeatNameInForce: jest.fn(async (_chat: unknown, _participantId: unknown, fallback: string) => fallback),
 }))
 
 jest.mock('@/lib/services/host-notifications/writer', () => ({

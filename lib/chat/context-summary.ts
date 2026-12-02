@@ -22,7 +22,7 @@ import { postLibrarianSummaryAnnouncement, SUMMARY_CONTENT_PREFIX } from '@/lib/
 import { writeConversationSummaryToVaults, computeConversationStats } from '@/lib/file-storage/conversation-summary-vault-bridge'
 import { refreshRelevantConversationsOnFold } from '@/lib/services/commonplace-notifications/relevant-conversations-refresh'
 import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
-import { resolveSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { processSingleton } from '@/lib/utils/process-singleton'
 
@@ -450,7 +450,7 @@ async function runContextSummaryFold(
     }
 
     const turnsToFold = allTurns.slice(foldFromTurn - 1, foldThroughTurn)
-    const speakerNames = await resolveSpeakerNames(chat)
+    const speakerNames = await loadSpeakerNames(chat)
     const unresolvedParticipantIds = chat.participants
       .filter(p => !speakerNames.has(p.id))
       .map(p => p.id)

@@ -13,6 +13,8 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase } from '@/lib/schemas/types'
 import { isParticipantPresent, operatorSpeaksWithoutSeat } from '@/lib/schemas/chat.types'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
+import { buildOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 
 const logger = createServiceLogger('UserIdentityResolver')
 
@@ -51,12 +53,18 @@ export async function resolveUserIdentity(
   )
 
   if (userControlledParticipant?.characterId) {
+    // Name and description as the room is told of them (the outward door).
     const character = await repos.characters.findById(userControlledParticipant.characterId)
-    if (character) {
+    const binding = character
+      ? buildOutwardCast(chat, ROOM_VIEWER, new Map([[character.id, character]]), {
+          ledger: await loadDisguiseLedger(chat.id),
+        }).userBinding({ participantId: userControlledParticipant.id })
+      : null
+    if (binding) {
       return {
-        name: character.name,
-        description: character.description || '',
-        characterId: character.id,
+        name: binding.name,
+        description: binding.description,
+        characterId: binding.characterId,
         source: 'chat-participant',
       }
     }

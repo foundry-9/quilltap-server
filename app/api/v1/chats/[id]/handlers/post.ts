@@ -10,6 +10,7 @@ import { TURN_ACTION_KINDS } from '../actions/turn';
 import { NextRequest, NextResponse } from 'next/server';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { notFound } from '@/lib/api/responses';
+import { handleDisguise } from '../actions/disguise';
 import {
   handleAddTag,
   handleRemoveTag,
@@ -107,6 +108,7 @@ export async function handlePost(
     'bulk-reattribute': () => handleBulkReattribute(req, chatId, chat, ctx),
     'set-avatar': () => handleSetAvatar(req, chatId, ctx),
     'remove-avatar': () => handleRemoveAvatar(req, chatId, ctx),
+    disguise: () => handleDisguise(req, chatId, ctx),
     'add-tool-result': () => handleAddToolResult(req, chatId, ctx),
     'queue-memories': () => handleQueueMemories(req, chatId, chat, ctx),
     'reextract-memories': () => handleReextractMemories(req, chatId, chat, ctx),

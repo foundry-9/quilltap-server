@@ -23,6 +23,7 @@ jest.mock('@/lib/logger', () => ({
 const mockRepos = {
   characters: {
     findById: jest.fn(),
+    findByIds: jest.fn(),
     findAllRaw: jest.fn(),
   },
   docMountPoints: {
@@ -63,6 +64,9 @@ const mockRepos = {
 // The shared reach walk reads group and project rows raw; answer those reads
 // with whatever each test set on the hydrated mock.
 beforeEach(() => {
+  // The outward door reads a chat's cast in one batch; answer it from findById.
+  mockRepos.characters.findByIds.mockImplementation(async (ids: string[]) =>
+    (await Promise.all(ids.map((id) => (mockRepos.characters.findById as jest.Mock)(id)))).filter(Boolean))
   mockRepos.groups.findByIdRaw.mockImplementation((...args: unknown[]) => (mockRepos.groups.findById as jest.Mock)(...args))
   mockRepos.projects.findByIdRaw.mockImplementation((...args: unknown[]) => (mockRepos.projects.findById as jest.Mock)(...args))
 })

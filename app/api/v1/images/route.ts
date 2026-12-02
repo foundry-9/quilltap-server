@@ -36,6 +36,8 @@ import { resolveUncensoredTextUnderstudy } from '@/lib/services/dangerous-conten
 import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import type { ConnectionProfile } from '@/lib/schemas/types';
 import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } from '@/lib/atlas/image-reference';
+import { buildOutwardCast, ROOM_VIEWER, loadOutwardLedger } from '@/lib/characters/outward';
+import type { Character } from '@/lib/schemas/character.types';
 
 const importFromUrlSchema = z.object({
   url: z.url(),
@@ -240,8 +242,12 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   try {
     const view = await loadImageAtlasView(repos, { projectId: chatForConcierge?.projectId ?? null, path: 'image-dialog' });
     if (view.entries.length > 0) {
-      const people = (await repos.characters.findByUserId(user.id)) as Array<{ name: string; aliases?: string[] | null }>;
-      const things = resolveAtlasImageReferences({ view, texts: [typedPrompt], people, path: 'image-dialog' });
+      const workspace = (await repos.characters.findByUserId(user.id)) as Character[];
+      // With a chat, every seat's outward names are people's too.
+      const roomCast = chatForConcierge
+        ? buildOutwardCast(chatForConcierge, ROOM_VIEWER, new Map(workspace.map((c) => [c.id, c])), { ledger: await loadOutwardLedger(chatForConcierge.id) })
+        : null;
+      const things = resolveAtlasImageReferences({ view, texts: [typedPrompt], people: workspace, cast: roomCast, path: 'image-dialog' });
       if (things.length > 0) {
         prompt = appendKnownThings(typedPrompt, things);
         logger.debug('[Images v1] Generate: appended Atlas things to the typed prompt', {

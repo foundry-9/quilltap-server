@@ -3,6 +3,7 @@
  */
 
 import { findAbsentMentions, presenceOf, spokenText, type MentionCandidate } from '@/lib/chat/absent-mentions'
+import { buildOutwardCast, EMPTY_DISGUISE_LEDGER, ROOM_VIEWER } from '@/lib/characters/outward'
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types'
 
 jest.mock('@/lib/logger', () => ({
@@ -12,32 +13,50 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   stripToolArtifacts: (s: string) => s,
 }))
 jest.mock('@/lib/services/host-notifications/writer', () => ({
-  offSceneCardFields: (c: { name: string; aliases?: string[]; identity?: string }, user?: string | null) => ({
-    name: c.name,
-    aliases: c.aliases ?? [],
+  offSceneCardFields: (
+    c: { outward: { name: string; aliases: string[]; identity: string | null } },
+    user?: string | null,
+  ) => ({
+    name: c.outward.name,
+    aliases: c.outward.aliases,
     pronouns: null,
-    body: (c.identity ?? '').replace('{{user}}', user ?? '{{user}}'),
+    body: (c.outward.identity ?? '').replace('{{user}}', user ?? '{{user}}'),
   }),
 }))
 
 const seat = (id: string, characterId: string, status = 'active') =>
   ({ id, characterId, status, type: 'CHARACTER' }) as unknown as ChatParticipantBase
 
-const friday: MentionCandidate = { id: 'friday', name: 'Friday', aliases: [], pronouns: null, identity: null, description: null }
-const charlie: MentionCandidate = { id: 'charlie', name: 'Charlie', aliases: [], pronouns: null, identity: null, description: null }
-const abigail: MentionCandidate = { id: 'abigail', name: 'Abigail', aliases: ['Abby'], pronouns: null, identity: 'Married to {{user}}.', description: null }
-const vergil: MentionCandidate = { id: 'vergil', name: 'Vergil', aliases: [], pronouns: null, identity: null, description: 'An AI.' }
+const candidate = (fields: Pick<MentionCandidate, 'id' | 'name'> & Partial<MentionCandidate>): MentionCandidate => ({
+  aliases: [],
+  pronouns: null,
+  birthday: null,
+  metadata: {},
+  identity: null,
+  description: null,
+  physicalDescription: null,
+  ...fields,
+} as MentionCandidate)
+const friday = candidate({ id: 'friday', name: 'Friday' })
+const charlie = candidate({ id: 'charlie', name: 'Charlie' })
+const abigail = candidate({ id: 'abigail', name: 'Abigail', aliases: ['Abby'], identity: 'Married to {{user}}.' })
+const vergil = candidate({ id: 'vergil', name: 'Vergil', description: 'An AI.' })
+const everyone = new Map([friday, charlie, abigail, vergil].map(c => [c.id, c]))
+
+/** The room cast over the given seats. */
+const castOf = (participants: ChatParticipantBase[]) =>
+  buildOutwardCast({ id: 'chat-1', participants }, ROOM_VIEWER, everyone, { ledger: EMPTY_DISGUISE_LEDGER })
 
 describe('presenceOf', () => {
   it('counts seated characters, not removed ones', () => {
-    const inRoom = presenceOf({ participants: [seat('p1', 'friday'), seat('p2', 'vergil', 'removed')], chatType: 'salon' })
+    const inRoom = presenceOf({ cast: castOf([seat('p1', 'friday'), seat('p2', 'vergil', 'removed')]), chatType: 'salon' })
     expect(inRoom(friday)).toBe(true)
     expect(inRoom(vergil)).toBe(false)
   })
 
   it('counts an unseated persona in the room only where the operator speaks', () => {
-    expect(presenceOf({ participants: [], chatType: 'salon', personaName: 'Charlie' })(charlie)).toBe(true)
-    expect(presenceOf({ participants: [], chatType: 'autonomous', personaName: 'Charlie' })(charlie)).toBe(false)
+    expect(presenceOf({ cast: castOf([]), chatType: 'salon', personaName: 'Charlie' })(charlie)).toBe(true)
+    expect(presenceOf({ cast: castOf([]), chatType: 'autonomous', personaName: 'Charlie' })(charlie)).toBe(false)
   })
 })
 
@@ -62,7 +81,7 @@ describe('findAbsentMentions', () => {
     const found = findAbsentMentions({
       messages,
       candidates: [friday, charlie, abigail, vergil],
-      isInRoom: presenceOf({ participants: [seat('p1', 'friday')], chatType: 'salon', personaName: 'Charlie' }),
+      isInRoom: presenceOf({ cast: castOf([seat('p1', 'friday')]), chatType: 'salon', personaName: 'Charlie' }),
       userCharacterName: 'Charlie',
     })
     expect(found.map(f => [f.characterId, f.messageId, f.text])).toEqual(

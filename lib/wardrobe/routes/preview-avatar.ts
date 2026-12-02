@@ -31,6 +31,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { badRequest, errorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
+import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
 import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
@@ -90,9 +91,10 @@ const handlePreviewAvatar = async (req: NextRequest, { user, repos }: RequestCon
   // Aurora character aesthetic (global tier — a preview has no project context).
   const characterAesthetic = await resolveAesthetic({ kind: 'aurora' });
 
+  // A preview is drawn outside any chat: the character as themself.
   const { prompt, hasAppearance, leafCounts } = await buildCharacterAvatarPrompt(
     repos,
-    character,
+    { characterId: character.id, outward: outwardOf(character, OPERATOR_VIEWER) },
     { equippedSlots, characterAesthetic },
   );
 

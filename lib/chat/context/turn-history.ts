@@ -25,6 +25,7 @@ import { selectRecentMessages, type SelectableMessage } from './message-selector
 import { buildIdentityReinforcement } from './system-prompt-builder'
 import type { Character, ChatParticipantBase, Provider } from '@/lib/schemas/types'
 import type { ContextMessage } from '../context-manager'
+import type { SpeakerNames } from '@/lib/chat/speaker-name-book'
 
 type HistoryRow = { role: string; content: string; id?: string; thoughtSignature?: string | null }
 
@@ -33,6 +34,8 @@ export interface HistoryCast {
   respondingParticipant: ChatParticipantBase
   allParticipants: ChatParticipantBase[]
   participantCharacters: Map<string, Character>
+  /** Every seat's names by time (`loadSpeakerNames`): a line carries the name it was spoken under. */
+  speakerNames: SpeakerNames
   messagesWithParticipants: MessageWithParticipant[]
 }
 
@@ -119,13 +122,13 @@ function ownHistory(existingMessages: ReadonlyArray<HistoryRow>, windowStart: nu
  * is found by the id its first row carries.
  */
 function castHistory(cast: HistoryCast, existingMessages: ReadonlyArray<HistoryRow>, windowStart: number): SelectableMessage[] {
-  const { respondingParticipant, allParticipants, participantCharacters } = cast
+  const { respondingParticipant, speakerNames } = cast
   const windowed = fromWindow(cast.messagesWithParticipants, existingMessages, windowStart)
   const visible = filterWhisperMessages(
     filterMessagesByHistoryAccess(windowed, respondingParticipant),
     respondingParticipant.id,
   )
-  return attributeMessagesForCharacter(visible, respondingParticipant.id, participantCharacters, allParticipants)
+  return attributeMessagesForCharacter(visible, respondingParticipant.id, speakerNames)
     .map(msg => ({
       role: msg.role,
       content: msg.content,

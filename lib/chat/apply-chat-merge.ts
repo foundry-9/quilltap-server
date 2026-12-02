@@ -25,6 +25,7 @@
  * last so we never cross-link a merge that failed to populate.
  */
 
+import type { DisguiseSelection } from '@/lib/schemas/disguise.types';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
@@ -53,6 +54,8 @@ export interface ApplyChatMergeParams {
   includeCharacterIds?: string[];
   /** Per-character starting-outfit selections from the modal. */
   outfitSelections?: OutfitSelection[];
+  /** Per-character disguises; absent → `defaultDisguiseMode` (as the source chat has them). */
+  disguiseSelections?: DisguiseSelection[];
   repos: Repos;
 }
 
@@ -94,7 +97,7 @@ async function resolveMergedProfileId(
 export async function applyChatMerge(
   params: ApplyChatMergeParams,
 ): Promise<ApplyChatMergeResult> {
-  const { targetChatId, sourceChatId, userId, includeCharacterIds, outfitSelections = [], repos } = params;
+  const { targetChatId, sourceChatId, userId, includeCharacterIds, outfitSelections = [], disguiseSelections = [], repos } = params;
 
   const result: ApplyChatMergeResult = {
     mergedCharacterIds: [],
@@ -213,6 +216,8 @@ export async function applyChatMerge(
       await seatArrival(repos, targetChatId, {
         characterId,
         outfitSelection: selection,
+        // What the source chat's cast knew does not travel (D47).
+        disguiseSelection: disguiseSelections.find((s) => s.characterId === characterId),
         redress: true,
       }, { source: 'merge', userId, sourceChatId });
 

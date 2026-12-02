@@ -46,5 +46,6 @@ export function formatLetterDate(sentAt: string): string {
  *  its file name — the handle `read_mail` and `in_reply_to` take. */
 export function formatLetterHeading(letter: DeliveredLetterSummary, index: number): string {
   const announced = letter.alerted ? ' (already announced)' : ' (newly arrived)';
-  return `${index}. From ${letter.from} — ${formatLetterDate(letter.sentAt)}${announced}\n   Letter: ${letterFileName(letter.path)}`;
+  const as = letter.forDisguiseName ? `, addressed to you as ${letter.forDisguiseName}` : '';
+  return `${index}. From ${letter.from}${as} — ${formatLetterDate(letter.sentAt)}${announced}\n   Letter: ${letterFileName(letter.path)}`;
 }

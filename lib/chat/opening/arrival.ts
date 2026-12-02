@@ -32,6 +32,15 @@
  * @module chat/opening/arrival
  */
 
+import { buildOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+import type { DisguiseSelection, DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
+import { applyDisguiseSelections, sourceWearingFor } from '@/lib/disguises/arrival'
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
+import type { DisguiseLedger } from '@/lib/disguises/ledger'
+import { buildWearerNote, postDisguiseNote } from '@/lib/services/host-notifications/disguise-announcements'
+import { releaseHeldMail } from '@/lib/post-office/held-mail'
+import { loadWearablePool as loadPoolForDisguise } from '@/lib/wardrobe/pool'
+import { composeFittingFromRefs } from '@/lib/wardrobe/fitting'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -48,6 +57,7 @@ import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler'
 import { postHostAddAnnouncement } from '@/lib/services/host-notifications/writer'
 import { postOpeningOutfitWhisper } from '@/lib/services/aurora-notifications/writer'
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
 import { refreshAvatarForOutfit } from '@/lib/wardrobe/outfit-change-effects'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'
@@ -84,6 +94,24 @@ export function defaultOutfitMode(seat: OutfitModeSeat): OutfitSelectionMode {
   return 'default'
 }
 
+/** The facts the default disguise rule reads about a seat. */
+export interface DisguiseModeSeat {
+  /** The source chat (a continuation's or a merge's) has this character in a disguise now. */
+  sourceHasDisguise: boolean
+  /** A seat coming back to this chat left it in a disguise. */
+  returningInDisguise?: boolean
+}
+
+/**
+ * The disguise mode a seat arrives in when nobody said otherwise — the one
+ * rule, for every door: `previous_chat` when the source chat has the
+ * character in a disguise now, or a returning seat left in one; otherwise
+ * `none`. Pure; the dialogs show it through `?action=casting-defaults`.
+ */
+export function defaultDisguiseMode(seat: DisguiseModeSeat): DisguiseSelectionMode {
+  return seat.sourceHasDisguise || seat.returningInDisguise ? 'previous_chat' : 'none'
+}
+
 /** Whether `chat` has an outfit entry on file for `characterId`. */
 export function chatHasOutfitFor(chat: Pick<ChatMetadataBase, 'equippedOutfit'> | null | undefined, characterId: string): boolean {
   const outfit = chat?.equippedOutfit as Record<string, unknown> | null | undefined
@@ -95,6 +123,8 @@ export interface ArrivingSeat {
   characterId: string
   /** What the operator chose; absent → {@link defaultOutfitMode}. */
   outfitSelection?: OutfitSelection
+  /** How the seat arrives disguised; absent → {@link defaultDisguiseMode}. */
+  disguiseSelection?: DisguiseSelection
   /**
    * Re-dress the seat even when it already has an outfit on file. False for a
    * returning seat the caller sent nothing for (it keeps what it had on), and
@@ -154,6 +184,11 @@ export async function seatArrivals(
     return { seat, participant, character }
   }))
 
+  // 0. A disguise from the first moment. At a chat's casting the rows are
+  // already written (they must precede every Staff line); a join or a merge
+  // writes them here. Every later step is handed the ledger in memory.
+  const ledger = await arriveInDisguise(repos, chat, arrivals, sourceChat, options)
+
   // 1. Outfit. A seat already dressed keeps its outfit unless the caller asked
   // for a change — a returning seat, or an opening resumed after a break.
   const selections: OutfitSelection[] = []
@@ -164,7 +199,8 @@ export async function seatArrivals(
       })
       continue
     }
-    const selection = seat.outfitSelection ?? {
+    const disguiseOutfit = participant ? disguiseOutfitSelection(ledger, participant.id, seat.characterId) : null
+    const selection = seat.outfitSelection ?? (disguiseOutfit ? await disguiseOutfit : null) ?? {
       characterId: seat.characterId,
       mode: defaultOutfitMode({
         canChooseOutfit: character?.canChooseOutfit,
@@ -227,17 +263,36 @@ export async function seatArrivals(
     (p) => p.type === 'CHARACTER' && p.status !== 'removed' && p.controlledBy !== 'user' && p.characterId,
   )
   const announce = options.announceHostAdd ?? (options.source !== 'chat-start' || llmSeats.length > 1)
+  // The room meets each arrival as the ledger in hand says (a disguise, or themself).
+  const roomCast = buildOutwardCast(
+    chat,
+    ROOM_VIEWER,
+    new Map(arrivals.filter((a) => a.character).map((a) => [a.character!.id, a.character!])),
+    { ledger },
+  )
   if (announce) {
     for (const { participant, character } of arrivals) {
       if (!participant || !character) continue
       // At a chat's opening the Host introduces the LLM cast to one another;
       // the operator's own character has its own introduction.
       if (options.source === 'chat-start' && participant.controlledBy === 'user') continue
+      const seen = roomCast.seat(participant.id)?.outward
+      if (!seen) continue
+      const wearing = ledger.currentWearing(participant.id)
       await postHostAddAnnouncement({
         chatId,
-        character,
+        character: seen,
         participantId: participant.id,
         initialStatus: participant.status,
+        // "The company knows who it is": the welcome says so.
+        ...(wearing && ledger.audience(wearing).everyone
+          ? {
+              appendix: {
+                content: `The Host begs the company's attention: ${seen.name} is ${character.name}, in disguise, and everyone here knows it.`,
+                opaqueContent: `${seen.name} is ${character.name} in disguise. Everyone here knows this.`,
+              },
+            }
+          : {}),
       })
     }
   }
@@ -245,14 +300,92 @@ export async function seatArrivals(
   // 5. Aurora says what everyone arrived in, and 6. the avatar catches up with
   // it (gated by `refreshAvatarForOutfit` on the chat's avatar setting; skipped
   // for autonomous rooms).
-  for (const { seat, character } of arrivals) {
+  const names = await loadSpeakerNames(chat, { ledger })
+  logger.debug('[SeatArrival] Aurora names each arrival by the name in force', { chatId, seats: arrivals.length })
+  for (const { seat, participant, character } of arrivals) {
     if (!character) continue
-    await announceOpeningOutfit(repos, chat, character, projectMountPointIds)
+    const characterName = nameInForce(names, participant?.id) ?? character.name
+    await announceOpeningOutfit(repos, chat, character, characterName, projectMountPointIds)
     try {
       await refreshAvatarForOutfit(repos, { userId: options.userId, chatId, characterId: seat.characterId }, `[SeatArrival] ${options.source}`)
     } catch (error) {
       logger.warn('[SeatArrival] Failed to request avatar refresh', { chatId, characterId: seat.characterId, error: getErrorMessage(error) })
     }
+  }
+}
+
+/**
+ * Step 0: record each arriving seat's disguise (a join or a merge; a chat's
+ * casting has already), tell each disguised LLM wearer privately, release
+ * held mail, and answer the ledger in memory. Never throws.
+ */
+async function arriveInDisguise(
+  repos: RepositoryContainer,
+  chat: ChatMetadataBase,
+  arrivals: ReadonlyArray<{ seat: ArrivingSeat; participant?: ChatParticipantBase; character: Character | null }>,
+  sourceChat: ChatMetadataBase | null,
+  options: SeatArrivalOptions,
+): Promise<DisguiseLedger> {
+  let ledger = await loadDisguiseLedger(chat.id)
+  if (options.source !== 'chat-start') {
+    const selections = []
+    for (const { seat, participant } of arrivals) {
+      if (!participant) continue
+      const selection: DisguiseSelection = seat.disguiseSelection ?? {
+        characterId: seat.characterId,
+        mode: defaultDisguiseMode({
+          sourceHasDisguise: !!(await sourceWearingFor(sourceChat, seat.characterId)),
+          returningInDisguise: !!ledger.currentWearing(participant.id),
+        }),
+      }
+      selections.push({ characterId: seat.characterId, participant, selection })
+    }
+    const applied = await applyDisguiseSelections(repos, chat, selections, {
+      source: options.source === 'merge' ? 'merge' : 'participant-added',
+      sourceChat,
+      ledger,
+    })
+    ledger = applied.ledger
+    for (const [participantId, row] of applied.recorded) {
+      const participant = chat.participants.find((p) => p.id === participantId)
+      const character = arrivals.find((a) => a.participant?.id === participantId)?.character
+      if (!participant || !character || row.kind !== 'on' || !row.snapshot) continue
+      if (participant.controlledBy !== 'user') {
+        await postDisguiseNote(chat.id, buildWearerNote({
+          change: 'arrival',
+          wearerName: character.name,
+          disguiseName: row.snapshot.name,
+          announcement: 'arrival',
+          everyoneKnows: row.knownTo === 'everyone',
+        }), [participant.id])
+      }
+      await releaseHeldMail(row.snapshot.disguiseId, character)
+    }
+  }
+  return ledger
+}
+
+/**
+ * A disguise's own outfit as the seat's starting outfit, when the operator
+ * chose none ("From the disguise"). Null when the seat is undisguised or the
+ * disguise names no outfit, or none of it resolves.
+ */
+async function disguiseOutfitSelection(
+  ledger: DisguiseLedger,
+  participantId: string,
+  characterId: string,
+): Promise<OutfitSelection | null> {
+  const wearing = ledger.currentWearing(participantId)
+  if (!wearing || wearing.snapshot.outfit.length === 0) return null
+  try {
+    const { getRepositories } = await import('@/lib/repositories/factory')
+    const pool = await loadPoolForDisguise(getRepositories(), characterId)
+    const { slots, skipped } = composeFittingFromRefs(pool, wearing.snapshot.outfit)
+    if (skipped.length === wearing.snapshot.outfit.length) return null
+    return { characterId, mode: 'manual', slots }
+  } catch (error) {
+    logger.warn('[SeatArrival] The disguise\'s outfit could not be composed; the usual default applies', { characterId, error: getErrorMessage(error) })
+    return null
   }
 }
 
@@ -264,10 +397,11 @@ function presentSeatFor(chat: ChatMetadataBase, characterId: string): ChatPartic
 }
 
 /** Aurora's opening-outfit whisper for one character. Never throws. */
-async function announceOpeningOutfit(
+export async function announceOpeningOutfit(
   repos: RepositoryContainer,
   chat: ChatMetadataBase,
   character: Character,
+  characterName: string,
   projectMountPointIds: string[],
 ): Promise<void> {
   try {
@@ -304,7 +438,7 @@ async function announceOpeningOutfit(
 
     await postOpeningOutfitWhisper({
       chatId: chat.id,
-      characterName: character.name,
+      characterName,
       outfit: buildOutfitSlotValues((slot) => titlesFor(slot)),
     })
   } catch (error) {

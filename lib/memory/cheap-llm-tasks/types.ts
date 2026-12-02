@@ -181,7 +181,7 @@ export interface DeriveSceneContextInput {
   recentMessages: ChatMessage[]
   /** Names of characters in the chat */
   characterNames: string[]
-  /** participantId → name for labelling `recentMessages` (`resolveSpeakerNames`); absent, lines read `User` / `Character`. */
+  /** participantId → name for labelling `recentMessages` (`loadSpeakerNames`); absent, lines read `User` / `Character`. */
   speakerNames?: SpeakerNames
 }
 
@@ -211,7 +211,7 @@ export interface SceneStateInput {
   messageCount: number
   /** Chat-level scenario/system prompt that establishes the opening scene */
   chatScenario?: string
-  /** participantId → name for labelling `recentMessages` (`resolveSpeakerNames`); absent, lines read `User` / `Character`. */
+  /** participantId → name for labelling `recentMessages` (`loadSpeakerNames`); absent, lines read `User` / `Character`. */
   speakerNames?: SpeakerNames
 }
 

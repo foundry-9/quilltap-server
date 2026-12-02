@@ -142,6 +142,8 @@ const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
   inventory: [],
   // Collection-wide likewise (see ATLAS_PATH_PATTERN below).
   atlas: [],
+  // Collection-wide likewise (see DISGUISES_PATH_PATTERN below).
+  disguises: [],
   // Collection-wide likewise (see WARDROBE_PATH_PATTERN below).
   wardrobe: [],
   // Storyteller rounds never run in the job child; the round service
@@ -187,6 +189,23 @@ function writesAtlasFile(write: { method: string; args?: readonly unknown[] }): 
   if (!write.method.startsWith('docMount')) return false;
   try {
     return ATLAS_PATH_PATTERN.test(JSON.stringify(write.args ?? []));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A document-store write naming a path under a tier's `Disguises/` folder — a
+ * disguise file a job child's document write touched (no character tool can
+ * reach the folder, but an operator's Document-Mode edit relayed through a job
+ * can). Implies the `disguises` topic beside `mountPoints`.
+ */
+const DISGUISES_PATH_PATTERN = /(^|[\\/"])Disguises\//;
+
+function writesDisguiseFile(write: { method: string; args?: readonly unknown[] }): boolean {
+  if (!write.method.startsWith('docMount')) return false;
+  try {
+    return DISGUISES_PATH_PATTERN.test(JSON.stringify(write.args ?? []));
   } catch {
     return false;
   }
@@ -258,6 +277,10 @@ export function topicsForWriteBatch(
     if (!seen.has('atlas') && writesAtlasFile(write)) {
       seen.add('atlas');
       hints.push({ topic: 'atlas' });
+    }
+    if (!seen.has('disguises') && writesDisguiseFile(write)) {
+      seen.add('disguises');
+      hints.push({ topic: 'disguises' });
     }
     if (!seen.has('wardrobe') && writesWardrobeFile(write)) {
       seen.add('wardrobe');

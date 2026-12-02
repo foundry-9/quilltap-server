@@ -49,7 +49,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor';
 import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-control';
 import { chatIsOpaqueAnywhere } from '@/lib/chat/context/opaque-anywhere';
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { resolveTieredMountPool, type TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 import { resolveCastPool } from '@/lib/mount-index/reach';
 import { resolveResearchScope, storesInScope } from '@/lib/research/scope';
@@ -245,7 +245,7 @@ async function readConversation(
   if (!chat) return '';
   try {
     const events = await repos.chats.getMessages(chat.id);
-    const speakerNames = await resolveSpeakerNames(chat);
+    const speakerNames = await loadSpeakerNames(chat);
 
     // characterId → name and transparency, raw reads: a broken vault costs a
     // label and reads as opaque, never a throw.

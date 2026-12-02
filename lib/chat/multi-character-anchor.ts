@@ -81,12 +81,18 @@ export const GROUP_SCENE_DISCIPLINE = `GROUP-SCENE DISCIPLINE — the failure mo
  * `finalizeMessageResponse()` truncates a response at the first foreign
  * `[Name]`/`Name:` tag as a structural backstop either way.
  *
+ * `prefillName` is the name the `[Name]` prefill carries — the name the seat
+ * goes by now (`nameInForce`), so it matches the seat's own lines in history.
+ * The prose anchor still names who the character is. They differ only while a
+ * seat wears a disguise.
+ *
  * Mutates `formattedMessages` in place. Exported for unit testing.
  */
 export function applyMultiCharacterTurnAnchor(
   formattedMessages: AnchorMessage[],
   characterName: string,
-  usePrefill: boolean
+  usePrefill: boolean,
+  prefillName: string = characterName,
 ): void {
   const systemIdx = formattedMessages.findIndex(m => m.role === 'system')
 
@@ -106,7 +112,7 @@ export function applyMultiCharacterTurnAnchor(
   if (usePrefill) {
     formattedMessages.push({
       role: 'assistant',
-      content: prefillTurnAnchor(characterName),
+      content: prefillTurnAnchor(prefillName),
       thoughtSignature: undefined,
       name: undefined,
     })
@@ -124,9 +130,10 @@ export function applyMultiCharacterTurnAnchor(
 export function reanchorMultiCharacterTurn<M extends AnchorMessage>(
   messages: M[],
   characterName: string,
-  usePrefill: boolean
+  usePrefill: boolean,
+  prefillName: string = characterName,
 ): M[] {
-  const prefill = prefillTurnAnchor(characterName)
+  const prefill = prefillTurnAnchor(prefillName)
   const prose = proseTurnAnchor(characterName)
   const last = messages[messages.length - 1]
   const hasPrefill = !!last && last.role === 'assistant' && last.content === prefill

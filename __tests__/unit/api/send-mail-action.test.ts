@@ -19,6 +19,11 @@ const mockComposeAndDeliverLetter = jest.fn();
 jest.mock('@/lib/post-office/deliver', () => ({
   composeAndDeliverLetter: (...args: unknown[]) => mockComposeAndDeliverLetter(...args),
 }));
+// Who signs: the sender's own name here (no disguise in this chat).
+jest.mock('@/lib/post-office/address', () => ({
+  postalIdentityFor: async (_chatId: string, sender: { id: string; name: string }) => ({ name: sender.name, postalId: sender.id, disguiseId: null }),
+}));
+jest.mock('@/lib/disguises/ledger-loader', () => ({ loadDisguiseLedger: jest.fn() }));
 
 import { handleSendMail } from '@/app/api/v1/chats/[id]/actions/send-mail';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -86,7 +91,8 @@ describe('handleSendMail', () => {
     expect(mockComposeAndDeliverLetter).toHaveBeenCalledWith(
       expect.objectContaining({
         sender: chars[PLAYER],
-        recipient: chars[NPC],
+        signer: { name: 'Bertie', postalId: PLAYER, disguiseId: null },
+        recipient: { kind: 'character', character: chars[NPC] },
         message: 'Dear Jeeves',
         inReplyTo: null,
       }),

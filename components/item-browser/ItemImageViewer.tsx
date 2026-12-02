@@ -38,6 +38,8 @@ import { inventoryImagesUrl } from '@/lib/inventory/container'
 import { inventoryRequest } from '@/lib/inventory/request'
 import { atlasImagesUrl } from '@/lib/atlas/container'
 import { atlasRequest } from '@/lib/atlas/request'
+import { disguiseImagesUrl } from '@/lib/disguises/container'
+import { disguiseRequest } from '@/lib/disguises/request'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 
@@ -72,6 +74,13 @@ const KIND_SPECS: Record<ItemKind, KindSpec> = {
     deleteMissing: (entryId, container, fileId) =>
       atlasRequest(atlasImagesUrl(container, entryId, 'delete-image'), 'POST', { fileId }),
     refreshKey: queryKeys.atlas.all,
+  },
+  disguises: {
+    fallbackStem: 'disguise',
+    label: 'disguise portrait',
+    deleteMissing: (disguiseId, container, fileId) =>
+      disguiseRequest(disguiseImagesUrl(container, disguiseId, 'delete-image'), 'POST', { fileId }),
+    refreshKey: queryKeys.disguises.all,
   },
 }
 

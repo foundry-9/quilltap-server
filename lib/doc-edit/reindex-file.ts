@@ -21,7 +21,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { chunkDocument } from '@/lib/mount-index/chunker';
 import { indexedFileType, processMountFile } from '@/lib/mount-index/scanner';
 import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
-import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
+import { policyFor } from '@/lib/doc-edit/document-policy';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { isThemeDraftStorePath } from '@/lib/themes/drafts/location';
 import type { SupportedFileType } from '@/lib/mount-index/converters';
 
@@ -115,9 +116,10 @@ async function reindexDatabaseDocument(
 
   const chunks = chunkDocument(plainText);
 
-  // Per-document policy lives in the markdown frontmatter; `plainText` IS
-  // the raw markdown here (doc.content still carries the frontmatter block).
-  const policy = fileType === 'markdown' ? policyFromContent(plainText) : DEFAULT_DOCUMENT_POLICY;
+  // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
+  // the markdown frontmatter — `plainText` IS the raw markdown here
+  // (doc.content still carries the frontmatter block).
+  const policy = policyFor(relativePath, fileType, plainText);
 
   // The chunks and the link's count change together, in one transaction.
   await repos.docMountChunks.replaceForLink(existingLink.id, mountPointId, chunks);
@@ -128,8 +130,9 @@ async function reindexDatabaseDocument(
     lastModified: lastModifiedIso,
   });
   // Only markdown carries policy frontmatter; non-markdown links keep their
-  // permissive defaults, so don't disturb them here.
-  if (fileType === 'markdown') {
+  // permissive defaults, so don't disturb them here — unless the path closes
+  // them (`Disguises/`).
+  if (fileType === 'markdown' || isUnderDisguisesFolder(relativePath)) {
     await repos.docMountFileLinks.updatePolicyFlags(existingLink.id, {
       allowEmbed: policy.embed,
       allowCharacterRead: policy.characterRead,

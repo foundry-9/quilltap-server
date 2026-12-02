@@ -505,6 +505,8 @@ import { collapseDuplicateChatDocumentsMigration } from './collapse-duplicate-ch
 import { addFilesMountLinkIdMigration } from './add-files-mount-link-id-v1';
 // Document stores: the loose _general/ files moved into the Quilltap General store (#402)
 import { moveGeneralDocFilesToStoreMigration } from './move-general-doc-files-to-store-v1';
+import { addChatDisguiseTimelineTableMigration } from './add-chat-disguise-timeline-table-v1';
+import { addHeldMailTableMigration } from './add-held-mail-table-v1';
 
 /**
  * All available migrations.
@@ -1044,6 +1046,10 @@ export const migrations: Migration[] = [
   addFilesMountLinkIdMigration,
   // Document stores: the loose _general/ files moved into the Quilltap General store (#402)
   moveGeneralDocFilesToStoreMigration,
+  // Disguises: chat_disguise_timeline (the ledger of who wore which face, when)
+  addChatDisguiseTimelineTableMigration,
+  // Disguises: held_mail (letters waiting for a disguise nobody is wearing)
+  addHeldMailTableMigration,
 ];
 
 export {
@@ -1533,5 +1539,7 @@ export {
   collapseDuplicateChatDocumentsMigration,
   addFilesMountLinkIdMigration,
   moveGeneralDocFilesToStoreMigration,
+  addChatDisguiseTimelineTableMigration,
+  addHeldMailTableMigration,
 };
 

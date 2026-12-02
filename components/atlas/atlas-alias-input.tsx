@@ -12,10 +12,12 @@
  * order, the field is labelled by a visible `<label>`, and its keys are
  * described to assistive technology through `aria-describedby`.
  *
+ * The disguise editor uses it too, with its own hint, placeholder and limit.
+ *
  * @module components/atlas/atlas-alias-input
  */
 
-import { useId, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useId, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ATLAS_MAX_ALIASES } from '@/lib/schemas/atlas.types'
 
 export interface AtlasAliasInputProps {
@@ -27,25 +29,41 @@ export interface AtlasAliasInputProps {
   /** The entry's canonical name; an alias equal to it is never added. */
   name?: string
   disabled?: boolean
+  /** The helper line under the label; the Atlas's when omitted. */
+  hint?: ReactNode
+  /** The empty field's placeholder; the Atlas's when omitted. */
+  placeholder?: string
+  /** The most aliases the field takes; the Atlas's limit when omitted. */
+  max?: number
 }
 
 const fold = (term: string): string => term.trim().toLocaleLowerCase()
 
 /** Append the comma-separated words of `text` to `aliases`, skipping repeats and the name. */
-export function addAliasTerms(aliases: readonly string[], text: string, name = ''): string[] {
+export function addAliasTerms(aliases: readonly string[], text: string, name = '', max = ATLAS_MAX_ALIASES): string[] {
   const seen = new Set(aliases.map(fold))
   if (name.trim()) seen.add(fold(name))
   const out = [...aliases]
   for (const raw of text.split(',')) {
     const term = raw.trim()
-    if (!term || seen.has(fold(term)) || out.length >= ATLAS_MAX_ALIASES) continue
+    if (!term || seen.has(fold(term)) || out.length >= max) continue
     seen.add(fold(term))
     out.push(term)
   }
   return out
 }
 
-export function AtlasAliasInput({ id, label, aliases, onChange, name = '', disabled = false }: AtlasAliasInputProps) {
+export function AtlasAliasInput({
+  id,
+  label,
+  aliases,
+  onChange,
+  name = '',
+  disabled = false,
+  hint,
+  placeholder = 'lander, car, dinghy',
+  max = ATLAS_MAX_ALIASES,
+}: AtlasAliasInputProps) {
   const [text, setText] = useState('')
   const hintId = useId()
 
@@ -54,7 +72,7 @@ export function AtlasAliasInput({ id, label, aliases, onChange, name = '', disab
       setText('')
       return
     }
-    const next = addAliasTerms(aliases, value, name)
+    const next = addAliasTerms(aliases, value, name, max)
     if (next.length !== aliases.length) onChange(next)
     setText('')
   }
@@ -84,8 +102,12 @@ export function AtlasAliasInput({ id, label, aliases, onChange, name = '', disab
     <div className="space-y-1">
       <label className="text-sm qt-text" htmlFor={id}>{label}</label>
       <p id={hintId} className="qt-text-xs qt-text-secondary">
-        Other words it answers to — &ldquo;lander&rdquo;, &ldquo;the car&rdquo;. Press Enter or a comma after each; Backspace in an
-        empty field takes the last one off. Plurals are yours to add.
+        {hint ?? (
+          <>
+            Other words it answers to — &ldquo;lander&rdquo;, &ldquo;the car&rdquo;. Press Enter or a comma after each; Backspace in an
+            empty field takes the last one off. Plurals are yours to add.
+          </>
+        )}
       </p>
       <div className="flex flex-wrap items-center gap-1 rounded border qt-border-default px-2 py-1">
         {aliases.length > 0 && (
@@ -114,7 +136,7 @@ export function AtlasAliasInput({ id, label, aliases, onChange, name = '', disab
           value={text}
           disabled={disabled}
           aria-describedby={hintId}
-          placeholder={aliases.length === 0 ? 'lander, car, dinghy' : ''}
+          placeholder={aliases.length === 0 ? placeholder : ''}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}

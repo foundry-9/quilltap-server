@@ -29,7 +29,7 @@ import {
 } from './compression-cache.service'
 import { extractMemorySearchKeywords, extractVisibleConversation, stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import { buildRecallQuery } from '@/lib/memory/recall/query'
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
 import { searchRecall } from '@/lib/memory/recall/search'
@@ -246,7 +246,7 @@ async function proactiveRecallTask(
   // Extract keywords via cheap LLM, stripping tool artifacts from assistant
   // messages so the keyword extractor sees only narrative content. Lines keep
   // their seat so the transcript is labelled by speaker, never by role.
-  const speakerNames = await resolveSpeakerNames(chat)
+  const speakerNames = await loadSpeakerNames(chat)
   const keywordLines = messagesSinceLastSpoke.reduce<ChatMessage[]>((acc, m) => {
     const role = m.role.toLowerCase() as ChatMessage['role']
     const seat = m.participantId ? { participantId: m.participantId } : {}

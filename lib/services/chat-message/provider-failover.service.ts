@@ -23,6 +23,7 @@
  * own profile, tools and message array.
  */
 
+import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { describeModerationRefusal } from '@/lib/llm/moderation-finish-reason'
@@ -130,6 +131,8 @@ export interface FailoverTurn {
   preGeneratedAssistantMessageId?: string
   /** Present re-applies the image transport budget for a substitute (bug 106). */
   repos?: FailoverRepos
+  /** The name the `[Name]` prefill carries (the name in force); defaults to the character's. */
+  prefillName?: string
 }
 
 export interface SubstituteCandidate {
@@ -221,6 +224,7 @@ async function callShapeFor(profile: ConnectionProfile, turn: FailoverTurn, kind
         profile.parameters as Record<string, unknown> | null | undefined
       )
     ),
+    turn.prefillName ?? turn.character.name,
   )
 
   return {
@@ -324,6 +328,8 @@ interface TurnCallOptions {
   formatToolsFor: FormatToolsFor
   /** Provider stop sequences the primary was sent with. */
   stop?: string[]
+  /** The seat's own name terms (`BuiltContext.seatNames`): the `[Name]` prefill a stand-in re-anchors to. */
+  seatNames?: SeatNameTerms | null
 }
 
 function primaryCallOf(opts: TurnCallOptions): EffectiveCall {
@@ -421,6 +427,7 @@ export async function attemptEmptyResponseRecovery(
     encoder,
     preGeneratedAssistantMessageId: opts.preGeneratedAssistantMessageId,
     repos,
+    prefillName: opts.seatNames?.anchorName,
   }
 
   let uncensoredRetryAttempted = false
@@ -1203,6 +1210,7 @@ export async function attemptHardErrorFailover(
     encoder: opts.encoder,
     preGeneratedAssistantMessageId: opts.preGeneratedAssistantMessageId,
     repos,
+    prefillName: opts.seatNames?.anchorName,
   }
   const walk = (walkContext: FallbackContext, opening: FallbackAttempt) =>
     walkFallbackChain({ turn, repos, context: walkContext }, opening)

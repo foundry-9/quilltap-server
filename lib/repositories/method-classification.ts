@@ -100,6 +100,7 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // check (which decides the baseline) reads the real table. Callers discard
   // the return.
   'avatarTimeline.record': 'write',
+  'disguiseTimeline.record': 'write',
   // background jobs
   'backgroundJobs.createBatch': 'write',
   // embedding status

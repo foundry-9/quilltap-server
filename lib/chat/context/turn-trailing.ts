@@ -12,9 +12,10 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { resolveSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
 import { presenceOf, spokenText } from '@/lib/chat/absent-mentions'
 import { renderOffSceneCard } from '@/lib/services/host-notifications/writer'
+import { buildOutwardCast, outwardOf, ROOM_VIEWER, seatViewer, loadOutwardLedger } from '@/lib/characters/outward'
 import { buildTurnSkipInstruction } from '@/lib/chat/turn-manager/skip-signal'
 import { buildTurnYieldInstruction } from '@/lib/chat/turn-manager/yield-signal'
 import {
@@ -22,6 +23,7 @@ import {
   buildReferentLedger,
   REFERENT_LEDGER_WINDOW_LINES,
   type ReferentLedgerLine,
+  type ReferentLedgerPerson,
 } from './referent-ledger'
 import type { TurnTranscript } from './turn-transcript'
 import type { Character, ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types'
@@ -48,6 +50,8 @@ export interface TrailingSections {
   mail: string
   progressions: string
   inventory: string
+  /** Disguises in the room this seat wears or is in on (`lib/disguises/prompt-section.ts`); '' when none. */
+  disguise?: string
   inform: string | null
   /** Established facts since this seat last spoke (`established-fact-reminder.ts`); '' when none. */
   establishedFacts?: string
@@ -71,6 +75,7 @@ function orderedSections(s: TrailingSections): string[] {
     s.mail,
     s.progressions,
     s.inventory,
+    s.disguise,
     s.inform,
     s.establishedFacts,
     s.docReferences,
@@ -226,12 +231,16 @@ export async function buildReferentSections(input: {
   const { chat, respondingParticipant } = input
   try {
     const participants = input.allParticipants ?? chat.participants ?? []
-    const speakerNames = await resolveSpeakerNames({ participants })
+    const speakerNames = await loadSpeakerNames({ id: chat.id, participants })
     const userName = input.userCharacter?.name || 'User'
-    type SpokenRow = { role?: string; participantId?: string | null }
+    type SpokenRow = { role?: string; participantId?: string | null; createdAt?: string | null }
     const labelFor = (m: SpokenRow): string => {
       const label = speakerLabel(
-        { role: (m.role || '').toUpperCase() as 'USER' | 'ASSISTANT', participantId: m.participantId ?? undefined },
+        {
+          role: (m.role || '').toUpperCase() as 'USER' | 'ASSISTANT',
+          participantId: m.participantId ?? undefined,
+          createdAt: m.createdAt ?? null,
+        },
         speakerNames,
       )
       return label === 'User' ? userName : label
@@ -249,14 +258,33 @@ export async function buildReferentSections(input: {
       ? { speaker: userSpeaker, isResponder: false, content: line.content }
       : { speaker: labelFor(line), isResponder: isResponderLine(line), content: line.content })
 
-    // The same presence rule the Salon's name chips use: seated characters,
-    // and an unseated persona wherever the operator speaks without a seat.
+    // The room as the responding seat knows it. Every person the ledger may
+    // name is a workspace character, so the workspace list is all the cast
+    // needs to read.
+    const viewer = respondingParticipant ? seatViewer(respondingParticipant.id) : ROOM_VIEWER
+    const workspace = await (input.workspaceCharacters ?? getRepositories().characters.findByUserId(input.userId))
+    const cast = buildOutwardCast({ id: chat.id, participants }, viewer, new Map(workspace.map(c => [c.id, c])), { ledger: await loadOutwardLedger(chat.id) })
+    const seats = cast.seated()
+
+    // The same presence rule the Salon's name chips use: who the cast shows on
+    // a seat, and an unseated persona wherever the operator speaks without one.
     const isInRoom = presenceOf({
-      participants: input.allParticipants ?? chat.participants,
+      cast,
       chatType: chat.chatType,
       personaName: input.userCharacter?.name,
     })
-    const people = (await (input.workspaceCharacters ?? getRepositories().characters.findByUserId(input.userId))).map(c => {
+    const people: ReferentLedgerPerson[] = workspace.map(c => {
+      // A seat this viewer knows to be this character is listed as it appears.
+      const seated = seats.find(s => s.outward.knownCharacterId === c.id)
+      if (seated) {
+        return {
+          id: c.id,
+          name: seated.outward.name,
+          aliases: seated.outward.aliases,
+          pronouns: seated.outward.pronouns,
+          inRoom: true,
+        }
+      }
       const inRoom = isInRoom(c)
       return {
         id: c.id,
@@ -268,20 +296,27 @@ export async function buildReferentSections(input: {
         // name-chip popup shows the operator.
         renderCard: inRoom
           ? undefined
-          : () => renderOffSceneCard(
-              {
-                id: c.id,
-                name: c.name,
-                aliases: c.aliases ?? undefined,
-                pronouns: c.pronouns ?? undefined,
-                birthday: c.birthday ?? undefined,
-                metadata: c.metadata,
-                identity: c.identity ?? undefined,
-                description: c.description ?? undefined,
-              },
-              input.userCharacter?.name,
-            ),
+          : () => renderOffSceneCard({ id: c.id, outward: outwardOf(c, viewer) }, input.userCharacter?.name),
       }
+    })
+    // A seat the viewer cannot place is still someone in the room, by the
+    // name it goes by. Never the responder's own seat.
+    for (const s of seats) {
+      if (s.outward.knownCharacterId !== null || s.participant.id === respondingParticipant?.id) continue
+      people.push({
+        id: `seat:${s.participant.id}`,
+        name: s.outward.name,
+        aliases: s.outward.aliases,
+        pronouns: s.outward.pronouns,
+        inRoom: true,
+      })
+    }
+    logger.debug('[ReferentLedger] People from the responding seat\'s cast', {
+      chatId: chat.id,
+      viewer: viewer.kind,
+      workspace: workspace.length,
+      seated: seats.length,
+      people: people.length,
     })
 
     return {

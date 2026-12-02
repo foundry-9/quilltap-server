@@ -723,10 +723,17 @@ describe('Context Manager', () => {
 
     const allParticipants = [charParticipant, otherCharParticipant, userCharParticipant]
 
+    // participantId → name, as `loadSpeakerNames` resolves every seat.
+    const speakerNames = new Map(
+      allParticipants
+        .filter(p => p.characterId && characterMap.has(p.characterId))
+        .map(p => [p.id, characterMap.get(p.characterId!)!.name] as [string, string]),
+    )
+
     it('returns friendly names for all character participants', () => {
-      expect(getParticipantName('p-char', characterMap, allParticipants)).toBe('Lyra')
-      expect(getParticipantName('p-user', characterMap, allParticipants)).toBe('Alex')
-      expect(getParticipantName('missing', characterMap, allParticipants)).toBeUndefined()
+      expect(getParticipantName('p-char', speakerNames)).toBe('Lyra')
+      expect(getParticipantName('p-user', speakerNames)).toBe('Alex')
+      expect(getParticipantName('missing', speakerNames)).toBeUndefined()
     })
 
     it('attributes messages to the responding character perspective', () => {
@@ -736,7 +743,7 @@ describe('Context Manager', () => {
         { role: 'ASSISTANT', content: 'My turn', participantId: 'p-char' },
       ]
 
-      const attributed = attributeMessagesForCharacter(messages, 'p-char', characterMap, allParticipants)
+      const attributed = attributeMessagesForCharacter(messages, 'p-char', speakerNames)
       expect(attributed[0]).toMatchObject({ role: 'user', name: 'Alex' })
       expect(attributed[1]).toMatchObject({ role: 'user', name: 'Iris' })
       expect(attributed[2]).toMatchObject({ role: 'assistant', name: 'Lyra' })

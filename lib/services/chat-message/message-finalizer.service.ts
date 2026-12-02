@@ -5,6 +5,7 @@
  * assistant-side RNG auto-detection, and background memory/summary triggers.
  */
 
+import { disguisedVaultTargets } from '@/lib/disguises/vault-privacy'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
@@ -113,7 +114,12 @@ export async function finalizeMessageResponse({
   // trigger phrases, Carina markup).
   const turnStopped = isCurrentTurnStopped()
   const normalizedResponse = normalizeContentBlockFormat(fullResponse)
-  const leadingStripped = stripCharacterNamePrefix(normalizedResponse, character.name, character.aliases)
+  // The names this seat answers to and the names the others go by, as the
+  // seat knows them (the outward door); the character's own outside a cast.
+  const seatNames = builtContext.seatNames
+  const leadingStripped = seatNames
+    ? stripCharacterNamePrefix(normalizedResponse, seatNames.ownTerms[0], seatNames.ownTerms.slice(1))
+    : stripCharacterNamePrefix(normalizedResponse, character.name, character.aliases)
 
   // Anti-hijack safeguard (defense-in-depth with the system-prompt anti-
   // impersonation guidance + multi-char anchor): if the model began writing
@@ -126,10 +132,14 @@ export async function finalizeMessageResponse({
   // never persist an empty bubble or break next-speaker selection.
   const foreignSpeakerNames: string[] = []
   if (isMultiCharacter) {
-    for (const c of participantCharacters.values()) {
-      if (c.id === character.id) continue
-      if (c.name) foreignSpeakerNames.push(c.name)
-      if (Array.isArray(c.aliases)) foreignSpeakerNames.push(...c.aliases)
+    if (seatNames) {
+      foreignSpeakerNames.push(...seatNames.foreignTerms)
+    } else {
+      for (const c of participantCharacters.values()) {
+        if (c.id === character.id) continue
+        if (c.name) foreignSpeakerNames.push(c.name)
+        if (Array.isArray(c.aliases)) foreignSpeakerNames.push(...c.aliases)
+      }
     }
   }
   let cleanedResponse = leadingStripped
@@ -284,6 +294,7 @@ export async function finalizeMessageResponse({
   const whisperContext: ToolWhisperContext = {
     userParticipantId,
     allowCrossCharacterVaultReads: chat.allowCrossCharacterVaultReads === true,
+    disguisedVaultTargets: await disguisedVaultTargets(chat, characterParticipant.id, userParticipantId),
   }
 
   // The call sheet for this turn: null unless something stepped aside. Composed

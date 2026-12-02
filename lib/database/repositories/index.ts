@@ -63,6 +63,8 @@ export { MemoryExtractionCursorsRepository } from './memory-extraction-cursors.r
 export { WardrobeWearRepository } from './wardrobe-wear.repository';
 export { ChatWardrobeHistoryRepository } from './chat-wardrobe-history.repository';
 export { ChatAvatarTimelineRepository } from './chat-avatar-timeline.repository';
+export { ChatDisguiseTimelineRepository } from './chat-disguise-timeline.repository';
+export { HeldMailRepository } from './held-mail.repository';
 export { TerminalSessionsRepository } from './terminal-sessions.repository';
 export { TextReplacementRulesRepository, TextReplacementRuleConflictError } from './text-replacement-rules.repository';
 
@@ -112,6 +114,8 @@ import { MemoryExtractionCursorsRepository } from './memory-extraction-cursors.r
 import { WardrobeWearRepository } from './wardrobe-wear.repository';
 import { ChatWardrobeHistoryRepository } from './chat-wardrobe-history.repository';
 import { ChatAvatarTimelineRepository } from './chat-avatar-timeline.repository';
+import { ChatDisguiseTimelineRepository } from './chat-disguise-timeline.repository';
+import { HeldMailRepository } from './held-mail.repository';
 import { TerminalSessionsRepository } from './terminal-sessions.repository';
 import { TextReplacementRulesRepository } from './text-replacement-rules.repository';
 
@@ -165,6 +169,8 @@ export interface RepositoryContainer {
   wardrobeWear: WardrobeWearRepository;
   wardrobeHistory: ChatWardrobeHistoryRepository;
   avatarTimeline: ChatAvatarTimelineRepository;
+  disguiseTimeline: ChatDisguiseTimelineRepository;
+  heldMail: HeldMailRepository;
   terminalSessions: TerminalSessionsRepository;
   textReplacementRules: TextReplacementRulesRepository;
 }
@@ -233,6 +239,8 @@ export function createRepositories(): RepositoryContainer {
       wardrobeHistory: new ChatWardrobeHistoryRepository(chatsRepo),
       // Salon avatar timeline: `record` is the one runtime writer.
       avatarTimeline: new ChatAvatarTimelineRepository(),
+      disguiseTimeline: new ChatDisguiseTimelineRepository(),
+      heldMail: new HeldMailRepository(),
       terminalSessions: new TerminalSessionsRepository(),
       textReplacementRules: new TextReplacementRulesRepository(),
     };

@@ -62,6 +62,15 @@ With Shared Vaults on, a peer can read this file, so it can see what a character
 
 A Markdown file with `character_read: false` in its frontmatter is hidden from every character, including peers who could otherwise read the vault. See [The Scriptorium: Document Stores](mount-points.md).
 
+## Disguises stay hidden
+
+Two things in a vault are never shared, whatever the switch says:
+
+- **The `Disguises/` folder.** No character can open, list or search it, in any vault or store. See [Disguises](disguises.md).
+- **A disguised character's vault.** While a character wears a disguise, their vault is hidden from every character who is not in on it, because its name would give the wearer away. Tool results and Librarian notices that would name that vault go only to the wearer and those who know.
+
+Letters delivered to a character for a disguise they wear are also closed to every document tool and to search.
+
 ## If something goes wrong
 
 **A character says it cannot find the other character's file.** Check that Shared Vaults is on for this chat, that the other character is active or silent, that the reading character has **System transparency** on, and that the file is not marked `character_read: false`.
@@ -86,3 +95,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Scriptorium: Document Stores](mount-points.md) — how vaults and stores are configured
 - [Progressions](character-progressions.md) — the reserved key in `metadata.json`
 - [Chats Overview](chats.md) — general chat settings and state
+- [Disguises](disguises.md) — a character appearing to the others as someone else

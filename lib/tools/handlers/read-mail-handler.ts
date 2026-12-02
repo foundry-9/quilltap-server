@@ -79,9 +79,9 @@ export async function executeReadMailTool(
       markedAlerted: !letter.frontmatter.alerted,
     });
 
-    const { from, sentAt } = letter.frontmatter;
+    const { from, sentAt, forDisguiseName } = letter.frontmatter;
     const text = [
-      `A letter from ${from}, posted ${formatLetterDate(sentAt)}:`,
+      `A letter from ${from}${forDisguiseName ? `, addressed to you as ${forDisguiseName}` : ''}, posted ${formatLetterDate(sentAt)}:`,
       letter.body.trim() || '(the letter is blank)',
       formatLetterActions({ path, from }, { includeRead: false }),
     ].join('\n\n');

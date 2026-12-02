@@ -43,6 +43,9 @@
         "chat_inform",
         "conversation_annotation",
         "chat_document",
+        "wardrobe_history",
+        "avatar_timeline",
+        "disguise_timeline",
         "memory",
         "doc_mount_point",
         "doc_mount_folder",
@@ -56,7 +59,9 @@
         "file_blob_chunk",
         "provider_model",
         "plugin_config",
-        "instance_setting"
+        "instance_setting",
+        "wardrobe_wear",
+        "held_mail"
       ],
       "description": "Discriminator for the record. A reader that meets an unrecognised kind warns and skips it — that is how the format tolerates archives written by a newer build. An unrecognised manifest.exportType, by contrast, is fatal: a reader that does not know the type cannot assemble the payload."
     },
@@ -112,7 +117,9 @@
             "file",
             "provider_model",
             "plugin_config",
-            "instance_setting"
+            "instance_setting",
+            "wardrobe_wear",
+            "held_mail"
           ]
         },
         "data": {
@@ -137,11 +144,11 @@
 
     "ChatChildRecord": {
       "type": "object",
-      "description": "A message, Inform row, annotation, or Document-Mode pane record belonging to the most recent `chat` record. Messages are split out so a chat with tens of thousands of them still streams; informs, annotations and chat documents follow the messages so a reader can resolve recordMessageId / consumedByMessageId / sourceMessageId against IDs it has already seen.",
+      "description": "A message, Inform row, annotation, or Document-Mode pane record belonging to the most recent `chat` record. Messages are split out so a chat with tens of thousands of them still streams; informs, annotations, chat documents and the chat's wardrobe, avatar and disguise timelines follow the messages so a reader can resolve recordMessageId / consumedByMessageId / sourceMessageId against IDs it has already seen.",
       "required": ["kind", "chatId", "data"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["chat_message", "chat_inform", "conversation_annotation", "chat_document"] },
+        "kind": { "enum": ["chat_message", "chat_inform", "conversation_annotation", "chat_document", "wardrobe_history", "avatar_timeline", "disguise_timeline"] },
         "chatId": { "$ref": "https://quilltap.app/schemas/qtap-export.schema.json#/$defs/UUID" },
         "data": { "type": "object" }
       }

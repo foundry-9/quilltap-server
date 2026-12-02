@@ -258,7 +258,7 @@ const VOCATIVE_PRE_BOUNDARY = '[.!?;:…"“”\'()\\[\\]*_~\\n—–-]'
  *
  * Returns null when the character has no usable name tokens.
  */
-function buildDirectAddressRegex(character: Character): RegExp | null {
+function buildDirectAddressRegex(character: AddressableName): RegExp | null {
   const tokens = [character.name, ...(character.aliases ?? [])]
     .map(t => t?.trim())
     .filter((t): t is string => !!t && t.length > 0)
@@ -277,6 +277,12 @@ function buildDirectAddressRegex(character: Character): RegExp | null {
   )
 }
 
+/** The names a seat answers to, as a direct-address scan reads them. */
+export interface AddressableName {
+  name: string
+  aliases?: string[] | null
+}
+
 /**
  * Has the responding character been DIRECTLY addressed since they last spoke?
  * Scans the visible conversational turns after the responder's own most recent
@@ -293,7 +299,7 @@ function buildDirectAddressRegex(character: Character): RegExp | null {
 export function isRecentlyAddressed(
   events: ReadonlyArray<ChatEvent>,
   respondingParticipantId: string,
-  respondingCharacter: Character,
+  respondingCharacter: AddressableName,
 ): boolean {
   // Find the responder's own last non-whisper ASSISTANT message.
   let lastOwnIdx = -1
@@ -347,7 +353,11 @@ export interface ComputeSkipEligibilityOptions {
   events: ReadonlyArray<ChatEvent>
   participants: ReadonlyArray<ChatParticipantBase>
   respondingParticipantId: string
-  respondingCharacter: Character
+  /**
+   * The names the responder answers to — its seat's `termsFor` through the
+   * outward door (worn and true while disguised), first as `name`.
+   */
+  respondingCharacter: AddressableName
   /** Nudge / queue-popped turn — the operator explicitly summoned this voice. */
   summoned?: boolean
   /** Per-chat toggle; NULL/true = enabled. Pass `chat.turnSkippingEnabled !== false`. */

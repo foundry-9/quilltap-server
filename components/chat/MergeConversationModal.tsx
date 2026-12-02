@@ -28,6 +28,9 @@ import { useNow } from '@/hooks/useNow'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { OutfitSelector } from '@/components/wardrobe'
+import { DisguiseSelector, type DisguiseSelection, type PreviousDisguises } from '@/components/disguises/disguise-selector'
+import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
+import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import type { OutfitSelection, PreviousOutfitSummary } from '@/components/wardrobe'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
 
@@ -91,6 +94,7 @@ export function MergeConversationModal({
   const [step, setStep] = useState<'pick' | 'configure'>('pick')
   const [selectedSource, setSelectedSource] = useState<MergeChatRow | null>(null)
   const [outfitSelections, setOutfitSelections] = useState<OutfitSelection[]>([])
+  const [disguiseSelections, setDisguiseSelections] = useState<DisguiseSelection[]>([])
   // Which incoming characters the operator wants to bring across. Seeded to all
   // eligible when a source is picked; toggled per-character in the confirm step.
   const [includedCharacterIds, setIncludedCharacterIds] = useState<Set<string>>(new Set())
@@ -144,6 +148,26 @@ export function MergeConversationModal({
     [incomingCharacters, includedCharacterIds],
   )
 
+  // A merged character arrives in the disguise the source chat has them in
+  // now ("as before"), unless the operator says otherwise. What the source
+  // chat's cast knew does not travel.
+  const sourceDisguises = useDisguiseLedger(step === 'configure' ? selectedSource?.id ?? null : null)
+  const previousDisguises = useMemo<PreviousDisguises>(() => {
+    const out: PreviousDisguises = {}
+    for (const wearing of sourceDisguises.ledger.currentWearings()) {
+      const portraitId = wearing.snapshot.portraitImageId
+      out[wearing.characterId] = {
+        name: wearing.snapshot.name,
+        portraitUrl: portraitId ? sourceDisguises.portraitUrls[portraitId] ?? null : null,
+      }
+    }
+    return out
+  }, [sourceDisguises])
+  const disguiseModes = useMemo<Record<string, DisguiseSelectionMode>>(
+    () => Object.fromEntries(Object.keys(previousDisguises).map((id) => [id, 'previous_chat' as const])),
+    [previousDisguises],
+  )
+
   const handleClose = useCallback(() => {
     if (isMerging) return
     onClose()
@@ -155,6 +179,7 @@ export function MergeConversationModal({
       const eligible = presentCharacters(chat).filter((c) => !here.has(c.id))
       setSelectedSource(chat)
       setOutfitSelections([])
+      setDisguiseSelections([])
       // Default to bringing everyone eligible; the operator unchecks to exclude.
       setIncludedCharacterIds(new Set(eligible.map((c) => c.id)))
       setStep('configure')
@@ -186,6 +211,10 @@ export function MergeConversationModal({
             characterIds: mergeCharacters.map((c) => c.id),
             // Only send outfit choices for characters actually coming across.
             outfitSelections: outfitSelections.filter((s) => includedIds.has(s.characterId)),
+            // "Arrives as": only the rows the operator changed.
+            ...(disguiseSelections.some((s) => includedIds.has(s.characterId))
+              ? { disguiseSelections: disguiseSelections.filter((s) => includedIds.has(s.characterId)) }
+              : {}),
           }),
         },
       )
@@ -203,7 +232,7 @@ export function MergeConversationModal({
     } finally {
       setIsMerging(false)
     }
-  }, [selectedSource, mergeCharacters, targetChatId, outfitSelections, queryClient, onMerged, onClose])
+  }, [selectedSource, mergeCharacters, targetChatId, outfitSelections, disguiseSelections, queryClient, onMerged, onClose])
 
   if (!isOpen) return null
 
@@ -364,6 +393,17 @@ export function MergeConversationModal({
                     chatId={targetChatId}
                   />
                 ))}
+
+              {mergeCharacters.length > 0 && !outfitLoading && (
+                <DisguiseSelector
+                  characters={mergeCharacters.map((c) => ({ id: c.id, name: c.name }))}
+                  onSelectionsChange={setDisguiseSelections}
+                  defaultModes={disguiseModes}
+                  previousDisguises={previousDisguises}
+                  disabled={isMerging}
+                  chatId={targetChatId}
+                />
+              )}
             </>
           )}
         </div>

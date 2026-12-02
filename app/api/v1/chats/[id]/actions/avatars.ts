@@ -11,6 +11,7 @@ import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { avatarOverrideSchema, removeAvatarSchema } from '../schemas';
 import { loadAvatarTimeline } from '@/lib/chat/salon-avatar-loader';
+import { clearChatAvatar, setChatAvatar } from '@/lib/chat/chat-avatar';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**
@@ -87,31 +88,8 @@ export async function handleSetAvatar(
     return notFound('Image');
   }
 
-  // Update character's avatarOverrides array
-  const existingOverrides = character.avatarOverrides || [];
-  const overrideIndex = existingOverrides.findIndex(o => o.chatId === chatId);
-
-  // Salon avatar timeline: from now on this chat's bubbles for the character
-  // carry the hand-set avatar; earlier bubbles keep theirs.
-  await repos.avatarTimeline.record({
-    chatId,
-    characterId,
-    imageId,
-    source: 'operator',
-    priorImageId: overrideIndex >= 0 ? existingOverrides[overrideIndex].imageId : null,
-  });
-
-  let updatedOverrides;
-  if (overrideIndex >= 0) {
-    // Update existing override
-    updatedOverrides = [...existingOverrides];
-    updatedOverrides[overrideIndex] = { chatId, imageId };
-  } else {
-    // Add new override
-    updatedOverrides = [...existingOverrides, { chatId, imageId }];
-  }
-
-  await repos.characters.update(characterId, { avatarOverrides: updatedOverrides });
+  // The one door for a hand-set face: timeline row first, then the override.
+  await setChatAvatar(repos, { chatId, characterId, imageId, source: 'operator' });
 
   const linkSummary = resolved.sha256
     ? await getPhotoLinkSummaryBySha256(resolved.sha256, repos)
@@ -152,24 +130,8 @@ export async function handleRemoveAvatar(
     return notFound('Character');
   }
 
-  // Remove avatar override from character's avatarOverrides array
-  const existingOverrides = character.avatarOverrides || [];
-  const updatedOverrides = existingOverrides.filter(o => o.chatId !== chatId);
-  const removed = existingOverrides.find(o => o.chatId === chatId);
-
-  // Salon avatar timeline: the character's own avatar from here on. Nothing
-  // to record when the chat had no per-chat avatar to remove.
-  if (removed) {
-    await repos.avatarTimeline.record({
-      chatId,
-      characterId,
-      imageId: null,
-      source: 'operator-removed',
-      priorImageId: removed.imageId,
-    });
-  }
-
-  await repos.characters.update(characterId, { avatarOverrides: updatedOverrides });
+  // The one door: the character's own avatar from here on.
+  await clearChatAvatar(repos, { chatId, characterId, source: 'operator-removed' });
 
   logger.info('[Chats v1] Avatar override removed', { chatId, characterId });
 

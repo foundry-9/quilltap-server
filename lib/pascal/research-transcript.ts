@@ -68,7 +68,7 @@ export interface ResearchTranscriptInput {
   callerParticipantId: string | null;
   /** Whether the chat is opaque anywhere (`chatIsOpaqueAnywhere`). */
   opaqueAnywhere: boolean;
-  /** participantId → name (`resolveSpeakerNames`). */
+  /** participantId → name (`loadSpeakerNames`). */
   speakerNames: SpeakerNames;
   /** characterId → name, for a line announced as a character not seated by that id. */
   characterNamesById?: ReadonlyMap<string, string>;

@@ -16,13 +16,14 @@ import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resol
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override';
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import type { SceneStateTrackingPayload } from '../queue-service';
 import { describeEquippedOutfitTitleOnly } from '@/lib/wardrobe/resolve-equipped';
 import { hashEquippedSlots, hasEquippedItems } from '@/lib/wardrobe/outfit-hash';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
+import { buildOutwardCast, ROOM_VIEWER, type OutwardCharacter, loadOutwardLedger } from '@/lib/characters/outward';
 
 const logger = createServiceLogger('SceneStateTrackingHandler');
 
@@ -172,6 +173,21 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   );
   const presentCharacters = validCharacters.filter(c => c && presentParticipantCharacterIds.has(c.id));
 
+  // The scene is a shared artefact: each character is named and described as
+  // the room sees them. The wardrobe and the scenario stay on the real
+  // character (mechanics run on the truth).
+  const roomCast = buildOutwardCast(chat, ROOM_VIEWER, new Map(validCharacters.map(c => [c!.id, c!])), { ledger: await loadOutwardLedger(chat.id) });
+  const outwardByCharacterId = new Map<string, OutwardCharacter>();
+  for (const seat of roomCast.present()) {
+    const characterId = seat.participant.characterId;
+    if (characterId && !outwardByCharacterId.has(characterId)) outwardByCharacterId.set(characterId, seat.outward);
+  }
+  logger.debug('[SceneStateTracking] Built room cast for scene baselines', {
+    jobId: job.id,
+    chatId: payload.chatId,
+    presentSeats: outwardByCharacterId.size,
+  });
+
   // Build character baselines with equipped wardrobe items. Also capture each
   // character's raw equipped slots so we can hash them for the concise-clothing
   // cache below (the wardrobe only changes on an explicit edit, so a matching
@@ -202,13 +218,15 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
       });
     }
 
+    const outward = outwardByCharacterId.get(char!.id);
+    const body = outward ? outward.physicalDescription : char!.physicalDescription;
     return {
       characterId: char!.id,
-      characterName: char!.name,
-      physicalDescription: pickPhysicalDescription(char!.physicalDescription, 'scene'),
+      characterName: outward?.name ?? char!.name,
+      physicalDescription: pickPhysicalDescription(body, 'scene'),
       // The tracker writes the appearance the Lantern later paints from, so it
       // is told a non-humanoid character has no body to describe.
-      ...(isHumanoid(char!.physicalDescription) ? {} : { nonHumanoid: true }),
+      ...(isHumanoid(body) ? {} : { nonHumanoid: true }),
       clothingDescription,
       scenario: chat.scenarioText || char!.scenarios?.[0]?.content || undefined,
     };
@@ -225,7 +243,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
     : undefined;
 
   // 9. Call updateSceneState — the transcript is labelled by speaker, never by role.
-  const speakerNames = await resolveSpeakerNames(chat);
+  const speakerNames = await loadSpeakerNames(chat);
   const sceneStateInput = {
     previousSceneState,
     characters: characterBaselines,

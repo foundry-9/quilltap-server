@@ -33,6 +33,8 @@ import { inventoryLabel } from '@/lib/inventory/resolve';
 import { refreshAvatarForAppearance } from '@/lib/wardrobe/outfit-change-effects';
 import type { PendingInventoryChange, WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
 import { postPascalInventoryChange } from '@/lib/services/pascal/writer';
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
+import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 
 /** Who is changing what a character carries: the operator, the character's own tool call, or a custom tool. */
 export type InventoryChangeProvenance = 'operator' | 'character' | 'pascal';
@@ -69,8 +71,12 @@ export interface InventoryChange {
   unequipped: readonly ResolvedInventoryItem[];
   /** Instances made from an archetype in this gesture (named "picks up"). */
   pickedUp?: readonly ResolvedInventoryItem[];
-  /** A give: the object handed over and the receiver's name. */
-  given?: { item: ResolvedInventoryItem; toName: string };
+  /**
+   * A give: the object handed over and the receiver's name. With the
+   * receiver's character id, the line names the receiver's seat by the name
+   * in force.
+   */
+  given?: { item: ResolvedInventoryItem; toName: string; toCharacterId?: string };
 }
 
 /** A plural-looking name ("lockpicks", "gloves") — not "compass", "abacus" or "iris". */
@@ -157,7 +163,13 @@ export async function notifyInventoryChanged(
   try {
     if (ctx.announce) {
       const character = await repos.characters.findById(characterId);
-      const content = describeInventoryChange(character?.name ?? 'Someone', change);
+      const seatNames = await seatNamesInForce(repos, chat, [characterId, change.given?.toCharacterId]);
+      const giverName = seatNames.get(characterId) ?? character?.name ?? 'Someone';
+      const toInForce = change.given?.toCharacterId ? seatNames.get(change.given.toCharacterId) : undefined;
+      const named: InventoryChange = change.given && toInForce
+        ? { ...change, given: { ...change.given, toName: toInForce } }
+        : change;
+      const content = describeInventoryChange(giverName, named);
       if (content) await postPascalInventoryChange({ chatId: chat.id, content });
     }
     await refreshAvatarForAppearance(
@@ -182,6 +194,35 @@ export async function notifyInventoryChanged(
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/**
+ * The name in force of each character's seat in the chat (the outward door's
+ * `nameInForce`), keyed by character id. A character with no seat is left
+ * out, and the caller falls back to the character's own name.
+ */
+async function seatNamesInForce(
+  repos: RepositoryContainer,
+  chat: { id: string; participants?: readonly ChatParticipantBase[] },
+  characterIds: ReadonlyArray<string | undefined>,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const participants = chat.participants ?? (await repos.chats.findById(chat.id))?.participants;
+  if (!participants) return out;
+  const names = await loadSpeakerNames({ id: chat.id, participants: [...participants] });
+  for (const characterId of characterIds) {
+    if (!characterId || out.has(characterId)) continue;
+    const seat = participants.find((p) => p.characterId === characterId && p.status !== 'removed')
+      ?? participants.find((p) => p.characterId === characterId);
+    const name = seat ? nameInForce(names, seat.id) : undefined;
+    if (name) out.set(characterId, name);
+  }
+  logger.debug('[InventoryEffects] Seat names in force resolved for Pascal\'s line', {
+    chatId: chat.id,
+    resolved: out.size,
+    context: 'inventory',
+  });
+  return out;
 }
 
 function pushUnique(list: ResolvedInventoryItem[], item: ResolvedInventoryItem): void {

@@ -18,6 +18,7 @@ import { spokenText } from '@/lib/chat/absent-mentions';
 import { allAtlasMentions, buildAtlasMatcher, personTerms } from '@/lib/atlas/match';
 import { isHostScenarioPost } from '@/lib/services/host-notifications/scenario-kinds';
 import type { AtlasCard, AtlasMention, AtlasOrigin, AtlasRecord } from '@/lib/schemas/atlas.types';
+import type { OutwardCast } from '@/lib/characters/outward';
 
 /** What a scan reads of a message. */
 export interface AtlasMentionMessage {
@@ -55,8 +56,10 @@ export function findAtlasMentions(input: {
   messages: ReadonlyArray<AtlasMentionMessage>;
   entries: ReadonlyArray<AtlasRecord & { origin: AtlasOrigin }>;
   people: ReadonlyArray<{ name?: string | null; aliases?: readonly string[] | null }>;
+  /** The chat's room cast: every seat's outward names count as people's too. */
+  cast?: Pick<OutwardCast, 'seated' | 'termsFor'> | null;
 }): AtlasMention[] {
-  const matcher = buildAtlasMatcher(input.entries, { excludeTerms: personTerms(input.people) });
+  const matcher = buildAtlasMatcher(input.entries, { excludeTerms: personTerms(input.people, { cast: input.cast }) });
   const found: AtlasMention[] = [];
   if (matcher) {
     const seen = new Set<string>();

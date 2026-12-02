@@ -56,12 +56,13 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       'run-tool',
       'shell-tools',
       'brahma-console',
+      'disguises',
     ],
   },
   {
     id: 'projects',
     label: 'Projects (Prospero)',
-    documents: ['projects', 'project-chats', 'project-files', 'project-characters', 'project-settings'],
+    documents: ['projects', 'project-chats', 'project-files', 'project-characters', 'project-disguises', 'project-settings'],
   },
   {
     id: 'files',
