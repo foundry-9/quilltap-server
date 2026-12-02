@@ -4,9 +4,9 @@
 
 ### 4.16-dev
 
-#### Docs: two proposed specs
+#### Docs: two new specs
 
-- New spec `docs/developer/features/disguises.md`: a "virtual character" the operator puts on a seated character for one chat. Proposed, not started; listed on the roadmap under the Salon.
+- New spec `docs/developer/features/disguises.md`: a "virtual character" the operator puts on a seated character for one chat. Designed, not started, with its questions settled as decisions of record; listed on the roadmap under the Salon.
 - New spec `docs/developer/features/wardrobe-pronoun-guidance-menu.md`: a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu, with a prompt on an outfit to make the same change to its pieces. Proposed, not started; listed on the roadmap under Aurora.
 
 #### Fixes: journal mode at startup (#419)
