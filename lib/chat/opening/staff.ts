@@ -16,7 +16,7 @@
 
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import {
@@ -115,23 +115,28 @@ export async function postHostScenarioOpening(repos: RepositoryContainer, chat: 
   await postHostScenarioAnnouncement({ chatId: chat.id, scenarioText })
 }
 
-/** The Host introduces the operator's character to the room, when one is seated. */
+/**
+ * The Host introduces the operator's character to the room, when one is
+ * seated. The room is told the seat's outward face — a disguised seat is
+ * introduced by the disguise's name and description, never the wearer's.
+ */
 export async function postHostUserCharacterOpening(repos: RepositoryContainer, chat: ChatMetadata, opts: StaffPhaseOptions): Promise<void> {
   const userSeat = chat.participants.find(
     (p) => p.type === 'CHARACTER' && p.controlledBy === 'user' && p.characterId && p.status !== 'removed',
   )
   if (!userSeat?.characterId) return
   if (hasRow(await staffRows(repos, chat.id, opts), 'host', ['user-character'])) return
-  const userCharacter = await repos.characters.findById(userSeat.characterId).catch(() => null)
-  if (!userCharacter) return
-  const userCharacterName = nameInForce(await loadSpeakerNames(chat), userSeat.id) ?? userCharacter.name
-  logger.debug('[Opening] The Host introduces the operator\'s character by the name in force', {
+  const cast = await loadOutwardCast(chat, ROOM_VIEWER)
+  const binding = cast.userBinding({ participantId: userSeat.id })
+  if (!binding) return
+  logger.debug('[Opening] The Host introduces the operator\'s character as the room sees it', {
     chatId: chat.id,
     participantId: userSeat.id,
+    disguised: !!cast.ledger.currentWearing(userSeat.id),
   })
   await postHostUserCharacterAnnouncement({
     chatId: chat.id,
-    userCharacterName,
-    userCharacterDescription: userCharacter.description ?? null,
+    userCharacterName: binding.name,
+    userCharacterDescription: binding.description || null,
   })
 }

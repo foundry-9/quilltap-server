@@ -167,7 +167,7 @@ A character who has no disguise within reach, and none to continue, has no row.
 - The disguise's outfit becomes the starting outfit unless you chose one yourself.
 - A character who arrives in disguise does not use their scripted **First Message**, because it is written in their own voice and would give them away. They write an opening line instead.
 
-The Host greets the arrival under the disguise's name, and the wearer gets a private note.
+The Host greets the arrival under the disguise's name, and the wearer gets a private note. If the disguised character is the one you play, the Host's opening introduction of your character uses the disguise's name and description, not your character's own.
 
 ## Can characters send letters to a disguise?
 
