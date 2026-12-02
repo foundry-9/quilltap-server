@@ -362,7 +362,7 @@ describe.each(CASES)('sibling database client — $name', (c) => {
         'function:qt_text',
         ...c.extraFunctions,
         PROBE,
-        'pragma:journal_mode = WAL',
+        'pragma:journal_mode = wal',
         ...DEFAULT_PRAGMAS.slice(1),
         ...c.trailingPragmas,
       ]);

@@ -21,6 +21,7 @@ import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { isSQLiteBackend } from '../lib/database-utils';
 import { getMountIndexDatabasePath } from '../../lib/paths';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 const MIGRATION_ID = 'create-group-join-tables-v1';
 
@@ -64,7 +65,7 @@ function openMountIndexDb(): DatabaseType {
       const keyHex = Buffer.from(pepper, 'base64').toString('hex');
       db.pragma(`key = "x'${keyHex}'"`);
     }
-    db.pragma('journal_mode = WAL');
+    applyJournalMode(db);
     db.pragma('busy_timeout = 5000');
     db.pragma('foreign_keys = ON');
     return db;

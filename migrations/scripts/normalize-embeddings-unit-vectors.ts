@@ -24,6 +24,7 @@ import {
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import fs from 'fs';
 import { getMountIndexDatabasePath } from '../../lib/paths';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 const UNIT_TOLERANCE = 1e-4;
 const SAMPLE_SIZE = 100;
@@ -74,7 +75,7 @@ function openMountIndexDb(): DatabaseType | null {
       const keyHex = Buffer.from(pepper, 'base64').toString('hex');
       db.pragma(`key = "x'${keyHex}'"`);
     }
-    db.pragma('journal_mode = WAL');
+    applyJournalMode(db);
     db.pragma('busy_timeout = 5000');
     return db;
   } catch (error) {

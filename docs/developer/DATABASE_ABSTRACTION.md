@@ -20,7 +20,7 @@ All databases are encrypted at rest with **ChaCha20-Poly1305** (the default ciph
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SQLITE_WAL_MODE` | `true` enables WAL mode; otherwise each database uses a single-file `truncate` journal | `false` |
+| `SQLITE_WAL_MODE` | `true` enables WAL mode; otherwise each database uses a single-file `truncate` journal. Every connection that writes follows it, the migrations' included (`applyJournalMode`, `lib/database/backends/sqlite/journal-mode.ts`) | `false` |
 | `SQLITE_BUSY_TIMEOUT` | Maximum wait time for database locks (milliseconds) | `5000` |
 | `ENCRYPTION_MASTER_PEPPER` | Database encryption key (base64, auto-managed via `.dbkey` file) | Auto-provisioned |
 

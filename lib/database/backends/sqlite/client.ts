@@ -14,6 +14,7 @@ import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
 import { applySqlcipherKey } from './sqlcipher-key';
 import { registerTextCodecFunction } from './text-codec-function';
+import { applyJournalMode } from './journal-mode';
 import { stopPeriodicCheckpoints, runShutdownCheckpoint } from './protection';
 import { closeReadonlyQueryClients } from './readonly-query-client';
 
@@ -165,11 +166,7 @@ function configurePragmas(db: DatabaseType, config: SQLiteConfig): void {
   // SQLite automatically checkpoints any pre-existing WAL into the main
   // database file when transitioning out of WAL mode, so this is safe to
   // apply unconditionally to existing databases on upgrade.
-  if (config.walMode) {
-    db.pragma('journal_mode = WAL');
-  } else {
-    db.pragma(`journal_mode = ${config.journalMode}`);
-  }
+  applyJournalMode(db, config);
 
   // Set synchronous mode
   db.pragma(`synchronous = ${config.synchronous}`);

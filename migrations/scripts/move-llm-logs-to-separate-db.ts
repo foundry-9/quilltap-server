@@ -28,6 +28,7 @@ import {
   sqliteTableExists,
 } from '../lib/database-utils';
 import { getLLMLogsDatabasePath } from '../../lib/paths';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 /** Batch size for copying rows */
 const BATCH_SIZE = 500;
@@ -137,7 +138,7 @@ function runMigration(): MigrationResult {
       const keyHex = Buffer.from(sqlcipherKeyMig, 'base64').toString('hex');
       logsDb.pragma(`key = "x'${keyHex}'"`);
     }
-    logsDb.pragma('journal_mode = WAL');
+    applyJournalMode(logsDb);
     logsDb.pragma('busy_timeout = 5000');
 
     try {

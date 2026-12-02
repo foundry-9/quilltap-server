@@ -53,6 +53,7 @@ import { getFilesDir, getMountIndexDatabasePath } from '../../lib/paths';
 import { convertBufferToPlainText } from '../../lib/mount-index/converters';
 import { PROJECT_OWN_STORE_NAME_PREFIX } from '../../lib/mount-index/project-store-naming';
 import { nextUniqueMountPointName } from '../../lib/mount-index/unique-mount-point-name';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 // ============================================================================
 // DDL — matches the Zod schemas in lib/schemas/mount-index.types.ts and the
@@ -189,7 +190,7 @@ function openMountIndexDb(): DatabaseType | null {
       const keyHex = Buffer.from(pepper, 'base64').toString('hex');
       db.pragma(`key = "x'${keyHex}'"`);
     }
-    db.pragma('journal_mode = WAL');
+    applyJournalMode(db);
     db.pragma('busy_timeout = 5000');
     db.pragma('foreign_keys = ON');
     return db;

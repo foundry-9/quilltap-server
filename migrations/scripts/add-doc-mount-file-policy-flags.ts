@@ -33,6 +33,7 @@ import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
 import { getMountIndexDatabasePath } from '../../lib/paths';
 import { policyFromContent } from '../../lib/doc-edit/document-policy';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 const MIGRATION_ID = 'add-doc-mount-file-policy-flags-v1';
 
@@ -53,7 +54,7 @@ function openMountIndexDb(): DatabaseType | null {
       const keyHex = Buffer.from(pepper, 'base64').toString('hex');
       db.pragma(`key = "x'${keyHex}'"`);
     }
-    db.pragma('journal_mode = WAL');
+    applyJournalMode(db);
     db.pragma('busy_timeout = 5000');
     return db;
   } catch (error) {

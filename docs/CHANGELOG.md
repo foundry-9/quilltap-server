@@ -4,6 +4,10 @@
 
 ### 4.16-dev
 
+#### Fixes: journal mode at startup (#419)
+
+- **Startup no longer puts the databases into WAL mode.** The migration layer's connections (the migrations themselves, the version guard, the daily optimize and the legacy pepper vault) asked for WAL on every open, while the server defaults to `truncate`. WAL is stored in the file, so every boot switched all three databases to WAL, with `-wal` and `-shm` files in the data directory, until the server's own connections switched them back. Every connection that writes now sets its journal mode through `applyJournalMode` (`lib/database/backends/sqlite/journal-mode.ts`): `truncate` unless `SQLITE_WAL_MODE=true`. It warns when SQLite keeps a different mode from the one asked for. A grep test fails on any other `journal_mode` pragma. `scripts/fix-api-keys.ts` and `scripts/migrate-to-single-user.ts` no longer force WAL.
+
 #### Fixes: document tools (#402, #403, #417)
 
 - **The `general` scope goes through the Quilltap General store** (#402). `doc_*` tools with `scope: 'general'`, and a blank `doc_open_document` from a character off the project roster, wrote to `files/_general/` on disk, out of the Scriptorium and search. Every reader and writer of that space now resolves through the store and refuses when it is missing. Migration `move-general-doc-files-to-store-v1` copies loose files from `files/_general/` into Quilltap General at the same paths (skipping `*_archive` folders and old capabilities reports, and leaving files a `files` row still uses), never overwriting, then moves the originals to `files/_general/_general_store_archive/`.

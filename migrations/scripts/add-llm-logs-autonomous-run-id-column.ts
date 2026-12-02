@@ -19,6 +19,7 @@ import type { Migration, MigrationResult } from '../types'
 import { logger } from '../lib/logger'
 import { isSQLiteBackend } from '../lib/database-utils'
 import { getLLMLogsDatabasePath } from '../../lib/paths'
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode'
 
 function openLogsDb(logsDbPath: string): Database.Database {
   const db = new Database(logsDbPath)
@@ -27,7 +28,7 @@ function openLogsDb(logsDbPath: string): Database.Database {
     const keyHex = Buffer.from(sqlcipherKey, 'base64').toString('hex')
     db.pragma(`key = "x'${keyHex}'"`)
   }
-  db.pragma('journal_mode = WAL')
+  applyJournalMode(db)
   db.pragma('busy_timeout = 5000')
   return db
 }

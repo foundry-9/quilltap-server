@@ -244,6 +244,20 @@ export function assertNoRetiredDatabasePathOverrides(): void {
 }
 
 /**
+ * The journal settings every Quilltap connection that writes uses, whichever
+ * file it opens: WAL only when SQLITE_WAL_MODE is exactly "true", otherwise
+ * the schema's single-file default. Read by the three file loaders below and
+ * by the migration layer, through `applyJournalMode`
+ * (`lib/database/backends/sqlite/journal-mode.ts`), which opens its own
+ * connections without a full file config.
+ */
+export function loadJournalSettings(): Pick<SQLiteConfig, 'walMode' | 'journalMode'> {
+  return SQLiteConfigSchema.pick({ walMode: true, journalMode: true }).parse({
+    walMode: process.env.SQLITE_WAL_MODE === 'true',
+  });
+}
+
+/**
  * What differs between the three database files' configuration. Everything
  * else — WAL mode, busy timeout, synchronous, cache size — is read from the
  * same environment variables for all three.
@@ -271,7 +285,7 @@ function loadDatabaseFileConfig(spec: DatabaseFileSpec): SQLiteConfig {
 
   return SQLiteConfigSchema.parse({
     path: dbPath,
-    walMode: process.env.SQLITE_WAL_MODE === 'true',
+    ...loadJournalSettings(),
     busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
       ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
       : undefined,

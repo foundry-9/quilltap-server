@@ -23,6 +23,7 @@ import type { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
 import { openWithColdOpenRetry } from './cold-open-retry';
 import { prepareConnection } from './prepare-connection';
+import { applyJournalMode } from './journal-mode';
 import {
   getRawSiblingDatabase,
   setSiblingDatabase,
@@ -94,10 +95,8 @@ export function createSiblingClient(
       // parent left.
       if (readOnly) {
         log.debug(`${spec.title} database opened read-only in the job child; journal mode left to the parent`);
-      } else if (config.walMode) {
-        db.pragma('journal_mode = WAL');
       } else {
-        db.pragma(`journal_mode = ${config.journalMode}`);
+        applyJournalMode(db, config);
       }
       db.pragma(`synchronous = ${config.synchronous}`);
       db.pragma(`busy_timeout = ${config.busyTimeout}`);

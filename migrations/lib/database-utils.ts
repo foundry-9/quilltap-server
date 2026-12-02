@@ -30,6 +30,7 @@ export function isSQLiteBackend(): boolean {
 
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 import fs from 'fs';
 import {
   getSQLiteDatabasePath,
@@ -119,11 +120,12 @@ export interface OpenEncryptedSqliteOptions {
 }
 
 /**
- * Open a SQLCipher-encrypted database file with the key and pragmas every
- * Quilltap connection uses: `ENCRYPTION_MASTER_PEPPER` as the key (first, as
- * SQLCipher requires), WAL journaling, and a 5 s busy timeout. A connection
- * that fails mid-setup is closed before the error propagates, so a retry
- * starts from nothing.
+ * Open a SQLCipher-encrypted database file for a migration:
+ * `ENCRYPTION_MASTER_PEPPER` as the key (first, as SQLCipher requires), the
+ * `qt_text()` function, the configured journal mode (`applyJournalMode`:
+ * `truncate` unless SQLITE_WAL_MODE=true, as the server's connections use),
+ * and a 5 s busy timeout. A connection that fails mid-setup is closed before
+ * the error propagates, so a retry starts from nothing.
  *
  * Takes no instance lock of its own: the sidecar databases live beside the
  * main one, under the lock `getSQLiteDatabase()` already holds for the process.
@@ -143,7 +145,10 @@ export function openEncryptedSqlite(
     // Compressed text columns are BLOBs; a migration that reads or measures
     // one needs qt_text() exactly as the runtime clients do.
     registerTextCodecFunction(db);
-    db.pragma('journal_mode = WAL');
+    // The configured mode, as the server's own connections use (#419). Journal
+    // mode is stored in the file, so a migration that asked for WAL here put
+    // every database into WAL at each boot, the heaviest writes included.
+    applyJournalMode(db);
     if (opts.foreignKeys) {
       db.pragma('foreign_keys = ON');
     }
