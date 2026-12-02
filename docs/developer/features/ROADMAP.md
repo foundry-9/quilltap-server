@@ -18,6 +18,7 @@ This document tracks planned features and improvements for Quilltap.
 ### Chat & Conversation (The Salon)
 
 - [ ] Character checkpointing (backups of a character at a certain point in time)
+- [ ] Disguises — a "virtual character" kept in a tiered `Disguises/` folder that the operator puts on a seated character for one chat: the room meets another name, identity, description, appearance and portrait, announced by the Host as a departure and an arrival or as a reveal; offered in the Salon and in New Chat, Add Character and Merge From; with an optional outfit, a redrawn avatar and its own post. Begins with one door for a character's outward facts, a refactor that stands alone (design: [disguises.md](disguises.md)) — designed 2026-12-02
 - [ ] "Visual Novel" options
 - [X] Almost everything needs a way to handle "dangerous" (largely uncensored) content
   - [ ] Further: user-determined danger paths (e.g., this talks about politics, I don't want to talk about politics) in addition to the general "most providers won't handle this" rails
@@ -44,6 +45,7 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Characters (Aurora)
 
+- [ ] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design, with open questions: [wardrobe-pronoun-guidance-menu.md](wardrobe-pronoun-guidance-menu.md)) — proposed 2026-12-02
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories
 - [x] Roleplay character latitude — a fixed section for every roleplay character (invent within what is established, be played as written, carry their own troubles), a kind-aware recall rule, the same latitude for a roleplay Carina answerer, and a never-invent rule for Brahma (design: [roleplay-character-latitude.md](complete/roleplay-character-latitude.md)) — implemented 4.14-dev; live V4test eval done 2026-11-18; complete 2026-11-29

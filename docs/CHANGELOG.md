@@ -4,6 +4,11 @@
 
 ### 4.16-dev
 
+#### Docs: two proposed specs
+
+- New spec `docs/developer/features/disguises.md`: a "virtual character" the operator puts on a seated character for one chat. Proposed, not started; listed on the roadmap under the Salon.
+- New spec `docs/developer/features/wardrobe-pronoun-guidance-menu.md`: a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu, with a prompt on an outfit to make the same change to its pieces. Proposed, not started; listed on the roadmap under Aurora.
+
 #### Fixes: journal mode at startup (#419)
 
 - **Startup no longer puts the databases into WAL mode.** The migration layer's connections (the migrations themselves, the version guard, the daily optimize and the legacy pepper vault) asked for WAL on every open, while the server defaults to `truncate`. WAL is stored in the file, so every boot switched all three databases to WAL, with `-wal` and `-shm` files in the data directory, until the server's own connections switched them back. Every connection that writes now sets its journal mode through `applyJournalMode` (`lib/database/backends/sqlite/journal-mode.ts`): `truncate` unless `SQLITE_WAL_MODE=true`. It warns when SQLite keeps a different mode from the one asked for. A grep test fails on any other `journal_mode` pragma. `scripts/fix-api-keys.ts` and `scripts/migrate-to-single-user.ts` no longer force WAL.
