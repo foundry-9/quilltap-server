@@ -91,7 +91,7 @@ A chat that is already using a disguise keeps its own copy of the disguise as it
 ## How do I put a disguise on a character in a chat?
 
 1. Open the chat and open the chat sidebar's Participants section.
-2. On the character's card, click the mask button under the avatar. Its tooltip reads "A change of face for" the character. The **A Change of Face** dialog opens.
+2. On the character's card, click the mask button in the row under the name. Its tooltip reads "A change of face for" the character. The **A Change of Face** dialog opens.
 3. Under **The disguises within reach**, pick a disguise. You can type in **Search by name or alias** to narrow the list. A preview shows the portrait, names, pronouns, age, the three texts, the outfit it comes with, and how many letters are waiting for it.
 4. Under **How shall the room hear of it?**, choose one of the three options described in the next section.
 5. If the room is not being told openly, tick anyone under **Who is in on it?** who should know who the wearer really is. Nobody is ticked by default.

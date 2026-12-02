@@ -84,11 +84,11 @@ In every case, the control shows **Manual**. Choose another position, or press *
 
 ## Participant Cards
 
-Each card has an identity area, several dropdowns, a slider and a row of buttons.
+Each card has three parts, top to bottom: an identity area (portrait, name and a row of tool buttons), the settings (dropdowns and a slider, as wide as the card), and the buttons that act on the seat.
 
 ### Identity
 
- The character's avatar and name, plus an optional title. Three small tools sit under the avatar when they apply: a camera (**Regenerate avatar for** the character), a wardrobe icon (opens the character's wardrobe), an inventory icon (opens their inventory), and a mask (**A change of face for** the character, which opens the disguise dialog). A badge beside the name says what is driving the character:
+The character's avatar and name, plus an optional title. A row of tool buttons sits under the name, beside the avatar, when they apply: a camera (**Regenerate avatar for** the character), a wardrobe icon (opens the character's wardrobe), an inventory icon (opens their inventory), and a mask (**A change of face for** the character, which opens the disguise dialog). A badge beside the name says what is driving the character:
 
 - **AI**, with a badge for the provider and model, for a character driven by a model.
 - **You** for your own seat. **Speaking as** appears on a character you are impersonating when that is the voice currently selected in the composer.
@@ -110,17 +110,20 @@ A glowing border and a dot mark the card whose turn it is, and the number badge 
 
 ### Talkativeness
 
-The slider runs from 10% to 100% in steps of 10%. A higher value makes the character more likely to land early in each round. The slider changes the value for this chat only; the character's own setting does not change. It saves a moment after you stop moving it. On your own seat the slider shows N/A and is disabled. In Storyteller mode it also affects how eager a character is to bid.
+The slider runs from 10% to 100% in steps of 10%. A higher value makes the character more likely to land early in each round. The slider changes the value for this chat only; the character's own setting does not change. It saves a moment after you stop moving it. Your own seat has no slider. In Storyteller mode it also affects how eager a character is to bid.
 
 ### Buttons
 
 - **Nudge** makes a character speak now. Nudge works even if they already spoke this round.
 - **Queue** adds the character to a speaking list. While someone else is speaking, the button reads **Queue** instead of **Nudge**, because Quilltap does not interrupt a reply in progress. Queued characters show their position, and the button becomes **Dequeue**.
 - On your own seat, the buttons are **Queue** and **Skip**. **Skip** passes your turn to the next character. It is greyed out when it is not your turn.
+
+These take the first line. The second line holds, left to right:
+
 - The **status dropdown** sets **Active**, **Silent** or **Absent** (see below).
-- The **X** button removes the character (see below).
-- The **person icon** has the tooltip "Speak as" the character. It starts impersonating them. While you are impersonating, the tooltip reads "Stop speaking as" the character.
 - The **speech bubble icon** (**Whisper to** the character) opens a private message dialog. It appears only when three or more participants are active.
+- The **person icon** has the tooltip "Speak as" the character. It starts impersonating them. While you are impersonating, the tooltip reads "Stop speaking as" the character.
+- The **X** button removes the character (see below).
 
 ## Participation Status: Active, Silent, Absent, Removed
 
@@ -165,7 +168,7 @@ Click **Summon from Lore** to create a character from your own worldbuilding not
 
 ## Disguising a Character
 
-You can make a seated character appear to the others as someone else: another name, look and portrait. Click the mask button under their avatar to open **A Change of Face**. There you pick a disguise, choose how the room hears of it (**Slip out, stroll in**, **Before their very eyes** or **Not a word**), tick who is in on it, and click **Put It On**. The same dialog has **Change**, **Take It Off**, **Refresh from the File** and **Let Them In**. Changes are refused while an autonomous room is running. Your own character can wear a disguise too. See [Disguises](disguises.md) for the whole feature.
+You can make a seated character appear to the others as someone else: another name, look and portrait. Click the mask button under their name to open **A Change of Face**. There you pick a disguise, choose how the room hears of it (**Slip out, stroll in**, **Before their very eyes** or **Not a word**), tick who is in on it, and click **Put It On**. The same dialog has **Change**, **Take It Off**, **Refresh from the File** and **Let Them In**. Changes are refused while an autonomous room is running. Your own character can wear a disguise too. See [Disguises](disguises.md) for the whole feature.
 
 ## Removing a Character
 

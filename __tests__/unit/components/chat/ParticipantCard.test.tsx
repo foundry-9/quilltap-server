@@ -476,16 +476,36 @@ describe('ParticipantCard', () => {
       expect(onTalkativenessChange).toHaveBeenCalledWith('participant-char-1', 0.5)
     })
 
-    it('renders disabled talkativeness slider for user participant', () => {
+    it('shows no talkativeness slider on the seat the user types for', () => {
       const props = createDefaultProps({
         participant: createUserCharacterParticipant(),
         isUserParticipant: true,
       })
       render(<ParticipantCard {...props} />)
 
-      expect(screen.getByText('Talkativeness')).toBeInTheDocument()
-      expect(screen.getByText('N/A')).toBeInTheDocument()
-      expect(screen.getByRole('slider')).toBeDisabled()
+      expect(screen.queryByText('Talkativeness')).not.toBeInTheDocument()
+      expect(screen.queryByRole('slider')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Layout', () => {
+    it('keeps the effects buttons in a wrapping row beside the portrait, not under it', () => {
+      const props = createDefaultProps({ onRegenerateAvatar: jest.fn(), onDisguise: jest.fn() })
+      const { container } = render(<ParticipantCard {...props} />)
+
+      const tools = container.querySelector('.qt-participant-card-tools')
+      expect(tools).toBeInTheDocument()
+      expect(tools?.closest('.qt-participant-card-info')).toBeInTheDocument()
+      expect(screen.getByTestId('participant-disguise-button').closest('.qt-participant-card-tools')).toBe(tools)
+    })
+
+    it('lays the settings out across the card, outside the portrait row', () => {
+      const props = createDefaultProps()
+      const { container } = render(<ParticipantCard {...props} />)
+
+      const settings = container.querySelector('.qt-participant-card-settings')
+      expect(settings).toContainElement(screen.getByRole('slider'))
+      expect(settings?.closest('.qt-participant-card-header')).not.toBeInTheDocument()
     })
   })
 

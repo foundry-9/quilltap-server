@@ -24,6 +24,12 @@
 - **Salon display.** Message bubbles, the streaming bubble, the sidebar strip and the speaker selector show the name and portrait in force at the time; the operator sees "P (W)". `GET /api/v1/chats/[id]` now returns `runState`. New `mask` icon.
 - Export, import and backup carry the ledger and held mail. The NDJSON export schema now lists `avatar_timeline`, `wardrobe_history`, `wardrobe_wear`, `disguise_timeline` and `held_mail` records; the avatar timeline's `source` enum gains `disguise` and `disguise-removed`.
 
+#### Salon: participant card layout
+
+- **The participant card is rearranged.** The four tool buttons (regenerate avatar, wardrobe, inventory, disguise) were squeezed into a strip the width of the avatar, so the fourth one spilled into the next column. They are now a wrapping row of 28px buttons (24px wide in a sidebar at its narrowest) under the name, beside the portrait. The connection profile, system prompt, subprompts and talkativeness moved out of the narrow column beside the avatar into a block as wide as the card, with talkativeness on one line. Nudge / Queue / Skip take their own line; the status dropdown shares the next with whisper, speak-as and remove, in that order.
+- The disabled "N/A" talkativeness slider on your own seat is gone. The remove and speak-as buttons now have accessible names.
+- CSS: `qt-participant-avatar-tools` / `qt-participant-avatar-tool-button` are replaced by `qt-participant-card-tools` / `qt-participant-card-tool-button`; new `qt-participant-card-settings`, `qt-participant-card-talk`, `qt-participant-card-talk-value`, `qt-participant-card-turn` and `qt-participant-card-icon-button`.
+
 #### Wardrobe: pronoun guidance from the row menu
 
 - **A wardrobe item's `⋮` menu has a Pronoun guidance submenu.** It lists **Everyone** and the four standard pronoun sets, each with a check mark for what the item has now. Choosing a set adds or removes it; **Everyone** clears the guidance. It is offered on every row you can manage, pieces under an expanded outfit included, and not on a borrowed row.

@@ -98,7 +98,6 @@ const MARKERS = {
   'qt-confirmation-badge-label': 'text anchor inside the styled confirmation badge',
   'qt-courier-bubble-attachments': 'wrapper; its label and list carry the look',
   'qt-courier-bubble-paste': 'wrapper; its label and textarea carry the look',
-  'qt-participant-status-select': 'anchor on a qt-select',
   'qt-speaking-as-avatar': 'anchor on the composer avatar, laid out by utilities',
   'qt-doc-pane-inner': 'inner wrapper of a styled pane, laid out by utilities',
   'qt-doc-vertical-pane-top': 'position marker on a styled qt-doc-vertical-pane',
