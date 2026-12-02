@@ -27,6 +27,7 @@ const {
   validateComponentRefs,
   moveItemsToFolder,
   updateItemImagePrompts,
+  changePronounGuidance,
 } = require('@/lib/wardrobe/item-mutations') as typeof import('@/lib/wardrobe/item-mutations');
 const { buildCompositeTypes } = require('@/lib/wardrobe/composite-types') as typeof import('@/lib/wardrobe/composite-types');
 const { resolveWardrobeFolder } = require('@/lib/wardrobe/folders') as typeof import('@/lib/wardrobe/folders');
@@ -358,5 +359,142 @@ describe('updateItemImagePrompts', () => {
     const location = makeLocation({ readItems: jest.fn(async () => []) });
     expect(await updateItemImagePrompts(location as never, [{ itemId: 'x', imagePrompt: 'y' }])).toEqual([]);
     expect(location.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('changePronounGuidance — the batch door for guidance', () => {
+  // The spec's worked example.
+  const romp = item('romp', ['top', 'bottom'], { componentItemIds: ['overalls', 'flannel', 'bandana'] });
+  const overalls = item('overalls', ['bottom']);
+  const flannel = item('flannel', ['top'], { pronounGuidance: ['he', 'she'] });
+  const bandana = item('bandana', ['head' as WardrobeItemType], { pronounGuidance: ['she'] });
+  const SHE = { op: 'add', subject: 'she' } as const;
+
+  function locationWith(items: WardrobeItem[]) {
+    const byId = new Map(items.map((i) => [i.id, i]));
+    return makeLocation({
+      readItems: jest.fn(async () => items),
+      updateMany: jest.fn(async (patches: Array<{ id: string; patch: Partial<WardrobeItem> }>) =>
+        patches.map(({ id, patch }) => ({ ...(byId.get(id) as WardrobeItem), ...patch })),
+      ),
+    });
+  }
+  const patchesOf = (location: ReturnType<typeof makeLocation>) =>
+    (location.updateMany as jest.Mock).mock.calls[0][0] as Array<{ id: string; patch: Partial<WardrobeItem> }>;
+
+  it('changes a leaf alone, reading the archived items too', async () => {
+    const location = locationWith([overalls, flannel]);
+    const result = await changePronounGuidance(location as never, {
+      itemIds: ['overalls'],
+      change: SHE,
+      components: 'none',
+    });
+    expect(location.readItems).toHaveBeenCalledWith(true);
+    expect(location.updateMany).toHaveBeenCalledWith(
+      [{ id: 'overalls', patch: { pronounGuidance: ['she'] } }],
+      { requireAll: true },
+    );
+    expect(result.items.map((i) => i.id)).toEqual(['overalls']);
+    expect(result.componentsChanged).toBe(0);
+  });
+
+  it("leaves an outfit's pieces alone under components: 'none'", async () => {
+    const location = locationWith([romp, overalls, flannel, bandana]);
+    const result = await changePronounGuidance(location as never, {
+      itemIds: ['romp'],
+      change: SHE,
+      components: 'none',
+    });
+    expect(patchesOf(location).map((p) => p.id)).toEqual(['romp']);
+    expect(result.componentsChanged).toBe(0);
+  });
+
+  it("applies the same tick to each piece under 'apply', rewriting none that already has it", async () => {
+    const location = locationWith([romp, overalls, flannel, bandana]);
+    const result = await changePronounGuidance(location as never, {
+      itemIds: ['romp'],
+      change: SHE,
+      components: 'apply',
+    });
+    expect(location.updateMany).toHaveBeenCalledTimes(1);
+    expect(patchesOf(location)).toEqual([
+      { id: 'romp', patch: { pronounGuidance: ['she'] } },
+      { id: 'overalls', patch: { pronounGuidance: ['she'] } },
+    ]);
+    expect(result.componentsChanged).toBe(1);
+  });
+
+  it('a piece keeps its other sets when one is unticked', async () => {
+    const outfit = { ...romp, pronounGuidance: ['he'] } as WardrobeItem;
+    const location = locationWith([outfit, overalls, flannel, bandana]);
+    await changePronounGuidance(location as never, {
+      itemIds: ['romp'],
+      change: { op: 'remove', subject: 'he' },
+      components: 'apply',
+    });
+    expect(patchesOf(location)).toEqual([
+      { id: 'romp', patch: { pronounGuidance: [] } },
+      { id: 'flannel', patch: { pronounGuidance: ['she'] } },
+    ]);
+  });
+
+  it('reaches a nested outfit and its pieces, archived ones included', async () => {
+    const inner = item('inner', ['head' as WardrobeItemType], { componentItemIds: ['bandana', 'cap'] });
+    const cap = item('cap', ['head' as WardrobeItemType], { archivedAt: ARCHIVED });
+    const outer = item('outer', ['top'], { componentItemIds: ['overalls', 'inner'] });
+    const location = locationWith([outer, inner, overalls, bandana, cap]);
+    const result = await changePronounGuidance(location as never, {
+      itemIds: ['outer'],
+      change: SHE,
+      components: 'apply',
+    });
+    expect(patchesOf(location).map((p) => p.id)).toEqual(['outer', 'overalls', 'inner', 'cap']);
+    expect(result.componentsChanged).toBe(3);
+  });
+
+  it('ignores a component id that is not in this wardrobe', async () => {
+    const outfit = item('outfit', ['top'], { componentItemIds: ['overalls', 'from-general'] });
+    const location = locationWith([outfit, overalls]);
+    await changePronounGuidance(location as never, { itemIds: ['outfit'], change: SHE, components: 'apply' });
+    expect(patchesOf(location).map((p) => p.id)).toEqual(['outfit', 'overalls']);
+  });
+
+  it('refuses an unknown item id, naming it, and writes nothing', async () => {
+    const location = locationWith([overalls]);
+    await expect(
+      changePronounGuidance(location as never, {
+        itemIds: ['overalls', 'stranger'],
+        change: SHE,
+        components: 'apply',
+      }),
+    ).rejects.toThrow(/stranger/);
+    expect(location.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for a change that changes nothing', async () => {
+    const location = locationWith([bandana]);
+    const result = await changePronounGuidance(location as never, {
+      itemIds: ['bandana'],
+      change: SHE,
+      components: 'none',
+    });
+    expect(result).toEqual({ items: [], componentsChanged: 0 });
+    expect(location.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('Everyone clears the list on the outfit and on every piece that had one', async () => {
+    const outfit = { ...romp, pronounGuidance: ['she'] } as WardrobeItem;
+    const location = locationWith([outfit, overalls, flannel, bandana]);
+    const result = await changePronounGuidance(location as never, {
+      itemIds: ['romp'],
+      change: { op: 'clear' },
+      components: 'apply',
+    });
+    expect(patchesOf(location)).toEqual([
+      { id: 'romp', patch: { pronounGuidance: [] } },
+      { id: 'flannel', patch: { pronounGuidance: [] } },
+      { id: 'bandana', patch: { pronounGuidance: [] } },
+    ]);
+    expect(result.componentsChanged).toBe(2);
   });
 });

@@ -1494,6 +1494,90 @@ describe('folder actions', () => {
 });
 
 // ============================================================================
+// POST ?action=pronoun-guidance
+// ============================================================================
+
+describe('POST ?action=pronoun-guidance', () => {
+  const PROJECT_MOUNT = { mountPointId: 'mount-1', scope: 'project', characterId: null };
+
+  function post(body: unknown, scope: WardrobeScope = 'project') {
+    return collection(scope).POST(
+      req('https://x.test/?action=pronoun-guidance', body, 'POST'),
+      ctx(),
+      { id: OWNER_ID[scope] },
+    );
+  }
+
+  it('dispatches to the batch write, never the create, and answers the items with componentsChanged', async () => {
+    mockReadItems.mockResolvedValue([
+      wardrobeItem({ id: 'outfit', componentItemIds: ['a', 'b', 'from-general'] }),
+      wardrobeItem({ id: 'a' }),
+      wardrobeItem({ id: 'b', pronounGuidance: ['she'] }),
+    ] as never);
+
+    const res = await post({ itemIds: ['outfit'], change: { op: 'add', subject: 'she' }, components: 'apply' });
+
+    expect(res.status).toBe(200);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mockUpdateMany).toHaveBeenCalledWith(
+      PROJECT_MOUNT,
+      [
+        { id: 'outfit', patch: { pronounGuidance: ['she'] } },
+        { id: 'a', patch: { pronounGuidance: ['she'] } },
+      ],
+      { requireAll: true },
+    );
+    const body = await res.json();
+    expect(body.componentsChanged).toBe(1);
+    expect(body.items.map((i: { id: string; origin: unknown; wear: unknown }) => [i.id, i.origin, i.wear])).toEqual([
+      ['outfit', PROJECT_ORIGIN, NEVER_WORN],
+      ['a', PROJECT_ORIGIN, NEVER_WORN],
+    ]);
+  });
+
+  it('leaves the pieces alone by default', async () => {
+    mockReadItems.mockResolvedValue([
+      wardrobeItem({ id: 'outfit', componentItemIds: ['a'] }),
+      wardrobeItem({ id: 'a' }),
+    ] as never);
+
+    const res = await post({ itemIds: ['outfit'], change: { op: 'add', subject: 'he' } });
+
+    expect(mockUpdateMany.mock.calls[0][1]).toEqual([{ id: 'outfit', patch: { pronounGuidance: ['he'] } }]);
+    expect((await res.json()).componentsChanged).toBe(0);
+  });
+
+  it('refuses an id that is not in this tier, naming it, before anything is written', async () => {
+    mockReadItems.mockResolvedValue([wardrobeItem({ id: 'a' })] as never);
+
+    const res = await post({ itemIds: ['a', 'from-general'], change: { op: 'clear' } }, 'character');
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('from-general');
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('validates its body at the schema (the middleware answers 400)', async () => {
+    await expect(post({ itemIds: ['a'], change: { op: 'toggle', subject: 'she' } })).rejects.toThrow();
+    await expect(post({ itemIds: ['a'], change: { op: 'add', subject: 'xe' } })).rejects.toThrow();
+    await expect(post({ itemIds: ['a'], change: { op: 'add' } })).rejects.toThrow();
+    await expect(post({ itemIds: [], change: { op: 'clear' } })).rejects.toThrow(/At least one item/);
+    await expect(
+      post({ itemIds: ['a'], change: { op: 'clear' }, components: 'move' }),
+    ).rejects.toThrow(/components/);
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('404s a project that does not exist, provisioning nothing', async () => {
+    findProject.mockResolvedValue(null);
+    const res = await post({ itemIds: ['a'], change: { op: 'clear' } });
+    expect(res.status).toBe(404);
+    expect(mockEnsureStore).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================================================
 // POST ?action=duplicate
 // ============================================================================
 

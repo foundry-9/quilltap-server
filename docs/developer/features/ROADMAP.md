@@ -45,7 +45,7 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Characters (Aurora)
 
-- [ ] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design, with open questions: [wardrobe-pronoun-guidance-menu.md](wardrobe-pronoun-guidance-menu.md)) — proposed 2026-12-02
+- [x] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design: [wardrobe-pronoun-guidance-menu.md](complete/wardrobe-pronoun-guidance-menu.md)) — implemented 4.16-dev, 2026-12-02
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories
 - [x] Roleplay character latitude — a fixed section for every roleplay character (invent within what is established, be played as written, carry their own troubles), a kind-aware recall rule, the same latitude for a roleplay Carina answerer, and a never-invent rule for Brahma (design: [roleplay-character-latitude.md](complete/roleplay-character-latitude.md)) — implemented 4.14-dev; live V4test eval done 2026-11-18; complete 2026-11-29

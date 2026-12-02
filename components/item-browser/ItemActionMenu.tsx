@@ -26,6 +26,10 @@
  * *Back* returns, with focus on the entry that opened it. Closing the menu
  * forgets the level.
  *
+ * An entry with `checked` set is a toggle: a `menuitemcheckbox` carrying
+ * `aria-checked`, with a tick in a fixed-width leading column so a group's
+ * labels line up ticked or not. Choosing it closes the menu like any other.
+ *
  * The button is a ⋮ by default; a `trigger` gives it visible content instead
  * (the Outfit Builder's "Reset…", a garment row's `+` slot picker), keeping
  * every menu behaviour above.
@@ -48,6 +52,8 @@ export interface MenuEntry {
   destructive?: boolean
   /** A submenu: choosing the entry shows these in its place. */
   children?: readonly MenuEntryLike[]
+  /** A toggle: rendered as a `menuitemcheckbox` with a tick when true. Omit for an ordinary entry. */
+  checked?: boolean
 }
 
 export type MenuEntryLike = MenuEntry | false | null | undefined
@@ -91,7 +97,7 @@ export function presentEntries(entries: readonly MenuEntryLike[]): MenuEntry[] {
 }
 
 function enabledMenuItems(list: HTMLUListElement | null): HTMLButtonElement[] {
-  return Array.from(list?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? [])
+  return Array.from(list?.querySelectorAll<HTMLButtonElement>('button:is([role="menuitem"], [role="menuitemcheckbox"]):not(:disabled)') ?? [])
 }
 
 export function ItemActionMenu({
@@ -231,16 +237,18 @@ export function ItemActionMenu({
             )}
             {items.map((entry) => {
               const hasSubmenu = !parent && presentEntries(entry.children ?? []).length > 0
+              const isToggle = !hasSubmenu && entry.checked !== undefined
               return (
                 <li key={entry.key} role="none">
                   <button
                     type="button"
-                    role="menuitem"
+                    role={isToggle ? 'menuitemcheckbox' : 'menuitem'}
+                    aria-checked={isToggle ? entry.checked : undefined}
                     data-action={entry.key}
                     tabIndex={-1}
                     disabled={entry.disabled}
                     aria-haspopup={hasSubmenu ? 'menu' : undefined}
-                    className={`${ENTRY_CLASS}${entry.destructive ? ' qt-text-destructive' : ''}${hasSubmenu ? ' flex items-center justify-between gap-2' : ''}`}
+                    className={`${ENTRY_CLASS}${entry.destructive ? ' qt-text-destructive' : ''}${hasSubmenu ? ' flex items-center justify-between gap-2' : ''}${isToggle ? ' flex items-center gap-2' : ''}`}
                     onClick={() => {
                       if (hasSubmenu) {
                         openSubmenu(entry.key)
@@ -254,6 +262,13 @@ export function ItemActionMenu({
                       <>
                         <span>{entry.label}</span>
                         <span aria-hidden="true">›</span>
+                      </>
+                    ) : isToggle ? (
+                      <>
+                        <span aria-hidden="true" className="inline-block w-4 flex-shrink-0 text-center" data-menu-tick>
+                          {entry.checked ? '✓' : ''}
+                        </span>
+                        <span>{entry.label}</span>
                       </>
                     ) : (
                       entry.label

@@ -13,6 +13,12 @@
  * success invalidates `queryKeys.wardrobe.lists` (and, in chat, the chat's
  * outfit), so every list showing the item refreshes.
  *
+ * The row menu's **Pronoun guidance** entry calls `requestPronounGuidance`: a
+ * leaf, or an outfit none of whose pieces would change, is written at once;
+ * otherwise `guidancePrompt` is set and `PronounGuidanceScopeDialog` asks
+ * whether the pieces follow. The write is one `?action=pronoun-guidance`
+ * request, the change sent as a delta and computed on the server.
+ *
  * @module components/wardrobe/hooks/useWardrobeItemActions
  */
 
@@ -22,10 +28,19 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { fetchJson } from '@/lib/fetch-helpers'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
-import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import { isComposite } from '@/lib/schemas/wardrobe.types'
+import type {
+  PronounGuidanceChange,
+  PronounGuidanceComponentMode,
+  WardrobeItem,
+} from '@/lib/schemas/wardrobe.types'
+import { pluralize } from '@/lib/folder-browser/view'
+import { standardPronounLabel } from '@/lib/characters/pronoun-presets'
+import { applyPronounGuidanceChange, pronounGuidancePieces } from '@/lib/wardrobe/pronoun-guidance'
 import { generateWardrobeItemImage } from '@/lib/wardrobe/item-images-client'
 import {
   containerForListedItem,
+  encodeWardrobeContainer,
   wardrobeCollectionActionUrl,
   wardrobeItemUrl,
   type ListedWardrobeItem,
@@ -50,6 +65,53 @@ export interface UseWardrobeItemActionsOptions {
   requestConfirmation: (message: string) => Promise<boolean>
 }
 
+/** What the list knows when the row menu asks for a guidance change. */
+export interface PronounGuidanceRequestContext {
+  /** Every item the row can resolve components against (other wardrobes' included). */
+  pool: readonly ListedWardrobeItem[]
+  /** The Pronoun-aware list's predicate, when it is in force (character view). */
+  shows?: (item: { pronounGuidance?: readonly string[] | null }) => boolean
+}
+
+/** An outfit's guidance change waiting on "and the pieces?". */
+export interface PronounGuidancePrompt {
+  item: ListedWardrobeItem
+  change: PronounGuidanceChange
+  /** Same-wardrobe pieces whose guidance would actually change. */
+  changing: number
+  /** Components living in another wardrobe (left alone). */
+  elsewhere: number
+  /** The Pronoun-aware list would drop the outfit after the change. */
+  hidesItem: boolean
+  /** …or at least one of the pieces that would change. */
+  hidesPieces: boolean
+}
+
+/** The toast for a guidance change, in the house voice. */
+function pronounGuidanceToast(
+  title: string,
+  change: PronounGuidanceChange,
+  componentsChanged: number,
+  hidden: boolean,
+): string {
+  const what =
+    change.op === 'add'
+      ? `"${title}" is henceforth cut for ${standardPronounLabel(change.subject)}`
+      : change.op === 'remove'
+        ? `"${title}" is no longer cut for ${standardPronounLabel(change.subject)}`
+        : `"${title}" is now offered to one and all`
+  const pieces = componentsChanged > 0 ? `, and ${pluralize(componentsChanged, 'piece')} with it` : ''
+  const retired = hidden
+    ? `. ${componentsChanged > 0 ? 'Some of these retire' : 'It retires'} from the present list, which is keeping to this character's pronouns`
+    : ''
+  return `${what}${pieces}${retired}`
+}
+
+interface ItemResponse {
+  wardrobeItem?: WardrobeItem
+  componentsChanged?: number
+}
+
 interface ItemRequest {
   url: string
   method: 'POST' | 'PUT' | 'DELETE'
@@ -65,7 +127,10 @@ export function useWardrobeItemActions({
   const isCharacterScope = container?.scope === 'character'
 
   // The editor, the folder picker, the transfer dialog and the picture viewer.
-  const overlays = useItemOverlays<ListedWardrobeItem, EditorRequest>()
+  // The "and the pieces?" prompt counts as an overlay, so the hosting dialog
+  // does not take a click inside it for a click outside (bug 229).
+  const [guidancePrompt, setGuidancePrompt] = useState<PronounGuidancePrompt | null>(null)
+  const overlays = useItemOverlays<ListedWardrobeItem, EditorRequest>(guidancePrompt !== null)
   const { openEditorWith, openTransfer, openImageView } = overlays
   const [updatingDefaultId, setUpdatingDefaultId] = useState<string | null>(null)
   // Every item whose picture is being drawn right now. A set, not one id: two
@@ -90,7 +155,7 @@ export function useWardrobeItemActions({
 
   const mutation = useMutation({
     mutationFn: async ({ url, method, body }: ItemRequest) => {
-      const result = await fetchJson<{ wardrobeItem?: WardrobeItem }>(url, {
+      const result = await fetchJson<ItemResponse>(url, {
         method,
         ...(body === undefined
           ? {}
@@ -103,18 +168,24 @@ export function useWardrobeItemActions({
   })
   const { mutateAsync } = mutation
 
-  /** Run one item request; toast and resolve false on failure. */
-  const send = useCallback(
-    async (request: ItemRequest, failure: string): Promise<boolean> => {
+  /** Run one item request for its answer; toast and resolve null on failure. */
+  const sendFor = useCallback(
+    async (request: ItemRequest, failure: string): Promise<ItemResponse | null> => {
       try {
-        await mutateAsync(request)
-        return true
+        return (await mutateAsync(request)) ?? {}
       } catch (error) {
         showErrorToast(error instanceof Error && error.message ? error.message : failure)
-        return false
+        return null
       }
     },
     [mutateAsync],
+  )
+
+  /** Run one item request; toast and resolve false on failure. */
+  const send = useCallback(
+    async (request: ItemRequest, failure: string): Promise<boolean> =>
+      (await sendFor(request, failure)) !== null,
+    [sendFor],
   )
 
   /** The container an item's routes live under, from this view. */
@@ -188,6 +259,91 @@ export function useWardrobeItemActions({
     [addressOf, send],
   )
 
+  /**
+   * Tick, untick or clear one pronoun set on an item — and, with
+   * `components: 'apply'`, on an outfit's same-wardrobe pieces. The server
+   * works out which pieces and answers how many it changed. `hidden` says the
+   * Pronoun-aware list will now drop something, so the toast can say why.
+   */
+  const changePronounGuidance = useCallback(
+    async (
+      item: ListedWardrobeItem,
+      change: PronounGuidanceChange,
+      components: PronounGuidanceComponentMode,
+      hidden = false,
+    ) => {
+      const home = addressOf(item)
+      if (!home) return
+      const body = { itemIds: [item.id], change, components }
+      const result = await sendFor(
+        { url: wardrobeCollectionActionUrl(home, 'pronoun-guidance'), method: 'POST', body },
+        'The guidance would not take',
+      )
+      if (result) {
+        showSuccessToast(pronounGuidanceToast(item.title, change, result.componentsChanged ?? 0, hidden))
+      }
+    },
+    [addressOf, sendFor],
+  )
+
+  /**
+   * The row menu's entry. A leaf, or an outfit none of whose pieces would
+   * change, is written at once; otherwise the prompt is raised. The pieces are
+   * `pronounGuidancePieces` over the pool's items in the outfit's own
+   * wardrobe — the walk the server repeats over its own read.
+   */
+  const requestPronounGuidance = useCallback(
+    (item: ListedWardrobeItem, change: PronounGuidanceChange, context: PronounGuidanceRequestContext) => {
+      const { shows } = context
+      const hides = (i: { pronounGuidance?: readonly string[] | null }): boolean =>
+        Boolean(shows) &&
+        shows!(i) &&
+        !shows!({ pronounGuidance: applyPronounGuidanceChange(i.pronounGuidance, change) })
+      const hidesItem = hides(item)
+      if (!isComposite(item)) {
+        void changePronounGuidance(item, change, 'none', hidesItem)
+        return
+      }
+      // An item's wardrobe is the one its origin names; without one, the one
+      // this view addresses it through.
+      const wardrobeOf = (i: ListedWardrobeItem): string | null => {
+        const home = i.origin ? containerForListedItem(i) : addressOf(i)
+        return home ? encodeWardrobeContainer(home) : null
+      }
+      const own = wardrobeOf(item)
+      const sameWardrobe = context.pool.filter((i) => wardrobeOf(i) === own)
+      const { pieces, changing } = pronounGuidancePieces([item], sameWardrobe, change)
+      if (changing.length === 0) {
+        void changePronounGuidance(item, change, 'none', hidesItem)
+        return
+      }
+      const sameIds = new Set(sameWardrobe.map((i) => i.id))
+      const referenced = new Set([item, ...pieces].flatMap((i) => i.componentItemIds))
+      const elsewhere = context.pool.filter((i) => referenced.has(i.id) && !sameIds.has(i.id)).length
+      setGuidancePrompt({
+        item,
+        change,
+        changing: changing.length,
+        elsewhere,
+        hidesItem,
+        hidesPieces: changing.some(hides),
+      })
+    },
+    [addressOf, changePronounGuidance],
+  )
+
+  /** Answer the prompt: the pieces too, the outfit alone, or (null) nothing. */
+  const answerGuidancePrompt = useCallback(
+    (components: PronounGuidanceComponentMode | null) => {
+      const prompt = guidancePrompt
+      setGuidancePrompt(null)
+      if (!prompt || components === null) return
+      const hidden = prompt.hidesItem || (components === 'apply' && prompt.hidesPieces)
+      void changePronounGuidance(prompt.item, prompt.change, components, hidden)
+    },
+    [guidancePrompt, changePronounGuidance],
+  )
+
   /** Draw a picture with the designated wardrobe profile (no picker — the editor has that). */
   const generateImage = useCallback(
     async (item: WardrobeItem) => {
@@ -242,7 +398,11 @@ export function useWardrobeItemActions({
     // row state
     updatingDefaultId,
     generatingImageIds,
+    guidancePrompt,
     // handlers
+    requestPronounGuidance,
+    changePronounGuidance,
+    answerGuidancePrompt,
     toggleDefault,
     toggleArchived,
     remove,

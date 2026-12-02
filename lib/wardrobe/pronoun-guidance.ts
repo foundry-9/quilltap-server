@@ -28,7 +28,8 @@ import {
   standardPronounSubjectOf,
   type StandardPronounSubject,
 } from '@/lib/characters/pronoun-presets';
-import type { PronounGuidance } from '@/lib/schemas/wardrobe.types';
+import type { PronounGuidance, PronounGuidanceChange } from '@/lib/schemas/wardrobe.types';
+import { collectContainerComponents, type CompositeNode } from '@/lib/wardrobe/expand-composites';
 
 const SUBJECTS: ReadonlySet<string> = new Set(STANDARD_PRONOUN_SUBJECTS);
 
@@ -47,6 +48,58 @@ export function normalizePronounGuidance(raw: unknown): PronounGuidance[] {
     if (SUBJECTS.has(subject)) found.add(subject);
   }
   return STANDARD_PRONOUN_SUBJECTS.filter((s) => found.has(s));
+}
+
+/**
+ * One guidance change applied to one item's list: tick a set (`add`), untick
+ * one (`remove`), or offer the item to everyone (`clear`). The result is in
+ * the stored shape. The server's batch write and the row menu's "what would
+ * change" count both go through here.
+ */
+export function applyPronounGuidanceChange(
+  current: readonly string[] | null | undefined,
+  change: PronounGuidanceChange,
+): PronounGuidance[] {
+  const list = normalizePronounGuidance(current ?? []);
+  switch (change.op) {
+    case 'clear':
+      return [];
+    case 'add':
+      return normalizePronounGuidance([...list, change.subject]);
+    case 'remove':
+      return list.filter((subject) => subject !== change.subject);
+  }
+}
+
+/** Would `change` alter the item's stored guidance? */
+export function pronounGuidanceWouldChange(
+  item: { pronounGuidance?: readonly string[] | null },
+  change: PronounGuidanceChange,
+): boolean {
+  const before = normalizePronounGuidance(item.pronounGuidance ?? []);
+  const after = applyPronounGuidanceChange(before, change);
+  return before.length !== after.length || before.some((subject, i) => subject !== after[i]);
+}
+
+type GuidedNode = CompositeNode & { id: string; pronounGuidance?: readonly string[] | null };
+
+/**
+ * The pieces a guidance change on `outfits` reaches: every component that
+ * lives among `wardrobeItems` (the outfits' own wardrobe), transitively —
+ * `collectContainerComponents` — less the outfits themselves. `changing` are
+ * the ones whose stored guidance would actually differ.
+ */
+export function pronounGuidancePieces<T extends GuidedNode>(
+  outfits: readonly T[],
+  wardrobeItems: readonly T[],
+  change: PronounGuidanceChange,
+): { pieces: T[]; changing: T[] } {
+  const named = new Set(outfits.map((o) => o.id));
+  const pieces = collectContainerComponents(
+    outfits.filter((o) => (o.componentItemIds?.length ?? 0) > 0),
+    wardrobeItems,
+  ).filter((piece) => !named.has(piece.id));
+  return { pieces, changing: pieces.filter((piece) => pronounGuidanceWouldChange(piece, change)) };
 }
 
 /** True when the item names no pronoun guidance (offered to everyone). */

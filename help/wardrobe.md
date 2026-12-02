@@ -46,7 +46,7 @@ The dropdown at the top lists every wardrobe you can browse: each character, **Q
 - For a character, you see everything the character can wear, merged from all their wardrobes.
 - For a shared wardrobe (General, a project or a group), you see only what hangs in it, and you can edit, star, duplicate, move, copy and delete its items right there. There is nobody to dress in that view, so the wear controls and the right-hand column are hidden.
 
-The item list has a **Search wardrobe…** box, **Items** and **Outfits** tabs (single garments and outfit bundles are listed separately), slot buttons (**All**, **Top**, **Bottom** and so on) and a **Sort** menu. Each row has a **⋮** menu: **Edit**, **Generate image**, **★ Mark as default outfit item** (or **☆ Unmark as default**), **Duplicate** (the copy gets "(copy)" in its title; duplicating an outfit keeps the same component pieces), **Archive**, **Move to folder…**, **Copy to folder…**, **Move to another wardrobe…**, **Copy to another wardrobe…** and **Delete**. Rows you cannot manage show fewer entries. The menus work with the keyboard: arrow keys move, **Home** and **End** jump to the ends, **Escape** closes the menu.
+The item list has a **Search wardrobe…** box, **Items** and **Outfits** tabs (single garments and outfit bundles are listed separately), slot buttons (**All**, **Top**, **Bottom** and so on) and a **Sort** menu. Each row has a **⋮** menu: **Edit**, **Generate image**, **★ Mark as default outfit item** (or **☆ Unmark as default**), **Pronoun guidance** (see "Set pronoun guidance from the item menu" below), **Duplicate** (the copy gets "(copy)" in its title; duplicating an outfit keeps the same component pieces), **Archive**, **Move to folder…**, **Copy to folder…**, **Move to another wardrobe…**, **Copy to another wardrobe…** and **Delete**. Rows you cannot manage show fewer entries. The menus work with the keyboard: arrow keys move, **Home** and **End** jump to the ends, **Escape** closes the menu.
 
 The lists update by themselves if the wardrobe changes while the dialog is open, whether you changed it in another window or a character changed it with a tool.
 
@@ -101,6 +101,37 @@ The filter is on by default in these places:
 - The character's own `wardrobe_list` tool, which reports how many items it held back. The character can pass `pronoun_aware: false` to see all. `wardrobe_create` and `wardrobe_update` accept `pronoun_guidance`.
 
 Each row notes its guidance (for example "For He/Him/His, They/Them/Their"). In an item's file in the Scriptorium, guidance is the `pronounGuidance` list in the frontmatter, for example `pronounGuidance: [she, they]`. Unrecognized values are ignored.
+
+## Set pronoun guidance from the item menu
+
+You can change an item's pronoun guidance from the list, without opening the editor.
+
+1. Open the item's **⋮** menu.
+2. Choose **Pronoun guidance**.
+3. Choose **Everyone**, or one of **He/Him/His**, **She/Her/Her**, **They/Them/Their**, **It/It/Its**.
+
+A check mark shows what the item has now. Choosing a pronoun set that is not checked adds it. Choosing one that is checked removes it. **Everyone** removes all guidance, so the item is offered to every character; it is checked and greyed out when the item already has no guidance. The menu closes after each choice, so open it again to add a second set.
+
+Adding a set to an item that had no guidance narrows it from everyone to that set. This is the same as ticking the box in the editor.
+
+The entry appears for items you can manage in the wardrobe you are viewing, including the pieces listed under an expanded outfit. It does not appear on an item borrowed from another wardrobe: open that wardrobe to change it. The menu is unavailable while **Select** is on.
+
+### Changing an outfit and its pieces
+
+When you change the guidance of an outfit, and the same change would also alter at least one of its pieces, Quilltap asks what to do:
+
+- **The outfit and its pieces**: makes the same change to the outfit and to each piece. A piece keeps any other pronoun sets it already had. For example, adding **She/Her/Her** to a piece marked **He/Him/His** leaves it marked for both.
+- **Only the outfit**: changes the outfit and leaves the pieces alone.
+- **Cancel**: changes nothing.
+
+The question counts only the pieces that would change. If none would, Quilltap changes the outfit without asking. Pieces include an outfit inside the outfit and that outfit's own pieces, and archived pieces.
+
+Two things to know:
+
+- A piece that belongs to other outfits, or is worn on its own, is changed for those uses too.
+- Pieces that live in another wardrobe (for example a Quilltap General item used in a character's outfit) are not changed. The question says how many were left out.
+
+If **Pronoun-aware** is ticked and the change means an item is no longer offered to this character, the item leaves the list. The message that confirms the change says so. Untick **Pronoun-aware** to see it again.
 
 ## Where a character's garments come from
 

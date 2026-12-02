@@ -4,6 +4,14 @@
 
 ### 4.16-dev
 
+#### Wardrobe: pronoun guidance from the row menu
+
+- **A wardrobe item's `⋮` menu has a Pronoun guidance submenu.** It lists **Everyone** and the four standard pronoun sets, each with a check mark for what the item has now. Choosing a set adds or removes it; **Everyone** clears the guidance. It is offered on every row you can manage, pieces under an expanded outfit included, and not on a borrowed row.
+- **Changing an outfit asks about its pieces.** When at least one piece would change, a dialog offers **The outfit and its pieces**, **Only the outfit** or **Cancel**. The same add or remove is applied to each piece, which keeps its other sets. Pieces are every component in the outfit's own wardrobe, nested and archived ones included; components in another wardrobe are left alone and counted in the dialog.
+- New collection action `POST …/wardrobe?action=pronoun-guidance` on all four tiers (`{ itemIds, change, components? }` → `{ items, componentsChanged }`), backed by `changePronounGuidance` in `lib/wardrobe/item-mutations.ts`: one read, one projection, and an id outside the tier is a 400 before anything is written.
+- `ItemActionMenu` entries take an optional `checked`: such an entry is a `menuitemcheckbox` with `aria-checked` and a check mark. Other menus are unchanged.
+- Spec moved to `docs/developer/features/complete/wardrobe-pronoun-guidance-menu.md`.
+
 #### Docs: two new specs
 
 - New spec `docs/developer/features/disguises.md`: a "virtual character" the operator puts on a seated character for one chat. Designed, not started, with its questions settled as decisions of record; listed on the roadmap under the Salon.

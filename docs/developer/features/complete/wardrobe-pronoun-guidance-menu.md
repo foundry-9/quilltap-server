@@ -1,6 +1,6 @@
 # Feature: Pronoun guidance from the Wardrobe row menu
 
-**Status:** Proposed 2026-12-02 for 4.16-dev. Not started. The [open questions](#open-questions) at the end each carry a proposed answer, and the design below is written to those proposals.
+**Status:** Implemented 2026-12-02 in 4.16-dev, as designed. The [open questions](#open-questions) at the end were each settled as proposed. Two details differ from the sketch below: the pure helpers and the `PronounGuidanceChange` type live in client-safe modules (`lib/wardrobe/pronoun-guidance.ts`, `lib/schemas/wardrobe.types.ts`), with `pronounGuidancePieces` as the one walk the client count and the server write share; and the hook's entry is `requestPronounGuidance(item, change, { pool, shows })`, answered by `answerGuidancePrompt`.
 
 A wardrobe item's **pronoun guidance** (which characters it is offered to) can today be set only by opening the item editor. This feature adds a **Pronoun guidance** entry to the `⋮` menu on every manageable row of a Wardrobe list, so the operator can set it without leaving the list. When the row is an outfit, the operator is asked whether the same change should also be made to the pieces the outfit is made of.
 
@@ -232,7 +232,7 @@ None beyond the write. Guidance is not part of what a character wears, so `notif
 
 ## Documentation
 
-- `help/wardrobe.md`, section **Pronoun Guidance**: add the menu route beside the editor route; describe the outfit prompt and its three answers; state that a piece shared with another outfit is changed too, and that pieces in another wardrobe are not. Plain help-page voice, per [help-docs.md](../rules/help-docs.md).
+- `help/wardrobe.md`, section **Pronoun Guidance**: add the menu route beside the editor route; describe the outfit prompt and its three answers; state that a piece shared with another outfit is changed too, and that pieces in another wardrobe are not. Plain help-page voice, per [help-docs.md](../../rules/help-docs.md).
 - `docs/developer/API.md`: the new action under each wardrobe collection route.
 - `docs/developer/rules/item-families.md`: name `changePronounGuidance` as the batch door for guidance.
 - `docs/CHANGELOG.md`.
