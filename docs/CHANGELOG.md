@@ -4,6 +4,10 @@
 
 ### 4.16-dev
 
+#### Change back returns to the wearer's own clothes
+
+- **Changing from one disguise with an outfit to another, then taking it off with Change back ticked, returns the character to their own clothes** instead of the first disguise's outfit. A change now carries the recorded outfit entry forward from the disguise being replaced; the current entry is recorded only when none is held and the new disguise dresses the wearer. Fixes #431
+
 #### Ollama and NanoGPT metadata requests time out
 
 - **Ollama's connection check, model list and context-length lookup, and NanoGPT's model catalog fetch, give up after 15 seconds** instead of hanging when the server accepts the connection and then stops answering. Failures answer as before (false, an empty list, the default context length, or a rejected catalog fetch). Fixes #432

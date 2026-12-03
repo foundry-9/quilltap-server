@@ -8,7 +8,7 @@
  * from the whole room.
  */
 
-import { refreshDisguise, putOnDisguise, WearRefusal } from '@/lib/disguises/wear'
+import { refreshDisguise, putOnDisguise, changeDisguise, takeOffDisguise, WearRefusal } from '@/lib/disguises/wear'
 import { applyDisguiseSelections } from '@/lib/disguises/arrival'
 import { buildDisguiseLedger, disguiseLedgerRow, knownToOf, nextEntryIndex } from '@/lib/disguises/ledger'
 import { snapshotDisguise } from '@/lib/disguises/snapshot'
@@ -25,6 +25,9 @@ import {
   postHostDisguiseAnnouncement,
 } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
+import { loadWearablePool } from '@/lib/wardrobe/pool'
+import { commitFitting, composeFittingFromRefs } from '@/lib/wardrobe/fitting'
+import { rollbackWardrobe } from '@/lib/wardrobe/history/rollback'
 import { admitRevealMemories } from '@/lib/disguises/reveal-memories'
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types'
@@ -252,6 +255,69 @@ describe('{{user}} on the Host\'s card', () => {
 
     expect(buildDisguiseSwapContent).toHaveBeenCalledWith('Olive', expect.anything(), 'The Stranger')
     expect(compileAllIdentityStacks).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('changing between disguises: Change back goes to the wearer\'s own clothes', () => {
+  const REF_A = { mountPointId: GENERAL, path: 'Disguises/A.md' }
+  const REF_B = { mountPointId: GENERAL, path: 'Disguises/B.md' }
+  const A = 'd0000000-0000-4000-8000-0000000000aa'
+  const B = 'd0000000-0000-4000-8000-0000000000bb'
+  let history: Array<{ entryIndex: number; isCurrent: boolean }>
+
+  beforeEach(() => {
+    // The wearer's own clothes are entry 3; each fitting committed adds an entry and becomes current.
+    history = [{ entryIndex: 3, isCurrent: true }]
+    jest.mocked(getRepositories()).wardrobeHistory.findEntries = jest.fn(async () => history) as never
+    jest.mocked(loadWearablePool).mockResolvedValue({} as never)
+    jest.mocked(composeFittingFromRefs).mockReturnValue({ slots: {}, skipped: [] } as never)
+    jest.mocked(commitFitting).mockImplementation((async () => {
+      history = [...history.map((e) => ({ ...e, isCurrent: false })), { entryIndex: history.length + 3, isCurrent: true }]
+      return { ok: true }
+    }) as never)
+    jest.mocked(rollbackWardrobe).mockResolvedValue({ ok: true } as never)
+    // The ledger grows as rows are recorded.
+    recordRow.mockImplementation(async (row) => {
+      const written = { ...row, id: `r-${ledgerRows.length}`, entryIndex: nextEntryIndex(ledgerRows, row.participantId), createdAt: row.effectiveAt }
+      ledgerRows.push(written)
+      return written
+    })
+    file('Disguises/A.md', record(A, 'Disguise A'))
+    file('Disguises/B.md', record(B, 'Disguise B'))
+  })
+
+  const rollbackTarget = () => jest.mocked(rollbackWardrobe).mock.calls.map((c) => c[1].index)
+
+  it('A with an outfit, then B with an outfit: taking B off returns to the entry from before A', async () => {
+    file('Disguises/A.md', record(A, 'Disguise A', { outfit: ['Cloak'] }))
+    file('Disguises/B.md', record(B, 'Disguise B', { outfit: ['Coat'] }))
+
+    await putOnDisguise({ ...base, participantId: 'p-ai', disguise: REF_A })
+    await changeDisguise({ ...base, participantId: 'p-ai', disguise: REF_B })
+    await takeOffDisguise({ ...base, participantId: 'p-ai' })
+
+    expect(rollbackTarget()).toEqual([3])
+  })
+
+  it('A without an outfit, then B with an outfit: B records the entry current at the change', async () => {
+    file('Disguises/B.md', record(B, 'Disguise B', { outfit: ['Coat'] }))
+
+    await putOnDisguise({ ...base, participantId: 'p-ai', disguise: REF_A })
+    await changeDisguise({ ...base, participantId: 'p-ai', disguise: REF_B })
+    expect(ledgerRows.filter((r) => r.kind === 'on').map((r) => r.outfitEntryBefore)).toEqual([null, 3])
+
+    await takeOffDisguise({ ...base, participantId: 'p-ai' })
+    expect(rollbackTarget()).toEqual([3])
+  })
+
+  it('A with an outfit, then B without one: the original entry is still carried', async () => {
+    file('Disguises/A.md', record(A, 'Disguise A', { outfit: ['Cloak'] }))
+
+    await putOnDisguise({ ...base, participantId: 'p-ai', disguise: REF_A })
+    await changeDisguise({ ...base, participantId: 'p-ai', disguise: REF_B })
+    await takeOffDisguise({ ...base, participantId: 'p-ai' })
+
+    expect(rollbackTarget()).toEqual([3])
   })
 })
 

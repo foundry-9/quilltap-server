@@ -216,9 +216,22 @@ async function wearNew(room: WearRoom, input: PutOnInput, current: Wearing | nul
   const impostorOf = await checkRoomFor(room, snapshot)
   const now = new Date().toISOString()
   const change: DisguiseChange = current ? 'change' : 'put-on'
-  const outfitEntryBefore = snapshot.outfit.length > 0 && input.dress !== false
-    ? await currentOutfitEntry(room)
-    : current?.outfitEntryBefore ?? null
+  // The entry to change back to is the wearer's own clothes, from before any
+  // disguise. A change carries the open wearing's entry forward; the entry
+  // current now is read only when none is held (a first put-on, or a wearing
+  // that dressed nothing) and this disguise dresses the wearer.
+  const dressing = snapshot.outfit.length > 0 && input.dress !== false
+  const carried = current?.outfitEntryBefore ?? null
+  const outfitEntryBefore = carried ?? (dressing ? await currentOutfitEntry(room) : null)
+  logger.debug('[Disguises] Chose the outfit entry to change back to', {
+    context: CONTEXT,
+    chatId: room.chat.id,
+    participantId: room.seat.id,
+    change,
+    dressing,
+    carried,
+    outfitEntryBefore,
+  })
 
   const draft = disguiseLedgerRow(seatOf(room, now), {
     kind: 'on',
