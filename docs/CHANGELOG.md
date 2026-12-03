@@ -12,6 +12,7 @@
 - **One door:** new `lib/llm/model-management.ts` is the only host code that reads a plugin's `modelManagement`.
 - Plugin: `model-management.ts` uses the router's `/models`, `/models/load`, `/models/unload` and `/models/sse` routes; download progress is sampled from the event stream.
 - Help: `connection-profiles.md` gains "Download and manage models on a llama.cpp server".
+- **Fix: Use in Profile left the Model field blank.** When the editor already held a fetched model list, a model chosen in the manager was set but not shown, because the picker did not list it. The model is now added to the list before it is selected.
 
 #### llama.cpp embeddings (plugin 1.1.0)
 

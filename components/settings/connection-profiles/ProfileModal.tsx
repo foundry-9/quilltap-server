@@ -1303,7 +1303,11 @@ export function ProfileModal({
           apiKeyId={form.formData.apiKeyId || null}
           currentModel={form.formData.modelName}
           onUseModel={(modelId) => {
-            form.setField('modelName', modelId)
+            // The Model field is a picker over the fetched list once there is
+            // one, and a picker cannot show a value it does not hold. A model
+            // just downloaded is not in a list fetched earlier, so add it.
+            setFetchedModels((prev) => (prev.length > 0 && !prev.includes(modelId) ? [...prev, modelId] : prev))
+            handleModelChange(modelId)
             setModelManagerOpen(false)
           }}
         />
