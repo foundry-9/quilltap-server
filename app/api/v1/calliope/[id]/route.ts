@@ -24,7 +24,7 @@ import { z } from 'zod';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments';
-import { CALLIOPE_ATTACHMENT_FOLDER } from '@/lib/services/calliope/persona';
+import { CALLIOPE_ATTACHMENT_FOLDER, calliopeProfileRefusal } from '@/lib/services/calliope/persona';
 import { readStoredProposal, recordProposalDecision, viewProposal, type StoredProposal } from '@/lib/calliope/proposals';
 import { previewProposal } from '@/lib/themes/assist';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
@@ -92,6 +92,11 @@ async function handleSetModel(req: NextRequest, context: RequestContext, id: str
   const { connectionProfileId } = setModelSchema.parse(await req.json());
   const profile = await repos.connections.findById(connectionProfileId);
   if (!profile || profile.userId !== user.id) return badRequest('Connection profile not found');
+  const refusal = calliopeProfileRefusal(profile);
+  if (refusal) {
+    logger.debug('Calliope model switch refused: profile allows no tools', { chatId: id, connectionProfileId });
+    return badRequest(refusal);
+  }
 
   const updated = await repos.chats.update(id, { consoleConnectionProfileId: connectionProfileId } as Partial<ChatMetadata>);
   if (!updated) return serverError('Failed to switch Calliope\'s model');

@@ -4,13 +4,20 @@
 
 ### 4.16-dev
 
+#### Calliope requires a tool-enabled profile
+
+- **Calliope no longer runs on a connection profile with Allow tool use off.** She reads the draft and proposes only through her `theme_*` tools. Her persona sets `requiresTools`, so `POST /api/v1/calliope` and `?action=set-model` answer 400 for such a profile and a turn on one ends with an error naming the cause.
+- Her engine setting is passed over when it names a no-tools profile, and the fallback is the default profile only if it allows tools, otherwise the first profile that does. That fallback is now shared with Brahma as `findToolEnabledProfile` (`lib/services/console-engine/tool-profile.ts`).
+- Her panel's model picker lists only tool-enabled profiles.
+- Help: `theme-editor.md` and `connection-profiles.md` say so.
+
 #### Brahma Console requires a tool-enabled profile
 
 - **The Console no longer runs on a connection profile with Allow tool use off.** It used to run as a plain chat under a system prompt that still described its tools, and a small model would write out tool calls as text. Creating a conversation (`POST /api/v1/brahma-console`) and switching its model (`?action=set-model`) now answer 400 for such a profile, and a turn on a conversation whose profile has since had tool use switched off ends with an error naming the cause.
 - With no profile requested, a new conversation opens on the default profile if it allows tools, otherwise on the first profile that does (`resolveBrahmaDefaultConnectionProfile`).
 - The Console's model picker lists only tool-enabled profiles. The Console is unavailable (note in the panel, greyed menu row) when no profile allows tools.
-- **`@Brahma` in the Salon, a researched custom-tool consult and the Atlas lore wizard never use a no-tools profile either.** `resolveBrahmaConnectionProfileForProject` passes over a project or global engine that has tool use off (with a warning, like a deleted one), and its last step is the default profile only if it allows tools, otherwise the first profile that does (`findBrahmaToolProfile`); with none, it returns null and Brahma does not answer. `?action=draft-from-lore` now answers 400 for a no-tools profile whether or not it searches the stores. The engine pickers (Settings, the project's Model Behavior card, the lore wizard) list only tool-enabled profiles.
-- **One door:** `consoleProfileRefusal` (`lib/services/console-engine/engine.ts`) decides it, from a new `requiresTools` flag on `ConsolePersona`. Brahma sets it; Calliope does not.
+- **`@Brahma` in the Salon, a researched custom-tool consult and the Atlas lore wizard never use a no-tools profile either.** `resolveBrahmaConnectionProfileForProject` passes over a project or global engine that has tool use off (with a warning, like a deleted one), and its last step is the default profile only if it allows tools, otherwise the first profile that does (`findToolEnabledProfile`); with none, it returns null and Brahma does not answer. `?action=draft-from-lore` now answers 400 for a no-tools profile whether or not it searches the stores. The engine pickers (Settings, the project's Model Behavior card, the lore wizard) list only tool-enabled profiles.
+- **One door:** `consoleProfileRefusal` (`lib/services/console-engine/engine.ts`) decides it, from a new `requiresTools` flag on `ConsolePersona`. Brahma sets it.
 - Help: `brahma-console.md`, `connection-profiles.md`, `atlas.md`, `project-settings.md` and `custom-tools.md` say so.
 
 #### llama.cpp model manager (plugin 1.2.0)

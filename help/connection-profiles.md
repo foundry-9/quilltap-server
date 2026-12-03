@@ -185,7 +185,7 @@ Turn it off when:
 - You want to cut cost. Tool descriptions use tokens on every request.
 - You want plain conversation.
 
-A profile with the box off shows a **No Tools** badge. The Brahma Console (the character-less model chat) does not run on such a profile and leaves it out of its model picker. The tool settings dialog in a chat using it explains that tools are switched off at the profile level. Tick the box again and the chat and project settings apply again at once.
+A profile with the box off shows a **No Tools** badge. The Brahma Console (the character-less model chat) and Calliope (the theme editor's assistant) do not run on such a profile and leave it out of their model pickers. The tool settings dialog in a chat using it explains that tools are switched off at the profile level. Tick the box again and the chat and project settings apply again at once.
 
 New profiles start ticked or unticked depending on what the provider says it supports. For OpenAI Compatible, which could point at anything, new profiles start unticked. You know what your server is, so tick it if your server supports native tool calling (vLLM and LM Studio both do). Ollama and llama.cpp profiles start ticked.
 

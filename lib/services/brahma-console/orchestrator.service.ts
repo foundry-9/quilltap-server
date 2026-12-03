@@ -33,7 +33,7 @@ import { buildBrahmaSystemPrompt } from '@/lib/brahma-console/system-prompt-buil
 import { resolveConsoleContext, renderConsoleContextManifest } from '@/lib/brahma-console/writing-context'
 import { normalizeWritingOutput, WRITING_OUTPUT_KIND } from '@/lib/brahma-console/writing-output'
 import { BRAHMA_ATTACHMENT_FOLDER } from '@/lib/brahma-console/attachments'
-import { findBrahmaToolProfile } from './inline-profile'
+import { findToolEnabledProfile } from '@/lib/services/console-engine/tool-profile'
 import { consoleProfileRefusal, resolveConsoleConnectionProfile, runConsoleTurn } from '@/lib/services/console-engine/engine'
 import type { ConsolePersona, ConsoleTurnPlanBase } from '@/lib/services/console-engine/persona'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
@@ -100,7 +100,7 @@ export async function resolveBrahmaDefaultConnectionProfile(
   repos: ReturnType<typeof getRepositories>,
   userId: string
 ): Promise<ConnectionProfile | null> {
-  return (await findBrahmaToolProfile(repos, userId)) ?? repos.connections.findDefault(userId)
+  return (await findToolEnabledProfile(repos, userId)) ?? repos.connections.findDefault(userId)
 }
 
 /** Why the Console will not run on a profile, or null when it will. */

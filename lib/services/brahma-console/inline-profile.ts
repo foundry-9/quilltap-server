@@ -15,7 +15,7 @@
  * Brahma works with tools (SQL, search, the web), so no step ever yields a
  * profile with tool use switched off: a configured one falls through with a
  * warning, and the last step is the default profile only if it allows tools,
- * else the first profile that does (`findBrahmaToolProfile`).
+ * else the first profile that does (`findToolEnabledProfile`).
  *
  * The standalone Brahma Console does not come through here: it has its own
  * per-chat picker (`resolveBrahmaConnectionProfile`). The Atlas's lore wizard
@@ -24,6 +24,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getBrahmaConsoleSettings } from '@/lib/instance-settings'
+import { findToolEnabledProfile } from '@/lib/services/console-engine/tool-profile'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 
@@ -55,23 +56,6 @@ async function findConfiguredProfile(
     ...context,
   })
   return null
-}
-
-/**
- * The profile Brahma uses when nothing names one: the user's default profile
- * if it allows tools, else the first profile that does. Null when no profile
- * allows tools.
- */
-export async function findBrahmaToolProfile(repos: Repos, userId: string): Promise<ConnectionProfile | null> {
-  const defaultProfile = await repos.connections.findDefault(userId)
-  if (defaultProfile && defaultProfile.allowToolUse !== false) return defaultProfile
-  const profiles = await repos.connections.findByUserId(userId)
-  const toolEnabled = profiles.find((profile) => profile.allowToolUse !== false) ?? null
-  logger.debug('Default profile allows no tools (or is absent); looked for one that does', {
-    defaultProfileId: defaultProfile?.id ?? null,
-    chosenProfileId: toolEnabled?.id ?? null,
-  })
-  return toolEnabled
 }
 
 /**
@@ -148,7 +132,7 @@ export async function resolveBrahmaConnectionProfileForProject(
   }
 
   // 3. The user's default profile, or the first that allows tools
-  const fallback = await findBrahmaToolProfile(repos, userId)
+  const fallback = await findToolEnabledProfile(repos, userId)
   logger.debug('Brahma using default connection profile', { ...context, profileId: fallback?.id ?? null })
   return fallback
 }
