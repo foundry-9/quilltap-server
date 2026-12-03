@@ -68,6 +68,8 @@ export function sanitizeSvgElement(svg: string): SVGSVGElement | null {
     ALLOW_DATA_ATTR: false,
     RETURN_DOM_FRAGMENT: true,
   })
+  // Since DOMPurify 3.5.1 the fragment is null when the input cannot be parsed.
+  if (!fragment) return null
   const elements = Array.from(fragment.childNodes).filter(
     (n) => n.nodeType === 1 || (n.nodeType === 3 && (n.textContent ?? '').trim() !== ''),
   )
