@@ -28,7 +28,9 @@ Hiding the window does not stop a reply that is still arriving. Open the window 
 
 ## You need a connection profile first
 
-The Console talks to a model through a connection profile. A connection profile is a saved set of details for one model: the provider (the company or service that runs it), the model name and your API key (the secret that lets Quilltap use your account with that provider). If you have no profile, the Console shows a note saying it needs one. Add a profile in Settings (see [Connection Profiles](connection-profiles.md)), then come back. The **Brahma Console** row in the **Conversations** menu is greyed out until you have one (it shows "Needs a connection profile"). The floating button is never greyed out.
+The Console talks to a model through a connection profile. A connection profile is a saved set of details for one model: the provider (the company or service that runs it), the model name and your API key (the secret that lets Quilltap use your account with that provider). The Console only runs on a profile with **Allow tool use** ticked. Its work is done with tools (database queries, searches and the web), so the model picker lists only those profiles. If your default profile has tool use off, a new conversation opens on the first profile that allows it.
+
+If you have no such profile, the Console shows a note saying it needs one. Add a profile in Settings, or tick **Allow tool use** on one you have (see [Connection Profiles](connection-profiles.md)), then come back. The **Brahma Console** row in the **Conversations** menu is greyed out until you have one (it shows "Needs a connection profile that allows tools"). The floating button is never greyed out.
 
 ## Starting, resuming and deleting conversations
 
@@ -164,7 +166,7 @@ Open **Settings**, go to **Games & Tools**, and open the **Brahma Console** card
 
 **Let the Console take up to N turns.** A hard question is answered in steps: a query, a document read, another query. Each step is a turn. This setting caps the turns for one question, and when the cap is reached the Console must report what it has so far. The default is 10, the minimum is 1, and there is no maximum. For a large archive, 20 to 25 works well. Raise it if the Console keeps running out of turns in the middle of a deep search. Lower it if you prefer quick answers from what is close at hand. The same cap applies to the floating Console, the tab and `@Brahma` in the Salon. A high cap costs nothing on questions that finish quickly. If the model asks the same question twice, Quilltap stops it at once regardless of the cap.
 
-**Engine for @Brahma in the Salon.** The Salon line has no model picker, so this setting names the connection profile that answers. **Use my default profile** (the default) uses your default profile. A project can override this for its own chats with the **Inline Brahma Engine** setting on the **Model Behavior** card (see [Project Settings](project-settings.md)). The order is: the project's choice, then this setting, then your default profile. If the chosen profile has been deleted, Quilltap moves down the list instead of failing. The same engine is offered first when Brahma drafts an entry for the Atlas.
+**Engine for @Brahma in the Salon.** The Salon line has no model picker, so this setting names the connection profile that answers. **Use my default profile** (the default) uses your default profile. A project can override this for its own chats with the **Inline Brahma Engine** setting on the **Model Behavior** card (see [Project Settings](project-settings.md)). The order is: the project's choice, then this setting, then your default profile. If the chosen profile has been deleted, Quilltap moves down the list instead of failing. Only profiles with **Allow tool use** ticked are listed, and a chosen profile that later has it unticked is passed over the same way. If your default profile has tool use off, the first profile that allows it answers; if no profile allows it, `@Brahma` does not answer. The same engine is offered first when Brahma drafts an entry for the Atlas.
 
 ## How the Console works through a question
 
@@ -183,7 +185,9 @@ Models that handle tools well find answers in a few steps. A small or "flash" mo
 
 ## If something goes wrong
 
-**The Console says it needs a connection profile.** Add one in Settings and return. See [Connection Profiles](connection-profiles.md).
+**The Console says it needs a connection profile.** Add one in Settings with **Allow tool use** ticked, or tick it on a profile you have, and return. See [Connection Profiles](connection-profiles.md).
+
+**The Console says the connection profile has tool use switched off.** The conversation's profile had **Allow tool use** unticked after the conversation began. Pick another model in the Console's model picker, or tick the box on that profile again.
 
 **The Console stops partway with "what I gathered so far".** It reached the turn cap. Raise **Let the Console take up to N turns** in Settings, under **Games & Tools**, or ask a narrower question.
 

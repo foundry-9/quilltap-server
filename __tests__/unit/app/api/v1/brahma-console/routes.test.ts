@@ -58,6 +58,9 @@ jest.mock('@/lib/doc-edit/uri-producers', () => ({
 
 jest.mock('@/lib/services/brahma-console/orchestrator.service', () => ({
   handleBrahmaConsoleMessage: jest.fn(async () => new ReadableStream({ start(c) { c.close() } })),
+  brahmaProfileRefusal: jest.fn((profile: { allowToolUse?: boolean }) =>
+    profile.allowToolUse === false ? 'tool use switched off' : null),
+  resolveBrahmaDefaultConnectionProfile: jest.fn(async (r: any, userId: string) => r.connections.findDefault(userId)),
 }))
 
 import { NextRequest } from 'next/server'
@@ -167,6 +170,21 @@ describe('POST /api/v1/brahma-console (create)', () => {
     expect(repos.chats.create.mock.calls[0][0].consoleMode).toBeUndefined()
   })
 
+  it('refuses to open on a profile with tool use switched off', async () => {
+    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    const res = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', { connectionProfileId: PROFILE }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/tool use switched off/)
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses to open when the only profile to fall back on allows no tools', async () => {
+    repos.connections.findDefault.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    const res = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', {}))
+    expect(res.status).toBe(400)
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
   it('answers an unknown action with 400, never a create', async () => {
     const res = await collectionPOST(jsonReq('/api/v1/brahma-console?action=bogus', 'POST', {}))
     expect(res.status).toBe(400)
@@ -203,6 +221,21 @@ describe('upload / discard-upload', () => {
     const res = await collectionPOST(jsonReq('/api/v1/brahma-console?action=discard-upload', 'POST', { fileId: FILE }))
     await expect(res.json()).resolves.toEqual({ outcome: 'missing' })
     expect(discardConsoleAttachment).not.toHaveBeenCalled()
+  })
+})
+
+describe('PATCH ?action=set-model', () => {
+  it('switches to a profile that allows tools', async () => {
+    const res = await itemPATCH(jsonReq(`/api/v1/brahma-console/${CHAT}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params(CHAT))
+    expect(res.status).toBe(200)
+    expect(repos.chats.update).toHaveBeenCalledWith(CHAT, { consoleConnectionProfileId: PROFILE })
+  })
+
+  it('refuses a profile with tool use switched off', async () => {
+    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    const res = await itemPATCH(jsonReq(`/api/v1/brahma-console/${CHAT}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params(CHAT))
+    expect(res.status).toBe(400)
+    expect(repos.chats.update).not.toHaveBeenCalled()
   })
 })
 

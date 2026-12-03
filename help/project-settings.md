@@ -78,7 +78,7 @@ A roleplay template sets the formatting rules for a chat, such as how actions an
 
 ### Inline Brahma Engine
 
-Typing `@Brahma:` or `@Brahma?` in a chat asks the Brahma Console, a plain model chat with no character, for a one-off answer. **Inline Brahma Engine** picks the connection profile (a saved model and provider choice) that answers. The order is the project's engine, then the global engine (open **Settings**, go to the **Games & Tools** group and find the **Brahma Console** card), then your default connection profile. A deleted profile is skipped. See Brahma Console.
+Typing `@Brahma:` or `@Brahma?` in a chat asks the Brahma Console, a plain model chat with no character, for a one-off answer. **Inline Brahma Engine** picks the connection profile (a saved model and provider choice) that answers. The order is the project's engine, then the global engine (open **Settings**, go to the **Games & Tools** group and find the **Brahma Console** card), then your default connection profile. A deleted profile is skipped, and so is one with **Allow tool use** unticked, because Brahma does not work without tools. See Brahma Console.
 
 ### Default Tool Settings
 
@@ -122,7 +122,7 @@ These defaults are copied into a chat when it is created. Existing chats keep wh
 
 ### The Inline Brahma Engine dropdown is empty
 
-The list is made of your connection profiles. Create one first. See Connection Profiles.
+The list is made of your connection profiles that have **Allow tool use** ticked. Create one, or tick the box on one you have. See Connection Profiles.
 
 ## In-Chat Navigation
 

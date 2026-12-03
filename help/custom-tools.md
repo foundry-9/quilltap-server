@@ -452,7 +452,7 @@ The researcher only reads. It cannot write to a store, change state, run another
 
 ### Which model researches, and how long it takes
 
-A researched oracle does not use the cheap utility model. It uses the engine chosen for `@Brahma` in the Salon: the project's **Inline Brahma Engine** if it has one, then **Engine for @Brahma in the Salon** in Settings (**Games & Tools**, **Brahma Console** card), then your default connection profile. Pick a capable model that can use tools. See [The Brahma Console](brahma-console.md). In a chat set to Unmoderated, the Concierge sends the research to the uncensored profile, as it does for a reply.
+A researched oracle does not use the cheap utility model. It uses the engine chosen for `@Brahma` in the Salon: the project's **Inline Brahma Engine** if it has one, then **Engine for @Brahma in the Salon** in Settings (**Games & Tools**, **Brahma Console** card), then your default connection profile. A profile with **Allow tool use** unticked is passed over at each step. Pick a capable model. See [The Brahma Console](brahma-console.md). In a chat set to Unmoderated, the Concierge sends the research to the uncensored profile, as it does for a reply.
 
 Research takes several steps, and each step is a model call. One run can make up to 12 model calls, or fewer if **Let the Console take up to N turns** is set lower. On a paid provider this costs noticeably more than an ordinary oracle.
 

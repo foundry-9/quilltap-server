@@ -74,9 +74,11 @@ export async function handleAtlasLoreDraft(req: NextRequest, { user, repos }: Re
     logger.debug('Atlas lore draft profile not found for user', { profileId: body.connectionProfileId ?? null })
     return notFound('Connection profile')
   }
-  if (body.searchStores && connectionProfile.allowToolUse === false) {
+  // Brahma never runs on a profile with tool use off, searching or not.
+  if (connectionProfile.allowToolUse === false) {
+    logger.debug('Atlas lore draft refused: profile allows no tools', { profileId: connectionProfile.id })
     return badRequest(
-      'This connection profile has tool use switched off, so Brahma cannot search the stores with it. Choose another profile, or leave the stores unsearched.',
+      'This connection profile has tool use switched off, and Brahma does not work without tools. Choose another profile.',
     )
   }
 

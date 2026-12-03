@@ -200,7 +200,7 @@ describe('LeftSidebar', () => {
     fireEvent.click(railButton('conversations'))
     const row = screen.getByRole('menuitem', { name: /Brahma Console/ })
     expect(row).toHaveAttribute('aria-disabled', 'true')
-    expect(row).toHaveAccessibleDescription('Needs a connection profile')
+    expect(row).toHaveAccessibleDescription('Needs a connection profile that allows tools')
     fireEvent.click(row)
     expect(ws.openTab).not.toHaveBeenCalled()
   })

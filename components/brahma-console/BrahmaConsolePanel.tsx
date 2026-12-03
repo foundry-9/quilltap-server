@@ -360,9 +360,11 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   }, [inConversation, pendingContext, setPendingContext, chatDetail, saveContext])
 
   // On the launcher the picker chooses the engine the next conversation opens
-  // on; until the operator picks one, that is the default profile.
+  // on; until the operator picks one, that is the default profile, or the
+  // first tool-enabled one when the default allows no tools (the server's
+  // own choice, `resolveBrahmaDefaultConnectionProfile`).
   const pickerActiveId = activeConnectionProfileId
-    ?? (currentChatId ? null : profiles.find(p => p.isDefault)?.id ?? null)
+    ?? (currentChatId ? null : (profiles.find(p => p.isDefault) ?? profiles[0])?.id ?? null)
 
   const writingControl = !inConversation ? (
     <button
@@ -441,8 +443,8 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
           <div className="flex-1 overflow-y-auto">
             {!isEligible ? (
               <div className="p-4 text-sm qt-text-secondary">
-                The Console wants for an engine. Establish a connection profile first,
-                then return to confer.
+                The Console wants for an engine that may use tools. Establish a connection
+                profile with tool use allowed, then return to confer.
               </div>
             ) : pastChats.length > 0 ? (
               <div className="p-3">

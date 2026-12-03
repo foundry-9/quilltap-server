@@ -98,6 +98,21 @@ export async function resolveConsoleConnectionProfile<Plan extends ConsoleTurnPl
 }
 
 /**
+ * Why a persona will not run on a connection profile, or null when it will.
+ * The one place that decides it: the engine asks before a turn, and a
+ * persona's routes ask before pinning a profile on a conversation.
+ */
+export function consoleProfileRefusal<Plan extends ConsoleTurnPlanBase>(
+  persona: Pick<ConsolePersona<Plan>, 'requiresTools' | 'label'>,
+  connectionProfile: Pick<ConnectionProfile, 'allowToolUse'>,
+): string | null {
+  if (persona.requiresTools && connectionProfile.allowToolUse === false) {
+    return `The ${persona.label} does its work with tools, and this connection profile has tool use switched off. Choose another profile, or allow tool use on this one.`
+  }
+  return null
+}
+
+/**
  * Send a message in a persona's console conversation and stream the reply.
  */
 export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
@@ -138,6 +153,15 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
         )
         if (!connectionProfile) {
           throw new Error('No connection profile available. Add a connection profile first.')
+        }
+        const refusal = consoleProfileRefusal(persona, connectionProfile)
+        if (refusal) {
+          logger.debug('Console turn refused: profile allows no tools', {
+            persona: persona.label,
+            chatId,
+            profileId: connectionProfile.id,
+          })
+          throw new Error(refusal)
         }
 
         await processConsoleResponse(persona, repos, chat, userId, connectionProfile, controller, encoder, userMessage.id)

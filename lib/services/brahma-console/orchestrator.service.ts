@@ -33,7 +33,8 @@ import { buildBrahmaSystemPrompt } from '@/lib/brahma-console/system-prompt-buil
 import { resolveConsoleContext, renderConsoleContextManifest } from '@/lib/brahma-console/writing-context'
 import { normalizeWritingOutput, WRITING_OUTPUT_KIND } from '@/lib/brahma-console/writing-output'
 import { BRAHMA_ATTACHMENT_FOLDER } from '@/lib/brahma-console/attachments'
-import { resolveConsoleConnectionProfile, runConsoleTurn } from '@/lib/services/console-engine/engine'
+import { findBrahmaToolProfile } from './inline-profile'
+import { consoleProfileRefusal, resolveConsoleConnectionProfile, runConsoleTurn } from '@/lib/services/console-engine/engine'
 import type { ConsolePersona, ConsoleTurnPlanBase } from '@/lib/services/console-engine/persona'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
 
@@ -89,6 +90,24 @@ export async function resolveBrahmaConnectionProfile(
   return resolveConsoleConnectionProfile(repos, userId, consoleConnectionProfileId, BRAHMA_CONSOLE_PERSONA)
 }
 
+/**
+ * The profile a Console conversation opens on when none is asked for: the
+ * user's default profile if it allows tools, else the first profile that
+ * does. With no tool-enabled profile at all it returns the default (or null),
+ * which `brahmaProfileRefusal` then refuses.
+ */
+export async function resolveBrahmaDefaultConnectionProfile(
+  repos: ReturnType<typeof getRepositories>,
+  userId: string
+): Promise<ConnectionProfile | null> {
+  return (await findBrahmaToolProfile(repos, userId)) ?? repos.connections.findDefault(userId)
+}
+
+/** Why the Console will not run on a profile, or null when it will. */
+export function brahmaProfileRefusal(connectionProfile: Pick<ConnectionProfile, 'allowToolUse'>): string | null {
+  return consoleProfileRefusal(BRAHMA_CONSOLE_PERSONA, connectionProfile)
+}
+
 /** Brahma, as the console engine runs him. */
 export const BRAHMA_CONSOLE_PERSONA: ConsolePersona<ConsoleTurnPlan> = {
   chatType: 'brahma',
@@ -96,7 +115,9 @@ export const BRAHMA_CONSOLE_PERSONA: ConsolePersona<ConsoleTurnPlan> = {
   surface: 'brahma-console',
   attachmentFolder: BRAHMA_ATTACHMENT_FOLDER,
 
-  defaultConnectionProfile: (repos, userId) => repos.connections.findDefault(userId),
+  // SQL, search and the web are what the Console is for: no tools, no Console.
+  requiresTools: true,
+  defaultConnectionProfile: resolveBrahmaDefaultConnectionProfile,
   // The turn budget is operator-set (Settings → Chat → Brahma Console).
   maxAgentTurns: resolveBrahmaMaxAgentTurns,
   planTurn: (chat) => {

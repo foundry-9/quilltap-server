@@ -32,6 +32,7 @@ import {
 } from '@/lib/brahma-console/attachments';
 import { validateChatFile } from '@/lib/chat-files-v2';
 import { getErrorMessage } from '@/lib/error-utils';
+import { brahmaProfileRefusal, resolveBrahmaDefaultConnectionProfile } from '@/lib/services/brahma-console/orchestrator.service';
 import { validateConsoleContextRefs } from './_shared';
 
 const logger = createServiceLogger('BrahmaConsoleRoute');
@@ -105,20 +106,26 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   if (contextProblem) return badRequest(contextProblem);
 
   // Resolve the starting connection profile: the one requested, else the
-  // user's default profile.
-  let profileId = validatedData.connectionProfileId ?? null;
-  if (profileId) {
-    const profile = await repos.connections.findById(profileId);
+  // user's default profile (or, if that allows no tools, the first that does).
+  // Either way it must allow tools — the Console is a tool loop.
+  let profile;
+  if (validatedData.connectionProfileId) {
+    profile = await repos.connections.findById(validatedData.connectionProfileId);
     if (!profile || profile.userId !== user.id) {
       return badRequest('Connection profile not found');
     }
   } else {
-    const defaultProfile = await repos.connections.findDefault(user.id);
-    if (!defaultProfile) {
+    profile = await resolveBrahmaDefaultConnectionProfile(repos, user.id);
+    if (!profile) {
       return badRequest('No connection profile available — establish one before opening the Console.');
     }
-    profileId = defaultProfile.id;
   }
+  const refusal = brahmaProfileRefusal(profile);
+  if (refusal) {
+    logger.debug('Brahma Console chat refused: profile allows no tools', { profileId: profile.id });
+    return badRequest(refusal);
+  }
+  const profileId = profile.id;
 
   const writing = validatedData.mode === 'writing';
   const chat = await repos.chats.create({

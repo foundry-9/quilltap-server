@@ -30,6 +30,7 @@ import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documen
 import { ensureDocument, writeDocument } from '@/lib/documents/core';
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers';
 import { getErrorMessage } from '@/lib/error-utils';
+import { brahmaProfileRefusal } from '@/lib/services/brahma-console/orchestrator.service';
 import { verifyBrahmaChat, validateConsoleContextRefs } from '../_shared';
 
 const logger = createServiceLogger('BrahmaConsoleItemRoute');
@@ -149,6 +150,11 @@ async function handleSetModel(
   const profile = await repos.connections.findById(connectionProfileId);
   if (!profile || profile.userId !== user.id) {
     return badRequest('Connection profile not found');
+  }
+  const refusal = brahmaProfileRefusal(profile);
+  if (refusal) {
+    logger.debug('Brahma Console model switch refused: profile allows no tools', { chatId: id, connectionProfileId });
+    return badRequest(refusal);
   }
 
   const updated = await repos.chats.update(id, {
