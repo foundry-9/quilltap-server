@@ -4,6 +4,12 @@
 
 ### 4.16-dev
 
+#### The embedding re-apply job runs in the main process
+
+- **Re-applying an embedding profile (Truncate to dimensions) now does its rewrite, backups and vacuum in the main process.** The job ran in the background worker, where it failed with "attempt to write a readonly database" or wrote the mount index through a connection of its own. The worker now asks the main process over host-RPC (`reapplyEmbeddingProfile`). Fixes #430
+- The rewrite walks each table 500 rows at a time and waits for any open transaction on the connection before each write, backup and vacuum. Two passes never overlap.
+- When the mount index is not open, `doc_mount_chunks` is skipped with a warning.
+
 #### The instance lock: kept through a lock, claimed exclusively
 
 - **Locking an instance no longer gives up the instance lock.** A locked Quilltap keeps `data/quilltap.lock` and its heartbeat, so a second copy cannot claim the data directory while the first waits for its passphrase. Only shutting down releases the lock. Fixes #422

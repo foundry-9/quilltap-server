@@ -167,6 +167,10 @@ export interface ChildShutdownAckMessage {
  *   - `applyConsolidation` — maintenance's consolidation writes
  *     (`applyConsolidationPlan`): the child plans and embeds, the parent
  *     re-reads and writes each cluster as deltas under admission's lock (A9)
+ *   - `reapplyEmbeddingProfile` — the `EMBEDDING_REAPPLY_PROFILE` job's
+ *     rewrite (`runEmbeddingProfileReapply`): the child sends a profile id, the
+ *     parent backs up, truncates the stored vectors on its own connections,
+ *     vacuums and drops the vector caches; counts come back (#430)
  *   - `editMemory` — a character's `edit_memory` call (`editMemoryOnHost`):
  *     the hand-edit chokepoint publishes realtime hints and invalidates the
  *     parent's archive cache, so it runs in the parent
@@ -199,6 +203,7 @@ export interface ChildHostRpcRequestMessage {
     | 'editMemory';
   args: unknown[];
 }
+    | 'reapplyEmbeddingProfile'
 
 /**
  * A span of chip-visible work started or ended inside the child. The parent

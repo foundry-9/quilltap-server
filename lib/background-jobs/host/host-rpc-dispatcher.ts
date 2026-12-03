@@ -34,6 +34,9 @@
  * `editMemory` is a character's `edit_memory` call from an autonomous room:
  * the hand-edit chokepoint (`updateMemory`) is parent-only.
  *
+ * `reapplyEmbeddingProfile` is the `EMBEDDING_REAPPLY_PROFILE` job's whole
+ * rewrite: every stored vector is truncated in place, with a backup before and
+ * a vacuum after, which only the writer's own connections may do (#430).
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
  * `QUILLTAP_JOB_CHILD` is unset, so there is no re-dispatch loop).
@@ -157,6 +160,10 @@ async function runMethod(
     default: {
       const exhaustive: never = method;
       throw new Error(`Unknown host-rpc method: ${String(exhaustive)}`);
+    }
+    case 'reapplyEmbeddingProfile': {
+      const { runEmbeddingProfileReapply } = await import('@/lib/embedding/reapply-profile');
+      return runEmbeddingProfileReapply(args[0] as Parameters<typeof runEmbeddingProfileReapply>[0]);
     }
   }
 }
