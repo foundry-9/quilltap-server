@@ -4,10 +4,22 @@
  * GET /api/v1/models - List available models
  * GET /api/v1/models?provider=openai - Filter models by provider
  * POST /api/v1/models - Fetch models from a specific provider
+ * POST /api/v1/models?action=server-state - What a provider's own server holds (llama.cpp router)
+ * POST /api/v1/models?action=load - Load a model into the server's memory
+ * POST /api/v1/models?action=unload - Unload a model (or pause its download)
+ * POST /api/v1/models?action=download - Ask the server to download a model
+ * POST /api/v1/models?action=remove - Delete a model from the server's cache
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createContextHandler } from '@/lib/api/middleware';
+import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
+import { dispatchAction } from '@/lib/api/middleware/actions';
+import {
+  describeModelServer,
+  providerManagesModels,
+  runModelManagementAction,
+  type ModelManagementAction,
+} from '@/lib/llm/model-management';
 import { logger } from '@/lib/logger';
 import {
   successResponse,
@@ -66,7 +78,21 @@ const getModelsSchema = z.object({
  * POST /api/v1/models
  * Fetch available models from a specific provider
  */
-export const POST = createContextHandler(async (req, { user, repos }) => {
+export const POST = createContextHandler((req: NextRequest, ctx: RequestContext) =>
+  dispatchAction(
+    req,
+    {
+      'server-state': () => handleServerState(req, ctx),
+      load: () => handleModelAction('load', req, ctx),
+      unload: () => handleModelAction('unload', req, ctx),
+      download: () => handleModelAction('download', req, ctx),
+      remove: () => handleModelAction('remove', req, ctx),
+    },
+    () => handleFetchModels(req, ctx)
+  )
+);
+
+async function handleFetchModels(req: NextRequest, { user, repos }: RequestContext) {
   const body = await req.json();
   const { provider, apiKeyId, baseUrl } = getModelsSchema.parse(body);
 
@@ -158,4 +184,89 @@ export const POST = createContextHandler(async (req, { user, repos }) => {
     modelsWithInfo,
     count: models.length,
   });
-});
+}
+
+// ============================================================================
+// Model management (a provider's own server: llama.cpp in router mode)
+// ============================================================================
+
+const modelServerSchema = z
+  .object({
+    provider: z.string().min(1, 'Provider is required'),
+    apiKeyId: z.string().nullable().optional(),
+    baseUrl: z.string().nullable().optional(),
+  })
+  .strict();
+
+const modelActionSchema = modelServerSchema
+  .extend({ model: z.string().trim().min(1, 'Model is required') })
+  .strict();
+
+type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | undefined };
+
+/**
+ * Check a model-management request names a provider that can manage models,
+ * and resolve the stored key it names. Returns the response to send when it
+ * cannot go ahead.
+ */
+async function resolveModelServer(
+  input: z.infer<typeof modelServerSchema>,
+  { user, repos }: RequestContext
+): Promise<ModelServerTarget | NextResponse> {
+  const provider = input.provider.toUpperCase();
+  if (!providerManagesModels(provider)) {
+    return badRequest(`${provider} does not manage models`);
+  }
+  const baseUrl = input.baseUrl || undefined;
+  if (requiresBaseUrl(provider) && !baseUrl) {
+    return badRequest(`Base URL is required for ${provider} provider`);
+  }
+  let apiKey = '';
+  if (input.apiKeyId) {
+    const keyRow = await repos.connections.findApiKeyByIdAndUserId(input.apiKeyId, user.id);
+    if (!keyRow) {
+      return notFound('API key not found');
+    }
+    apiKey = keyRow.key_value;
+  }
+  return { provider, apiKey, baseUrl };
+}
+
+/**
+ * POST /api/v1/models?action=server-state
+ * The models a provider's server holds and what each is doing. A server that
+ * cannot manage models answers `manageable: false` with the reason; a server
+ * that cannot be reached is a 400 carrying the provider's own sentence.
+ */
+async function handleServerState(req: NextRequest, ctx: RequestContext) {
+  const target = await resolveModelServer(modelServerSchema.parse(await req.json()), ctx);
+  if (target instanceof NextResponse) return target;
+  try {
+    const state = await describeModelServer(target.provider, target.apiKey, target.baseUrl);
+    return successResponse({ provider: target.provider, ...state });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn('[Models v1] Could not read model server state', { provider: target.provider, error: message });
+    return badRequest(message);
+  }
+}
+
+/**
+ * POST /api/v1/models?action=load|unload|download|remove
+ * Ask the provider's server to act on one model. A download returns as soon
+ * as the server accepts it; progress is read with `server-state`.
+ */
+async function handleModelAction(action: ModelManagementAction, req: NextRequest, ctx: RequestContext) {
+  const input = modelActionSchema.parse(await req.json());
+  const target = await resolveModelServer(input, ctx);
+  if (target instanceof NextResponse) return target;
+  try {
+    await runModelManagementAction(action, target.provider, target.apiKey, target.baseUrl, input.model);
+    logger.info('[Models v1] Model action accepted', { provider: target.provider, action, model: input.model });
+    return successResponse({ success: true, provider: target.provider, action, model: input.model });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn('[Models v1] Model action failed', { provider: target.provider, action, model: input.model, error: message });
+    return badRequest(message);
+  }
+}

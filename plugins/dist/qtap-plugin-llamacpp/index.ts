@@ -9,12 +9,14 @@
  * - Image attachments for models loaded with a vision projector
  * - The llama.cpp sampler set (Top K, Min P, DRY, XTC, Mirostat, …)
  * - Embeddings from a `llama-server` started with `--embeddings`
+ * - Model management for a router: download, load, unload and delete
  */
 
 import type { EmbeddingModelInfo, ProviderOptionsSchema, TextProviderPlugin } from './types';
 import { LlamaCppProvider, LLAMA_CPP_SUPPORTED_MIME_TYPES } from './provider';
 import { fetchLlamaCppModelCatalog } from './model-catalog';
 import { LlamaCppEmbeddingProvider } from './embedding-provider';
+import { modelManagement } from './model-management';
 import { DEFAULT_REQUEST_TIMEOUT_SECONDS } from './profile-options';
 import { LLAMA_CPP_DEFAULT_BASE_URL, normalizeBaseUrl } from './server-info';
 import {
@@ -279,6 +281,12 @@ const optionsSchema: ProviderOptionsSchema = {
  */
 export const plugin: TextProviderPlugin = {
   metadata,
+
+  /**
+   * Download, load, unload and delete models on a router. Its presence is
+   * what gives the connection-profile editor its Manage Models window.
+   */
+  modelManagement,
 
   icon: {
     viewBox: '0 0 24 24',

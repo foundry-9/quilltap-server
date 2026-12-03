@@ -4,6 +4,15 @@
 
 ### 4.16-dev
 
+#### llama.cpp model manager (plugin 1.2.0)
+
+- **Manage Models on a llama.cpp connection profile.** For a `llama-server` in router mode (started with no `-m`), a new window lists the server's models with their status and can download a model by Hugging Face name, pause and resume a download, load, unload and delete. Downloads run on the server and show a progress bar. **Use in Profile** sets the profile's model. A server started with one model says it has nothing to manage.
+- **API:** `POST /api/v1/models?action=server-state|load|unload|download|remove`, addressed by provider, base URL and an optional stored key id. `GET /api/v1/providers` gains `managesModels`.
+- **Open to third-party providers:** `@quilltap/plugin-types` 2.16.0 adds `modelManagement?: ProviderModelManager` to `TextProviderPlugin`, with `ModelServerState`, `ManagedModel` and `ManagedModelStatus`. Any provider plugin that sets it gets the same window. Documented in `PROVIDER_PLUGIN_DEVELOPMENT.md` ("Model Management (Optional)") and `LLM-PROVIDER-GUIDE.md`.
+- **One door:** new `lib/llm/model-management.ts` is the only host code that reads a plugin's `modelManagement`.
+- Plugin: `model-management.ts` uses the router's `/models`, `/models/load`, `/models/unload` and `/models/sse` routes; download progress is sampled from the event stream.
+- Help: `connection-profiles.md` gains "Download and manage models on a llama.cpp server".
+
 #### llama.cpp embeddings (plugin 1.1.0)
 
 - **llama.cpp is an embedding provider.** An embedding profile can point at a `llama-server` started with `--embeddings` (`/v1/embeddings`). `LLAMA_CPP` joins the embedding provider list in the schema, the export schema and the profile editor; the API key is optional and Base URL defaults to `http://localhost:9931`. **Fetch Installed Models** reads the server's model, and `?action=fetch-models` takes an optional `apiKeyId` so it works on a server that asks for a key.

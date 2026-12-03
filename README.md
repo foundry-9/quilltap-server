@@ -8,7 +8,7 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-4.16.0--dev.20-yellow.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-4.16.0--dev.21-yellow.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
@@ -188,7 +188,7 @@ Connect to any major AI provider — or several at once. Quilltap uses a three-m
 | **Z.AI** | GLM families. Reasoning, web search, CogView image generation. |
 | **NanoGPT** | Pay-as-you-go gateway to 600+ chat models, 200+ image models, and embeddings — one key for all three. |
 | **Ollama** | Local/offline models (Llama, Phi, Mistral, etc.). No API key needed. |
-| **llama.cpp** | Any GGUF model served by `llama-server`. Thinking, images, tool use, the full sampler set, embeddings. Fully local. |
+| **llama.cpp** | Any GGUF model served by `llama-server`. Thinking, images, tool use, the full sampler set, embeddings, and model downloads from inside Quilltap. Fully local. |
 | **OpenRouter** | 200+ models through a unified API with automatic pricing. |
 | **OpenAI-Compatible** | LM Studio, vLLM, Together AI, Groq, and any compatible endpoint. |
 

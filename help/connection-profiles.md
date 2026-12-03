@@ -408,7 +408,7 @@ Set **Base URL** to your server. A `llama-server` started without `--port` liste
 
 The **API Key** is optional. Leave it on "None — the endpoint needs no key" unless you started the server with `--api-key`. If you did, store the key first with **+ Add**, then **API key** on the llama.cpp card, then select it in the profile.
 
-Click **Fetch Models** to list what the server offers. A server started with one model lists that model. A server started with no model (llama.cpp calls this router mode) lists every model it can load, and loads the one a profile names when the profile is first used.
+Click **Fetch Models** to list what the server offers. A server started with one model lists that model. A server started with no model (llama.cpp calls this router mode) lists every model it can load, and loads the one a profile names when the profile is first used. For such a server, **Manage Models** downloads, loads, unloads and deletes models; see "Download and manage models on a llama.cpp server" below.
 
 llama.cpp profiles show these options:
 
@@ -427,6 +427,34 @@ Also on a llama.cpp profile:
 - The server keeps the part of a prompt it has already read, so a follow-up turn starts faster than the first one. Quilltap does not count that reused part toward token budgets.
 - Local models cost nothing per message, so Quilltap shows their cost as zero.
 - llama.cpp can also compute embeddings, from a second server started with `--embeddings`. See [Embedding Profiles](embedding-profiles.md).
+
+## Download and manage models on a llama.cpp server
+
+If you start `llama-server` with no model (no `-m`), it runs in what llama.cpp calls router mode. In that mode the server keeps its own collection of models, loads one into memory when a profile asks for it, and can download new ones. Quilltap can manage that collection for you.
+
+1. Start the server with no model, for example `llama-server --port 9931`.
+2. Open or create a llama.cpp connection profile and set **Base URL** to the server.
+3. Click **Manage Models**. A window opens that lists the models the server has.
+
+To download a model, type its Hugging Face name under **Send for a model** and click **Fetch It**. Hugging Face is a website where model makers publish models. The name has the form `user/model`, for example `ggml-org/gemma-3-4b-it-GGUF`. Add `:` and a size label to choose a particular size, as in `ggml-org/gemma-3-4b-it-GGUF:Q4_K_M`. The server does the downloading, so it continues if you close the window. Models are large, often several gigabytes, and a download can take a long time. A progress bar shows how far it has got.
+
+Each model shows what it is doing:
+
+- **Arriving**: downloading. **Pause** stops the download and keeps what has arrived.
+- **Paused**: a download that was stopped. **Resume** continues it.
+- **On the shelf**: downloaded but not in memory. **Load** puts it in memory now.
+- **Warming up**: being loaded into memory.
+- **In memory**: ready to answer. **Unload** frees the memory it uses.
+
+**Use in Profile** puts a model's name into the profile's **Model** field. **Delete** removes a model's files from the server after you confirm. To use it again you must download it again.
+
+You do not have to load a model by hand. By default the server loads a model the first time a profile uses it, and that first reply waits while the model loads. The line at the bottom of the window says how many models the server keeps in memory at once (four by default, set with `--models-max` when you start the server).
+
+If the window says the server was started with one model, the server is not in router mode and has nothing to manage. Restart it without `-m`.
+
+Quilltap has no list of models to browse. Find a model on huggingface.co (look for ones in GGUF format) and copy its name.
+
+A router lets anyone who can reach it download and load models. Keep it on your own computer, or start it with `--api-key` and store that key on the llama.cpp card.
 
 ## Provider options: OpenAI Compatible
 

@@ -126,11 +126,20 @@ export interface LlamaCppModelEntry {
 }
 
 async function getJson<T>(url: string, apiKey: string | undefined): Promise<T> {
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: buildHeaders(apiKey),
-    signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      headers: buildHeaders(apiKey),
+      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // A bare "fetch failed" tells the reader nothing about where to look.
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `No llama-server answered at ${new URL(url).origin} (${reason}). Check that it is running and that the port matches its --port.`
+    );
+  }
   if (!response.ok) {
     throw describeHttpError(response.status, await response.text());
   }

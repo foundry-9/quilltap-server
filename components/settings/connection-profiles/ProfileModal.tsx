@@ -16,6 +16,7 @@ import type {
   ProviderRequirements,
 } from './hooks/useProfileForm'
 import { ProviderOptionsPanel } from './ProviderOptionsPanel'
+import { ModelManagerModal } from './ModelManagerModal'
 import { AutoConfigureSources } from './AutoConfigureSources'
 import type { AutoConfigureResult } from '@/lib/services/auto-configure.service'
 import { normalizeProfileName, makeUniqueProfileName } from '@/lib/llm/connection-profile-names'
@@ -102,6 +103,7 @@ export function ProfileModal({
   // Auto-configure states
   const [autoConfigureMessage, setAutoConfigureMessage] = useState<string | null>(null)
   const [autoConfigureResult, setAutoConfigureResult] = useState<AutoConfigureResult | null>(null)
+  const [modelManagerOpen, setModelManagerOpen] = useState(false)
 
   // No state reset effect: the host keys the modal per opening, so it remounts fresh (#294)
 
@@ -659,7 +661,10 @@ export function ProfileModal({
                         name="baseUrl"
                         value={form.formData.baseUrl}
                         onChange={(e) => form.setField('baseUrl', e.target.value)}
-                        placeholder="http://localhost:11434"
+                        placeholder={
+                          activeProviderConfig?.configRequirements?.baseUrlDefault ??
+                          'http://localhost:11434'
+                        }
                         className="qt-input"
                       />
                     </div>
@@ -714,6 +719,18 @@ export function ProfileModal({
                 >
                   {operations.autoConfigureLoading ? 'Auto-Configuring...' : 'Auto-Configure'}
                 </button>
+
+                {/* Only for a provider whose own server keeps a cache of models (llama.cpp). */}
+                {activeProviderConfig?.managesModels && (
+                  <button
+                    type="button"
+                    onClick={() => setModelManagerOpen(true)}
+                    disabled={!form.formData.baseUrl}
+                    className="qt-button-secondary disabled:qt-bg-muted disabled:qt-text-secondary disabled:cursor-not-allowed"
+                  >
+                    Manage Models
+                  </button>
+                )}
               </div>
 
               {/* Status messages */}
@@ -1276,6 +1293,21 @@ export function ProfileModal({
               </div>
             )}
       </div>
+      {activeProviderConfig?.managesModels && (
+        <ModelManagerModal
+          isOpen={modelManagerOpen}
+          onClose={() => setModelManagerOpen(false)}
+          provider={form.formData.provider}
+          providerName={activeProviderConfig.displayName}
+          baseUrl={form.formData.baseUrl}
+          apiKeyId={form.formData.apiKeyId || null}
+          currentModel={form.formData.modelName}
+          onUseModel={(modelId) => {
+            form.setField('modelName', modelId)
+            setModelManagerOpen(false)
+          }}
+        />
+      )}
     </BaseModal>
   )
 }

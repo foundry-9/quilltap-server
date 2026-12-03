@@ -1078,6 +1078,87 @@ if (isLocalEmbeddingProvider(provider)) {
 
 ---
 
+## Model Management (Optional)
+
+Some providers are not a fixed catalogue but a server on the user's own machine that keeps a collection of models and can change it: download a model, load it into memory, unload it, delete it. If your provider's server can do that over its API, set `modelManagement` on your plugin. Quilltap then shows a **Manage Models** button in the connection-profile editor for your provider. It opens a window that lists the server's models with their status and offers the actions each one allows.
+
+Leave it out for a hosted provider, or for any server whose models are fixed. Requires `@quilltap/plugin-types` 2.16.0 or later. An older Quilltap ignores the field, so a plugin that sets it still loads there.
+
+### The interface
+
+```typescript
+import type { ProviderModelManager, ModelServerState } from '@quilltap/plugin-types';
+
+export interface ProviderModelManager {
+  describe(apiKey: string, baseUrl?: string): Promise<ModelServerState>;
+  load(apiKey: string, baseUrl: string | undefined, model: string): Promise<void>;
+  unload(apiKey: string, baseUrl: string | undefined, model: string): Promise<void>;
+  download(apiKey: string, baseUrl: string | undefined, model: string): Promise<void>;
+  remove(apiKey: string, baseUrl: string | undefined, model: string): Promise<void>;
+}
+```
+
+Every method gets the API key of the profile the window was opened from (`''` when it has none) and its base URL. Quilltap rewrites a `localhost` base URL for Docker before it calls you, as it does for chat.
+
+### What `describe` returns
+
+```typescript
+const state: ModelServerState = {
+  manageable: true,
+  maxLoaded: 4,        // how many models the server keeps in memory; 0 = no limit
+  autoload: true,      // the server loads a model itself when a request names it
+  models: [
+    {
+      id: 'vendor/model:Q4_K_M',  // what a profile's Model field holds
+      status: 'downloading',
+      canRemove: true,
+      contextLength: 32768,
+      download: { doneBytes: 8_556_809, totalBytes: 291_543_744 },
+    },
+  ],
+};
+```
+
+| `status` | Meaning | What Quilltap offers |
+|---|---|---|
+| `downloading` | Being fetched | **Pause** (calls `unload`) and a progress bar |
+| `incomplete` | A paused or interrupted download | **Resume** (calls `download` with the same id), **Delete** |
+| `unloaded` | On disk, not in memory | **Load**, **Use in Profile**, **Delete** |
+| `loading` | On its way into memory | **Use in Profile** |
+| `loaded` | In memory and ready | **Unload**, **Use in Profile**, **Delete** |
+| `sleeping` | Loaded but idle | The same as `loaded` |
+| `unknown` | Anything you cannot place | **Use in Profile**, **Delete** |
+
+**Delete** is offered only where `canRemove` is true.
+
+### Rules worth knowing
+
+- **`describe` is polled.** Quilltap calls it when the window opens and then every second or two while anything is downloading or loading. Keep it well under a second in the common case.
+- **`download` must not wait for the download.** Resolve as soon as the server has accepted the request. The download runs on the server; report its progress through `describe`. Set `download` on a model only when you know both byte counts, and Quilltap shows a moving bar without figures otherwise.
+- **Validate the name in `download`.** `model` is whatever the user typed. Throw an `Error` that says what form the name must take.
+- **A server that cannot manage models is not an error.** If your plugin supports management but this particular server does not (it was started in a fixed, single-model mode, say), return `{ manageable: false, reason: '…', models: [] }` from `describe`. Put the remedy in `reason`; the user sees it as written.
+- **Throw sentences, not status codes.** An error from any method is shown to the user as its `message`. "No server answered at http://localhost:9931" is useful; "fetch failed" is not.
+- **Implement all five methods.** If your server cannot do one of them, throw a clear `Error` from it, and report `canRemove: false` for models it cannot delete.
+
+### Adding it to the plugin
+
+```typescript
+import type { TextProviderPlugin } from '@quilltap/plugin-types';
+import { modelManagement } from './model-management';
+
+export const plugin: TextProviderPlugin = {
+  metadata,
+  config,
+  capabilities,
+  // …
+  modelManagement,
+};
+```
+
+`qtap-plugin-llamacpp` (`model-management.ts`) is the reference implementation: a `llama-server` in router mode, with download progress read from the server's event stream.
+
+---
+
 ## Tool Formatting (If Not OpenAI-Compatible)
 
 If your provider uses a different tool format than OpenAI, implement `formatTools` and `parseToolCalls`:

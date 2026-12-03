@@ -13,6 +13,7 @@ Connects Quilltap to [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama
 - **The llama.cpp sampler set**: Top K, Min P, DRY, XTC, Typical P, Top N Sigma, Mirostat
 - **Optional API key** for a server started with `--api-key`
 - **Embeddings** from a second server started with `--embeddings`
+- **Model management** on a router: download from Hugging Face, load, unload and delete
 
 
 ## Setup
@@ -39,6 +40,12 @@ Connects Quilltap to [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama
 | `dry_multiplier`, `xtc_probability`, `xtc_threshold`, `typical_p`, `top_n_sigma`, `mirostat` | same key | Sent only when set |
 
 Keys with no field in the editor can be set by hand in the profile's parameters: `chat_template_kwargs`, `repeat_last_n`, `dry_base`, `dry_allowed_length`, `dry_penalty_last_n`, `dynatemp_range`, `dynatemp_exponent`, `mirostat_tau`, `mirostat_eta`, `cache_prompt`, `id_slot`. Anything else is dropped.
+
+## Model management
+
+A `llama-server` started with no `-m` runs as a router: it keeps a cache of models and loads them on demand. For such a server the profile editor's **Manage Models** button lists the cache and can download a model by its Hugging Face name (`user/model` or `user/model:quant`), load it, unload it, pause and resume a download, and delete it.
+
+The plugin implements `ProviderModelManager` from `@quilltap/plugin-types` (`describe`, `load`, `unload`, `download`, `remove`) and sets it as `plugin.modelManagement`. It uses the router's `/models`, `/models/load`, `/models/unload` and `/models/sse` routes. A server started with one model reports that it has nothing to manage.
 
 ## Embeddings
 

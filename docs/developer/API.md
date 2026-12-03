@@ -1442,6 +1442,46 @@ second to seed `multiCharacterPrefill` the way the server would.
 
 ---
 
+#### `POST /api/v1/models?action=server-state`
+
+What a provider's own server holds in its model cache. Only for a provider whose plugin manages models
+(llama.cpp in router mode; `managesModels` in `GET /api/v1/providers`); any other provider is a 400.
+
+**Request Body**: `{ "provider": "LLAMA_CPP", "baseUrl": "http://localhost:9931", "apiKeyId": "key-uuid" }`
+(`apiKeyId` optional; an id that matches no key is a 404).
+
+**Response**: `200 OK`
+
+```json
+{
+  "provider": "LLAMA_CPP",
+  "manageable": true,
+  "maxLoaded": 4,
+  "autoload": true,
+  "models": [
+    {
+      "id": "ggml-org/gemma-3-270m-GGUF:Q8_0",
+      "status": "downloading",
+      "canRemove": true,
+      "contextLength": 32768,
+      "download": { "doneBytes": 8556809, "totalBytes": 291543744 }
+    }
+  ]
+}
+```
+
+`status` is one of `downloading`, `incomplete` (a paused download), `unloaded`, `loading`, `loaded`,
+`sleeping`, `unknown`. A server that cannot manage models answers `manageable: false` with a `reason` and
+no models. A server that cannot be reached is a 400 carrying the provider's message.
+
+#### `POST /api/v1/models?action=load|unload|download|remove`
+
+Ask the provider's server to act on one model. The body is the `server-state` body plus `"model"`. `download`
+takes a Hugging Face name (`user/model` or `user/model:quant`) and returns as soon as the server accepts
+it; read progress with `server-state`. `unload` on a downloading model pauses it, and `download` on an
+`incomplete` one resumes it. Success is `{ "success": true, "provider", "action", "model" }`; a refusal from
+the server is a 400 carrying its message.
+
 ### Model Classes
 
 #### `GET /api/v1/model-classes`

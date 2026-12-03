@@ -12,6 +12,7 @@ import {
   successResponse,
 } from '@/lib/api/responses';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { providerManagesModels } from '@/lib/llm/model-management';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
 
 // ============================================================================
@@ -55,6 +56,9 @@ export const GET = createContextHandler(async (req, context) => {
         // prefill default (bug 85). Declarative precisely so it can cross the
         // wire — the browser cannot call a server-side plugin.
         thinkingTurnRule: plugin.thinkingTurnRule ?? null,
+        // Whether the provider's own server can be asked to download, load,
+        // unload and delete models (`lib/llm/model-management.ts`).
+        managesModels: providerManagesModels(plugin.metadata.providerName),
       };
     });
 

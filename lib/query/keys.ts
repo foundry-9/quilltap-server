@@ -251,6 +251,13 @@ export const queryKeys = {
   },
   providers: {
     all: ['providers'] as const,
+    /**
+     * What one provider server holds in its model cache
+     * (`POST /api/v1/models?action=server-state`): a server is its provider,
+     * its address and the stored key it is reached with.
+     */
+    modelServer: (provider: string, baseUrl: string, apiKeyId: string | null) =>
+      ['providers', 'model-server', provider, baseUrl, apiKeyId] as const,
   },
   projects: {
     all: ['projects'] as const,

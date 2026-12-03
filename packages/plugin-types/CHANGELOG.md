@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.16.0] - 2026-12-03
+
+### Added
+
+- **Model management** — for a provider whose own server keeps a collection of models and can change it over its API (a local runtime such as llama.cpp in router mode).
+  - `modelManagement?: ProviderModelManager` on `TextProviderPlugin`. A plugin that sets it gets a **Manage Models** window in Quilltap's connection-profile editor: the list of models with their status, download with a progress bar, pause and resume, load, unload and delete.
+  - `ProviderModelManager` (`describe`, `load`, `unload`, `download`, `remove`), `ModelServerState`, `ManagedModel` and `ManagedModelStatus`.
+- The field is optional, so every existing plugin keeps working, and a plugin that sets it still loads under an older Quilltap, which ignores it.
+
 ## [2.15.0] - 2026-12-03
 
 ### Added

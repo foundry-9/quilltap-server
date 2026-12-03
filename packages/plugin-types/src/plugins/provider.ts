@@ -12,6 +12,7 @@ import type {
   ProviderOptionsSchema,
   ProviderOptionsSchemaContext,
 } from './provider-options';
+import type { ProviderModelManager } from './model-management';
 
 /**
  * SVG icon data that can be provided by plugins without React dependency
@@ -726,6 +727,19 @@ export interface TextProviderPlugin {
    * Falls back to 8192 if not specified
    */
   defaultContextWindow?: number;
+
+  /**
+   * Download, load, unload and delete models on the provider's own server
+   * (optional).
+   *
+   * For a local runtime that keeps a collection of models and can change it
+   * over its API. When present, the connection-profile editor shows a
+   * **Manage Models** window for this provider. Omit it for a hosted provider
+   * or any server whose models are fixed.
+   *
+   * @see ProviderModelManager
+   */
+  modelManagement?: ProviderModelManager;
 
   /**
    * How to tell whether a profile on this provider will run a thinking turn

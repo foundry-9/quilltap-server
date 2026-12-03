@@ -103,7 +103,7 @@ function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = 
     const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
     return entries ? ` ${entries}` : "";
   };
-  const logger5 = {
+  const logger6 = {
     debug: (message, context) => {
       if (shouldLog("debug")) {
         console.debug(`[${prefix}] ${message}${formatContext(context)}`);
@@ -135,7 +135,7 @@ ${error.stack || error.message}` : ""
       });
     }
   };
-  return logger5;
+  return logger6;
 }
 function createPluginLogger(pluginName, minLevel = "debug") {
   const coreFactory = getCoreLoggerFactory();
@@ -347,11 +347,19 @@ function describeHttpError(status, bodyText) {
   return new Error(`llama.cpp API error: ${status} ${detail}`);
 }
 async function getJson(url, apiKey) {
-  const response = await fetch(url, {
-    method: "GET",
-    headers: buildHeaders(apiKey),
-    signal: AbortSignal.timeout(METADATA_TIMEOUT_MS)
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      headers: buildHeaders(apiKey),
+      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS)
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `No llama-server answered at ${new URL(url).origin} (${reason}). Check that it is running and that the port matches its --port.`
+    );
+  }
   if (!response.ok) {
     throw describeHttpError(response.status, await response.text());
   }
@@ -964,6 +972,187 @@ var LlamaCppEmbeddingProvider = class {
   }
 };
 
+// model-management.ts
+var logger4 = createPluginLogger("qtap-plugin-llamacpp");
+var MANAGEMENT_TIMEOUT_MS = 3e4;
+var PROGRESS_SAMPLE_MS = 1200;
+var KNOWN_STATUSES = ["downloading", "incomplete", "unloaded", "loading", "loaded", "sleeping"];
+var HF_MODEL_NAME = /^[\w.-]+\/[\w.-]+(:[\w.-]+)?$/;
+var SINGLE_MODEL_REASON = "This llama-server was started with one model, so it has nothing to manage. Start llama-server with no -m (router mode) to download, load and unload models from here.";
+function positive2(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
+}
+function toManagedModel(entry) {
+  if (!entry.id) return null;
+  const raw = entry.status?.value;
+  const status = KNOWN_STATUSES.includes(raw ?? "") ? raw : "unknown";
+  const inputs = entry.architecture?.input_modalities;
+  const model = {
+    id: entry.id,
+    status,
+    canRemove: entry.can_remove === true
+  };
+  const contextLength = positive2(entry.context_length);
+  if (contextLength) model.contextLength = contextLength;
+  const sizeBytes = positive2(entry.meta?.size);
+  if (sizeBytes) model.sizeBytes = sizeBytes;
+  if (Array.isArray(inputs)) model.supportsImages = inputs.includes("image");
+  return model;
+}
+function sumDownloadProgress(progress) {
+  if (!progress || typeof progress !== "object") return null;
+  let doneBytes = 0;
+  let totalBytes = 0;
+  for (const file of Object.values(progress)) {
+    if (!file || typeof file !== "object") continue;
+    const { done, total } = file;
+    if (typeof done === "number" && done > 0) doneBytes += done;
+    if (typeof total === "number" && total > 0) totalBytes += total;
+  }
+  return totalBytes > 0 ? { doneBytes, totalBytes } : null;
+}
+async function sampleDownloadProgress(baseUrl, apiKey, modelIds, sampleMs = PROGRESS_SAMPLE_MS) {
+  const heard = /* @__PURE__ */ new Map();
+  if (modelIds.length === 0) return heard;
+  const wanted = new Set(modelIds);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), sampleMs);
+  try {
+    const response = await fetch(`${baseUrl}/models/sse`, {
+      headers: buildHeaders(apiKey),
+      signal: controller.signal
+    });
+    const reader = response.ok ? response.body?.getReader() : void 0;
+    if (!reader) return heard;
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (heard.size < wanted.size) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        let event;
+        try {
+          event = JSON.parse(line.slice(5).trim());
+        } catch {
+          continue;
+        }
+        if (event.event !== "download_progress" || !event.model || !wanted.has(event.model)) continue;
+        const progress = sumDownloadProgress(event.data?.progress);
+        if (progress) heard.set(event.model, progress);
+      }
+    }
+  } catch {
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+  return heard;
+}
+async function send(method, url, apiKey, body) {
+  const response = await fetch(url, {
+    method,
+    headers: buildHeaders(apiKey, body !== void 0),
+    ...body !== void 0 ? { body: JSON.stringify(body) } : {},
+    signal: AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS)
+  });
+  if (!response.ok) {
+    throw describeHttpError(response.status, await response.text());
+  }
+  return response.json().catch(() => null);
+}
+async function requireRouter(baseUrl, apiKey) {
+  const props = await fetchProps(baseUrl, apiKey);
+  if (props.role !== "router") {
+    throw new Error(SINGLE_MODEL_REASON);
+  }
+  return props;
+}
+function requireModelName(model) {
+  const name = typeof model === "string" ? model.trim() : "";
+  if (!name) throw new Error("A model name is required.");
+  return name;
+}
+var modelManagement = {
+  /**
+   * What the server holds and what each model is doing. A single-model server
+   * answers `manageable: false` with the reason, rather than an error — the
+   * address is right, there is simply nothing here to manage.
+   */
+  async describe(apiKey, baseUrl) {
+    const url = normalizeBaseUrl(baseUrl);
+    const props = await fetchProps(url, apiKey);
+    if (props.role !== "router") {
+      logger4.debug("llama.cpp server is not a router; nothing to manage", { context: "modelManagement.describe", baseUrl: url });
+      return { manageable: false, reason: SINGLE_MODEL_REASON, models: [] };
+    }
+    const listing = await send("GET", `${url}/models`, apiKey);
+    const models = (Array.isArray(listing?.data) ? listing.data : []).map(toManagedModel).filter((m) => m !== null);
+    const downloading = models.filter((m) => m.status === "downloading");
+    const progress = await sampleDownloadProgress(url, apiKey, downloading.map((m) => m.id));
+    for (const model of downloading) {
+      const heard = progress.get(model.id);
+      if (heard) model.download = heard;
+    }
+    logger4.debug("Read llama.cpp router models", {
+      context: "modelManagement.describe",
+      baseUrl: url,
+      count: models.length,
+      downloading: downloading.length,
+      maxLoaded: props.max_instances
+    });
+    return {
+      manageable: true,
+      maxLoaded: typeof props.max_instances === "number" ? props.max_instances : void 0,
+      autoload: typeof props.models_autoload === "boolean" ? props.models_autoload : void 0,
+      models
+    };
+  },
+  async load(apiKey, baseUrl, model) {
+    const url = normalizeBaseUrl(baseUrl);
+    const name = requireModelName(model);
+    await requireRouter(url, apiKey);
+    logger4.info("Loading llama.cpp model", { context: "modelManagement.load", baseUrl: url, model: name });
+    await send("POST", `${url}/models/load`, apiKey, { model: name });
+  },
+  /** Unload a model from memory. On a model that is downloading, this pauses the download. */
+  async unload(apiKey, baseUrl, model) {
+    const url = normalizeBaseUrl(baseUrl);
+    const name = requireModelName(model);
+    await requireRouter(url, apiKey);
+    logger4.info("Unloading llama.cpp model", { context: "modelManagement.unload", baseUrl: url, model: name });
+    await send("POST", `${url}/models/unload`, apiKey, { model: name });
+  },
+  /**
+   * Ask the server to fetch a model from Hugging Face. Returns once the server
+   * has accepted the request; the download itself runs on the server, and its
+   * progress shows up in `describe`. Asking again for a paused download
+   * resumes it.
+   */
+  async download(apiKey, baseUrl, model) {
+    const url = normalizeBaseUrl(baseUrl);
+    const name = requireModelName(model);
+    if (!HF_MODEL_NAME.test(name)) {
+      throw new Error(
+        `"${name}" is not a Hugging Face model name. Use the form user/model, or user/model:quant to pick a size \u2014 for example ggml-org/gemma-3-4b-it-GGUF:Q4_K_M.`
+      );
+    }
+    await requireRouter(url, apiKey);
+    logger4.info("Asking llama.cpp to download a model", { context: "modelManagement.download", baseUrl: url, model: name });
+    await send("POST", `${url}/models`, apiKey, { model: name });
+  },
+  async remove(apiKey, baseUrl, model) {
+    const url = normalizeBaseUrl(baseUrl);
+    const name = requireModelName(model);
+    await requireRouter(url, apiKey);
+    logger4.info("Deleting llama.cpp model", { context: "modelManagement.remove", baseUrl: url, model: name });
+    await send("DELETE", `${url}/models?model=${encodeURIComponent(name)}`, apiKey);
+  }
+};
+
 // node_modules/@quilltap/plugin-utils/dist/tools/index.mjs
 var TOOL_NAME_ALIASES = {
   // Direct mappings
@@ -1290,7 +1479,7 @@ function stripAllXMLToolMarkers(response) {
 }
 
 // index.ts
-var logger4 = createPluginLogger("qtap-plugin-llamacpp");
+var logger5 = createPluginLogger("qtap-plugin-llamacpp");
 var metadata = {
   providerName: "LLAMA_CPP",
   displayName: "llama.cpp",
@@ -1476,6 +1665,11 @@ var optionsSchema = {
 };
 var plugin = {
   metadata,
+  /**
+   * Download, load, unload and delete models on a router. Its presence is
+   * what gives the connection-profile editor its Manage Models window.
+   */
+  modelManagement,
   icon: {
     viewBox: "0 0 24 24",
     paths: [
@@ -1542,7 +1736,7 @@ var plugin = {
    */
   getModelCatalog: async (apiKey, baseUrl) => {
     const url = normalizeBaseUrl(baseUrl);
-    logger4.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
+    logger5.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
     return fetchLlamaCppModelCatalog(url, apiKey);
   },
   /**
@@ -1560,7 +1754,7 @@ var plugin = {
     const formattedTools = [];
     for (const tool of tools) {
       if (!("function" in tool)) {
-        logger4.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
+        logger5.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
         continue;
       }
       formattedTools.push(tool);
@@ -1574,7 +1768,7 @@ var plugin = {
     try {
       return parseOpenAIToolCalls(response);
     } catch (error) {
-      logger4.error(
+      logger5.error(
         "Error parsing tool calls from llama.cpp response",
         { context: "plugin.parseToolCalls" },
         error instanceof Error ? error : void 0
@@ -1597,7 +1791,7 @@ var plugin = {
     try {
       return parseAllXMLAsToolCalls(text);
     } catch (error) {
-      logger4.error(
+      logger5.error(
         "Error parsing text tool calls",
         { context: "llamacpp.parseTextToolCalls" },
         error instanceof Error ? error : void 0

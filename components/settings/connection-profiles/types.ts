@@ -71,6 +71,12 @@ export interface ProviderConfig {
    * box the way the server would (bug 85). Null when the plugin declares none.
    */
   thinkingTurnRule?: ThinkingTurnRule | null
+  /**
+   * Whether the provider's own server can be asked to download, load, unload
+   * and delete models (llama.cpp in router mode). Shows the profile editor's
+   * Manage Models button.
+   */
+  managesModels?: boolean
 }
 
 export interface ConnectionProfile extends ProfileUsageCounters {
