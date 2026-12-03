@@ -358,9 +358,9 @@ export const plugin: TextProviderPlugin = {
     }
   },
 
-  getModelCatalog: async (apiKey: string, _baseUrl?: string) => {
+  getModelCatalog: async (apiKey: string, baseUrl?: string) => {
     logger.debug('Fetching NanoGPT model catalog', { context: 'plugin.getModelCatalog' });
-    const catalog = await fetchNanoGPTModelCatalog(apiKey);
+    const catalog = await fetchNanoGPTModelCatalog(apiKey, baseUrl);
     logger.debug('NanoGPT model catalog ready', {
       context: 'plugin.getModelCatalog',
       count: catalog.length,

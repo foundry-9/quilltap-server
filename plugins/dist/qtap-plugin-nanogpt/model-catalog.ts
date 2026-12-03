@@ -13,7 +13,7 @@
 
 import type { ModelInfo } from '@quilltap/plugin-types';
 import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import { NANOGPT_BASE_URL } from './models';
+import { NANOGPT_CHECK_TIMEOUT_MS, nanogptUrl } from './models';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
@@ -78,13 +78,18 @@ export function mapNanoGPTEntry(entry: NanoGPTTextModelEntry): ModelInfo {
 /**
  * Fetch NanoGPT's detailed text-model catalog. The key is optional for this
  * endpoint (it only adds user-specific pricing), but is sent when present.
- * Throws on a network or HTTP failure.
+ * Throws on a network or HTTP failure, or when NanoGPT does not answer within
+ * NANOGPT_CHECK_TIMEOUT_MS. A profile's Base URL, when it names one, replaces
+ * the gateway root.
  */
-export async function fetchNanoGPTModelCatalog(apiKey: string): Promise<ModelInfo[]> {
+export async function fetchNanoGPTModelCatalog(apiKey: string, baseUrl?: string): Promise<ModelInfo[]> {
   const headers: Record<string, string> = { 'User-Agent': getQuilltapUserAgent() };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  const response = await fetch(`${NANOGPT_BASE_URL}/models?detailed=true`, { headers });
+  const response = await fetch(nanogptUrl('/models?detailed=true', baseUrl), {
+    headers,
+    signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(`NanoGPT model catalog request failed: HTTP ${response.status}`);
   }

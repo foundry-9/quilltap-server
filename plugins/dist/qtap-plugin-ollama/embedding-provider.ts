@@ -17,6 +17,7 @@
 
 import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
 import type { EmbeddingProvider, EmbeddingResult, EmbeddingOptions } from './types';
+import { OLLAMA_METADATA_TIMEOUT_MS } from './profile-options';
 
 const logger = createPluginLogger('qtap-plugin-ollama');
 
@@ -243,6 +244,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
           'User-Agent': getQuilltapUserAgent(),
         },
         body: JSON.stringify({ model }),
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -335,6 +337,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -367,6 +370,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
       return response.ok;
     } catch {

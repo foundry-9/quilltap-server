@@ -9,6 +9,7 @@ import type { TextProvider, LLMParams, LLMResponse, StreamChunk } from './types'
 import { buildRequestAbortSignal, collapseLeadingSystemMessages, createPluginLogger, getQuilltapUserAgent, resolveRequestTimeoutMs } from '@quilltap/plugin-utils';
 import { ThinkTagStreamParser, extractThinkBlocks } from './think-parser';
 import {
+  OLLAMA_METADATA_TIMEOUT_MS,
   applyOllamaProfileParameters,
   resolveProfileTimeoutMs,
   resolveThinkSetting,
@@ -521,6 +522,7 @@ export class OllamaProvider implements TextProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
       const isValid = response.ok;
       return isValid;
@@ -537,6 +539,7 @@ export class OllamaProvider implements TextProvider {
         headers: {
           'User-Agent': getQuilltapUserAgent(),
         },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS),
       });
 
       if (!response.ok) {

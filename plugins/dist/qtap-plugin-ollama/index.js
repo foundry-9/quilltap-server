@@ -365,6 +365,7 @@ function applyOllamaProfileParameters(body, params) {
     (key, value) => normalizeTopLevel(key, value)
   );
 }
+var OLLAMA_METADATA_TIMEOUT_MS = 15e3;
 
 // provider.ts
 var logger = createPluginLogger("qtap-plugin-ollama");
@@ -739,7 +740,8 @@ var OllamaProvider = class {
         method: "GET",
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       const isValid = response.ok;
       return isValid;
@@ -754,7 +756,8 @@ var OllamaProvider = class {
         method: "GET",
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       if (!response.ok) {
         logger.error("Failed to fetch Ollama models", { context: "OllamaProvider.getAvailableModels", status: response.status });
@@ -784,7 +787,8 @@ async function showModel(baseUrl, name) {
   const response = await fetch(`${baseUrl}/api/show`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": getQuilltapUserAgent() },
-    body: JSON.stringify({ model: name })
+    body: JSON.stringify({ model: name }),
+    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
   });
   if (!response.ok) {
     throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
@@ -806,7 +810,8 @@ async function showModel(baseUrl, name) {
 async function fetchOllamaModelCatalog(baseUrl) {
   const tagsResponse = await fetch(`${baseUrl}/api/tags`, {
     method: "GET",
-    headers: { "User-Agent": getQuilltapUserAgent() }
+    headers: { "User-Agent": getQuilltapUserAgent() },
+    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
   });
   if (!tagsResponse.ok) {
     logger2.error("Ollama model catalog listing failed", { context: "getModelCatalog", baseUrl, status: tagsResponse.status });
@@ -989,7 +994,8 @@ var OllamaEmbeddingProvider = class {
           "Content-Type": "application/json",
           "User-Agent": getQuilltapUserAgent()
         },
-        body: JSON.stringify({ model })
+        body: JSON.stringify({ model }),
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       if (!response.ok) {
         logger3.warn("Ollama /api/show failed; using fallback num_ctx", {
@@ -1065,7 +1071,8 @@ var OllamaEmbeddingProvider = class {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       if (!response.ok) {
         return [];
@@ -1091,7 +1098,8 @@ var OllamaEmbeddingProvider = class {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       return response.ok;
     } catch {

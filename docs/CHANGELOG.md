@@ -4,6 +4,12 @@
 
 ### 4.16-dev
 
+#### Ollama and NanoGPT metadata requests time out
+
+- **Ollama's connection check, model list and context-length lookup, and NanoGPT's model catalog fetch, give up after 15 seconds** instead of hanging when the server accepts the connection and then stops answering. Failures answer as before (false, an empty list, the default context length, or a rejected catalog fetch). Fixes #432
+- NanoGPT's model catalog fetch honors a profile's Base URL.
+- Plugins: `qtap-plugin-ollama` 1.0.66, `qtap-plugin-nanogpt` 1.2.29.
+
 #### Locking stops the background worker; store path checks
 
 - **Locking an instance stops the background worker until it is unlocked.** The worker was left running through a lock. Running tasks now get up to four seconds to finish; one that does not is returned to the queue and retried after the unlock. The lock request answers once the worker has exited, and nothing starts the worker again before the unlock (`suspendProcessor` / `resumeProcessor` in `processor-host.ts`).

@@ -580,10 +580,13 @@ function mapNanoGPTEntry(entry) {
     pricing: mapPricing(entry.pricing)
   };
 }
-async function fetchNanoGPTModelCatalog(apiKey) {
+async function fetchNanoGPTModelCatalog(apiKey, baseUrl) {
   const headers = { "User-Agent": getQuilltapUserAgent() };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await fetch(`${NANOGPT_BASE_URL}/models?detailed=true`, { headers });
+  const response = await fetch(nanogptUrl("/models?detailed=true", baseUrl), {
+    headers,
+    signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS)
+  });
   if (!response.ok) {
     throw new Error(`NanoGPT model catalog request failed: HTTP ${response.status}`);
   }
@@ -27633,9 +27636,9 @@ var plugin = {
       return [...STATIC_MODEL_IDS].sort();
     }
   },
-  getModelCatalog: async (apiKey, _baseUrl) => {
+  getModelCatalog: async (apiKey, baseUrl) => {
     logger8.debug("Fetching NanoGPT model catalog", { context: "plugin.getModelCatalog" });
-    const catalog = await fetchNanoGPTModelCatalog(apiKey);
+    const catalog = await fetchNanoGPTModelCatalog(apiKey, baseUrl);
     logger8.debug("NanoGPT model catalog ready", {
       context: "plugin.getModelCatalog",
       count: catalog.length

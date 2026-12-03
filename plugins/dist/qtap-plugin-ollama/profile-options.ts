@@ -177,3 +177,11 @@ export function applyOllamaProfileParameters(
     normalizeTopLevel(key, value)
   );
 }
+
+/**
+ * How long a metadata request (connection check, model list, /api/show) may
+ * take. A server that accepts the connection and then goes quiet would
+ * otherwise leave the profile editor waiting forever. Chat and embedding
+ * requests have their own, longer, profile-set budget.
+ */
+export const OLLAMA_METADATA_TIMEOUT_MS = 15_000;
