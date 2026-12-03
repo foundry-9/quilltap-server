@@ -63,6 +63,7 @@ const PROVIDER_DEFAULTS: Record<string, { color: string; abbrev: string }> = {
   ETERNAL_AI: { color: 'qt-text-primary', abbrev: 'EAI' },
   ANTHROPIC: { color: 'qt-text-warning', abbrev: 'ANT' },
   OLLAMA: { color: 'qt-text-secondary', abbrev: 'OLL' },
+  LLAMA_CPP: { color: 'qt-text-secondary', abbrev: 'LCP' },
   OPENAI_COMPATIBLE: { color: 'qt-text-secondary', abbrev: 'OAC' },
 }
 
@@ -222,6 +223,7 @@ const PROVIDER_BADGES: Record<string, { bg: string; text: string; label: string 
   ETERNAL_AI: { bg: 'qt-bg-primary/10', text: 'qt-text-brand', label: 'Eternal AI' },
   ANTHROPIC: { bg: 'qt-bg-warning/10', text: 'qt-text-warning', label: 'Anthropic' },
   OLLAMA: { bg: 'qt-bg-muted', text: 'qt-text-secondary', label: 'Ollama' },
+  LLAMA_CPP: { bg: 'qt-bg-muted', text: 'qt-text-secondary', label: 'llama.cpp' },
   OPENAI_COMPATIBLE: { bg: 'qt-bg-muted', text: 'qt-text-secondary', label: 'OpenAI Compatible' },
 }
 

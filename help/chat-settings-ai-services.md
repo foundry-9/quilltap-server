@@ -18,15 +18,15 @@ Some work does not need your best model: writing chat titles, extracting memorie
 
 The **Cheap LLM Settings** card is in the **Connections** group. Its **Strategy** options are:
 
-- **User Defined**: use the profile you pick in **Select Cheap LLM Profile**. If you leave that empty, Quilltap uses a profile you have marked **Cheap** (a local Ollama profile first), then falls back as described below.
+- **User Defined**: use the profile you pick in **Select Cheap LLM Profile**. If you leave that empty, Quilltap uses a profile you have marked **Cheap** (a local Ollama or llama.cpp profile first), then falls back as described below.
 - **Provider Cheapest** (the default): use the cheapest model from the same provider as the chat, for example a Haiku beside a Sonnet. A profile marked **Cheap** does not override this choice. For Anthropic, Quilltap asks Anthropic which Haiku model is newest and remembers the answer for 12 hours. A background task that runs before that answer arrives uses the chat's own model.
-- **Local First**: use a local Ollama profile if you have one, otherwise the cheapest model of the current provider.
+- **Local First**: use a local Ollama or llama.cpp profile if you have one, otherwise the cheapest model of the current provider.
 
 Other fields on the card:
 
 - **Global Default Cheap LLM (Optional Override)**: if you pick a profile here, it is used for all background work, whatever the strategy says. Leave it at **Not set** to let the strategy decide.
 - **Green Room Wardrobe Model (Optional)**: when a character is left to choose their own opening outfit, the cheap model chooses unless you name a different profile here. Matching clothes to a scene is a matter of taste, so you may prefer a stronger model. It makes one call per character each time the character arrives in a chat. See [Wardrobe](wardrobe.md).
-- **Fallback to Local** (on by default): if an Ollama profile exists and is reachable, background work uses it ahead of the provider's cheapest model, unless a profile is named above.
+- **Fallback to Local** (on by default): if a local Ollama or llama.cpp profile exists and is reachable, background work uses it ahead of the provider's cheapest model, unless a profile is named above.
 - **Allow a Similar-Tier Stand-In** (off by default): see the next section.
 
 The [Almanack](the-almanack.md) shows which profile and model background work will actually use, so you can check the result of these settings.

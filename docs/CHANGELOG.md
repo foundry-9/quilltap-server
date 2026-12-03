@@ -4,6 +4,20 @@
 
 ### 4.16-dev
 
+#### llama.cpp provider
+
+- **New bundled provider: llama.cpp** (`qtap-plugin-llamacpp` 1.0.0, provider `LLAMA_CPP`). Connects to a `llama-server` directly, single-model or router. Base URL defaults to `http://localhost:9931` and is accepted with or without `/v1`; the API key is optional. Chat only for now; embeddings are not included.
+- **Thinking.** `reasoning_content` streams to the thinking display. **Enable Thinking** is off by default and is switched on the wire in every place the server reads it (`chat_template_kwargs.enable_thinking`, `thinking_budget_tokens`, `reasoning_effort`). **Reasoning Effort** and **Thinking Budget (tokens)** apply when it is on. A thinking profile gets the non-prefill turn anchor in multi-character chats.
+- **Real context size.** The model catalog reads `/props`, so Auto-Configure fills Max Context with the context the server was started with, not the model's training maximum. A prompt over that size fails with a message that names the fix.
+- **Images.** Image attachments are sent as `image_url` parts. Auto-Configure ticks image support when the server reports a vision projector.
+- **Long prompts.** Requests ask for `prompt_progress`, so a slow prompt read on a large model is not taken for a stalled stream. **Request Timeout (seconds)** covers only the wait for the server to accept the request.
+- **Samplers.** Top K, Min P, repeat/presence/frequency penalties and seed, plus DRY, XTC, Typical P, Top N Sigma and Mirostat. Blank fields are not sent.
+- **Usage.** Prompt-cache hits are excluded from prompt and total tokens and reported as cache reads. Local models are priced at zero.
+- **Local providers have one definition.** New `lib/llm/local-providers.ts` (`isLocalProvider`) replaces the `provider === 'OLLAMA'` checks in cheap-LLM selection and pricing, so llama.cpp is preferred for Local First, uses its own model for background work, and gets the local task deadline.
+- **Fix: a local profile's API key is no longer dropped for background work.** Cheap-LLM calls, Auto-Configure and vision requests decided "no key" by provider name. They now send the key a profile holds and ask the provider whether one is required, which also lets Auto-Configure use an OpenAI-Compatible profile that has no key.
+- **Fix: the Concierge's image-prompt profile list no longer flags keyless profiles.** The Uncensored Desk card marked every profile without a key "No API Key", including Ollama and llama.cpp ones. It now uses the shared `ProfileOption`.
+- Help: `connection-profiles.md` gains a llama.cpp section and now points `llama-server` users at this provider instead of OpenAI Compatible.
+
 #### Disguises
 
 - **A character can wear a disguise in a chat.** A disguise is a Markdown file in a `Disguises/` folder in a character's vault, a group's or project's store, or Quilltap General: a name, aliases, pronouns, age, identity, description, physical description (with the five image prompts and a "has a body" flag), a portrait, optional notes for the wearer and an optional outfit. While one is worn, everyone else in the chat (the other characters, the Host, summaries, titles, scene state, story backgrounds, `generate_image`, avatars, memory extraction, tools and the post) meets the disguise. The wearer keeps their own prompt and knows who they are. The operator chooses who else is in on it.

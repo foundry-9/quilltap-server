@@ -25,6 +25,7 @@ import {
 import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
 import { getResolvedCheapModel } from './cheap-model-resolver'
 import { LEGACY_CHEAPEST_MODEL_MAP } from './fallback-data'
+import { isLocalProvider, localProviderDefaultBaseUrl } from './local-providers'
 import { resolveMaxTokens } from './model-context-data'
 
 /**
@@ -115,9 +116,6 @@ export function profileParams(
   return base
 }
 
-/** Where a local Ollama server listens when a profile leaves its base URL blank. */
-const OLLAMA_DEFAULT_BASE_URL = 'http://localhost:11434'
-
 /**
  * Build a {@link CheapLLMSelection} straight from a connection profile,
  * deriving `isLocal` from the provider and forwarding the profile's provider
@@ -126,17 +124,17 @@ const OLLAMA_DEFAULT_BASE_URL = 'http://localhost:11434'
  * reroute, and the direct utility calls that pick a profile as-is) goes
  * through here.
  *
- * `localBaseUrlFallback` substitutes the default Ollama address when a local
- * profile has no base URL of its own; non-local profiles always keep their own
- * base URL (or none).
+ * `localBaseUrlFallback` substitutes the provider's default address when a
+ * local profile (see `lib/llm/local-providers.ts`) has no base URL of its own;
+ * non-local profiles always keep their own base URL (or none).
  */
 export function selectionFromProfile(
   profile: ConnectionProfile,
   options: { localBaseUrlFallback?: boolean } = {},
 ): CheapLLMSelection {
-  const isLocal = profile.provider === 'OLLAMA'
+  const isLocal = isLocalProvider(profile.provider)
   const baseUrl = profile.baseUrl
-    || (isLocal && options.localBaseUrlFallback ? OLLAMA_DEFAULT_BASE_URL : undefined)
+    || (options.localBaseUrlFallback ? localProviderDefaultBaseUrl(profile.provider) : undefined)
   return {
     provider: profile.provider,
     modelName: profile.modelName,
@@ -259,8 +257,8 @@ export function getCheapLLMProvider(
     ? availableProfiles.filter(p => p.isCheap === true)
     : []
   if (cheapProfiles.length > 0) {
-    // Prefer local (Ollama) cheap profiles for zero cost
-    const localCheapProfile = cheapProfiles.find(p => p.provider === 'OLLAMA')
+    // Prefer local (Ollama, llama.cpp) cheap profiles for zero cost
+    const localCheapProfile = cheapProfiles.find(p => isLocalProvider(p.provider))
     if (localCheapProfile) {
       return selectionFromProfile(localCheapProfile, { localBaseUrlFallback: true })
     }
@@ -268,15 +266,15 @@ export function getCheapLLMProvider(
     return selectionFromProfile(cheapProfiles[0])
   }
 
-  // Priority 4: Local first (prefer Ollama if available)
+  // Priority 4: Local first (prefer a local provider if one is set up)
   if (config.strategy === 'LOCAL_FIRST' || (config.fallbackToLocal && ollamaAvailable)) {
-    // Look for an Ollama profile in available profiles
-    const ollamaProfile = availableProfiles.find(p => p.provider === 'OLLAMA')
-    if (ollamaProfile) {
-      return selectionFromProfile(ollamaProfile, { localBaseUrlFallback: true })
+    // Look for a local profile (Ollama, llama.cpp) in available profiles
+    const localProfile = availableProfiles.find(p => isLocalProvider(p.provider))
+    if (localProfile) {
+      return selectionFromProfile(localProfile, { localBaseUrlFallback: true })
     }
 
-    // If LOCAL_FIRST was explicitly requested but no Ollama profile exists,
+    // If LOCAL_FIRST was explicitly requested but no local profile exists,
     // we should still fall through to the cheapest provider
   }
 
@@ -290,9 +288,9 @@ export function getCheapLLMProvider(
     onNoCheapLLM()
   }
 
-  // For Ollama, always use the current profile's model - all local models are "free"
-  // and we can't assume what models the user has installed
-  if (currentProfile.provider === 'OLLAMA') {
+  // For a local provider, always use the current profile's model - all local
+  // models are "free" and we can't assume what models the user has installed
+  if (isLocalProvider(currentProfile.provider)) {
     return selectionFromProfile(currentProfile)
   }
 

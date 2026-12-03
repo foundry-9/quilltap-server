@@ -1,0 +1,80 @@
+{
+  "$schema": "../../../public/schemas/plugin-manifest.schema.json",
+  "name": "qtap-plugin-llamacpp",
+  "title": "llama.cpp Provider",
+  "description": "Connects Quilltap to a llama.cpp server (llama-server) - local models with thinking, images, tools and the full sampler set",
+  "version": "1.0.0",
+  "author": {
+    "name": "Foundry-9 LLC",
+    "email": "charles.sebold@foundry-9.com",
+    "url": "https://foundry-9.com"
+  },
+  "license": "MIT",
+  "compatibility": {
+    "quilltapVersion": ">=1.7.0",
+    "nodeVersion": ">=18.0.0"
+  },
+  "capabilities": [
+    "LLM_PROVIDER"
+  ],
+  "category": "PROVIDER",
+  "main": "index.js",
+  "typescript": true,
+  "frontend": "REACT",
+  "styling": "TAILWIND",
+  "enabledByDefault": true,
+  "status": "STABLE",
+  "keywords": [
+    "llama.cpp",
+    "llama-server",
+    "gguf",
+    "local",
+    "offline",
+    "llm",
+    "ai",
+    "chat"
+  ],
+  "providerConfig": {
+    "providerName": "LLAMA_CPP",
+    "displayName": "llama.cpp",
+    "description": "Local models served by llama.cpp's llama-server",
+    "abbreviation": "LCP",
+    "colors": {
+      "bg": "bg-orange-100",
+      "text": "text-orange-800",
+      "icon": "text-orange-600"
+    },
+    "requiresApiKey": false,
+    "acceptsApiKey": true,
+    "requiresBaseUrl": true,
+    "apiKeyLabel": "API Key (optional)",
+    "baseUrlLabel": "llama-server Base URL",
+    "baseUrlPlaceholder": "http://localhost:9931",
+    "baseUrlDefault": "http://localhost:9931",
+    "capabilities": {
+      "chat": true,
+      "imageGeneration": false,
+      "embeddings": false,
+      "webSearch": false
+    },
+    "attachmentSupport": {
+      "supported": true,
+      "mimeTypes": [
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/webp"
+      ],
+      "description": "Images (JPEG, PNG, GIF, WebP) for models loaded with a vision projector"
+    }
+  },
+  "permissions": {
+    "network": [
+      "localhost",
+      "127.0.0.1",
+      "*"
+    ],
+    "userData": false,
+    "database": false
+  }
+}

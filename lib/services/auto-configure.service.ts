@@ -32,6 +32,7 @@ import { MODEL_CLASSES } from '@/lib/llm/model-classes'
 import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/llm/model-catalog'
 import { sameRouteProfileIds } from '@/lib/llm/tool-reliability'
 import { getProviderMetadata } from '@/lib/plugins/provider-registry'
+import { requiresApiKey } from '@/lib/plugins/provider-validation'
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { logger } from '@/lib/logger'
@@ -223,13 +224,12 @@ function validateResult(raw: Record<string, unknown>): EstimatedSettings {
 
 /**
  * Get the decrypted API key for a connection profile.
- * Returns '' for OLLAMA (no key needed).
+ * Returns '' for a profile with no key on a provider that does not require
+ * one (Ollama, a llama-server without `--api-key`).
  */
 async function getApiKey(profile: ConnectionProfile, userId: string): Promise<string> {
-  if (profile.provider === 'OLLAMA') {
-    return ''
-  }
   if (!profile.apiKeyId) {
+    if (!requiresApiKey(profile.provider)) return ''
     throw new Error(`Profile "${profile.name}" has no API key configured`)
   }
   const repos = getUserRepositories(userId)
@@ -247,7 +247,7 @@ async function getApiKey(profile: ConnectionProfile, userId: string): Promise<st
  * 1. The default profile (respects the user's choice).
  * 2. For each other provider, its highest-`modelClass` profile.
  *
- * Profiles without an API key are skipped unless they are OLLAMA.
+ * Profiles without an API key are skipped unless their provider requires none.
  */
 function pickAutoConfigureCandidates(
   allProfiles: ConnectionProfile[],
@@ -259,7 +259,7 @@ function pickAutoConfigureCandidates(
     return mc ? mc.quality : -1
   }
 
-  const eligible = allProfiles.filter(p => p.provider === 'OLLAMA' || !!p.apiKeyId)
+  const eligible = allProfiles.filter(p => !!p.apiKeyId || !requiresApiKey(p.provider))
 
   // Highest-tier profile per provider (excluding the default's provider, which the default already represents).
   const bestByProvider = new Map<string, ConnectionProfile>()
@@ -295,7 +295,7 @@ async function cleanupWithCheapLLM(
   const cheapProvider = await createLLMProvider(cheapSelection.provider, cheapSelection.baseUrl)
 
   let cheapApiKey = ''
-  if (!cheapSelection.isLocal && cheapSelection.connectionProfileId) {
+  if (cheapSelection.connectionProfileId) {
     const repos = getUserRepositories(userId)
     const cheapProfile = await repos.connections.findById(cheapSelection.connectionProfileId)
     if (cheapProfile?.apiKeyId) {

@@ -60,6 +60,7 @@ Thinking appears only when the model sends it. Many models do not, and some send
 | **DeepSeek** | **Thinking Mode**. The V4 models think by default, so **(model default)** means on. Choose **Disabled** to turn it off. |
 | **Z.AI (GLM)** | **Thinking Mode**. The newer hybrid GLM models think by default. Choose **Disabled** to stop it. |
 | **Ollama** | **Enable Thinking**, for thinking-capable models such as Qwen3 and DeepSeek-R1. Off by default. **Thinking Effort** sets how long the model thinks. Any `<think>` text that leaks into a reply is moved into the thinking block. |
+| **llama.cpp** | **Enable Thinking**, for thinking-capable models. Off by default. **Reasoning Effort** sets how hard the model thinks, for models that understand effort levels. **Thinking Budget (tokens)** caps the thinking on any model. |
 | **Google Gemini** | Thinking models send their thinking without a setting. |
 | **OpenRouter** | Reasoning that the routed model returns is shown. |
 | **NanoGPT** | Models whose ids end in `:thinking` reason by default. **Reasoning Effort** asks any reasoning-capable model to think harder or not at all. |

@@ -11,6 +11,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getProviderModelCatalog, hasModelCatalog } from '@/lib/plugins/provider-registry'
 
 import { logger } from '@/lib/logger'
+import { isLocalProvider } from '@/lib/llm/local-providers'
 import {
   ModelPricing,
   PricingCache,
@@ -364,11 +365,14 @@ async function getApiKeyForProvider(
   profiles: ConnectionProfile[],
   userId: string
 ): Promise<{ apiKey: string; baseUrl?: string } | null> {
-  const profile = profiles.find(p => p.provider === provider && p.apiKeyId)
+  // A local provider needs no key, so any profile on it will do.
+  const local = isLocalProvider(provider)
+  const profile = profiles.find(p => p.provider === provider && (p.apiKeyId || local))
   if (!profile) return null
+  if (!profile.apiKeyId) return { apiKey: '', baseUrl: profile.baseUrl || undefined }
 
   const repos = getRepositories()
-  const apiKeyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId!, userId)
+  const apiKeyRecord = await repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
   if (!apiKeyRecord) return null
 
   return { apiKey: apiKeyRecord.key_value, baseUrl: profile.baseUrl || undefined }
@@ -376,17 +380,19 @@ async function getApiKeyForProvider(
 
 /**
  * Prices from a provider plugin's live model catalog (`getModelCatalog`), for
- * the models whose entries state one. Empty when the plugin's catalog carries
- * no prices or no profile has a key for it; throws when the catalog cannot be
- * read in time.
+ * the models whose entries state one. A local provider's models are priced at
+ * zero whether or not the catalog says so. Empty when the plugin's catalog
+ * carries no prices or no profile has a key for it; throws when the catalog
+ * cannot be read in time.
  */
 async function fetchProviderCatalogPricing(
   provider: Provider,
   profiles: ConnectionProfile[],
   userId: string
 ): Promise<ModelPricing[]> {
+  const local = isLocalProvider(provider)
   const creds = await getApiKeyForProvider(provider, profiles, userId)
-  if (!creds?.apiKey) return []
+  if (!creds || (!creds.apiKey && !local)) return []
 
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
@@ -405,13 +411,14 @@ async function fetchProviderCatalogPricing(
   const fetchedAt = new Date().toISOString()
   const models: ModelPricing[] = []
   for (const model of catalog ?? []) {
-    if (!model.pricing) continue
+    const pricing = model.pricing ?? (local ? { input: 0, output: 0 } : undefined)
+    if (!pricing) continue
     models.push({
       modelId: model.id,
       provider,
       name: model.name || model.id,
-      promptCostPer1M: model.pricing.input,
-      completionCostPer1M: model.pricing.output,
+      promptCostPer1M: pricing.input,
+      completionCostPer1M: pricing.output,
       contextLength: model.contextWindow ?? null,
       maxCompletionTokens: model.maxOutputTokens ?? null,
       supportsVision: model.supportsImages,

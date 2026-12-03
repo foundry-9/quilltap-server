@@ -241,6 +241,8 @@ export function ProfileModal({
       GOOGLE: ['gemini-1.5-flash-latest', 'gemini-1.5-pro-latest', 'gemini-1.0-pro', 'gemini-pro-vision'],
       GROK: ['grok-beta', 'grok-2', 'grok-vision-beta'],
       OLLAMA: ['llama2', 'neural-chat', 'mistral'],
+      // llama.cpp: none — the server serves whatever it was started with
+      LLAMA_CPP: [],
       OPENROUTER: ['openai/gpt-4', 'anthropic/claude-2', 'meta-llama/llama-2-70b'],
       OPENAI_COMPATIBLE: ['gpt-3.5-turbo'],
     }

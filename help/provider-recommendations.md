@@ -99,7 +99,7 @@ For the Concierge's uncensored desk, add a Grok key (hosted) or an Ollama, OpenR
 
 **How much will this cost?** Providers charge per token (a token is a few characters of text, roughly three-quarters of a word) for what you send and what comes back. Long chats cost more because the whole conversation is sent each turn. Small models for background tasks and embeddings are cheap. Set spending limits on your provider account, and turn on the Token Display settings to see usage in chat.
 
-**Do I have to use the cloud?** No. Ollama runs models on your own computer for free, and Built-in embeddings need nothing. Quality and speed depend on your hardware.
+**Do I have to use the cloud?** No. Ollama and llama.cpp run models on your own computer for free, and Built-in embeddings need nothing. Quality and speed depend on your hardware.
 
 **Which model should my first character use?** Start with one well-regarded chat model (for example Claude Sonnet) and the Provider Cheapest default for background tasks. Change models later if the voice does not suit you. The [Setup Wizard](setup-wizard.md) can set up the first profiles for you.
 

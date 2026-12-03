@@ -12,7 +12,7 @@ Treat a key like a password. Quilltap stores every key encrypted and shows only 
 
 ## Do I need a key?
 
-You need one for every cloud provider you use. You do not need one for Ollama, which runs on your own computer, or for the Built-in embeddings. OpenAI-Compatible servers (a local `llama-server`, for example) may or may not need one: add a key only if your endpoint asks for one.
+You need one for every cloud provider you use. You do not need one for Ollama, which runs on your own computer, or for the Built-in embeddings. llama.cpp and OpenAI-Compatible servers may or may not need one: add a key only if your server asks for one (a `llama-server` started with `--api-key`, for example).
 
 Your provider bills you directly for what the key is used for. Quilltap does not add any charge.
 
