@@ -13,7 +13,10 @@
  *     upkeep (integrity checks, checkpoints, backups, retention) and no
  *     process teardown runs there (#404);
  *   - that the process teardown is this backend's own close, in the same
- *     order as `disconnect()`, and leaves nothing to reopen (#411).
+ *     order as `disconnect()`, and leaves nothing to reopen (#411);
+ *   - that a suspend (`disconnect({ keepInstanceLock: true })`) closes the
+ *     same databases in the same order and does NOT release the instance
+ *     lock, while a plain `disconnect()` and the teardown still do (#422).
  */
 
 import { SQLiteBackend } from '@/lib/database/backends/sqlite/backend';
@@ -413,7 +416,65 @@ describe('SQLiteBackend.disconnect — the sibling databases', () => {
     expect(backend.state).toBe('disconnected');
     expect(mockError).not.toHaveBeenCalled();
     expect(jest.mocked(logger.warn)).not.toHaveBeenCalled();
-    expect(mockInfo.mock.calls).toEqual([['SQLite backend disconnected', { closeFailures: [] }]]);
+    expect(mockInfo.mock.calls).toEqual([
+      ['SQLite backend disconnected', { closeFailures: [], keepInstanceLock: false }],
+    ]);
+  });
+
+  describe('for a suspend (#422)', () => {
+    // A suspend closes the databases in a process that keeps running: a
+    // locked instance, first-run encryption. Releasing the lock there let a
+    // second Quilltap claim the data directory beside the first.
+    const SUSPEND_SEQUENCE = DISCONNECT_SEQUENCE.filter((step) => step !== 'releaseActiveInstanceLock');
+
+    it('closes all three databases in the same order and keeps the instance lock', async () => {
+      const backend = await connected();
+
+      await expect(backend.disconnect({ keepInstanceLock: true })).resolves.toEqual({ closeFailures: [] });
+
+      expect(calls).toEqual(SUSPEND_SEQUENCE);
+      expect(releaseActiveInstanceLock).not.toHaveBeenCalled();
+      expect(backend.state).toBe('disconnected');
+      expect(mockError).not.toHaveBeenCalled();
+      expect(mockInfo.mock.calls).toEqual([
+        ['SQLite backend disconnected', { closeFailures: [], keepInstanceLock: true }],
+      ]);
+    });
+
+    it('keeps the lock even when a close fails', async () => {
+      const backend = await connected();
+      record('closeSQLiteClient', () => {
+        throw new Error('main close trouble');
+      });
+
+      await expect(backend.disconnect({ keepInstanceLock: true })).resolves.toEqual({ closeFailures: ['main'] });
+
+      expect(calls).toEqual(SUSPEND_SEQUENCE);
+      expect(releaseActiveInstanceLock).not.toHaveBeenCalled();
+    });
+
+    it('takes the lock again on the connect that follows, as a re-entry of its own record', async () => {
+      const backend = await connected();
+      await backend.disconnect({ keepInstanceLock: true });
+      calls.length = 0;
+
+      await backend.connect();
+
+      expect(connectCalls()[0]).toBe('acquireInstanceLock');
+      expect(backend.state).toBe('connected');
+    });
+
+    it('still releases the lock when the process is torn down while suspended', async () => {
+      const backend = await connected();
+      const teardown = jest.mocked(registerDatabaseTeardown).mock.calls[0][0];
+      await backend.disconnect({ keepInstanceLock: true });
+      calls.length = 0;
+
+      teardown('SIGTERM');
+
+      expect(calls).toEqual(DISCONNECT_SEQUENCE);
+      expect(releaseActiveInstanceLock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each([

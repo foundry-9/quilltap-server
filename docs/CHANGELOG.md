@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### The instance lock: kept through a lock, claimed exclusively
+
+- **Locking an instance no longer gives up the instance lock.** A locked Quilltap keeps `data/quilltap.lock` and its heartbeat, so a second copy cannot claim the data directory while the first waits for its passphrase. Only shutting down releases the lock. Fixes #422
+- **Unlocking after an auto-lock does not run start-up again.** It reopens the databases and restarts background jobs. Start-up still runs after a start that stopped at the passphrase prompt.
+- **Claiming a stale or damaged instance lock is exclusive.** The server and the CLI take a short-lived claim file (`quilltap.lock.claim`), re-check the lock under it, and only then replace it, so two processes starting at once can no longer both take the same leftover lock. A claim file left by a crash is removed once it is old enough. Fixes #423
+- Help: `database-protection.md`.
+
 #### Change back returns to the wearer's own clothes
 
 - **Changing from one disguise with an outfit to another, then taking it off with Change back ticked, returns the character to their own clothes** instead of the first disguise's outfit. A change now carries the recorded outfit entry forward from the disguise being replaced; the current entry is recorded only when none is held and the new disguise dresses the wearer. Fixes #431

@@ -20,7 +20,9 @@
  * Also here, because they are about real files and real processes:
  *   - a lock whose PID now belongs to a program that is not Quilltap (#407);
  *   - a heartbeat that cannot write the lock file, which used to be logged
- *     only at debug (#409).
+ *     only at debug (#409);
+ *   - two processes claiming the same stale or corrupt lock, which used to
+ *     both get it (#423).
  *
  * instance-lock.test.ts beside this file covers the decision logic against a
  * mocked `fs`; this one uses the filesystem, because the defects were about
@@ -29,7 +31,7 @@
  * Guards: lib/database/backends/sqlite/instance-lock.ts
  */
 
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -513,5 +515,243 @@ const canDenyWrite = process.platform !== 'win32' && process.getuid?.() !== 0;
     expect(thrown).toBeInstanceOf(InstanceLockError);
     expect((thrown as InstanceLockError).kind).toBe('held');
     expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+  });
+});
+
+// Taking over a lock that is already there used to be a rename over it, which
+// is not exclusive: two processes that read the same stale record both renamed
+// their own record into place, both started a heartbeat, and both opened and
+// migrated the database; the loser found out a minute later (#423). The claim
+// now runs under a mutex beside the lock, `quilltap.lock.claim`, and re-reads
+// the lock under it.
+describe('acquireInstanceLock: claiming a stale or corrupt lock is exclusive (#423)', () => {
+  const DEAD_PID = 2147480000; // not a process on any machine this runs on
+  const CLI_LOCK_HELPERS = path.join(process.cwd(), 'packages', 'quilltap', 'lib', 'lock-helpers.js');
+  let mutexPath: string;
+
+  beforeEach(() => {
+    mutexPath = `${lockPath}.claim`;
+  });
+
+  function writeStaleLock(): string {
+    const content = JSON.stringify({
+      pid: DEAD_PID,
+      hostname: os.hostname(),
+      startedAt: '2020-01-01T00:00:00.000Z',
+      lastHeartbeat: '2020-01-01T00:00:00.000Z',
+      environment: 'local',
+      processTitle: 'node',
+      processArgv0: process.argv[0],
+      history: [],
+    });
+    fs.writeFileSync(lockPath, content);
+    return content;
+  }
+
+  function attempt(): unknown {
+    try {
+      acquireInstanceLock(lockPath);
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  }
+
+  /**
+   * Run `during` at the moment the first claimer is about to rename its
+   * record over the lock: after it has judged the lock stale, before the lock
+   * is its own. That is the window both claimers used to get through.
+   */
+  function atTheRename(during: () => void): jest.SpyInstance {
+    const realRename = fs.renameSync;
+    let fired = false;
+    return jest.spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+      if (to === lockPath && !fired) {
+        fired = true;
+        during();
+      }
+      return realRename(from, to);
+    }) as typeof fs.renameSync);
+  }
+
+  /**
+   * Run `during` just before the first claimer takes the claim mutex: after
+   * it has read the lock and judged it, before it holds anything.
+   */
+  function beforeTheMutex(during: () => void): jest.SpyInstance {
+    const realLink = fs.linkSync;
+    let fired = false;
+    return jest.spyOn(fs, 'linkSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+      if (to === mutexPath && !fired) {
+        fired = true;
+        during();
+      }
+      return realLink(from, to);
+    }) as typeof fs.linkSync);
+  }
+
+  it('lets one of two claimers of the same stale record have it, with the rename interleaved', () => {
+    writeStaleLock();
+    let second: unknown = 'never ran';
+    const rename = atTheRename(() => {
+      // The second claimer reads the same stale record the first did, and
+      // would have renamed its own record in right here.
+      second = attempt();
+    });
+
+    const first = attempt();
+
+    // Exactly one of them holds the lock: the first, whose claim was under way.
+    expect(first).toBeUndefined();
+    expect(second).toBeInstanceOf(InstanceLockError);
+    expect((second as InstanceLockError).kind).toBe('incomplete');
+    expect((second as Error).message).toMatch(/taking over the instance lock/);
+    // One record went in, not two.
+    expect(rename.mock.calls.filter(([, to]) => to === lockPath)).toHaveLength(1);
+    const lock = readLock();
+    expect(lock.pid).toBe(process.pid);
+    expect(lock.history.map((h) => h.event)).toEqual(['stale-detected', 'stale-claimed']);
+    // And the mutex is gone with the claim.
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+  });
+
+  it('holds off the CLI too: a real second process claiming the same stale record is refused', () => {
+    writeStaleLock();
+    let cli = { stdout: '', stderr: '' };
+    atTheRename(() => {
+      cli = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          'const h = require(process.argv[1]);' +
+          'try { h.acquireWriteLock(process.argv[2]); process.stdout.write("CLAIMED"); }' +
+          'catch (e) { process.stdout.write("REFUSED locked=" + Boolean(e.locked) + " " + e.message); }',
+          CLI_LOCK_HELPERS,
+          dir,
+        ],
+        { encoding: 'utf8' },
+      );
+    });
+
+    expect(attempt()).toBeUndefined();
+
+    expect(cli.stderr).toBe('');
+    expect(cli.stdout).toMatch(/^REFUSED locked=true /);
+    expect(cli.stdout).toMatch(/taking over the instance lock/);
+    // The server's record, untouched by the CLI's attempt or its exit.
+    expect(readLock().pid).toBe(process.pid);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+  });
+
+  it('does not replace a record another process claimed after this one judged the lock stale', () => {
+    writeStaleLock();
+    let theirs = '';
+    beforeTheMutex(() => {
+      // Another process got in first: by the time we hold the mutex the lock
+      // is its fresh record, not the stale one we read.
+      theirs = writeLiveForeignLock();
+    });
+
+    const thrown = attempt();
+
+    expect(thrown).toBeInstanceOf(InstanceLockError);
+    expect((thrown as InstanceLockError).kind).toBe('held');
+    expect((thrown as InstanceLockError).lockInfo.pid).toBe(process.ppid);
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+    expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
+  });
+
+  it('does not replace a stale record whose heartbeat has moved since it was judged', () => {
+    writeStaleLock();
+    let beating = '';
+    beforeTheMutex(() => {
+      // Same holder, same acquisition, but it has just beaten: it is alive.
+      beating = JSON.stringify({ ...JSON.parse(fs.readFileSync(lockPath, 'utf8')), hostname: 'another-machine', lastHeartbeat: new Date().toISOString() });
+      fs.writeFileSync(lockPath, beating);
+    });
+
+    const thrown = attempt();
+
+    expect(thrown).toBeInstanceOf(InstanceLockError);
+    expect((thrown as InstanceLockError).kind).toBe('held');
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(beating);
+  });
+
+  it('does not replace a corrupt lock file that became a record while it was being claimed', () => {
+    fs.writeFileSync(lockPath, '');
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    fs.utimesSync(lockPath, aMinuteAgo, aMinuteAgo);
+    let theirs = '';
+    beforeTheMutex(() => {
+      theirs = writeLiveForeignLock();
+    });
+
+    const thrown = attempt();
+
+    expect(thrown).toBeInstanceOf(InstanceLockError);
+    expect((thrown as InstanceLockError).kind).toBe('held');
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+  });
+
+  it('does not replace a corrupt lock file that was written again, same bytes, while it was being claimed', () => {
+    fs.writeFileSync(lockPath, '');
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    fs.utimesSync(lockPath, aMinuteAgo, aMinuteAgo);
+    beforeTheMutex(() => {
+      // A writer without hard links has just created its lock, still empty.
+      fs.writeFileSync(lockPath, '');
+    });
+
+    const thrown = attempt();
+
+    expect(thrown).toBeInstanceOf(InstanceLockError);
+    expect((thrown as InstanceLockError).kind).toBe('incomplete');
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe('');
+  });
+
+  describe('a claim mutex left behind', () => {
+    it('is removed, and the stale lock claimed, once it has sat untouched past the settle window', () => {
+      writeStaleLock();
+      fs.writeFileSync(mutexPath, '{"pid":4242,"token":"gone"}\n');
+      const aMinuteAgo = new Date(Date.now() - 60_000);
+      fs.utimesSync(mutexPath, aMinuteAgo, aMinuteAgo);
+
+      expect(attempt()).toBeUndefined();
+
+      expect(readLock().pid).toBe(process.pid);
+      expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+      expect(moduleLogger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/claim mutex left behind/),
+        expect.objectContaining({ mutexPath })
+      );
+    });
+
+    it('is left alone, and the lock with it, while it is fresh: its taker may be mid-claim', () => {
+      const stale = writeStaleLock();
+      const theirMutex = '{"pid":4242,"token":"live"}\n';
+      fs.writeFileSync(mutexPath, theirMutex);
+
+      const thrown = attempt();
+
+      expect(thrown).toBeInstanceOf(InstanceLockError);
+      expect((thrown as InstanceLockError).kind).toBe('incomplete');
+      expect(fs.readFileSync(lockPath, 'utf8')).toBe(stale);
+      expect(fs.readFileSync(mutexPath, 'utf8')).toBe(theirMutex);
+      expect(globalThis.__quilltapInstanceHeartbeatInterval).toBeUndefined();
+    });
+  });
+
+  it('claims through the mutex on a filesystem without hard links', () => {
+    writeStaleLock();
+    jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw errno('EPERM', 'operation not permitted, link');
+    });
+
+    expect(attempt()).toBeUndefined();
+
+    expect(readLock().pid).toBe(process.pid);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
   });
 });

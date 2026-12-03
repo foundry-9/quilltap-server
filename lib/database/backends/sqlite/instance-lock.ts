@@ -30,6 +30,16 @@
  *   different matter — it may be a live holder's — and is never claimed.
  *   `readLockFile` tells these apart from a missing file; only a missing file
  *   is "no lock".
+ * - Taking over a lock that is already there (a stale record, a crash's
+ *   corrupt leftover) is done under a short-lived claim mutex beside it,
+ *   `quilltap.lock.claim`. A rename over the lock is not exclusive: two
+ *   processes that read the same stale record would both rename their own
+ *   record into place and both believe they held it until the first
+ *   heartbeat. Under the mutex the claimer reads the lock again and replaces
+ *   it only if it is still the record it judged. The CLI takes the same mutex
+ *   (`packages/quilltap/lib/lock-helpers.js`). Across machines sharing a
+ *   synced folder no local file is exclusive; that case stays with the
+ *   heartbeat (#423).
  * - The liveness decision is the pure function `decideLockClaim`. The CLI
  *   (`packages/quilltap/lib/lock-helpers.js`) cannot import this module and
  *   keeps its own copy of the rule; both are run against one table of cases,
@@ -96,14 +106,15 @@ export interface LockFileContent {
  * - `ok`: a lock record.
  * - `corrupt`: a file we could read that is not a lock record (empty, partial
  *   or foreign content). No live writer leaves one (see the module header),
- *   so this is what a crash or power loss leaves behind.
+ *   so this is what a crash or power loss leaves behind. `raw` is what was
+ *   read, so a claim can tell whether the file is still the same one.
  * - `unreadable`: a file is there but reading it failed (EACCES, EIO, ...).
  *   It may be a live holder's lock; we cannot tell.
  */
 export type LockFileRead =
   | { status: 'absent' }
   | { status: 'ok'; content: LockFileContent }
-  | { status: 'corrupt'; reason: string }
+  | { status: 'corrupt'; reason: string; raw: string }
   | { status: 'unreadable'; reason: string };
 
 // ============================================================================
@@ -114,8 +125,10 @@ export type LockFileRead =
  * Why acquisition refused:
  * - `held`: a lock record names a live holder, and `lockInfo` is that record.
  * - `unreadable`: a file is at the lock path but could not be read.
- * - `incomplete`: the file there is not a lock record yet and was written
- *   moments ago, so its writer may still be filling it in.
+ * - `incomplete`: the lock is changing hands right now. Either the file there
+ *   is not a lock record yet and was written moments ago, so its writer may
+ *   still be filling it in, or another process holds the claim mutex and is
+ *   taking over a stale lock. Trying again in a few seconds settles both.
  *
  * Only `held` has a holder to name. For the other two `lockInfo` carries
  * placeholders, and the error's message is the whole account.
@@ -554,7 +567,7 @@ export function readLockFile(lockPath: string): LockFileRead {
       ? 'the file is empty'
       : `not valid JSON (${error instanceof Error ? error.message : String(error)})`;
     moduleLogger.debug('Lock file is not valid JSON', { lockPath, reason, bytes: raw.length });
-    return { status: 'corrupt', reason };
+    return { status: 'corrupt', reason, raw };
   }
 
   // Basic shape validation
@@ -567,7 +580,7 @@ export function readLockFile(lockPath: string): LockFileRead {
     !Array.isArray(record.history)
   ) {
     moduleLogger.debug('Lock file is JSON but not a lock record', { lockPath });
-    return { status: 'corrupt', reason: 'valid JSON, but not a lock record' };
+    return { status: 'corrupt', reason: 'valid JSON, but not a lock record', raw };
   }
 
   return { status: 'ok', content: record as LockFileContent };
@@ -615,20 +628,18 @@ function writeAndSync(fd: number, data: string): void {
 }
 
 /**
- * Create the lock file, failing if one exists, so that it is never visible
- * half-written.
+ * Publish `data` at `targetPath` whole, failing if something is already
+ * there: the bytes go to a temp file first, which is then hard-linked into
+ * place. `link()` fails with EEXIST when the name is taken — the same
+ * exclusion an `O_EXCL` open gives — but the name appears with everything
+ * behind it.
  *
- * The record goes to a temp file first and is then hard-linked into place.
- * `link()` fails with EEXIST when a lock is already there — the same exclusion
- * an `O_EXCL` open gives — but the name appears with the whole record behind
- * it. An `O_EXCL` open followed by a write does not: a crash between the two
- * leaves an empty file, which is how start-up used to wedge for good.
- *
- * @returns true if this process created the lock; false if a lock is there.
+ * @returns `created`, `exists`, or `no-hard-links` when the filesystem cannot
+ *   link (exFAT, some network mounts) and the caller must fall back to an
+ *   exclusive create.
  */
-function createLockFileExclusive(lockPath: string, content: LockFileContent): boolean {
-  const data = JSON.stringify(content, null, 2) + '\n';
-  const tmpPath = tempPathFor(lockPath);
+function linkFileIntoPlace(targetPath: string, data: string): 'created' | 'exists' | 'no-hard-links' {
+  const tmpPath = tempPathFor(targetPath);
   try {
     const fd = fs.openSync(tmpPath, 'wx');
     try {
@@ -638,22 +649,19 @@ function createLockFileExclusive(lockPath: string, content: LockFileContent): bo
     }
 
     try {
-      fs.linkSync(tmpPath, lockPath);
-      moduleLogger.debug('Instance lock file linked into place', { lockPath });
-      return true;
+      fs.linkSync(tmpPath, targetPath);
+      return 'created';
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'EEXIST') {
-        moduleLogger.debug('Instance lock file already exists — not created', { lockPath });
-        return false;
-      }
+      if (code === 'EEXIST') return 'exists';
       // Any other failure, having just written a file in this directory, means
-      // the filesystem has no hard links (exFAT, some network mounts).
-      moduleLogger.debug('Could not hard-link the instance lock into place — falling back to an exclusive create', {
-        lockPath,
+      // the filesystem has no hard links.
+      moduleLogger.debug('Could not hard-link a file into place — the caller falls back to an exclusive create', {
+        targetPath,
         code,
         error: error instanceof Error ? error.message : String(error),
       });
+      return 'no-hard-links';
     }
   } finally {
     try {
@@ -662,7 +670,29 @@ function createLockFileExclusive(lockPath: string, content: LockFileContent): bo
       // Ignore cleanup failure
     }
   }
+}
 
+/**
+ * Create the lock file, failing if one exists, so that it is never visible
+ * half-written.
+ *
+ * The record is linked into place whole ({@link linkFileIntoPlace}). An
+ * `O_EXCL` open followed by a write is not: a crash between the two leaves an
+ * empty file, which is how start-up used to wedge for good.
+ *
+ * @returns true if this process created the lock; false if a lock is there.
+ */
+function createLockFileExclusive(lockPath: string, content: LockFileContent): boolean {
+  const data = JSON.stringify(content, null, 2) + '\n';
+  const linked = linkFileIntoPlace(lockPath, data);
+  if (linked === 'created') {
+    moduleLogger.debug('Instance lock file linked into place', { lockPath });
+    return true;
+  }
+  if (linked === 'exists') {
+    moduleLogger.debug('Instance lock file already exists — not created', { lockPath });
+    return false;
+  }
   return createLockFileWithoutHardLinks(lockPath, content, data);
 }
 
@@ -804,10 +834,251 @@ export function pidLooksLikeNode(pid: number): boolean {
 // ============================================================================
 
 /**
- * Claim a stale lock: log the reason, preserve history, overwrite with
- * current process info, and start the heartbeat.
+ * How long a lock file that is not a lock record must have sat untouched
+ * before it is taken for a crash's leftover. A current build publishes its
+ * record whole (temp file plus hard link), but two writers do not: the
+ * exclusive-create fallback on a filesystem without hard links, and any older
+ * build of the CLI. Both leave the file empty for an instant, and a server
+ * starting in that instant would claim a lock its writer is about to fill in.
+ * Nothing restarts within this long of losing power. Start-up waits a little
+ * longer than this on such a file before it reports one
+ * (`INCOMPLETE_LOCK_WAIT_MS`, `lib/startup/instance-lock-conflict.ts`).
+ *
+ * The claim mutex uses the same window as its crash rule: one that has sat
+ * this long was left by a claimer that died holding it.
  */
-function claimStaleLock(lockPath: string, existing: LockFileContent, reason: string): void {
+export const CORRUPT_LOCK_SETTLE_MS = 5_000;
+
+/** When the file at `filePath` was last written, or null when it cannot be asked. */
+function fileMtimeMs(filePath: string): number | null {
+  try {
+    return fs.statSync(filePath).mtimeMs;
+  } catch {
+    // Gone, or not ours to stat.
+    return null;
+  }
+}
+
+// ============================================================================
+// The claim mutex
+// ============================================================================
+
+/**
+ * How long acquisition waits for another process's claim to finish before it
+ * says the lock is changing hands. A claim holds the mutex for one read and
+ * one rename.
+ */
+const CLAIM_MUTEX_WAIT_MS = 500;
+const CLAIM_MUTEX_POLL_MS = 20;
+
+/**
+ * The claim mutex beside a lock: `quilltap.lock.claim`. The CLI
+ * (`packages/quilltap/lib/lock-helpers.js`) derives the same name.
+ */
+export function claimMutexPathFor(lockPath: string): string {
+  return `${lockPath}.claim`;
+}
+
+/** Block this thread for `ms`. Acquisition is synchronous end to end. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Create `filePath` holding `data`, failing if something is there: linked
+ * into place whole, or an exclusive create where the filesystem has no hard
+ * links. Both are exclusive.
+ *
+ * @returns true if this call created the file; false if one was there.
+ */
+function createFileExclusive(filePath: string, data: string): boolean {
+  const linked = linkFileIntoPlace(filePath, data);
+  if (linked !== 'no-hard-links') return linked === 'created';
+
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw error;
+  }
+  try {
+    writeAndSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
+}
+
+/** What the claim mutex holds: who took it, and a token only its taker knows. */
+function claimMutexContent(token: string): string {
+  return JSON.stringify({
+    pid: process.pid,
+    hostname: os.hostname(),
+    token,
+    createdAt: new Date().toISOString(),
+  }) + '\n';
+}
+
+/** Is the claim mutex on disk the one this call created? */
+function claimMutexIsOurs(mutexPath: string, content: string): boolean {
+  try {
+    return fs.readFileSync(mutexPath, 'utf8') === content;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Remove a claim mutex its taker died holding: one that has sat untouched for
+ * {@link CORRUPT_LOCK_SETTLE_MS}. A live claim lasts milliseconds.
+ *
+ * The mutex is moved aside rather than unlinked, and looked at again once it
+ * is ours alone: two processes breaking the same abandoned mutex would
+ * otherwise have the second remove the first one's fresh mutex. One caught
+ * that way is put back.
+ *
+ * @returns true when no mutex is in the way any more; false when a live one is.
+ */
+function breakAbandonedClaimMutex(mutexPath: string): boolean {
+  const mtimeMs = fileMtimeMs(mutexPath);
+  if (mtimeMs === null) return !fs.existsSync(mutexPath);
+  if (Date.now() - mtimeMs < CORRUPT_LOCK_SETTLE_MS) return false;
+
+  let abandoned: string;
+  try {
+    abandoned = fs.readFileSync(mutexPath, 'utf8');
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+
+  const asidePath = `${mutexPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.abandoned`;
+  try {
+    fs.renameSync(mutexPath, asidePath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    moduleLogger.debug('Could not move an abandoned claim mutex aside', { mutexPath, code });
+    return code === 'ENOENT';
+  }
+
+  let moved: string | null = null;
+  try {
+    moved = fs.readFileSync(asidePath, 'utf8');
+  } catch {
+    // Read below as "not the one we judged".
+  }
+
+  if (moved !== abandoned) {
+    // Another process broke the abandoned mutex and took a fresh one in the
+    // moment between our read and our rename. Give it back.
+    moduleLogger.debug('Moved a live claim mutex aside while breaking an abandoned one — putting it back', {
+      mutexPath,
+    });
+    try {
+      if (moved !== null) createFileExclusive(mutexPath, moved);
+    } catch (error) {
+      moduleLogger.warn('Could not put a live claim mutex back', {
+        mutexPath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  } else {
+    moduleLogger.warn('Removed an instance-lock claim mutex left behind by a process that stopped mid-claim', {
+      mutexPath,
+      ageMs: Math.round(Date.now() - mtimeMs),
+    });
+  }
+
+  try {
+    fs.unlinkSync(asidePath);
+  } catch {
+    // Ignore cleanup failure
+  }
+  return moved === abandoned;
+}
+
+/**
+ * How an attempt to take over the lock at the lock path ended:
+ * - `claimed`: the lock is this process's.
+ * - `changed`: the lock was no longer the one judged; read it and decide again.
+ * - `busy`: another process holds the claim mutex.
+ */
+type ClaimAttempt = 'claimed' | 'changed' | 'busy';
+
+/**
+ * Replace the lock with `content`, exclusively: take the claim mutex, check
+ * under it that the lock is still the one the caller judged, rename the new
+ * record in, let the mutex go. Of two processes that judged the same stale
+ * lock, the second to take the mutex finds the first one's record there and
+ * gets `changed`.
+ */
+function replaceLockUnderClaimMutex(
+  lockPath: string,
+  content: LockFileContent,
+  stillTheLockJudged: () => boolean
+): ClaimAttempt {
+  const mutexPath = claimMutexPathFor(lockPath);
+  const mutexContent = claimMutexContent(crypto.randomBytes(8).toString('hex'));
+
+  if (!createFileExclusive(mutexPath, mutexContent)) {
+    if (!breakAbandonedClaimMutex(mutexPath) || !createFileExclusive(mutexPath, mutexContent)) {
+      moduleLogger.debug('Instance lock claim mutex is held by another process', { lockPath, mutexPath });
+      return 'busy';
+    }
+  }
+  moduleLogger.debug('Instance lock claim mutex taken', { lockPath, mutexPath });
+
+  try {
+    if (!stillTheLockJudged()) {
+      moduleLogger.debug('Instance lock changed before it could be claimed — deciding again', { lockPath });
+      return 'changed';
+    }
+    // Last look before the write: a process that took this mutex for
+    // abandoned (we were stalled past the settle window) owns the claim now.
+    if (!claimMutexIsOurs(mutexPath, mutexContent)) {
+      moduleLogger.warn('Instance lock claim mutex was taken from this process mid-claim — not claiming', {
+        lockPath,
+        mutexPath,
+      });
+      return 'busy';
+    }
+    writeLockFile(lockPath, content);
+    return 'claimed';
+  } finally {
+    try {
+      if (claimMutexIsOurs(mutexPath, mutexContent)) fs.unlinkSync(mutexPath);
+    } catch (error) {
+      // Left behind, it is removed by the next claimer once it has settled.
+      moduleLogger.debug('Could not remove the instance lock claim mutex', {
+        mutexPath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
+
+/**
+ * Wait for another process's claim to finish. Counted in polls rather than by
+ * the clock, so a stopped clock cannot hold it here.
+ *
+ * @returns true once the claim mutex is gone; false if it outlasted the wait.
+ */
+function waitForClaimMutex(lockPath: string): boolean {
+  const mutexPath = claimMutexPathFor(lockPath);
+  for (let poll = 0; poll < CLAIM_MUTEX_WAIT_MS / CLAIM_MUTEX_POLL_MS; poll++) {
+    if (!fs.existsSync(mutexPath)) return true;
+    sleepSync(CLAIM_MUTEX_POLL_MS);
+  }
+  return !fs.existsSync(mutexPath);
+}
+
+/**
+ * Claim a stale lock: log the reason, preserve history, replace it with
+ * current process info under the claim mutex, and start the heartbeat.
+ *
+ * @returns `claimed`, or why not — the lock is this process's only on `claimed`.
+ */
+function claimStaleLock(lockPath: string, existing: LockFileContent, reason: string): ClaimAttempt {
   moduleLogger.warn('Stale instance lock detected, claiming', {
     lockPath,
     stalePid: existing.pid,
@@ -830,7 +1101,20 @@ function claimStaleLock(lockPath: string, existing: LockFileContent, reason: str
   applyListeningPort(content);
   content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid}`);
 
-  writeLockFile(lockPath, content);
+  // Still the record judged stale: same holder, same acquisition, and a
+  // heartbeat that has not moved since.
+  const attempt = replaceLockUnderClaimMutex(lockPath, content, () => {
+    const now = readLockFile(lockPath);
+    return now.status === 'ok' &&
+      now.content.pid === existing.pid &&
+      now.content.startedAt === existing.startedAt &&
+      now.content.lastHeartbeat === existing.lastHeartbeat;
+  });
+  if (attempt !== 'claimed') {
+    moduleLogger.info('Stale instance lock was not claimed', { lockPath, attempt });
+    return attempt;
+  }
+
   rememberLockOwner(content);
   setActiveLockPath(lockPath);
 
@@ -839,6 +1123,7 @@ function claimStaleLock(lockPath: string, existing: LockFileContent, reason: str
     pid: process.pid,
   });
   startLockHeartbeat(lockPath);
+  return 'claimed';
 }
 
 /**
@@ -846,8 +1131,12 @@ function claimStaleLock(lockPath: string, existing: LockFileContent, reason: str
  * the module header), so it is what a crash or power loss left behind — and
  * left alone it would refuse every start-up from then on. There is no history
  * to preserve; the new record says what it replaced.
+ *
+ * @param raw what the file held when it was judged corrupt
+ * @param mtimeMs when it was last written, as judged
+ * @returns `claimed`, or why not — the lock is this process's only on `claimed`.
  */
-function claimCorruptLock(lockPath: string, reason: string): void {
+function claimCorruptLock(lockPath: string, reason: string, raw: string, mtimeMs: number | null): ClaimAttempt {
   moduleLogger.warn('Instance lock file is corrupt — treating it as left by a crash and claiming it', {
     lockPath,
     reason,
@@ -857,7 +1146,16 @@ function claimCorruptLock(lockPath: string, reason: string): void {
   content = addHistoryEntry(content, 'stale-detected', `Lock file was corrupt: ${reason}`);
   content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid}`);
 
-  writeLockFile(lockPath, content);
+  // Still the leftover judged: the same bytes, not written since.
+  const attempt = replaceLockUnderClaimMutex(lockPath, content, () => {
+    const now = readLockFile(lockPath);
+    return now.status === 'corrupt' && now.raw === raw && fileMtimeMs(lockPath) === mtimeMs;
+  });
+  if (attempt !== 'claimed') {
+    moduleLogger.info('Corrupt instance lock file was not claimed', { lockPath, attempt });
+    return attempt;
+  }
+
   rememberLockOwner(content);
   setActiveLockPath(lockPath);
 
@@ -866,29 +1164,7 @@ function claimCorruptLock(lockPath: string, reason: string): void {
     pid: process.pid,
   });
   startLockHeartbeat(lockPath);
-}
-
-/**
- * How long a lock file that is not a lock record must have sat untouched
- * before it is taken for a crash's leftover. A current build publishes its
- * record whole (temp file plus hard link), but two writers do not: the
- * exclusive-create fallback on a filesystem without hard links, and any older
- * build of the CLI. Both leave the file empty for an instant, and a server
- * starting in that instant would claim a lock its writer is about to fill in.
- * Nothing restarts within this long of losing power. Start-up waits a little
- * longer than this on such a file before it reports one
- * (`INCOMPLETE_LOCK_WAIT_MS`, `lib/startup/instance-lock-conflict.ts`).
- */
-export const CORRUPT_LOCK_SETTLE_MS = 5_000;
-
-/** True when a corrupt lock file was written too recently to call abandoned. */
-function corruptLockMayStillBeWritten(lockPath: string): boolean {
-  try {
-    return Date.now() - fs.statSync(lockPath).mtimeMs < CORRUPT_LOCK_SETTLE_MS;
-  } catch {
-    // Gone, or not ours to stat: the claim below rewrites it either way.
-    return false;
-  }
+  return 'claimed';
 }
 
 /**
@@ -1097,8 +1373,8 @@ function describeHeldLock(existing: LockFileContent, decision: LockClaimDecision
 }
 
 /**
- * How many times acquisition will re-read a lock that another process creates
- * and removes underneath it before giving up.
+ * How many times acquisition will re-read a lock that another process creates,
+ * removes or claims underneath it before giving up.
  */
 const MAX_ACQUIRE_ATTEMPTS = 3;
 
@@ -1163,7 +1439,8 @@ export function acquireInstanceLock(lockPath: string): void {
     }
 
     if (read.status === 'corrupt') {
-      if (corruptLockMayStillBeWritten(lockPath)) {
+      const mtimeMs = fileMtimeMs(lockPath);
+      if (mtimeMs !== null && Date.now() - mtimeMs < CORRUPT_LOCK_SETTLE_MS) {
         moduleLogger.debug('Instance lock file is incomplete and fresh — leaving it to its writer', {
           lockPath,
           reason: read.reason,
@@ -1178,17 +1455,46 @@ export function acquireInstanceLock(lockPath: string): void {
           'incomplete'
         );
       }
-      claimCorruptLock(lockPath, read.reason);
-      return;
+      const outcome = claimCorruptLock(lockPath, read.reason, read.raw, mtimeMs);
+      if (outcome === 'claimed') return;
+      waitOutAnotherClaim(lockPath, outcome);
+      continue;
     }
 
-    acquireOverExistingLock(lockPath, read.content);
-    return;
+    const outcome = acquireOverExistingLock(lockPath, read.content);
+    if (outcome === 'claimed') return;
+    waitOutAnotherClaim(lockPath, outcome);
   }
 
   throw new Error(
-    `Instance lock file at ${lockPath} was created and removed by another process ` +
+    `Instance lock file at ${lockPath} was created, removed or claimed by another process ` +
     `${MAX_ACQUIRE_ATTEMPTS} times while this one tried to acquire it. Retry acquisition.`
+  );
+}
+
+/**
+ * After a claim that did not land: when another process holds the claim
+ * mutex, wait for its claim to finish, so the next read of the lock sees what
+ * it wrote (and the refusal names it). A lock that merely changed needs no
+ * wait.
+ *
+ * @throws {InstanceLockError} (`incomplete`) if the other claim outlasts the wait
+ */
+function waitOutAnotherClaim(lockPath: string, attempt: ClaimAttempt): void {
+  if (attempt !== 'busy') return;
+  if (waitForClaimMutex(lockPath)) {
+    moduleLogger.debug('Another process finished claiming the instance lock — reading it again', { lockPath });
+    return;
+  }
+  moduleLogger.debug('Another process is still claiming the instance lock — refusing to acquire', { lockPath });
+  throw new InstanceLockError(
+    `Another Quilltap process is taking over the instance lock at ${lockPath} right now ` +
+    `(its claim file, ${claimMutexPathFor(lockPath)}, is in place). Start again in a few seconds. ` +
+    `A claim file left behind by a process that stopped mid-claim is removed once it has sat untouched for ` +
+    `${CORRUPT_LOCK_SETTLE_MS / 1000} seconds.`,
+    unreadableLockInfo(),
+    lockPath,
+    'incomplete'
   );
 }
 
@@ -1196,9 +1502,11 @@ export function acquireInstanceLock(lockPath: string): void {
  * Carry out `decideLockClaim` on a lock record that is already there: re-take
  * our own, claim a stale one, or refuse a held one.
  *
+ * @returns `claimed` when the lock is this process's; otherwise how a stale
+ *   claim fell through, for the caller to read the lock again.
  * @throws {InstanceLockError} if another live process holds the lock
  */
-function acquireOverExistingLock(lockPath: string, existing: LockFileContent): void {
+function acquireOverExistingLock(lockPath: string, existing: LockFileContent): ClaimAttempt {
   const hostname = os.hostname();
   const ownRecord = isRecordWeWrote(existing);
   // The PID is probed under any hostname (a hostname change is not a change of
@@ -1227,12 +1535,11 @@ function acquireOverExistingLock(lockPath: string, existing: LockFileContent): v
 
   if (decision.verdict === 'reentrant') {
     reenterOwnLock(lockPath, existing, ownRecord);
-    return;
+    return 'claimed';
   }
 
   if (decision.verdict === 'stale') {
-    claimStaleLock(lockPath, existing, describeStaleLock(existing, decision, pidAlive));
-    return;
+    return claimStaleLock(lockPath, existing, describeStaleLock(existing, decision, pidAlive));
   }
 
   // Held. Claiming it would corrupt the database of what may be a live holder

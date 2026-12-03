@@ -54,6 +54,7 @@ const mockFs = {
   closeSync: jest.fn(),
   linkSync: jest.fn(),
   existsSync: jest.fn(),
+  statSync: jest.fn(),
   constants: {
     O_CREAT: 0o100,
     O_EXCL: 0o200,
@@ -104,17 +105,24 @@ function errno(code: string): NodeJS.ErrnoException {
 }
 
 /**
- * Back the mocked `fs` with a single in-memory lock file, so a test can
- * acquire more than once and read back exactly what is on "disk".
+ * Back the mocked `fs` with an in-memory directory holding the lock file (and
+ * whatever the module writes beside it: temp files, the claim mutex), so a
+ * test can acquire more than once and read back exactly what is on "disk".
  */
-function useInMemoryLock(initial: LockFileContent | null = null): { read: () => LockFileContent | null } {
+function withInMemoryLock(initial: LockFileContent | null = null): { read: () => LockFileContent | null } {
   const LOCK = '/mock/data/quilltap.lock';
-  let onDisk: string | null = initial === null ? null : JSON.stringify(initial);
   const files = new Map<string, string>();
+  if (initial !== null) files.set(LOCK, JSON.stringify(initial));
   let lastOpened = '';
   (mockFs.readFileSync as jest.Mock).mockImplementation((...args: unknown[]) => {
-    if (args[0] !== LOCK || onDisk === null) throw errno('ENOENT');
-    return onDisk;
+    const found = files.get(args[0] as string);
+    if (found === undefined) throw errno('ENOENT');
+    return found;
+  });
+  (mockFs.existsSync as jest.Mock).mockImplementation((...args: unknown[]) => files.has(args[0] as string));
+  (mockFs.statSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    if (!files.has(args[0] as string)) throw errno('ENOENT');
+    return { mtimeMs: Date.now() };
   });
   (mockFs.openSync as jest.Mock).mockImplementation((...args: unknown[]) => {
     lastOpened = args[0] as string;
@@ -124,16 +132,27 @@ function useInMemoryLock(initial: LockFileContent | null = null): { read: () => 
     files.set(lastOpened, args[1] as string);
   });
   (mockFs.linkSync as jest.Mock).mockImplementation((...args: unknown[]) => {
-    if (onDisk !== null) throw errno('EEXIST');
-    onDisk = files.get(args[0] as string) ?? null;
+    if (files.has(args[1] as string)) throw errno('EEXIST');
+    files.set(args[1] as string, files.get(args[0] as string) ?? '');
   });
   (mockFs.writeFileSync as jest.Mock).mockImplementation((...args: unknown[]) => {
     files.set(args[0] as string, args[1] as string);
   });
   (mockFs.renameSync as jest.Mock).mockImplementation((...args: unknown[]) => {
-    onDisk = files.get(args[0] as string) ?? null;
+    const moved = files.get(args[0] as string);
+    if (moved === undefined) throw errno('ENOENT');
+    files.set(args[1] as string, moved);
+    files.delete(args[0] as string);
   });
-  return { read: () => (onDisk === null ? null : (JSON.parse(onDisk) as LockFileContent)) };
+  (mockFs.unlinkSync as jest.Mock).mockImplementation((...args: unknown[]) => {
+    files.delete(args[0] as string);
+  });
+  return {
+    read: () => {
+      const onDisk = files.get(LOCK);
+      return onDisk === undefined ? null : (JSON.parse(onDisk) as LockFileContent);
+    },
+  };
 }
 
 const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -276,6 +295,7 @@ describe('Instance Lock Manager', () => {
       expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({
         status: 'corrupt',
         reason: 'the file is empty',
+        raw: '',
       });
     });
 
@@ -285,6 +305,7 @@ describe('Instance Lock Manager', () => {
       expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({
         status: 'corrupt',
         reason: expect.stringContaining('not valid JSON'),
+        raw: 'not json{{{',
       });
     });
 
@@ -300,6 +321,7 @@ describe('Instance Lock Manager', () => {
       expect(instanceLock.readLockFile(LOCK_PATH)).toEqual({
         status: 'corrupt',
         reason: 'valid JSON, but not a lock record',
+        raw: JSON.stringify(value),
       });
     });
 
@@ -476,8 +498,7 @@ describe('Instance Lock Manager', () => {
 
       it('replaces a stale holder\'s port when claiming its lock', () => {
         process.env.PORT = '3007';
-        const content = createMockLockContent({ pid: 99999, hostname: 'test-host', port: 3001 });
-        (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+        withInMemoryLock(createMockLockContent({ pid: 99999, hostname: 'test-host', port: 3001 }));
         process.kill = jest.fn().mockImplementation(() => {
           const err = new Error('ESRCH') as NodeJS.ErrnoException;
           err.code = 'ESRCH';
@@ -506,11 +527,10 @@ describe('Instance Lock Manager', () => {
     });
 
     it('should claim stale lock when PID is dead on same host', () => {
-      const content = createMockLockContent({
+      withInMemoryLock(createMockLockContent({
         pid: 99999,
         hostname: 'test-host',
-      });
-      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+      }));
 
       // PID is dead
       const esrch = new Error('ESRCH') as NodeJS.ErrnoException;
@@ -561,7 +581,7 @@ describe('Instance Lock Manager', () => {
         environment: 'docker',
         lastHeartbeat: new Date(Date.now() - 10 * 60 * 1000).toISOString(), // 10 min ago
       });
-      (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+      withInMemoryLock(content);
 
       instanceLock.acquireInstanceLock(LOCK_PATH);
 
@@ -598,7 +618,7 @@ describe('Instance Lock Manager', () => {
           environment,
           lastHeartbeat: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
         });
-        (mockFs.readFileSync as jest.Mock).mockReturnValue(JSON.stringify(content));
+        withInMemoryLock(content);
 
         instanceLock.acquireInstanceLock(LOCK_PATH);
 
@@ -630,7 +650,7 @@ describe('Instance Lock Manager', () => {
     describe('the second acquisition of every start-up (#408)', () => {
       it('re-enters its own lock after the OS renames the machine between the two', () => {
         process.env.PORT = '3005';
-        const disk = useInMemoryLock();
+        const disk = withInMemoryLock();
 
         instanceLock.acquireInstanceLock(LOCK_PATH); // migrations
         expect(disk.read()?.hostname).toBe('test-host');
@@ -657,7 +677,7 @@ describe('Instance Lock Manager', () => {
       it('refreshes the heartbeat and port of a record left by a dead process with its PID and hostname', () => {
         // A restarted container whose server was given its predecessor's PID.
         process.env.PORT = '3007';
-        const disk = useInMemoryLock(createMockLockContent({
+        const disk = withInMemoryLock(createMockLockContent({
           pid: process.pid,
           hostname: 'test-host',
           lastHeartbeat: minutesAgo(60),
@@ -674,7 +694,7 @@ describe('Instance Lock Manager', () => {
       it('does not take a record carrying its PID under another hostname for its own', () => {
         // Two containers on one volume, both running their server as the same PID.
         const theirs = createMockLockContent({ pid: process.pid, hostname: 'other-container', environment: 'docker' });
-        const disk = useInMemoryLock(theirs);
+        const disk = withInMemoryLock(theirs);
 
         const error = acquireExpectingRefusal();
 
@@ -692,7 +712,7 @@ describe('Instance Lock Manager', () => {
       });
 
       it('claims the lock once its heartbeat is old, and says why', () => {
-        const disk = useInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
+        const disk = withInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
 
         instanceLock.acquireInstanceLock(LOCK_PATH);
 
@@ -709,7 +729,7 @@ describe('Instance Lock Manager', () => {
 
       it('still refuses while the heartbeat is fresh, offering remedies that work on it', () => {
         const theirs = createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(1) });
-        const disk = useInMemoryLock(theirs);
+        const disk = withInMemoryLock(theirs);
 
         const error = acquireExpectingRefusal();
 
@@ -723,14 +743,14 @@ describe('Instance Lock Manager', () => {
 
       it('keeps the lock held when the probe cannot tell what the process is', () => {
         mockExecFileSync.mockImplementation(() => { throw new Error('ps timed out'); });
-        useInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
+        withInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
 
         expect(acquireExpectingRefusal().kind).toBe('held');
       });
 
       it('keeps a live Node process held however old its heartbeat', () => {
         mockExecFileSync.mockReturnValue('next-server (v16.0.0)\n');
-        useInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
+        withInMemoryLock(createMockLockContent({ pid: 4242, lastHeartbeat: minutesAgo(60) }));
 
         const error = acquireExpectingRefusal();
 
@@ -743,7 +763,7 @@ describe('Instance Lock Manager', () => {
       it('holds the lock with a heartbeat six minutes old', () => {
         process.kill = jest.fn() as typeof process.kill; // alive
         const theirs = createMockLockContent({ pid: 4242, hostname: 'MacBook-Pro.local', lastHeartbeat: minutesAgo(6) });
-        const disk = useInMemoryLock(theirs);
+        const disk = withInMemoryLock(theirs);
 
         const error = acquireExpectingRefusal();
 
@@ -754,7 +774,7 @@ describe('Instance Lock Manager', () => {
       });
 
       it('still claims it once that PID is gone', () => {
-        const disk = useInMemoryLock(createMockLockContent({ pid: 4242, hostname: 'MacBook-Pro.local', lastHeartbeat: minutesAgo(6) }));
+        const disk = withInMemoryLock(createMockLockContent({ pid: 4242, hostname: 'MacBook-Pro.local', lastHeartbeat: minutesAgo(6) }));
 
         instanceLock.acquireInstanceLock(LOCK_PATH);
 
@@ -764,7 +784,7 @@ describe('Instance Lock Manager', () => {
       it('still claims it when the process at that number here is not Quilltap (another PID namespace)', () => {
         process.kill = jest.fn() as typeof process.kill;
         mockExecFileSync.mockReturnValue('/sbin/launchd\n');
-        const disk = useInMemoryLock(createMockLockContent({ pid: 1, hostname: '2656f2de3f8a', environment: 'docker', lastHeartbeat: minutesAgo(6) }));
+        const disk = withInMemoryLock(createMockLockContent({ pid: 1, hostname: '2656f2de3f8a', environment: 'docker', lastHeartbeat: minutesAgo(6) }));
 
         instanceLock.acquireInstanceLock(LOCK_PATH);
 
@@ -773,7 +793,7 @@ describe('Instance Lock Manager', () => {
     });
 
     it('refuses a fresh heartbeat under another hostname, naming the override and the wait', () => {
-      useInMemoryLock(createMockLockContent({ pid: 4242, hostname: 'other-host', environment: 'docker', lastHeartbeat: minutesAgo(1) }));
+      withInMemoryLock(createMockLockContent({ pid: 4242, hostname: 'other-host', environment: 'docker', lastHeartbeat: minutesAgo(1) }));
 
       const error = acquireExpectingRefusal();
 

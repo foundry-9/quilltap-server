@@ -287,7 +287,10 @@ async function handleThrottledUnlock(passphrase: string): Promise<NextResponse> 
 }
 
 /**
- * Handle unlock: decrypt .dbkey file with passphrase, then resume startup.
+ * Handle unlock: decrypt .dbkey file with passphrase, then either reopen what
+ * a lock closed (an auto-lock: the databases and the job processor, and
+ * nothing else — start-up has already run) or resume a start-up that stopped
+ * at the passphrase prompt.
  *
  * Supports two scenarios:
  * 1. Normal: .dbkey file exists with passphrase — use unlockDbKey()
@@ -347,11 +350,18 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
   // was cached — that is the boot-locked case (`needs-passphrase` at startup),
   // where the database was never opened and the deferred `register()` below
   // owns initialization; forcing a connect here would race it.
+  // A backend to resume also tells the two kinds of lock apart: this process
+  // had already opened its databases, so start-up ran here and the lock was
+  // an auto-lock (or the Lock button), not a start that is still waiting.
+  let resumedSuspendedDatabase = false;
   try {
     const { resumeDatabase } = await import('@/lib/database/manager');
     const resumed = await resumeDatabase();
     if (resumed) {
+      resumedSuspendedDatabase = true;
       unlockLogger.info('Database reopened after unlock');
+    } else {
+      unlockLogger.debug('No suspended database to reopen: this start stopped at the passphrase prompt');
     }
   } catch (resumeErr) {
     unlockLogger.error('Failed to reopen the database after unlock', {
@@ -372,8 +382,28 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     });
   }
 
-  // If the server was in locked mode, trigger deferred initialization
-  if (startupState.getPhase() === 'locked') {
+  if (startupState.getPhase() === 'locked' && resumedSuspendedDatabase) {
+    // Unlocked after an auto-lock. Start-up has already run in this process:
+    // plugins, migrations, seeding, the schedulers and the watchers are all
+    // still in place, and `register()` has no "already started" guard, so
+    // running it again would do every one of them a second time (#422). Put
+    // the phase back to what the lock replaced and leave start-up alone.
+    if (startupState.isReady()) {
+      startupState.setPhase('complete');
+      unlockLogger.info('Server unlocked after an auto-lock; start-up had completed and is not run again');
+    } else if (startupState.getStats().error) {
+      startupState.setPhase('failed');
+      unlockLogger.warn('Server unlocked after a lock that fell on a failed start-up; start-up is not run again', {
+        startupError: startupState.getStats().error,
+      });
+    } else {
+      // Locked while start-up was still under way: it sets its own phases as
+      // it goes on, and marks itself complete.
+      unlockLogger.warn('Server unlocked after a lock that fell during start-up; leaving the phase to the start-up still running');
+    }
+  } else if (startupState.getPhase() === 'locked') {
+    // A start that stopped at the passphrase prompt: nothing has been
+    // initialized yet, so run the rest of start-up now.
     unlockLogger.info('Server unlocked — triggering deferred startup initialization');
     const { startupProgress } = await import('@/lib/startup/progress');
     startupProgress.setCurrent('subsystem:unlocking');
@@ -495,6 +525,10 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ne
 /**
  * Handle lock: clear pepper from memory and close DB connections.
  * Used by the auto-lock idle timer to re-lock the application.
+ *
+ * The instance lock (`data/quilltap.lock`) is NOT given up: the process is
+ * still running, and `suspendDatabase()` keeps the lock and its heartbeat so
+ * no other Quilltap can claim the data directory while this one is locked.
  */
 async function handleLock(): Promise<NextResponse> {
   unlockLogger.info('Auto-lock triggered — locking database');

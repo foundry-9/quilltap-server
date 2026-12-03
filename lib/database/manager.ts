@@ -208,6 +208,12 @@ export async function getDatabaseAsync(): Promise<DatabaseBackend> {
  * structured columns would silently start round-tripping as raw strings.
  * Same instance in, same instance out — only the handles are recycled.
  *
+ * The instance lock is NOT released, and its heartbeat keeps beating: the
+ * process is still running and still owns the data directory. A locked
+ * instance that gave up its lock let a second Quilltap claim the directory,
+ * and open and migrate the databases, beside it (#422). Only `closeDatabase()`
+ * and the process teardown release the lock.
+ *
  * Pair every call with `resumeDatabase()` when `suspended` is true.
  *
  * `closeFailures` names any database whose close failed. Its handle was let
@@ -223,11 +229,15 @@ export async function suspendDatabase(): Promise<DatabaseSuspension> {
     return { suspended: false, closeFailures: [] };
   }
 
-  const { closeFailures } = await backend.disconnect();
+  // A suspend is a pause, not an exit: the instance lock and its heartbeat
+  // stay, so no other Quilltap can claim the data directory while this
+  // process sits locked (#422).
+  logger.debug('Suspending the database: closing the handles, keeping the instance lock');
+  const { closeFailures } = await backend.disconnect({ keepInstanceLock: true });
   if (closeFailures.length > 0) {
     logger.warn('Database suspended, but not every database closed cleanly', { closeFailures });
   } else {
-    logger.info('Database suspended (backend retained)');
+    logger.info('Database suspended (backend retained, instance lock kept)');
   }
   return { suspended: true, closeFailures };
 }
@@ -241,7 +251,9 @@ export interface DatabaseSuspension {
 }
 
 /**
- * Reopen the handles closed by `suspendDatabase()`.
+ * Reopen the handles closed by `suspendDatabase()`. The backend's `connect()`
+ * takes the instance lock again, which for the record this process kept
+ * through the suspend is a re-entry of its own lock, never a refusal.
  *
  * Returns null when no backend was cached — the caller never suspended one,
  * so normal lazy initialization still applies and forcing it here would race
@@ -253,6 +265,7 @@ export async function resumeDatabase(): Promise<DatabaseBackend | null> {
     return null;
   }
 
+  logger.debug('Resuming the database: reopening the handles under the instance lock this process kept');
   await backend.connect();
   setDbInitialized(true);
   logger.info('Database resumed');

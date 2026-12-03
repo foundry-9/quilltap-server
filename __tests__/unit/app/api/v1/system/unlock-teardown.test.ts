@@ -29,6 +29,8 @@ import { convertDatabaseToEncrypted } from '@/lib/startup/db-encryption-converte
 import { getDatabaseEncryptionState } from '@/lib/startup/db-encryption-state';
 import { setupDbKey, getDbKeyState, getHasUserPassphrase, lockDbKey, unlockDbKey } from '@/lib/startup/dbkey';
 import { ensureProcessorRunning, resumeProcessor, suspendProcessor } from '@/lib/background-jobs';
+import { startupState } from '@/lib/startup/startup-state';
+import { register } from '@/instrumentation';
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, unknown> => ({
@@ -72,9 +74,20 @@ jest.mock('@/lib/startup/startup-state', () => ({
   startupState: {
     setPepperState: jest.fn(),
     getPepperState: jest.fn(() => 'resolved'),
-    getPhase: jest.fn(() => 'ready'),
+    getPhase: jest.fn(() => 'complete'),
     setPhase: jest.fn(),
+    isReady: jest.fn(() => true),
+    getStats: jest.fn(() => ({ error: null })),
+    setError: jest.fn(),
   },
+}));
+// Start-up itself: the unlock route runs it for a start that stopped at the
+// passphrase prompt, and must not run it again after an auto-lock (#422).
+jest.mock('@/instrumentation', () => ({
+  register: jest.fn(async () => undefined),
+}));
+jest.mock('@/lib/startup/progress', () => ({
+  startupProgress: { setCurrent: jest.fn(), publish: jest.fn() },
 }));
 jest.mock('@/lib/paths', () => ({
   getSQLiteDatabasePath: () => '/data/quilltap.db',
@@ -106,6 +119,9 @@ describe('bug 64 — unlock route teardown wiring', () => {
     jest.mocked(resumeDatabase).mockResolvedValue({} as never);
     jest.mocked(suspendProcessor).mockResolvedValue(undefined);
     jest.mocked(unlockDbKey).mockReturnValue(true as never);
+    jest.mocked(startupState.getPhase).mockReturnValue('complete');
+    jest.mocked(startupState.isReady).mockReturnValue(true);
+    jest.mocked(startupState.getStats).mockReturnValue({ error: null } as never);
   });
 
   afterEach(() => {
@@ -275,6 +291,102 @@ describe('bug 64 — unlock route teardown wiring', () => {
 
       expect(res.status).toBe(500);
       expect(resumeProcessor).not.toHaveBeenCalled();
+    });
+
+    describe('start-up (#422)', () => {
+      /** Let the route's deferred `setImmediate` start-up run, if it queued one. */
+      const afterDeferredWork = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
+
+      /** The phase as `handleLock` leaves it, tracking what the route sets after. */
+      function lockedPhase(): void {
+        let phase = 'locked';
+        jest.mocked(startupState.getPhase).mockImplementation(() => phase as never);
+        jest.mocked(startupState.setPhase).mockImplementation((next) => { phase = next; });
+      }
+
+      it('does not run start-up again after an auto-lock: the phase goes back to complete', async () => {
+        // Start-up completed, then the instance was locked. `resumeDatabase()`
+        // hands back the backend that lock suspended.
+        lockedPhase();
+
+        const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+        await afterDeferredWork();
+
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(0);
+        expect(startupState.setPhase).toHaveBeenCalledWith('complete');
+        expect(startupState.getPhase()).toBe('complete');
+      });
+
+      it('runs start-up zero times across a lock and then an unlock', async () => {
+        let phase = 'complete';
+        jest.mocked(startupState.getPhase).mockImplementation(() => phase as never);
+        jest.mocked(startupState.setPhase).mockImplementation((next) => { phase = next; });
+
+        const locked = await POST(postRequest('lock'));
+        expect(locked.status).toBe(200);
+        expect(phase).toBe('locked');
+
+        const unlocked = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+        await afterDeferredWork();
+
+        expect(unlocked.status).toBe(200);
+        expect(phase).toBe('complete');
+        expect(register).toHaveBeenCalledTimes(0);
+        expect(resumeProcessor).toHaveBeenCalledTimes(1);
+      });
+
+      it('stays out of start-up over any number of locks and unlocks', async () => {
+        let phase = 'complete';
+        jest.mocked(startupState.getPhase).mockImplementation(() => phase as never);
+        jest.mocked(startupState.setPhase).mockImplementation((next) => { phase = next; });
+
+        for (let round = 0; round < 3; round++) {
+          await POST(postRequest('lock'));
+          await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+          await afterDeferredWork();
+          expect(phase).toBe('complete');
+        }
+
+        expect(register).toHaveBeenCalledTimes(0);
+      });
+
+      it('still runs the deferred start-up, once, for a start that stopped at the passphrase prompt', async () => {
+        // Nothing was ever opened in this process, so there is no backend to
+        // resume and start-up has everything still to do.
+        lockedPhase();
+        jest.mocked(resumeDatabase).mockResolvedValue(null as never);
+        jest.mocked(startupState.isReady).mockReturnValue(false);
+
+        const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+        await afterDeferredWork();
+
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        expect(startupState.setPhase).not.toHaveBeenCalledWith('complete');
+      });
+
+      it('does not call a failed start-up complete, and does not run it again', async () => {
+        lockedPhase();
+        jest.mocked(startupState.isReady).mockReturnValue(false);
+        jest.mocked(startupState.getStats).mockReturnValue({ error: 'migrations failed' } as never);
+
+        const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+        await afterDeferredWork();
+
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(0);
+        expect(startupState.getPhase()).toBe('failed');
+      });
+
+      it('leaves the phase alone when it was not locked', async () => {
+        const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+        await afterDeferredWork();
+
+        expect(res.status).toBe(200);
+        expect(register).not.toHaveBeenCalled();
+        expect(startupState.setPhase).not.toHaveBeenCalled();
+      });
     });
 
     it('keeps the job processor held on a wrong passphrase', async () => {

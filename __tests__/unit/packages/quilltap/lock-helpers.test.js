@@ -18,7 +18,9 @@
  *     (the case that let `db --write` open the database beside a live server);
  *   - the lock predicate (assessLockRecord) against the verdict table it
  *     shares with the server's decision;
- *   - ownership of a held write lock by PID + startedAt, not hostname.
+ *   - ownership of a held write lock by PID + startedAt, not hostname;
+ *   - that claiming a stale lock is exclusive: under the claim mutex the
+ *     server takes too, `quilltap.lock.claim` (#423).
  *
  * Pure filesystem — no database, no encryption.
  */
@@ -26,7 +28,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const QUILLTAP_PKG = path.join(__dirname, '..', '..', '..', '..', 'packages', 'quilltap');
 const {
@@ -433,5 +435,177 @@ describe('quilltap CLI write-lock ownership', () => {
 
     expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
     expect(readLock().pid).toBe(process.pid);
+  });
+});
+
+// ============================================================================
+// Claiming a stale lock is exclusive (#423).
+//
+// claimStaleLock() used to rename its record over the lock. Two writers that
+// read the same stale record (or a writer and a server starting) both renamed
+// their own in and both went on to open the database read-write. The claim now
+// runs under the mutex the server uses, and re-reads the lock under it.
+// ============================================================================
+
+describe('quilltap CLI write-lock: claiming a stale lock is exclusive (#423)', () => {
+  const DEAD_PID = 2147480000; // almost certainly not a live process
+  const LOCK_HELPERS = path.join(QUILLTAP_PKG, 'lib', 'lock-helpers');
+  const { claimMutexPathFor, CORRUPT_LOCK_SETTLE_MS } = require(LOCK_HELPERS);
+  let dir;
+  let lockPath;
+  let mutexPath;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-lock-claim-'));
+    lockPath = path.join(dir, 'quilltap.lock');
+    mutexPath = claimMutexPathFor(lockPath);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    try { releaseWriteLock(dir); } catch { /* ignore */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const readLock = () => JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+
+  function writeStaleLock() {
+    writeLock(lockPath, {
+      pid: DEAD_PID,
+      startedAt: '2020-01-01T00:00:00.000Z',
+      lastHeartbeat: '2020-01-01T00:00:00.000Z',
+    });
+    return fs.readFileSync(lockPath, 'utf8');
+  }
+
+  function attempt() {
+    try {
+      acquireWriteLock(dir);
+      return undefined;
+    } catch (err) {
+      return err;
+    }
+  }
+
+  /** Run `during` as the first claimer is about to rename its record over the lock. */
+  function atTheRename(during) {
+    const realRename = fs.renameSync;
+    let fired = false;
+    return jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === lockPath && !fired) {
+        fired = true;
+        during();
+      }
+      return realRename(from, to);
+    });
+  }
+
+  /** Run `during` just before the first claimer takes the claim mutex. */
+  function beforeTheMutex(during) {
+    const realLink = fs.linkSync;
+    let fired = false;
+    return jest.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+      if (to === mutexPath && !fired) {
+        fired = true;
+        during();
+      }
+      return realLink(from, to);
+    });
+  }
+
+  it('uses the claim mutex the server uses', () => {
+    expect(mutexPath).toBe(path.join(dir, 'quilltap.lock.claim'));
+    expect(CORRUPT_LOCK_SETTLE_MS).toBe(5000);
+  });
+
+  it('lets one of two claimers of the same stale record have it, with the rename interleaved', () => {
+    writeStaleLock();
+    let second = 'never ran';
+    const rename = atTheRename(() => {
+      // A second process (really one, with its own PID) that read the same
+      // stale record, arriving where it used to rename its own record in.
+      second = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          'const h = require(process.argv[1]);' +
+          'try { h.acquireWriteLock(process.argv[2]); process.stdout.write("CLAIMED"); }' +
+          'catch (e) { process.stdout.write("REFUSED locked=" + Boolean(e.locked) + " " + e.message); }',
+          LOCK_HELPERS,
+          dir,
+        ],
+        { encoding: 'utf8' },
+      );
+    });
+
+    const first = attempt();
+
+    // Exactly one of them holds the lock.
+    expect(first).toBeUndefined();
+    expect(second.stderr).toBe('');
+    expect(second.stdout).toMatch(/^REFUSED locked=true /);
+    expect(second.stdout).toMatch(/taking over the instance lock/);
+    expect(rename.mock.calls.filter(([, to]) => to === lockPath)).toHaveLength(1);
+    const lock = readLock();
+    expect(lock.pid).toBe(process.pid);
+    expect(lock.history.map((h) => h.event)).toEqual(['stale-detected', 'stale-claimed']);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+  });
+
+  it('does not replace a record another process claimed after this one judged the lock stale', () => {
+    writeStaleLock();
+    let theirs;
+    beforeTheMutex(() => {
+      writeLock(lockPath, { pid: livePid() });
+      theirs = fs.readFileSync(lockPath, 'utf8');
+    });
+
+    const err = attempt();
+
+    expect(err).toBeDefined();
+    expect(err.locked).toBe(true);
+    expect(err.message).toMatch(/currently in use/);
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(theirs);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+  });
+
+  it('removes a claim mutex left behind once it has settled, and claims the stale lock', () => {
+    writeStaleLock();
+    fs.writeFileSync(mutexPath, '{"pid":4242,"token":"gone"}\n');
+    const aMinuteAgo = new Date(Date.now() - 60_000);
+    fs.utimesSync(mutexPath, aMinuteAgo, aMinuteAgo);
+
+    expect(attempt()).toBeUndefined();
+
+    expect(readLock().pid).toBe(process.pid);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
+  });
+
+  it('leaves a fresh claim mutex, and the lock with it, to the process mid-claim', () => {
+    const stale = writeStaleLock();
+    const theirMutex = '{"pid":4242,"token":"live"}\n';
+    fs.writeFileSync(mutexPath, theirMutex);
+
+    const err = attempt();
+
+    expect(err).toBeDefined();
+    expect(err.locked).toBe(true);
+    expect(err.message).toMatch(/taking over the instance lock/);
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(stale);
+    expect(fs.readFileSync(mutexPath, 'utf8')).toBe(theirMutex);
+  });
+
+  it('claims through the mutex on a filesystem without hard links', () => {
+    writeStaleLock();
+    jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+      const err = new Error('EPERM: operation not permitted, link');
+      err.code = 'EPERM';
+      throw err;
+    });
+
+    expect(attempt()).toBeUndefined();
+
+    expect(readLock().pid).toBe(process.pid);
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.lock']);
   });
 });

@@ -226,7 +226,11 @@ After `?action=setup` generates a pepper and writes the `.dbkey` file:
 After `?action=unlock` successfully decrypts the pepper:
 
 1. `startupState.setPepperState('resolved')` exits locked mode
-2. If the server phase was `locked`, `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run deferred startup phases (migrations, seeding, plugins)
+2. `resumeDatabase()` reopens the databases if a lock had suspended them, and the job processor is started again
+3. If the server phase was `locked` and there was no suspended database to reopen (the start stopped at the passphrase prompt), `register()` from `instrumentation.ts` is re-invoked via `setImmediate()` to run deferred startup phases (migrations, seeding, plugins)
+4. If the phase was `locked` and a suspended database was reopened (an auto-lock), start-up has already run: the phase goes back to `complete` and `register()` is not called again
+
+A locked instance keeps its instance lock (`data/quilltap.lock`) and the lock's heartbeat. The process is still running, so no other Quilltap may claim the data directory while it waits for the passphrase.
 
 ## Settings UI
 

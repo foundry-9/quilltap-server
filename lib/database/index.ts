@@ -44,6 +44,7 @@ export type {
   DatabaseCollection,
   DatabaseTransaction,
   ConnectionState,
+  DisconnectOptions,
   DisconnectReport,
   DatabaseCapabilities,
 

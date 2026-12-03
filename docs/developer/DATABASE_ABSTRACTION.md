@@ -339,6 +339,8 @@ Before any of this, `instrumentation.ts` refuses the retired per-file path varia
 3. Close the main database (`closeSQLiteClient`: stop checkpoints, TRUNCATE checkpoint in WAL mode, `PRAGMA optimize`, close)
 4. Release the instance lock
 
+A suspend is the one exception to step 4: `suspendDatabase()` calls `disconnect({ keepInstanceLock: true })`, which closes the three databases in the same order and leaves the instance lock and its heartbeat in place, because the process keeps running (a locked instance, first-run encryption). `resumeDatabase()` then re-enters the same lock record.
+
 No step throws (each close logs its failure and lets go of the handle), so the lock is always released. A failed close is reported instead: each close returns `false`, `disconnect()` resolves to a `DisconnectReport` naming the databases (`closeFailures`), and `suspendDatabase()` passes it on, because a handle whose close failed may still be open on its file and first-run setup must then not replace the files (it leaves encryption to Phase -0.5b at the next start). A read-only connection (the job child's) skips the checkpoint and the optimize. `closeAll` leaves the backend disconnected, so nothing reopens a database after the teardown.
 
 ### Configuration

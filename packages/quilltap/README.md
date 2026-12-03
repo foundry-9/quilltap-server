@@ -241,6 +241,8 @@ When a live process really does hold the lock, it refuses with "Lock is held by 
 
 **`--lock-override` exists and is almost never the right answer** — it defeats the protection the lock provides. Reach for `--lock-status` first. It removes the lock whatever the verdict, and says which it overrode: a stale lock plainly, a held one (`active` or `suspect`) with a warning that its holder may still be writing.
 
+Claiming a stale lock is exclusive. A writer (or a server starting) first creates a short-lived claim file beside the lock, `quilltap.lock.claim`, then checks that the lock is still the stale record it saw, replaces it, and removes the claim file. If two processes go for the same stale lock at once, one gets it and the other is refused. A process that finds a claim file in place waits a moment and looks again; a claim file left behind by a crash is removed once it has sat untouched for five seconds. A server that is locked (waiting for its passphrase after an auto-lock) still holds the lock, and `--lock-status` reports it as held.
+
 When the server itself refuses to start over a held lock, its message names the remedies that work on that lock — wait for the heartbeat to go stale, stop the holder, or `--lock-override` — and not `--lock-clean`, which refuses every lock the server does.
 
 ### A damaged lock file

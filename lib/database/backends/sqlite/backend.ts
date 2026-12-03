@@ -19,6 +19,7 @@ import {
   InsertResult,
   UpdateResult,
   DeleteResult,
+  DisconnectOptions,
   DisconnectReport,
   SQLITE_CAPABILITIES,
 } from '../../interfaces';
@@ -736,6 +737,12 @@ export class SQLiteBackend implements DatabaseBackend {
    * then main — and release the instance lock last. Shared by `disconnect()`
    * and the process teardown, so the two cannot close in different orders.
    *
+   * `releaseLock: false` is for a pause, not an exit (`suspendDatabase()`: a
+   * locked instance, first-run encryption): the databases close but the lock
+   * and its heartbeat stay, because this process is still running and will
+   * open them again. Released there, a second Quilltap could claim the data
+   * directory while this one sat locked (#422).
+   *
    * Never throws: a close that fails is logged and the next step still runs,
    * so the lock is released whatever happened before it (#411). Leaves the
    * backend disconnected, so `requireDb()` will not reopen behind a teardown.
@@ -743,8 +750,8 @@ export class SQLiteBackend implements DatabaseBackend {
    * @returns the names of the databases whose close failed: their handles are
    *   let go of but may still be open on the files.
    */
-  private closeAll(reason: string): string[] {
-    logger.debug('Closing the SQLite databases', { reason, path: this.config.path });
+  private closeAll(reason: string, { releaseLock = true }: { releaseLock?: boolean } = {}): string[] {
+    logger.debug('Closing the SQLite databases', { reason, releaseLock, path: this.config.path });
     const closeFailures: string[] = [];
 
     for (const sibling of SIBLING_LIFECYCLES) {
@@ -773,12 +780,18 @@ export class SQLiteBackend implements DatabaseBackend {
     this.db = null;
     this._state = 'disconnected';
 
-    try {
-      releaseActiveInstanceLock();
-    } catch (error) {
-      logger.error('Error releasing the instance lock', {
+    if (releaseLock) {
+      try {
+        releaseActiveInstanceLock();
+      } catch (error) {
+        logger.error('Error releasing the instance lock', {
+          reason,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      logger.debug('Keeping the instance lock and its heartbeat: the databases are closed, the process is not leaving', {
         reason,
-        error: error instanceof Error ? error.message : String(error),
       });
     }
 
@@ -790,12 +803,16 @@ export class SQLiteBackend implements DatabaseBackend {
 
   /**
    * Disconnect from the database: close all three databases and release the
-   * instance lock (see `closeAll`). Never rejects; a close that failed is
-   * named in the report.
+   * instance lock (see `closeAll`). With `keepInstanceLock` the lock and its
+   * heartbeat stay — the caller is pausing, and the `connect()` that follows
+   * re-enters this process's own lock record. Never rejects; a close that
+   * failed is named in the report.
    */
-  async disconnect(): Promise<DisconnectReport> {
-    const closeFailures = this.closeAll('disconnect');
-    logger.info('SQLite backend disconnected', { closeFailures });
+  async disconnect({ keepInstanceLock = false }: DisconnectOptions = {}): Promise<DisconnectReport> {
+    const closeFailures = this.closeAll(keepInstanceLock ? 'suspend' : 'disconnect', {
+      releaseLock: !keepInstanceLock,
+    });
+    logger.info('SQLite backend disconnected', { closeFailures, keepInstanceLock });
     return { closeFailures };
   }
 

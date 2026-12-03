@@ -94,6 +94,8 @@ Things to know:
 
 - A warning appears about one minute before the lock. Move the mouse or press a key to stay unlocked.
 - If a model is streaming a reply when the lock falls, that reply is interrupted.
+- A locked Quilltap is still running, so it keeps its hold on the data directory (see "One instance at a time" below). A second copy of Quilltap pointed at the same folder is refused while the first one is locked.
+- Unlocking does not restart Quilltap. It reopens the databases and carries on; plugins, startup checks and scheduled work are not run a second time.
 - Background tasks stop while Quilltap is locked. A task that is running when the lock falls gets a few seconds to finish. If it does not, it goes back in the queue and is tried again after you unlock. Because of this, locking can take a few seconds.
 - Activity is checked once a minute, so the lock may land up to a minute later than the number you chose.
 
@@ -128,6 +130,8 @@ The lock file is stamped with a "heartbeat" every minute. If the holder has gone
 A lock whose process is still running Quilltap (or Node.js) on this computer is never claimed automatically, however old its heartbeat. This covers a Mac whose network name has changed while Quilltap was running, where the "other" computer is really this one.
 
 If Quilltap cannot write the heartbeat (a permissions problem, a full disk, or a synced folder that refuses the write), it records a warning in the log at once, and an error if the problem keeps happening. A heartbeat that stops lets another copy decide this one has gone away.
+
+If two copies of Quilltap start at the same moment and both find the same leftover lock, only one of them gets it. The one that claims it briefly creates a second file, `data/quilltap.lock.claim`, and removes it when the claim is done. The other copy refuses to start, as it would for any lock that is held. If a claim file is ever left behind by a crash, the next startup removes it once it is five seconds old.
 
 If a startup is refused when you are sure nothing else is running, the message says what holds the lock and how long remains. Waiting is the safest course. If you do not want to wait, see the troubleshooting section below.
 

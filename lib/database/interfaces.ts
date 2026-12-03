@@ -333,6 +333,19 @@ export interface DisconnectReport {
 }
 
 /**
+ * How a `disconnect()` should leave the instance lock.
+ */
+export interface DisconnectOptions {
+  /**
+   * Close the databases but keep the instance lock and its heartbeat. For a
+   * pause in a process that keeps running (`suspendDatabase()`); the default
+   * releases the lock, which is right only when the process is done with the
+   * data directory.
+   */
+  keepInstanceLock?: boolean;
+}
+
+/**
  * Main database backend interface
  * Implemented by SQLite
  */
@@ -355,7 +368,7 @@ export interface DatabaseBackend {
    * Disconnect from the database. Never rejects; what failed to close is
    * named in the report.
    */
-  disconnect(): Promise<DisconnectReport>;
+  disconnect(options?: DisconnectOptions): Promise<DisconnectReport>;
 
   /**
    * Check if connected
