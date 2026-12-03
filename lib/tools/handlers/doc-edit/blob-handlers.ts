@@ -11,8 +11,11 @@ import { getAccessibleMountPoints, resolveMountPointRef, parseQtapUri, type Reso
 // resolver's own, and the handler tests that mock the barrel must still get it.
 import { canonicaliseDocEditPath, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
 import { deleteDocument } from '@/lib/documents/core';
-import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
-import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
+import { possibleStoredBlobPaths } from '@/lib/mount-index/blob-transcode';
+import { mimeForExtension } from '@/lib/mount-index/path-utils';
+import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
@@ -208,6 +211,18 @@ export async function handleWriteBlob(
   if (!mp) {
     return { success: false, error: `Mount point not found or not linked to this project: ${target.mountPoint}` };
   }
+  // A store that is being converted (or is disabled) takes no blob. Asked
+  // here, where the store row can be read in either process, so the refusal
+  // is a plain tool error and nothing is sent to the parent to be refused
+  // there. The byte pipeline asks again before it writes.
+  try {
+    await guardStoreWriteById(mp.id, 'write', { door: 'doc_write_blob', relativePath: target.path });
+  } catch (err) {
+    if (err instanceof FileOpError) {
+      return { success: false, error: `${err.message} Nothing was written.` };
+    }
+    throw err;
+  }
   let rawBytes: Buffer;
   try {
     rawBytes = Buffer.from(input.data_base64, 'base64');
@@ -218,59 +233,97 @@ export async function handleWriteBlob(
     return { success: false, error: 'Empty blob payload' };
   }
 
-  const transcoded = await transcodeBlobForStore({ mountPointId: mp.id, relativePath: target.path, data: rawBytes, mimeType: input.mime_type });
-  const finalPath = normaliseBlobRelativePath(target.path, transcoded.storedMimeType);
-  const refusal = ownVaultBlobRefusal(mp, finalPath, context);
-  if (refusal) return refusal;
-  // The gates every other doc write passes, on the path the blob will be
+  // The bytes are converted by the pipeline, not here, so the stored path is
+  // not known yet: a bitmap takes a `.webp` name when its transcode succeeds
+  // and keeps its own when it does not. Every path the write may land on
+  // passes the gates before anything is stored. An empty type is read from
+  // the path's extension, as the pipeline reads it.
+  const contentType = input.mime_type || mimeForExtension(target.path);
+  const candidatePaths = possibleStoredBlobPaths(target.path, contentType);
+  for (const candidatePath of candidatePaths) {
+    const refusal = ownVaultBlobRefusal(mp, candidatePath, context);
+    if (refusal) return refusal;
+  }
+  // The gates every other doc write passes, on the paths the blob may be
   // stored at: another character's core, a project's or group's settings
   // files, and the per-document policy of whatever already holds the path.
-  try {
-    await assertCharacterMayWrite(blobResolvedPath(mp, finalPath), context);
-  } catch (err) {
-    logger.debug('doc_write_blob: refused by the write gates', {
-      mountPointId: mp.id,
-      relativePath: finalPath,
-      characterId: context.characterId,
-    });
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  for (const candidatePath of candidatePaths) {
+    try {
+      await assertCharacterMayWrite(blobResolvedPath(mp, candidatePath), context);
+    } catch (err) {
+      logger.debug('doc_write_blob: refused by the write gates', {
+        mountPointId: mp.id,
+        relativePath: candidatePath,
+        characterId: context.characterId,
+      });
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
+    }
   }
   // A blob replaces a blob, never a document or a file kept outside the blob
   // store: a path holds one file, and a document is not the blob tools' to
   // replace. Checked after the gates, so a path the caller may not read is
   // reported by them and not described here.
-  const occupant = await blobPathOccupant(mp.id, finalPath);
-  if (occupant.link && (!occupant.blob || occupant.isDocument)) {
-    logger.debug('doc_write_blob: refused a path held by a file that is not a blob', {
-      mountPointId: mp.id,
-      relativePath: finalPath,
-      isDocument: occupant.isDocument,
-    });
-    const held = occupant.isDocument ? 'a document' : 'a file kept outside the blob store';
-    return {
-      success: false,
-      error:
-        `${finalPath} already holds ${held}, and doc_write_blob will not replace it with a blob; nothing was written. ` +
-        `Choose another path for the blob.`,
-    };
+  for (const candidatePath of candidatePaths) {
+    const occupant = await blobPathOccupant(mp.id, candidatePath);
+    if (occupant.link && (!occupant.blob || occupant.isDocument)) {
+      logger.debug('doc_write_blob: refused a path held by a file that is not a blob', {
+        mountPointId: mp.id,
+        relativePath: candidatePath,
+        isDocument: occupant.isDocument,
+      });
+      const held = occupant.isDocument ? 'a document' : 'a file kept outside the blob store';
+      return {
+        success: false,
+        error:
+          `${candidatePath} already holds ${held}, and doc_write_blob will not replace it with a blob; nothing was written. ` +
+          `Choose another path for the blob.`,
+      };
+    }
   }
 
-  const repos = getRepositories();
-  const stored = await repos.docMountBlobs.create({
+  // One write, through the byte pipeline (`writeDocToolBlob` → `writeStoreBlob`
+  // → `storeMountFile`): images are stored as WebP, a PDF's or DOCX's text is
+  // extracted and indexed, the store's event fires. In the job child the
+  // bridge runs it in the parent over host-RPC, so what comes back is what
+  // was stored in either process. An omitted description is passed as
+  // omitted: an overwrite then keeps the caption the file already has.
+  logger.debug('doc_write_blob: handing the bytes to the byte pipeline', {
     mountPointId: mp.id,
-    relativePath: finalPath,
-    originalFileName: input.original_filename,
-    originalMimeType: input.mime_type,
-    storedMimeType: transcoded.storedMimeType,
-    sha256: transcoded.sha256,
-    description: input.description ?? '',
-    data: transcoded.data,
+    relativePath: target.path,
+    candidatePaths,
+    mimeType: contentType,
+    bytes: rawBytes.length,
+    captionGiven: input.description !== undefined,
   });
-
-  // In the job child the write is buffered and what comes back is the request
-  // echoed, without the size the parent will compute. It is the length of the
-  // bytes handed over, so say that.
-  const sizeBytes = stored.sizeBytes ?? transcoded.data.length;
+  let stored: Awaited<ReturnType<typeof writeDocToolBlob>>;
+  try {
+    stored = await writeDocToolBlob({
+      mountPointId: mp.id,
+      relativePath: target.path,
+      content: rawBytes,
+      contentType,
+      originalFileName: input.original_filename,
+      description: input.description,
+    });
+  } catch (err) {
+    logger.warn('doc_write_blob: the store refused the write', {
+      mountPointId: mp.id,
+      relativePath: target.path,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { success: false, error: `Could not store the blob: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  const sizeBytes = stored.sizeBytes;
+  if (!candidatePaths.includes(stored.relativePath)) {
+    // The gates ran on every path the pipeline's rename rule can produce; a
+    // path outside them means the two rules have drifted apart.
+    logger.warn('doc_write_blob: the blob was stored at a path the gates did not check', {
+      mountPointId: mp.id,
+      requestedPath: target.path,
+      storedPath: stored.relativePath,
+      candidatePaths,
+    });
+  }
 
   logger.info('Stored blob', {
     mountPointId: mp.id,

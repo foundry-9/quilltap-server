@@ -37,7 +37,7 @@ const charactersFindByIdRawMock = jest.fn<(id: string) => Promise<unknown>>();
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    projects: { findById: projectsFindByIdMock },
+    projects: { findById: projectsFindByIdMock, findByIdRaw: projectsFindByIdMock },
     docMountPoints: { findById: docMountPointsFindByIdMock },
     characters: { findByIdRaw: charactersFindByIdRawMock },
   }),
@@ -226,14 +226,51 @@ describe('resolveDocEditPath — project scope dispatches through officialMountP
     expect(contents).toBe('hi');
   });
 
-  it('falls back to the legacy <filesDir>/<projectId>/ layout when the official mount is missing or disabled', async () => {
-    projectsFindByIdMock.mockResolvedValue({
-      id: PROJECT_ID,
-      officialMountPointId: OFFICIAL_MOUNT_ID,
+  // #425: a project that names an official store never falls back to the
+  // legacy directory, which no store indexes. The General scope refuses in the
+  // same situation.
+  it('refuses, naming the store, when the official store is disabled', async () => {
+    projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: OFFICIAL_MOUNT_ID });
+    docMountPointsFindByIdMock.mockResolvedValue({
+      id: OFFICIAL_MOUNT_ID,
+      name: 'Project Files: Test',
+      mountType: 'database',
+      basePath: '',
+      enabled: false,
     });
-    // Mount lookup returns null — e.g. the FK was set but the row was later
-    // hard-deleted. Resolver should keep the project working via the legacy fs.
+
+    await expect(
+      resolveDocEditPath('project', 'Folio Drafts/the-third-arrives.md', { projectId: PROJECT_ID }),
+    ).rejects.toMatchObject({
+      name: 'PathResolutionError',
+      code: 'ACCESS_DENIED',
+      message: expect.stringContaining('"Project Files: Test" is disabled'),
+    });
+  });
+
+  it('refuses, naming the store id, when the official store row is gone', async () => {
+    projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: OFFICIAL_MOUNT_ID });
     docMountPointsFindByIdMock.mockResolvedValue(null);
+
+    await expect(
+      resolveDocEditPath('project', 'Folio Drafts/the-third-arrives.md', { projectId: PROJECT_ID }),
+    ).rejects.toMatchObject({
+      name: 'PathResolutionError',
+      code: 'NOT_FOUND',
+      message: expect.stringContaining(OFFICIAL_MOUNT_ID),
+    });
+  });
+
+  it('refuses when the project itself is gone', async () => {
+    projectsFindByIdMock.mockResolvedValue(null);
+
+    await expect(
+      resolveDocEditPath('project', 'Folio Drafts/the-third-arrives.md', { projectId: PROJECT_ID }),
+    ).rejects.toMatchObject({ name: 'PathResolutionError', code: 'NOT_FOUND' });
+  });
+
+  it('keeps the legacy <filesDir>/<projectId>/ layout only for a project that names no official store', async () => {
+    projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: null });
 
     const resolved = await resolveDocEditPath(
       'project',
@@ -246,6 +283,7 @@ describe('resolveDocEditPath — project scope dispatches through officialMountP
     expect(resolved.mountPointId).toBeUndefined();
     const contents = await fs.readFile(resolved.absolutePath, 'utf-8');
     expect(contents).toBe('concierge prose');
+    expect(docMountPointsFindByIdMock).not.toHaveBeenCalled();
   });
 });
 

@@ -76,7 +76,7 @@ beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue({
     docMountDocuments: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountFileLinks: { linkDocumentContent, findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
-    docMountPoints: { refreshStats, findById: jest.fn(async () => ({ id: 'mp-fs', basePath: os.tmpdir() })) },
+    docMountPoints: { refreshStats, findById: jest.fn(async () => ({ id: 'mp-fs', name: 'Store', basePath: os.tmpdir(), enabled: true, conversionStatus: 'idle' })) },
   } as never);
 });
 
@@ -176,7 +176,7 @@ describe('a write to a filesystem store', () => {
         findByMountPointAndPath: jest.fn(async (_mp: string, rel: string) =>
           (rel === 'a.md' ? { id: 'link-a', fileId: 'file-a', fileType: 'markdown', relativePath: 'a.md' } : null)),
       },
-      docMountPoints: { refreshStats, findById: jest.fn(async () => ({ id: 'mp-fs', basePath: os.tmpdir() })) },
+      docMountPoints: { refreshStats, findById: jest.fn(async () => ({ id: 'mp-fs', name: 'Store', basePath: os.tmpdir(), enabled: true, conversionStatus: 'idle' })) },
     } as never);
 
     await expect(renameDocument(disk('a.md'), disk('b.md'))).resolves.toEqual({ ok: true });

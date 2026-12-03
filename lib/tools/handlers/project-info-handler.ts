@@ -95,7 +95,7 @@ async function executeGetInfo(
 }
 
 /**
- * Resolve the project's own database-backed Scriptorium store: the one the
+ * Resolve the project's own Scriptorium store: the one the
  * project names (`officialMountPointId`) among its links, whatever it is
  * called. Returns null if the project has no link or the mount index DB is
  * unavailable — the rest of the project info stays usable either way.
@@ -115,7 +115,11 @@ async function resolveProjectDocumentStore(
       if (mp) mountPoints.push(mp)
     }
 
-    const chosen = pickPrimaryProjectStore(mountPoints, officialMountPointId)
+    // The store the project names is reported whatever backs it (a folder as
+    // well as the database); only a project that names none is picked for.
+    const chosen = officialMountPointId
+      ? mountPoints.find((mp) => mp.id === officialMountPointId) ?? null
+      : pickPrimaryProjectStore(mountPoints, null)
     if (!chosen) return null
 
     const [files, blobs] = await Promise.all([

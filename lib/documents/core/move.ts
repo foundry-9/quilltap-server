@@ -13,12 +13,14 @@ import { moveDatabaseDocument, DatabaseStoreError } from '@/lib/mount-index/data
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
+import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { statDocument, pathTaken } from './read';
 import { afterDocumentWrite } from './write';
+import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 export type RenameDocumentResult =
   | { ok: true }
@@ -40,12 +42,17 @@ function isCaseOnlyRename(from: string, to: string): boolean {
  * Never overwrites: the source must be a file ({@link statDocument}), and the
  * destination must be held by nothing — a document, a folder or an uploaded
  * blob ({@link pathTaken}). `DatabaseStoreError` UNSUPPORTED (a target
- * extension the database store cannot hold) bubbles.
+ * extension the database store cannot hold) bubbles. Refused, before anything
+ * is looked up, when the store is being converted or is disabled
+ * ({@link guardDocumentWrite}).
  */
 export async function renameDocument(
   from: ResolvedPath,
   to: ResolvedPath,
+  opts: DocumentWriteOptions = {},
 ): Promise<RenameDocumentResult> {
+  await guardDocumentWrite({ ...to, mountPointId: to.mountPointId ?? from.mountPointId }, 'moveIn', 'renameDocument', opts);
+  await guardDocumentWrite(from, 'moveOut', 'renameDocument', opts);
   const source = await statDocument(from);
   if (source === null) return { ok: false, reason: 'source-missing' };
   if (source === 'folder') return { ok: false, reason: 'source-not-a-file' };
@@ -180,8 +187,14 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
       pending = (async () => {
         const chat = await repos.chats.findById(chatId);
         if (!chat?.projectId) return null;
-        const project = await repos.projects.findById(chat.projectId);
-        return project?.officialMountPointId ?? null;
+        // Ids are compared, nothing is read or written: a disabled store's
+        // rows are still swept, a store that is gone has none to sweep.
+        const projectStore = await resolveProjectStore(
+          chat.projectId,
+          { requireEnabled: false, context: 'chat-documents-sweep' },
+          repos,
+        );
+        return projectStore.store?.id ?? null;
       })();
       byChat.set(chatId, pending);
     }

@@ -28,6 +28,13 @@
  *
  * Order is the safety rule for a move: the destination is written and checked
  * before the source is touched.
+ *
+ * Every published operation asks the writers' guard first (`guardStoreWrite`,
+ * `store-write-guard.ts`): a store that is being converted or is disabled
+ * takes no write, delete, copy or link, and gives up no file to a move (#424).
+ * Copying *from* such a store is a read and is allowed. The helpers beneath
+ * (`deleteAtDest`, `writeFsFileBytes`, `updateLinkLocation`) do not ask; their
+ * callers have.
  */
 
 import path from 'path';
@@ -45,6 +52,7 @@ import { sameStorePath } from './store-path-fold';
 import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
 import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { guardStoreWrite } from './store-write-guard';
 
 // Re-exported so existing `import { FileOpError } from '@/lib/mount-index/file-ops'`
 // call sites keep working after the class moved to its own leaf module.
@@ -327,6 +335,8 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
+  // The source is only read, so a disabled or converting store may be copied from.
+  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.copyFile', relativePath: destRel });
 
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);
 
@@ -443,6 +453,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
+  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.moveFile', relativePath: destRel });
+  guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.moveFile', relativePath: sourceRel });
 
   if (sourceMount.id === destMount.id && sourceRel === destRel) {
     throw new FileOpError(
@@ -610,6 +622,10 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
+  // A hard link writes both ends: the new link, and the group the source's
+  // link is bound into.
+  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.linkFile', relativePath: destRel });
+  guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.linkFile', relativePath: sourceRel });
 
   if (sourceMount.id === destMount.id && sourceRel === destRel) {
     throw new FileOpError(`Source and destination are the same path: ${destRel}`, 'INVALID_PATH');
@@ -937,6 +953,7 @@ export interface WriteResult {
 async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
   const mp = await loadMount(opts.mountPointId);
   const rel = normaliseRelativePath(opts.relativePath);
+  guardStoreWrite(mp, 'write', { door: 'file-ops.writeFile', relativePath: rel });
 
   if (await destExists(mp, rel)) {
     if (!opts.force) {
@@ -969,6 +986,7 @@ async function deleteFileUnpublished(input: {
 }): Promise<DeleteResult> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
+  guardStoreWrite(mp, 'delete', { door: 'file-ops.deleteFile', relativePath: rel });
   const existed = await destExists(mp, rel);
   if (!existed) {
     return { deleted: false, mountPointId: mp.id, path: rel };

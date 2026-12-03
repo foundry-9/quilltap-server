@@ -23,7 +23,7 @@ import type { FileEntry } from '@/lib/schemas/file.types';
 import { createLogger } from '@/lib/logging/create-logger';
 import { FileContentMissingError } from './errors';
 import { getFilesDir } from '@/lib/paths';
-import { getProjectDocumentStore, writeProjectFileToMountStore } from './project-store-bridge';
+import { writeProjectFileToMountStore } from './project-store-bridge';
 import { isMountBlobStorageKey } from './mount-blob-key';
 import { readMountBlob, mountBlobExists, deleteMountBlob } from './store-blob';
 
@@ -215,13 +215,8 @@ class FileStorageManager {
         );
       }
 
-      const target = await getProjectDocumentStore(projectId);
-      if (!target) {
-        throw new Error(
-          `Project ${projectId} has no linked database-backed document store. Run convert-project-files-to-document-stores-v1 to provision one before uploading.`,
-        );
-      }
-
+      // The bridge decides which store is the project's and refuses, naming
+      // the store, when it cannot take the upload (#425).
       const result = await writeProjectFileToMountStore({
         projectId,
         filename,

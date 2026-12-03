@@ -216,5 +216,8 @@ export async function writeCharacterAvatarToVault(
     originalFileName: safeName,
     description: input.description,
     collision: 'unique-suffix',
+    // An avatar is the character's own record: it lands whatever the vault's
+    // `enabled` flag says, and is refused only mid-conversion (#424).
+    allowDisabledStore: true,
   });
 }

@@ -15,6 +15,9 @@
  *   - `writeCharacterAvatarToVault` — project-less character-vault avatar writes
  *   - `writeLanternBackgroundToMountStore` — project-less Lantern background writes
  *   - `writeWardrobeItemImage` — wardrobe item pictures queued by the wardrobe tools
+ *   - `writeDocToolBlob` — `doc_write_blob` called by a character in an
+ *     autonomous room's turn; the ingest pipeline (transcode, text extraction,
+ *     chunks) is parent-only, and the tool reports the path and size stored
  *
  * `startScheduledAutonomousRun` is here for a different reason: ORDERING. The
  * scheduled run-start must commit `currentRunId`/`runState` on the RW connection
@@ -31,12 +34,12 @@
  * never interleave on one row. `applyConsolidation` is the same rule for the
  * consolidation phase: the parent re-reads each cluster's rows under the lock
  * and writes counts, links and members as deltas (A9).
- * `editMemory` is a character's `edit_memory` call from an autonomous room:
- * the hand-edit chokepoint (`updateMemory`) is parent-only.
- *
  * `reapplyEmbeddingProfile` is the `EMBEDDING_REAPPLY_PROFILE` job's whole
  * rewrite: every stored vector is truncated in place, with a backup before and
  * a vacuum after, which only the writer's own connections may do (#430).
+ * `editMemory` is a character's `edit_memory` call from an autonomous room:
+ * the hand-edit chokepoint (`updateMemory`) is parent-only.
+ *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
  * `QUILLTAP_JOB_CHILD` is unset, so there is no re-dispatch loop).
@@ -113,6 +116,19 @@ async function runMethod(
       // hashes and stores it, so hand it a real Buffer.
       return writeWardrobeItemImage({ ...params, content: Buffer.from(params.content) });
     }
+    case 'writeDocToolBlob': {
+      const { writeDocToolBlob } = await import(
+        '@/lib/file-storage/doc-tool-blob-bridge'
+      );
+      const params = args[0] as Parameters<typeof writeDocToolBlob>[0];
+      log.debug('Host RPC: storing a doc tool blob', {
+        mountPointId: params.mountPointId,
+        relativePath: params.relativePath,
+      });
+      // Structured clone delivers a Buffer as a plain Uint8Array; the pipeline
+      // hashes, converts and stores it, so hand it a real Buffer.
+      return writeDocToolBlob({ ...params, content: Buffer.from(params.content) });
+    }
     case 'writeConversationSummaryToVaults': {
       const { writeConversationSummaryToVaults } = await import(
         '@/lib/file-storage/conversation-summary-vault-bridge'
@@ -145,6 +161,10 @@ async function runMethod(
       const { applyNearDuplicateFolds } = await import('@/lib/memory/maintenance/fold-near-duplicates');
       return applyNearDuplicateFolds(args[0] as Parameters<typeof applyNearDuplicateFolds>[0]);
     }
+    case 'reapplyEmbeddingProfile': {
+      const { runEmbeddingProfileReapply } = await import('@/lib/embedding/reapply-profile');
+      return runEmbeddingProfileReapply(args[0] as Parameters<typeof runEmbeddingProfileReapply>[0]);
+    }
     case 'applyConsolidation': {
       const { applyConsolidationPlan } = await import('@/lib/memory/admission/consolidation-writes');
       return applyConsolidationPlan(args[0] as Parameters<typeof applyConsolidationPlan>[0]);
@@ -160,10 +180,6 @@ async function runMethod(
     default: {
       const exhaustive: never = method;
       throw new Error(`Unknown host-rpc method: ${String(exhaustive)}`);
-    }
-    case 'reapplyEmbeddingProfile': {
-      const { runEmbeddingProfileReapply } = await import('@/lib/embedding/reapply-profile');
-      return runEmbeddingProfileReapply(args[0] as Parameters<typeof runEmbeddingProfileReapply>[0]);
     }
   }
 }

@@ -28,9 +28,11 @@
  *   converted (Calliope Live, Spec D, decision 11). The rule is keyed on
  *   store and path here, never a flag a caller remembers to pass.
  *
- * Two writers transcode before they reach `linkBlobContent` (`storeMountFile`
- * and `doc_write_blob`, which need the final extension to pick a free path);
- * they call {@link transcodeBlobForStore}, which applies the same exemption.
+ * One writer transcodes before it reaches `linkBlobContent`: `storeMountFile`,
+ * which needs the final extension to pick a free path. It calls
+ * {@link transcodeBlobForStore}, which applies the same exemption.
+ * `doc_write_blob` used to as well; it now hands its bytes to the pipeline and
+ * gates the paths `possibleStoredBlobPaths` names instead (#427).
  *
  * Rewriting the bytes also rewrites `storedMimeType`, `relativePath` and
  * `fileName`, so the row never claims to hold a PNG while holding WebP — the
@@ -67,9 +69,9 @@ async function keepsOriginalImage(mountPointId: string | undefined, relativePath
 }
 
 /**
- * The pre-link transcode for the writers that need the final extension
- * before they call `linkBlobContent`: `transcodeToWebP`, except that a theme
- * draft's image comes back untouched.
+ * The pre-link transcode for the pipeline (`storeMountFile`), which needs the
+ * final extension before it calls `linkBlobContent`: `transcodeToWebP`, except
+ * that a theme draft's image comes back untouched.
  */
 export async function transcodeBlobForStore(input: {
   mountPointId: string;

@@ -74,6 +74,15 @@ export interface WriteStoreBlobInput {
    * pictures, which have none.
    */
   indexText?: boolean;
+  /**
+   * Write even though the store is disabled; a conversion in flight still
+   * refuses (`guardStoreWrite`, #424). Quilltap's own writers set it (a
+   * generated image, an avatar, a restored or imported upload), because they
+   * have always written whatever the store's `enabled` flag says. A bridge
+   * that carries an operator's or a character's write into a store they chose
+   * (the project upload, `doc_write_blob`) leaves it off.
+   */
+  allowDisabledStore?: boolean;
 }
 
 /**
@@ -97,6 +106,7 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
     extractText: indexText,
     enqueueEmbedding: indexText,
     assetStorage: 'database',
+    allowDisabledStore: input.allowDisabledStore === true,
   });
   if (!stored.blobId || !stored.linkId) {
     throw new Error(`Blob write to ${stored.relativePath} produced no blob link`);

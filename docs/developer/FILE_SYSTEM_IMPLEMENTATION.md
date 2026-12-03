@@ -55,6 +55,7 @@ The bridges:
 | `lantern-store-bridge.ts` | Lantern Backgrounds | `generated/` (story backgrounds) and `tool/` (`generate_image` and the image dialog) |
 | `character-vault-bridge.ts` | The character's vault | `images/avatar.webp` (replaced in place) and `images/history/<name>` |
 | `wardrobe-image-bridge.ts` | The store that holds the item | `Wardrobe/images/<itemId>/<timestamp>-<kind>.webp` |
+| `doc-tool-blob-bridge.ts` | The store `doc_write_blob` named, after the handler's gates | The path the tool gave; a blob already there is replaced, its caption kept unless a new one is given, and the file's text is indexed (`indexText`). No `files` row is made |
 | `conversation-summary-vault-bridge.ts`, `commonplace-digest-vault-bridge.ts` | A character's vault | Managed Markdown documents, not blobs; they write through `writeDatabaseDocument` |
 
 Rules every caller follows:

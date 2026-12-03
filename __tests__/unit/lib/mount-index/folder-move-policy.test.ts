@@ -134,8 +134,8 @@ beforeEach(async () => {
     docMountDocuments: documents,
     docMountPoints: {
       findById: async (id: string) => {
-        if (id === DB_STORE) return { id, name: 'Lore', mountType: 'database', basePath: '' };
-        if (id === FS_STORE) return { id, name: 'Notes', mountType: 'filesystem', basePath: base };
+        if (id === DB_STORE) return { id, name: 'Lore', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' };
+        if (id === FS_STORE) return { id, name: 'Notes', mountType: 'filesystem', basePath: base, enabled: true, conversionStatus: 'idle' };
         return null;
       },
     },
@@ -215,5 +215,83 @@ describe('moving a folder in a folder-backed store', () => {
 
     expect(pathOf(link.id)).toBe('Masks/portrait.txt');
     expect(flagsOf(link.id)).toEqual({ allowCharacterRead: 1, allowCharacterWrite: 1, allowEmbed: 1 });
+  });
+
+  // #429: a folder-backed store keeps no text in the database, so a Markdown
+  // file moved out used to keep its closed flags until its bytes changed.
+  it('re-opens a Markdown file moved out of Disguises/', async () => {
+    await fs.mkdir(path.join(base, 'Disguises'), { recursive: true });
+    await fs.writeFile(path.join(base, 'Disguises/x.md'), OPEN_NOTE);
+    const link = await links.linkFilesystemFile({
+      mountPointId: FS_STORE,
+      relativePath: 'Disguises/x.md',
+      fileName: 'x.md',
+      fileType: 'markdown',
+      sha256: sha(OPEN_NOTE),
+      fileSizeBytes: Buffer.byteLength(OPEN_NOTE, 'utf-8'),
+      lastModified: new Date().toISOString(),
+      allowEmbed: false,
+      allowCharacterRead: false,
+      allowCharacterWrite: false,
+    });
+    expect(flagsOf(link.id)).toEqual({ allowCharacterRead: 0, allowCharacterWrite: 0, allowEmbed: 0 });
+
+    const moved = await links.moveLink(link.id, {
+      mountPointId: FS_STORE,
+      relativePath: 'Notes/x.md',
+      fileName: 'x.md',
+      folderId: null,
+    });
+
+    expect(moved?.relativePath).toBe('Notes/x.md');
+    expect(flagsOf(link.id)).toEqual({ allowCharacterRead: 1, allowCharacterWrite: 1, allowEmbed: 1 });
+  });
+
+  it('re-opens the Markdown files of a folder moved out of Disguises/', async () => {
+    await fs.mkdir(path.join(base, 'Disguises/Masks'), { recursive: true });
+    await fs.writeFile(path.join(base, 'Disguises/Masks/note.md'), OPEN_NOTE);
+    const link = await links.linkFilesystemFile({
+      mountPointId: FS_STORE,
+      relativePath: 'Disguises/Masks/note.md',
+      fileName: 'note.md',
+      fileType: 'markdown',
+      sha256: sha(OPEN_NOTE),
+      fileSizeBytes: Buffer.byteLength(OPEN_NOTE, 'utf-8'),
+      lastModified: new Date().toISOString(),
+      allowEmbed: false,
+      allowCharacterRead: false,
+      allowCharacterWrite: false,
+    });
+
+    await moveFolder({ mountPointId: FS_STORE, fromPath: 'Disguises/Masks', toPath: 'Masks' });
+
+    expect(pathOf(link.id)).toBe('Masks/note.md');
+    expect(flagsOf(link.id)).toEqual({ allowCharacterRead: 1, allowCharacterWrite: 1, allowEmbed: 1 });
+    // The file's own frontmatter is applied by a pass of the indexer, now.
+    const { processMountFile } = jest.requireMock('@/lib/mount-index/scanner') as { processMountFile: jest.Mock };
+    expect(processMountFile).toHaveBeenCalledWith(expect.anything(), path.join(base, 'Masks/note.md'), 'Masks/note.md');
+  });
+
+  it('still closes a Markdown file moved into Disguises/', async () => {
+    await fs.mkdir(path.join(base, 'Notes'), { recursive: true });
+    await fs.writeFile(path.join(base, 'Notes/x.md'), OPEN_NOTE);
+    const link = await links.linkFilesystemFile({
+      mountPointId: FS_STORE,
+      relativePath: 'Notes/x.md',
+      fileName: 'x.md',
+      fileType: 'markdown',
+      sha256: sha(OPEN_NOTE),
+      fileSizeBytes: Buffer.byteLength(OPEN_NOTE, 'utf-8'),
+      lastModified: new Date().toISOString(),
+    });
+
+    await links.moveLink(link.id, {
+      mountPointId: FS_STORE,
+      relativePath: 'Disguises/x.md',
+      fileName: 'x.md',
+      folderId: null,
+    });
+
+    expect(flagsOf(link.id)).toEqual({ allowCharacterRead: 0, allowCharacterWrite: 0, allowEmbed: 0 });
   });
 });

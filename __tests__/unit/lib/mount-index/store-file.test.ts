@@ -75,7 +75,7 @@ const reindexMock = reindexSingleFile as jest.Mock;
 let repos: any;
 
 function makeMount(mountType: 'database' | 'filesystem') {
-  return { id: MOUNT_ID, name: 'Test Mount', mountType, basePath: mountType === 'filesystem' ? '/tmp/mnt' : '' };
+  return { id: MOUNT_ID, name: 'Test Mount', enabled: true, conversionStatus: 'idle', mountType, basePath: mountType === 'filesystem' ? '/tmp/mnt' : '' };
 }
 
 beforeEach(() => {

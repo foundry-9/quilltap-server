@@ -55,7 +55,7 @@ beforeEach(async () => {
   base = await fs.mkdtemp(path.join(os.tmpdir(), 'qt-fs-move-'))
   await fs.mkdir(path.join(base, 'Notes/Deep'), { recursive: true })
   await fs.writeFile(path.join(base, 'Notes/Deep/readme.txt'), 'x')
-  mockRepos.docMountPoints.findById.mockResolvedValue({ id: 'fs', mountType: 'filesystem', basePath: base, name: 'fs' })
+  mockRepos.docMountPoints.findById.mockResolvedValue({ id: 'fs', mountType: 'filesystem', basePath: base, name: 'fs', enabled: true, conversionStatus: 'idle' })
   mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([{ id: 'l1', relativePath: 'Notes/Deep/readme.txt', folderId: 'f-deep' }])
   mockRepos.docMountFolders.findByMountPointId.mockResolvedValue([
     { id: 'f-notes', path: 'Notes' },

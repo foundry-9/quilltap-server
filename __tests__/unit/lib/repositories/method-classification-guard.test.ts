@@ -58,6 +58,8 @@ const PARENT_ONLY_METHODS: Record<string, string> = {
   'promptTemplates.seedSamplePrompts': 'start-up seeding',
   'roleplayTemplates.seedBuiltInTemplates': 'start-up seeding',
   'users.migrateUserId': 'the start-up move of a legacy user id to the single user',
+  'docMountPoints.beginConversion': 'store administration (the convert and deconvert routes); reports whether the claim took',
+  'docMountPoints.beginScan': 'store administration (the scan route); reports whether the claim took',
   'docMountFileLinks.bindLinkGroup': 'the hard-link route and import only; reads and writes in one raw transaction',
   'docMountFileLinks.linkFilesystemFile': 'refused in the child by name: its callers consume the ids it mints',
   'docMountFileLinks.sweepOrphanedFiles': 'scheduled maintenance, in the parent',

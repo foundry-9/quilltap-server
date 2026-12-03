@@ -83,5 +83,8 @@ export async function writeLanternBackgroundToMountStore(
     originalFileName: safeName,
     description: input.description,
     collision: 'unique-suffix',
+    // A generated background is Quilltap's own write: it lands whatever the
+    // store's `enabled` flag says, and is refused only mid-conversion (#424).
+    allowDisabledStore: true,
   });
 }

@@ -7,7 +7,10 @@
  *    through the document core's one link delete (`deleteWithGC`).
  *  - `doc_write_blob` passes the same per-document write policy before it
  *    stores anything, and replaces a blob only: a path that holds a document,
- *    or a file kept outside the blob store, is refused.
+ *    or a file kept outside the blob store, is refused. What it does store goes
+ *    through the byte pipeline (`storeMountFile`, by way of `writeDocToolBlob`
+ *    and `writeStoreBlob`) with text indexing on, never the legacy
+ *    `docMountBlobs.create` facade, and from the job child over host-RPC (#427).
  *  - `doc_open_document` refuses a URI that names no file (`qtap://general`);
  *    a new blank document is asked for only by omitting both `uri` and `path`.
  *  - `doc_close_document` closes the document it is given or reports that none
@@ -29,7 +32,8 @@ import {
   postLibrarianDeleteAnnouncement,
   postLibrarianBlobWriteAnnouncement,
 } from '@/lib/services/librarian-notifications/writer';
-import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
+import { storeMountFile } from '@/lib/mount-index/store-file';
+import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
 
 jest.mock('@/lib/doc-edit', () => {
   const actual = jest.requireActual('@/lib/doc-edit');
@@ -57,14 +61,25 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianBlobWriteAnnouncement: jest.fn(),
 }));
 
-jest.mock('@/lib/mount-index/normalize-blob-image', () => ({
-  transcodeBlobForStore: jest.fn(),
-}));
+// The pipeline itself is mocked: the bridge and `writeStoreBlob` above it are
+// real, so what the tool asks of the pipeline is what these tests read.
+jest.mock('@/lib/mount-index/store-file', () => ({ storeMountFile: jest.fn() }));
+
+// The bridge imports this at call time when it runs in the job child.
+jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest.fn() }));
 
 const STORE = { id: 'mp-1', name: 'Lore' };
 const ctx = { userId: 'u1', chatId: 'chat-1', characterId: 'c1', projectId: 'p1' };
 
 let blobs: { findByMountPointAndPath: jest.Mock; create: jest.Mock };
+const storeFile = jest.mocked(storeMountFile);
+const hostCall = jest.mocked(callHost);
+const ORIGINAL_JOB_CHILD = process.env.QUILLTAP_JOB_CHILD;
+
+afterEach(() => {
+  if (ORIGINAL_JOB_CHILD === undefined) delete process.env.QUILLTAP_JOB_CHILD;
+  else process.env.QUILLTAP_JOB_CHILD = ORIGINAL_JOB_CHILD;
+});
 let documents: { findByFileId: jest.Mock };
 let links: { findByMountPointAndPath: jest.Mock; deleteWithGC: jest.Mock };
 
@@ -72,25 +87,31 @@ beforeEach(() => {
   jest.clearAllMocks();
   blobs = {
     findByMountPointAndPath: jest.fn().mockResolvedValue(null),
-    create: jest.fn().mockImplementation(async (input: { relativePath: string; storedMimeType: string; sha256: string; data: Buffer }) => ({
-      relativePath: input.relativePath,
-      storedMimeType: input.storedMimeType,
-      sizeBytes: input.data.length,
-      sha256: input.sha256,
-    })),
+    // The legacy facade: doc_write_blob must never reach it.
+    create: jest.fn(),
   };
   // Stored as given: no transcode, so the path the caller typed is the path stored.
-  jest.mocked(transcodeBlobForStore).mockImplementation(async (input) => ({
-    data: input.data,
-    storedMimeType: input.mimeType,
+  storeFile.mockImplementation(async (input) => ({
+    mountPointId: input.mountPointId,
+    relativePath: input.relativePath,
+    kind: 'blob',
+    fileType: 'blob',
     sha256: 'sha-of-bytes',
-  }) as never);
+    sizeBytes: input.data.length,
+    storedMimeType: input.originalMimeType ?? 'application/octet-stream',
+    mtime: 0,
+    fileId: 'file-new',
+    linkId: 'link-new',
+    blobId: 'blob-new',
+  }));
   documents = { findByFileId: jest.fn().mockResolvedValue(null) };
   links = {
     findByMountPointAndPath: jest.fn().mockResolvedValue(null),
     deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f', fileGC: true }),
   };
   jest.mocked(getRepositories).mockReturnValue({
+    // The writers' guard reads the store before every change (#424).
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })) },
     docMountBlobs: blobs,
     docMountDocuments: documents,
     docMountFileLinks: links,
@@ -181,26 +202,189 @@ describe('doc_delete_blob', () => {
 describe('doc_write_blob', () => {
   const payload = { data_base64: Buffer.from('bytes').toString('base64'), mime_type: 'application/pdf' };
 
-  it('stores a blob at a free path', async () => {
+  it('stores a blob at a free path, through the byte pipeline', async () => {
     const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
 
     expect(result.success).toBe(true);
-    expect(blobs.create).toHaveBeenCalledWith(expect.objectContaining({ mountPointId: 'mp-1', relativePath: 'scans/deed.pdf' }));
+    expect(storeFile).toHaveBeenCalledTimes(1);
+    expect(storeFile).toHaveBeenCalledWith(expect.objectContaining({
+      mountPointId: 'mp-1',
+      relativePath: 'scans/deed.pdf',
+      originalMimeType: 'application/pdf',
+      collisionStrategy: 'overwrite',
+      assetStorage: 'database',
+    }));
+    expect(storeFile.mock.calls[0][0].data.equals(Buffer.from('bytes'))).toBe(true);
+    expect(blobs.create).not.toHaveBeenCalled();
     expect(postLibrarianBlobWriteAnnouncement).toHaveBeenCalled();
   });
 
-  it('reports the size in the job child, where the write is buffered and comes back without one', async () => {
-    blobs.create.mockImplementation(async (input: { relativePath: string; storedMimeType: string; sha256: string }) => ({
-      relativePath: input.relativePath,
-      storedMimeType: input.storedMimeType,
-      sha256: input.sha256,
+  it.each([
+    ['a PDF', 'scans/deed.pdf', 'application/pdf'],
+    ['a DOCX', 'scans/lease.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['a text file', 'notes/log.txt', 'text/plain'],
+  ])('asks the pipeline to extract and index the text of %s', async (_what, filePath, mimeType) => {
+    const result = await handleWriteBlob(
+      { mount_point: 'Lore', path: filePath, data_base64: payload.data_base64, mime_type: mimeType, original_filename: 'x' } as never,
+      ctx,
+    );
+
+    expect(result.success).toBe(true);
+    // The pipeline types the link by its path (pdf / docx / text) and chunks
+    // what it extracts; it does both only when asked to.
+    expect(storeFile).toHaveBeenCalledWith(expect.objectContaining({
+      relativePath: filePath,
+      extractText: true,
+      enqueueEmbedding: true,
+      transcodeImages: true,
     }));
+  });
 
-    const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
+  it('reports the path, type, size and hash the pipeline stored, not the ones it was given', async () => {
+    storeFile.mockResolvedValue({
+      mountPointId: 'mp-1', relativePath: 'images/map.webp', kind: 'blob', fileType: 'blob',
+      sha256: 'sha-of-webp', sizeBytes: 3, storedMimeType: 'image/webp', mtime: 0,
+      fileId: 'f', linkId: 'l', blobId: 'b',
+    });
 
-    expect(result.result?.size_bytes).toBe(Buffer.from('bytes').length);
-    expect(result.formattedText).toContain('(5 bytes, application/pdf)');
-    expect(postLibrarianBlobWriteAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ sizeBytes: 5 }));
+    const result = await handleWriteBlob(
+      { mount_point: 'Lore', path: 'images/map.png', data_base64: payload.data_base64, mime_type: 'image/png', original_filename: 'map.png' } as never,
+      ctx,
+    );
+
+    // The handler converts nothing itself: the pipeline is handed the bytes and the name as given.
+    expect(storeFile).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'images/map.png', originalMimeType: 'image/png' }));
+    expect(result.result).toEqual(expect.objectContaining({
+      success: true,
+      mount_point: 'Lore',
+      relative_path: 'images/map.webp',
+      size_bytes: 3,
+      stored_mime_type: 'image/webp',
+      sha256: 'sha-of-webp',
+    }));
+    expect(result.formattedText).toContain('images/map.webp (3 bytes, image/webp)');
+    expect(postLibrarianBlobWriteAnnouncement).toHaveBeenCalledWith(expect.objectContaining({
+      displayTitle: 'map.webp', mimeType: 'image/webp', sizeBytes: 3,
+    }));
+  });
+
+  describe('the caption on an overwrite', () => {
+    const image = { data_base64: payload.data_base64, mime_type: 'image/webp', original_filename: 'map.webp' };
+
+    beforeEach(() => {
+      blobs.findByMountPointAndPath.mockResolvedValue({ fileId: 'f20', relativePath: 'images/map.webp', description: 'The old harbour chart' });
+      links.findByMountPointAndPath.mockResolvedValue({
+        id: 'l20', fileId: 'f20', relativePath: 'images/map.webp', allowCharacterRead: true, allowCharacterWrite: true,
+      });
+    });
+
+    it('is kept when no description is given: none is passed, so the link writer leaves it', async () => {
+      const result = await handleWriteBlob({ mount_point: 'Lore', path: 'images/map.webp', ...image } as never, ctx);
+
+      expect(result.success).toBe(true);
+      const sent = storeFile.mock.calls[0][0];
+      expect(sent.collisionStrategy).toBe('overwrite');
+      // Omitted is "no opinion" all the way down (`linkBlobContent`, bug 155);
+      // an empty string would be a caption, and would clear the one there.
+      expect(sent.description).toBeUndefined();
+    });
+
+    it('is replaced by an explicit description', async () => {
+      const result = await handleWriteBlob(
+        { mount_point: 'Lore', path: 'images/map.webp', ...image, description: 'The new harbour chart' } as never,
+        ctx,
+      );
+
+      expect(result.success).toBe(true);
+      expect(storeFile.mock.calls[0][0].description).toBe('The new harbour chart');
+    });
+  });
+
+  describe('in the job child', () => {
+    const parentResult = {
+      storageKey: 'mount-blob:mp-1:real-blob', mountPointId: 'mp-1', blobId: 'real-blob', linkId: 'real-link',
+      relativePath: 'scans/deed.pdf', storedMimeType: 'application/pdf', sizeBytes: 5, sha256: 'real-sha',
+    };
+
+    it('sends the whole write to the parent over host-RPC and reports what the parent stored', async () => {
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      hostCall.mockResolvedValueOnce(parentResult);
+
+      const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
+
+      expect(hostCall).toHaveBeenCalledTimes(1);
+      expect(hostCall).toHaveBeenCalledWith('writeDocToolBlob', expect.objectContaining({
+        mountPointId: 'mp-1',
+        relativePath: 'scans/deed.pdf',
+        contentType: 'application/pdf',
+      }));
+      const sent = hostCall.mock.calls[0][1] as { content: Buffer; description?: string };
+      expect(Buffer.from(sent.content).equals(Buffer.from('bytes'))).toBe(true);
+      expect(sent.description).toBeUndefined();
+      // Nothing is written from the child: no pipeline, no buffered facade write.
+      expect(storeFile).not.toHaveBeenCalled();
+      expect(blobs.create).not.toHaveBeenCalled();
+      expect(result.success).toBe(true);
+      expect(result.result).toEqual(expect.objectContaining({ relative_path: 'scans/deed.pdf', size_bytes: 5, sha256: 'real-sha' }));
+      expect(postLibrarianBlobWriteAnnouncement).toHaveBeenCalledWith(expect.objectContaining({ sizeBytes: 5 }));
+    });
+
+    it('runs the gates in the child first: a refused write never reaches the parent', async () => {
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      blobs.findByMountPointAndPath.mockResolvedValue({ fileId: 'f7', relativePath: 'scans/deed.pdf' });
+      links.findByMountPointAndPath.mockResolvedValue({
+        id: 'l7', fileId: 'f7', relativePath: 'scans/deed.pdf', allowCharacterRead: true, allowCharacterWrite: false,
+      });
+
+      const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
+
+      expect(result.success).toBe(false);
+      expect(hostCall).not.toHaveBeenCalled();
+    });
+
+    it('reports a write the parent refused as a tool error', async () => {
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      hostCall.mockRejectedValueOnce(new Error('Mount point not found: mp-1'));
+
+      const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/Could not store the blob: Mount point not found/);
+      expect(postLibrarianBlobWriteAnnouncement).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a bitmap, whose stored name is the pipeline\'s to choose', () => {
+    const png = { data_base64: payload.data_base64, mime_type: 'image/png', original_filename: 'map.png' };
+
+    it('passes the gates on the .webp name it will normally take', async () => {
+      links.findByMountPointAndPath.mockImplementation(async (_mp: string, rel: string) =>
+        rel === 'images/map.webp'
+          ? { id: 'l30', fileId: 'f30', relativePath: 'images/map.webp', allowCharacterRead: true, allowCharacterWrite: false }
+          : null);
+      blobs.findByMountPointAndPath.mockImplementation(async (_mp: string, rel: string) =>
+        rel === 'images/map.webp' ? { fileId: 'f30', relativePath: 'images/map.webp' } : null);
+
+      const result = await handleWriteBlob({ mount_point: 'Lore', path: 'images/map.png', ...png } as never, ctx);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/read-only to characters/);
+      expect(storeFile).not.toHaveBeenCalled();
+    });
+
+    it('and on the name as given, where it stays if the picture cannot be converted', async () => {
+      links.findByMountPointAndPath.mockImplementation(async (_mp: string, rel: string) =>
+        rel === 'images/map.png'
+          ? { id: 'l31', fileId: 'f31', relativePath: 'images/map.png', allowCharacterRead: true, allowCharacterWrite: true }
+          : null);
+      documents.findByFileId.mockResolvedValue({ id: 'd31', fileId: 'f31' });
+
+      const result = await handleWriteBlob({ mount_point: 'Lore', path: 'images/map.png', ...png } as never, ctx);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/images\/map\.png already holds a document/);
+      expect(storeFile).not.toHaveBeenCalled();
+    });
   });
 
   it('replaces a blob the character may write', async () => {
@@ -212,7 +396,8 @@ describe('doc_write_blob', () => {
     const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
 
     expect(result.success).toBe(true);
-    expect(blobs.create).toHaveBeenCalledTimes(1);
+    expect(storeFile).toHaveBeenCalledTimes(1);
+    expect(storeFile.mock.calls[0][0].collisionStrategy).toBe('overwrite');
   });
 
   it('honours character_write:false on the file that holds the path', async () => {
@@ -225,7 +410,7 @@ describe('doc_write_blob', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/read-only to characters/);
-    expect(blobs.create).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
     expect(postLibrarianBlobWriteAnnouncement).not.toHaveBeenCalled();
   });
 
@@ -243,7 +428,7 @@ describe('doc_write_blob', () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/File not found/);
     expect(result.error).not.toMatch(/document|blob/i);
-    expect(blobs.create).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
   });
 
   it('checks the policy under the path the store reads, however the path is typed', async () => {
@@ -258,7 +443,7 @@ describe('doc_write_blob', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/read-only to characters/);
-    expect(blobs.create).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
   });
 
   it('refuses a path that holds a document, and tells the caller to pick another', async () => {
@@ -275,7 +460,7 @@ describe('doc_write_blob', () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/Notes\/a\.md already holds a document/);
     expect(result.error).toMatch(/Choose another path/);
-    expect(blobs.create).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
     expect(postLibrarianBlobWriteAnnouncement).not.toHaveBeenCalled();
   });
 
@@ -288,7 +473,7 @@ describe('doc_write_blob', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/already holds a file kept outside the blob store/);
-    expect(blobs.create).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
   });
 
   it('refuses a document path for the operator too: the rule is about the file, not the caller', async () => {
@@ -302,7 +487,7 @@ describe('doc_write_blob', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/already holds a document/);
-    expect(blobs.create).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
   });
 });
 
@@ -401,4 +586,64 @@ describe('doc_close_document', () => {
       expect(chats.update).toHaveBeenCalledWith('chat-1', { documentMode: 'normal' });
     },
   );
+});
+
+/**
+ * A store that is being converted takes no write from a tool (#424). The
+ * refusal is a plain tool error the model can read, in the parent and in the
+ * job child alike, and nothing is written, sent to the parent or announced.
+ */
+describe('a store that is being converted (#424)', () => {
+  const payload = { data_base64: Buffer.from('bytes').toString('base64'), mime_type: 'application/pdf' };
+
+  function markStore(state: Record<string, unknown>): void {
+    const repos = jest.mocked(getRepositories)() as unknown as { docMountPoints: { findById: jest.Mock } };
+    repos.docMountPoints.findById.mockResolvedValue({
+      id: 'mp-1', name: 'Lore', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle', ...state,
+    });
+  }
+
+  it.each([
+    ['converting', /being converted to a database-backed store/],
+    ['deconverting', /being written back to a folder/],
+  ] as const)('doc_write_blob answers a plain tool error while the store is %s', async (conversionStatus, reason) => {
+    markStore({ conversionStatus });
+
+    const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('"Lore"');
+    expect(result.error).toMatch(reason);
+    expect(result.error).toMatch(/Nothing was written\.$/);
+    expect(storeFile).not.toHaveBeenCalled();
+    expect(postLibrarianBlobWriteAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('doc_write_blob is refused in the job child without a trip to the parent', async () => {
+    process.env.QUILLTAP_JOB_CHILD = '1';
+    markStore({ conversionStatus: 'deconverting' });
+
+    const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/being written back to a folder/);
+    expect(hostCall).not.toHaveBeenCalled();
+    expect(storeFile).not.toHaveBeenCalled();
+  });
+
+  it('doc_delete_blob is refused, through the dispatcher, as a plain tool error', async () => {
+    markStore({ conversionStatus: 'converting' });
+    blobs.findByMountPointAndPath.mockResolvedValue({ fileId: 'f4', relativePath: 'images/Map.webp' });
+    links.findByMountPointAndPath.mockResolvedValue({ id: 'l4', fileId: 'f4', relativePath: 'images/Map.webp' });
+
+    const { executeDocEditTool } = await import('@/lib/tools/handlers/doc-edit-handler');
+    const result = await executeDocEditTool('doc_delete_blob', { mount_point: 'Lore', path: 'images/map.webp' }, ctx as never);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('"Lore"');
+    expect(result.error).toMatch(/being converted to a database-backed store/);
+    expect(result.formattedText).toBe(`Error: ${result.error}`);
+    expect(links.deleteWithGC).not.toHaveBeenCalled();
+    expect(postLibrarianDeleteAnnouncement).not.toHaveBeenCalled();
+  });
 });

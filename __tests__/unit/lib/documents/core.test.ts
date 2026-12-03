@@ -45,10 +45,11 @@ const mockFindUnderFolder = jest.fn()
 const mockUpdateChatDocument = jest.fn()
 const mockFindChat = jest.fn()
 const mockFindProject = jest.fn()
+const mockFindStoreById = jest.fn()
 const mockFindLink = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    docMountPoints: { refreshStats: mockRefreshStats, findAll: mockFindAllStores },
+    docMountPoints: { refreshStats: mockRefreshStats, findAll: mockFindAllStores, findById: mockFindStoreById },
     docMountFileLinks: { findByMountPointAndPath: mockFindLink },
     chatDocuments: {
       findByFilePath: mockFindByFilePath,
@@ -56,7 +57,7 @@ jest.mock('@/lib/repositories/factory', () => ({
       update: mockUpdateChatDocument,
     },
     chats: { findById: mockFindChat },
-    projects: { findById: mockFindProject },
+    projects: { findById: mockFindProject, findByIdRaw: mockFindProject },
   }),
 }))
 
@@ -129,6 +130,8 @@ const DIR = { isFile: false, size: 0, mtime: new Date(0) }
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // The project's official store row, as `resolveProjectStore` reads it.
+  mockFindStoreById.mockImplementation(async (id: string) => ({ id, name: `Store ${id}`, enabled: true }))
   jest.mocked(reindexSingleFile).mockResolvedValue(undefined as never)
   jest.mocked(reindexLinkGroupSiblings).mockResolvedValue(undefined as never)
   jest.mocked(databaseDocumentExists).mockResolvedValue(false)

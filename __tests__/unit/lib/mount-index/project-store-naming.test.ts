@@ -32,10 +32,13 @@ describe('pickPrimaryProjectStore', () => {
     expect(pickPrimaryProjectStore([linked])).toBe(linked)
   })
 
-  it('ignores a named store that cannot hold project files, and heals instead', () => {
+  // #425: a sibling picked here is how an upload and a doc_write_file came to
+  // land in two different stores.
+  it('never picks a sibling when the project names a store that is not eligible', () => {
     const onDisk = store('own', 'Novel Bible', { mountType: 'filesystem' })
-    const fallback = store('linked', 'Reference Shelf')
-    expect(pickPrimaryProjectStore([onDisk, fallback], 'own')).toBe(fallback)
+    const sibling = store('linked', 'Project Files: Novel')
+    expect(pickPrimaryProjectStore([onDisk, sibling], 'own')).toBeNull()
+    expect(pickPrimaryProjectStore([sibling], 'not-linked')).toBeNull()
   })
 
   it('answers null when no linked store is eligible', () => {

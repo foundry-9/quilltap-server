@@ -167,3 +167,28 @@ export function normaliseBlobRelativePath(
   }
   return `${relativePath.slice(0, lastDot)}.webp`;
 }
+
+/**
+ * Every path a blob handed over at `relativePath` with this MIME type may end
+ * up stored under, without transcoding anything: the path as given, the
+ * `.webp` rename, or both.
+ *
+ * A writer that must pass a gate on the stored path *before* the bytes reach
+ * the pipeline (`doc_write_blob`) cannot know which it will be: a bitmap is
+ * renamed when the transcode succeeds and kept under its own name when sharp
+ * cannot decode it (or the path is a theme draft's). Such a writer checks
+ * every path returned here, and the pipeline remains the only transcoder.
+ *
+ * - not an image the pipeline converts: the path as given;
+ * - exactly `image/webp`: always the `.webp` name (`normaliseBlobRelativePath`
+ *   renames on the stored type, converted or not);
+ * - a convertible bitmap (or a WebP type spelled with parameters or capitals):
+ *   both.
+ */
+export function possibleStoredBlobPaths(relativePath: string, mimeType: string): string[] {
+  const mime = mimeType.trim().toLowerCase().split(';')[0];
+  if (mime !== 'image/webp' && !TRANSCODABLE_MIME_TYPES.has(mime)) return [relativePath];
+  const renamed = normaliseBlobRelativePath(relativePath, 'image/webp');
+  if (mimeType === 'image/webp' || renamed === relativePath) return [renamed];
+  return [renamed, relativePath];
+}

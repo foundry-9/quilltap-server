@@ -64,7 +64,7 @@ The buttons on a card are **Scan**, **Convert** (or **Deconvert**), an edit (pen
 
 Click the pencil on a card, or click **Edit** on a store's own page. The dialog changes only the fields you change, so renaming a disabled store leaves it disabled.
 
-- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched.
+- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched. While it is off, you and your characters cannot add, change, move or delete files in it from the Scriptorium, with the document tools or with the `quilltap docs` commands. Quilltap still keeps its own records there, such as a character's files in that character's vault, pictures it generates and files you attach to a chat.
 - **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
 - **Name**, **Contents** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
 - **Type**: a store that reads a folder can be switched between **Filesystem** and **Obsidian** here. A database-backed store shows a note in place of the choices.
@@ -152,7 +152,7 @@ Every file has a ⋮ menu. Which items appear depends on the store and the file:
 
 Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside. Deleting a folder deletes what is inside it, after a confirmation. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address.
 
-A disabled store, or a store in the middle of a conversion, offers only viewing and downloading.
+A disabled store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page. A save from Document Mode, a character's document tool and a `quilltap docs` command are all refused, with a message that says the store is disabled or is being converted.
 
 ## Store names and capitalization
 
@@ -200,7 +200,7 @@ You can move a store between the two kinds of storage without losing its search 
 
 In both directions the existing chunks and embeddings are kept, so there is no re-embedding and no extra embedding cost. The one visible change is images: the database stores images as WebP, so a Deconvert writes them out as `.webp` files, not in the format you uploaded.
 
-The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes.
+The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes. Nothing can add, change, move or delete a file in it during that time, so the copy Quilltap is making cannot miss a change. A document you have open from the store stays open, and its unsaved edits stay in the editor. Save again when the conversion has finished.
 
 If a Deconvert cannot write or check even one file, it stops and changes nothing: the store stays database-backed with every file still in the database, and the card shows **Conversion error**. The files it had already written stay in the target folder. Fix the cause (a full disk, a folder you cannot write to, or two files whose names differ only in capitals on a disk that treats them as one), then run **Deconvert** again into an empty folder.
 
@@ -300,6 +300,8 @@ Inside a container, a path that was not shared still accepts files, but they liv
 **A link written before I renamed a store opens a different store, or nothing.** Another store has since been given the old name, so the name now belongs to that store. Rename that store to something else, or rewrite the link with the first store's current name. See "Renaming a store" above.
 
 **A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
+
+**A save, an upload or a character's tool says the store is being converted, or is disabled.** Quilltap refuses every change to a store while it is being converted, and to a store you have switched off. Nothing was written. For a conversion, wait until the **Converting** or **Deconverting** badge clears, then try again. For a disabled store, click the pencil on its card, turn **Enabled** on and save.
 
 **Convert or Deconvert failed.** Hover over **Conversion error** on the card for the reason. A failed Convert leaves your original files on disk unchanged. A failed Deconvert leaves every file in the database. In both cases you can try again.
 

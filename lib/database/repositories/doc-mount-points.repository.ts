@@ -429,6 +429,59 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
+   * Claim a store for a conversion: set `conversionStatus` to `status` only
+   * if no conversion and no scan holds the store, in one statement, and say
+   * whether the claim took. This is the compare-and-set behind Convert and
+   * Deconvert; `updateConversionStatus` is a plain write and is for moving a
+   * claimed store on (to `idle` or `error`), never for starting.
+   *
+   * A status column that is NULL (a row older than the column's default)
+   * counts as idle. A store that does not exist is not claimed.
+   *
+   * Parent only: it reports what the statement changed, which a buffered
+   * write in the job child cannot.
+   */
+  async beginConversion(id: string, status: 'converting' | 'deconverting'): Promise<boolean> {
+    const db = await this.ensureRawDb();
+    const info = db
+      .prepare(
+        `UPDATE "${this.collectionName}"
+            SET "conversionStatus" = ?, "conversionError" = NULL, "updatedAt" = ?
+          WHERE "id" = ?
+            AND COALESCE("conversionStatus", 'idle') NOT IN ('converting', 'deconverting')
+            AND COALESCE("scanStatus", 'idle') <> 'scanning'`,
+      )
+      .run(status, this.getCurrentTimestamp(), id);
+    const claimed = info.changes > 0;
+    logger.debug('Conversion claim on a document store', { mountPointId: id, status, claimed });
+    return claimed;
+  }
+
+  /**
+   * Claim a store for a scan: set `scanStatus` to `scanning` only if no scan
+   * and no conversion holds the store, in one statement, and say whether the
+   * claim took. The scan a deconversion runs on its own store does not come
+   * through here (the conversion already holds the store).
+   *
+   * Parent only, for the same reason as {@link beginConversion}.
+   */
+  async beginScan(id: string): Promise<boolean> {
+    const db = await this.ensureRawDb();
+    const info = db
+      .prepare(
+        `UPDATE "${this.collectionName}"
+            SET "scanStatus" = 'scanning', "lastScanError" = NULL, "updatedAt" = ?
+          WHERE "id" = ?
+            AND COALESCE("scanStatus", 'idle') <> 'scanning'
+            AND COALESCE("conversionStatus", 'idle') NOT IN ('converting', 'deconverting')`,
+      )
+      .run(this.getCurrentTimestamp(), id);
+    const claimed = info.changes > 0;
+    logger.debug('Scan claim on a document store', { mountPointId: id, claimed });
+    return claimed;
+  }
+
+  /**
    * Update the scan status of a mount point
    * @param id The mount point ID
    * @param status The new scan status

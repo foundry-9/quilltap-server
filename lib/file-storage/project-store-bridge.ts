@@ -6,9 +6,14 @@
  * `mount-blob:` key that write returns. This module is the project half: which
  * store is the project's, and where in it a file goes.
  *
- * Only database-backed mount points participate. Filesystem / obsidian stores
- * are ignored — those already manage their own disk layout and a redirect
- * would be a step sideways rather than forward.
+ * Which store is the project's is `resolveProjectStore`
+ * (`lib/mount-index/reach.ts`), the same answer the doc tools' `project` scope
+ * gets, so an upload and a `doc_write_file` land in one store (#425). A blob
+ * needs a database-backed store: when the project's official store is
+ * folder-backed, disabled or missing the upload is refused with an error that
+ * names it, never sent to a sibling store. Only a project that names no
+ * official store (one the startup heal has not reached) still has its store
+ * picked among its links.
  *
  * @module file-storage/project-store-bridge
  */
@@ -17,6 +22,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming';
+import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
   UNSAFE_LEAF_CHARS,
@@ -29,12 +35,75 @@ interface ProjectStoreTarget {
   mountPointName: string;
 }
 
+/** Where a project's upload goes, or why it has nowhere to go. */
+export type ProjectUploadTarget =
+  | { ok: true; target: ProjectStoreTarget }
+  | { ok: false; reason: string };
+
 /**
- * Look up the project's own database-backed document store, if any: the one
- * the project names (`officialMountPointId`) among its links, whatever that
- * store is called. Returns null when the project has no link, when the link
- * points at a filesystem / obsidian store, or when the mount index DB is
- * unavailable.
+ * Where a project's upload goes: the project's official store when it is
+ * enabled and database-backed, else a refusal that names the store. A project
+ * that names no official store falls back to the heal heuristic over its
+ * links (`pickPrimaryProjectStore`). Throws only when a lookup fails.
+ */
+export async function resolveProjectUploadTarget(projectId: string): Promise<ProjectUploadTarget> {
+  const repos = getRepositories();
+  const projectStore = await resolveProjectStore(projectId, { requireEnabled: true, context: 'project-store-bridge' }, repos);
+
+  if (projectStore.store) {
+    const store = projectStore.store;
+    if (store.mountType !== 'database' || (store.storeType ?? 'documents') !== 'documents') {
+      logger.warn('Project upload refused: the project official store cannot hold uploads', {
+        projectId,
+        mountPointId: store.id,
+        mountType: store.mountType,
+        storeType: store.storeType,
+      });
+      return {
+        ok: false,
+        reason:
+          store.mountType !== 'database'
+            ? `The project's document store "${store.name}" is a folder on disk and cannot take uploads; add the file to that folder directly, or convert the store to a database-backed one in the Scriptorium`
+            : `The project's document store "${store.name}" is not a documents store and cannot take uploads`,
+      };
+    }
+    logger.debug('Project upload goes to the project official store', { projectId, mountPointId: store.id });
+    return { ok: true, target: { mountPointId: store.id, mountPointName: store.name } };
+  }
+
+  const refusal = projectStoreRefusal(projectStore);
+  if (refusal) {
+    logger.warn('Project upload refused: the project official store cannot be used', {
+      projectId,
+      status: projectStore.status,
+      mountPointId: projectStore.mountPointId,
+    });
+    return { ok: false, reason: refusal };
+  }
+
+  // The project names no official store: the heal heuristic over its links.
+  const links = await repos.projectDocMountLinks.findByProjectId(projectId);
+  const mountPoints: DocMountPoint[] = [];
+  for (const link of links) {
+    const mp = await repos.docMountPoints.findById(link.mountPointId);
+    if (mp && mp.enabled) mountPoints.push(mp);
+  }
+  const chosen = pickPrimaryProjectStore(mountPoints);
+  if (!chosen) {
+    logger.debug('Project has no official store and no linked database-backed store', { projectId });
+    return { ok: false, reason: `Project ${projectId} has no linked database-backed document store` };
+  }
+  logger.debug('Project names no official store; upload goes to the store picked among its links', {
+    projectId,
+    mountPointId: chosen.id,
+  });
+  return { ok: true, target: { mountPointId: chosen.id, mountPointName: chosen.name } };
+}
+
+/**
+ * The project's own database-backed document store, if it has one that can be
+ * used: {@link resolveProjectUploadTarget}'s store, or null when the upload
+ * would be refused or the lookup failed.
  */
 export async function getProjectDocumentStore(
   projectId: string | null | undefined
@@ -42,22 +111,8 @@ export async function getProjectDocumentStore(
   if (!projectId) return null;
 
   try {
-    const repos = getRepositories();
-    const links = await repos.projectDocMountLinks.findByProjectId(projectId);
-    if (!links.length) return null;
-
-    const mountPoints: DocMountPoint[] = [];
-    for (const link of links) {
-      const mp = await repos.docMountPoints.findById(link.mountPointId);
-      if (mp) mountPoints.push(mp);
-    }
-
-    // The project names its own store; a rename of that store must not send
-    // its files to whichever linked store happens to carry the old-style name.
-    const project = await repos.projects.findByIdRaw(projectId);
-    const chosen = pickPrimaryProjectStore(mountPoints, project?.officialMountPointId);
-    if (!chosen) return null;
-    return { mountPointId: chosen.id, mountPointName: chosen.name };
+    const resolved = await resolveProjectUploadTarget(projectId);
+    return resolved.ok ? resolved.target : null;
   } catch (error) {
     // A failed read is not "the project has no store": say so in the log, so
     // the caller's "no linked database-backed document store" can be traced.
@@ -85,18 +140,17 @@ interface WriteProjectFileInput {
  * other MIME types are stored as-is. The file is listed in the project's
  * store, and its text is indexed so the doc tools and search can read it.
  *
- * Throws if the project has no linked database-backed store — callers should
- * check getProjectDocumentStore() first when a disk fallback is desired.
+ * Throws, naming the store, when the project's store cannot take the upload
+ * ({@link resolveProjectUploadTarget}).
  */
 export async function writeProjectFileToMountStore(
   input: WriteProjectFileInput
 ): Promise<StoredBlob> {
-  const target = await getProjectDocumentStore(input.projectId);
-  if (!target) {
-    throw new Error(
-      `Project ${input.projectId} has no linked database-backed document store`
-    );
+  const resolved = await resolveProjectUploadTarget(input.projectId);
+  if (!resolved.ok) {
+    throw new Error(resolved.reason);
   }
+  const target = resolved.target;
 
   const safeName = sanitizeLeafName(input.filename);
   // The folder is a store path (`normaliseRelativePath`: separators collapsed,

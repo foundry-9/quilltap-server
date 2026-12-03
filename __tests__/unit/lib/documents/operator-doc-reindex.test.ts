@@ -36,7 +36,11 @@ const mockRefreshStats = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
     docMountFileLinks: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
-    docMountPoints: { refreshStats: mockRefreshStats },
+    docMountPoints: {
+      refreshStats: mockRefreshStats,
+      // The writers' guard reads the store before a write (#424).
+      findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })),
+    },
   }),
 }))
 

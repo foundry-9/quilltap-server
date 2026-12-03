@@ -4111,7 +4111,7 @@ Body `{ context: ConsoleContextRef[] }` — whole-list replace, applied from the
 
 #### `POST /api/v1/brahma-console/[id]?action=save-output`
 
-Body `{ messageId, mountPointId, folderPath, filename, onConflict?: 'fail' | 'overwrite' }`. Saves a `systemKind: 'writing-output'` message of this chat to a document store as a `.md` file. The server reads the content from the stored message. The path is resolved inside the store (a folder path that leaves it is a 400); writes go through `lib/documents/core/`. An existing file with `onConflict` absent or `'fail'` is a `409`. **Response**: `{ saved, mountPointId, storeName, path, address }` (`address` = `qtap://<Store Name>/<path>`).
+Body `{ messageId, mountPointId, folderPath, filename, onConflict?: 'fail' | 'overwrite' }`. Saves a `systemKind: 'writing-output'` message of this chat to a document store as a `.md` file. The server reads the content from the stored message. The path is resolved inside the store (a folder path that leaves it is a 400); writes go through `lib/documents/core/`. An existing file with `onConflict` absent or `'fail'` is a `409`. A store that is being converted answers `423` with the reason in `error` (a `409` here means only "a file is already there"). **Response**: `{ saved, mountPointId, storeName, path, address }` (`address` = `qtap://<Store Name>/<path>`).
 
 #### `DELETE /api/v1/brahma-console/[id]`
 
@@ -4384,7 +4384,7 @@ The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<
 | `close-document` | `{ chatDocumentId? }` | `{ success }` — omitted id closes the earliest-opened; `documentMode` returns to `normal` when the last one closes |
 | `read-document` | `{ filePath, scope, mountPoint? }` | `{ content, mtime }`, or `{ content: '', viewer }` for a read-only file; unresolvable path **400**, missing file **404** |
 | `resolve-document` | `{ filePath, scope, mountPoint? }` | `{ exists, kind, mountPointId }` — an existence probe that never returns bytes, used to gate clickable `qtap://` links; `mountPointId` is the id of the store the address resolved into (`null` outside a document store), so the link opens its document by id whatever name the address was written with; any resolution failure answers `{ exists: false, kind: 'other', mountPointId: null }`. The `self` mount resolves only when the chat has exactly one character participant |
-| `write-document` | `{ filePath, scope, mountPoint?, content, mtime?, diffContent? }` | `{ success, mtime, librarianMessage }` — a stale `mtime` is a **409**; a read-only file is a **400**; `diffContent` makes the Librarian announce the save |
+| `write-document` | `{ filePath, scope, mountPoint?, content, mtime?, diffContent? }` | `{ success, mtime, librarianMessage }` — a stale `mtime` is a **409**; a read-only file is a **400**; a store that is being converted is a **423** with the reason in `error` (so are `open-document` creating a file, `rename-document` and `delete-document`); `diffContent` makes the Librarian announce the save |
 | `rename-document` | `{ newTitle, chatDocumentId? }` | `{ document, librarianMessage }` — `newTitle` is the new basename in the same directory (old extension inherited when omitted, separators rejected); other chats' recent-document rows follow the rename |
 | `delete-document` | `{ chatDocumentId? }` | `{ success, librarianMessage }` — deletes the underlying file, closes the document and recomputes `documentMode` |
 
@@ -5843,6 +5843,8 @@ Get a single mount point with computed `embeddedChunkCount` and a derived `capab
 
 The `capabilities` object is computed server-side (`deriveMountCapabilities`, `lib/mount-index/capabilities.ts`) from the mount's `mountType` + `conversionStatus` + `enabled` + `scanStatus` — it is **not persisted**. A file-manager UI should gate which verbs it offers off this block rather than re-deriving the rules client-side. A mount is "quiescent" when `enabled` and not mid-conversion; all mutating flags require quiescence, and `canConvert` additionally requires no scan in progress.
 
+The server enforces the same flags. Every route below that writes to a store, deletes from it, makes or moves a folder in it, or moves, copies or links a file into it answers `409` with `code: "CONFLICT"` when the flag for that verb is false, and changes nothing. The `error` names the store and the reason: it is disabled, it is being converted to a database-backed store, or it is being written back to a folder. A move or a hard link is also refused when the *source* store is in that state; a copy out of it is a read and is allowed. Reads are never refused for this.
+
 ```json
 {
   "mountPoint": {
@@ -6099,7 +6101,7 @@ Create a folder inside a mount point. The path is normalised and validated to pr
 }
 ```
 
-**Response**: `200 OK` — `{ success: true, path: "notes/2026" }`. Takes no actions: any `?action=` is a `400`.
+**Response**: `200 OK` — `{ success: true, path: "notes/2026" }`. Takes no actions: any `?action=` is a `400`. A store that is disabled or being converted answers `409 CONFLICT` and makes no folder (a disabled store was a `400` before 4.16); so does a folder-backed store whose `basePath` cannot be reached.
 
 #### `GET /api/v1/mount-points/[id]/blobs`
 
@@ -6150,6 +6152,8 @@ Delete the blob. The store is loaded first (`404` for an unknown one) and its re
 
 Cross-mount and folder operations live on the `[id]` action-dispatch route (they take a destination mount or are mount-scoped, so they don't fit a single item path). All share the error-code → HTTP mapping in `lib/mount-index/file-op-status.ts` (404 not-found, 409 `DEST_EXISTS`/`CONFLICT`/`NOT_EMPTY`, 400 `INVALID_PATH`/`UNSUPPORTED`, 500 `VERIFY_FAILED`).
 
+Each of them, and the `files` / `blobs` / `folders` item routes above (`PUT`, `PATCH`, `DELETE`, `POST`), is refused with `409 CONFLICT` while a store it would change is disabled or being converted (`assertStoreWritable`, see `capabilities` under `GET /api/v1/mount-points/[id]`). For `move-file`, `link-file` and `move-folder` that is either store; for `copy-file` and `copy-folder`, the destination only. `unlink-file` and a caption `PATCH` are writes and are refused the same way.
+
 - `POST /api/v1/mount-points/[id]?action=write-file` — multipart `file`/`path`/`force` write (legacy; prefer `PUT .../files/[...path]`). Returns `{ sha256, sizeBytes, destPath, mountPointId }` describing what was **stored**. A database-backed store takes the bytes through `storeMountFile`, the same pipeline as an upload, so a bitmap image comes back with a `.webp` `destPath` and the WebP's `sha256`, and the write is refused (`409 DEST_EXISTS`) when a file already holds that stored path and `force` is not set.
 - `POST /api/v1/mount-points/[id]?action=delete-file` — JSON `{ path }`. `200 { deleted: true, mountPointId, path }`, or `404` when nothing is at the path (the same answer as `DELETE .../files/[...path]`).
 - `POST /api/v1/mount-points/[id]?action=move-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Moves within a store or between two; never overwrites. Returns `{ strategy, sourceSha256, destSha256, sizeBytes, sourcePath, destPath, sourceMountPointId, destMountPointId }`, where `destPath` and `destSha256` describe what the destination holds. By storage:
@@ -6180,7 +6184,7 @@ Chat-less Document Mode operations for the left rail's standalone document tabs.
 - `POST /api/v1/documents?action=open-document` — JSON `{ filePath?, title?, scope? ('document_store' | 'general', default 'general'), mountPoint?, targetFolder? }`. Reads an existing file, or (no `filePath`) creates a collision-safe "Untitled Document.md" in `targetFolder`. Returns `{ document: { filePath, scope, mountPoint, mountPointName, displayTitle }, content, mtime, isNew, viewer? }` (`viewer` for a read-only store file — see [Chat Documents](#chat-documents-document-mode)); `mountPoint` is the store's **id** whatever reference the request gave, so a tab that keeps it survives a rename of the store, and `mountPointName` is the store's current name. `404` if a named file is missing.
 - `POST /api/v1/documents?action=read-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ content, mtime }`, or `{ content: '', viewer }` for a read-only store file.
 - `POST /api/v1/documents?action=resolve-document` — JSON `{ filePath, scope?, mountPoint? }`. The chat-less twin of the chat's `resolve-document`, used by a `qtap://` link rendered outside any chat (`components/providers/qtap-link-provider.tsx`, #248). Returns `{ exists, kind: 'document' | 'image' | 'other', mountPointId }` (the id of the store the address resolved into, `null` outside a document store); an unresolvable path (including `self`) reads as `{ exists: false, kind: 'other', mountPointId: null }`.
-- `POST /api/v1/documents?action=write-document` — JSON `{ filePath, scope?, mountPoint?, content, mtime? }`. Mtime-checked write (`409` on conflict; `400` for a read-only store file); document-store writes schedule re-index + embedding + stats refresh. Returns `{ success, mtime }`.
+- `POST /api/v1/documents?action=write-document` — JSON `{ filePath, scope?, mountPoint?, content, mtime? }`. Mtime-checked write (`409` on conflict; `400` for a read-only store file; `423`, with the reason in `error`, while the store is being converted, as for a create, rename or delete here); document-store writes schedule re-index + embedding + stats refresh. Returns `{ success, mtime }`.
 - `POST /api/v1/documents?action=rename-document` — JSON `{ filePath, scope?, mountPoint?, newTitle }`. Same basename semantics as the chat route (directory preserved, old extension inherited, separators rejected). `409` if the destination exists. Returns `{ document }`.
 - `POST /api/v1/documents?action=delete-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ success }`.
 

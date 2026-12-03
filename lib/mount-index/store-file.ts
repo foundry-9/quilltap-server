@@ -45,6 +45,7 @@ import { writeDatabaseDocument, databaseDocumentExists } from './database-store'
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
+import { guardStoreWrite } from './store-write-guard';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -123,6 +124,14 @@ export interface StoreFileInput {
   treatNativeTextAsDocument?: boolean;
   collisionStrategy?: CollisionStrategy;
   assetStorage?: AssetStorageMode;
+  /**
+   * Write even though the store is disabled (a conversion in flight still
+   * refuses). For Quilltap's own record-keeping only: generated images,
+   * avatars, restored and imported uploads. Set by the bridge in code, never
+   * from a request body or a tool's input; an operator's upload or a
+   * character's `doc_write_blob` leaves it off and is refused (#424).
+   */
+  allowDisabledStore?: boolean;
 }
 
 export interface StoreFileResult {
@@ -264,6 +273,13 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   }
 
   const rel = normaliseRelativePath(input.relativePath);
+  // Before anything is read, transcoded or deleted: a store that is being
+  // converted, or is disabled, takes no bytes (#424).
+  guardStoreWrite(mp, 'write', {
+    door: 'storeMountFile',
+    relativePath: rel,
+    allowDisabled: input.allowDisabledStore === true,
+  });
   const strategy: CollisionStrategy = input.collisionStrategy ?? 'error-if-exists';
   const assetStorage: AssetStorageMode = input.assetStorage ?? 'auto';
   const transcodeImages = input.transcodeImages ?? true;

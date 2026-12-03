@@ -317,18 +317,48 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
 
 /**
  * Scan one store now and queue embeddings for what it found. Refused while a
- * conversion is moving the store's bytes, and when its folder cannot be
- * reached (the index is left as it is).
+ * conversion is moving the store's bytes or another scan of it is running
+ * (the claim is one compare-and-set, `docMountPoints.beginScan`, so two
+ * requests that arrive together cannot both run), and when its folder cannot
+ * be reached (the index is left as it is).
  */
 export async function scanStore(
   id: string,
 ): Promise<{ scanResult: ScanResult; embeddingJobsEnqueued: number }> {
   const mountPoint = await loadStore(id);
   if (isMidConversion(mountPoint)) {
-    throw new StoreAdminError('A conversion is in progress for this mount point; scan it once that has finished', 'CONFLICT');
+    throw new StoreAdminError(SCAN_REFUSED_CONVERTING, 'CONFLICT');
+  }
+  if (mountPoint.scanStatus === 'scanning') {
+    throw new StoreAdminError(SCAN_REFUSED_SCANNING, 'CONFLICT');
   }
 
-  const scanResult = await scanMountPoint(mountPoint);
+  // The checks above read a snapshot; the claim is what decides. Of two
+  // requests that both passed them, one takes the store and the other is
+  // refused here.
+  if (!(await getRepositories().docMountPoints.beginScan(id))) {
+    const now = await loadStore(id);
+    logger.debug('Scan refused: the store was claimed by another operation', {
+      mountPointId: id,
+      scanStatus: now.scanStatus,
+      conversionStatus: now.conversionStatus,
+    });
+    throw new StoreAdminError(isMidConversion(now) ? SCAN_REFUSED_CONVERTING : SCAN_REFUSED_SCANNING, 'CONFLICT');
+  }
+  logger.debug('Scan claimed the store', { mountPointId: id });
+
+  // The scanner settles the status on every path it handles (idle when it
+  // finishes, error when it cannot); a throw it did not handle must not leave
+  // the claim standing.
+  let scanResult: ScanResult;
+  try {
+    scanResult = await scanMountPoint(mountPoint);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn('Scan threw after claiming the store; releasing the claim', { mountPointId: id, error: message });
+    await getRepositories().docMountPoints.updateScanStatus(id, 'error', message);
+    throw err;
+  }
   if (scanResult.unavailable) {
     throw new StoreAdminError(scanResult.unavailable, 'UNAVAILABLE');
   }
@@ -353,6 +383,9 @@ export async function scanStore(
 // Convert / Deconvert
 // ============================================================================
 
+const SCAN_REFUSED_CONVERTING = 'A conversion is in progress for this mount point; scan it once that has finished';
+const SCAN_REFUSED_SCANNING = 'This mount point is already being scanned';
+
 function isMidConversion(mountPoint: DocMountPoint): boolean {
   return mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting';
 }
@@ -373,6 +406,34 @@ function assertMayConvert(mountPoint: DocMountPoint): void {
 }
 
 /**
+ * Take the store for a conversion, or refuse with `CONFLICT`.
+ *
+ * {@link assertMayConvert} reads a snapshot and gives the operator the reason;
+ * the claim (`docMountPoints.beginConversion`, one compare-and-set) is what
+ * decides. Of two requests that both passed the check, one takes the store
+ * and the other is refused here. Nothing is left to undo on a refusal.
+ */
+async function claimForConversion(id: string, status: 'converting' | 'deconverting'): Promise<void> {
+  if (await getRepositories().docMountPoints.beginConversion(id, status)) {
+    logger.debug('Conversion claimed the store', { mountPointId: id, status });
+    return;
+  }
+  const now = await loadStore(id);
+  logger.debug('Conversion refused: the store was claimed by another operation', {
+    mountPointId: id,
+    wanted: status,
+    conversionStatus: now.conversionStatus,
+    scanStatus: now.scanStatus,
+  });
+  throw new StoreAdminError(
+    now.scanStatus === 'scanning' && !isMidConversion(now)
+      ? 'This mount point is being scanned; convert it once the scan has finished'
+      : 'A conversion is already in progress for this mount point',
+    'CONFLICT',
+  );
+}
+
+/**
  * Move a folder-backed store's documents into the database. The files on
  * disk are left where they are.
  */
@@ -389,18 +450,20 @@ export async function convertStoreToDatabase(
   }
   assertMayConvert(mountPoint);
 
-  await repos.docMountPoints.updateConversionStatus(id, 'converting');
+  await claimForConversion(id, 'converting');
 
-  // Stop the watcher so it doesn't react to the store changing kind;
-  // database-backed stores have no filesystem to watch.
-  await detachMountPoint(id).catch((err) => {
-    logger.warn('Failed to detach watcher before convert', {
-      mountPointId: id,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-
+  // Everything after the claim is inside the try, so no failure leaves the
+  // store marked as converting.
   try {
+    // Stop the watcher so it doesn't react to the store changing kind;
+    // database-backed stores have no filesystem to watch.
+    await detachMountPoint(id).catch((err) => {
+      logger.warn('Failed to detach watcher before convert', {
+        mountPointId: id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+
     const convertResult = await convertMountPointToDatabase(mountPoint);
     await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' });
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
@@ -455,13 +518,16 @@ export async function deconvertStoreToFilesystem(
   }
   assertMayConvert(mountPoint);
 
+  // The target is checked before the store is claimed, so a bad target has
+  // no claim to release. The await costs nothing: the claim below is atomic,
+  // whatever happened while the target was being looked at.
   try {
     await validateDeconvertTarget(targetPath);
   } catch (err) {
     throw new StoreAdminError(err instanceof Error ? err.message : String(err), 'INVALID');
   }
 
-  await repos.docMountPoints.updateConversionStatus(id, 'deconverting');
+  await claimForConversion(id, 'deconverting');
 
   try {
     const deconvertResult = await writeStoreToDirectory(mountPoint, targetPath);

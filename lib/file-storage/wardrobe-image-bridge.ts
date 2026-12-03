@@ -151,6 +151,9 @@ export async function writeWardrobeItemImage(
     originalFileName: desiredLeaf,
     description: input.description ?? '',
     collision: input.leafName ? 'overwrite' : 'unique-suffix',
+    // Quilltap's own record of an item's picture: written whatever the
+    // store's `enabled` flag says, refused only mid-conversion (#424).
+    allowDisabledStore: true,
   });
 
   const result: WriteWardrobeItemImageResult = {

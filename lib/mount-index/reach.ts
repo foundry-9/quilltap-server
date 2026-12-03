@@ -10,6 +10,10 @@
  *   - {@link resolveOwnerStore} — `{ scope, id }` to the owner's official
  *     store (the three `resolveXxxLocation` chokepoints are wrappers over it).
  *     Only a writer passes `ensure`; a read never provisions.
+ *   - {@link resolveProjectStore} — "which store is the project's", with the
+ *     store row and why there is none (unset, missing, disabled). The doc
+ *     tools' `project` scope, the upload bridge and the move sweep all ask
+ *     here, so they cannot disagree (#425).
  *   - {@link groupMountsFor} / {@link groupOriginMap} — the group tier kept
  *     grouped, in membership order, and the "which group is this mount"
  *     origin map.
@@ -58,6 +62,7 @@ import {
   LITERAL_BOOST_PROJECT,
 } from '@/lib/embedding/literal-boost';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 export type { GroupMounts, MountTier, TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 
@@ -185,6 +190,133 @@ export async function resolveOwnerStore(
   if (!mountPointId) return null;
 
   return { scope, mountPointId, owner: { id: owner.id, name: owner.name } };
+}
+
+// ============================================================================
+// The project's store
+// ============================================================================
+
+/**
+ * Why {@link resolveProjectStore} has, or has not, a store to hand back:
+ *
+ *   - `ok`: the project names a store and it is there (and enabled).
+ *   - `no-project`: there is no such project (or no id was given).
+ *   - `unset`: the project names no official store — one from before the
+ *     project-store cutover that the startup heal has not reached. The only
+ *     state in which a caller may fall back to anything else.
+ *   - `missing`: the project names a store whose row is gone.
+ *   - `disabled`: the project names a store that is switched off. The row is
+ *     still returned as `store` unless the caller asked for `requireEnabled`.
+ */
+export type ProjectStoreStatus = 'ok' | 'no-project' | 'unset' | 'missing' | 'disabled';
+
+/** A project's official store, as {@link resolveProjectStore} found it. */
+export interface ProjectStoreResolution {
+  /** The store to use, or null when there is none the caller may use. */
+  store: DocMountPoint | null;
+  status: ProjectStoreStatus;
+  /** The id the project names, whether or not the store can be used. */
+  mountPointId: string | null;
+  /** The named store's name, when its row exists (a disabled store has one). */
+  storeName: string | null;
+  projectName: string | null;
+}
+
+export interface ResolveProjectStoreOptions {
+  /**
+   * `true`: a disabled store is not handed back (`store: null`, status
+   * `disabled`) — every reader and writer of the store's files. `false`: the
+   * row comes back whatever its switch says — a caller that only compares ids.
+   */
+  requireEnabled: boolean;
+  /** A tag for the log lines, e.g. `'doc-edit'`. */
+  context?: string;
+}
+
+/**
+ * Which store is the project's. The one answer to that question: the store the
+ * project names (`officialMountPointId`, through {@link resolveOwnerStore}),
+ * with its row, or the reason there is none. Never provisions, and never picks
+ * a sibling: a project whose official store is missing or disabled has no
+ * usable store, and the caller refuses ({@link projectStoreRefusal}) rather
+ * than writing somewhere else.
+ */
+export async function resolveProjectStore(
+  projectId: string | null | undefined,
+  opts: ResolveProjectStoreOptions,
+  repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups' | 'docMountPoints'> = getRepositories(),
+): Promise<ProjectStoreResolution> {
+  const { requireEnabled, context } = opts;
+  const none = (status: ProjectStoreStatus, projectName: string | null = null): ProjectStoreResolution => ({
+    store: null,
+    status,
+    mountPointId: null,
+    storeName: null,
+    projectName,
+  });
+  if (!projectId) return none('no-project');
+
+  // The project scope has no per-user check and no archive flag.
+  const owned = await resolveOwnerStore('project', projectId, repos, '', { archived: 'allow', context });
+  if (!owned) {
+    const project = await repos.projects.findByIdRaw(projectId);
+    const status: ProjectStoreStatus = project ? 'unset' : 'no-project';
+    logger.debug('[Reach] Project has no official store', { projectId, status, context });
+    return none(status, project?.name ?? null);
+  }
+
+  const projectName = owned.owner.name;
+  const mountPoint = await repos.docMountPoints.findById(owned.mountPointId);
+  if (!mountPoint) {
+    logger.warn('[Reach] Project names an official store that does not exist', {
+      projectId,
+      mountPointId: owned.mountPointId,
+      context,
+    });
+    return { store: null, status: 'missing', mountPointId: owned.mountPointId, storeName: null, projectName };
+  }
+  if (!mountPoint.enabled) {
+    logger.debug('[Reach] Project official store is disabled', {
+      projectId,
+      mountPointId: mountPoint.id,
+      requireEnabled,
+      context,
+    });
+    return {
+      store: requireEnabled ? null : mountPoint,
+      status: 'disabled',
+      mountPointId: mountPoint.id,
+      storeName: mountPoint.name,
+      projectName,
+    };
+  }
+  logger.debug('[Reach] Resolved project official store', {
+    projectId,
+    mountPointId: mountPoint.id,
+    mountType: mountPoint.mountType,
+    context,
+  });
+  return { store: mountPoint, status: 'ok', mountPointId: mountPoint.id, storeName: mountPoint.name, projectName };
+}
+
+/**
+ * Why a project's store cannot be used, in one plain sentence that names the
+ * store — for a tool error or an upload refusal. Null when there is nothing to
+ * refuse: the store resolved, or the project names none (`unset`).
+ */
+export function projectStoreRefusal(resolution: ProjectStoreResolution): string | null {
+  switch (resolution.status) {
+    case 'disabled':
+      return resolution.store
+        ? null
+        : `The project's document store "${resolution.storeName}" is disabled; enable it in the Scriptorium to use the project's files`;
+    case 'missing':
+      return `The project's document store (id ${resolution.mountPointId}) could not be found; the project's files have nowhere to go until it is restored or the project is given a new store`;
+    case 'no-project':
+      return 'The project could not be found';
+    default:
+      return null;
+  }
 }
 
 // ============================================================================

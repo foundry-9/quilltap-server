@@ -100,7 +100,7 @@ beforeEach(async () => {
   // sibling resolution takes the empty-absolute-path branch.
   getRepositories.mockReturnValue({
     docMountFileLinks: links,
-    docMountPoints: { findById: async () => ({ mountType: 'database', basePath: null }) },
+    docMountPoints: { findById: async () => ({ id: 'mp', name: 'Store', mountType: 'database', basePath: null, enabled: true, conversionStatus: 'idle' }) },
   });
 });
 
@@ -153,7 +153,9 @@ describe('a sibling in a folder-backed store', () => {
       docMountFileLinks: links,
       docMountPoints: {
         findById: async (id: string) =>
-          id === 'mp-fs' ? { id, mountType: 'filesystem', basePath: base } : { id, mountType: 'database', basePath: null },
+          id === 'mp-fs'
+            ? { id, name: 'Folder', mountType: 'filesystem', basePath: base, enabled: true, conversionStatus: 'idle' }
+            : { id, name: 'Store', mountType: 'database', basePath: null, enabled: true, conversionStatus: 'idle' },
       },
     });
   });

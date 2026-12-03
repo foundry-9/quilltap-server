@@ -16,6 +16,12 @@
  * single-file move or copy. A copy or cross-store move that fails part-way is
  * undone before the error is rethrown.
  *
+ * The four published operations (`createFolder`, `deleteFolder`, `moveFolder`,
+ * `copyFolder`) ask the writers' guard before they read or change anything
+ * (`guardStoreWrite`, `store-write-guard.ts`): a store that is being converted
+ * or is disabled takes no folder change (#424). Copying a folder *out of* such
+ * a store is a read and is allowed.
+ *
  * @module mount-index/folder-ops
  */
 
@@ -30,9 +36,11 @@ import { copyFile, deleteFile, moveFile, resolveFsAbsolute } from './file-ops';
 import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
 import { folderHasContents } from './folder-paths';
 import { emitDocumentMoved } from './db-store-events';
-import { createFilesystemFolder, listFilesystemFolders } from './scanner';
+import { createFilesystemFolder, listFilesystemFolders, processMountFile } from './scanner';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { publishMountChange } from './realtime';
 import { BasePathUnavailableError } from './base-path-availability';
+import { guardStoreWrite } from './store-write-guard';
 
 const logger = createServiceLogger('MountIndex:FolderOps');
 
@@ -118,6 +126,8 @@ async function moveFolderWithinMount(input: {
   const mp = await loadMount(input.mountPointId);
   const fromRel = normaliseRelativePath(input.fromPath);
   const toRel = normaliseRelativePath(input.toPath);
+  guardStoreWrite(mp, 'moveIn', { door: 'folder-ops.moveFolder', relativePath: toRel });
+  guardStoreWrite(mp, 'moveOut', { door: 'folder-ops.moveFolder', relativePath: fromRel });
 
   if (fromRel === toRel) {
     throw new FileOpError(`Source and destination are the same folder: ${toRel}`, 'INVALID_PATH');
@@ -209,6 +219,20 @@ async function moveFolderWithinMount(input: {
     });
     logger.debug('Moved a filesystem link with its folder', { mountPointId: mp.id, linkId: link.id, toPath: newPath });
     emitDocumentMoved({ mountPointId: mp.id, fromRelativePath: link.relativePath, toRelativePath: newPath });
+    // Out of `Disguises/` the link was re-opened by its path alone; the file's
+    // own frontmatter may still close it. One pass of the indexer over the
+    // unchanged bytes applies it now, not at the next scan (#429).
+    if (isUnderDisguisesFolder(link.relativePath) && !isUnderDisguisesFolder(newPath)) {
+      try {
+        await processMountFile(mp, resolveFsAbsolute(mp, newPath), newPath);
+      } catch (err) {
+        logger.warn('Could not re-read a file moved out of Disguises/; its next scan applies its settings', {
+          mountPointId: mp.id,
+          relativePath: newPath,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 
   await sweepOpenDocuments(mp, fromRel, toRel);
@@ -313,6 +337,7 @@ async function removeEmptyFolders(mp: DocMountPoint, rel: string, subfolders: re
 export async function createFolder(input: { mountPointId: string; relativePath: string }): Promise<FolderOpResult> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
+  guardStoreWrite(mp, 'createFolder', { door: 'folder-ops.createFolder', relativePath: rel });
   try {
     await createFolderAt(mp, rel);
   } catch (err) {
@@ -338,13 +363,14 @@ export async function deleteFolder(input: {
   relativePath: string;
   recursive?: boolean;
 }): Promise<FolderOpResult & { deletedFiles: number }> {
+  const mp = await loadMount(input.mountPointId);
+  const rel = normaliseRelativePath(input.relativePath);
+  guardStoreWrite(mp, 'delete', { door: 'folder-ops.deleteFolder', relativePath: rel });
   if (!input.recursive) {
     const result = await deleteEmptyFolder(input);
     publishMountChange(result.mountPointId);
     return { ...result, deletedFiles: 0 };
   }
-  const mp = await loadMount(input.mountPointId);
-  const rel = normaliseRelativePath(input.relativePath);
   const tree = await readFolderTree(mp, rel);
   if (!tree.exists) throw new FileOpError(`Folder not found: ${rel}`, 'SOURCE_NOT_FOUND');
   if (isFilesystemMount(mp)) {
@@ -383,14 +409,23 @@ interface FolderTransferInput {
   toPath: string;
 }
 
-/** Load both ends, normalise both paths, and refuse a folder into itself or onto an existing one. */
-async function planFolderTransfer(input: FolderTransferInput) {
+/**
+ * Load both ends, normalise both paths, ask the writers' guard, and refuse a
+ * folder into itself or onto an existing one. The destination must take
+ * files; a move must also be allowed to take them out of the source.
+ */
+async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'move') {
   const source = await loadMount(input.mountPointId);
   const dest = input.destMountPointId && input.destMountPointId !== source.id
     ? await loadMount(input.destMountPointId)
     : source;
   const fromRel = normaliseRelativePath(input.fromPath);
   const toRel = normaliseRelativePath(input.toPath);
+  const door = kind === 'copy' ? 'folder-ops.copyFolder' : 'folder-ops.moveFolder';
+  guardStoreWrite(dest, 'moveIn', { door, relativePath: toRel });
+  if (kind === 'move') {
+    guardStoreWrite(source, 'moveOut', { door, relativePath: fromRel });
+  }
   if (dest.id === source.id && (fromRel.toLowerCase() === toRel.toLowerCase() || under(toRel, fromRel))) {
     throw new FileOpError(`A folder cannot be put inside itself: ${toRel}`, 'INVALID_PATH');
   }
@@ -421,7 +456,7 @@ async function makeDestFolders(dest: DocMountPoint, toRel: string, subfolders: r
  * failure.
  */
 export async function copyFolder(input: FolderTransferInput): Promise<FolderTransferResult> {
-  const { source, dest, fromRel, toRel, tree, rebase } = await planFolderTransfer(input);
+  const { source, dest, fromRel, toRel, tree, rebase } = await planFolderTransfer(input, 'copy');
   const madeFolders = await makeDestFolders(dest, toRel, tree.folders.map(rebase));
   const copied: string[] = [];
   try {
@@ -454,7 +489,7 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
     publishMountChange(result.mountPointId);
     return { ...result, destMountPointId: result.mountPointId };
   }
-  const { source, dest, fromRel, toRel, tree, rebase } = await planFolderTransfer(input);
+  const { source, dest, fromRel, toRel, tree, rebase } = await planFolderTransfer(input, 'move');
   if (isFilesystemMount(source)) {
     const strays = await unindexedFilesUnder(source, fromRel, tree.files);
     if (strays.length > 0) {

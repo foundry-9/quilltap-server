@@ -222,6 +222,42 @@ describe('Markdown in a folder store', () => {
   });
 });
 
+// #429: a file moved out of `Disguises/` is re-opened by its path alone, since
+// its link kept no record of what its frontmatter asked for. The next pass over
+// its unchanged bytes closes what the file itself closes, and opens nothing.
+describe('an unchanged Markdown file whose link is more open than its frontmatter', () => {
+  const flagsAt = (relativePath: string) =>
+    db.prepare('SELECT allowCharacterRead, allowCharacterWrite, allowEmbed FROM doc_mount_file_links WHERE mountPointId = ? AND relativePath = ?')
+      .get(MP, relativePath) as { allowCharacterRead: number; allowCharacterWrite: number; allowEmbed: number };
+  const CLOSED_NOTE = '---\ncharacter_read: false\n---\n\n# Private\n\nNot for the cast.\n';
+
+  it('is closed as its frontmatter asks by the next pass', async () => {
+    const abs = await put('Notes/private.md', CLOSED_NOTE);
+    await processMountFile(mountPoint, abs, 'Notes/private.md');
+    const link = linkAt('Notes/private.md')!;
+    expect(flagsAt('Notes/private.md').allowCharacterRead).toBe(0);
+    // What a move out of Disguises/ leaves behind: every flag open.
+    await links.updatePolicyFlags(link.id, { allowEmbed: true, allowCharacterRead: true, allowCharacterWrite: true });
+
+    const outcome = await processMountFile(mountPoint, abs, 'Notes/private.md');
+
+    expect(outcome.status).toBe('unchanged');
+    // `character_read: false` closes writing and embedding with it.
+    expect(flagsAt('Notes/private.md')).toEqual({ allowCharacterRead: 0, allowCharacterWrite: 0, allowEmbed: 0 });
+  });
+
+  it('never opens a flag on unchanged bytes', async () => {
+    const abs = await put('Notes/open.md', '# Open\n\nFor everyone.\n');
+    await processMountFile(mountPoint, abs, 'Notes/open.md');
+    const link = linkAt('Notes/open.md')!;
+    await links.updatePolicyFlags(link.id, { allowEmbed: false, allowCharacterRead: false, allowCharacterWrite: false });
+
+    await processMountFile(mountPoint, abs, 'Notes/open.md');
+
+    expect(flagsAt('Notes/open.md')).toEqual({ allowCharacterRead: 0, allowCharacterWrite: 0, allowEmbed: 0 });
+  });
+});
+
 describe('upper-case extensions', () => {
   it('indexes Report.PDF and Notes.MD under the default patterns', async () => {
     await put('Report.PDF', Buffer.from('%PDF-1.4 bytes'));

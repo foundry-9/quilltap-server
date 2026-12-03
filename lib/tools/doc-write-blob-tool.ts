@@ -1,7 +1,10 @@
 /**
  * @fileoverview Tool definition for writing binary blob assets (images first)
- * into a document store. Accepts base64-encoded bytes; the server transcodes
- * images to WebP via sharp before storing in doc_mount_blobs.
+ * into a document store. Accepts base64-encoded bytes; the handler hands them
+ * to the store's byte pipeline, which transcodes images to WebP, extracts and
+ * indexes the text of a PDF, DOCX or text file, and stores the result in
+ * doc_mount_blobs. A description that is omitted leaves an overwritten file's
+ * caption as it was.
  */
 
 import type { ToolEffectSpec } from './effect-types';

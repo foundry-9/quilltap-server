@@ -53,6 +53,7 @@ function mockWorld(opts: { allowAnyCharacter?: boolean } = {}) {
     },
     projects: {
       findById: jest.fn().mockResolvedValue(project),
+      findByIdRaw: jest.fn().mockResolvedValue(project),
       canCharacterParticipate: jest.fn().mockImplementation(async (_projectId: string, characterId: string) =>
         project.allowAnyCharacter || project.characterRoster.includes(characterId),
       ),

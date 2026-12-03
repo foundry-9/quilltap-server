@@ -116,7 +116,9 @@ const STORED = {
 beforeEach(() => {
   jest.clearAllMocks();
   storeMock.mockResolvedValue(STORED);
-  repos.docMountPoints.findById.mockResolvedValue({ id: 'store-1', name: 'Lore', mountType: 'database', basePath: '', enabled: true });
+  repos.docMountPoints.findById.mockResolvedValue({ id: 'store-1', name: 'Lore', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' });
+  // The caption routes ask the writers' guard, which reads the store through the factory (#424).
+  jest.mocked(getRepositories).mockReturnValue({ docMountPoints: repos.docMountPoints } as never);
 });
 
 describe('PUT .../files/<path> (#396)', () => {
@@ -299,7 +301,11 @@ describe('POST ?action=delete-file (#397)', () => {
 describe('POST ?action=unlink-file', () => {
   const links = { findByMountPointAndPath: jest.fn(), clearLinkGroup: jest.fn(), findByFileId: jest.fn() };
   beforeEach(() => {
-    jest.mocked(getRepositories).mockReturnValue({ docMountFileLinks: links } as never);
+    jest.mocked(getRepositories).mockReturnValue({
+      docMountFileLinks: links,
+      // The writers' guard reads the store before the group is changed (#424).
+      docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })) },
+    } as never);
     links.findByMountPointAndPath.mockImplementation(async (_id: string, p: string) =>
       (p === 'notes/a.md' ? { id: 'link-1', fileId: 'file-1', relativePath: 'notes/a.md' } : null));
     links.clearLinkGroup.mockResolvedValue({ groupId: 'g-1', dissolved: false });
@@ -320,5 +326,93 @@ describe('POST ?action=unlink-file', () => {
     const res = await ACTION_POST(jsonReq(`${BASE}?action=unlink-file`, 'POST', { path: '../a.md' }), idParams() as any);
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe('INVALID_PATH');
+  });
+});
+
+/**
+ * A store that is being converted, or is disabled, takes no write (#424): the
+ * routes answer 409 with the store's own sentence and change nothing.
+ */
+describe.each([
+  ['being converted', { conversionStatus: 'converting' }, /being converted to a database-backed store/],
+  ['being written back to a folder', { conversionStatus: 'deconverting' }, /being written back to a folder/],
+  ['disabled', { enabled: false }, /the store is disabled/],
+] as const)('a store that is %s (#424)', (_label, state, reason) => {
+  const links = { findByMountPointAndPath: jest.fn(), clearLinkGroup: jest.fn(), findByFileId: jest.fn() };
+  beforeEach(() => {
+    repos.docMountPoints.findById.mockResolvedValue({
+      id: 'store-1', name: 'Lore', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle', ...state,
+    });
+    jest.mocked(getRepositories).mockReturnValue({ docMountPoints: repos.docMountPoints, docMountFileLinks: links } as never);
+    repos.docMountBlobs.findByMountPointAndPath.mockResolvedValue({ id: 'blob-1', linkId: 'link-1' });
+    links.findByMountPointAndPath.mockResolvedValue({ id: 'link-1', fileId: 'file-1', relativePath: 'notes/a.md' });
+  });
+
+  async function expectRefusal(res: Response): Promise<void> {
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe('CONFLICT');
+    expect(body.error).toContain('"Lore"');
+    expect(body.error).toMatch(reason);
+  }
+
+  it('POST .../folders answers 409 and makes no folder', async () => {
+    const res = await FOLDERS_POST(jsonReq(`${BASE}/folders`, 'POST', { path: 'fresh' }), idParams() as any);
+    await expectRefusal(res);
+    expect(folderMock).not.toHaveBeenCalled();
+  });
+
+  it('PATCH .../blobs/<path> answers 409 and leaves the caption', async () => {
+    const res = await BLOBS_PATCH(jsonReq(`${BASE}/blobs/pic.webp`, 'PATCH', { description: 'A portrait' }), filesParams('pic.webp') as any);
+    await expectRefusal(res);
+    expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled();
+  });
+
+  it('PATCH .../files/<path> answers 409 for a caption, before any rename', async () => {
+    const res = await FILES_PATCH(
+      jsonReq(`${BASE}/files/pic.webp`, 'PATCH', { rename: 'pic-2.webp', description: 'A portrait' }),
+      filesParams('pic.webp') as any,
+    );
+    await expectRefusal(res);
+    expect(moveFileMock).not.toHaveBeenCalled();
+    expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled();
+  });
+
+  it('POST ?action=unlink-file answers 409 and leaves the group', async () => {
+    const res = await ACTION_POST(jsonReq(`${BASE}?action=unlink-file`, 'POST', { path: 'notes/a.md' }), idParams() as any);
+    await expectRefusal(res);
+    expect(links.clearLinkGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe('a refusal from the writers beneath the routes (#424)', () => {
+  const refusal = () => new FileOpError(
+    'Cannot write to the document store "Lore": it is being converted to a database-backed store. Try again once the conversion has finished.',
+    'CONFLICT',
+  );
+
+  it('PUT .../files/<path> answers 409', async () => {
+    storeMock.mockRejectedValue(refusal());
+    const res = await PUT(jsonReq(`${BASE}/files/notes/a.md`, 'PUT', { content: 'x' }), filesParams('notes', 'a.md') as any);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('CONFLICT');
+  });
+
+  it('PATCH .../files/<path> answers 409 for a rename', async () => {
+    moveFileMock.mockRejectedValue(refusal());
+    const res = await FILES_PATCH(jsonReq(`${BASE}/files/notes/a.md`, 'PATCH', { rename: 'notes/b.md' }), filesParams('notes', 'a.md') as any);
+    expect(res.status).toBe(409);
+  });
+
+  it('DELETE .../blobs/<path> and ?action=delete-file answer 409', async () => {
+    deleteFileMock.mockRejectedValue(refusal());
+    expect((await BLOBS_DELETE(new NextRequest(`${BASE}/blobs/pic.webp`, { method: 'DELETE' }), filesParams('pic.webp') as any)).status).toBe(409);
+    expect((await ACTION_POST(jsonReq(`${BASE}?action=delete-file`, 'POST', { path: 'a.md' }), idParams() as any)).status).toBe(409);
+  });
+
+  it('POST .../folders answers 409 when the database store refuses the folder', async () => {
+    folderMock.mockRejectedValue(refusal());
+    const res = await FOLDERS_POST(jsonReq(`${BASE}/folders`, 'POST', { path: 'fresh' }), idParams() as any);
+    expect(res.status).toBe(409);
   });
 });

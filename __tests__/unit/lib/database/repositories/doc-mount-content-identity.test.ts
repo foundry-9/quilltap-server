@@ -148,6 +148,8 @@ beforeEach(async () => {
     .run(FOLDER_STORE, 'Folder', 'filesystem', DB_STORE, 'Lore', 'database', OTHER_DB_STORE, 'Annex', 'database');
 
   jest.mocked(getRepositories).mockReturnValue({
+    // The writers' guard reads the store before every change (#424).
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })) },
     docMountFileLinks: links,
     docMountFiles: files,
     docMountDocuments: documents,

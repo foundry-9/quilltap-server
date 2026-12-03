@@ -80,6 +80,7 @@ function mockWorld(opts: {
     },
     projects: {
       findById: jest.fn().mockResolvedValue({ id: PROJECT_ID, officialMountPointId: opts.officialMountPointId }),
+      findByIdRaw: jest.fn().mockResolvedValue({ id: PROJECT_ID, officialMountPointId: opts.officialMountPointId }),
       canCharacterParticipate: jest.fn().mockResolvedValue(true),
     },
     docMountPoints: {

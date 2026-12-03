@@ -105,6 +105,22 @@ function makeRepos(store: DocMountPoint | null, calls: string[] = []) {
         calls.push(`scan-status:${status}`);
         if (row) row = { ...row, scanStatus: status };
       }),
+      // The claims are compare-and-set, as the repository's single UPDATE is:
+      // the check and the write happen with no await between them.
+      beginConversion: jest.fn(async (_id: string, status: 'converting' | 'deconverting') => {
+        if (!row || row.scanStatus === 'scanning') return false;
+        if (row.conversionStatus === 'converting' || row.conversionStatus === 'deconverting') return false;
+        calls.push(`status:${status}`);
+        row = { ...row, conversionStatus: status };
+        return true;
+      }),
+      beginScan: jest.fn(async (_id: string) => {
+        if (!row || row.scanStatus === 'scanning') return false;
+        if (row.conversionStatus === 'converting' || row.conversionStatus === 'deconverting') return false;
+        calls.push('scan-claim');
+        row = { ...row, scanStatus: 'scanning' };
+        return true;
+      }),
     },
     docMountFileLinks: {
       sweepOrphanedFiles: jest.fn(async () => {
@@ -236,6 +252,50 @@ describe('scanStore', () => {
 
     expect(await scanStore('mp-1')).toEqual({ scanResult: okScan, embeddingJobsEnqueued: 4 });
   });
+
+  it('refuses a store that is already being scanned', async () => {
+    makeRepos(makeStore({ scanStatus: 'scanning' }));
+
+    const error = await refusal(() => scanStore('mp-1'));
+
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toContain('already being scanned');
+    expect(scanMountPoint).not.toHaveBeenCalled();
+  });
+
+  // #428: both requests read an idle store before either marks it.
+  it('lets one of two scans that arrive together run, and refuses the other', async () => {
+    const repos = makeRepos(makeStore());
+    jest.mocked(scanMountPoint).mockImplementation(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      await repos.docMountPoints.updateScanStatus('mp-1', 'idle');
+      return { ...okScan };
+    });
+
+    const outcomes = await Promise.allSettled([scanStore('mp-1'), scanStore('mp-1')]);
+
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === 'rejected');
+    expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toBeInstanceOf(StoreAdminError);
+    expect(refused[0].reason.code).toBe('CONFLICT');
+    expect(scanMountPoint).toHaveBeenCalledTimes(1);
+    expect(repos.docMountPoints.beginScan).toHaveBeenCalledTimes(2);
+
+    // The claim was released with the scan: the store can be scanned again.
+    await expect(scanStore('mp-1')).resolves.toBeDefined();
+  });
+
+  it('releases the claim when the scanner throws', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore(), calls);
+    jest.mocked(scanMountPoint).mockRejectedValue(new Error('disk on fire'));
+
+    await expect(scanStore('mp-1')).rejects.toThrow('disk on fire');
+
+    expect(calls).toEqual(['scan-claim', 'scan-status:error']);
+    expect(repos.docMountPoints.updateScanStatus).toHaveBeenCalledWith('mp-1', 'error', 'disk on fire');
+  });
 });
 
 describe('deconvertStoreToFilesystem', () => {
@@ -307,6 +367,46 @@ describe('deconvertStoreToFilesystem', () => {
     expect(error.message).toContain('not empty');
   });
 
+  it('claims nothing when the target is refused', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore(), calls);
+    jest.mocked(validateDeconvertTarget).mockRejectedValue(new Error('Target directory is not empty: /out (3 entries)'));
+
+    expect((await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'))).code).toBe('INVALID');
+
+    expect(repos.docMountPoints.beginConversion).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect((await repos.docMountPoints.findById())?.conversionStatus).toBe('idle');
+  });
+
+  // #428: both requests pass the guard and the target check before either
+  // marks the store.
+  it('lets one of two deconversions that arrive together run, and refuses the other', async () => {
+    const calls: string[] = [];
+    makeRepos(makeStore(), calls);
+    jest.mocked(writeStoreToDirectory).mockImplementation(async () => {
+      calls.push('write');
+      await new Promise((resolve) => setImmediate(resolve));
+      return { mountPointId: 'mp-1', filesWritten: 1, blobsWritten: 0, bytesWritten: 1, errors: [] };
+    });
+    jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 1, linksLeft: 0 });
+
+    const outcomes = await Promise.allSettled([
+      deconvertStoreToFilesystem('mp-1', '/out'),
+      deconvertStoreToFilesystem('mp-1', '/out'),
+    ]);
+
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === 'rejected');
+    expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toBeInstanceOf(StoreAdminError);
+    expect(refused[0].reason.code).toBe('CONFLICT');
+    expect(calls.filter((c) => c === 'write')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'status:deconverting')).toHaveLength(1);
+    // The refused request did not mark the running one as failed.
+    expect(calls).not.toContain('status:error');
+  });
+
   it('may be tried again after an earlier attempt ended in error', async () => {
     makeRepos(makeStore({ conversionStatus: 'error' }));
     jest.mocked(writeStoreToDirectory).mockResolvedValue({ mountPointId: 'mp-1', filesWritten: 0, blobsWritten: 0, bytesWritten: 0, errors: [] });
@@ -341,6 +441,39 @@ describe('convertStoreToDatabase', () => {
     expect(calls).toEqual(['status:converting', 'update:database', 'status:idle']);
     expect(result.previousBasePath).toBe('/vault');
     expect(result.mountPoint).toMatchObject({ mountType: 'database', basePath: '' });
+  });
+
+  // #428: both requests read an idle store before either marks it.
+  it('lets one of two conversions that arrive together run, and refuses the other', async () => {
+    const calls: string[] = [];
+    makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
+    jest.mocked(convertMountPointToDatabase).mockImplementation(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return { mountPointId: 'mp-1', filesMigrated: 1, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, errors: [] };
+    });
+
+    const outcomes = await Promise.allSettled([convertStoreToDatabase('mp-1'), convertStoreToDatabase('mp-1')]);
+
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === 'rejected');
+    expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toBeInstanceOf(StoreAdminError);
+    expect(refused[0].reason.code).toBe('CONFLICT');
+    expect(refused[0].reason.message).toContain('already in progress');
+    expect(convertMountPointToDatabase).toHaveBeenCalledTimes(1);
+    // The refused request left the winner's claim alone.
+    expect(calls).toEqual(['status:converting', 'update:database', 'status:idle']);
+  });
+
+  it('records the failure and releases the claim when the conversion throws', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
+    jest.mocked(convertMountPointToDatabase).mockRejectedValue(new Error('no room'));
+
+    await expect(convertStoreToDatabase('mp-1')).rejects.toThrow('no room');
+
+    expect(calls).toEqual(['status:converting', 'status:error']);
+    expect((await repos.docMountPoints.findById())?.conversionStatus).toBe('error');
   });
 });
 

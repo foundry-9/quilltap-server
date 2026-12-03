@@ -251,6 +251,12 @@ export class DocMountBlobsRepository {
    * docMountFileLinks.linkBlobContent, returning the resulting blob row
    * (with link metadata attached via the joined view for compatibility
    * with old call sites that read mountPointId / relativePath / etc).
+   *
+   * One caller is left, the `.qtap` importer, which restores rows with their
+   * ids and bytes as they were. Nothing else may use it: it skips the byte
+   * pipeline (`storeMountFile`), so what it writes has no extracted text, no
+   * chunks and no store event (#427). A grep-test holds the line
+   * (`blob-facade-chokepoint.test.ts`).
    */
   async create(input: CreateBlobInput): Promise<DocMountBlobWithLink> {
     const path = await import('path');

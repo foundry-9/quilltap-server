@@ -684,42 +684,15 @@ export async function buildWriteResolutionContext(
 }
 
 /**
- * Look up the project's "project-official" mount point — the canonical
- * `scope: 'project'` store. Returns null when the project has no
- * officialMountPointId, the mount is missing, or it's disabled. Callers can
- * then fall back to the legacy `<filesDir>/<projectId>/` walk for projects
- * that haven't been migrated yet.
+ * A scope's store as a listing needs it: the project's official store (from
+ * `resolveProjectStore`, `lib/mount-index/reach.ts` — the store row fits) or
+ * the Quilltap General store ({@link resolveGeneralStoreMount}).
  */
 export interface OfficialProjectMount {
   id: string;
   name: string;
   basePath: string;
   mountType: 'filesystem' | 'obsidian' | 'database';
-}
-
-export async function resolveOfficialProjectMount(
-  projectId: string | undefined
-): Promise<OfficialProjectMount | null> {
-  if (!projectId) return null;
-  try {
-    const repos = getRepositories();
-    const project = await repos.projects.findById(projectId);
-    if (!project?.officialMountPointId) return null;
-    const mp = await repos.docMountPoints.findById(project.officialMountPointId);
-    if (!mp || !mp.enabled) return null;
-    return {
-      id: mp.id,
-      name: mp.name,
-      basePath: mp.basePath,
-      mountType: mp.mountType,
-    };
-  } catch (err) {
-    logger.warn('Failed to resolve official project mount; treating project as un-migrated', {
-      projectId,
-      error: err instanceof Error ? err.message : String(err),
-    });
-    return null;
-  }
 }
 
 /**

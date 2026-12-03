@@ -20,7 +20,8 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { z } from 'zod';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { ConsoleContextRefSchema } from '@/lib/schemas/chat.types';
-import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import { WRITING_OUTPUT_KIND } from '@/lib/brahma-console/writing-output';
 import { deleteConsoleAttachmentsForChat } from '@/lib/brahma-console/attachments';
@@ -280,6 +281,19 @@ async function handleSaveOutput(
     }
     await writeDocument(resolved, message.content);
   } catch (error) {
+    // The store cannot take the write right now (it is being converted). Not
+    // a 409: on this action a 409 means "a file is already there", and the
+    // card answers it by offering to overwrite. 423 carries the store's own
+    // sentence to the operator instead.
+    if (error instanceof FileOpError && error.code === 'CONFLICT') {
+      logger.debug('save-output: the store refused the write', {
+        chatId: id,
+        mountPointId: store.id,
+        relativePath,
+        error: error.message,
+      });
+      return errorResponse(error.message, 423);
+    }
     logger.error('save-output: write failed', {
       chatId: id,
       mountPointId: store.id,

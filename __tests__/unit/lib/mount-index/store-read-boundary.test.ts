@@ -18,7 +18,7 @@ jest.mock('@/lib/logger', () => {
   return { logger: mock }
 })
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
-jest.mock('@/lib/mount-index/scanner', () => ({ processMountFile: jest.fn() }))
+// The scanner is real: it is the reindex's one indexer of a file on disk (#426).
 jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: jest.fn() }))
 jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }))
 jest.mock('@/lib/mount-index/post-write-reindex', () => ({ reindexAfterDatabaseWrite: jest.fn() }))
@@ -59,6 +59,9 @@ function makeRepos(rows: ReturnType<typeof row>[]) {
   const repos = {
     docMountFileLinks: {
       findByMountPointId: jest.fn(async () => rows),
+      findByMountPointAndPath: jest.fn(async (_mountPointId: string, relativePath: string) =>
+        rows.find(r => r.relativePath === relativePath) ?? null),
+      linkFilesystemFile: jest.fn(async (input: { relativePath: string }) => ({ id: `link-${input.relativePath}` })),
       update: jest.fn(async () => null),
       linkDocumentContent: jest.fn(async (input: { relativePath: string }) => ({
         file: { id: `db-${input.relativePath}`, fileType: 'markdown' },
@@ -84,6 +87,7 @@ function everythingWritten(repos: ReturnType<typeof makeRepos>): string {
   return JSON.stringify([
     repos.docMountChunks.replaceForLink.mock.calls,
     repos.docMountFileLinks.update.mock.calls,
+    repos.docMountFileLinks.linkFilesystemFile.mock.calls,
     repos.docMountFileLinks.linkDocumentContent.mock.calls,
     repos.docMountFileLinks.linkBlobContent.mock.calls,
   ])
@@ -132,10 +136,7 @@ describe('an operator reindex of a folder-backed store', () => {
     expect(result.errors[0]).toMatchObject({ relativePath: 'notes/leak.md' })
     expect(result.errors[0].error).toMatch(/escapes mount boundary/)
     expect(repos.docMountChunks.replaceForLink).not.toHaveBeenCalled()
-    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
-      'l-1',
-      expect.objectContaining({ extractionStatus: 'failed' }),
-    )
+    expect(repos.docMountFileLinks.linkFilesystemFile).not.toHaveBeenCalled()
     expect(everythingWritten(repos)).not.toContain(OUTSIDE_TEXT)
   })
 

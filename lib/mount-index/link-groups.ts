@@ -28,6 +28,7 @@ import { publishMountChange } from './realtime';
 import { normaliseRelativePath } from './path-utils';
 import { resolveFsAbsolute } from './file-ops';
 import { FileOpError } from './file-op-error';
+import { guardStoreWriteById } from './store-write-guard';
 
 /** What {@link unlinkFileFromGroup} did. */
 export interface UnlinkFromGroupResult {
@@ -47,6 +48,8 @@ export interface UnlinkFromGroupResult {
  *
  * @returns null when there is no file at that path
  * @throws FileOpError('INVALID_PATH') for an empty or traversing path
+ * @throws FileOpError('CONFLICT') when the store is being converted or is
+ *   disabled (`guardStoreWriteById`)
  */
 export async function unlinkFileFromGroup(
   mountPointId: string,
@@ -56,6 +59,7 @@ export async function unlinkFileFromGroup(
   // The path is normalised as every other file op's is (`/notes/a.md` names
   // `notes/a.md`); a traversing one is a FileOpError('INVALID_PATH').
   const rel = normaliseRelativePath(relativePath);
+  await guardStoreWriteById(mountPointId, 'write', { door: 'unlinkFileFromGroup', relativePath: rel });
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rel);
   if (!link) {
     logger.debug('No file to take out of a hard-link group', { mountPointId, relativePath: rel });

@@ -354,7 +354,9 @@ async function recordIndexedFile(
  * same file run one after another (`withIndexPathLock`).
  *
  * Idempotent: if the on-disk sha256 matches the stored record, returns
- * { status: 'unchanged' } without touching the database.
+ * { status: 'unchanged' } without touching the database. `force` (the
+ * operator's forced reindex) takes the same pass over unchanged bytes too,
+ * so the link's chunks, type and policy flags are rebuilt from the file.
  *
  * A file evicted to a cloud placeholder returns { status: 'in-cloud' } before
  * anything reads it — hashing it would make iCloud or OneDrive download it.
@@ -363,17 +365,19 @@ async function recordIndexedFile(
  * @param mountPoint   - The mount point this file belongs to
  * @param absolutePath - Full path to the file on disk
  * @param relativePath - Path relative to the mount point's basePath
+ * @param options.force - Index the file even when its bytes are unchanged
  */
 export async function processMountFile(
   mountPoint: DocMountPoint,
   absolutePath: string,
-  relativePath: string
+  relativePath: string,
+  options: { force?: boolean } = {},
 ): Promise<ProcessFileOutcome> {
   const fileType = indexedFileType(mountPoint, relativePath);
   if (!fileType) return { status: 'unsupported' };
 
   return withIndexPathLock(mountPoint.id, relativePath, () =>
-    indexFileOnDisk(mountPoint, absolutePath, relativePath, fileType),
+    indexFileOnDisk(mountPoint, absolutePath, relativePath, fileType, !!options.force),
   );
 }
 
@@ -383,6 +387,7 @@ async function indexFileOnDisk(
   absolutePath: string,
   relativePath: string,
   fileType: SupportedFileType,
+  force: boolean,
 ): Promise<ProcessFileOutcome> {
   const repos = getRepositories();
 
@@ -402,7 +407,12 @@ async function indexFileOnDisk(
     relativePath
   );
 
-  if (existing && existing.sha256 === sha256) {
+  if (existing && existing.sha256 === sha256 && force) {
+    logger.debug('Indexing a file with unchanged bytes again: forced', {
+      mountPointId: mountPoint.id,
+      relativePath,
+    });
+  } else if (existing && existing.sha256 === sha256) {
     // The lookup above is case-insensitive, so the same bytes under a
     // re-cased name are still "unchanged". The disk names the file: take its
     // spelling, and keep the chunks and embeddings.
@@ -433,6 +443,35 @@ async function indexFileOnDisk(
         mountPointId: mountPoint.id,
         relativePath,
       });
+    }
+    // Elsewhere, an unchanged Markdown file is closed where its own
+    // frontmatter closes it and the link does not: a file moved out of
+    // `Disguises/` is re-opened by its path alone (the link kept no record of
+    // what the file asked for), and this pass is what applies the file's own
+    // settings again (#429). It only ever closes; it never opens a flag.
+    else if (fileType === 'markdown' && (existing.allowCharacterRead || existing.allowCharacterWrite || existing.allowEmbed)) {
+      const asked = policyFor(relativePath, fileType, bytes.toString('utf8'));
+      const allowEmbed = existing.allowEmbed && asked.embed;
+      const allowCharacterRead = existing.allowCharacterRead && asked.characterRead;
+      const allowCharacterWrite = existing.allowCharacterWrite && asked.characterWrite;
+      if (
+        allowEmbed !== existing.allowEmbed ||
+        allowCharacterRead !== existing.allowCharacterRead ||
+        allowCharacterWrite !== existing.allowCharacterWrite
+      ) {
+        await repos.docMountFileLinks.updatePolicyFlags(existing.id, {
+          allowEmbed,
+          allowCharacterRead,
+          allowCharacterWrite,
+        });
+        logger.debug('Closed an unchanged Markdown file as its frontmatter asks', {
+          mountPointId: mountPoint.id,
+          relativePath,
+          allowEmbed,
+          allowCharacterRead,
+          allowCharacterWrite,
+        });
+      }
     }
     return { status: 'unchanged' };
   }

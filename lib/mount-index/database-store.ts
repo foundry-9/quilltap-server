@@ -31,6 +31,8 @@ import { reindexAfterDatabaseWrite } from './post-write-reindex';
 import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
 import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
+import { guardStoreWriteById } from './store-write-guard';
+import type { StoreWriteVerb } from './capabilities';
 
 const logger = createServiceLogger('MountIndex:DatabaseStore');
 
@@ -51,6 +53,30 @@ async function lintInventoryChange(change: InventoryDocumentChange): Promise<() 
   if (!relevant) return () => undefined;
   const { lintInventoryDocumentChange } = await import('@/lib/inventory/title-lint-documents');
   return lintInventoryDocumentChange(change);
+}
+
+/**
+ * The writers' guard at this module's doors (#424): no write, delete, move,
+ * copy or folder change in a store that is being converted, since a
+ * conversion has already read (or is about to release) what the write would
+ * change. A *disabled* store is let through here on purpose. These doors sit
+ * beneath Quilltap's own record-keeping (a character's vault files, scenarios,
+ * summaries, mail, the Inventory), which has always been written whatever the
+ * store's `enabled` flag says; the doors an operator or a character reaches
+ * (`file-ops.ts`, `folder-ops.ts`, `storeMountFile`, the document core, the
+ * folders route) refuse a disabled store themselves, before they call in.
+ */
+async function guardDatabaseStoreWrite(
+  mountPointId: string,
+  verb: StoreWriteVerb,
+  door: string,
+  relativePath: string,
+): Promise<void> {
+  await guardStoreWriteById(mountPointId, verb, {
+    door: `database-store.${door}`,
+    relativePath,
+    allowDisabled: true,
+  });
 }
 
 /** The store root is `''` here; the shared rule otherwise (`path-utils.ts`). */
@@ -249,6 +275,7 @@ export async function writeDatabaseDocument(
       'UNSUPPORTED'
     );
   }
+  await guardDatabaseStoreWrite(mountPointId, 'write', 'writeDatabaseDocument', rel);
 
   const existing = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, rel);
   if (expectedMtime !== undefined && existing) {
@@ -315,6 +342,7 @@ export async function deleteDatabaseDocument(
 ): Promise<boolean> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
+  await guardDatabaseStoreWrite(mountPointId, 'delete', 'deleteDatabaseDocument', rel);
   // Delete the link with GC: `deleteWithGC` drops the link's chunks and, if
   // this was the last link, the file row with its document (no FK cascade).
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rel);
@@ -459,6 +487,10 @@ export async function moveDatabaseFile(
     throw new DatabaseStoreError('A file cannot be moved onto the root of a store', 'INVALID');
   }
   const sameStore = from.mountPointId === to.mountPointId;
+  await guardDatabaseStoreWrite(to.mountPointId, 'moveIn', 'moveDatabaseFile', toRel);
+  if (!sameStore) {
+    await guardDatabaseStoreWrite(from.mountPointId, 'moveOut', 'moveDatabaseFile', fromRel);
+  }
 
   const file = await findDatabaseFile(from.mountPointId, fromRel);
   if (!file) {
@@ -557,6 +589,8 @@ export async function copyDatabaseFile(
   const repos = getRepositories();
   const fromRel = normaliseRelativePath(from.relativePath);
   const toRel = normaliseRelativePath(to.relativePath);
+  // The source is only read; the destination takes a new link.
+  await guardDatabaseStoreWrite(to.mountPointId, 'moveIn', 'copyDatabaseFile', toRel);
 
   const file = await findDatabaseFile(from.mountPointId, fromRel);
   if (!file) {
@@ -708,6 +742,7 @@ export async function createDatabaseFolder(
   folderPath: string
 ): Promise<{ folderId: string; path: string }> {
   const rel = normaliseRelativePath(folderPath);
+  await guardDatabaseStoreWrite(mountPointId, 'createFolder', 'createDatabaseFolder', rel);
   const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
 
   const folderId = await ensureFolderPath(mountPointId, rel);
@@ -722,6 +757,7 @@ export async function deleteDatabaseFolder(
 ): Promise<{ deleted: boolean }> {
   const rel = normaliseRelativePath(folderPath);
   const repos = getRepositories();
+  await guardDatabaseStoreWrite(mountPointId, 'delete', 'deleteDatabaseFolder', rel);
 
   // Find the folder
   const folder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, rel);
@@ -756,6 +792,7 @@ export async function moveDatabaseFolder(
   const repos = getRepositories();
   const fromRel = normaliseRelativePath(fromPath);
   const toRel = normaliseRelativePath(toPath);
+  await guardDatabaseStoreWrite(mountPointId, 'moveIn', 'moveDatabaseFolder', toRel);
 
   // Resolve the source folder
   const sourceFolder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, fromRel);

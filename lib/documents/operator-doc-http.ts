@@ -8,7 +8,8 @@
  * (`/api/v1/documents?action=…`). Each helper here maps the core's outcomes
  * onto the status codes and messages the two routes share — a resolution
  * failure is a 400, a missing file a 404, a stale mtime or a taken rename
- * target a 409, anything else a 500 — so a route keeps only what is its own:
+ * target a 409, a store that cannot take the write (being converted) a 423,
+ * anything else a 500 — so a route keeps only what is its own:
  * chat_documents rows, Librarian announcements, the standalone history
  * sentinel. The open response, the recent-documents rows and path resolution
  * are shared here too, so the two routes do not copy them.
@@ -26,6 +27,7 @@ import { logger } from '@/lib/logger';
 import { successResponse, badRequest, conflict, notFound, serverError, errorResponse } from '@/lib/api/responses';
 import type { DocEditScope, ResolvedPath } from '@/lib/doc-edit';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import type { StoreNameLookup } from '@/lib/chat-documents/store-ref';
@@ -183,6 +185,8 @@ export async function openDocumentResponse(
       // malformed request and surface a friendly toast.
       return { ok: false, response: errorResponse(error.message, 404) };
     }
+    const refused = storeRefusalResponse(error, 'create', log);
+    if (refused) return { ok: false, response: refused };
     const message = getErrorMessage(error);
     logger.error(`Failed to open ${log.subject}`, {
       ...log.fields,
@@ -287,6 +291,28 @@ export async function readDocumentResponse(
 }
 
 // ============================================================================
+// A store that cannot take the write
+// ============================================================================
+
+/**
+ * The answer for a write, create, rename or delete the document's store
+ * refused because it is being converted or is disabled (the document core's
+ * `guardDocumentWrite`, a `FileOpError('CONFLICT')` naming the store and the
+ * reason), or null for any other error.
+ *
+ * A 423 (Locked), not a 409. On these routes a 409 already has a meaning the
+ * pane acts on: a save's 409 is "the document changed elsewhere", which makes
+ * Document Mode re-read the stored copy, and a rename's is "a file already
+ * has that name". A store that cannot take the write is neither; a 423 reaches
+ * the pane as a refusal, and it shows the store's own sentence.
+ */
+function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpLog): NextResponse | null {
+  if (!(error instanceof FileOpError) || error.code !== 'CONFLICT') return null;
+  logger.debug(`Store refused to ${action} ${log.subject}`, { ...log.fields, error: error.message });
+  return errorResponse(error.message, 423);
+}
+
+// ============================================================================
 // Write
 // ============================================================================
 
@@ -318,6 +344,9 @@ export async function writeDocumentResponse(
       });
       return { ok: false, response: conflict('Document changed elsewhere. Reload it and try again.') };
     }
+
+    const refused = storeRefusalResponse(error, 'write', log);
+    if (refused) return { ok: false, response: refused };
 
     logger.error(`Failed to write ${log.subject}`, {
       ...log.fields,
@@ -390,6 +419,8 @@ export async function renameDocumentResponse(
     if (error instanceof DatabaseStoreError && error.code === 'UNSUPPORTED') {
       return { ok: false, response: badRequest(message) };
     }
+    const refused = storeRefusalResponse(error, 'rename', log);
+    if (refused) return { ok: false, response: refused };
     logger.error(`Failed to rename ${log.subject}`, {
       ...log.fields,
       from: params.oldFilePath,
@@ -424,6 +455,8 @@ export async function deleteDocumentResponse(
     }
     return { ok: true };
   } catch (error) {
+    const refused = storeRefusalResponse(error, 'delete', log);
+    if (refused) return { ok: false, response: refused };
     const message = getErrorMessage(error);
     logger.error(`Failed to delete ${log.subject}`, {
       ...log.fields,

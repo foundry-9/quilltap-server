@@ -515,17 +515,24 @@ function findLinkAtPath(
  * Re-derive a link's policy flags after it changed path, when either path is
  * under `Disguises/` (`policyFor`): a file moved or copied in is closed; one
  * moved out takes what its content says. A database document's text is read
- * from its content row; a file whose text is not held here (a folder-backed
- * store's) keeps its closed flags until its next scan re-derives them —
- * closed is the safe side. Anywhere else the flags already say what the
- * content says, and are left alone. Returns whether it wrote. Runs inside the
- * caller's transaction.
+ * from its content row. A Markdown file whose text is not held here (a
+ * folder-backed store's, always) is re-opened by its path alone (#429): under
+ * `Disguises/` all three flags are closed whatever the file says, so the link
+ * holds no record of what its frontmatter asked for, and leaving it closed
+ * left it closed for good — an unchanged file's scan never re-opens a flag.
+ * The frontmatter of such a file is applied when an indexer next reads its
+ * text (`processMountFile` on changed bytes). Anywhere else the flags already
+ * say what the content says, and are left alone. Returns whether it wrote.
+ * Runs inside the caller's transaction.
  */
 function rederivePolicyForMove(db: SyncDb, linkId: string, fromPath: string, toPath: string): boolean {
   const into = isUnderDisguisesFolder(toPath);
   const outOf = isUnderDisguisesFolder(fromPath);
   if (!into && !outOf) return false;
   let policy;
+  // Markdown moved out of `Disguises/` with no text held here: the path is
+  // all there is to go on.
+  let pathOnly = false;
   if (into) {
     policy = policyFor(toPath, null, null);
   } else {
@@ -539,7 +546,7 @@ function rederivePolicyForMove(db: SyncDb, linkId: string, fromPath: string, toP
     ).get(linkId) as { fileType: FileType; content: string | null } | undefined;
     if (!row) return false;
     const fileType = locationFileType(toPath, row.fileType);
-    if (fileType === 'markdown' && typeof row.content !== 'string') return false;
+    pathOnly = fileType === 'markdown' && typeof row.content !== 'string';
     policy = policyFor(toPath, fileType, row.content);
   }
   db.prepare(
@@ -553,6 +560,7 @@ function rederivePolicyForMove(db: SyncDb, linkId: string, fromPath: string, toP
     toPath,
     characterRead: policy.characterRead,
     embed: policy.embed,
+    frontmatterUnread: pathOnly,
   });
   return true;
 }

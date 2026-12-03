@@ -178,6 +178,10 @@ The text must match exactly once. Ask the character to read the file again and i
 
 The character used `expected_mtime` and the file changed after it read it, perhaps because you edited it. Ask it to read the file again and repeat the change.
 
+### A tool says the store is being converted
+
+While a store is being converted between a folder and the database, Quilltap refuses every write to it, so the copy it is making cannot miss a change. The tool reports the refusal and writes nothing. Wait for the conversion to finish, then ask the character to try again. See [The Scriptorium: Document Stores](mount-points.md).
+
 ### The character says a file does not exist, but I can see it
 
 The file may be protected with `character_read: false`, or it may be in a store the character cannot reach. For a character without System Transparency, the top-level files and several folders of its own vault are closed too (see "Your Own Vault" above). A protected file is reported as missing so that characters cannot find it by name.

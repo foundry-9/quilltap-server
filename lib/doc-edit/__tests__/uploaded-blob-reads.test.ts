@@ -135,6 +135,7 @@ function mockWorld() {
     projectDocMountLinks: { findByProjectId: jest.fn().mockResolvedValue([{ mountPointId: PROJECT_STORE.id }]) },
     projects: {
       findById: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: PROJECT_STORE.id }),
+      findByIdRaw: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: PROJECT_STORE.id }),
       canCharacterParticipate: jest.fn().mockResolvedValue(true),
     },
     docMountPoints: {

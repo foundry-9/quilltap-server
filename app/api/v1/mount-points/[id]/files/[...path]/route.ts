@@ -36,6 +36,7 @@ import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { readMountFile, readMountFileBytes } from '@/lib/mount-index/read-file';
 import { moveFile, deleteFile } from '@/lib/mount-index/file-ops';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, MAX_FILE_DESCRIPTION_LENGTH } from '@/lib/api/mount-file-route';
@@ -323,8 +324,11 @@ export const PATCH = createContextParamsHandler<Params>(
       let currentPath = relativePath;
 
       // A caption is kept only on a blob. Refuse before anything changes, so a
-      // request that answers 400 has not renamed the file on the way.
+      // request that answers 400 has not renamed the file on the way. A caption
+      // is a write to the store, too: refused (409) while the store is being
+      // converted or is disabled, as the rename below is by `moveFile`.
       if (parsed.data.description !== undefined) {
+        await guardStoreWriteById(id, 'write', { door: 'files.PATCH', relativePath });
         const before = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
         if (!before) {
           logger.debug('[Mount Points v1] Refused a caption on a path that holds no blob', { mountPointId: id, relativePath });

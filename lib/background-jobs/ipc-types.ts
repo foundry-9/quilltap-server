@@ -153,6 +153,9 @@ export interface ChildShutdownAckMessage {
  *   - `uploadFile` — project-scoped `FileStorageManager.uploadFile`
  *   - `writeCharacterAvatarToVault` — the project-less character-vault bridge
  *   - `writeLanternBackgroundToMountStore` — the project-less Lantern bridge
+ *   - `writeDocToolBlob` — `doc_write_blob`'s write (`writeDocToolBlob`): the
+ *     byte pipeline transcodes, extracts text and chunks on real rows, and
+ *     the tool reports the path and size of what was stored (#427)
  *   - `writeConversationSummaryToVaults` — mirror a context summary into every
  *     participant character's vault
  *   - `removeConversationSummariesFromVaults` — sweep a deleted conversation's
@@ -164,13 +167,13 @@ export interface ChildShutdownAckMessage {
  *   - `foldNearDuplicates` — maintenance's near-duplicate fold
  *     (`applyNearDuplicateFolds`): the child plans, the parent folds under
  *     admission's per-character lock and retires the folded rows
- *   - `applyConsolidation` — maintenance's consolidation writes
- *     (`applyConsolidationPlan`): the child plans and embeds, the parent
- *     re-reads and writes each cluster as deltas under admission's lock (A9)
  *   - `reapplyEmbeddingProfile` — the `EMBEDDING_REAPPLY_PROFILE` job's
  *     rewrite (`runEmbeddingProfileReapply`): the child sends a profile id, the
  *     parent backs up, truncates the stored vectors on its own connections,
  *     vacuums and drops the vector caches; counts come back (#430)
+ *   - `applyConsolidation` — maintenance's consolidation writes
+ *     (`applyConsolidationPlan`): the child plans and embeds, the parent
+ *     re-reads and writes each cluster as deltas under admission's lock (A9)
  *   - `editMemory` — a character's `edit_memory` call (`editMemoryOnHost`):
  *     the hand-edit chokepoint publishes realtime hints and invalidates the
  *     parent's archive cache, so it runs in the parent
@@ -193,17 +196,18 @@ export interface ChildHostRpcRequestMessage {
     | 'writeCharacterAvatarToVault'
     | 'writeLanternBackgroundToMountStore'
     | 'writeWardrobeItemImage'
+    | 'writeDocToolBlob'
     | 'writeConversationSummaryToVaults'
     | 'removeConversationSummariesFromVaults'
     | 'startScheduledAutonomousRun'
     | 'admitMemory'
     | 'countRecentAdmissions'
     | 'foldNearDuplicates'
+    | 'reapplyEmbeddingProfile'
     | 'applyConsolidation'
     | 'editMemory';
   args: unknown[];
 }
-    | 'reapplyEmbeddingProfile'
 
 /**
  * A span of chip-visible work started or ended inside the child. The parent

@@ -28,4 +28,5 @@ export {
   type RenameTarget,
 } from './move';
 export { deleteDocument } from './delete';
+export type { DocumentWriteOptions } from './store-guard';
 export { viewTargetFor } from './view-target';

@@ -35,6 +35,7 @@ import {
   resolveTieredMountPool,
   flattenTierPool,
 } from '@/lib/mount-index/tiered-mount-pool';
+import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
@@ -714,13 +715,15 @@ async function resolveDocumentStorePath(
 /**
  * Resolve a path within a project's file storage.
  *
- * Projects own a "project-official" document store (see
- * `projects.officialMountPointId` and the `convert-project-files-to-document-stores`
- * migration). When set, `scope: 'project'` is just an alias for that mount —
- * which is what Prospero advertises to the LLM. We dispatch through the mount
- * point so reads/writes land in the same place the Scriptorium UI sees, and
- * fall back to the legacy on-disk `<filesDir>/<projectId>/` layout only when
- * no official mount has been provisioned yet.
+ * `scope: 'project'` is an alias for the project's official document store —
+ * the one `resolveProjectStore` (`lib/mount-index/reach.ts`) answers with,
+ * which is what Prospero advertises to the LLM — so reads and writes land
+ * where the Scriptorium shows them. A project whose official store is disabled
+ * or missing is refused with an error that names the store (#425): the legacy
+ * directory is in no store, so a file written there is not indexed, searched
+ * or backed up with the project's own. Only a project that names no official
+ * store at all (one the project-store cutover and the startup heal have not
+ * reached) still resolves to the legacy `<filesDir>/<projectId>/` layout.
  */
 async function resolveProjectPath(
   relativePath: string,
@@ -742,20 +745,32 @@ async function resolveProjectPath(
     throw new PathResolutionError(PROJECT_ROSTER_REFUSAL, 'ACCESS_DENIED');
   }
 
-  const repos = getRepositories();
-  const project = await repos.projects.findById(context.projectId);
-  const officialMountPointId = project?.officialMountPointId ?? null;
+  const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc-edit' });
+  if (projectStore.store) {
+    logger.debug('project scope resolved through the project official store', {
+      projectId: context.projectId,
+      mountPointId: projectStore.store.id,
+    });
+    return resolveInMount('project', projectStore.store, relativePath, PROJECT_MOUNT_BOUNDARY);
+  }
 
-  if (officialMountPointId) {
-    const mountPoint = await repos.docMountPoints.findById(officialMountPointId);
-    if (mountPoint && mountPoint.enabled) {
-      return resolveInMount('project', mountPoint, relativePath, PROJECT_MOUNT_BOUNDARY);
-    }
-    logger.warn(
-      `Project ${context.projectId} has officialMountPointId=${officialMountPointId} but mount point is missing or disabled — falling back to legacy filesystem path`
+  const refusal = projectStoreRefusal(projectStore);
+  if (refusal) {
+    logger.warn('project scope refused: the project official store cannot be used', {
+      projectId: context.projectId,
+      status: projectStore.status,
+      mountPointId: projectStore.mountPointId,
+      storeName: projectStore.storeName,
+    });
+    throw new PathResolutionError(
+      `${refusal}; nothing was done`,
+      projectStore.status === 'disabled' ? 'ACCESS_DENIED' : 'NOT_FOUND'
     );
   }
 
+  logger.debug('project scope resolved to the legacy project directory: the project names no official store', {
+    projectId: context.projectId,
+  });
   const { realPath } = await resolveContained(
     path.join(getFilesDir(), context.projectId),
     relativePath,

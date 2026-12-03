@@ -128,7 +128,11 @@ const mockRepos = {
   chats: { findById: jest.fn().mockResolvedValue(null) },
   characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
   projects: { findById: jest.fn().mockResolvedValue(null) },
-  docMountPoints: { findAll: jest.fn().mockResolvedValue([]) },
+  // `findById`: the writers' guard reads the store before a move (#424).
+  docMountPoints: {
+    findAll: jest.fn().mockResolvedValue([]),
+    findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })),
+  },
   chatDocuments: {
     findByFilePath: jest.fn().mockResolvedValue([]),
     findUnderFolder: jest.fn().mockResolvedValue([]),

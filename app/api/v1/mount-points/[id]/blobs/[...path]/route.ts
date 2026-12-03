@@ -27,6 +27,7 @@ import { notFound, successResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, parseDescriptionBody } from '@/lib/api/mount-file-route';
 import { deleteFile } from '@/lib/mount-index/file-ops';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
@@ -126,6 +127,9 @@ export const PATCH = createContextParamsHandler<Params>(
       const body = await parseDescriptionBody(req);
       if (!body.ok) return body.response;
       const description = body.description;
+      // A caption is a write to the store: refused (409) while it is being
+      // converted or is disabled.
+      await guardStoreWriteById(id, 'write', { door: 'blobs.PATCH', relativePath });
       const meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
       if (!meta) return notFound('Blob');
       // The caption belongs to this *location*, not to the bytes. A vault

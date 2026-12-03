@@ -154,7 +154,7 @@ beforeEach(async () => {
     docMountDocuments: documents,
     docMountPoints: {
       findById: async (id: string) =>
-        id === MP_A || id === MP_B ? { id, name: id === MP_A ? 'Store A' : 'Store B', mountType: 'database', basePath: '' } : null,
+        id === MP_A || id === MP_B ? { id, name: id === MP_A ? 'Store A' : 'Store B', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' } : null,
     },
   } as never);
   jest.mocked(invalidateMountPoint).mockClear();

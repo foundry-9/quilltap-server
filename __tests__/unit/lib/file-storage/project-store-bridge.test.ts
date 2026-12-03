@@ -8,7 +8,7 @@
  *     with each of its names made safe as a leaf name is.
  */
 
-import { getProjectDocumentStore, writeProjectFileToMountStore } from '@/lib/file-storage/project-store-bridge';
+import { getProjectDocumentStore, resolveProjectUploadTarget, writeProjectFileToMountStore } from '@/lib/file-storage/project-store-bridge';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeStoreBlob } from '@/lib/file-storage/store-blob';
 import { logger } from '@/lib/logger';
@@ -20,15 +20,22 @@ jest.mock('@/lib/logger', () => {
 });
 jest.mock('@/lib/file-storage/store-blob', () => ({ writeStoreBlob: jest.fn() }));
 
-const STORE = { id: 'mp-project', name: 'Project Files: Atlas', mountType: 'database', storeType: 'documents' };
+const STORE = { id: 'mp-project', name: 'Project Files: Atlas', mountType: 'database', storeType: 'documents', enabled: true };
+const SIBLING = { id: 'mp-sibling', name: 'Project Files: Reference', mountType: 'database', storeType: 'documents', enabled: true };
+
+/** One arrangement: what the project names, and the stores that exist. */
+function mockWorld(opts: { official: string | null; stores: Array<Record<string, unknown>>; linked?: string[] }) {
+  const linked = opts.linked ?? opts.stores.map((s) => s.id as string);
+  jest.mocked(getRepositories).mockReturnValue({
+    projectDocMountLinks: { findByProjectId: jest.fn(async () => linked.map((mountPointId) => ({ mountPointId }))) },
+    docMountPoints: { findById: jest.fn(async (id: string) => opts.stores.find((s) => s.id === id) ?? null) },
+    projects: { findByIdRaw: jest.fn(async () => ({ id: 'p-1', name: 'Atlas', officialMountPointId: opts.official })) },
+  } as never);
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(getRepositories).mockReturnValue({
-    projectDocMountLinks: { findByProjectId: jest.fn(async () => [{ mountPointId: STORE.id }]) },
-    docMountPoints: { findById: jest.fn(async () => STORE) },
-    projects: { findByIdRaw: jest.fn(async () => ({ id: 'p-1', officialMountPointId: STORE.id })) },
-  } as never);
+  mockWorld({ official: STORE.id, stores: [STORE] });
   jest.mocked(writeStoreBlob).mockResolvedValue({ storageKey: 'mount-blob:mp-project:b-1' } as never);
 });
 
@@ -39,7 +46,7 @@ describe('getProjectDocumentStore', () => {
 
   it('logs a failed lookup before answering null', async () => {
     jest.mocked(getRepositories).mockReturnValue({
-      projectDocMountLinks: { findByProjectId: jest.fn(async () => { throw new Error('mount index offline'); }) },
+      projects: { findByIdRaw: jest.fn(async () => { throw new Error('mount index offline'); }) },
     } as never);
 
     await expect(getProjectDocumentStore('p-1')).resolves.toBeNull();
@@ -48,6 +55,58 @@ describe('getProjectDocumentStore', () => {
       expect.stringContaining('project'),
       expect.objectContaining({ projectId: 'p-1', error: 'mount index offline' }),
     );
+  });
+});
+
+// #425: the bridge and the doc tools' `project` scope ask one resolver, so an
+// upload never goes to a sibling of the store the project names.
+describe('resolveProjectUploadTarget', () => {
+  const upload = () =>
+    writeProjectFileToMountStore({ projectId: 'p-1', filename: 'notes.pdf', content: Buffer.from('x'), contentType: 'application/pdf' });
+
+  it('sends an upload to the official store, not a sibling with the heal name', async () => {
+    const renamed = { ...STORE, name: 'Novel Bible' };
+    mockWorld({ official: renamed.id, stores: [SIBLING, renamed] });
+
+    await upload();
+
+    expect(writeStoreBlob).toHaveBeenCalledWith(expect.objectContaining({ mountPointId: renamed.id }));
+  });
+
+  it('refuses, naming the store, when the official store is folder-backed, though a database store is linked', async () => {
+    const folder = { ...STORE, name: 'Novel Folder', mountType: 'filesystem' };
+    mockWorld({ official: folder.id, stores: [folder, SIBLING] });
+
+    await expect(resolveProjectUploadTarget('p-1')).resolves.toEqual({
+      ok: false,
+      reason: expect.stringContaining('"Novel Folder" is a folder on disk'),
+    });
+    await expect(upload()).rejects.toThrow('"Novel Folder"');
+    await expect(getProjectDocumentStore('p-1')).resolves.toBeNull();
+    expect(writeStoreBlob).not.toHaveBeenCalled();
+  });
+
+  it('refuses, naming the store, when the official store is disabled', async () => {
+    mockWorld({ official: STORE.id, stores: [{ ...STORE, enabled: false }, SIBLING] });
+
+    await expect(upload()).rejects.toThrow('"Project Files: Atlas" is disabled');
+    expect(writeStoreBlob).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the official store row is gone', async () => {
+    mockWorld({ official: 'mp-gone', stores: [SIBLING] });
+
+    await expect(upload()).rejects.toThrow('mp-gone');
+    expect(writeStoreBlob).not.toHaveBeenCalled();
+  });
+
+  it('picks among the links only for a project that names no official store', async () => {
+    mockWorld({ official: null, stores: [{ ...SIBLING, id: 'mp-off', enabled: false }, SIBLING] });
+
+    await expect(resolveProjectUploadTarget('p-1')).resolves.toEqual({
+      ok: true,
+      target: { mountPointId: SIBLING.id, mountPointName: SIBLING.name },
+    });
   });
 });
 

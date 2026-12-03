@@ -31,11 +31,15 @@ export interface StoreLike {
 }
 
 /**
- * Select the project's "own" document store from a list of linked stores.
+ * Select the project's "own" database-backed document store from a list of
+ * linked stores — for display, and for the startup heal.
  *
  * **The project names its own store** (`Project.officialMountPointId`): pass
- * it, and that store is the answer whatever it is called — the operator may
- * rename it, and a store picked by its name would be lost to the rename.
+ * it, and that store is the only answer, whatever it is called. When the named
+ * store is not eligible here (folder-backed, or not among `stores`) the answer
+ * is null — never a sibling, or an upload and a `doc_write_file` would land in
+ * two different stores (#425). Server code that needs the project's store asks
+ * `resolveProjectStore` (`lib/mount-index/reach.ts`); this stays client-safe.
  *
  * Only when the project names none (a project from before v4.10 that the
  * startup heal has not reached) does the heal heuristic apply: a
@@ -51,10 +55,9 @@ export function pickPrimaryProjectStore<T extends StoreLike & { id?: string }>(
   const eligible = stores.filter(
     s => s.mountType === 'database' && (s.storeType ?? 'documents') === 'documents'
   );
-  if (eligible.length === 0) return null;
   if (officialMountPointId) {
-    const official = eligible.find(s => s.id === officialMountPointId);
-    if (official) return official;
+    return eligible.find(s => s.id === officialMountPointId) ?? null;
   }
+  if (eligible.length === 0) return null;
   return eligible.find(s => isProjectOwnStoreName(s.name)) ?? eligible[0];
 }

@@ -134,7 +134,9 @@ export async function rewriteFolderItem<T extends { id: string }>(
       const from = await resolvedVaultPath(ctx, located.relativePath);
       const to = { ...from, relativePath: destination };
       const { renameDocument, sweepChatDocumentsAfterMove } = await documentCore();
-      const moved = await renameDocument(from, to);
+      // The character's own record: written whatever the vault's `enabled`
+      // flag says, refused only while the vault is being converted (#424).
+      const moved = await renameDocument(from, to, { allowDisabledStore: true });
       if (!moved.ok) {
         throw new Error(`Could not rename ${located.relativePath} to ${destination}: ${moved.reason}`);
       }
@@ -161,7 +163,11 @@ export async function removeFolderItem<T extends { id: string }>(
   located: LocatedItem<T>,
 ): Promise<void> {
   const { deleteDocument } = await documentCore();
-  const outcome = await deleteDocument(await resolvedVaultPath(ctx, located.relativePath));
+  const outcome = await deleteDocument(
+    await resolvedVaultPath(ctx, located.relativePath),
+    // As for a rename above: the character's own record (#424).
+    { allowDisabledStore: true },
+  );
   logger.debug('[CharacterVault] Removed an item file', {
     ...ctx,
     folder: entry.folder,

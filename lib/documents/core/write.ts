@@ -12,6 +12,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
 import { pathTaken } from './read';
+import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 /**
  * The mtime precondition failure as minted by the three store writers
@@ -101,12 +102,16 @@ export function afterDocumentWrite(resolved: ResolvedPath): void {
  * only a write to disk ({@link storeWriterOwnsChunking}). A stale
  * mtime surfaces as a {@link DocumentConflictError} carrying the writer's
  * message. Creates parent folders (disk) or folder rows (database) as needed.
+ * Refused, before anything is written, when the store is being converted or
+ * is disabled ({@link guardDocumentWrite}).
  */
 export async function writeDocument(
   resolved: ResolvedPath,
   content: string,
   expectedMtime?: number,
+  opts: DocumentWriteOptions = {},
 ): Promise<{ mtime: number }> {
+  await guardDocumentWrite(resolved, 'write', 'writeDocument', opts);
   let mtime: number;
   try {
     ({ mtime } = await writeFileWithMtimeCheck(resolved, content, expectedMtime));
@@ -135,11 +140,15 @@ export async function writeDocument(
  * there. Creates through {@link writeDocument} — never raw `fs` — so a
  * database store gets a document row and every store its refresh.
  * `created: false` means something was already there — a document, a folder
- * or an uploaded blob ({@link pathTaken}) — and was left untouched.
+ * or an uploaded blob ({@link pathTaken}) — and was left untouched. Refused
+ * outright when the store is being converted or is disabled
+ * ({@link guardDocumentWrite}): a caller asks for a document to be made.
  */
 export async function ensureDocument(
   resolved: ResolvedPath,
+  opts: DocumentWriteOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
+  await guardDocumentWrite(resolved, 'write', 'ensureDocument', opts);
   if (await pathTaken(resolved)) {
     logger.debug('ensureDocument: the path is taken; nothing created', {
       relativePath: resolved.relativePath,
@@ -147,7 +156,7 @@ export async function ensureDocument(
     });
     return { created: false };
   }
-  const { mtime } = await writeDocument(resolved, '');
+  const { mtime } = await writeDocument(resolved, '', undefined, opts);
   logger.debug('ensureDocument: created a blank document', {
     relativePath: resolved.relativePath,
     mountPointId: resolved.mountPointId,

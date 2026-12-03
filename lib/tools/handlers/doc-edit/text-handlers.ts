@@ -41,6 +41,7 @@ import type { DocListFilesInput, DocListFilesOutput, DocFileInfo } from '../../d
 import { isAutomaticImagePath, isOsCruftName } from '@/lib/files/folder-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
+import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { readDocument, writeDocument } from '@/lib/documents/core';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
@@ -61,7 +62,6 @@ import {
   buildWriteResolutionContext,
   buildDocStoreUriResolver,
   resolveActorOrigin,
-  resolveOfficialProjectMount,
   resolveGeneralStoreMount,
   type OfficialProjectMount,
   uriForResolvedPath,
@@ -869,8 +869,13 @@ export async function handleGrep(
     context.projectId &&
     (await projectRosterAdmits(context.projectId, context.characterId))
   ) {
-    const officialMount = await resolveOfficialProjectMount(context.projectId);
-    if (!officialMount) {
+    // Only a project that names no official store has a legacy directory to
+    // search; one whose store is disabled or missing has nothing here (#425).
+    const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_grep' });
+    if (projectStore.status === 'unset') {
+      logger.debug('doc_grep: searching the legacy project directory (the project names no official store)', {
+        projectId: context.projectId,
+      });
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
       try {
@@ -1175,10 +1180,28 @@ export async function handleListFiles(
     context.projectId &&
     (await projectRosterAdmits(context.projectId, context.characterId))
   ) {
-    const officialMount = await resolveOfficialProjectMount(context.projectId);
-    if (officialMount) {
-      if (input.scope === 'project') await listScopeStore(officialMount, 'project');
-    } else {
+    const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_list_files' });
+    if (projectStore.store) {
+      if (input.scope === 'project') await listScopeStore(projectStore.store, 'project');
+    } else if (projectStoreRefusal(projectStore)) {
+      // The project's store is disabled or missing. Asked for by name, say so;
+      // in an all-scopes listing the other stores are still listed.
+      logger.warn('doc_list_files: the project official store cannot be used', {
+        projectId: context.projectId,
+        status: projectStore.status,
+        mountPointId: projectStore.mountPointId,
+      });
+      if (input.scope === 'project') {
+        throw new PathResolutionError(
+          `${projectStoreRefusal(projectStore)}; nothing was listed.`,
+          projectStore.status === 'disabled' ? 'ACCESS_DENIED' : 'NOT_FOUND'
+        );
+      }
+    } else if (projectStore.status === 'unset') {
+      // Only a project that names no official store has a legacy directory.
+      logger.debug('doc_list_files: listing the legacy project directory (the project names no official store)', {
+        projectId: context.projectId,
+      });
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
       await collectFiles(projectDir, 'project', undefined, (relPath) =>

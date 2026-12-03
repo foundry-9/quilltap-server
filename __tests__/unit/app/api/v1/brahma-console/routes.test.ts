@@ -287,6 +287,18 @@ describe('POST ?action=save-output', () => {
     expect(res.status).toBe(400)
     expect(ensureDocument).not.toHaveBeenCalled()
   })
+
+  it('answers 423, not the "file exists" 409, when the store is being converted (#424)', async () => {
+    // The card reads a 409 as "a file is already there" and offers to
+    // overwrite it; a store that cannot take the write is a different answer.
+    const { FileOpError } = jest.requireActual('@/lib/mount-index/file-op-error') as typeof import('@/lib/mount-index/file-op-error')
+    const refusal = 'Cannot write to the document store "House Style": it is being written back to a folder. Try again once the conversion has finished.'
+    jest.mocked(ensureDocument).mockRejectedValue(new FileOpError(refusal, 'CONFLICT'))
+    const res = await save({})
+    expect(res.status).toBe(423)
+    await expect(res.json()).resolves.toMatchObject({ error: refusal })
+    expect(writeDocument).not.toHaveBeenCalled()
+  })
 })
 
 describe('messages route', () => {

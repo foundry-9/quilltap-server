@@ -127,6 +127,14 @@ The **The Scriptorium** card on the project page lists other document stores lin
 - A new file may not be indexed yet. Searching by meaning only finds files after they have been indexed. `doc_list_files` works at once.
 - Ask the character to list the files first so it knows the exact name.
 
+### A character cannot read or write the project's files, or an upload fails
+
+The project's files live in one store: the project's own. Quilltap does not use a different store, or a folder elsewhere, when that store cannot be used. The action fails with a message that names the store.
+
+- **The store is disabled.** Open the Scriptorium, edit the store, and turn **Enabled** back on.
+- **The store reads a folder on disk.** Characters can still read and write its files, but uploads from the **Files** card and chat attachments cannot be saved into it. Put the file in the folder yourself, or use **Convert** on the store's card to make it database-backed. See [The Scriptorium: Document Stores](mount-points.md).
+- **The store was deleted.** Restart Quilltap. It gives the project a new store when it starts.
+
 ### A new upload replaced an old file
 
 Files in a folder are unique by name. Rename the existing file or upload into a different folder.

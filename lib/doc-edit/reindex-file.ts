@@ -25,6 +25,7 @@ import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { isThemeDraftStorePath } from '@/lib/themes/drafts/location';
 import type { SupportedFileType } from '@/lib/mount-index/converters';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 const logger = createServiceLogger('DocEdit:ReindexFile');
 
@@ -62,6 +63,22 @@ async function dropThemeDraftChunks(mountPointId: string, relativePath: string):
 }
 
 /**
+ * What became of one file of a database-backed store when it was re-indexed
+ * ({@link reindexDatabaseStoreFile}).
+ */
+export type DatabaseReindexOutcome =
+  /** Chunked afresh from the text the index holds. */
+  | { status: 'rechunked'; chunks: number }
+  /** No text to chunk: any chunks it had are retired. */
+  | { status: 'textless' }
+  /** No link row at the path: nothing to index against. */
+  | { status: 'no-link' }
+  /** A theme draft's file: never chunked. */
+  | { status: 'theme-draft' }
+  /** Not a type the store indexes (`indexedFileType`). */
+  | { status: 'unsupported' };
+
+/**
  * Re-chunk one document of a database-backed store from the bytes the index
  * holds for it. Runs behind the file's indexing lock.
  *
@@ -73,7 +90,7 @@ async function reindexDatabaseDocument(
   mountPointId: string,
   relativePath: string,
   fileType: SupportedFileType,
-): Promise<void> {
+): Promise<DatabaseReindexOutcome> {
   const repos = getRepositories();
 
   let plainText: string;
@@ -86,7 +103,7 @@ async function reindexDatabaseDocument(
     const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
     if (!blob || !blob.extractedText || blob.extractedText.trim().length === 0) {
       await retireChunksOfTextlessFile(mountPointId, relativePath);
-      return;
+      return { status: 'textless' };
     }
     plainText = blob.extractedText;
     lastModifiedIso = blob.updatedAt;
@@ -111,7 +128,7 @@ async function reindexDatabaseDocument(
       mountPointId,
       relativePath,
     });
-    return;
+    return { status: 'no-link' };
   }
 
   const chunks = chunkDocument(plainText);
@@ -146,6 +163,42 @@ async function reindexDatabaseDocument(
     fileType,
     chunks: chunks.length,
   });
+  return { status: 'rechunked', chunks: chunks.length };
+}
+
+/**
+ * Re-index one file of a database-backed store: the file-type gate, the
+ * theme-draft rule, then the re-chunk from the text the index holds, with the
+ * link's policy flags (`policyFor`), behind the file's indexing lock.
+ *
+ * This is the one way a database store's file is indexed. `reindexSingleFile`
+ * comes here after a write and swallows a failure; the operator reindex
+ * (`lib/mount-index/reindex.ts`) comes here too and counts one, so this
+ * throws what the repositories throw.
+ */
+export async function reindexDatabaseStoreFile(
+  mountPoint: Pick<DocMountPoint, 'id' | 'mountType' | 'includePatterns' | 'excludePatterns'>,
+  relativePath: string,
+): Promise<DatabaseReindexOutcome> {
+  const mountPointId = mountPoint.id;
+  const fileType = indexedFileType(mountPoint, relativePath);
+  if (!fileType) {
+    logger.debug('Not re-indexing a file this store does not index', {
+      mountPointId,
+      relativePath,
+      mountType: mountPoint.mountType,
+    });
+    return { status: 'unsupported' };
+  }
+
+  if (await isThemeDraftStorePath(mountPointId, relativePath)) {
+    await withIndexPathLock(mountPointId, relativePath, () => dropThemeDraftChunks(mountPointId, relativePath));
+    return { status: 'theme-draft' };
+  }
+
+  return withIndexPathLock(mountPointId, relativePath, () =>
+    reindexDatabaseDocument(mountPointId, relativePath, fileType),
+  );
 }
 
 /**
@@ -174,8 +227,17 @@ export async function reindexSingleFile(
       return;
     }
 
-    const fileType = indexedFileType(mountPoint, relativePath);
-    if (!fileType) {
+    if (mountPoint.mountType === 'database') {
+      const outcome = await reindexDatabaseStoreFile(mountPoint, relativePath);
+      logger.debug('Re-indexed a database-backed file after an edit', {
+        mountPointId,
+        relativePath,
+        status: outcome.status,
+      });
+      return;
+    }
+
+    if (!indexedFileType(mountPoint, relativePath)) {
       logger.debug('Not re-indexing a file this store does not index', {
         mountPointId,
         relativePath,
@@ -189,21 +251,14 @@ export async function reindexSingleFile(
       return;
     }
 
-    if (mountPoint.mountType !== 'database') {
-      // The scanner's own pass, lock included: a write the watcher has
-      // already indexed reads as unchanged and is left alone.
-      const outcome = await processMountFile(mountPoint, absolutePath, relativePath);
-      logger.debug('Re-indexed a file on disk after an edit', {
-        mountPointId,
-        relativePath,
-        status: outcome.status,
-      });
-      return;
-    }
-
-    await withIndexPathLock(mountPointId, relativePath, () =>
-      reindexDatabaseDocument(mountPointId, relativePath, fileType),
-    );
+    // The scanner's own pass, lock included: a write the watcher has
+    // already indexed reads as unchanged and is left alone.
+    const outcome = await processMountFile(mountPoint, absolutePath, relativePath);
+    logger.debug('Re-indexed a file on disk after an edit', {
+      mountPointId,
+      relativePath,
+      status: outcome.status,
+    });
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error);
     logger.warn('Failed to re-index file after edit', {

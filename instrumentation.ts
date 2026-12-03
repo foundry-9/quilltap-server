@@ -639,6 +639,24 @@ export async function register() {
       }
 
       // ================================================================
+      // PHASE 3.12: Clear interrupted document store work
+      // ================================================================
+      // A conversion or scan that a previous run did not live to finish left
+      // its "in progress" mark behind. Clear those before anything reads them,
+      // and before anything writes: every writer refuses a store marked as
+      // mid-conversion (#424), so the seeding and backfills below would be
+      // turned away from a store nothing is converting.
+      try {
+        const { settleInterruptedStoreWork } = await import('./lib/mount-index/store-admin');
+        await settleInterruptedStoreWork();
+      } catch (settleError) {
+        logger.warn('Could not clear interrupted document store work, continuing startup', {
+          context: 'instrumentation.register',
+          error: settleError instanceof Error ? settleError.message : String(settleError),
+        });
+      }
+
+      // ================================================================
       // PHASE 3.15: Seed Initial Data (first startup only)
       // ================================================================
       // Seeds default character(s) when database is empty. Runs after file
@@ -792,18 +810,6 @@ export async function register() {
       // pointed at an iCloud-synced ~/Documents once held the gate for its
       // whole five-minute cap.
       try {
-        // A conversion or scan that a previous run did not live to finish left
-        // its "in progress" mark behind; clear those before anything reads them.
-        try {
-          const { settleInterruptedStoreWork } = await import('./lib/mount-index/store-admin');
-          await settleInterruptedStoreWork();
-        } catch (settleError) {
-          logger.warn('Could not clear interrupted document store work, continuing startup', {
-            context: 'instrumentation.register',
-            error: settleError instanceof Error ? settleError.message : String(settleError),
-          });
-        }
-
         const { scanAllMountPoints } = await import('./lib/mount-index/scan-runner');
         mountScanSettled = scanAllMountPoints({ only: 'database' })
           .catch((scanError) => {

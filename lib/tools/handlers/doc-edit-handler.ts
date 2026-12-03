@@ -19,6 +19,7 @@
  */
 
 import { PathResolutionError } from '@/lib/doc-edit';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 
 import { logger, type DocEditToolContext } from './doc-edit/shared';
 import {
@@ -195,6 +196,17 @@ export async function executeDocEditTool(
         code: error.code,
         message: error.message,
       });
+      return {
+        success: false,
+        error: error.message,
+        formattedText: `Error: ${error.message}`,
+      };
+    }
+
+    // A store that cannot take the write right now (being converted, or
+    // disabled): an ordinary refusal the model can read, not a fault.
+    if (error instanceof FileOpError && error.code === 'CONFLICT') {
+      logger.debug('Doc-edit tool refused by its store', { toolName, message: error.message });
       return {
         success: false,
         error: error.message,
