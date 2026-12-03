@@ -11,7 +11,14 @@
 
 import { createPluginLogger } from '@quilltap/plugin-utils';
 import type { EmbeddingOptions, EmbeddingProvider, EmbeddingResult } from './types';
-import { buildHeaders, describeHttpError, fetchModelEntries, normalizeBaseUrl, readErrorBody } from './server-info';
+import {
+  describeHttpError,
+  listModelIds,
+  llamaCppRequest,
+  METADATA_TIMEOUT_MS,
+  normalizeBaseUrl,
+  readErrorBody,
+} from './server-info';
 
 const logger = createPluginLogger('qtap-plugin-llamacpp');
 
@@ -70,21 +77,18 @@ export class LlamaCppEmbeddingProvider implements EmbeddingProvider {
     this.baseUrl = normalizeBaseUrl(baseUrl);
   }
 
-  private async post(text: string, model: string, apiKey: string): Promise<Response> {
-    try {
-      return await fetch(`${this.baseUrl}/v1/embeddings`, {
-        method: 'POST',
-        headers: buildHeaders(apiKey, true),
-        body: JSON.stringify({ model, input: text }),
-        signal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
-      });
-    } catch (error) {
-      // A bare "fetch failed" tells the reader nothing about where to look.
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `No llama-server answered at ${this.baseUrl} (${reason}). Check that the embedding server is running and that the port matches its --port.`
-      );
-    }
+  /**
+   * One embedding request. A non-OK answer comes back rather than throwing:
+   * the caller reads its body to tell an over-long input from a real failure.
+   */
+  private post(text: string, model: string, apiKey: string): Promise<Response> {
+    return llamaCppRequest(this.baseUrl, '/v1/embeddings', {
+      method: 'POST',
+      apiKey,
+      body: { model, input: text },
+      timeoutMs: EMBEDDING_TIMEOUT_MS,
+      allowErrorStatus: true,
+    });
   }
 
   /**
@@ -190,25 +194,22 @@ export class LlamaCppEmbeddingProvider implements EmbeddingProvider {
   }
 
   /** The models the server offers: one for a single-model server. */
-  async getAvailableModels(apiKey: string): Promise<string[]> {
-    try {
-      const entries = await fetchModelEntries(this.baseUrl, apiKey);
-      return entries.map((e) => e.id).filter((id): id is string => !!id);
-    } catch (error) {
-      logger.error('Failed to fetch llama.cpp models', {
-        context: 'LlamaCppEmbeddingProvider.getAvailableModels',
-        baseUrl: this.baseUrl,
-      }, error instanceof Error ? error : undefined);
-      return [];
-    }
+  getAvailableModels(apiKey: string): Promise<string[]> {
+    return listModelIds(this.baseUrl, apiKey);
   }
 
   /** Whether the server is up and has finished loading its model. */
   async isAvailable(apiKey?: string): Promise<boolean> {
     try {
-      const response = await fetch(`${this.baseUrl}/health`, {
-        headers: buildHeaders(apiKey),
-        signal: AbortSignal.timeout(10_000),
+      const response = await llamaCppRequest(this.baseUrl, '/health', {
+        apiKey,
+        timeoutMs: METADATA_TIMEOUT_MS,
+        allowErrorStatus: true,
+      });
+      logger.debug('llama.cpp embedding server health', {
+        context: 'LlamaCppEmbeddingProvider.isAvailable',
+        baseUrl: this.baseUrl,
+        status: response.status,
       });
       return response.ok;
     } catch {

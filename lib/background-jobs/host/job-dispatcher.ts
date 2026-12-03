@@ -78,6 +78,20 @@ interface DispatcherState {
    * open; the child is told once it has committed. Null outside a partition.
    */
   heldMountInvalidations?: Set<string> | null;
+  /**
+   * Serializes the parent's applies (see {@link applyWritesAtomically}). On
+   * the shared state, not the module, so every evaluated copy of this module
+   * queues behind the same chain.
+   */
+  applyChain?: Promise<unknown>;
+  /**
+   * Best-effort work a committed batch started after its apply (the
+   * Commonplace mirror, the maintenance ledger and watermark, the frozen
+   * archive drop). The shutdown drain waits for it ({@link settlePostCommitWork}).
+   */
+  postCommitWork?: Set<Promise<unknown>>;
+  /** The start-up orphan reset has run in this process. */
+  orphansReset?: boolean;
 }
 
 declare global {
@@ -95,9 +109,38 @@ function getState(): DispatcherState {
       running: false,
       maxInFlight: DEFAULT_MAX_IN_FLIGHT,
       laneNormalization: null,
+      applyChain: Promise.resolve(),
+      postCommitWork: new Set(),
     };
   }
-  return globalThis.__quilltapJobDispatcher;
+  const state = globalThis.__quilltapJobDispatcher;
+  // A state object made by an earlier build of this module (dev hot reload)
+  // lacks the newer fields.
+  state.applyChain ??= Promise.resolve();
+  state.postCommitWork ??= new Set();
+  return state;
+}
+
+/** Keep best-effort post-commit `work` tracked until it settles. */
+function trackPostCommit(work: Promise<unknown>): void {
+  const pending = getState().postCommitWork!;
+  pending.add(work);
+  work.finally(() => pending.delete(work)).catch(() => {
+    // Each hook logs its own failure; this chain only untracks it.
+  });
+}
+
+/**
+ * Resolve once no post-commit hook is still running, including any a hook
+ * that was running started. The job host's shutdown drain awaits this before
+ * the databases close.
+ */
+export async function settlePostCommitWork(): Promise<void> {
+  const pending = getState().postCommitWork!;
+  while (pending.size > 0) {
+    log.debug('Waiting for post-commit work to finish', { pending: pending.size });
+    await Promise.allSettled([...pending]);
+  }
 }
 
 // ============================================================================
@@ -127,11 +170,19 @@ export function startDispatcher(): void {
     }, STUCK_JOB_CHECK_INTERVAL_MS);
   }
 
-  // On startup, reset any orphaned PROCESSING jobs — none should legitimately
-  // be mid-flight when the dispatcher just started.
-  resetOrphanedJobs().catch(err => {
-    log.error('Error resetting orphaned jobs at startup', { error: getErrorMessage(err) });
-  });
+  // On the process's first start, reset any orphaned PROCESSING jobs — none
+  // can legitimately be mid-flight before this process claimed anything. A
+  // later start (after a crash or a deliberate stop) must not: the jobs the
+  // old child was running are handed back by `abandonInFlightJobs`, and a
+  // blanket reset racing that would kill them instead of retrying them.
+  if (!state.orphansReset) {
+    state.orphansReset = true;
+    resetOrphanedJobs().catch(err => {
+      log.error('Error resetting orphaned jobs at startup', { error: getErrorMessage(err) });
+    });
+  } else {
+    log.debug('Dispatcher restarted; start-up orphan reset already done in this process');
+  }
 
   // Re-rank rows an older build queued with a priority that is not a lane.
   // pumpClaim waits on this, so nothing is claimed in the old order. A failure
@@ -296,16 +347,18 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     for (const hint of topicsForCompletedJob(job?.type, job?.payload as Record<string, unknown> | undefined)) {
       publishRealtime(hint.topic, hint.id);
     }
-    void invalidateFrozenArchivesForCompletedJob(job);
+    // Off the result path, but tracked: they write (the vault mirror, the
+    // ledger), so the shutdown drain waits for them.
+    trackPostCommit(invalidateFrozenArchivesForCompletedJob(job));
     // Maintenance watermark: the counts must see the rows this batch just
     // committed, so it runs here.
-    void checkMaintenanceWatermarkAfterCommit(job, msg.writes);
+    trackPostCommit(checkMaintenanceWatermarkAfterCommit(job, msg.writes));
     // A maintenance run's outcome goes into the parent's ledger only once its
     // writes have landed.
-    void recordMaintenanceAfterCommit(job, msg.result);
+    trackPostCommit(recordMaintenanceAfterCommit(job, msg.result));
     // The Commonplace vault mirror describes committed digests only, so it is
     // written here, after the batch lands — never from the child (bug 208).
-    void mirrorCommonplaceAfterCommit(job, msg.writes);
+    trackPostCommit(mirrorCommonplaceAfterCommit(job, msg.writes));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     log.error('Failed to apply child writes; marking job failed', {
@@ -362,7 +415,7 @@ async function reconcileFailedAutonomousTurnIfNeeded(
 // transaction." Chain applies through a Promise so only one runs at a
 // time; the dispatcher's claim loop still runs jobs in the child up to the
 // global concurrency cap, but the parent's transaction boundary is single-file.
-let applyChain: Promise<unknown> = Promise.resolve();
+// The chain lives in the dispatcher's global state (`applyChain`).
 
 async function applyWritesAtomically(
   jobId: string,
@@ -377,9 +430,10 @@ async function applyWritesAtomically(
   // job created is fully committed and visible before this job's mount-index
   // transaction begins. Failures in the previous apply must not poison this
   // one, so swallow them — the dispatcher already marks each job's outcome.
-  const prev = applyChain;
+  const state = getState();
+  const prev = state.applyChain;
   let release: () => void = () => {};
-  applyChain = new Promise<void>(resolve => { release = resolve; });
+  state.applyChain = new Promise<void>(resolve => { release = resolve; });
   try { await prev; } catch { /* previous apply's error was already handled */ }
 
   try {
@@ -440,7 +494,7 @@ export async function applyWritesUnsafe(
   // safe even when a best-effort secondary partition was dropped.
   cleanupStagingDirs(writes, jobId);
   dispatchInvalidations(writes, memoryOwners);
-  void mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId);
+  trackPostCommit(mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
 
   // The Concierge's refusal ledger: a child can buffer an increment but can
   // neither read the resulting count nor act on it, so the auto-switch check
@@ -1136,6 +1190,53 @@ function findStagingRoot(stagingPath: string, jobId: string): string | null {
 // Stuck/orphan recovery
 // ============================================================================
 
+/** The ids of the jobs the dispatcher is tracking as running in the child. */
+export function getInFlightJobIds(): string[] {
+  return [...getState().inFlight.keys()];
+}
+
+/**
+ * Give up on jobs a child will never report back on: it exited (a crash, or a
+ * stop that outlasted its drain) with them still running. Each goes back
+ * through the repository's ordinary failure path on the attempt it was
+ * claimed with — the same as a failed `job-result`, so attempts and backoff
+ * count alike — and stops holding a claim slot. Without this the tracking
+ * outlives the child: the stuck sweep skips tracked ids (#412), and a full
+ * map stops the claim loop for good.
+ *
+ * `onlyIds` limits it to the jobs the dead child was running, for a caller
+ * that runs after a new child may already have been dispatched work.
+ */
+export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<string>): Promise<number> {
+  const state = getState();
+  const wanted = onlyIds ? new Set(onlyIds) : null;
+  const jobs = [...state.inFlight.values()].filter(job => !wanted || wanted.has(job.id));
+  for (const job of jobs) state.inFlight.delete(job.id);
+  if (jobs.length === 0) {
+    log.debug('No in-flight jobs to abandon', { reason });
+    return 0;
+  }
+
+  log.warn('Abandoning jobs the background-job child did not finish', {
+    reason,
+    jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
+  });
+  const repos = getRepositories();
+  for (const job of jobs) {
+    try {
+      await repos.backgroundJobs.markFailed(job.id, reason, job.attempts);
+    } catch (err) {
+      log.error('Could not return an abandoned job to the queue', {
+        jobId: job.id,
+        error: getErrorMessage(err),
+      });
+    }
+    await reconcileFailedAutonomousTurnIfNeeded(job, reason);
+  }
+  publishRealtime('jobs');
+  return jobs.length;
+}
+
 async function resetOrphanedJobs(): Promise<void> {
   const repos = getRepositories();
   const count = await repos.backgroundJobs.resetAllProcessingJobs();
@@ -1144,6 +1245,10 @@ async function resetOrphanedJobs(): Promise<void> {
   }
 }
 
+/**
+ * The 5-minute sweep for PROCESSING rows older than `timeoutMinutes`, except
+ * the ones the dispatcher still tracks. Exported for the processor shim.
+ */
 export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<number> {
   const repos = getRepositories();
   // A job the dispatcher still tracks has a live handler in the child: slow,

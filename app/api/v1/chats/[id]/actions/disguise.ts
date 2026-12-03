@@ -98,7 +98,13 @@ export async function handleGetDisguiseLedger(
       if (!id || id in portraitUrls) continue;
       try {
         portraitUrls[id] = (await resolveCharacterAvatar(id, repos))?.url ?? null;
-      } catch {
+      } catch (error) {
+        logger.debug('[Chats v1] A disguise portrait could not be resolved; it shows the mask', {
+          chatId,
+          imageId: id,
+          error: error instanceof Error ? error.message : String(error),
+          context: 'disguises',
+        });
         portraitUrls[id] = null;
       }
     }

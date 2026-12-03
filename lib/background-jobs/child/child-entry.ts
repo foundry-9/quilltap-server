@@ -22,13 +22,13 @@ import { runWithJobScope, flushPendingWrites, takeJobResult, getChildRepositorie
 import {
   ParentToChildMessage,
   ChildShutdownAckMessage,
-  ChildStatusMessage,
   isParentToChildMessage,
 } from '../ipc-types';
 import { handleHostRpcResponse } from './host-rpc-client';
 import { buildJobResultMessage } from './job-result-message';
 import { startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
+import { installChildCrashContainment } from './crash-containment';
 import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
@@ -102,16 +102,12 @@ log.info('Job-runner child ready', {
 
 interface ChildState {
   inFlight: number;
-  completedSinceLastStatus: number;
-  failedSinceLastStatus: number;
   shuttingDown: boolean;
   shutdownAckSent: boolean;
 }
 
 const state: ChildState = {
   inFlight: 0,
-  completedSinceLastStatus: 0,
-  failedSinceLastStatus: 0,
   shuttingDown: false,
   shutdownAckSent: false,
 };
@@ -202,13 +198,11 @@ async function runJob(job: BackgroundJob): Promise<void> {
       const writes = flushPendingWrites();
       sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
     });
-    state.completedSinceLastStatus++;
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     const stack = err instanceof Error ? err.stack : undefined;
     log.warn('Job handler threw', { jobId: job.id, type: job.type, error: errorMessage });
     sendJobResult(job, false, [], errorMessage, stack);
-    state.failedSinceLastStatus++;
   } finally {
     state.inFlight--;
     if (state.shuttingDown && state.inFlight === 0 && !state.shutdownAckSent) {
@@ -305,40 +299,12 @@ function finalizeShutdown(): void {
 }
 
 // ============================================================================
-// Periodic status
-// ============================================================================
-
-const STATUS_INTERVAL_MS = 2_000;
-setInterval(() => {
-  if (state.shuttingDown) return;
-  const msg: ChildStatusMessage = {
-    type: 'status',
-    inFlight: state.inFlight,
-    completedSinceLast: state.completedSinceLastStatus,
-    failedSinceLast: state.failedSinceLastStatus,
-  };
-  trySend(msg);
-  state.completedSinceLastStatus = 0;
-  state.failedSinceLastStatus = 0;
-}, STATUS_INTERVAL_MS).unref();
-
-// ============================================================================
 // Crash containment
 // ============================================================================
 
-process.on('uncaughtException', (err: Error) => {
-  log.error('Uncaught exception in job-runner child', { error: err.message, stack: err.stack });
-  // Let the parent restart us — exit non-zero.
-  process.exit(1);
-});
-
-process.on('unhandledRejection', (reason: unknown) => {
-  log.error('Unhandled rejection in job-runner child', {
-    error: reason instanceof Error ? reason.message : String(reason),
-    stack: reason instanceof Error ? reason.stack : undefined,
-  });
-  process.exit(1);
-});
+// Transient stream failures are logged and outlived, as in the server; any
+// other uncaught error exits non-zero so the parent restarts the child.
+installChildCrashContainment();
 
 // ============================================================================
 // Helpers

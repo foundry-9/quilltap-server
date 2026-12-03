@@ -75,8 +75,7 @@ export function isSafeRelativePath(rel: string): boolean {
 
 /**
  * Map a path's extension to a native-text file type, or null when the file is
- * binary (or otherwise not a chunkable text format). Mirrors
- * `detectDatabaseFileType` in `database-store.ts` — keep them aligned.
+ * binary (or otherwise not a chunkable text format).
  */
 export function detectNativeText(relativePath: string): NativeTextType | null {
   const ext = path.extname(relativePath).toLowerCase();

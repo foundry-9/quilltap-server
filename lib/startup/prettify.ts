@@ -164,6 +164,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-chat-avatar-timeline-table-v1': 'Pressing each portrait into the scrapbook at the hour it was taken',
   'add-chat-disguise-timeline-table-v1': 'Opening a discreet ledger of false moustaches, borrowed names and who wore them when',
   'add-held-mail-table-v1': 'Fitting a pigeonhole for letters addressed to persons not presently anybody',
+  'add-chat-disguise-timeline-character-index-v1': 'Cross-indexing the ledger of false moustaches by the chin beneath each one',
   'add-chat-opening-state-v1': 'Chalking on every call-sheet whether the curtain has yet gone up',
   'rekey-built-in-roleplay-templates-v1': 'Engraving the house styles with names that travel well',
   'backfill-dead-job-completed-at-v1': 'Dating the death certificates of errands long abandoned',

@@ -22,7 +22,7 @@ import type {
 } from '@quilltap/plugin-types';
 
 import { validateNanoGPTApiKey } from './api-key';
-import { NANOGPT_BASE_URL } from './models';
+import { NANOGPT_CHECK_TIMEOUT_MS, nanogptUrl } from './models';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt:moderation');
 
@@ -57,19 +57,34 @@ export const moderationPlugin: ModerationProviderPlugin = {
   },
 
   moderate: async (content: string, apiKey: string, baseUrl?: string): Promise<ModerationResult> => {
-    const url = `${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, '')}/moderations`;
+    const url = nanogptUrl('/moderations', baseUrl);
+    logger.debug('NanoGPT moderation request', { context: 'moderationPlugin.moderate', url, chars: content.length });
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        'User-Agent': getQuilltapUserAgent(),
-      },
-      body: JSON.stringify({ input: content }),
-    });
+    // One deadline for the whole exchange, body included; the host's
+    // gatekeeper falls back when this throws.
+    let response: Response;
+    let data: NanoGPTModerationResponse | undefined;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'User-Agent': getQuilltapUserAgent(),
+        },
+        body: JSON.stringify({ input: content }),
+        signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS),
+      });
+      if (response.ok) data = (await response.json()) as NanoGPTModerationResponse;
+    } catch (error) {
+      if ((error as { name?: unknown } | null)?.name === 'TimeoutError') {
+        logger.warn('NanoGPT moderation timed out', { context: 'moderationPlugin.moderate', timeoutMs: NANOGPT_CHECK_TIMEOUT_MS });
+        throw new Error(`NanoGPT moderation did not answer within ${NANOGPT_CHECK_TIMEOUT_MS / 1000} seconds`, { cause: error });
+      }
+      throw error;
+    }
 
-    if (!response.ok) {
+    if (!response.ok || !data) {
       const errorText = await response.text().catch(() => 'Unknown error');
       logger.error('NanoGPT moderation API error', {
         context: 'moderationPlugin.moderate',
@@ -79,7 +94,6 @@ export const moderationPlugin: ModerationProviderPlugin = {
       throw new Error(`NanoGPT moderation API error (${response.status}): ${errorText}`);
     }
 
-    const data = (await response.json()) as NanoGPTModerationResponse;
     const result = data.results?.[0];
     if (!result) {
       logger.warn('NanoGPT moderation returned empty results', { context: 'moderationPlugin.moderate' });

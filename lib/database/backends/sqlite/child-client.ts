@@ -22,8 +22,7 @@
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
-import { applySqlcipherKey } from './sqlcipher-key';
-import { registerTextCodecFunction } from './text-codec-function';
+import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
 import { applyMainForeignKeySetting } from './client';
 
 let readonlyDatabase: DatabaseType | null = null;
@@ -46,17 +45,27 @@ export function getReadonlyChildSQLiteClient(config: SQLiteConfig): DatabaseType
 
   const db = new Database(config.path, { readonly: true });
 
-  // The pepper is guaranteed present by the guard above.
-  applySqlcipherKey(db);
-  registerTextCodecFunction(db);
+  try {
+    // The same key, SQL functions and verify probe as the parent's connection
+    // (the pepper is guaranteed present by the guard above).
+    prepareConnection(db, MAIN_DATABASE_CONNECTION);
 
-  // The same foreign-key rule as the parent's connection, `OFF` included.
-  applyMainForeignKeySetting(db, config);
-  db.pragma(`busy_timeout = ${config.busyTimeout}`);
-  db.pragma(`cache_size = ${config.cacheSize}`);
-  db.pragma('mmap_size = 268435456');
-  db.pragma('temp_store = MEMORY');
+    // The same foreign-key rule as the parent's connection, `OFF` included.
+    applyMainForeignKeySetting(db, config);
+    db.pragma(`busy_timeout = ${config.busyTimeout}`);
+    db.pragma(`cache_size = ${config.cacheSize}`);
+    db.pragma('mmap_size = 268435456');
+    db.pragma('temp_store = MEMORY');
+  } catch (error) {
+    log.error('Could not prepare the readonly SQLCipher connection; closing it', {
+      path: config.path,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    db.close();
+    throw error;
+  }
 
+  log.debug('Readonly SQLCipher connection prepared in job-runner child', { path: config.path });
   readonlyDatabase = db;
   return readonlyDatabase;
 }

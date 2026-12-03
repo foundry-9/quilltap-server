@@ -19,8 +19,8 @@
 
 import { useState } from 'react'
 import { useDisguisesDialog } from '@/components/providers/disguises-dialog-provider'
-import { GENERAL_DISGUISE_CONTAINER, containerOfDisguiseOrigin, type DisguiseContainer } from '@/lib/disguises/container'
-import type { DisguisesDialogContext } from '@/components/providers/item-dialog-provider'
+import { containerOfDisguiseOrigin, type DisguiseContainer } from '@/lib/disguises/container'
+import { itemContainerForContext } from '@/components/providers/item-dialog-provider'
 import { ItemControlDialogShell, useItemControlState } from '@/components/item-browser/ItemControlDialogShell'
 import { ItemImageViewer } from '@/components/item-browser/ItemImageViewer'
 import { DisguisesBrowser } from './DisguisesBrowser'
@@ -30,17 +30,6 @@ import { CopyFromCharacterDialog } from './CopyFromCharacterDialog'
 import { useDisguiseListData } from './hooks/useDisguiseListData'
 import { useDisguiseActions } from './hooks/useDisguiseActions'
 
-/**
- * The shelf an opener names: a character, a group, a project — and with
- * nothing named (or a chat outside any project), Quilltap General.
- */
-export function disguiseContainerForContext(ctx: DisguisesDialogContext | null | undefined): DisguiseContainer {
-  if (ctx?.characterId) return { scope: 'character', id: ctx.characterId }
-  if (ctx?.groupId) return { scope: 'group', id: ctx.groupId }
-  if (ctx?.projectId) return { scope: 'project', id: ctx.projectId }
-  return GENERAL_DISGUISE_CONTAINER
-}
-
 /** The layout-level dialog: renders the body only while open. */
 export function DisguisesControlDialog() {
   const dialog = useDisguisesDialog()
@@ -49,7 +38,7 @@ export function DisguisesControlDialog() {
   return (
     <DisguisesControlDialogInner
       key={`${ctx?.characterId ?? ''}|${ctx?.chatId ?? ''}|${ctx?.projectId ?? ''}|${ctx?.groupId ?? ''}`}
-      initialContainer={disguiseContainerForContext(ctx)}
+      initialContainer={itemContainerForContext(ctx)}
       onClose={dialog.close}
     />
   )

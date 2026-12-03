@@ -25,13 +25,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { InventoryRefusal } from '@/lib/inventory/errors';
 import { dropCarriedEverywhere, seatedCharacterIds, type EquipChat, type InventoryChangeContext } from '@/lib/inventory/equip';
-import {
-  buildOutwardCast,
-  ROOM_VIEWER,
-  seatViewer,
-  type OutwardSubject,
-  loadOutwardLedger,
-} from '@/lib/characters/outward';
+import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardSubject } from '@/lib/characters/outward';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { notifyInventoryChanged } from '@/lib/inventory/equip-effects';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
@@ -80,11 +74,10 @@ export async function resolveGiveReceiver(
   // `loadEquipChat` holds the whole chat row; the equip view types only what it reads.
   const participants = (chat.participants ?? []) as ChatParticipantBase[];
   const giverSeat = participants.find((p) => p.characterId === giverId && p.status !== 'removed');
-  const cast = buildOutwardCast(
+  const cast = await loadOutwardCast(
     { id: chat.id, participants },
     giverSeat ? seatViewer(giverSeat.id) : ROOM_VIEWER,
-    loaded,
-    { ledger: await loadOutwardLedger(chat.id) },
+    { characters: loaded, charactersOnly: true },
   );
   const seatOf = (characterId: string) => {
     const participant = participants.find((p) => p.characterId === characterId && p.status !== 'removed');

@@ -882,7 +882,14 @@ async function hardLinkDbToDb(input: {
   });
 }
 
-async function updateLinkLocation(input: {
+/**
+ * Re-point a file's link at its new location after the bytes have moved:
+ * `moveLink` (which carries its chunks and re-derives its policy), with the
+ * destination's folder row ensured. The document core's rename of a file in a
+ * folder-backed store uses it too, so a rename keeps the link's id, chunks,
+ * embeddings, caption and hard-link group.
+ */
+export async function updateLinkLocation(input: {
   linkId: string;
   destMountPointId: string;
   destRelativePath: string;
@@ -976,10 +983,6 @@ async function deleteFileUnpublished(input: {
   }
   return { deleted: true, mountPointId: mp.id, path: rel };
 }
-
-// ============================================================================
-// Public helpers used by the write / delete / mkdir endpoints
-// ============================================================================
 
 // ============================================================================
 // Published entry points — every file op tells open browsers which stores

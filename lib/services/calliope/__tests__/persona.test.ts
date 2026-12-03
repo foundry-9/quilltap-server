@@ -4,11 +4,11 @@
  * Calliope works only through her tools, so she never runs on a connection
  * profile with tool use switched off: her engine setting is passed over when
  * it names one, her fallback looks for a profile that allows tools, and
- * `calliopeProfileRefusal` refuses the rest.
+ * `consoleProfileRefusal` refuses the rest.
  */
 
 // ── Subject ─────────────────────────────────────────────────────────────────
-import { CALLIOPE_PERSONA, calliopeProfileRefusal, resolveCalliopeConnectionProfile } from '../persona'
+import { CALLIOPE_PERSONA, resolveCalliopeConnectionProfile } from '../persona'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────
 jest.mock('@/lib/instance-settings', () => ({
@@ -24,6 +24,7 @@ jest.mock('@/lib/services/console-engine/engine', () => {
 })
 
 import { getCalliopeSettings } from '@/lib/instance-settings'
+import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 
 const USER = 'user-1'
 const NO_TOOLS = { id: 'plain', userId: USER, allowToolUse: false }
@@ -48,8 +49,8 @@ beforeEach(() => {
 describe('Calliope runs only on tool-enabled profiles', () => {
   it('requires tools', () => {
     expect(CALLIOPE_PERSONA.requiresTools).toBe(true)
-    expect(calliopeProfileRefusal(NO_TOOLS as never)).toMatch(/Calliope.*tool use switched off/)
-    expect(calliopeProfileRefusal(WITH_TOOLS as never)).toBeNull()
+    expect(consoleProfileRefusal(CALLIOPE_PERSONA, NO_TOOLS as never)).toMatch(/Calliope.*tool use switched off/)
+    expect(consoleProfileRefusal(CALLIOPE_PERSONA, WITH_TOOLS as never)).toBeNull()
   })
 
   it('uses her setting when it names a tool-enabled profile', async () => {
@@ -73,6 +74,6 @@ describe('Calliope runs only on tool-enabled profiles', () => {
     const repos = makeRepos({ defaultProfile: NO_TOOLS, all: [NO_TOOLS] })
     const profile = await resolveCalliopeConnectionProfile(repos as never, USER, null)
     expect(profile?.id).toBe('plain')
-    expect(calliopeProfileRefusal(profile as never)).not.toBeNull()
+    expect(consoleProfileRefusal(CALLIOPE_PERSONA, profile as never)).not.toBeNull()
   })
 })

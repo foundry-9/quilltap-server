@@ -19,7 +19,7 @@
  * @module components/atlas/AtlasLoreWizard
  */
 
-import { useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import BaseModal from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
@@ -91,8 +91,9 @@ export function describeBrahmaActivity(call: Pick<AgentStreamToolCall, 'name' | 
 export function AtlasLoreWizard({ container, containerLabel, onClose, onDraft }: AtlasLoreWizardProps) {
   const fieldId = useId()
   // Brahma never runs on a profile with tool use off; the route refuses one.
-  const { profiles: allProfiles, loading: profilesLoading } = useConnectionProfiles()
-  const profiles = useMemo(() => allProfiles.filter((p) => p.allowToolUse), [allProfiles])
+  const { profiles, loading: profilesLoading } = useConnectionProfiles({ toolsOnly: true })
+  // Counted only to say why some profiles are missing from the list.
+  const { profiles: allProfiles } = useConnectionProfiles()
   const runner = useAgentStreamRun<AtlasLoreDraftRequestInput, DoneResult>({
     url: atlasActionUrl(GENERAL_ATLAS_CONTAINER, 'draft-from-lore'),
     readDone,

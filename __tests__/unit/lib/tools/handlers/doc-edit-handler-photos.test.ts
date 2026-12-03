@@ -324,6 +324,10 @@ describe('photo album handlers', () => {
       expect(linkArgs.extractedText).toContain('the night we built the sunroom');
       expect(linkArgs.extractionStatus).toBe('converted');
       expect(mockChunkAndInsert).toHaveBeenCalledTimes(1);
+      expect(mockChunkAndInsert).toHaveBeenCalledWith(expect.objectContaining({
+        mountPointId: 'mp-friday',
+        relativePath: linkArgs.relativePath,
+      }));
       expect(mockEnqueueEmbedding).toHaveBeenCalledWith('mp-friday');
       const out = (result.result ?? {}) as Record<string, unknown>;
       expect(out.success).toBe(true);

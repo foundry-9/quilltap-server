@@ -507,6 +507,8 @@ import { addFilesMountLinkIdMigration } from './add-files-mount-link-id-v1';
 import { moveGeneralDocFilesToStoreMigration } from './move-general-doc-files-to-store-v1';
 import { addChatDisguiseTimelineTableMigration } from './add-chat-disguise-timeline-table-v1';
 import { addHeldMailTableMigration } from './add-held-mail-table-v1';
+// Disguises: a characterId index on chat_disguise_timeline (per-character reads and deletes)
+import { addChatDisguiseTimelineCharacterIndexMigration } from './add-chat-disguise-timeline-character-index-v1';
 
 /**
  * All available migrations.
@@ -1050,6 +1052,8 @@ export const migrations: Migration[] = [
   addChatDisguiseTimelineTableMigration,
   // Disguises: held_mail (letters waiting for a disguise nobody is wearing)
   addHeldMailTableMigration,
+  // Disguises: a characterId index on chat_disguise_timeline
+  addChatDisguiseTimelineCharacterIndexMigration,
 ];
 
 export {
@@ -1541,5 +1545,6 @@ export {
   moveGeneralDocFilesToStoreMigration,
   addChatDisguiseTimelineTableMigration,
   addHeldMailTableMigration,
+  addChatDisguiseTimelineCharacterIndexMigration,
 };
 

@@ -13,7 +13,9 @@
 
 import { rawQuery } from '../manager';
 import { logger } from '@/lib/logger';
-import { HELD_MAIL_INSERT_SQL, HELD_MAIL_TABLE } from '../backends/sqlite/held-mail-ddl';
+import { HELD_MAIL_COLUMNS, HELD_MAIL_INSERT_SQL, HELD_MAIL_TABLE } from '../backends/sqlite/held-mail-ddl';
+import { sqlInList } from '../backends/sqlite/in-list';
+import { upsertLedgerRows } from './ledger-upsert';
 import { HeldMailRowSchema, type HeldMailRow } from '@/lib/schemas/held-mail.types';
 
 /** Module-tagged logging (a plain wrapper, so a test's logger mock needs no `child`). */
@@ -56,23 +58,11 @@ export class HeldMailRepository {
     return normalize(rows);
   }
 
-  /** How many letters wait for each of these disguises. */
-  async countByDisguises(disguiseIds: readonly string[]): Promise<Map<string, number>> {
-    const counts = new Map<string, number>();
-    if (disguiseIds.length === 0) return counts;
-    const rows = await rawQuery<Array<{ disguiseId: string; n: number }>>(
-      `SELECT "disguiseId", COUNT(*) AS "n" FROM "${HELD_MAIL_TABLE}"
-        WHERE "disguiseId" IN (${disguiseIds.map(() => '?').join(', ')}) GROUP BY "disguiseId"`,
-      [...disguiseIds],
-    );
-    for (const r of rows) counts.set(r.disguiseId, Number(r.n));
-    return counts;
-  }
-
   /** Remove delivered or discarded letters. */
   async deleteByIds(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) return;
-    await rawQuery(`DELETE FROM "${HELD_MAIL_TABLE}" WHERE "id" IN (${ids.map(() => '?').join(', ')})`, [...ids]);
+    const list = sqlInList(ids);
+    await rawQuery(`DELETE FROM "${HELD_MAIL_TABLE}" WHERE "id" IN ${list.sql}`, list.params);
     log.debug('Removed held letters', { count: ids.length });
   }
 
@@ -88,29 +78,15 @@ export class HeldMailRepository {
     return normalize(rows);
   }
 
-  /** Restore and import: rows as given, ids preserved. */
+  /** Restore and import: rows as given, ids preserved. A failing row is logged and skipped. */
   async upsertRows(rows: HeldMailRow[]): Promise<number> {
-    let written = 0;
-    for (const row of rows) {
-      try {
-        await rawQuery(
-          `${HELD_MAIL_INSERT_SQL}
-           ON CONFLICT ("id") DO UPDATE SET
-             "disguiseId" = excluded."disguiseId", "disguiseName" = excluded."disguiseName",
-             "fromName" = excluded."fromName", "fromPostalId" = excluded."fromPostalId",
-             "sentAt" = excluded."sentAt", "body" = excluded."body", "inReplyTo" = excluded."inReplyTo",
-             "createdAt" = excluded."createdAt"`,
-          insertParams(row),
-        );
-        written += 1;
-      } catch (error) {
-        log.warn('Skipped a held letter that could not be written', {
-          id: row.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-    log.debug('Upserted held letters', { requested: rows.length, written });
-    return written;
+    return upsertLedgerRows({
+      insertSql: HELD_MAIL_INSERT_SQL,
+      columns: HELD_MAIL_COLUMNS,
+      params: insertParams,
+      module: 'held-mail',
+      skippedMessage: 'Skipped a held letter that could not be written',
+      upsertedMessage: 'Upserted held letters',
+    }, rows);
   }
 }

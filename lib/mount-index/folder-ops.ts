@@ -5,10 +5,10 @@
  * Database-backed mounts delegate to the tested `database-store` folder
  * functions (explicit `doc_mount_folders` rows). Filesystem mounts operate on
  * disk and reconcile the affected `doc_mount_file_links` rows so search/read
- * keep resolving after the move. Folder *create* lives elsewhere
- * (`folders/route.ts` → `createDatabaseFolder` / `createFilesystemFolder`);
- * this module is the delete/move/copy companion the action-dispatch route
- * calls.
+ * keep resolving after the move. `createFolder` makes one folder in either
+ * kind of store (`createDatabaseFolder` / `createFilesystemFolder`, which
+ * refuses a store whose folder is not there); the action-dispatch route and
+ * the doc tools' folder handlers call this module.
  *
  * Whole-folder work between stores, and a recursive delete, walk the folder
  * and call the per-file operations (`file-ops.ts`) — no storage code of their
@@ -32,6 +32,7 @@ import { folderHasContents } from './folder-paths';
 import { emitDocumentMoved } from './db-store-events';
 import { createFilesystemFolder, listFilesystemFolders } from './scanner';
 import { publishMountChange } from './realtime';
+import { BasePathUnavailableError } from './base-path-availability';
 
 const logger = createServiceLogger('MountIndex:FolderOps');
 
@@ -192,14 +193,21 @@ async function moveFolderWithinMount(input: {
       rows: 1 + folderRows.filter((r) => typeof r.path === 'string' && isUnderSource(r.path)).length,
     });
   }
+  // Each link moves through `moveLink`, the one way a link moves: it
+  // re-derives the link's policy from the new path (into `Disguises/` closes
+  // the file to characters). The folder rows kept their ids above, so the
+  // link's `folderId` still names the right row.
   const links = await repos.docMountFileLinks.findByMountPointId(mp.id);
   for (const link of links) {
     if (!isUnderSource(link.relativePath)) continue;
     const newPath = newPrefix + link.relativePath.slice(oldPrefix.length);
-    await repos.docMountFileLinks.update(link.id, {
+    await repos.docMountFileLinks.moveLink(link.id, {
+      mountPointId: mp.id,
       relativePath: newPath,
       fileName: path.posix.basename(newPath),
+      folderId: link.folderId ?? null,
     });
+    logger.debug('Moved a filesystem link with its folder', { mountPointId: mp.id, linkId: link.id, toPath: newPath });
     emitDocumentMoved({ mountPointId: mp.id, fromRelativePath: link.relativePath, toRelativePath: newPath });
   }
 
@@ -297,6 +305,25 @@ async function removeEmptyFolders(mp: DocMountPoint, rel: string, subfolders: re
       throw err;
     });
   }
+}
+
+/**
+ * Make a folder (and any missing parents) in a store of either kind. Idempotent.
+ */
+export async function createFolder(input: { mountPointId: string; relativePath: string }): Promise<FolderOpResult> {
+  const mp = await loadMount(input.mountPointId);
+  const rel = normaliseRelativePath(input.relativePath);
+  try {
+    await createFolderAt(mp, rel);
+  } catch (err) {
+    if (err instanceof BasePathUnavailableError) {
+      throw new FileOpError(err.message, 'CONFLICT');
+    }
+    throw err;
+  }
+  publishMountChange(mp.id);
+  logger.debug('Created folder', { mountPointId: mp.id, path: rel });
+  return { mountPointId: mp.id, path: rel };
 }
 
 /**

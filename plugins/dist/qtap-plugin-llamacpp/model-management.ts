@@ -21,7 +21,7 @@
 
 import { createPluginLogger } from '@quilltap/plugin-utils';
 import type { ManagedModel, ManagedModelStatus, ProviderModelManager } from '@quilltap/plugin-types';
-import { buildHeaders, describeHttpError, fetchProps, normalizeBaseUrl } from './server-info';
+import { buildHeaders, fetchProps, llamaCppRequest, normalizeBaseUrl } from './server-info';
 
 const logger = createPluginLogger('qtap-plugin-llamacpp');
 
@@ -157,19 +157,13 @@ export async function sampleDownloadProgress(
 
 async function send(
   method: 'GET' | 'POST' | 'DELETE',
-  url: string,
+  baseUrl: string,
+  path: string,
   apiKey: string,
   body?: Record<string, unknown>
 ): Promise<unknown> {
-  const response = await fetch(url, {
-    method,
-    headers: buildHeaders(apiKey, body !== undefined),
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw describeHttpError(response.status, await response.text());
-  }
+  logger.debug('llama.cpp management call', { context: 'modelManagement.send', baseUrl, method, path });
+  const response = await llamaCppRequest(baseUrl, path, { method, apiKey, body, timeoutMs: MANAGEMENT_TIMEOUT_MS });
   return response.json().catch(() => null);
 }
 
@@ -202,7 +196,7 @@ export const modelManagement: ProviderModelManager = {
       return { manageable: false, reason: SINGLE_MODEL_REASON, models: [] };
     }
 
-    const listing = (await send('GET', `${url}/models`, apiKey)) as { data?: RouterModelEntry[] } | null;
+    const listing = (await send('GET', url, '/models', apiKey)) as { data?: RouterModelEntry[] } | null;
     const models = (Array.isArray(listing?.data) ? listing.data : [])
       .map(toManagedModel)
       .filter((m): m is ManagedModel => m !== null);
@@ -234,7 +228,7 @@ export const modelManagement: ProviderModelManager = {
     const name = requireModelName(model);
     await requireRouter(url, apiKey);
     logger.info('Loading llama.cpp model', { context: 'modelManagement.load', baseUrl: url, model: name });
-    await send('POST', `${url}/models/load`, apiKey, { model: name });
+    await send('POST', url, '/models/load', apiKey, { model: name });
   },
 
   /** Unload a model from memory. On a model that is downloading, this pauses the download. */
@@ -243,7 +237,7 @@ export const modelManagement: ProviderModelManager = {
     const name = requireModelName(model);
     await requireRouter(url, apiKey);
     logger.info('Unloading llama.cpp model', { context: 'modelManagement.unload', baseUrl: url, model: name });
-    await send('POST', `${url}/models/unload`, apiKey, { model: name });
+    await send('POST', url, '/models/unload', apiKey, { model: name });
   },
 
   /**
@@ -262,7 +256,7 @@ export const modelManagement: ProviderModelManager = {
     }
     await requireRouter(url, apiKey);
     logger.info('Asking llama.cpp to download a model', { context: 'modelManagement.download', baseUrl: url, model: name });
-    await send('POST', `${url}/models`, apiKey, { model: name });
+    await send('POST', url, '/models', apiKey, { model: name });
   },
 
   async remove(apiKey, baseUrl, model) {
@@ -270,6 +264,6 @@ export const modelManagement: ProviderModelManager = {
     const name = requireModelName(model);
     await requireRouter(url, apiKey);
     logger.info('Deleting llama.cpp model', { context: 'modelManagement.remove', baseUrl: url, model: name });
-    await send('DELETE', `${url}/models?model=${encodeURIComponent(name)}`, apiKey);
+    await send('DELETE', url, `/models?model=${encodeURIComponent(name)}`, apiKey);
   },
 };

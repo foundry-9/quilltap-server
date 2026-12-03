@@ -19,7 +19,7 @@ import {
 // handler tests that mock the barrel — never drag in native conversion deps.
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getRepositories } from '@/lib/repositories/factory';
-import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
+import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   classifyVaultManagedFile,
@@ -100,14 +100,12 @@ async function seatNameInForce(context: DocEditToolContext, fallback: string): P
   try {
     const chat = await getRepositories().chats.findById(context.chatId);
     if (!chat) return fallback;
-    const seat =
-      chat.participants.find((p) => p.characterId === context.characterId && p.status !== 'removed') ??
-      chat.participants.find((p) => p.characterId === context.characterId);
-    const name = seat ? nameInForce(await loadSpeakerNames(chat), seat.id) : undefined;
+    const seatId = seatIdForCharacter(chat.participants, context.characterId);
+    const name = await nameOfSeatNow(chat, seatId);
     logger.debug('Librarian actor named by the seat in force', {
       chatId: context.chatId,
       characterId: context.characterId,
-      participantId: seat?.id ?? null,
+      participantId: seatId,
       fromSeat: name !== undefined,
     });
     return name ?? fallback;

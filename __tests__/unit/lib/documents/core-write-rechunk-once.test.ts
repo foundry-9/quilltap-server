@@ -76,7 +76,7 @@ beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue({
     docMountDocuments: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountFileLinks: { linkDocumentContent, findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
-    docMountPoints: { refreshStats },
+    docMountPoints: { refreshStats, findById: jest.fn(async () => ({ id: 'mp-fs', basePath: os.tmpdir() })) },
   } as never);
 });
 
@@ -161,6 +161,28 @@ describe('a write to a filesystem store', () => {
     await expect(renameDocument(disk('a.md'), disk('b.md'))).resolves.toEqual({ ok: true });
     await flush();
 
+    expect(reindexSingleFile).toHaveBeenCalledTimes(1);
+    expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'b.md', path.join(dir, 'b.md'));
+  });
+
+  it('a file the index holds keeps its link: it is re-pointed, then re-chunked once at its new path', async () => {
+    await fs.writeFile(path.join(dir, 'a.md'), 'body');
+    const moveLink = jest.fn().mockResolvedValue({ id: 'link-a' });
+    jest.mocked(getRepositories).mockReturnValue({
+      docMountDocuments: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
+      docMountFileLinks: {
+        linkDocumentContent,
+        moveLink,
+        findByMountPointAndPath: jest.fn(async (_mp: string, rel: string) =>
+          (rel === 'a.md' ? { id: 'link-a', fileId: 'file-a', fileType: 'markdown', relativePath: 'a.md' } : null)),
+      },
+      docMountPoints: { refreshStats, findById: jest.fn(async () => ({ id: 'mp-fs', basePath: os.tmpdir() })) },
+    } as never);
+
+    await expect(renameDocument(disk('a.md'), disk('b.md'))).resolves.toEqual({ ok: true });
+    await flush();
+
+    expect(moveLink).toHaveBeenCalledWith('link-a', { mountPointId: 'mp-fs', relativePath: 'b.md', fileName: 'b.md', folderId: null });
     expect(reindexSingleFile).toHaveBeenCalledTimes(1);
     expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'b.md', path.join(dir, 'b.md'));
   });

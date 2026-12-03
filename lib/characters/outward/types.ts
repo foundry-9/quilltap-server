@@ -24,6 +24,12 @@ export interface OutwardCharacter {
   /** The character this is known to be, to this viewer. Null for someone they cannot place. */
   knownCharacterId: string | null
   name: string
+  /**
+   * The character's title, for a viewer who knows who this is. A disguise has
+   * none of its own: one the viewer is in on shows the wearer's, one it is not
+   * shows none.
+   */
+  title: string | null
   aliases: string[]
   pronouns: Pronouns | null
   /** Already computed on the instance calendar. */

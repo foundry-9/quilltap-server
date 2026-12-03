@@ -50,7 +50,7 @@ export function selfTurnPass(candidatePass: 'self-turn' | 'carina' = 'self-turn'
         if (!holder) continue
         const statedParticulars = statedParticularsFor(candidatePass, holder.character, slice.isUserControlled ?? false)
         const messages = buildSelfTurnMessages({
-          transcript: ctx.transcriptFor(slice.characterId, transcript),
+          transcript: await ctx.transcriptFor(slice.characterId, transcript),
           holderId: slice.characterId,
           canonBlock: await ctx.canonForSelf(slice.characterId),
           cap,

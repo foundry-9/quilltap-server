@@ -622,7 +622,7 @@ export const queryKeys = {
     folders: (tierKey: string) => ['disguises', 'folders', tierKey] as const,
     /** Prefix of every `reach(...)` key. */
     reachLists: ['disguises', 'reach'] as const,
-    /** The disguises one character can be given (`GET …/characters/[id]/disguises?reach=true`). */
+    /** The disguises one character can be given (`GET …/characters/[id]/disguises?action=reach`). */
     reach: (characterId: string, projectId?: string | null) => ['disguises', 'reach', characterId, projectId ?? null] as const,
     /** One disguise's portraits. */
     images: (disguiseId: string) => ['disguises', 'images', disguiseId] as const,

@@ -5,7 +5,7 @@
  * connection-profile Auto-Configure.
  */
 
-import { clearModelCatalogCache, findModelEntry, lookupModelFacts } from '@/lib/llm/model-catalog'
+import { clearModelCatalogCache, findModelEntry, lookupModelFacts, readProviderModelCatalog } from '@/lib/llm/model-catalog'
 import {
   getProviderMetadata,
   getProviderModelCatalog,
@@ -253,5 +253,44 @@ describe('normalizeModelKey', () => {
 
   it('keeps distinct versions distinct', () => {
     expect(normalizeModelKey('claude-sonnet-4')).not.toBe(normalizeModelKey('claude-sonnet-4-6'))
+  })
+})
+
+describe('readProviderModelCatalog', () => {
+  it('returns null for a plugin with no catalog, without asking', async () => {
+    mockHasCatalog.mockReturnValue(false)
+    await expect(readProviderModelCatalog(QUERY)).resolves.toBeNull()
+    expect(mockCatalog).not.toHaveBeenCalled()
+  })
+
+  it('joins a read in flight instead of asking the provider twice', async () => {
+    mockHasCatalog.mockReturnValue(true)
+    let release: (models: unknown) => void = () => {}
+    mockCatalog.mockReturnValue(new Promise(resolve => { release = resolve }) as never)
+    const first = readProviderModelCatalog(QUERY)
+    const second = readProviderModelCatalog(QUERY)
+    release([{ id: 'm1' }])
+    await expect(first).resolves.toEqual([{ id: 'm1' }])
+    await expect(second).resolves.toEqual([{ id: 'm1' }])
+    expect(mockCatalog).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops waiting at the timeout, and the late answer still fills the cache', async () => {
+    mockHasCatalog.mockReturnValue(true)
+    let release: (models: unknown) => void = () => {}
+    mockCatalog.mockReturnValue(new Promise(resolve => { release = resolve }) as never)
+    await expect(readProviderModelCatalog(QUERY, { timeoutMs: 5 })).rejects.toThrow(/timed out/)
+
+    release([{ id: 'late' }])
+    await new Promise(resolve => setImmediate(resolve))
+    await expect(readProviderModelCatalog(QUERY)).resolves.toEqual([{ id: 'late' }])
+    expect(mockCatalog).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not cache a failure', async () => {
+    mockHasCatalog.mockReturnValue(true)
+    mockCatalog.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce([{ id: 'm1' }] as never)
+    await expect(readProviderModelCatalog(QUERY)).rejects.toThrow('down')
+    await expect(readProviderModelCatalog(QUERY)).resolves.toEqual([{ id: 'm1' }])
   })
 })

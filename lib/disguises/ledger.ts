@@ -26,6 +26,9 @@ import type { OutwardViewer } from '@/lib/characters/outward/types'
 import type {
   ChatDisguiseTimelineRow,
   DisguiseAnnouncement,
+  DisguiseKnownTo,
+  DisguiseLedgerEntryInput,
+  DisguiseLedgerSource,
 } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseSnapshot } from '@/lib/schemas/disguise.types'
 
@@ -213,3 +216,87 @@ export function buildDisguiseLedger(rows: readonly ChatDisguiseTimelineRow[]): D
 
 /** The ledger of a chat with no wearings. */
 export const EMPTY_DISGUISE_LEDGER: DisguiseLedger = buildDisguiseLedger([])
+
+/** The `entryIndex` the next row on a seat takes: one past the seat's highest, or 0. */
+export function nextEntryIndex(rows: readonly Pick<ChatDisguiseTimelineRow, 'participantId' | 'entryIndex'>[], participantId: string): number {
+  return rows.reduce((next, r) => (r.participantId === participantId ? Math.max(next, r.entryIndex + 1) : next), 0)
+}
+
+/** Whose row it is, when it takes effect, where it came from. */
+export interface DisguiseRowSeat {
+  chatId: string
+  participantId: string
+  characterId: string
+  source: DisguiseLedgerSource
+  effectiveAt: string
+  hostMessageId?: string | null
+}
+
+/** What the row does. An `on` or `refresh` row records the snapshot's own file as its source. */
+export type DisguiseRowChange =
+  | {
+      kind: 'on' | 'refresh'
+      snapshot: DisguiseSnapshot
+      announcement: DisguiseAnnouncement
+      knownTo: DisguiseKnownTo
+      outfitEntryBefore: number | null
+    }
+  | { kind: 'off'; disguiseName: string | null; announcement: DisguiseAnnouncement }
+  | { kind: 'audience'; disguiseId: string; disguiseName: string; knownTo: DisguiseKnownTo; outfitEntryBefore: number | null }
+
+/** One ledger row, ready for `record` (the repository mints the id, index and creation stamp). */
+export function disguiseLedgerRow(seat: DisguiseRowSeat, change: DisguiseRowChange): DisguiseLedgerEntryInput {
+  const base = {
+    chatId: seat.chatId,
+    participantId: seat.participantId,
+    characterId: seat.characterId,
+    source: seat.source,
+    effectiveAt: seat.effectiveAt,
+    hostMessageId: seat.hostMessageId ?? null,
+    kind: change.kind,
+  }
+  switch (change.kind) {
+    case 'on':
+    case 'refresh':
+      return {
+        ...base,
+        disguiseId: change.snapshot.disguiseId,
+        disguiseName: change.snapshot.name,
+        snapshot: change.snapshot,
+        announcement: change.announcement,
+        knownTo: change.knownTo,
+        outfitEntryBefore: change.outfitEntryBefore,
+        sourceMountPointId: change.snapshot.source?.mountPointId ?? null,
+        sourcePath: change.snapshot.source?.path ?? null,
+      }
+    case 'off':
+      return {
+        ...base,
+        disguiseId: null,
+        disguiseName: change.disguiseName,
+        snapshot: null,
+        announcement: change.announcement,
+        knownTo: [],
+        outfitEntryBefore: null,
+        sourceMountPointId: null,
+        sourcePath: null,
+      }
+    case 'audience':
+      return {
+        ...base,
+        disguiseId: change.disguiseId,
+        disguiseName: change.disguiseName,
+        snapshot: null,
+        announcement: 'none',
+        knownTo: change.knownTo,
+        outfitEntryBefore: change.outfitEntryBefore,
+        sourceMountPointId: null,
+        sourcePath: null,
+      }
+  }
+}
+
+/** Who is in on a wearing, as a row's `knownTo` would say it. */
+export function knownToOf(audience: WearingAudience): DisguiseKnownTo {
+  return audience.everyone ? 'everyone' : [...audience.seats]
+}

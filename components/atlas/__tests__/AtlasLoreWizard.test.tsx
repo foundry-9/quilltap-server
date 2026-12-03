@@ -85,7 +85,12 @@ function renderWizard() {
 }
 
 beforeEach(() => {
-  jest.mocked(useConnectionProfiles).mockReturnValue({ profiles: PROFILES, loading: false, getProfileProvider: jest.fn() } as never)
+  // The hook does the tool-use filtering (`toolsOnly`); the stand-in honours it.
+  jest.mocked(useConnectionProfiles).mockImplementation(((options?: { toolsOnly?: boolean }) => ({
+    profiles: options?.toolsOnly ? PROFILES.filter((p) => p.allowToolUse) : PROFILES,
+    loading: false,
+    getProfileProvider: jest.fn(),
+  })) as never)
 })
 
 describe('AtlasLoreWizard', () => {

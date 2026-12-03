@@ -8,7 +8,8 @@
 
 import { Provider, ConnectionProfile } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
-import { getProviderModelCatalog, hasModelCatalog } from '@/lib/plugins/provider-registry'
+import { hasModelCatalog } from '@/lib/plugins/provider-registry'
+import { readProviderModelCatalog } from '@/lib/llm/model-catalog'
 
 import { logger } from '@/lib/logger'
 import { isLocalProvider } from '@/lib/llm/local-providers'
@@ -35,8 +36,9 @@ const OPENROUTER_NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000
 // Fail-fast timeout for a plugin's live model catalog, for the same reason.
 const PROVIDER_CATALOG_TIMEOUT_MS = 5000
 
-// How long a pricing cache built while a provider's catalog could not be read
-// stays good: short, so one outage does not cost that provider a day of prices.
+// How soon a provider whose catalog could not be read is asked again: short,
+// so one outage does not cost that provider a day of prices. Only that
+// provider is retried; every other provider's prices keep the full lifetime.
 const PARTIAL_CACHE_TTL_MS = 5 * 60 * 1000
 
 // In-memory cache
@@ -44,6 +46,10 @@ let pricingCache: PricingCache | null = null
 
 // When the in-memory cache goes stale (epoch ms)
 let pricingCacheExpiresAt = 0
+
+// Providers whose live catalog could not be read at the last refresh, and
+// when to ask them again (epoch ms). Only they are retried early.
+let catalogRetry: { providers: Set<Provider>; at: number } | null = null
 
 // OpenRouter public pricing cache (no auth required)
 let openRouterPublicCache: {
@@ -321,43 +327,6 @@ async function fetchOpenRouterPricing(apiKey: string): Promise<ModelPricing[]> {
 }
 
 /**
- * Fetch available models from Ollama (free, so no pricing)
- */
-async function fetchOllamaModels(baseUrl: string): Promise<ModelPricing[]> {
-  try {
-    const response = await fetch(`${baseUrl}/api/tags`, {
-      method: 'GET',
-    })
-
-    if (!response.ok) {
-      throw new Error(`Ollama API error: ${response.status}`)
-    }
-
-    const data = await response.json()
-    const models: ModelPricing[] = []
-
-    for (const model of data.models || []) {
-      models.push({
-        modelId: model.name,
-        provider: 'OLLAMA',
-        name: model.name,
-        promptCostPer1M: 0, // Free
-        completionCostPer1M: 0, // Free
-        contextLength: null, // Varies by model
-        supportsVision: model.name.includes('llava') || model.name.includes('vision'),
-        supportsTools: false, // Most Ollama models don't support function calling
-        fetchedAt: new Date().toISOString(),
-      })
-    }
-
-    return models
-  } catch (error) {
-    logger.error('Failed to fetch Ollama models', { context: 'fetchOllamaModels' }, error instanceof Error ? error : undefined)
-    return []
-  }
-}
-
-/**
  * Get an API key for a provider from available profiles
  */
 async function getApiKeyForProvider(
@@ -394,19 +363,10 @@ async function fetchProviderCatalogPricing(
   const creds = await getApiKeyForProvider(provider, profiles, userId)
   if (!creds || (!creds.apiKey && !local)) return []
 
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Model catalog timed out after ${PROVIDER_CATALOG_TIMEOUT_MS}ms`)),
-      PROVIDER_CATALOG_TIMEOUT_MS
-    )
-  })
-  let catalog
-  try {
-    catalog = await Promise.race([getProviderModelCatalog(provider, creds.apiKey, creds.baseUrl), timeout])
-  } finally {
-    clearTimeout(timer)
-  }
+  const catalog = await readProviderModelCatalog(
+    { provider, apiKey: creds.apiKey, baseUrl: creds.baseUrl },
+    { timeoutMs: PROVIDER_CATALOG_TIMEOUT_MS }
+  )
 
   const fetchedAt = new Date().toISOString()
   const models: ModelPricing[] = []
@@ -446,15 +406,6 @@ async function fetchProviderPricing(
   userId: string,
   onCatalogFailure?: () => void
 ): Promise<ModelPricing[]> {
-  // Ollama is special - uses baseUrl, no API key
-  if (provider === 'OLLAMA') {
-    const ollamaProfile = profiles.find(p => p.provider === 'OLLAMA')
-    if (ollamaProfile?.baseUrl) {
-      return fetchOllamaModels(ollamaProfile.baseUrl)
-    }
-    return []
-  }
-
   // OpenRouter has API pricing
   if (provider === 'OPENROUTER') {
     const creds = await getApiKeyForProvider(provider, profiles, userId)
@@ -464,7 +415,8 @@ async function fetchProviderPricing(
     return []
   }
 
-  // A plugin whose live model catalog states prices (NanoGPT) is priced from it.
+  // A plugin whose live model catalog states prices (NanoGPT) is priced from
+  // it, and so is a local provider's (Ollama, llama.cpp), at zero.
   if (hasModelCatalog(provider)) {
     try {
       const models = await fetchProviderCatalogPricing(provider, profiles, userId)
@@ -484,6 +436,50 @@ async function fetchProviderPricing(
 }
 
 /**
+ * Fetch each provider's prices in parallel. `failed` names the providers
+ * whose live catalog could not be read.
+ */
+async function fetchPricingFor(
+  providers: Provider[],
+  profiles: ConnectionProfile[],
+  userId: string
+): Promise<{ results: Array<{ provider: Provider; models: ModelPricing[] }>; failed: Provider[] }> {
+  const failed: Provider[] = []
+  const results = await Promise.all(providers.map(async provider => {
+    const models = await fetchProviderPricing(provider, profiles, userId, () => { failed.push(provider) })
+    return { provider, models }
+  }))
+  return { results, failed }
+}
+
+/** Write fetched prices (or the fallback table) into a cache. */
+function storePricing(cache: PricingCache, results: Array<{ provider: Provider; models: ModelPricing[] }>): void {
+  for (const { provider, models } of results) {
+    if (models.length > 0) {
+      cache.providers[provider] = {
+        fetchedAt: new Date().toISOString(),
+        models,
+      }
+    } else if (FALLBACK_PRICING[provider]?.length > 0) {
+      // Use fallback if fetch failed
+      cache.providers[provider] = {
+        fetchedAt: new Date().toISOString(),
+        models: FALLBACK_PRICING[provider],
+      }
+    } else {
+      delete cache.providers[provider]
+    }
+  }
+}
+
+/** Ask again soon for the providers whose catalog failed; null when none did. */
+function scheduleCatalogRetry(failed: Provider[]): void {
+  catalogRetry = failed.length > 0
+    ? { providers: new Set(failed), at: Date.now() + PARTIAL_CACHE_TTL_MS }
+    : null
+}
+
+/**
  * Refresh pricing cache for all configured providers
  */
 async function refreshPricingCache(userId: string): Promise<PricingCache> {
@@ -499,39 +495,44 @@ async function refreshPricingCache(userId: string): Promise<PricingCache> {
     providers: {},
   }
 
-  // Fetch pricing for each provider in parallel
-  let catalogFailed = false
-  const fetchPromises = providers.map(async provider => {
-    const models = await fetchProviderPricing(provider, profiles, userId, () => { catalogFailed = true })
-    return { provider, models }
-  })
+  const { results, failed } = await fetchPricingFor(providers, profiles, userId)
+  storePricing(cache, results)
 
-  const results = await Promise.all(fetchPromises)
-
-  for (const { provider, models } of results) {
-    if (models.length > 0) {
-      cache.providers[provider] = {
-        fetchedAt: new Date().toISOString(),
-        models,
-      }
-    } else if (FALLBACK_PRICING[provider]?.length > 0) {
-      // Use fallback if fetch failed
-      cache.providers[provider] = {
-        fetchedAt: new Date().toISOString(),
-        models: FALLBACK_PRICING[provider],
-      }
-    }
-  }
-
-  // Update in-memory cache
+  // Update in-memory cache. A provider whose catalog failed is retried on its
+  // own after a few minutes; the rest keep their prices for the full day.
   pricingCache = cache
-  pricingCacheExpiresAt = Date.now() + (catalogFailed ? PARTIAL_CACHE_TTL_MS : CACHE_TTL_MS)
+  pricingCacheExpiresAt = Date.now() + CACHE_TTL_MS
+  scheduleCatalogRetry(failed)
 
   logger.info(
     'Refreshed pricing cache',
-    { context: 'refreshPricingCache', providersCount: Object.keys(cache.providers).length }
+    { context: 'refreshPricingCache', providersCount: Object.keys(cache.providers).length, catalogFailures: failed }
   )
 
+  return cache
+}
+
+/**
+ * Read again the prices of the providers whose catalog failed at the last
+ * refresh, leaving every other provider's entry (and the cache's lifetime)
+ * alone.
+ */
+async function retryFailedCatalogs(cache: PricingCache, userId: string): Promise<PricingCache> {
+  const retry = catalogRetry
+  if (!retry) return cache
+  // Cleared first so concurrent readers do not retry the same providers too.
+  catalogRetry = null
+  const profiles = await getRepositories().connections.findAll()
+  const providers = getUniqueProviders(profiles).filter(provider => retry.providers.has(provider))
+  const { results, failed } = await fetchPricingFor(providers, profiles, userId)
+  storePricing(cache, results)
+  cache.updatedAt = new Date().toISOString()
+  scheduleCatalogRetry(failed)
+  logger.debug('Retried failed provider catalogs for pricing', {
+    context: 'retryFailedCatalogs',
+    retried: providers,
+    stillFailing: failed,
+  })
   return cache
 }
 
@@ -541,6 +542,9 @@ async function refreshPricingCache(userId: string): Promise<PricingCache> {
 export async function getPricingCache(userId: string): Promise<PricingCache> {
   // Check if cache is fresh
   if (pricingCache && Date.now() < pricingCacheExpiresAt) {
+    if (catalogRetry && Date.now() >= catalogRetry.at) {
+      return retryFailedCatalogs(pricingCache, userId)
+    }
     return pricingCache
   }
 

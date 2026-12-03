@@ -28,7 +28,6 @@ import { DISGUISES_IMAGES_FOLDER } from '@/lib/disguises/folders';
 import {
   createItemImages,
   ForeignItemImageError,
-  type AddItemImageInput,
   type ItemImageGenerationResult,
   type ItemImageHome,
   type ItemImageSummary,
@@ -39,7 +38,6 @@ export type DisguiseImageSummary = ItemImageSummary;
 
 /** A disguise located on its shelf; `item` is the same record, as the shared images route reads it. */
 export type DisguiseHome = ItemImageHome<DisguiseRecord, DisguiseRecord, DisguiseLocation>;
-export type AddDisguiseImageInput = AddItemImageInput;
 export type DisguiseImageGenerationResult = ItemImageGenerationResult;
 
 type PortraitSource = Pick<DisguiseRecord, 'name' | 'physicalPrompts' | 'physicalDescription' | 'pronouns' | 'humanoid'>;

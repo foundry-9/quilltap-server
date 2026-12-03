@@ -12,8 +12,10 @@
  *
  * Text documents (Markdown/txt/JSON/JSONL) live in `doc_mount_documents`, not
  * `doc_mount_blobs`, so GET falls back to the documents table when no blob
- * matches, and DELETE removes whichever the path holds through the document
- * core — callers hit a single URL scheme regardless of where the bytes live.
+ * matches, and DELETE removes whichever the path holds through the same delete
+ * as `DELETE .../files/<path>` (`file-ops.deleteFile`: the delete, a check that
+ * the path is gone, and the realtime hint) — callers hit a single URL scheme
+ * regardless of where the bytes live.
  */
 
 import type { NextRequest } from 'next/server';
@@ -24,25 +26,14 @@ import { logger } from '@/lib/logger';
 import { notFound, successResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, parseDescriptionBody } from '@/lib/api/mount-file-route';
-import { resolveFsAbsolute } from '@/lib/mount-index/file-ops';
+import { deleteFile } from '@/lib/mount-index/file-ops';
+import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
-import { deleteDocument } from '@/lib/documents/core';
-import type { DocMountDocument } from '@/lib/schemas/mount-index.types';
 
 type Params = { id: string; path: string[] };
 
 const joinPath = joinMountPath;
-
-function mimeForDocument(doc: { fileType?: string }): string {
-  switch (doc.fileType) {
-    case 'markdown': return 'text/markdown; charset=utf-8';
-    case 'txt': return 'text/plain; charset=utf-8';
-    case 'json': return 'application/json; charset=utf-8';
-    case 'jsonl': return 'application/jsonl; charset=utf-8';
-    default: return 'application/octet-stream';
-  }
-}
 
 export const GET = createContextParamsHandler<Params>(
   async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
@@ -86,7 +77,7 @@ export const GET = createContextParamsHandler<Params>(
       bytes.copy(body);
 
       return serveStoredBytes(body, {
-        mimeType: mimeForDocument(doc),
+        mimeType: mimeForExtension(relativePath),
         filename: relativePath.split('/').pop() || 'document',
         requested: disposition,
         cacheControl: 'private, max-age=3600',
@@ -101,26 +92,16 @@ export const GET = createContextParamsHandler<Params>(
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 // (`path` is a catch-all array, so `withActionDispatch`'s string params don't fit.)
 export const DELETE = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
+  async (req: NextRequest, { user }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
     try {
       const relativePath = joinPath(path);
-      const mountPoint = await repos.docMountPoints.findById(id);
-      if (!mountPoint) return notFound('Mount point');
-      // Blob or text document, the link at this path leaves through the
-      // document core's one delete: its chunks, a hard-link group of one, and
-      // the content row once no other link holds it, then the store event.
-      // The store's real kind decides where the bytes are: a folder-backed
-      // store holds them on disk, which is where this delete looks.
-      const outcome = await deleteDocument({
-        absolutePath: mountPoint.mountType === 'database' ? '' : resolveFsAbsolute(mountPoint, relativePath),
-        scope: 'document_store',
-        mountPointId: id,
-        mountPointName: mountPoint.name,
-        mountType: mountPoint.mountType,
-        relativePath,
-      });
-      if (outcome !== 'deleted') {
-        logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath, outcome });
+      // Blob or text document, the path leaves through the files route's
+      // delete: the store's own delete (for a folder-backed store, the file
+      // and its link and chunks together), a check that the path is gone, and
+      // the realtime hint for open browsers. An unknown store is a 404.
+      const result = await deleteFile({ mountPointId: id, relativePath });
+      if (!result.deleted) {
+        logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath });
         return notFound('Blob');
       }
       logger.info('[Mount Points v1] Deleted blob', {

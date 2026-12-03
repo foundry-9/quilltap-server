@@ -51,7 +51,7 @@ function routeFetch(pools: Record<string, unknown[]>) {
   spy.mockClear()
   return spy.mockImplementation((input: RequestInfo | URL) => {
     const url = String(input)
-    const match = url.match(/\/api\/v1\/characters\/([^/]+)\/disguises\?reach=true/)
+    const match = url.match(/\/api\/v1\/characters\/([^/]+)\/disguises\?action=reach/)
     const body = match ? { characterId: match[1], projectId: null, disguises: pools[match[1]] ?? [], unread: [] } : {}
     return Promise.resolve({ ok: true, status: 200, statusText: '', json: async () => body } as Response)
   })

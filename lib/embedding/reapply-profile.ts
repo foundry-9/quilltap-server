@@ -34,7 +34,8 @@ import path from 'path'
 import Database, { Database as DatabaseType } from 'better-sqlite3'
 import { logger } from '@/lib/logger'
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client'
-import { applySqlcipherKey } from '@/lib/database/backends/sqlite/sqlcipher-key'
+import { prepareConnection } from '@/lib/database/backends/sqlite/prepare-connection'
+import { MOUNT_INDEX_DATABASE } from '@/lib/database/backends/sqlite/sibling-database'
 import { getMountIndexDatabasePath, getSQLiteDatabasePath } from '@/lib/paths'
 import { invalidateAll as invalidateMountChunkCacheAll } from '@/lib/mount-index/mount-chunk-cache'
 import { memoryIndex } from '@/lib/memory/index-store'
@@ -108,16 +109,17 @@ function sliceAndNormalize(
 }
 
 /**
- * Open the mount index DB directly. Mirrors the helper in
- * normalize-embeddings-unit-vectors-v1.
+ * Open the mount index DB directly, prepared like every other connection to
+ * it (key, SQL functions, verify probe).
  */
 function openMountIndexDb(): DatabaseType | null {
   const dbPath = getMountIndexDatabasePath()
   if (!fs.existsSync(dbPath)) return null
   const db = new Database(dbPath)
   try {
-    applySqlcipherKey(db)
+    prepareConnection(db, MOUNT_INDEX_DATABASE)
     db.pragma('busy_timeout = 5000')
+    logger.debug('[ReapplyProfile] Opened the mount index', { path: dbPath })
     return db
   } catch (error) {
     try {

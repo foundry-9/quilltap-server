@@ -27,6 +27,7 @@ import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { queryKeys } from '@/lib/query/keys'
 import { PHYSICAL_PROMPT_LIMITS } from '@/lib/characters/physical-description-limits'
 import {
+  DISGUISE_AGE_MAX,
   DISGUISE_MAX_ALIASES,
   DISGUISE_NAME_MAX,
   normalizeDisguiseAliases,
@@ -134,7 +135,7 @@ export function parseDisguiseAge(text: string): number | null | undefined {
   if (!trimmed) return null
   if (!/^\d+$/.test(trimmed)) return undefined
   const age = Number(trimmed)
-  return age <= 100000 ? age : undefined
+  return age <= DISGUISE_AGE_MAX ? age : undefined
 }
 
 /** Pronouns ready to send: `null` for none, `undefined` when a custom set is missing a part. */
@@ -294,7 +295,7 @@ export function DisguiseEditor({
         </p>
 
         <div className="space-y-1">
-          <label className="text-sm qt-text" htmlFor={`${fieldId}-name`}>Name</label>
+          <label className="qt-label" htmlFor={`${fieldId}-name`}>Name</label>
           <input
             id={`${fieldId}-name`}
             type="text"
@@ -339,8 +340,8 @@ export function DisguiseEditor({
             disabled={saving}
           />
           <div>
-            <label htmlFor={`${fieldId}-age`} className="block qt-text-label mb-1">Age</label>
-            <p className="text-xs qt-text-secondary mb-2">A fixed number of years; it never grows older. Leave empty to state none.</p>
+            <label htmlFor={`${fieldId}-age`} className="qt-label mb-1">Age</label>
+            <p className="qt-text-xs mb-2">A fixed number of years; it never grows older. Leave empty to state none.</p>
             <input
               id={`${fieldId}-age`}
               type="text"
@@ -385,7 +386,7 @@ export function DisguiseEditor({
           </p>
           {PROMPT_VARIANTS.map(({ key, label, limit }) => (
             <div key={key} className="space-y-1">
-              <label className="text-sm qt-text" htmlFor={`${fieldId}-prompt-${key}`}>{label}</label>
+              <label className="qt-label" htmlFor={`${fieldId}-prompt-${key}`}>{label}</label>
               <textarea
                 id={`${fieldId}-prompt-${key}`}
                 rows={2}

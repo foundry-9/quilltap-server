@@ -40,7 +40,6 @@ import {
   isDisguiseDocument,
   scanDisguiseFolder,
   serializeDisguiseBody,
-  type DisguiseFolderScan,
 } from '@/lib/disguises/vault-readers';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
 import { createItemFolderStore, type ItemPatch, type ItemWriteGuard } from '@/lib/mount-index/item-store';
@@ -95,13 +94,6 @@ export const resolveDisguiseMount: (characterId: string | null | undefined) => P
 
 /** Every record in the folder, archived included. */
 export const readMountDisguises: (mount: DisguiseMount) => Promise<DisguiseRecord[]> = store.read;
-
-/** Re-project the folder from an authoritative record list (sweeping only the files the scan owns). */
-export const projectMountDisguises: (
-  mount: DisguiseMount,
-  records: readonly DisguiseRecord[],
-  scan?: DisguiseFolderScan,
-) => Promise<void> = store.project;
 
 /** Create a record in the folder; `guard` runs inside the write chain first. */
 export const createDisguiseInMount = store.create;

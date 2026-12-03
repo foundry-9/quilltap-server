@@ -126,7 +126,7 @@ function routeFetch(opts: RouteOpts = {}) {
         const r = opts.disguiseResponse ?? { status: 200, body: { data: { row: {}, hostMessageId: null, impostorOf: [], outfitSkipped: [], mailReleased: 0 } } }
         return reply(r.body, r.status)
       }
-      if (url.includes('reach=true')) return reply({ characterId: WEARER, projectId: null, disguises: opts.disguises ?? [], unread: [] })
+      if (url.includes('action=reach')) return reply({ characterId: WEARER, projectId: null, disguises: opts.disguises ?? [], unread: [] })
       if (url.includes('action=held-mail')) return reply({ letters: [] })
       if (url.startsWith('/api/v1/characters')) return reply({ characters: opts.characters ?? [] })
       return reply({})
@@ -141,7 +141,7 @@ function disguiseCalls(spy: ReturnType<typeof routeFetch>) {
 
 function renderDialog(props: Partial<React.ComponentProps<typeof DisguiseDialog>> = {}) {
   return renderWithQuery(
-    <DisguiseDialog isOpen onClose={jest.fn()} chatId={CHAT} seat={seat} otherSeats={[otherSeat]} {...props} />,
+    <DisguiseDialog onClose={jest.fn()} chatId={CHAT} seat={seat} otherSeats={[otherSeat]} {...props} />,
   )
 }
 
@@ -241,6 +241,37 @@ describe('DisguiseDialog', () => {
 
     await waitFor(() => expect(disguiseCalls(spy)).toHaveLength(1), { timeout: 4000 })
     expect(disguiseCalls(spy)[0]).toEqual({ participantId: 'seat-w', op: 'take-off', announce: 'none', changeBack: true })
+  })
+
+  it('keeps everyone already in on it when changing to another face, unless unticked', async () => {
+    const FENWICK = '77777777-7777-4777-8777-777777777777'
+    const third = { participantId: 'seat-m', characterId: '88888888-8888-4888-8888-888888888888', name: 'Mabel' }
+    const spy = routeFetch({
+      disguises: [disguise(), disguise({ id: FENWICK, name: 'Miss Fenwick', aliases: [], outfit: [], path: 'Disguises/Miss Fenwick.md' })],
+      rows: [row(0, 'on', '2026-12-01T10:00:00.000Z', ORLOV, 'Count Orlov', { knownTo: ['seat-k', 'seat-m'] })],
+    })
+    renderDialog({ otherSeats: [otherSeat, third] })
+    const dialog = await screen.findByTestId('disguise-dialog')
+    await within(dialog).findByText('Wilhelmina, presently going about as Count Orlov', {}, { timeout: 4000 })
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Miss Fenwick/ }, { timeout: 4000 }))
+
+    // For a change the boxes describe the new face: ticked, and free to untick.
+    const kit = within(dialog).getByLabelText(/^Kit/) as HTMLInputElement
+    const mabel = within(dialog).getByLabelText(/^Mabel/) as HTMLInputElement
+    expect(kit.checked).toBe(true)
+    expect(kit.disabled).toBe(false)
+    fireEvent.click(mabel)
+    expect(mabel.checked).toBe(false)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }))
+
+    await waitFor(() => expect(disguiseCalls(spy)).toHaveLength(1), { timeout: 4000 })
+    expect(disguiseCalls(spy)[0]).toEqual({
+      participantId: 'seat-w',
+      op: 'change',
+      disguise: { mountPointId: MOUNT, path: 'Disguises/Miss Fenwick.md' },
+      announce: 'swap',
+      knownTo: ['seat-k'],
+    })
   })
 
   it('disables every change, with the reason, while an autonomous run is running', async () => {

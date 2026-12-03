@@ -36,17 +36,15 @@ import { runLLMLogsIntegrityCheck, startLLMLogsPeriodicCheckpoints } from './llm
 import { getMountIndexSQLiteClient, closeMountIndexSQLiteClient } from './mount-index-client';
 import { runMountIndexIntegrityCheck, startMountIndexPeriodicCheckpoints } from './mount-index-protection';
 import {
-  acquireInstanceLock,
   releaseActiveInstanceLock,
   registerInstanceLockShutdownHandler,
-  InstanceLockError,
 } from './instance-lock';
 import { getInstanceLockPath } from '@/lib/paths';
-import { reportInstanceLockConflict } from '@/lib/startup/instance-lock-conflict';
+import { acquireInstanceLockOrReport } from '@/lib/startup/instance-lock-conflict';
 import {
   installProcessLifecycleHandlers,
   registerDatabaseTeardown,
-  runProcessTeardown,
+  tearDownAndExit,
 } from '@/lib/process-lifecycle';
 import { generateDDL, classifySchemaColumns } from '../../schema-translator';
 import { buildSelectQuery, buildCountQuery, buildUpdateQuery, buildDeleteQuery } from './query-translator';
@@ -633,18 +631,10 @@ export class SQLiteBackend implements DatabaseBackend {
     try {
       // Acquire the instance lock before opening the database.
       // This prevents two processes from writing to the same SQLCipher
-      // database simultaneously, which causes WAL corruption.
-      try {
-        acquireInstanceLock(getInstanceLockPath());
-      } catch (lockError) {
-        this._state = 'error';
-        if (lockError instanceof InstanceLockError) {
-          // Logged with the holder only when there is one (kind 'held'), and
-          // handed to the startup state for the lock-conflict screen.
-          reportInstanceLockConflict(lockError, 'open the database');
-        }
-        throw lockError;
-      }
+      // database simultaneously, which causes WAL corruption. A refusal is
+      // logged with the holder only when there is one (kind 'held') and
+      // handed to the startup state for the lock-conflict screen.
+      acquireInstanceLockOrReport(getInstanceLockPath(), 'open the database');
 
       this.db = getSQLiteClient(this.config);
       this._state = 'connected';
@@ -728,14 +718,15 @@ export class SQLiteBackend implements DatabaseBackend {
   }
 
   /**
-   * Give the process lifecycle this backend's close as its teardown, point
-   * the instance-lock heartbeat's lock-loss exit at the same teardown, and
+   * Give the process lifecycle this backend's close as its teardown (replacing
+   * start-up's provisional one), point the instance-lock heartbeat's lock-loss
+   * exit at the lifecycle's tear-down-and-exit, and
    * install the process's stop and fatal handlers (once per process;
    * `server.ts` normally has already). Parent only.
    */
   private registerProcessTeardown(): void {
     registerDatabaseTeardown((reason) => this.closeAll(reason));
-    registerInstanceLockShutdownHandler(() => runProcessTeardown('instance lock lost'));
+    registerInstanceLockShutdownHandler(() => tearDownAndExit('instance lock lost'));
     installProcessLifecycleHandlers();
     logger.debug('SQLite backend registered as the process teardown', { path: this.config.path });
   }

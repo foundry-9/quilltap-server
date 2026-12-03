@@ -12,10 +12,10 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { loadSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { presenceOf, spokenText } from '@/lib/chat/absent-mentions'
 import { renderOffSceneCard } from '@/lib/services/host-notifications/writer'
-import { buildOutwardCast, outwardOf, ROOM_VIEWER, seatViewer, loadOutwardLedger } from '@/lib/characters/outward'
+import { loadOutwardCast, outwardOf, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward'
 import { buildTurnSkipInstruction } from '@/lib/chat/turn-manager/skip-signal'
 import { buildTurnYieldInstruction } from '@/lib/chat/turn-manager/yield-signal'
 import {
@@ -181,6 +181,8 @@ export interface RecentSpokenLine {
   content: string
   role?: string
   participantId?: string | null
+  /** When the line was spoken: a line is labelled by the name its seat went by then. */
+  createdAt?: string | null
   /** True for the new user message, appended because it is not yet persisted. */
   isNewUserMessage?: boolean
 }
@@ -199,9 +201,9 @@ export async function recentSpokenLines(input: {
   const events = await input.transcript.events()
   const lines: RecentSpokenLine[] = []
   for (let i = events.length - 1; i >= 0 && lines.length < REFERENT_LEDGER_WINDOW_LINES; i--) {
-    const m = events[i] as Parameters<typeof spokenText>[0] & { participantId?: string | null }
+    const m = events[i] as Parameters<typeof spokenText>[0] & { participantId?: string | null; createdAt?: string | null }
     const content = spokenText(m)
-    if (content) lines.unshift({ content, role: m.role, participantId: m.participantId ?? null })
+    if (content) lines.unshift({ content, role: m.role, participantId: m.participantId ?? null, createdAt: m.createdAt ?? null })
   }
   const latest = lines[lines.length - 1]
   if (input.newUserMessage && latest?.content.trim() !== input.newUserMessage.trim()) {
@@ -227,11 +229,13 @@ export async function buildReferentSections(input: {
   recentLines?: Promise<RecentSpokenLine[]>
   /** The workspace's characters, when the caller has them (shared with the lore). */
   workspaceCharacters?: Promise<WorkspacePerson[]>
+  /** The turn's speaker names, when the caller has read them; read here otherwise. */
+  speakerNames?: SpeakerNames
 }): Promise<{ referentLedger: string; closingEcho: string }> {
   const { chat, respondingParticipant } = input
   try {
     const participants = input.allParticipants ?? chat.participants ?? []
-    const speakerNames = await loadSpeakerNames({ id: chat.id, participants })
+    const speakerNames = input.speakerNames ?? await loadSpeakerNames({ id: chat.id, participants })
     const userName = input.userCharacter?.name || 'User'
     type SpokenRow = { role?: string; participantId?: string | null; createdAt?: string | null }
     const labelFor = (m: SpokenRow): string => {
@@ -263,7 +267,7 @@ export async function buildReferentSections(input: {
     // needs to read.
     const viewer = respondingParticipant ? seatViewer(respondingParticipant.id) : ROOM_VIEWER
     const workspace = await (input.workspaceCharacters ?? getRepositories().characters.findByUserId(input.userId))
-    const cast = buildOutwardCast({ id: chat.id, participants }, viewer, new Map(workspace.map(c => [c.id, c])), { ledger: await loadOutwardLedger(chat.id) })
+    const cast = await loadOutwardCast({ id: chat.id, participants }, viewer, { characters: workspace, charactersOnly: true })
     const seats = cast.seated()
 
     // The same presence rule the Salon's name chips use: who the cast shows on

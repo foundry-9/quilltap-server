@@ -57,11 +57,6 @@ export function findHeldMail(disguiseId: string): Promise<HeldMailRow[]> {
   return getRepositories().heldMail.findByDisguise(disguiseId);
 }
 
-/** How many letters wait for each disguise. */
-export function countHeldMail(disguiseIds: readonly string[]): Promise<Map<string, number>> {
-  return getRepositories().heldMail.countByDisguises(disguiseIds);
-}
-
 /** Discard held letters (the disguise editor's "discard"); only those held for `disguiseId`. */
 export async function discardHeldMail(disguiseId: string, ids: readonly string[] | 'all'): Promise<number> {
   const repos = getRepositories();

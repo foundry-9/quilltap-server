@@ -34,7 +34,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { AbstractBaseRepository, type CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { rawQuery } from '../manager';
 import { getRawDatabase } from '../backends/sqlite/client';
 import { logger } from '@/lib/logger';
@@ -174,25 +174,6 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
    */
   constructor(private readonly chats?: EquippedOutfitStore) {
     super(WARDROBE_WEAR_STATS_TABLE, WardrobeWearStatsRowSchema);
-  }
-
-  // ============================================================================
-  // Abstract method implementations (generic CRUD; prefer the ledger methods)
-  // ============================================================================
-
-  async create(
-    data: Omit<WardrobeWearStatsRow, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions,
-  ): Promise<WardrobeWearStatsRow> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<WardrobeWearStatsRow>): Promise<WardrobeWearStatsRow | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

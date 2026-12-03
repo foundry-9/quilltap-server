@@ -41,7 +41,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { buildIdentityStack, buildOutwardIdentityCard } from '@/lib/chat/context/system-prompt-builder';
-import { buildOutwardCast, ROOM_VIEWER, loadOutwardLedger } from '@/lib/characters/outward';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions';
 import { processTemplate } from '@/lib/templates/processor';
 import {
@@ -200,9 +200,8 @@ async function loadAskerIdentity(
     const asker = await repos.characters.findById(participant.characterId);
     if (!asker) return null;
     // The asker as the room sees them (the outward door).
-    const seat = buildOutwardCast({ id: chatId, participants }, ROOM_VIEWER, new Map([[asker.id, asker]]), { ledger: await loadOutwardLedger(chatId) }).seat(
-      askerParticipantId,
-    );
+    const cast = await loadOutwardCast({ id: chatId, participants }, ROOM_VIEWER, { characters: [asker], charactersOnly: true });
+    const seat = cast.seat(askerParticipantId);
     if (!seat) return null;
     const outward = seat.outward;
     logger.debug('[Carina] Asker card from the room cast', {
@@ -214,9 +213,7 @@ async function loadAskerIdentity(
     // When the asker IS the user-controlled persona, `{{user}}` in their own
     // identity text means themselves; otherwise leave it to the generic default.
     const userName = participant.controlledBy === 'user' ? outward.name : null;
-    // The title is the real character's, so only for an asker the room knows.
-    const title = outward.knownCharacterId === asker.id ? asker.title : null;
-    return buildOutwardIdentityCard(outward, title, userName);
+    return buildOutwardIdentityCard(outward, userName);
   } catch (error) {
     logger.warn('[Carina] Failed to resolve asker identity; answering without attribution', {
       context: 'carina',

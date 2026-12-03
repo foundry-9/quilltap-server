@@ -23,7 +23,7 @@ import {
   LEFT_BEHIND_INTRO_PREFIX,
 } from './off-scene-kinds';
 import { randomUUID } from 'node:crypto';
-import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+import { loadUserBinding } from '@/lib/characters/outward';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -72,15 +72,7 @@ async function resolveUserCharacterName(
   chat: { id: string; participants?: ReadonlyArray<ChatParticipantBase> | null },
 ): Promise<string | null> {
   if (!chat.participants || chat.participants.length === 0) return null;
-  try {
-    const cast = await loadOutwardCast(
-      { id: chat.id, participants: [...chat.participants] },
-      ROOM_VIEWER,
-    );
-    return cast.userBinding()?.name ?? null;
-  } catch {
-    return null;
-  }
+  return (await loadUserBinding({ id: chat.id, participants: [...chat.participants] }))?.name ?? null;
 }
 
 export interface HostAddAnnouncement {

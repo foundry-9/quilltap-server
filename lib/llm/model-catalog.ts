@@ -38,6 +38,7 @@ import { findOpenRouterPublicModel } from '@/lib/llm/pricing-fetcher'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { describeToolReliability, observeToolReliability, type ToolReliabilitySummary } from '@/lib/llm/tool-reliability'
 import { logger } from '@/lib/logger'
+import { withTimeout } from '@/lib/promise-timeout'
 
 /** The facts a structured source can settle. */
 export type ModelFactField = 'maxContext' | 'maxTokens' | 'supportsTools' | 'supportsImages' | 'supportsThinking'
@@ -98,6 +99,14 @@ const catalogCache = processSingleton(
   () => new Map<string, CachedCatalog>()
 )
 
+// A read in flight, by cache key: a second caller joins it rather than asking
+// the provider again, and a read a caller stopped waiting for (a timeout) still
+// lands in the cache when it finishes.
+const catalogInflight = processSingleton(
+  'llm.modelCatalogInflight',
+  () => new Map<string, Promise<ModelInfo[] | null>>()
+)
+
 function cacheKey(provider: string, apiKey: string, baseUrl?: string): string {
   // Never hold a raw key in a map key; a short digest is enough to tell keys apart.
   const keyDigest = apiKey ? createHash('sha256').update(apiKey).digest('hex').slice(0, 12) : 'nokey'
@@ -107,9 +116,30 @@ function cacheKey(provider: string, apiKey: string, baseUrl?: string): string {
 /** Drop every cached catalog (tests, and after a key change). */
 export function clearModelCatalogCache(): void {
   catalogCache.clear()
+  catalogInflight.clear()
 }
 
-async function readLiveCatalog(query: ModelFactsQuery): Promise<ModelInfo[] | null> {
+/** Which catalog to read: a provider, reached with a key and base URL. */
+export type ModelCatalogQuery = Pick<ModelFactsQuery, 'provider' | 'apiKey' | 'baseUrl'>
+
+export interface ReadModelCatalogOptions {
+  /**
+   * Stop waiting after this long and throw. The read itself is not cancelled
+   * (a plugin's `getModelCatalog` takes no signal); it finishes into the cache.
+   */
+  timeoutMs?: number
+}
+
+/**
+ * A provider plugin's live model catalog, cached for an hour per provider,
+ * base URL and key: the one reader of `getProviderModelCatalog`. Null when the
+ * plugin has no catalog; throws when the catalog cannot be read (or not
+ * within `timeoutMs`). A failure is never cached.
+ */
+export async function readProviderModelCatalog(
+  query: ModelCatalogQuery,
+  options: ReadModelCatalogOptions = {}
+): Promise<ModelInfo[] | null> {
   if (!hasModelCatalog(query.provider)) return null
 
   const key = cacheKey(query.provider, query.apiKey, query.baseUrl)
@@ -122,11 +152,27 @@ async function readLiveCatalog(query: ModelFactsQuery): Promise<ModelInfo[] | nu
     return cached.models
   }
 
-  const models = await getProviderModelCatalog(query.provider, query.apiKey, query.baseUrl)
-  if (!models) return null
-  catalogCache.set(key, { models, fetchedAt: Date.now() })
-  logger.debug('[ModelCatalog] Live catalog fetched', { provider: query.provider, models: models.length })
-  return models
+  let pending = catalogInflight.get(key)
+  if (pending) {
+    logger.debug('[ModelCatalog] Joining a live catalog read already in flight', { provider: query.provider })
+  } else {
+    pending = Promise.resolve()
+      .then(() => getProviderModelCatalog(query.provider, query.apiKey, query.baseUrl))
+      .then((models) => {
+        if (models) {
+          catalogCache.set(key, { models, fetchedAt: Date.now() })
+          logger.debug('[ModelCatalog] Live catalog fetched', { provider: query.provider, models: models.length })
+        }
+        return models
+      })
+      .finally(() => {
+        catalogInflight.delete(key)
+      })
+    catalogInflight.set(key, pending)
+  }
+
+  if (!options.timeoutMs) return pending
+  return withTimeout(pending, options.timeoutMs, `Model catalog timed out after ${options.timeoutMs}ms`)
 }
 
 /**
@@ -135,7 +181,7 @@ async function readLiveCatalog(query: ModelFactsQuery): Promise<ModelInfo[] | nu
  * Throws when the catalog cannot be read.
  */
 export async function lookupLiveModelEntry(query: ModelFactsQuery): Promise<ModelInfo | null> {
-  const live = await readLiveCatalog(query)
+  const live = await readProviderModelCatalog(query)
   if (!live) return null
   return findModelEntry(live, query.modelName) ?? null
 }
@@ -226,7 +272,7 @@ export async function lookupModelFacts(query: ModelFactsQuery): Promise<ModelFac
 
   // 1. The provider's live catalog.
   try {
-    const live = await readLiveCatalog(query)
+    const live = await readProviderModelCatalog(query)
     if (live) {
       const entry = findModelEntry(live, query.modelName)
       if (entry) {

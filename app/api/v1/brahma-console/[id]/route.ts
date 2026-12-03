@@ -30,7 +30,8 @@ import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documen
 import { ensureDocument, writeDocument } from '@/lib/documents/core';
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers';
 import { getErrorMessage } from '@/lib/error-utils';
-import { brahmaProfileRefusal } from '@/lib/services/brahma-console/orchestrator.service';
+import { BRAHMA_CONSOLE_PERSONA } from '@/lib/services/brahma-console/orchestrator.service';
+import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { verifyBrahmaChat, validateConsoleContextRefs } from '../_shared';
 
 const logger = createServiceLogger('BrahmaConsoleItemRoute');
@@ -146,15 +147,11 @@ async function handleSetModel(
   const body = await req.json();
   const { connectionProfileId } = setModelSchema.parse(body);
 
-  // The profile must exist and belong to this user.
-  const profile = await repos.connections.findById(connectionProfileId);
-  if (!profile || profile.userId !== user.id) {
-    return badRequest('Connection profile not found');
-  }
-  const refusal = brahmaProfileRefusal(profile);
-  if (refusal) {
-    logger.debug('Brahma Console model switch refused: profile allows no tools', { chatId: id, connectionProfileId });
-    return badRequest(refusal);
+  // The profile must exist, belong to this user and allow tools.
+  const pinned = await resolveConsolePinnedProfile(BRAHMA_CONSOLE_PERSONA, repos, user.id, connectionProfileId);
+  if (!pinned.ok) {
+    logger.debug('Brahma Console model switch refused', { chatId: id, connectionProfileId, reason: pinned.message });
+    return badRequest(pinned.message);
   }
 
   const updated = await repos.chats.update(id, {

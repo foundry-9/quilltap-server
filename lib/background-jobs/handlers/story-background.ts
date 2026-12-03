@@ -57,7 +57,7 @@ import { isUncensoredImageProfile, resolveUncensoredTextUnderstudy, type ImageUn
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import { figureGenderPrefix } from '@/lib/characters/pronoun-gender';
 import type { Character, ImageProfile } from '@/lib/schemas/types';
-import { buildOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCharacter, loadOutwardLedger } from '@/lib/characters/outward';
+import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
 import { figureInCast, type DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadImageAtlasView, resolveAtlasImageReferences, type KnownThing } from '@/lib/atlas/image-reference';
@@ -173,7 +173,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
   // character (name, pronouns, physical description). The real character
   // stays beside it for the mechanics — the equipped outfit, the Inventory,
   // the vault's depiction guidelines. Built from the characters in hand.
-  const roomCast = buildOutwardCast(chat, ROOM_VIEWER, new Map(validCharacters.map(c => [c.id, c])), { ledger: await loadOutwardLedger(chat.id) });
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: validCharacters, charactersOnly: true });
   const figures: Array<DepictedFigure & { character: Character }> = validCharacters.map(character => ({
     character,
     ...figureInCast(roomCast, chat.participants, character),

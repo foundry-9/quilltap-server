@@ -13,8 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, created } from '@/lib/api/responses';
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
-import { postalIdentityFor, type MailRecipient } from '@/lib/post-office/address';
-import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader';
+import { disguiseRecipient, postalIdentityFor, type MailRecipient } from '@/lib/post-office/address';
 import { sendMailActionSchema } from '../schemas';
 import { findOperatorPlayedParticipant } from '../participant-auth';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -54,19 +53,9 @@ export async function handleSendMail(
   let recipient: MailRecipient;
   if (validated.toDisguiseId) {
     // A disguise worn in this chat, delivered to whoever wears it now.
-    const ledger = await loadDisguiseLedger(chatId);
-    const worn = ledger.rows.filter((r) => r.kind === 'on' && r.disguiseId === validated.toDisguiseId);
-    if (worn.length === 0) return notFound('Disguise');
-    const current = ledger.currentWearings().find((w) => w.disguiseId === validated.toDisguiseId);
-    const seat = current ? chat.participants.find((p) => p.id === current.participantId) : null;
-    recipient = {
-      kind: 'disguise',
-      disguiseId: validated.toDisguiseId,
-      disguiseName: worn[worn.length - 1].disguiseName ?? 'a stranger',
-      wearer: current && seat && (seat.status === 'active' || seat.status === 'silent')
-        ? await repos.characters.findByIdRaw(current.characterId)
-        : null,
-    };
+    const disguise = await disguiseRecipient(validated.toDisguiseId, { chatId, wornInChat: true });
+    if (!disguise) return notFound('Disguise');
+    recipient = disguise;
   } else {
     const character = await repos.characters.findByIdRaw(validated.toCharacterId!);
     if (!character) {

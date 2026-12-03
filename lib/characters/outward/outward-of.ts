@@ -18,7 +18,7 @@ export type OutwardSubject = Pick<
   Character,
   'id' | 'name' | 'aliases' | 'pronouns' | 'birthday' | 'metadata' | 'identity' | 'description' | 'physicalDescription'
 > &
-  Partial<Pick<Character, 'defaultImageId' | 'controlledBy'>>
+  Partial<Pick<Character, 'defaultImageId' | 'controlledBy' | 'title'>>
 
 export interface OutwardOfOptions extends PublicIdentityOptions {
   /** The portrait in force where the character is being seen (a chat's avatar). Defaults to their own. */
@@ -43,6 +43,7 @@ export function outwardOf(
   return brandOutward({
     knownCharacterId: character.id,
     name: character.name,
+    title: nonEmpty(character.title),
     aliases: [...(character.aliases ?? [])],
     pronouns: character.pronouns ?? null,
     age: facts.age,

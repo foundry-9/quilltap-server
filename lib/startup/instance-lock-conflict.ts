@@ -3,10 +3,11 @@
  *
  * The lock is taken in three places — start-up (`claimInstanceLockForStartup`,
  * before anything opens a database file), the migration layer's connection
- * (`migrations/lib/database-utils.ts`) and the SQLite backend's `connect()` —
- * and a refusal from any of them is reported here, once, the same way: logged,
- * and handed to the startup state, which is what puts the "Database In Use"
- * screen up instead of a generic start-up failure.
+ * (`migrations/lib/database-utils.ts`) and the SQLite backend's `connect()`,
+ * the last two through {@link acquireInstanceLockOrReport} — and a refusal
+ * from any of them is reported here, once, the same way: logged, and handed to
+ * the startup state, which is what puts the "Database In Use" screen up
+ * instead of a generic start-up failure.
  *
  * Only a `held` lock has a holder. For an `unreadable` or `incomplete` lock
  * file the error's holder fields are placeholders (PID 0, an "unknown" host),
@@ -19,7 +20,11 @@
 import { logger } from '@/lib/logger';
 import { getInstanceLockPath } from '@/lib/paths';
 import { startupState } from '@/lib/startup/startup-state';
-import { acquireInstanceLock, InstanceLockError } from '@/lib/database/backends/sqlite/instance-lock';
+import {
+  acquireInstanceLock,
+  CORRUPT_LOCK_SETTLE_MS,
+  InstanceLockError,
+} from '@/lib/database/backends/sqlite/instance-lock';
 
 const log = logger.child({ module: 'instance-lock-conflict' });
 
@@ -67,15 +72,43 @@ export function reportInstanceLockConflict(error: InstanceLockError, refused: st
 }
 
 /**
+ * Take the instance lock, or report the refusal and rethrow it. What the
+ * migration layer's connection and the SQLite backend's `connect()` do before
+ * they open a database; any error that is not a lock refusal passes through
+ * unreported.
+ *
+ * @param refused what a refusal stops, as it reads after "Cannot …"
+ * @throws {InstanceLockError} when the lock refuses this process
+ */
+export function acquireInstanceLockOrReport(lockPath: string, refused: string): void {
+  try {
+    acquireInstanceLock(lockPath);
+  } catch (error) {
+    if (error instanceof InstanceLockError) {
+      reportInstanceLockConflict(error, refused);
+    } else {
+      log.debug('Instance lock acquisition failed for a reason other than a refusal', {
+        lockPath,
+        refused,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    throw error;
+  }
+}
+
+const INCOMPLETE_LOCK_RETRY_MS = 1_000;
+
+/**
  * How long start-up waits on a lock file caught half-written (kind
  * `incomplete`) before it reports one. Such a file either fills in as another
  * process finishes writing it (then held, and reported) or, once it has sat
- * untouched past the lock's five-second settle window, is a crash's leftover
- * the next attempt claims. The migration layer's retries used to ride this
- * out on a cold start; start-up claiming first must too.
+ * untouched past the lock's settle window (`CORRUPT_LOCK_SETTLE_MS`), is a
+ * crash's leftover the next attempt claims — so the wait is that window plus
+ * one retry. The migration layer's retries used to ride this out on a cold
+ * start; start-up claiming first must too.
  */
-export const INCOMPLETE_LOCK_WAIT_MS = 6_000;
-const INCOMPLETE_LOCK_RETRY_MS = 1_000;
+export const INCOMPLETE_LOCK_WAIT_MS = CORRUPT_LOCK_SETTLE_MS + INCOMPLETE_LOCK_RETRY_MS;
 
 /**
  * Take the instance lock at the start of start-up, before anything opens or

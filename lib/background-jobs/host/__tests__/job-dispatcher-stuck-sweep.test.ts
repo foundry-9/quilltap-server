@@ -2,9 +2,21 @@
  * #412: the dispatcher's stuck-job sweep hands the repository the ids it still
  * has in flight, and a result for a stale attempt neither completes the row
  * nor drops the live attempt's tracking.
+ *
+ * Because the sweep skips tracked ids, a job a dead child was running must
+ * stop being tracked: `abandonInFlightJobs` hands each back through the
+ * ordinary failure path and frees its claim slot. Without it a crash with the
+ * cap's worth of jobs in flight stopped the claim loop until a restart.
  */
 
-import { handleChildJobResult, resetStuckJobs } from '../job-dispatcher';
+import {
+  abandonInFlightJobs,
+  getDispatcherSnapshot,
+  getInFlightJobIds,
+  handleChildJobResult,
+  resetStuckJobs,
+} from '../job-dispatcher';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -103,5 +115,61 @@ describe('handleChildJobResult', () => {
 
     expect(globalThis.__quilltapJobDispatcher?.inFlight.has('a')).toBe(true);
     expect(repos.backgroundJobs.markCompleted).toHaveBeenCalledWith('a', 1);
+  });
+});
+
+describe('abandonInFlightJobs', () => {
+  it('fails every tracked job on its claimed attempt, frees its slot, and publishes a hint', async () => {
+    track(job('a', 1), job('b', 2), job('c', 3), job('d', 1));
+    expect(getDispatcherSnapshot().inFlight).toBe(4);
+
+    const count = await abandonInFlightJobs('child died');
+
+    expect(count).toBe(4);
+    expect(repos.backgroundJobs.markFailed.mock.calls).toEqual([
+      ['a', 'child died', 1],
+      ['b', 'child died', 2],
+      ['c', 'child died', 3],
+      ['d', 'child died', 1],
+    ]);
+    expect(getDispatcherSnapshot().inFlight).toBe(0);
+    expect(publishRealtime).toHaveBeenCalledWith('jobs');
+  });
+
+  it('lets the stuck sweep and the claim loop see the abandoned jobs again', async () => {
+    track(job('a', 1), job('b', 1), job('c', 1), job('d', 1));
+
+    await abandonInFlightJobs('child died');
+    await resetStuckJobs(10);
+
+    expect(repos.backgroundJobs.resetStuckJobs).toHaveBeenCalledWith(10, []);
+    expect(getDispatcherSnapshot().inFlight).toBeLessThan(getDispatcherSnapshot().maxInFlight);
+  });
+
+  it('abandons only the named jobs when given ids', async () => {
+    track(job('old', 1), job('new', 1));
+
+    await abandonInFlightJobs('child died', ['old']);
+
+    expect(repos.backgroundJobs.markFailed).toHaveBeenCalledTimes(1);
+    expect(repos.backgroundJobs.markFailed).toHaveBeenCalledWith('old', 'child died', 1);
+    expect(getInFlightJobIds()).toEqual(['new']);
+  });
+
+  it('keeps going when one job cannot be marked failed', async () => {
+    track(job('a', 1), job('b', 1));
+    repos.backgroundJobs.markFailed.mockRejectedValueOnce(new Error('locked'));
+
+    await expect(abandonInFlightJobs('child died')).resolves.toBe(2);
+    expect(repos.backgroundJobs.markFailed).toHaveBeenCalledWith('b', 'child died', 1);
+    expect(getInFlightJobIds()).toEqual([]);
+  });
+
+  it('does nothing, and publishes nothing, with nothing tracked', async () => {
+    track();
+
+    await expect(abandonInFlightJobs('child died')).resolves.toBe(0);
+    expect(repos.backgroundJobs.markFailed).not.toHaveBeenCalled();
+    expect(publishRealtime).not.toHaveBeenCalled();
   });
 });

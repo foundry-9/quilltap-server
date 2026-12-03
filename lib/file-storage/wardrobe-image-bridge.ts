@@ -43,7 +43,7 @@ import { writeStoreBlob } from './store-blob';
 const LOG_CONTEXT = 'file-storage.wardrobe-image-bridge';
 
 /** Where an item's pictures live inside its mount. */
-export const WARDROBE_IMAGES_FOLDER = 'Wardrobe/images';
+const WARDROBE_IMAGES_FOLDER = 'Wardrobe/images';
 
 /**
  * Where an Inventory object's pictures live: the same shape under
@@ -56,7 +56,7 @@ export const INVENTORY_IMAGES_FOLDER = 'Inventory/images';
 export type WardrobeImageKind = 'generated' | 'uploaded' | 'imported';
 
 /** `Wardrobe/images/<itemId>` — the folder holding one item's pictures. */
-export function wardrobeItemImageFolder(itemId: string, imagesFolder: string = WARDROBE_IMAGES_FOLDER): string {
+function wardrobeItemImageFolder(itemId: string, imagesFolder: string = WARDROBE_IMAGES_FOLDER): string {
   return `${imagesFolder}/${sanitizeLeafName(itemId)}`;
 }
 

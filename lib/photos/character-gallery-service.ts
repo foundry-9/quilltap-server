@@ -195,6 +195,7 @@ export async function saveToCharacterGallery(
   await chunkAndInsertExtractedText({
     linkId: link.id,
     mountPointId: vault.mountPointId,
+    relativePath,
     extractedText: markdown,
     repos,
   });

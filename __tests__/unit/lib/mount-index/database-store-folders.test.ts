@@ -99,6 +99,7 @@ interface MockRepos {
     findByMountPointAndPath: jest.Mock;
     findByMountPointId: jest.Mock;
     update: jest.Mock;
+    moveLink: jest.Mock;
     deleteWithGC: jest.Mock;
     linkDocumentContent: jest.Mock;
     linkBlobContent: jest.Mock;
@@ -140,6 +141,7 @@ function createMockRepos(): MockRepos {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       findByMountPointId: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
+      moveLink: jest.fn(),
       deleteWithGC: jest.fn().mockResolvedValue({ fileId: null, fileGC: false }),
       linkDocumentContent: jest.fn().mockImplementation(async (input) => ({
         link: { id: 'link-mock', fileId: 'file-mock', ...input },
@@ -434,14 +436,15 @@ describe('database-store folder operations', () => {
 
       await moveDatabaseFolder(MOUNT_ID, 'old', 'new');
 
-      // Verify the link row was updated
-      expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
-        'link-001',
-        expect.objectContaining({
-          relativePath: 'new/note.md',
-          folderId: null,
-        })
-      );
+      // The link moves through moveLink, which re-derives its policy from
+      // the new path; a raw update of the path would skip that.
+      expect(repos.docMountFileLinks.moveLink).toHaveBeenCalledWith('link-001', {
+        mountPointId: MOUNT_ID,
+        relativePath: 'new/note.md',
+        fileName: 'note.md',
+        folderId: null,
+      });
+      expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
 
       // Verify event was emitted
       expect(emitDocumentMoved).toHaveBeenCalledWith(
@@ -489,7 +492,7 @@ describe('database-store folder operations', () => {
 
       await moveDatabaseFolder(MOUNT_ID, 'uploads', 'archive');
 
-      expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
+      expect(repos.docMountFileLinks.moveLink).toHaveBeenCalledWith(
         'link-blob',
         expect.objectContaining({
           relativePath: 'archive/portrait.webp',
@@ -555,7 +558,7 @@ describe('database-store folder operations', () => {
         });
       }
       expect(repos.docMountFolders.update).not.toHaveBeenCalled();
-      expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
+      expect(repos.docMountFileLinks.moveLink).not.toHaveBeenCalled();
     });
 
     it('still allows a sibling whose name merely starts with the folder name', async () => {
@@ -608,8 +611,8 @@ describe('database-store folder operations', () => {
 
       expect(repos.docMountFolders.update).toHaveBeenCalledWith('folder-sub', { path: 'Canon/Places' });
       expect(repos.docMountFolders.update).not.toHaveBeenCalledWith('folder-n', expect.anything());
-      expect(repos.docMountFileLinks.update).toHaveBeenCalledTimes(1);
-      expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
+      expect(repos.docMountFileLinks.moveLink).toHaveBeenCalledTimes(1);
+      expect(repos.docMountFileLinks.moveLink).toHaveBeenCalledWith(
         'link-001',
         expect.objectContaining({ relativePath: 'Canon/notes.md', fileName: 'notes.md' })
       );

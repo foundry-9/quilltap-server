@@ -306,7 +306,7 @@ export function formatQtapUri(parts: QtapUriParts): string {
  * `chat_documents` row, a workspace tab, a search result's click target —
  * holds the id instead, never this readable form.
  */
-export function docStoreAuthority(args: {
+function docStoreAuthority(args: {
   mountPointName: string;
   mountPointId: string;
   nameIsAmbiguous?: boolean;

@@ -14,7 +14,8 @@
  * - Nudge/Queue button
  */
 
-import { useId, useState } from 'react'
+import { useId } from 'react'
+import { useDraft } from '@/lib/hooks/use-draft'
 import Avatar from '@/components/ui/Avatar'
 import { Icon } from '@/components/ui/icon'
 import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
@@ -24,6 +25,7 @@ import type { TurnOrderStatus } from '@/lib/chat/turn-manager'
 import type { DiagramStyle } from '@/lib/markdown/diagrams'
 import { SubpromptPicker } from '@/components/subprompts'
 import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
+import { DisguisePortrait } from '@/components/disguises/disguise-preview'
 
 // Special constant for user impersonation selection
 const USER_IMPERSONATION_VALUE = '__user__'
@@ -172,7 +174,7 @@ export function ParticipantCard({
   // The disguise is an overlay from the chat's ledger; the card keeps the real character.
   const disguise = useDisguiseOverlay().disguiseAt(participant.id)
   const talkId = useId()
-  const [localTalkativeness, setLocalTalkativeness] = useState(
+  const [localTalkativeness, setLocalTalkativeness] = useDraft(
     participant.character?.talkativeness ?? 0.5
   )
   const entity = participant.character
@@ -325,14 +327,7 @@ export function ParticipantCard({
         <div className="flex-shrink-0">
           <div className="relative">
             {disguise && !disguise.portraitUrl ? (
-              <span
-                role="img"
-                aria-label={`${name}: no portrait yet`}
-                className="qt-disguise-placeholder"
-                style={{ width: 48, height: 60 }}
-              >
-                <Icon name="mask" className="w-6 h-6" />
-              </span>
+              <DisguisePortrait url={null} size={48} height={60} name={name} />
             ) : (
               <Avatar
                 name={name}
@@ -343,7 +338,7 @@ export function ParticipantCard({
               />
             )}
             {disguise && (
-              <div className="qt-disguise-mask-badge" title={`${realName}, as ${name}`}>
+              <div className="qt-disguise-mask-badge" title={`${realName}, as ${name}`} aria-hidden="true">
                 <Icon name="mask" className="w-3 h-3" />
               </div>
             )}
@@ -530,12 +525,12 @@ export function ParticipantCard({
             manifesto/personality/prompt content show up without waiting for
             another invalidation trigger. */}
         {!isUserParticipant && !isUserControlledCharacter && entity && (onSystemPromptChange || onRebuildSystemPrompt) && (
-          <div className="flex items-center gap-1">
+          <div className="qt-participant-card-prompt-row">
             {onSystemPromptChange && (participant.character?.systemPrompts?.length ?? 0) > 0 && (
               <select
                 value={participant.selectedSystemPromptId || ''}
                 onChange={handleSystemPromptChangeEvent}
-                className="qt-select qt-select-sm flex-1 min-w-0"
+                className="qt-select qt-select-sm"
                 title="System prompt"
                 aria-label={`System prompt for ${name}`}
               >
@@ -551,7 +546,7 @@ export function ParticipantCard({
               <button
                 type="button"
                 onClick={() => onRebuildSystemPrompt(participant.id)}
-                className="qt-button qt-button-secondary qt-button-sm py-1 px-1.5 flex-shrink-0"
+                className="qt-button qt-button-secondary qt-button-sm"
                 title="Rebuild system prompt from latest character data"
                 aria-label={`Rebuild system prompt for ${name}`}
               >
@@ -620,7 +615,7 @@ export function ParticipantCard({
               <button
                 onClick={() => onSkip()}
                 disabled={isGenerating || !canSkip}
-                className="flex-1 qt-button qt-button-sm qt-chat-continue-button disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 qt-button qt-button-sm qt-chat-continue-button"
                 title={canSkip ? 'Skip your turn and let a character respond' : "It's not your turn to skip"}
               >
                 Skip
@@ -691,7 +686,6 @@ export function ParticipantCard({
                 ? 'qt-button-secondary'
                 : 'qt-button-primary'
               }
-              disabled:opacity-50 disabled:cursor-not-allowed
             `}
             title={isImpersonating ? `Stop speaking as ${name}` : `Speak as ${name}`}
             aria-label={isImpersonating ? `Stop speaking as ${name}` : `Speak as ${name}`}
@@ -711,7 +705,7 @@ export function ParticipantCard({
           <button
             onClick={() => onRemove(participant.id)}
             disabled={isGenerating}
-            className="qt-button qt-button-destructive qt-button-sm qt-participant-card-icon-button disabled:opacity-50 disabled:cursor-not-allowed"
+            className="qt-button qt-button-destructive qt-button-sm qt-participant-card-icon-button"
             title={`Remove ${name} from chat`}
             aria-label={`Remove ${name} from chat`}
           >

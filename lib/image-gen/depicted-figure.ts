@@ -14,7 +14,7 @@
 
 import { logger } from '@/lib/logger';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
-import { isParticipantPresent } from '@/lib/schemas/chat.types';
+import { seatIdForCharacter } from '@/lib/chat/speaker-names';
 import {
   outwardOf,
   type OutwardCast,
@@ -32,20 +32,8 @@ export interface DepictedFigure {
   outward: OutwardCharacter;
 }
 
-/**
- * The seat a character occupies in a chat, when only the character is known:
- * a present seat first, then one stepped away, then a removed one.
- */
-export function seatIdForCharacter(
-  participants: ReadonlyArray<Pick<ChatParticipantBase, 'id' | 'characterId' | 'status'>> | null | undefined,
-  characterId: string,
-): string | null {
-  const mine = (participants ?? []).filter(p => p.characterId === characterId);
-  const rank = (p: Pick<ChatParticipantBase, 'status'>) =>
-    isParticipantPresent(p.status) ? 0 : p.status !== 'removed' ? 1 : 2;
-  const best = [...mine].sort((a, b) => rank(a) - rank(b))[0];
-  return best?.id ?? null;
-}
+/** The one "this character's seat" picker, re-exported for the image pipelines. */
+export { seatIdForCharacter };
 
 /**
  * A character as the cast's viewer sees them: their seat's outward character

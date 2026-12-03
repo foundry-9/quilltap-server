@@ -42,9 +42,14 @@ export const CHAT_WARDROBE_HISTORY_DDL: readonly string[] = [
  */
 export const CHAT_WARDROBE_HISTORY_TOOL_NAME_COLUMN = 'actorToolName';
 
-/** The one INSERT. Positional: id, chatId, characterId, entryIndex, slots, slotsHash, source, actorCharacterId, actorToolName, isCurrent, createdAt. */
+export const CHAT_WARDROBE_HISTORY_COLUMNS = [
+  'id', 'chatId', 'characterId', 'entryIndex', 'slots', 'slotsHash', 'source',
+  'actorCharacterId', CHAT_WARDROBE_HISTORY_TOOL_NAME_COLUMN, 'isCurrent', 'createdAt',
+] as const;
+
+/** The one INSERT, positional in {@link CHAT_WARDROBE_HISTORY_COLUMNS} order. */
 export const CHAT_WARDROBE_HISTORY_INSERT_SQL = `
   INSERT INTO "chat_wardrobe_history"
-    ("id", "chatId", "characterId", "entryIndex", "slots", "slotsHash", "source", "actorCharacterId", "actorToolName", "isCurrent", "createdAt")
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (${CHAT_WARDROBE_HISTORY_COLUMNS.map((c) => `"${c}"`).join(', ')})
+  VALUES (${CHAT_WARDROBE_HISTORY_COLUMNS.map(() => '?').join(', ')})
 `;

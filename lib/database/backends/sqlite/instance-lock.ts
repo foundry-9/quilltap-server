@@ -214,8 +214,9 @@ function isRecordWeWrote(content: LockFileContent): boolean {
 }
 
 /**
- * Register the callback that closes database connections when the lock is
- * lost. The SQLite backend registers the process teardown
+ * Register the callback that closes database connections and exits when the
+ * lock is lost. Start-up (`lib/startup/startup-teardown.ts`) and then the
+ * SQLite backend register the process lifecycle's `tearDownAndExit`
  * (`lib/process-lifecycle.ts`), which owns the shutdown order: the databases
  * close in their one order, then the lock is released. It registers inward
  * rather than being required outward — a dynamic `require('./client')` here
@@ -292,9 +293,10 @@ function noteHeartbeatWriteSucceeded(lockPath: string): void {
 /**
  * Close databases and exit after losing the lock.
  *
- * Delegates to the handler the SQLite backend registered with us (the process
- * teardown); without one we still exit rather than keep writing to a database
- * another process owns.
+ * Delegates to the handler registered with us — the process lifecycle's
+ * tear-down-and-exit, which closes the databases (or start-up's migration
+ * connection) and exits. Only when there is none, or it throws, do we exit
+ * here, rather than keep writing to a database another process owns.
  */
 function shutdownAfterLockLoss(): void {
   // Short delay so the log entry above reaches disk before we exit.
@@ -302,7 +304,9 @@ function shutdownAfterLockLoss(): void {
     const handler = globalThis.__quilltapInstanceLockShutdownHandler;
     if (handler) {
       try {
+        moduleLogger.debug('Handing the lock-loss exit to the registered shutdown handler');
         handler();
+        return;
       } catch (closeErr) {
         moduleLogger.error('Error closing database during lock-loss shutdown', {
           error: closeErr instanceof Error ? closeErr.message : String(closeErr),
@@ -460,7 +464,7 @@ const MAX_HISTORY_ENTRIES = 50;
  * (`Number(process.env.PORT ?? 3000)`). Undefined when `PORT` is set to
  * something that is not a valid port, rather than recording a wrong one.
  */
-export function resolveListeningPort(): number | undefined {
+function resolveListeningPort(): number | undefined {
   const raw = process.env.PORT;
   if (raw === undefined || raw === '') return 3000;
   const n = Number(raw);
@@ -871,9 +875,11 @@ function claimCorruptLock(lockPath: string, reason: string): void {
  * exclusive-create fallback on a filesystem without hard links, and any older
  * build of the CLI. Both leave the file empty for an instant, and a server
  * starting in that instant would claim a lock its writer is about to fill in.
- * Nothing restarts within this long of losing power.
+ * Nothing restarts within this long of losing power. Start-up waits a little
+ * longer than this on such a file before it reports one
+ * (`INCOMPLETE_LOCK_WAIT_MS`, `lib/startup/instance-lock-conflict.ts`).
  */
-const CORRUPT_LOCK_SETTLE_MS = 5_000;
+export const CORRUPT_LOCK_SETTLE_MS = 5_000;
 
 /** True when a corrupt lock file was written too recently to call abandoned. */
 function corruptLockMayStillBeWritten(lockPath: string): boolean {

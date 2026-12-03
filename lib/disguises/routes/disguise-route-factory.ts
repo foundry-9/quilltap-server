@@ -9,15 +9,15 @@
  *
  * Collection: `GET` lists the shelf's disguises (`?includeArchived`),
  * `?action=folders`; the character collection with `reach: true` in its
- * config also answers `GET ?reach=true&projectId=&chatId=` with the wearer's
- * pool (`loadDisguisePool`; a chat's project when only the chat is named).
+ * config also answers `GET ?action=reach&projectId=&chatId=` with the
+ * wearer's pool (`loadDisguisePool`; a chat's project when only the chat is named).
  * `POST` creates; `?action=duplicate`, `copy-from-character`,
  * `create-folder`, `rename-folder`, `delete-folder`, `move-items`,
  * `copy-items`.
  *
  * Item: `GET` one disguise; `PUT` an edit (`archived` archives, `imageFileId`
- * picks the current portrait); `DELETE` (portraits and the deletion hooks go
- * with it).
+ * picks the current portrait); `DELETE` (portraits and held mail go with
+ * it).
  *
  * The config shape, labels, resolver, read probe, `?action=folders`, the
  * folder write actions and the error mapping are the shared item-route
@@ -60,21 +60,16 @@ import { assertDisguiseImageChoice } from '@/lib/disguises/item-images';
 import { resolveDisguiseLocation, type DisguiseLocation } from '@/lib/disguises/location';
 import { loadDisguisePool, withOrigin } from '@/lib/disguises/pool';
 import { DISGUISE_ITEM_ERRORS } from '@/lib/disguises/routes/responses';
-import { registerDisguiseDeletionHook } from '@/lib/disguises/item-mutations';
-import { deleteHeldMailForDisguises, discardHeldMail, findHeldMail } from '@/lib/post-office/held-mail';
+import { discardHeldMail, findHeldMail } from '@/lib/post-office/held-mail';
 import { z } from 'zod';
 
 const discardHeldMailSchema = z.object({ ids: z.union([z.literal('all'), z.array(z.string().min(1)).max(500)]) }).strict();
-
-// Deleting a disguise deletes the letters held for it (D70). Registered where
-// the deleting routes live, so it is in place before any delete runs.
-registerDisguiseDeletionHook(deleteHeldMailForDisguises);
 
 type Params = Record<string, string>;
 
 /** A Disguise route file's config: the shared item-route shape, plus the pool query on a character's collection. */
 export type DisguiseRouteConfig<P extends Params> = ItemRouteConfig<P, DisguiseScope> & {
-  /** Answer `GET ?reach=true` with the wearer's pool. The character collection only. */
+  /** Answer `GET ?action=reach` with the wearer's pool. The character collection only. */
   reach?: boolean;
 };
 
@@ -100,15 +95,14 @@ export function createDisguiseCollectionHandlers<P extends Params>(config: Disgu
   const preamble = itemRoutePreamble(DISGUISE_ROUTE_KIND, config);
   const { labels, resolveLocation, probe, withErrors, folderActions } = preamble;
 
-  /** `GET ?reach=true&projectId=&chatId=`: what this character can be given. */
+  /** `GET ?action=reach&projectId=&chatId=`: what this character can be given. */
   async function handleReach(req: NextRequest, ctx: RequestContext, params: P) {
     const url = new URL(req.url);
     const parsed = disguiseReachQuerySchema.safeParse({
-      reach: url.searchParams.get('reach') ?? undefined,
       projectId: url.searchParams.get('projectId') || undefined,
       chatId: url.searchParams.get('chatId') || undefined,
     });
-    if (!parsed.success) return badRequest('reach takes `true`, and optionally a projectId and a chatId');
+    if (!parsed.success) return badRequest('reach takes an optional projectId and chatId, each a UUID');
     const characterId = config.paramsToId(params);
     if (!characterId) return notFound(labels.owner);
     const character = await ctx.repos.characters.findByIdRaw(characterId);
@@ -133,7 +127,6 @@ export function createDisguiseCollectionHandlers<P extends Params>(config: Disgu
   }
 
   async function handleList(req: NextRequest, ctx: RequestContext, params: P) {
-    if (config.reach && new URL(req.url).searchParams.has('reach')) return handleReach(req, ctx, params);
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     const location = probed.location;
@@ -222,7 +215,10 @@ export function createDisguiseCollectionHandlers<P extends Params>(config: Disgu
   }
 
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({ folders: preamble.getFolders, ...config.extraGetActions }, handleList),
+    withActionDispatch<P>(
+      { folders: preamble.getFolders, ...(config.reach && { reach: handleReach }), ...config.extraGetActions },
+      handleList,
+    ),
   );
 
   const POST = createContextParamsHandler<P>(

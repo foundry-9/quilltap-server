@@ -13,8 +13,17 @@
  *     lock first and stops, server up, with the conflict recorded.
  */
 
-import { reportInstanceLockConflict, claimInstanceLockForStartup } from '@/lib/startup/instance-lock-conflict';
-import { acquireInstanceLock, InstanceLockError } from '@/lib/database/backends/sqlite/instance-lock';
+import {
+  acquireInstanceLockOrReport,
+  claimInstanceLockForStartup,
+  INCOMPLETE_LOCK_WAIT_MS,
+  reportInstanceLockConflict,
+} from '@/lib/startup/instance-lock-conflict';
+import {
+  acquireInstanceLock,
+  CORRUPT_LOCK_SETTLE_MS,
+  InstanceLockError,
+} from '@/lib/database/backends/sqlite/instance-lock';
 import { startupState } from '@/lib/startup/startup-state';
 import { getInstanceLockPath } from '@/lib/paths';
 
@@ -34,7 +43,7 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => {
       this.name = 'InstanceLockError';
     }
   }
-  return { acquireInstanceLock: jest.fn(), InstanceLockError: MockInstanceLockError };
+  return { acquireInstanceLock: jest.fn(), InstanceLockError: MockInstanceLockError, CORRUPT_LOCK_SETTLE_MS: 5_000 };
 });
 jest.mock('@/lib/paths', () => ({ getInstanceLockPath: jest.fn(() => '/data/quilltap.lock') }));
 // jest.setup.ts stubs startup-state globally; these tests read the real one.
@@ -119,7 +128,45 @@ describe('reportInstanceLockConflict', () => {
   });
 });
 
+describe('acquireInstanceLockOrReport', () => {
+  it('takes the lock', () => {
+    acquireInstanceLockOrReport(LOCK_PATH, 'open the database');
+
+    expect(acquireInstanceLock).toHaveBeenCalledWith(LOCK_PATH);
+    expect(startupState.getInstanceLockConflict()).toBeNull();
+  });
+
+  it('reports a refusal for the lock-conflict screen and rethrows it', () => {
+    const error = refusal('held', 'Another Quilltap instance is already using this database.');
+    jest.mocked(acquireInstanceLock).mockImplementationOnce(() => {
+      throw error;
+    });
+
+    expect(() => acquireInstanceLockOrReport(LOCK_PATH, 'run migrations')).toThrow(error);
+
+    expect(startupState.getInstanceLockConflict()).toMatchObject({ kind: 'held', pid: 4242 });
+    expect(mockLog.error).toHaveBeenCalledWith(
+      'Cannot run migrations: another instance holds the database lock',
+      expect.objectContaining({ conflictPid: 4242 }),
+    );
+  });
+
+  it('rethrows any other failure without reporting a conflict', () => {
+    jest.mocked(acquireInstanceLock).mockImplementationOnce(() => {
+      throw new Error('EROFS: read-only file system');
+    });
+
+    expect(() => acquireInstanceLockOrReport(LOCK_PATH, 'open the database')).toThrow('EROFS');
+    expect(startupState.getInstanceLockConflict()).toBeNull();
+    expect(mockLog.error).not.toHaveBeenCalled();
+  });
+});
+
 describe('claimInstanceLockForStartup', () => {
+  it('waits on a half-written lock file longer than the lock’s settle window', () => {
+    expect(INCOMPLETE_LOCK_WAIT_MS).toBeGreaterThan(CORRUPT_LOCK_SETTLE_MS);
+  });
+
   it('takes the lock and says so', async () => {
     await expect(claimInstanceLockForStartup()).resolves.toBe(true);
 

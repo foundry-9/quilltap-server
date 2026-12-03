@@ -329,7 +329,7 @@ export function ensureLinkNocaseUniqueIndex(db: RawDb): void {
   );
 }
 
-export const LINK_GROUP_INDEX = 'idx_doc_mount_file_links_linkGroupId';
+const LINK_GROUP_INDEX = 'idx_doc_mount_file_links_linkGroupId';
 
 /**
  * Ensure `doc_mount_file_links.linkGroupId` (deliberate hard-link groups)

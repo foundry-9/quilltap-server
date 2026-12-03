@@ -29,8 +29,8 @@ import { CONSOLE_ATTACHMENT_FOLDERS } from '@/lib/console-engine/attachments'
 import { buildCalliopeSystemPrompt } from '@/lib/calliope/system-prompt-builder'
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { readDraft } from '@/lib/themes/drafts'
-import { consoleProfileRefusal, resolveConsoleConnectionProfile, runConsoleTurn, type ConsoleSendOptions } from '@/lib/services/console-engine/engine'
-import { findToolEnabledProfile } from '@/lib/services/console-engine/tool-profile'
+import { resolveConsoleConnectionProfile, runConsoleTurn, type ConsoleSendOptions } from '@/lib/services/console-engine/engine'
+import { findToolEnabledProfileOrDefault, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from '@/lib/services/console-engine/persona'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
 
@@ -55,7 +55,7 @@ async function settingProfile(repos: ConsoleRepos, userId: string): Promise<Conn
     if (!connectionProfileId) return null
     const profile = await repos.connections.findById(connectionProfileId)
     if (profile && profile.userId === userId) {
-      if (profile.allowToolUse !== false) return profile
+      if (profileAllowsTools(profile)) return profile
       logger.warn('Calliope\'s configured profile has tool use switched off; falling back to the default', { connectionProfileId })
       return null
     }
@@ -107,9 +107,7 @@ export const CALLIOPE_PERSONA: ConsolePersona<ConsoleTurnPlanBase> = {
   requiresTools: true,
   // With no tool-enabled profile at all the default is returned, to be refused.
   defaultConnectionProfile: async (repos, userId) =>
-    (await settingProfile(repos, userId)) ??
-    (await findToolEnabledProfile(repos, userId)) ??
-    repos.connections.findDefault(userId),
+    (await settingProfile(repos, userId)) ?? findToolEnabledProfileOrDefault(repos, userId),
   maxAgentTurns: resolveCalliopeMaxAgentTurns,
   planTurn: (chat) => {
     logger.debug('Calliope turn plan', { chatId: chat.id, draftId: chat.themeDraftId ?? null })
@@ -149,11 +147,6 @@ export const CALLIOPE_PERSONA: ConsolePersona<ConsoleTurnPlanBase> = {
       ? 'My reply came back empty — most likely it ran past the model\'s output allowance before I could set it down. Ask again for less at once, or raise the max tokens on the connection profile I am using.'
       : `I ran through my ${maxAgentTurns} turns before I could finish. Ask again, perhaps for less at once, or raise my turn budget in the settings.`,
   finishAnswer: ({ text }) => ({ content: text }),
-}
-
-/** Why Calliope will not run on a profile, or null when she will. */
-export function calliopeProfileRefusal(connectionProfile: Pick<ConnectionProfile, 'allowToolUse'>): string | null {
-  return consoleProfileRefusal(CALLIOPE_PERSONA, connectionProfile)
 }
 
 /** The model a Calliope conversation talks to: pinned, else her setting, else the default. */

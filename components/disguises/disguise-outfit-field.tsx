@@ -18,9 +18,7 @@ import { useId, useMemo, useState } from 'react'
 import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import { useWardrobeTier, type TierItem } from '@/lib/hooks/use-wardrobe-tier'
 import { compareTitles } from '@/lib/utils/title-sort'
-
-/** The most pieces one disguise's outfit may name (the schema's cap). */
-export const DISGUISE_OUTFIT_MAX = 50
+import { DISGUISE_OUTFIT_MAX, DISGUISE_OUTFIT_REF_MAX } from '@/lib/schemas/disguise.types'
 
 export interface DisguiseOutfitFieldProps {
   /** The shelf the disguise hangs on; its wardrobe is offered beside General's. */
@@ -69,7 +67,7 @@ export function DisguiseOutfitField({ container, value, onChange, disabled = fal
 
   return (
     <div className="space-y-1">
-      <span id={`${fieldId}-label`} className="text-sm qt-text block">Outfit (optional)</span>
+      <span id={`${fieldId}-label`} className="qt-label">Outfit (optional)</span>
       <p className="qt-text-xs qt-text-secondary">
         Pieces from the wardrobe that go on with the disguise and come off with it. Each is looked for in the
         wearer&rsquo;s own reach when the disguise is put on; one that cannot be found is quietly left on the hanger.
@@ -98,7 +96,7 @@ export function DisguiseOutfitField({ container, value, onChange, disabled = fal
       )}
       <div className="flex flex-wrap items-center gap-2">
         <select
-          className="qt-select qt-select-sm flex-1 min-w-[10rem]"
+          className="qt-select qt-select-sm qt-disguise-outfit-control"
           aria-label="Add a piece from the wardrobe"
           value=""
           disabled={disabled || full}
@@ -124,11 +122,11 @@ export function DisguiseOutfitField({ container, value, onChange, disabled = fal
         </select>
         <input
           type="text"
-          className="qt-input qt-input-sm flex-1 min-w-[10rem]"
+          className="qt-input qt-input-sm qt-disguise-outfit-control"
           aria-label="Or type a piece's title"
           placeholder="Or type a title — Evening dress"
           value={typed}
-          maxLength={200}
+          maxLength={DISGUISE_OUTFIT_REF_MAX}
           disabled={disabled || full}
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => {

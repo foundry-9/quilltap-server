@@ -21,6 +21,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getModelClass } from '@/lib/llm/model-classes'
 import { providerCanTransportImages } from '@/lib/llm/image-transport'
+import { profileAllowsTools } from '@/lib/llm/profile-tools'
 import { acceptsApiKey, requiresApiKey } from '@/lib/plugins/provider-validation'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { FallbackContext } from './types'
@@ -123,7 +124,7 @@ export function pickTierCandidate(
     // Tools are the profile's own master override. Native function-calling
     // support is NOT required — a model without it is served by the
     // pseudo-tool formats, which is what `pseudoToolMode: 'auto'` resolves to.
-    if (context.needsTools && candidate.allowToolUse === false) {
+    if (context.needsTools && !profileAllowsTools(candidate)) {
       return note('tool use disabled on the profile')
     }
 

@@ -8,9 +8,12 @@
     "The CLI cannot import the server module, so this file is what keeps the two from drifting.",
     "Change a rule on one side and its suite fails here until the other side and this table follow.",
     "",
-    "Each row is: the lock record on disk, whether its PID is alive on the asking machine, whether",
-    "that process looks like Node/Quilltap, and the time of asking. 'hostname' below is the name the",
-    "asking machine reports for itself; a row is 'same hostname' when lock.hostname equals it.",
+    "Each row is: the lock record on disk, the PID of the process asking (askerPid), whether the lock's",
+    "PID is alive on the asking machine, whether that process looks like Node/Quilltap, and the time of",
+    "asking. 'hostname' below is the name the asking machine reports for itself; a row is 'same",
+    "hostname' when lock.hostname equals it. A lock PID equal to askerPid is never a live holder (the",
+    "probe would only find the asker). No row puts the asker's own PID under the same hostname: the",
+    "server calls that re-entrant, a verdict outside this table's vocabulary.",
     "",
     "Verdicts are in the CLI's vocabulary: active | suspect | stale. The server has two answers,",
     "held | stale; 'active' and 'suspect' both mean held ('suspect' is only the CLI's label for a live",
@@ -29,6 +32,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": true,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -37,6 +41,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:00:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": true,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -45,6 +50,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "electron", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": true,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -53,6 +59,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "suspect"
     },
@@ -61,6 +68,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T08:00:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -69,6 +77,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -77,6 +86,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -85,6 +95,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.001Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "suspect"
     },
@@ -93,6 +104,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -101,6 +113,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:00:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -109,6 +122,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -117,6 +131,7 @@
       "lock": { "pid": 4242, "hostname": "this-mac.local", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T12:02:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -125,6 +140,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": true,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -133,6 +149,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:54:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": true,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -141,6 +158,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": true,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -149,6 +167,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "electron", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": true,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -157,6 +176,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -165,6 +185,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "electron", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -173,6 +194,7 @@
       "lock": { "pid": 27, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -181,6 +203,7 @@
       "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -189,6 +212,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -197,6 +221,7 @@
       "lock": { "pid": 27, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -205,6 +230,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -213,6 +239,7 @@
       "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
       "pidAlive": true,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -221,6 +248,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -229,6 +257,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:55:00.001Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     },
@@ -237,6 +266,7 @@
       "lock": { "pid": 4242, "hostname": "Mac", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "not-a-date", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "stale"
     },
@@ -245,6 +275,25 @@
       "lock": { "pid": 4242, "hostname": "other-machine", "environment": "local", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T12:02:00.000Z", "history": [] },
       "pidAlive": false,
       "looksLikeNode": false,
+      "askerPid": 990001,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "active"
+    },
+    {
+      "name": "different hostname, the lock's PID is the asker's own PID number, old heartbeat (a container server that crashed as PID 1, read by a CLI that is PID 1 in its own container)",
+      "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:50:00.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 1,
+      "now": "2026-06-01T12:00:00.000Z",
+      "expected": "stale"
+    },
+    {
+      "name": "different hostname, the lock's PID is the asker's own PID number, fresh heartbeat (the heartbeat decides)",
+      "lock": { "pid": 1, "hostname": "2656f2de3f8a", "environment": "docker", "startedAt": "2026-06-01T09:00:00.000Z", "lastHeartbeat": "2026-06-01T11:59:30.000Z", "history": [] },
+      "pidAlive": true,
+      "looksLikeNode": true,
+      "askerPid": 1,
       "now": "2026-06-01T12:00:00.000Z",
       "expected": "active"
     }

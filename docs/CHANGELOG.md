@@ -4,6 +4,83 @@
 
 ### 4.16-dev
 
+#### Refactor: disguises, providers, background jobs, document stores
+
+A refactor pass over everything changed since 4.15.0, with the bugs found on the way fixed. Deferred findings are filed as issues #421 to #432.
+
+**Disguises**
+
+- **Refresh from the File now finds the disguise by its id.** It looked the file up by the path it had when the disguise went on, so a rename, a move into a folder, a folder rename or a move to another shelf made Refresh answer "No disguise at that address." It now looks in the wearer's reach by id (the original shelf first) and falls back to the old path only when the id is out of reach. A different disguise later saved at the old path is no longer taken.
+- **A refresh that becomes a rename keeps everyone who was in on the disguise in on it.** It used to open a new wearing nobody knew about. Nobody gets a second note or a second memory.
+- **Change keeps who was in on it.** In **A Change of Face**, the characters already in on the old disguise showed as ticked but were not sent, so the new disguise was a stranger to them. They now stay ticked and are sent, and can be unticked.
+- **A line keeps the name it was spoken under in every transcript handed to a background model.** Chat titles, scene state, story backgrounds, image appearance, recall keywords and the referent ledger labeled every line by the seat's name now. `ChatMessage` and `RecentSpokenLine` now carry `createdAt`.
+- **Memory extraction names a turn's speakers by the face each seat wore when the turn was spoken.** A turn extracted after a disguise came off (or regenerated later) was stored under the wearer's real name for a character who had only met the disguise. The outward cast takes `{ at }`; `ExtractionContext.castFor` and `transcriptFor` use it.
+- **After a disguise comes off, the scene state shows the real character on the next turn.** The stored entry kept the disguise's name and appearance until the tracker ran again.
+- **A new chat is titled by the disguise's name** when a seat arrives in one or carries one over from a continuation, unless a title was supplied.
+- **A disguised character alone in a chat is now told of its disguise.** The section was built only for chats with more than one seat.
+- **The Host's arrival card fills `{{user}}`** when another seat changes face. The name was resolved from a cast holding only the wearer.
+- **`{{user}}` binds the persona seat that is present.** A persona seat that had left the chat, earlier in seat order, used to win.
+- A disguised seat's chip in the chat header no longer shows the wearer's title.
+- **API:** `GET /api/v1/characters/[id]/disguises?reach=true` is now `?action=reach`.
+- Deleting a disguise deletes its held mail directly; the one-hook registry that a route module filled at load is gone.
+- `lib/disguises/wear.ts` is split along its seams (`wear-room.ts`, `wear-wardrobe.ts`, `wear-effects.ts`) and has tests for the first time. `resolveDisguiseInReach` and `disguiseLedgerRow` replace the copies in `wear.ts` and `arrival.ts`.
+- **One door, fewer copies.** `loadOutwardCast` takes `charactersOnly`, and the fourteen hand-built `buildOutwardCast(…, { ledger })` calls use it; a grep-test now fails on a cast built outside the door. `seatIdForCharacter` and `nameOfSeatNow` (`lib/chat/speaker-names.ts`) replace nine hand-rolled "this character's seat and its name" lookups that used five different rules. `loadUserBinding` is the one `{{user}}` resolver. Compose Mail addresses a disguise through `lib/post-office/address.ts`. A seat's title is part of its outward face.
+- Help: `disguises.md`.
+
+**Front end**
+
+- **Custom pronouns can be chosen while a preset is selected.** The select snapped back to the preset. The fields open filled in from the preset.
+- The participant card's talkativeness slider follows a change made elsewhere.
+- **Arrives as** options are native radio buttons, so arrow keys work.
+- New `qt-*` classes replace Tailwind strings: `qt-choice-label`, `qt-item-row`, `qt-toolbar-button`, `qt-participant-card-prompt-row`, `qt-disguise-name`, `qt-disguise-dialog-status`, `qt-disguise-outfit-control`. The Disguises tab has its own theme hook, `qt-disguises-tab`.
+- Shared pieces: `NamedItemRow` and one item thumbnail (Atlas and Disguises rows), `DisguisePortrait` for the "no portrait yet" placeholders, `useWearDisguise`, `useConnectionProfiles({ toolsOnly })`, `profileCanSearchWeb`, `canManageInTier`, `describeItemRefusal`.
+
+**Providers and consoles**
+
+- **llama.cpp and Ollama: Stop now stops the server generating.** Leaving a stream early released the reader but left the connection open, so the server kept generating and held its slot. Plugins 1.2.1 and 1.0.65.
+- **OpenAI and NanoGPT moderation, and their key checks, give up after 15 seconds.** They had no timeout, and image generation waits on moderation. Plugins 1.0.83 and 1.2.28.
+- llama.cpp: one request helper (`llamaCppRequest`) replaces five copies. A dropped connection during the connection check now names the server address.
+- **Ollama prices and capabilities come from the plugin's catalog.** The hard-coded Ollama branch in `pricing-fetcher.ts` had no timeout and guessed vision from the model name. Catalog reads go through one cached reader with a timeout (`readProviderModelCatalog`), and one provider's failed catalog no longer shortens every other provider's cache.
+- **`POST /api/v1/models`** rejects unknown body fields, accepts a lower-case provider name, and its missing-key message no longer reads "API key not found not found". `GET /api/v1/embedding-profiles?action=fetch-models` answers 400 when the provider requires an API key and none is named. One resolver, `resolveProviderTarget`, serves both.
+- The tool-use rule has one statement, `profileAllowsTools` (`lib/llm/profile-tools.ts`), used by the consoles, `buildTools`, the fallback tier picker, the wardrobe design route and the help chat list. `resolveConsolePinnedProfile` replaces four copies in the Brahma and Calliope routes. The Atlas lore wizard's refusal uses the Console's sentence.
+- Native web search is decided by `nativeWebSearchSupported`; web reach by `resolveProfileWebReach`. `local-providers.ts` no longer restates the default addresses the manifests declare.
+
+**Background jobs**
+
+- **A crashed background worker no longer stalls the queue.** The jobs it was running stayed marked in flight, were excluded from the stuck sweep, and kept their claim slots; with four in flight nothing was claimed again until a restart. They are now failed through the ordinary retry path.
+- **Stop Queue lets running tasks finish.** It killed the worker at once, and the worker restarted five seconds later as a crash; five stops in a minute left the queue unable to start. A stop now drains for up to four seconds, retries what did not finish, and lasts until the queue is started again.
+- **Start Queue works after a stop.** It answered 500 ("ensureProcessorRunning is not a function"): `startProcessor` loaded the host module with a call-time `require`, which hands back a promise in the server bundle. It is a static import now. Found in the live test on V4test.
+- **A transient network or stream error inside a task no longer restarts the worker.** The worker uses the server's own rule for which errors to survive.
+- **Turning on the Concierge's summary classification starts the sweep without a restart.** The ten-minute sweep was started only if the setting was on at boot.
+- The four schedulers share `createIntervalScheduler` (process-singleton state, no overlapping runs, stopped at shutdown). Post-commit hooks are part of the shutdown drain.
+- Removed: the worker's two-second status message, which nothing read.
+- Help: `system-tasks-queue.md`.
+
+**Start-up, shutdown and the instance lock**
+
+- **Stopping Quilltap during start-up releases the instance lock.** A stop signal during a long migration exited with the lock file in place.
+- **CLI: a lock whose PID equals the CLI's own PID is no longer read as held.** `db --write`, `--lock-status` and `--lock-clean` refused a stale lock left by a container server that ran as PID 1 when the CLI was also PID 1. The server already decided this case by the heartbeat.
+- `tearDownAndExit` is the one exit without a drain; the watchers stop as a shutdown drain instead of their own signal listeners; `acquireInstanceLockOrReport` replaces two copies.
+
+**Database**
+
+- **The main database handle is closed when set-up fails after opening it** (a wrong key, a busy file). Each retry leaked a handle.
+- The main and job-child connections open through `prepareConnection`, like the other databases.
+- New migration `add-chat-disguise-timeline-character-index-v1`: an index for the disguise ledger's reads and deletes by character.
+- Repositories: delegating `create` / `update` / `delete` overrides removed, `sqlInList` in place of hand-built `IN` lists and batch loops, one `upsertLedgerRows` for the four ledgers, and fifteen redundant entries dropped from `METHOD_OVERRIDES` (a guard test now fails on one).
+
+**Document stores**
+
+- **Moving a folder into `Disguises/` closes its files to characters and to embedding, and moving one out re-opens them.** Folder moves rewrote the links without re-deriving the access settings.
+- **Brahma's `search_scriptorium` no longer returns documents from archived characters' vaults.**
+- **`doc_move_file` and a Document Mode rename keep the file's caption, hard links and embeddings in a folder-backed store.** The file was indexed again as new, and search showed both paths for a while.
+- **`doc_move_folder`, `doc_delete_folder` and `doc_create_folder` keep the index in step in a folder-backed store.** They went to the disk directly.
+- **A write, move or folder create into a folder-backed store whose folder is missing is refused** by the document tools and Document Mode, as the store browser already did. It used to create the folders on the boot disk.
+- **`PATCH …/files/<path>` with a rename and a caption no longer renames and then answers 400.**
+- **`DELETE …/blobs/<path>`** removes a folder-store file's index entry at once and refreshes open browsers. `/blobs/<path>` and `?action=unlink-file` accept paths such as `/notes/a.md`.
+- Reindex and embed with a folder `path` match without regard to ASCII case.
+- Extracted image text is chunked under the per-path lock in one step.
+
 #### Calliope requires a tool-enabled profile
 
 - **Calliope no longer runs on a connection profile with Allow tool use off.** She reads the draft and proposes only through her `theme_*` tools. Her persona sets `requiresTools`, so `POST /api/v1/calliope` and `?action=set-model` answer 400 for such a profile and a turn on one ends with an error naming the cause.

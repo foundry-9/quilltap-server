@@ -255,8 +255,12 @@ export class OllamaProvider implements TextProvider {
       // Model load and prompt eval both land inside this window, which is why
       // the budget is the profile's to set: a large model on a long context can
       // sit silent for minutes before the first token without being stuck.
+      // The controller of the request whose body is read below, kept so the
+      // stream can hang up if it is left early.
+      let streamController = new AbortController();
       const openStream = async (): Promise<Response> => {
         const controller = new AbortController();
+        streamController = controller;
         const firstByteTimer = setTimeout(
           () => controller.abort(),
           resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params))
@@ -309,6 +313,11 @@ export class OllamaProvider implements TextProvider {
       // tail here until its terminating newline arrives instead of splitting
       // each read in isolation (which silently dropped the straddling object).
       let buffer = '';
+      // False until Ollama says it is done (or the body ends). Anything else
+      // that leaves the loop — the consumer's `return()` on Stop or a stall, a
+      // thrown error — must hang up, or Ollama keeps generating into a socket
+      // nobody reads and holds the model while it does.
+      let streamEnded = false;
 
       try {
         while (true) {
@@ -388,6 +397,7 @@ export class OllamaProvider implements TextProvider {
 
               // Final chunk
               if (data.done) {
+                streamEnded = true;
                 // Release anything the think parser held back (a trailing
                 // partial tag, or an unterminated think block's reasoning).
                 const tail = thinkParser.flush();
@@ -477,9 +487,24 @@ export class OllamaProvider implements TextProvider {
               }
             }
           }
-          if (done) break;
+          if (done) {
+            streamEnded = true;
+            break;
+          }
         }
       } finally {
+        if (!streamEnded) {
+          logger.debug('Ollama stream left before it ended; cancelling the request', {
+            context: 'OllamaProvider.streamMessage',
+            model: lastModel,
+          });
+          streamController.abort();
+          try {
+            await reader.cancel();
+          } catch {
+            // Already closed or aborted; either way the socket is gone.
+          }
+        }
         reader.releaseLock();
       }
     } catch (error) {

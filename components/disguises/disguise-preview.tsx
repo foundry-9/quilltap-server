@@ -20,18 +20,31 @@ export function disguisePortraitUrl(imageFileId: string | null | undefined): str
   return imageFileId ? wardrobeImageThumbnailUrl(imageFileId) : null
 }
 
-/** A portrait, or the mask placeholder when there is none. */
-export function DisguisePortrait({ url, size, name }: { url: string | null | undefined; size: number; name: string }) {
+export interface DisguisePortraitProps {
+  url: string | null | undefined
+  /** Width in pixels (and height, unless `height` is given). */
+  size: number
+  height?: number
+  name: string
+  /** The placeholder's test id. */
+  testId?: string
+}
+
+/**
+ * A portrait, or the mask placeholder when there is none. The mask scales with
+ * the box (`.qt-disguise-placeholder`), so every size draws it one way.
+ */
+export function DisguisePortrait({ url, size, height = size, name, testId = 'disguise-placeholder' }: Readonly<DisguisePortraitProps>) {
   if (url) {
     return (
       <img
         src={url}
         alt={`Portrait of ${name}`}
         width={size}
-        height={size}
+        height={height}
         loading="lazy"
         className="qt-disguise-portrait"
-        style={{ width: size, height: size }}
+        style={{ width: size, height }}
       />
     )
   }
@@ -40,10 +53,10 @@ export function DisguisePortrait({ url, size, name }: { url: string | null | und
       role="img"
       aria-label={`${name}: no portrait yet`}
       className="qt-disguise-placeholder"
-      style={{ width: size, height: size }}
-      data-testid="disguise-placeholder"
+      style={{ width: size, height }}
+      data-testid={testId}
     >
-      <Icon name="mask" className="w-1/2 h-1/2" />
+      <Icon name="mask" />
     </span>
   )
 }
@@ -83,7 +96,7 @@ export function DisguisePreview({ disguise, heldLetters = null, impostorOf = [],
       <div className="qt-disguise-preview-head">
         <DisguisePortrait url={disguisePortraitUrl(disguise.imageFileId)} size={72} name={disguise.name} />
         <div className="min-w-0">
-          <div className="font-semibold qt-text-primary">{disguise.name}</div>
+          <div className="qt-disguise-name">{disguise.name}</div>
           {disguise.aliases.length > 0 && (
             <div className="qt-disguise-preview-facts">Also known as {disguise.aliases.join(', ')}</div>
           )}

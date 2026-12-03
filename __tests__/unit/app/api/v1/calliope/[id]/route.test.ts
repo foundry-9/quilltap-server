@@ -30,8 +30,7 @@ jest.mock('@/lib/console-engine/attachments', () => ({
 
 jest.mock('@/lib/services/calliope/persona', () => ({
   CALLIOPE_ATTACHMENT_FOLDER: 'Calliope',
-  calliopeProfileRefusal: jest.fn((profile: { allowToolUse?: boolean }) =>
-    profile.allowToolUse === false ? 'tool use switched off' : null),
+  CALLIOPE_PERSONA: { label: 'Calliope', requiresTools: true, defaultConnectionProfile: jest.fn(async () => null) },
 }))
 
 jest.mock('@/lib/calliope/proposals', () => ({

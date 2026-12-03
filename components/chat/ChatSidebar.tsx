@@ -22,6 +22,7 @@ import { Icon } from '@/components/ui/icon'
 import { ParticipantCard, type ParticipantData } from './ParticipantCard'
 import { useChatActions } from '@/components/providers/chat-context'
 import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
+import { DisguisePortrait } from '@/components/disguises/disguise-preview'
 import { CopyChatIdButton } from './CopyChatIdButton'
 import { ChatScenarioControl } from './ChatScenarioControl'
 import { ChatConceptsNamed } from './ChatConceptsNamed'
@@ -750,9 +751,7 @@ function CollapsedStrip({
             >
               <div className="relative">
                 {disguise && !disguise.portraitUrl ? (
-                  <span role="img" aria-label={`${name}: no portrait yet`} className="qt-disguise-placeholder" style={{ width: 40, height: 40 }}>
-                    <Icon name="mask" className="w-5 h-5" />
-                  </span>
+                  <DisguisePortrait url={null} size={40} name={name} />
                 ) : (
                   <Avatar
                     name={name}

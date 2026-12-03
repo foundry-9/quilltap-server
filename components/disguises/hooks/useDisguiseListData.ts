@@ -10,6 +10,7 @@
  */
 
 import { useCallback } from 'react'
+import { canManageInTier } from '@/components/item-browser/item-tier'
 import { useDisguiseList } from '@/lib/hooks/use-disguises'
 import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types'
 import type { DisguiseContainer } from '@/lib/disguises/container'
@@ -19,12 +20,7 @@ export function useDisguiseListData(container: DisguiseContainer | null, opts: {
 
   /** True when the disguise lives on the shelf being browsed. */
   const canManage = useCallback(
-    (disguise: DisguiseWithOrigin): boolean => {
-      if (!container) return false
-      if (!disguise.origin) return true
-      if (disguise.origin.scope !== container.scope) return false
-      return container.scope === 'general' || disguise.origin.id === container.id
-    },
+    (disguise: DisguiseWithOrigin): boolean => canManageInTier(container, disguise),
     [container],
   )
 

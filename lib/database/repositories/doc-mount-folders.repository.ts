@@ -12,7 +12,6 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { DocMountFolder, DocMountFolderSchema } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -93,25 +92,6 @@ export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<Doc
         error: err instanceof Error ? err.message : String(err),
       });
     }
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<DocMountFolder, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountFolder> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<DocMountFolder>): Promise<DocMountFolder | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

@@ -665,10 +665,14 @@ CREATE INDEX "idx_chat_disguise_timeline_at"
   ON "chat_disguise_timeline" ("chatId", "participantId", "effectiveAt");
 CREATE INDEX "idx_chat_disguise_timeline_disguise"
   ON "chat_disguise_timeline" ("disguiseId");
+CREATE INDEX "idx_chat_disguise_timeline_character"
+  ON "chat_disguise_timeline" ("characterId");
 ```
 
 The disguise ledger (added 4.16 by `add-chat-disguise-timeline-table-v1`, no
-seeding). Per seat per chat, the dated rows that put a disguise on, take it off,
+seeding; `add-chat-disguise-timeline-character-index-v1` adds the `characterId`
+index, which serves `deleteByCharacter` and `findDisguiseIdsWornBy`, to a table
+made before it joined the DDL). Per seat per chat, the dated rows that put a disguise on, take it off,
 refresh its snapshot or let more seats in on it. The only place a chat's
 disguise state exists: a seat's current state is its latest row, the past the
 rows before it. Append-only.

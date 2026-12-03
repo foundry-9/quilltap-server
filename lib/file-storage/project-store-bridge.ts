@@ -14,6 +14,8 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
+import { logger } from '@/lib/logger';
+import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
@@ -57,6 +59,12 @@ export async function getProjectDocumentStore(
     if (!chosen) return null;
     return { mountPointId: chosen.id, mountPointName: chosen.name };
   } catch (error) {
+    // A failed read is not "the project has no store": say so in the log, so
+    // the caller's "no linked database-backed document store" can be traced.
+    logger.warn('Failed to resolve the project\'s document store', {
+      projectId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return null;
   }
 }
@@ -91,7 +99,19 @@ export async function writeProjectFileToMountStore(
   }
 
   const safeName = sanitizeLeafName(input.filename);
-  const folderDir = normaliseFolderDir(input.folderPath);
+  // The folder is a store path (`normaliseRelativePath`: separators collapsed,
+  // traversal refused), and each of its names is made safe as a leaf is.
+  const folderDir = normaliseRelativePath(input.folderPath ?? '', { allowRoot: true })
+    .split('/')
+    .map(seg => seg.replace(UNSAFE_LEAF_CHARS, '_'))
+    .filter(seg => seg.length > 0)
+    .join('/');
+  logger.debug('Writing a project file into its store', {
+    projectId: input.projectId,
+    mountPointId: target.mountPointId,
+    folder: folderDir,
+    fileName: safeName,
+  });
 
   return writeStoreBlob({
     mountPointId: target.mountPointId,
@@ -104,19 +124,3 @@ export async function writeProjectFileToMountStore(
     indexText: true,
   });
 }
-
-// ============================================================================
-// Internal helpers
-// ============================================================================
-
-function normaliseFolderDir(folderPath?: string | null): string {
-  if (!folderPath) return '';
-  const trimmed = folderPath.replace(/^\/+|\/+$/g, '').replace(/\\+/g, '/');
-  if (!trimmed) return '';
-  const parts = trimmed
-    .split('/')
-    .map(seg => seg.replace(UNSAFE_LEAF_CHARS, '_'))
-    .filter(seg => seg.length > 0);
-  return parts.join('/');
-}
-

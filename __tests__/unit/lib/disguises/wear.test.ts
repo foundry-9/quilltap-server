@@ -1,0 +1,315 @@
+/**
+ * @jest-environment node
+ *
+ * Wearing a disguise (disguises spec, "Wearing"): a refresh finds the
+ * disguise by its id in the wearer's reach (so a rename or a move is
+ * followed), a refresh that becomes a rename keeps who is in on it, the
+ * stored path is only the fallback, and `{{user}}` on the Host's card is read
+ * from the whole room.
+ */
+
+import { refreshDisguise, putOnDisguise, WearRefusal } from '@/lib/disguises/wear'
+import { applyDisguiseSelections } from '@/lib/disguises/arrival'
+import { buildDisguiseLedger, disguiseLedgerRow, knownToOf, nextEntryIndex } from '@/lib/disguises/ledger'
+import { snapshotDisguise } from '@/lib/disguises/snapshot'
+import { getRepositories } from '@/lib/repositories/factory'
+import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
+import { lookupDisguiseRef } from '@/lib/disguises/location'
+import { loadDisguisePool } from '@/lib/disguises/pool'
+import { runSerialized } from '@/lib/mount-index/item-folder-ops'
+import { waitForEarlierTurns } from '@/lib/chat/turn-control'
+import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler'
+import {
+  buildDisguiseSwapContent,
+  postDisguiseNote,
+  postHostDisguiseAnnouncement,
+} from '@/lib/services/host-notifications/disguise-announcements'
+import { releaseHeldMail } from '@/lib/post-office/held-mail'
+import { admitRevealMemories } from '@/lib/disguises/reveal-memories'
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
+import type { DisguiseRecord } from '@/lib/schemas/disguise.types'
+
+jest.mock('@/lib/logger', () => {
+  const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
+  mock.child.mockReturnValue(mock)
+  return { logger: mock }
+})
+jest.mock('@/lib/disguises/ledger-loader', () => ({ loadDisguiseLedger: jest.fn() }))
+jest.mock('@/lib/disguises/location', () => ({ lookupDisguiseRef: jest.fn() }))
+jest.mock('@/lib/disguises/pool', () => ({ loadDisguisePool: jest.fn() }))
+jest.mock('@/lib/disguises/reveal-memories', () => ({ admitRevealMemories: jest.fn() }))
+jest.mock('@/lib/mount-index/item-folder-ops', () => ({ runSerialized: jest.fn() }))
+jest.mock('@/lib/chat/turn-control', () => ({ waitForEarlierTurns: jest.fn() }))
+jest.mock('@/lib/chat/chat-avatar', () => ({ setChatAvatar: jest.fn() }))
+jest.mock('@/lib/services/system-prompt-compiler/compiler', () => ({ compileAllIdentityStacks: jest.fn() }))
+jest.mock('@/lib/services/host-notifications/disguise-announcements', () => ({
+  buildDisguiseRevealContent: jest.fn(),
+  buildDisguiseSwapContent: jest.fn(),
+  buildLetInNote: jest.fn(),
+  buildWearerNote: jest.fn(),
+  postDisguiseNote: jest.fn(),
+  postHostDisguiseAnnouncement: jest.fn(),
+}))
+jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }))
+jest.mock('@/lib/wardrobe/fitting', () => ({ commitFitting: jest.fn(), composeFittingFromRefs: jest.fn() }))
+jest.mock('@/lib/wardrobe/outfit-change-effects', () => ({ notifyWardrobeChanged: jest.fn(), refreshAvatarForAppearance: jest.fn() }))
+jest.mock('@/lib/wardrobe/history/rollback', () => ({ rollbackWardrobe: jest.fn() }))
+jest.mock('@/lib/wardrobe/history/operator-provenance', () => ({ operatorWardrobeProvenance: jest.fn() }))
+jest.mock('@/lib/post-office/held-mail', () => ({ releaseHeldMail: jest.fn() }))
+jest.mock('@/lib/chat/opening/arrival', () => ({ announceOpeningOutfit: jest.fn() }))
+jest.mock('@/lib/mount-index/reach', () => ({ resolveProjectMountPointIds: jest.fn() }))
+
+const CHAT = 'a0000000-0000-4000-8000-000000000001'
+const ORLOV = 'd0000000-0000-4000-8000-000000000001'
+const STRANGER = 'd0000000-0000-4000-8000-000000000002'
+const GENERAL = 'mp-general'
+
+const characters = {
+  'c-ai': { id: 'c-ai', name: 'Agatha', aliases: [], userId: 'user-1' },
+  'c-b': { id: 'c-b', name: 'Bertie', aliases: [], userId: 'user-1' },
+  'c-op': { id: 'c-op', name: 'Olive', aliases: [], userId: 'user-1' },
+} as Record<string, Record<string, unknown>>
+
+const seat = (id: string, characterId: string, controlledBy: 'llm' | 'user') => ({
+  id,
+  type: 'CHARACTER',
+  characterId,
+  controlledBy,
+  status: 'active',
+  displayOrder: Object.keys(characters).indexOf(characterId),
+})
+
+const chat = {
+  id: CHAT,
+  userId: 'user-1',
+  projectId: null,
+  chatType: 'salon',
+  participants: [seat('p-ai', 'c-ai', 'llm'), seat('p-b', 'c-b', 'llm'), seat('p-op', 'c-op', 'user')],
+}
+
+const record = (id: string, name: string, extra: Partial<DisguiseRecord> = {}) =>
+  ({ id, name, aliases: [], outfit: [], physicalPrompts: {}, humanoid: true, imageFileId: null, archivedAt: null, ...extra }) as unknown as DisguiseRecord
+
+/** Files on the shelf by `mountPointId:path`. */
+let files: Map<string, DisguiseRecord>
+let ledgerRows: ChatDisguiseTimelineRow[]
+
+const recordRow = jest.fn()
+
+function file(path: string, rec: DisguiseRecord, mountPointId = GENERAL) {
+  files.set(`${mountPointId}:${path}`, rec)
+}
+
+/** The pool holds every live file on the shelf. */
+function poolFromFiles() {
+  return {
+    disguises: [...files.entries()]
+      .filter(([, r]) => !r.archivedAt)
+      .map(([key, r]) => {
+        const [mountPointId, path] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
+        return { ...r, origin: { scope: 'general', id: null, name: 'Quilltap General' }, mountPointId, path }
+      }),
+    unread: [],
+  }
+}
+
+/** Seat `participantId` wearing Count Orlov, taken from `Disguises/Count Orlov.md`, with `knownTo`. */
+function wearing(participantId: string, knownTo: ChatDisguiseTimelineRow['knownTo'] = []) {
+  const snapshot = snapshotDisguise(record(ORLOV, 'Count Orlov'), { mountPointId: GENERAL, path: 'Disguises/Count Orlov.md', bodySha256: 'x' })
+  const characterId = chat.participants.find((p) => p.id === participantId)!.characterId
+  ledgerRows.push({
+    ...disguiseLedgerRow(
+      { chatId: CHAT, participantId, characterId, source: 'operator', effectiveAt: '2026-12-01T10:00:00.000Z' },
+      { kind: 'on', snapshot, announcement: 'none', knownTo, outfitEntryBefore: null },
+    ),
+    id: 'r0000000-0000-4000-8000-000000000001',
+    entryIndex: nextEntryIndex(ledgerRows, participantId),
+    createdAt: '2026-12-01T10:00:00.000Z',
+  } as ChatDisguiseTimelineRow)
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  files = new Map()
+  ledgerRows = []
+  recordRow.mockImplementation(async (row) => ({ ...row, id: 'r-new', entryIndex: 1, createdAt: row.effectiveAt }))
+  jest.mocked(getRepositories).mockReturnValue({
+    chats: { findById: jest.fn(async () => chat) },
+    characters: {
+      findById: jest.fn(async (id: string) => characters[id] ?? null),
+      findByIdRaw: jest.fn(async (id: string) => characters[id] ?? null),
+      findByIds: jest.fn(async (ids: string[]) => ids.map((id) => characters[id]).filter(Boolean)),
+      findByUserId: jest.fn(async () => Object.values(characters)),
+    },
+    disguiseTimeline: { record: recordRow },
+    wardrobeHistory: { findEntries: jest.fn(async () => []) },
+    avatarTimeline: { findByChatId: jest.fn(async () => []) },
+  } as never)
+  jest.mocked(loadDisguiseLedger).mockImplementation(async () => buildDisguiseLedger(ledgerRows))
+  jest.mocked(loadDisguisePool).mockImplementation(async () => poolFromFiles() as never)
+  jest.mocked(lookupDisguiseRef).mockImplementation(async (ref) => {
+    const rec = files.get(`${ref.mountPointId}:${ref.path}`)
+    if (!rec) return { status: 'missing', mountPointId: ref.mountPointId, path: ref.path }
+    return { status: 'ok', record: rec, origin: null, location: null, mountPointId: ref.mountPointId, path: ref.path, bodySha256: 'y' }
+  })
+  jest.mocked(runSerialized).mockImplementation((_key: string, fn: () => Promise<unknown>) => fn() as never)
+  jest.mocked(waitForEarlierTurns).mockResolvedValue(undefined as never)
+  jest.mocked(postHostDisguiseAnnouncement).mockResolvedValue({ id: 'host-1' } as never)
+  jest.mocked(buildDisguiseSwapContent).mockReturnValue({} as never)
+  jest.mocked(releaseHeldMail).mockResolvedValue(0)
+})
+
+const base = { userId: 'user-1', chatId: CHAT }
+
+describe('refreshDisguise', () => {
+  it('follows a rename by the disguise\'s id: a change to the new name that keeps who is in on it', async () => {
+    wearing('p-ai', ['p-b'])
+    file('Disguises/Baron Orlov.md', record(ORLOV, 'Baron Orlov'))
+
+    await refreshDisguise({ ...base, participantId: 'p-ai' })
+
+    expect(lookupDisguiseRef).toHaveBeenCalledWith({ mountPointId: GENERAL, path: 'Disguises/Baron Orlov.md' }, expect.anything(), 'user-1')
+    expect(recordRow).toHaveBeenCalledTimes(1)
+    expect(recordRow.mock.calls[0][0]).toMatchObject({
+      kind: 'on',
+      disguiseId: ORLOV,
+      disguiseName: 'Baron Orlov',
+      announcement: 'none',
+      knownTo: ['p-b'],
+      sourceMountPointId: GENERAL,
+      sourcePath: 'Disguises/Baron Orlov.md',
+    })
+    // Bertie already knew: no let-in note, no fresh reveal memory.
+    expect(postDisguiseNote).not.toHaveBeenCalledWith(CHAT, expect.anything(), ['p-b'])
+    expect(admitRevealMemories).not.toHaveBeenCalled()
+  })
+
+  it('keeps "everyone" in on it through a rename', async () => {
+    wearing('p-ai', 'everyone')
+    file('Disguises/Baron Orlov.md', record(ORLOV, 'Baron Orlov'))
+    await refreshDisguise({ ...base, participantId: 'p-ai' })
+    expect(recordRow.mock.calls[0][0]).toMatchObject({ kind: 'on', knownTo: 'everyone' })
+  })
+
+  it('follows a move into a folder: a refresh row from the new file', async () => {
+    wearing('p-ai')
+    file('Disguises/Nobility/Count Orlov.md', record(ORLOV, 'Count Orlov', { identity: 'A count, lately.' }))
+
+    await refreshDisguise({ ...base, participantId: 'p-ai' })
+
+    expect(recordRow).toHaveBeenCalledTimes(1)
+    expect(recordRow.mock.calls[0][0]).toMatchObject({
+      kind: 'refresh',
+      disguiseId: ORLOV,
+      sourcePath: 'Disguises/Nobility/Count Orlov.md',
+      snapshot: expect.objectContaining({ identity: 'A count, lately.' }),
+    })
+  })
+
+  it('prefers the copy in the snapshot\'s own store when the id is on two shelves', async () => {
+    wearing('p-ai')
+    file('Disguises/Count Orlov.md', record(ORLOV, 'Count Orlov', { identity: 'elsewhere' }), 'mp-other')
+    file('Disguises/Count Orlov.md', record(ORLOV, 'Count Orlov', { identity: 'home' }))
+    await refreshDisguise({ ...base, participantId: 'p-ai' })
+    expect(recordRow.mock.calls[0][0]).toMatchObject({ kind: 'refresh', sourceMountPointId: GENERAL, snapshot: expect.objectContaining({ identity: 'home' }) })
+  })
+
+  it('falls back to the stored path when the id is out of reach (an archived disguise is refused as archived)', async () => {
+    wearing('p-ai')
+    file('Disguises/Count Orlov.md', record(ORLOV, 'Count Orlov', { archivedAt: '2026-12-02T00:00:00.000Z' }))
+
+    await expect(refreshDisguise({ ...base, participantId: 'p-ai' })).rejects.toMatchObject({ code: 'DISGUISE_ARCHIVED' })
+    expect(lookupDisguiseRef).toHaveBeenCalledWith({ mountPointId: GENERAL, path: 'Disguises/Count Orlov.md' }, expect.anything(), 'user-1')
+    expect(recordRow).not.toHaveBeenCalled()
+  })
+
+  it('never takes a different disguise saved at the old path', async () => {
+    wearing('p-ai')
+    file('Disguises/Count Orlov.md', record(STRANGER, 'Count Orlov'))
+
+    const refused = await refreshDisguise({ ...base, participantId: 'p-ai' }).catch((e: unknown) => e)
+    expect(refused).toBeInstanceOf(WearRefusal)
+    expect(refused).toMatchObject({ code: 'DISGUISE_NOT_FOUND', status: 404 })
+    expect(recordRow).not.toHaveBeenCalled()
+  })
+})
+
+describe('{{user}} on the Host\'s card', () => {
+  it('names the operator\'s undisguised character when another seat changes face', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+
+    await putOnDisguise({ ...base, participantId: 'p-ai', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } })
+
+    expect(buildDisguiseSwapContent).toHaveBeenCalledWith('Agatha', expect.anything(), 'Olive')
+    // Not the operator's seat: no stack is recompiled.
+    expect(compileAllIdentityStacks).not.toHaveBeenCalled()
+  })
+
+  it('follows the operator\'s seat into its disguise, and recompiles every stack', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+
+    await putOnDisguise({ ...base, participantId: 'p-op', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } })
+
+    expect(buildDisguiseSwapContent).toHaveBeenCalledWith('Olive', expect.anything(), 'The Stranger')
+    expect(compileAllIdentityStacks).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an arrival goes through the same resolver', () => {
+  const arriving = (participantId: string, path: string) => {
+    const participant = chat.participants.find((p) => p.id === participantId)!
+    return {
+      characterId: participant.characterId,
+      participant: participant as never,
+      selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path }, inOnIt: 'everyone' } as never,
+    }
+  }
+
+  it('records an arrival row from the baseline at casting, and skips a disguise out of reach', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    const repos = getRepositories()
+    const result = await applyDisguiseSelections(repos, chat, [
+      arriving('p-ai', 'Disguises/The Stranger.md'),
+      arriving('p-b', 'Disguises/Nobody.md'),
+    ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
+
+    expect(recordRow).toHaveBeenCalledTimes(1)
+    expect(result.recorded.get('p-ai')).toMatchObject({
+      kind: 'on',
+      announcement: 'arrival',
+      knownTo: 'everyone',
+      entryIndex: 0,
+      effectiveAt: '1970-01-01T00:00:00.000Z',
+      sourcePath: 'Disguises/The Stranger.md',
+    })
+    expect(result.recorded.has('p-b')).toBe(false)
+    expect(result.ledger.currentWearing('p-ai')?.snapshot.name).toBe('The Stranger')
+  })
+})
+
+describe('the ledger row helpers', () => {
+  it('nextEntryIndex is one past the seat\'s highest, or 0', () => {
+    const rows = [
+      { participantId: 'a', entryIndex: 0 },
+      { participantId: 'a', entryIndex: 3 },
+      { participantId: 'b', entryIndex: 7 },
+    ]
+    expect(nextEntryIndex(rows, 'a')).toBe(4)
+    expect(nextEntryIndex(rows, 'c')).toBe(0)
+  })
+
+  it('disguiseLedgerRow fills each kind\'s fixed fields', () => {
+    const seatInfo = { chatId: CHAT, participantId: 'p', characterId: 'c', source: 'operator' as const, effectiveAt: '2026-12-01T00:00:00.000Z' }
+    expect(disguiseLedgerRow(seatInfo, { kind: 'off', disguiseName: 'Orlov', announcement: 'swap' })).toMatchObject({
+      kind: 'off', disguiseId: null, snapshot: null, knownTo: [], outfitEntryBefore: null, sourcePath: null, hostMessageId: null,
+    })
+    expect(disguiseLedgerRow(seatInfo, { kind: 'audience', disguiseId: ORLOV, disguiseName: 'Orlov', knownTo: ['x'], outfitEntryBefore: 2 })).toMatchObject({
+      kind: 'audience', announcement: 'none', snapshot: null, knownTo: ['x'], outfitEntryBefore: 2,
+    })
+  })
+
+  it('knownToOf says an audience as a row would', () => {
+    expect(knownToOf({ everyone: true })).toBe('everyone')
+    expect(knownToOf({ everyone: false, seats: new Set(['a', 'b']) })).toEqual(['a', 'b'])
+  })
+})

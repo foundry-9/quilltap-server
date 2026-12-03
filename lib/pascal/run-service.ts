@@ -43,7 +43,7 @@ import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/tu
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
-import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
+import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import {
   executeCustomTool,
   CustomToolRunError,
@@ -461,18 +461,15 @@ async function resolveCharacterName(
   callerParticipantId: string | null,
 ): Promise<string | null> {
   if (!characterId) return null;
-  const participants = chat?.participants ?? [];
-  const seat =
-    participants.find((p) => p.id === callerParticipantId && p.characterId === characterId) ??
-    participants.find((p) => p.characterId === characterId && p.status !== 'removed') ??
-    participants.find((p) => p.characterId === characterId);
-  if (chat && seat) {
-    const inForce = nameInForce(await loadSpeakerNames(chat), seat.id)?.trim();
+  // The caller's own seat when it holds the character, else the character's seat.
+  const seatId = seatIdForCharacter(chat?.participants, characterId, { prefer: callerParticipantId });
+  if (chat && seatId) {
+    const inForce = (await nameOfSeatNow(chat, seatId))?.trim();
     logger.debug('Custom tool run: rolling character named by the seat in force', {
       context: CONTEXT,
       chatId,
       characterId,
-      participantId: seat.id,
+      participantId: seatId,
       fromSeat: !!inForce,
     });
     if (inForce) return inForce;

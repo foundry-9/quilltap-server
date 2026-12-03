@@ -12,8 +12,8 @@
  * JavaScript by the time it is loaded, and one that sets only some of the
  * methods is treated as not managing models rather than failing mid-action.
  *
- * Every call takes the profile's own base URL, which is rewritten for Docker
- * here exactly as the provider registry rewrites it for chat.
+ * Every call takes the profile's own base URL, rewritten for Docker by the
+ * provider registry's `resolveProviderBaseUrl`, exactly as it is for chat.
  *
  * @module llm/model-management
  */
@@ -24,8 +24,7 @@ import type {
   ModelServerState,
   ProviderModelManager,
 } from '@quilltap/plugin-types'
-import { providerRegistry } from '@/lib/plugins/provider-registry'
-import { rewriteLocalhostUrl } from '@/lib/host-rewrite'
+import { providerRegistry, resolveProviderBaseUrl } from '@/lib/plugins/provider-registry'
 import { logger } from '@/lib/logger'
 
 export type { ManagedModel, ManagedModelStatus, ModelServerState, ProviderModelManager }
@@ -56,10 +55,6 @@ function requireManager(providerName: string): ProviderModelManager {
   return manager
 }
 
-function resolveBaseUrl(baseUrl?: string): string | undefined {
-  return baseUrl ? rewriteLocalhostUrl(baseUrl) : undefined
-}
-
 /** What the provider's server holds and what each model is doing. */
 export async function describeModelServer(
   providerName: string,
@@ -68,7 +63,7 @@ export async function describeModelServer(
 ): Promise<ModelServerState> {
   const manager = requireManager(providerName)
   logger.debug('[ModelManagement] Reading model server state', { provider: providerName, hasBaseUrl: !!baseUrl })
-  return manager.describe(apiKey, resolveBaseUrl(baseUrl))
+  return manager.describe(apiKey, resolveProviderBaseUrl(baseUrl))
 }
 
 /** Ask the provider's server to load, unload, download or delete one model. */
@@ -81,5 +76,5 @@ export async function runModelManagementAction(
 ): Promise<void> {
   const manager = requireManager(providerName)
   logger.info('[ModelManagement] Running model action', { provider: providerName, action, model })
-  await manager[action](apiKey, resolveBaseUrl(baseUrl), model)
+  await manager[action](apiKey, resolveProviderBaseUrl(baseUrl), model)
 }

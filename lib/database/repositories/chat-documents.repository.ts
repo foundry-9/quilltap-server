@@ -45,13 +45,6 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   // Abstract method implementations
   // ============================================================================
 
-  async create(
-    data: Omit<ChatDocument, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: import('./base.repository').CreateOptions
-  ): Promise<ChatDocument> {
-    return this._create(data, options);
-  }
-
   /**
    * Update a row. A patch that moves the row onto the identity (chat, path,
    * scope, store) another row of the same chat already holds — a document
@@ -89,10 +82,6 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
     return this._update(id, twin.isActive && !current.isActive && !('isActive' in data)
       ? { ...data, isActive: true }
       : data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

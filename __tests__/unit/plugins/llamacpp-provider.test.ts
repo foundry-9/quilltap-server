@@ -21,7 +21,13 @@
  */
 
 import { LlamaCppProvider, normalizeLlamaCppUsage } from '@/plugins/dist/qtap-plugin-llamacpp/provider'
-import { checkConnection, describeHttpError, normalizeBaseUrl } from '@/plugins/dist/qtap-plugin-llamacpp/server-info'
+import {
+  checkConnection,
+  describeHttpError,
+  listModelIds,
+  llamaCppRequest,
+  normalizeBaseUrl,
+} from '@/plugins/dist/qtap-plugin-llamacpp/server-info'
 import {
   describeLoadedModel,
   describeRouterModel,
@@ -471,6 +477,42 @@ describe('llama.cpp provider', () => {
       )
       await expect(collect()).rejects.toThrow('llama.cpp API error: 500 slot crashed')
     })
+
+    // The host's stall watchdog and Stop both end a stream with `return()`.
+    // `releaseLock()` alone leaves the socket open and the slot generating.
+    function trackedStream(events: Array<object | string>) {
+      const response = sseResponse(events, 8)
+      const reader = { ...response.body.getReader(), cancel: jest.fn(async () => {}) }
+      let signal: AbortSignal | undefined
+      fetchMock.mockImplementation(async (_url: string, init: any) => {
+        signal = init?.signal
+        return { ...response, body: { getReader: () => reader } }
+      })
+      return { reader, signal: () => signal }
+    }
+
+    it('cancels the body and aborts the request when the consumer breaks out early', async () => {
+      const tracked = trackedStream([delta({ content: 'one' }), delta({ content: 'two' }), delta({}, 'stop'), '[DONE]'])
+      for await (const chunk of provider.streamMessage(baseParams, '')) {
+        if (chunk.content) break
+      }
+      expect(tracked.reader.cancel).toHaveBeenCalledTimes(1)
+      expect(tracked.signal()?.aborted).toBe(true)
+    })
+
+    it('cancels the body when the stream fails part-way', async () => {
+      const tracked = trackedStream([delta({ content: 'par' }), { error: { code: 500, message: 'slot crashed' } }])
+      await expect(collect()).rejects.toThrow('slot crashed')
+      expect(tracked.reader.cancel).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves a stream the server finished alone', async () => {
+      const tracked = trackedStream([delta({ content: 'hi' }, 'stop'), '[DONE]'])
+      const chunks = await collect()
+      expect(chunks[chunks.length - 1].done).toBe(true)
+      expect(tracked.reader.cancel).not.toHaveBeenCalled()
+      expect(tracked.signal()?.aborted).toBe(false)
+    })
   })
 
   // -------------------------------------------------------------------------
@@ -604,6 +646,56 @@ describe('llama.cpp provider', () => {
     it('says so when something else is listening there', async () => {
       respond(404, 404)
       await expect(checkConnection(BASE, '')).rejects.toThrow('not as a llama-server')
+    })
+
+    it('names the server when the connection drops between /health and /v1/models', async () => {
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.endsWith('/health')) return jsonResponse({ status: 'ok' })
+        throw new Error('fetch failed')
+      })
+      await expect(checkConnection(BASE, '')).rejects.toThrow(`No llama-server answered at ${BASE} (fetch failed)`)
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  describe('request helper', () => {
+    it('sends the key and a JSON body, bounded by a timeout', async () => {
+      await llamaCppRequest(BASE, '/v1/embeddings', { method: 'POST', apiKey: 'k', body: { input: 'x' } })
+      const { url, init } = lastCall()
+      expect(url).toBe(`${BASE}/v1/embeddings`)
+      expect(init.headers).toMatchObject({ Authorization: 'Bearer k', 'Content-Type': 'application/json' })
+      expect(JSON.parse(init.body)).toEqual({ input: 'x' })
+      expect(init.signal).toBeInstanceOf(AbortSignal)
+    })
+
+    it('uses the caller\'s signal when one is given', async () => {
+      const controller = new AbortController()
+      await llamaCppRequest(BASE, '/props', { signal: controller.signal })
+      expect(lastCall().init.signal).toBe(controller.signal)
+      expect(lastCall().init.headers).not.toHaveProperty('Content-Type')
+    })
+
+    it('throws the described error on a non-OK answer, or hands it back when asked', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ error: { code: 500, message: 'boom' } }, 500))
+      await expect(llamaCppRequest(BASE, '/props')).rejects.toThrow('llama.cpp API error: 500 boom')
+      await expect(llamaCppRequest(BASE, '/props', { allowErrorStatus: true })).resolves.toMatchObject({ status: 500 })
+    })
+
+    it('keeps a timeout recognisable by name when it wraps one', async () => {
+      const timeout = new Error('The operation was aborted due to timeout')
+      timeout.name = 'TimeoutError'
+      fetchMock.mockRejectedValue(timeout)
+      await expect(llamaCppRequest(BASE, '/props')).rejects.toMatchObject({
+        name: 'TimeoutError',
+        message: expect.stringContaining(`No llama-server answered at ${BASE}`),
+      })
+    })
+
+    it('lists model ids, or nothing when the server is down', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ data: [{ id: 'a' }, {}, { id: 'b' }] }))
+      await expect(listModelIds(BASE, '')).resolves.toEqual(['a', 'b'])
+      fetchMock.mockRejectedValue(new Error('fetch failed'))
+      await expect(listModelIds(BASE, '')).resolves.toEqual([])
     })
   })
 

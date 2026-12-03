@@ -440,7 +440,7 @@ export async function deleteDocumentResponse(
 // ============================================================================
 
 /** The identity two chat_documents rows share when they are the same file. */
-export function documentIdentityKey(doc: Pick<ChatDocument, 'scope' | 'mountPoint' | 'filePath'>): string {
+function documentIdentityKey(doc: Pick<ChatDocument, 'scope' | 'mountPoint' | 'filePath'>): string {
   return `${doc.scope} ${doc.mountPoint ?? ''} ${doc.filePath}`;
 }
 

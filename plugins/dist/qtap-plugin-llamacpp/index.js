@@ -103,7 +103,7 @@ function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = 
     const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
     return entries ? ` ${entries}` : "";
   };
-  const logger6 = {
+  const logger7 = {
     debug: (message, context) => {
       if (shouldLog("debug")) {
         console.debug(`[${prefix}] ${message}${formatContext(context)}`);
@@ -135,7 +135,7 @@ ${error.stack || error.message}` : ""
       });
     }
   };
-  return logger6;
+  return logger7;
 }
 function createPluginLogger(pluginName, minLevel = "debug") {
   const coreFactory = getCoreLoggerFactory();
@@ -301,6 +301,7 @@ function applyLlamaCppProfileParameters(body, params) {
 }
 
 // server-info.ts
+var logger = createPluginLogger("qtap-plugin-llamacpp");
 var LLAMA_CPP_DEFAULT_BASE_URL = "http://localhost:9931";
 var METADATA_TIMEOUT_MS = 1e4;
 function normalizeBaseUrl(baseUrl) {
@@ -346,46 +347,58 @@ function describeHttpError(status, bodyText) {
   const detail = body?.message ?? bodyText.slice(0, 500);
   return new Error(`llama.cpp API error: ${status} ${detail}`);
 }
-async function getJson(url, apiKey) {
+async function llamaCppRequest(baseUrl, path, options = {}) {
+  const { method = "GET", apiKey, body, timeoutMs = METADATA_TIMEOUT_MS, signal, allowErrorStatus = false } = options;
   let response;
   try {
-    response = await fetch(url, {
-      method: "GET",
-      headers: buildHeaders(apiKey),
-      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS)
+    response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: buildHeaders(apiKey, body !== void 0),
+      ...body !== void 0 ? { body: JSON.stringify(body) } : {},
+      signal: signal ?? AbortSignal.timeout(timeoutMs)
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `No llama-server answered at ${new URL(url).origin} (${reason}). Check that it is running and that the port matches its --port.`
+    logger.debug("llama-server request failed before an answer", { context: "llamaCppRequest", baseUrl, method, path, reason });
+    const wrapped = new Error(
+      `No llama-server answered at ${baseUrl} (${reason}). Check that it is running and that the port matches its --port.`,
+      { cause: error }
     );
+    if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+      wrapped.name = error.name;
+    }
+    throw wrapped;
   }
-  if (!response.ok) {
+  if (!response.ok && !allowErrorStatus) {
+    logger.debug("llama-server answered with an error status", { context: "llamaCppRequest", baseUrl, method, path, status: response.status });
     throw describeHttpError(response.status, await response.text());
   }
+  return response;
+}
+async function getJson(baseUrl, path, apiKey) {
+  const response = await llamaCppRequest(baseUrl, path, { apiKey });
   return await response.json();
 }
 function fetchProps(baseUrl, apiKey) {
-  return getJson(`${baseUrl}/props`, apiKey);
+  return getJson(baseUrl, "/props", apiKey);
 }
 async function fetchModelEntries(baseUrl, apiKey) {
-  const body = await getJson(`${baseUrl}/v1/models`, apiKey);
+  const body = await getJson(baseUrl, "/v1/models", apiKey);
   return Array.isArray(body.data) ? body.data : [];
 }
-async function checkConnection(baseUrl, apiKey) {
-  let health;
+async function listModelIds(baseUrl, apiKey) {
   try {
-    health = await fetch(`${baseUrl}/health`, {
-      method: "GET",
-      headers: buildHeaders(apiKey),
-      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS)
-    });
+    const entries = await fetchModelEntries(baseUrl, apiKey);
+    const ids = entries.map((e) => e.id).filter((id) => !!id);
+    logger.debug("Listed llama.cpp models", { context: "listModelIds", baseUrl, count: ids.length });
+    return ids;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `No llama-server answered at ${baseUrl} (${reason}). Check that it is running and that the port matches its --port.`
-    );
+    logger.error("Failed to fetch llama.cpp models", { context: "listModelIds", baseUrl }, error instanceof Error ? error : void 0);
+    return [];
   }
+}
+async function checkConnection(baseUrl, apiKey) {
+  const health = await llamaCppRequest(baseUrl, "/health", { apiKey, allowErrorStatus: true });
   if (health.status === 503) {
     throw new Error(
       `llama-server at ${baseUrl} is still loading its model. Give it a moment and try again.`
@@ -396,11 +409,7 @@ async function checkConnection(baseUrl, apiKey) {
       `${baseUrl} answered, but not as a llama-server (GET /health returned ${health.status}). Check the address.`
     );
   }
-  const models = await fetch(`${baseUrl}/v1/models`, {
-    method: "GET",
-    headers: buildHeaders(apiKey),
-    signal: AbortSignal.timeout(METADATA_TIMEOUT_MS)
-  });
+  const models = await llamaCppRequest(baseUrl, "/v1/models", { apiKey, allowErrorStatus: true });
   if (models.status === 401 || models.status === 403) return false;
   if (!models.ok) {
     throw describeHttpError(models.status, await models.text());
@@ -409,7 +418,7 @@ async function checkConnection(baseUrl, apiKey) {
 }
 
 // provider.ts
-var logger = createPluginLogger("qtap-plugin-llamacpp");
+var logger2 = createPluginLogger("qtap-plugin-llamacpp");
 var LLAMA_CPP_SUPPORTED_MIME_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 var PROGRESS_HEARTBEAT_MS = 5e3;
 function normalizeLlamaCppUsage(usage, timings) {
@@ -532,7 +541,7 @@ var LlamaCppProvider = class {
   }
   logTimings(context, model, timings) {
     if (!timings) return;
-    logger.debug("llama.cpp timings", {
+    logger2.debug("llama.cpp timings", {
       context,
       model,
       promptTokens: timings.prompt_n,
@@ -545,20 +554,17 @@ var LlamaCppProvider = class {
   async sendMessage(params, apiKey) {
     const context = "LlamaCppProvider.sendMessage";
     const { body, attachmentResults } = this.buildRequestBody(params, false);
-    logger.debug("llama.cpp chat completion", { context, baseUrl: this.baseUrl, ...this.describeBody(body) });
+    logger2.debug("llama.cpp chat completion", { context, baseUrl: this.baseUrl, ...this.describeBody(body) });
     try {
-      const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+      const response = await llamaCppRequest(this.baseUrl, "/v1/chat/completions", {
         method: "POST",
-        headers: buildHeaders(apiKey, true),
-        body: JSON.stringify(body),
+        apiKey,
+        body,
         // Non-streaming: the whole exchange is one JSON blob, so bounding the
         // entire request is right. A server that stops answering fails
         // instead of hanging.
         signal: buildRequestAbortSignal(params, resolveProfileTimeoutMs(params))
       });
-      if (!response.ok) {
-        throw describeHttpError(response.status, await response.text());
-      }
       const data = await response.json();
       const choice = data.choices?.[0];
       const message = choice?.message ?? {};
@@ -578,14 +584,14 @@ var LlamaCppProvider = class {
         ...normalized.cacheUsage ? { cacheUsage: normalized.cacheUsage } : {}
       };
     } catch (error) {
-      logger.error("llama.cpp sendMessage failed", { context, baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
+      logger2.error("llama.cpp sendMessage failed", { context, baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
       throw error;
     }
   }
   async *streamMessage(params, apiKey) {
     const context = "LlamaCppProvider.streamMessage";
     const { body, attachmentResults } = this.buildRequestBody(params, true);
-    logger.debug("llama.cpp chat completion stream", {
+    logger2.debug("llama.cpp chat completion stream", {
       context,
       baseUrl: this.baseUrl,
       thinking: isThinkingEnabled(params),
@@ -600,17 +606,14 @@ var LlamaCppProvider = class {
       );
       let response;
       try {
-        response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+        response = await llamaCppRequest(this.baseUrl, "/v1/chat/completions", {
           method: "POST",
-          headers: buildHeaders(apiKey, true),
-          body: JSON.stringify(body),
+          apiKey,
+          body,
           signal: controller.signal
         });
       } finally {
         clearTimeout(firstByteTimer);
-      }
-      if (!response.ok) {
-        throw describeHttpError(response.status, await response.text());
       }
       const reader = response.body?.getReader();
       if (!reader) {
@@ -626,6 +629,7 @@ var LlamaCppProvider = class {
       let timings;
       let lastModel = params.model;
       let lastHeartbeat = Date.now();
+      let streamEnded = false;
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -640,7 +644,7 @@ var LlamaCppProvider = class {
             try {
               chunk = JSON.parse(data);
             } catch (e) {
-              logger.warn("Failed to parse llama.cpp stream line", {
+              logger2.warn("Failed to parse llama.cpp stream line", {
                 context,
                 line: data.substring(0, 100),
                 error: e instanceof Error ? e.message : String(e)
@@ -658,7 +662,7 @@ var LlamaCppProvider = class {
               const now = Date.now();
               if (now - lastHeartbeat >= PROGRESS_HEARTBEAT_MS) {
                 lastHeartbeat = now;
-                logger.debug("llama.cpp prompt progress", { context, model: lastModel, ...chunk.prompt_progress });
+                logger2.debug("llama.cpp prompt progress", { context, model: lastModel, ...chunk.prompt_progress });
                 yield { content: "", done: false };
               }
               continue;
@@ -689,16 +693,27 @@ var LlamaCppProvider = class {
               }
             }
           }
-          if (done) break;
+          if (done) {
+            streamEnded = true;
+            break;
+          }
         }
       } finally {
+        if (!streamEnded) {
+          logger2.debug("llama.cpp stream left before it ended; cancelling the request", { context, model: lastModel });
+          controller.abort();
+          try {
+            await reader.cancel();
+          } catch {
+          }
+        }
         reader.releaseLock();
       }
       const finalToolCalls = toolCalls.filter(Boolean);
       const finalFinishReason = finalToolCalls.length > 0 ? "tool_calls" : finishReason ?? "stop";
       const normalized = normalizeLlamaCppUsage(wireUsage, timings);
       this.logTimings(context, lastModel, timings);
-      logger.debug("llama.cpp stream finished", {
+      logger2.debug("llama.cpp stream finished", {
         context,
         model: lastModel,
         finishReason: finalFinishReason,
@@ -734,7 +749,7 @@ var LlamaCppProvider = class {
         ...reasoningSoFar ? { reasoningContent: reasoningSoFar } : {}
       };
     } catch (error) {
-      logger.error("llama.cpp streamMessage failed", { context, baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
+      logger2.error("llama.cpp streamMessage failed", { context, baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
       throw error;
     }
   }
@@ -745,19 +760,13 @@ var LlamaCppProvider = class {
   async validateApiKey(apiKey) {
     return checkConnection(this.baseUrl, apiKey);
   }
-  async getAvailableModels(apiKey) {
-    try {
-      const entries = await fetchModelEntries(this.baseUrl, apiKey);
-      return entries.map((e) => e.id).filter((id) => !!id);
-    } catch (error) {
-      logger.error("Failed to fetch llama.cpp models", { context: "LlamaCppProvider.getAvailableModels", baseUrl: this.baseUrl }, error instanceof Error ? error : void 0);
-      return [];
-    }
+  getAvailableModels(apiKey) {
+    return listModelIds(this.baseUrl, apiKey);
   }
 };
 
 // model-catalog.ts
-var logger2 = createPluginLogger("qtap-plugin-llamacpp");
+var logger3 = createPluginLogger("qtap-plugin-llamacpp");
 function templateSupportsThinking(template) {
   if (!template) return void 0;
   return /enable_thinking|reasoning_content|<think>|<\|channel\|>/.test(template) ? true : void 0;
@@ -810,7 +819,7 @@ async function fetchLlamaCppModelCatalog(baseUrl, apiKey) {
   ]);
   const isRouter = props.role === "router";
   const catalog = isRouter ? entries.map(describeRouterModel).filter((m) => m !== null) : [describeLoadedModel(props, entries[0])];
-  logger2.debug("Fetched llama.cpp model catalog", {
+  logger3.debug("Fetched llama.cpp model catalog", {
     context: "getModelCatalog",
     baseUrl,
     role: isRouter ? "router" : "single",
@@ -822,7 +831,7 @@ async function fetchLlamaCppModelCatalog(baseUrl, apiKey) {
 }
 
 // embedding-provider.ts
-var logger3 = createPluginLogger("qtap-plugin-llamacpp");
+var logger4 = createPluginLogger("qtap-plugin-llamacpp");
 var EMBEDDING_TIMEOUT_MS = 12e4;
 var MAX_TRUNCATION_ATTEMPTS = 4;
 var TRUNCATION_SAFETY = 0.9;
@@ -848,20 +857,18 @@ var LlamaCppEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
   }
-  async post(text, model, apiKey) {
-    try {
-      return await fetch(`${this.baseUrl}/v1/embeddings`, {
-        method: "POST",
-        headers: buildHeaders(apiKey, true),
-        body: JSON.stringify({ model, input: text }),
-        signal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS)
-      });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `No llama-server answered at ${this.baseUrl} (${reason}). Check that the embedding server is running and that the port matches its --port.`
-      );
-    }
+  /**
+   * One embedding request. A non-OK answer comes back rather than throwing:
+   * the caller reads its body to tell an over-long input from a real failure.
+   */
+  post(text, model, apiKey) {
+    return llamaCppRequest(this.baseUrl, "/v1/embeddings", {
+      method: "POST",
+      apiKey,
+      body: { model, input: text },
+      timeoutMs: EMBEDDING_TIMEOUT_MS,
+      allowErrorStatus: true
+    });
   }
   /**
    * Generate an embedding for the given text.
@@ -892,7 +899,7 @@ var LlamaCppEmbeddingProvider = class {
         const tooLarge = parseInputTooLarge(readErrorBody(parsed)?.message);
         if (tooLarge && attempt < MAX_TRUNCATION_ATTEMPTS) {
           const keep = Math.max(1, Math.floor(input.length * (tooLarge.limit / tooLarge.tokens) * TRUNCATION_SAFETY));
-          logger3.warn("llama.cpp embedding input exceeds the server batch size; truncating and retrying", {
+          logger4.warn("llama.cpp embedding input exceeds the server batch size; truncating and retrying", {
             context: "LlamaCppEmbeddingProvider.generateEmbedding",
             model,
             inputTokens: tooLarge.tokens,
@@ -905,7 +912,7 @@ var LlamaCppEmbeddingProvider = class {
           continue;
         }
         const error = describeHttpError(response.status, bodyText);
-        logger3.error("llama.cpp embedding failed", {
+        logger4.error("llama.cpp embedding failed", {
           context: "LlamaCppEmbeddingProvider.generateEmbedding",
           baseUrl: this.baseUrl,
           status: response.status,
@@ -918,7 +925,7 @@ var LlamaCppEmbeddingProvider = class {
       const embedding = Array.isArray(data.data) ? data.data[0]?.embedding : void 0;
       assertFiniteEmbedding(embedding);
       const promptTokens = typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : void 0;
-      logger3.debug("llama.cpp embedding generated", {
+      logger4.debug("llama.cpp embedding generated", {
         context: "LlamaCppEmbeddingProvider.generateEmbedding",
         model,
         dimensions: embedding.length,
@@ -946,24 +953,21 @@ var LlamaCppEmbeddingProvider = class {
     return results;
   }
   /** The models the server offers: one for a single-model server. */
-  async getAvailableModels(apiKey) {
-    try {
-      const entries = await fetchModelEntries(this.baseUrl, apiKey);
-      return entries.map((e) => e.id).filter((id) => !!id);
-    } catch (error) {
-      logger3.error("Failed to fetch llama.cpp models", {
-        context: "LlamaCppEmbeddingProvider.getAvailableModels",
-        baseUrl: this.baseUrl
-      }, error instanceof Error ? error : void 0);
-      return [];
-    }
+  getAvailableModels(apiKey) {
+    return listModelIds(this.baseUrl, apiKey);
   }
   /** Whether the server is up and has finished loading its model. */
   async isAvailable(apiKey) {
     try {
-      const response = await fetch(`${this.baseUrl}/health`, {
-        headers: buildHeaders(apiKey),
-        signal: AbortSignal.timeout(1e4)
+      const response = await llamaCppRequest(this.baseUrl, "/health", {
+        apiKey,
+        timeoutMs: METADATA_TIMEOUT_MS,
+        allowErrorStatus: true
+      });
+      logger4.debug("llama.cpp embedding server health", {
+        context: "LlamaCppEmbeddingProvider.isAvailable",
+        baseUrl: this.baseUrl,
+        status: response.status
       });
       return response.ok;
     } catch {
@@ -973,7 +977,7 @@ var LlamaCppEmbeddingProvider = class {
 };
 
 // model-management.ts
-var logger4 = createPluginLogger("qtap-plugin-llamacpp");
+var logger5 = createPluginLogger("qtap-plugin-llamacpp");
 var MANAGEMENT_TIMEOUT_MS = 3e4;
 var PROGRESS_SAMPLE_MS = 1200;
 var KNOWN_STATUSES = ["downloading", "incomplete", "unloaded", "loading", "loaded", "sleeping"];
@@ -1052,16 +1056,9 @@ async function sampleDownloadProgress(baseUrl, apiKey, modelIds, sampleMs = PROG
   }
   return heard;
 }
-async function send(method, url, apiKey, body) {
-  const response = await fetch(url, {
-    method,
-    headers: buildHeaders(apiKey, body !== void 0),
-    ...body !== void 0 ? { body: JSON.stringify(body) } : {},
-    signal: AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS)
-  });
-  if (!response.ok) {
-    throw describeHttpError(response.status, await response.text());
-  }
+async function send(method, baseUrl, path, apiKey, body) {
+  logger5.debug("llama.cpp management call", { context: "modelManagement.send", baseUrl, method, path });
+  const response = await llamaCppRequest(baseUrl, path, { method, apiKey, body, timeoutMs: MANAGEMENT_TIMEOUT_MS });
   return response.json().catch(() => null);
 }
 async function requireRouter(baseUrl, apiKey) {
@@ -1086,10 +1083,10 @@ var modelManagement = {
     const url = normalizeBaseUrl(baseUrl);
     const props = await fetchProps(url, apiKey);
     if (props.role !== "router") {
-      logger4.debug("llama.cpp server is not a router; nothing to manage", { context: "modelManagement.describe", baseUrl: url });
+      logger5.debug("llama.cpp server is not a router; nothing to manage", { context: "modelManagement.describe", baseUrl: url });
       return { manageable: false, reason: SINGLE_MODEL_REASON, models: [] };
     }
-    const listing = await send("GET", `${url}/models`, apiKey);
+    const listing = await send("GET", url, "/models", apiKey);
     const models = (Array.isArray(listing?.data) ? listing.data : []).map(toManagedModel).filter((m) => m !== null);
     const downloading = models.filter((m) => m.status === "downloading");
     const progress = await sampleDownloadProgress(url, apiKey, downloading.map((m) => m.id));
@@ -1097,7 +1094,7 @@ var modelManagement = {
       const heard = progress.get(model.id);
       if (heard) model.download = heard;
     }
-    logger4.debug("Read llama.cpp router models", {
+    logger5.debug("Read llama.cpp router models", {
       context: "modelManagement.describe",
       baseUrl: url,
       count: models.length,
@@ -1115,16 +1112,16 @@ var modelManagement = {
     const url = normalizeBaseUrl(baseUrl);
     const name = requireModelName(model);
     await requireRouter(url, apiKey);
-    logger4.info("Loading llama.cpp model", { context: "modelManagement.load", baseUrl: url, model: name });
-    await send("POST", `${url}/models/load`, apiKey, { model: name });
+    logger5.info("Loading llama.cpp model", { context: "modelManagement.load", baseUrl: url, model: name });
+    await send("POST", url, "/models/load", apiKey, { model: name });
   },
   /** Unload a model from memory. On a model that is downloading, this pauses the download. */
   async unload(apiKey, baseUrl, model) {
     const url = normalizeBaseUrl(baseUrl);
     const name = requireModelName(model);
     await requireRouter(url, apiKey);
-    logger4.info("Unloading llama.cpp model", { context: "modelManagement.unload", baseUrl: url, model: name });
-    await send("POST", `${url}/models/unload`, apiKey, { model: name });
+    logger5.info("Unloading llama.cpp model", { context: "modelManagement.unload", baseUrl: url, model: name });
+    await send("POST", url, "/models/unload", apiKey, { model: name });
   },
   /**
    * Ask the server to fetch a model from Hugging Face. Returns once the server
@@ -1141,15 +1138,15 @@ var modelManagement = {
       );
     }
     await requireRouter(url, apiKey);
-    logger4.info("Asking llama.cpp to download a model", { context: "modelManagement.download", baseUrl: url, model: name });
-    await send("POST", `${url}/models`, apiKey, { model: name });
+    logger5.info("Asking llama.cpp to download a model", { context: "modelManagement.download", baseUrl: url, model: name });
+    await send("POST", url, "/models", apiKey, { model: name });
   },
   async remove(apiKey, baseUrl, model) {
     const url = normalizeBaseUrl(baseUrl);
     const name = requireModelName(model);
     await requireRouter(url, apiKey);
-    logger4.info("Deleting llama.cpp model", { context: "modelManagement.remove", baseUrl: url, model: name });
-    await send("DELETE", `${url}/models?model=${encodeURIComponent(name)}`, apiKey);
+    logger5.info("Deleting llama.cpp model", { context: "modelManagement.remove", baseUrl: url, model: name });
+    await send("DELETE", url, `/models?model=${encodeURIComponent(name)}`, apiKey);
   }
 };
 
@@ -1479,7 +1476,7 @@ function stripAllXMLToolMarkers(response) {
 }
 
 // index.ts
-var logger5 = createPluginLogger("qtap-plugin-llamacpp");
+var logger6 = createPluginLogger("qtap-plugin-llamacpp");
 var metadata = {
   providerName: "LLAMA_CPP",
   displayName: "llama.cpp",
@@ -1736,7 +1733,7 @@ var plugin = {
    */
   getModelCatalog: async (apiKey, baseUrl) => {
     const url = normalizeBaseUrl(baseUrl);
-    logger5.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
+    logger6.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
     return fetchLlamaCppModelCatalog(url, apiKey);
   },
   /**
@@ -1754,7 +1751,7 @@ var plugin = {
     const formattedTools = [];
     for (const tool of tools) {
       if (!("function" in tool)) {
-        logger5.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
+        logger6.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
         continue;
       }
       formattedTools.push(tool);
@@ -1768,7 +1765,7 @@ var plugin = {
     try {
       return parseOpenAIToolCalls(response);
     } catch (error) {
-      logger5.error(
+      logger6.error(
         "Error parsing tool calls from llama.cpp response",
         { context: "plugin.parseToolCalls" },
         error instanceof Error ? error : void 0
@@ -1791,7 +1788,7 @@ var plugin = {
     try {
       return parseAllXMLAsToolCalls(text);
     } catch (error) {
-      logger5.error(
+      logger6.error(
         "Error parsing text tool calls",
         { context: "llamacpp.parseTextToolCalls" },
         error instanceof Error ? error : void 0

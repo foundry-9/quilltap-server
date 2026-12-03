@@ -16,7 +16,7 @@ import {
   drainJobChildForShutdown,
   ensureProcessorRunning,
 } from '../processor-host';
-import { stopDispatcher, handleChildJobResult } from '../job-dispatcher';
+import { stopDispatcher, handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
 
 const mockFork = jest.fn();
 jest.mock('node:module', () => ({
@@ -28,6 +28,9 @@ jest.mock('../job-dispatcher', () => ({
   dispatcherWake: jest.fn(),
   getDispatcherSnapshot: jest.fn(() => ({ inFlight: 1 })),
   handleChildJobResult: jest.fn(),
+  abandonInFlightJobs: jest.fn(async () => 0),
+  getInFlightJobIds: jest.fn(() => []),
+  settlePostCommitWork: jest.fn(async () => undefined),
 }));
 jest.mock('../host-rpc-dispatcher', () => ({ dispatchHostRpc: jest.fn() }));
 jest.mock('../../activity-registry', () => ({
@@ -152,6 +155,44 @@ describe('processor host: the shutdown drain', () => {
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
 
     finishApplying();
+    await drained;
+  });
+
+  it('waits for the post-commit hooks the applied results started', async () => {
+    let finishHooks!: () => void;
+    jest.mocked(settlePostCommitWork).mockImplementationOnce(
+      () => new Promise<void>((resolve) => { finishHooks = resolve; }),
+    );
+    ensureProcessorRunning();
+
+    const drained = drainJobChildForShutdown();
+    childGoesAway(child);
+
+    expect(await isSettled(drained)).toBe(false);
+    expect(settlePostCommitWork).toHaveBeenCalled();
+
+    finishHooks();
+    await drained;
+  });
+
+  it('waits for parent work that other parent work started while it waited', async () => {
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    jest.mocked(handleChildJobResult)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishSecond = resolve; }));
+    ensureProcessorRunning();
+    child.emit('message', { type: 'job-result', jobId: 'job-1', ok: true, writes: [] });
+
+    const drained = drainJobChildForShutdown();
+    childGoesAway(child);
+    await isSettled(drained);
+    // A second result lands while the first apply is still running.
+    child.emit('message', { type: 'job-result', jobId: 'job-2', ok: true, writes: [] });
+    finishFirst();
+    expect(await isSettled(drained)).toBe(false);
+
+    finishSecond();
     await drained;
   });
 

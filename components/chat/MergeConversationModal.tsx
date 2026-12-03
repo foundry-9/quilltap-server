@@ -29,7 +29,7 @@ import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
 import { OutfitSelector } from '@/components/wardrobe'
 import { DisguiseSelector, type DisguiseSelection, type PreviousDisguises } from '@/components/disguises/disguise-selector'
-import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
+import { disguisesAsBefore, useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import type { OutfitSelection, PreviousOutfitSummary } from '@/components/wardrobe'
 import { chatActivityAt } from '@/lib/chat/chat-activity'
@@ -152,21 +152,9 @@ export function MergeConversationModal({
   // now ("as before"), unless the operator says otherwise. What the source
   // chat's cast knew does not travel.
   const sourceDisguises = useDisguiseLedger(step === 'configure' ? selectedSource?.id ?? null : null)
-  const previousDisguises = useMemo<PreviousDisguises>(() => {
-    const out: PreviousDisguises = {}
-    for (const wearing of sourceDisguises.ledger.currentWearings()) {
-      const portraitId = wearing.snapshot.portraitImageId
-      out[wearing.characterId] = {
-        name: wearing.snapshot.name,
-        portraitUrl: portraitId ? sourceDisguises.portraitUrls[portraitId] ?? null : null,
-      }
-    }
-    return out
-  }, [sourceDisguises])
-  const disguiseModes = useMemo<Record<string, DisguiseSelectionMode>>(
-    () => Object.fromEntries(Object.keys(previousDisguises).map((id) => [id, 'previous_chat' as const])),
-    [previousDisguises],
-  )
+  const asBefore = useMemo(() => disguisesAsBefore(sourceDisguises), [sourceDisguises])
+  const previousDisguises: PreviousDisguises = asBefore.previous
+  const disguiseModes: Record<string, DisguiseSelectionMode> = asBefore.modes
 
   const handleClose = useCallback(() => {
     if (isMerging) return

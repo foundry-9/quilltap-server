@@ -13,10 +13,10 @@
  * logs while the read-only connection it runs on had only `qt_text`, because
  * each opener spelled this list out for itself.
  *
- * Used by the sibling databases' opener (`sibling-client.ts`) and the
- * read-only query connections (`readonly-query-client.ts`). The main client
- * and the job child's client (`client.ts`, `child-client.ts`) still key and
- * register by hand and run no verify probe.
+ * Used by every opener: the main client and the job child's client
+ * (`client.ts`, `child-client.ts`, both with {@link MAIN_DATABASE_CONNECTION}),
+ * the sibling databases' opener (`sibling-client.ts`) and the read-only query
+ * connections (`readonly-query-client.ts`).
  *
  * @module lib/database/backends/sqlite/prepare-connection
  */
@@ -36,6 +36,13 @@ export interface ConnectionSpec {
 
 /** A database whose connections need nothing beyond the key and `qt_text`. */
 export const PLAIN_CONNECTION: ConnectionSpec = { sqlFunctions: [] };
+
+/**
+ * The main database's connections: the server's read-write client, the job
+ * child's read-only one and `run_sql`'s read-only twin. A SQL function the
+ * main database promises is added here, and all three get it.
+ */
+export const MAIN_DATABASE_CONNECTION: ConnectionSpec = PLAIN_CONNECTION;
 
 /**
  * Key a freshly opened connection, register its SQL functions and verify it

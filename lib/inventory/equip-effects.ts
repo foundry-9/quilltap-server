@@ -33,7 +33,7 @@ import { inventoryLabel } from '@/lib/inventory/resolve';
 import { refreshAvatarForAppearance } from '@/lib/wardrobe/outfit-change-effects';
 import type { PendingInventoryChange, WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
 import { postPascalInventoryChange } from '@/lib/services/pascal/writer';
-import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames, nameInForce, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 
 /** Who is changing what a character carries: the operator, the character's own tool call, or a custom tool. */
@@ -212,9 +212,7 @@ async function seatNamesInForce(
   const names = await loadSpeakerNames({ id: chat.id, participants: [...participants] });
   for (const characterId of characterIds) {
     if (!characterId || out.has(characterId)) continue;
-    const seat = participants.find((p) => p.characterId === characterId && p.status !== 'removed')
-      ?? participants.find((p) => p.characterId === characterId);
-    const name = seat ? nameInForce(names, seat.id) : undefined;
+    const name = nameInForce(names, seatIdForCharacter(participants, characterId));
     if (name) out.set(characterId, name);
   }
   logger.debug('[InventoryEffects] Seat names in force resolved for Pascal\'s line', {

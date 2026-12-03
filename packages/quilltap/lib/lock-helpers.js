@@ -94,19 +94,26 @@ function verifyPidIsNode(pid) {
  *   - Different hostname otherwise: held while the heartbeat is fresh, in ANY
  *     environment, not only Docker.
  *
-
+ * A lock PID that is the asker's own PID number never counts as a live
+ * holder: probing it would only find the asker. On the same hostname its
+ * writer is gone (stale); under another hostname — a container whose server
+ * crashed as PID 1, read by a CLI that is PID 1 in its own container — the
+ * heartbeat decides. The server's `decideLockClaim` treats it the same way.
+ *
  * @param {object} lock  The parsed lock record.
- * @param {{ hostname: string, pidAlive: boolean, looksLikeNode: boolean, now: number }} facts
- *   `hostname` is the name this machine reports now; `pidAlive` whether
- *   lock.pid exists here; `looksLikeNode` whether that process looks like
- *   Node/Quilltap (ignored when the PID is dead); `now` in epoch ms.
+ * @param {{ hostname: string, askerPid: number, pidAlive: boolean, looksLikeNode: boolean, now: number }} facts
+ *   `hostname` is the name this machine reports now; `askerPid` the PID of the
+ *   process asking; `pidAlive` whether lock.pid exists here; `looksLikeNode`
+ *   whether that process looks like Node/Quilltap (ignored when the PID is
+ *   dead); `now` in epoch ms.
  * @returns {{ state: 'active'|'suspect'|'stale', reason: string, sameHost: boolean,
  *            alive: boolean, isNode: boolean, heartbeatAgeMs: number, heartbeatFresh: boolean }}
  *   A writer may claim the lock only when `state` is 'stale'.
  */
-function assessLockRecord(lock, { hostname, pidAlive, looksLikeNode, now }) {
+function assessLockRecord(lock, { hostname, askerPid, pidAlive, looksLikeNode, now }) {
   const sameHost = lock.hostname === hostname;
-  const alive = Boolean(pidAlive);
+  const pidIsAsker = lock.pid === askerPid;
+  const alive = Boolean(pidAlive) && !pidIsAsker;
   const isNode = alive && Boolean(looksLikeNode);
   const heartbeatAgeMs = lock.lastHeartbeat
     ? now - new Date(lock.lastHeartbeat).getTime()
@@ -117,6 +124,9 @@ function assessLockRecord(lock, { hostname, pidAlive, looksLikeNode, now }) {
   });
 
   if (sameHost) {
+    if (pidIsAsker) {
+      return verdict('stale', `PID ${lock.pid} is this process's own, so whoever wrote the lock is gone`);
+    }
     if (!alive) {
       return verdict('stale', `PID ${lock.pid} is no longer running`);
     }
@@ -154,12 +164,14 @@ function assessLockRecord(lock, { hostname, pidAlive, looksLikeNode, now }) {
 /**
  * The predicate applied to this machine, now: probes the PID and reads the
  * clock, then defers to assessLockRecord(). The PID is probed whatever
- * hostname the lock records.
+ * hostname the lock records — except this process's own, where the probe
+ * would only find us.
  */
 function assessLock(lock, hostname = os.hostname()) {
-  const pidAlive = isPidAlive(lock.pid);
+  const askerPid = process.pid;
+  const pidAlive = lock.pid !== askerPid && isPidAlive(lock.pid);
   const looksLikeNode = pidAlive ? verifyPidIsNode(lock.pid) : false;
-  return assessLockRecord(lock, { hostname, pidAlive, looksLikeNode, now: Date.now() });
+  return assessLockRecord(lock, { hostname, askerPid, pidAlive, looksLikeNode, now: Date.now() });
 }
 
 /**
@@ -608,12 +620,8 @@ module.exports = {
   assessLock,
   assessLockRecord,
   readLockRecord,
-  isPidAlive,
-  verifyPidIsNode,
   acquireWriteLock,
   releaseWriteLock,
   writeLockFileAtomic,
-  detectEnvironmentType,
   resolveServerPort,
-  DEFAULT_SERVER_PORT,
 };

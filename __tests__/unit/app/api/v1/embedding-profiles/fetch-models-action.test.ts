@@ -7,15 +7,18 @@
 const mockCreateEmbeddingProvider = jest.fn()
 
 jest.mock('@/lib/plugins/provider-validation', () => ({
-  getEmbeddingProviders: jest.fn(() => ['OLLAMA', 'LLAMA_CPP']),
+  getEmbeddingProviders: jest.fn(() => ['OLLAMA', 'LLAMA_CPP', 'OPENAI']),
   getEmbeddingModels: jest.fn(() => []),
   getAllEmbeddingModels: jest.fn(() => ({})),
+  requiresBaseUrl: jest.fn(() => false),
+  requiresApiKey: jest.fn((provider: string) => provider === 'OPENAI'),
 }))
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { createEmbeddingProvider: (...args: unknown[]) => mockCreateEmbeddingProvider(...args) },
 }))
 
 import { GET } from '../../../../../../app/api/v1/embedding-profiles/route'
+import { requiresBaseUrl } from '../../../../../../lib/plugins/provider-validation'
 import { getServerSession } from '../../../../../../lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '../../../../../../lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../../../../lib/fixtures/mock-repositories'
@@ -34,7 +37,7 @@ beforeEach(() => {
   ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
   ;(getRepositoriesSafe as jest.Mock).mockResolvedValue(mockRepos)
   setupAuthMocks(getServerSession as jest.Mock, mockRepos)
-  mockRepos.connections.findApiKeyById.mockImplementation(async (id: string) =>
+  mockRepos.connections.findApiKeyByIdAndUserId = jest.fn(async (id: string) =>
     id === KEY_ID ? { id, provider: 'LLAMA_CPP', label: 'k', key_value: 'sekrit' } : null,
   )
   getAvailableModels.mockResolvedValue(['nomic-embed-text'])
@@ -62,8 +65,24 @@ describe('GET /api/v1/embedding-profiles?action=fetch-models', () => {
     expect(getAvailableModels).not.toHaveBeenCalled()
   })
 
+  it('asks a provider that needs a base URL at its default address when none is given', async () => {
+    // The editor says "Leave empty for default URL": a blank Base URL is not a refusal here.
+    jest.mocked(requiresBaseUrl).mockReturnValueOnce(true)
+    const res = await GET(fetchReq('provider=LLAMA_CPP'))
+    expect(res.status).toBe(200)
+    expect(mockCreateEmbeddingProvider).toHaveBeenCalledWith('LLAMA_CPP', undefined)
+    expect(getAvailableModels).toHaveBeenCalledWith('')
+  })
+
   it('refuses a provider that offers no embeddings', async () => {
     const res = await GET(fetchReq('provider=ANTHROPIC'))
     expect(res.status).toBe(400)
+  })
+
+  it('refuses a provider that needs a key when none is named, before asking it', async () => {
+    const res = await GET(fetchReq('provider=OPENAI'))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/API key is required for OPENAI/)
+    expect(getAvailableModels).not.toHaveBeenCalled()
   })
 })

@@ -362,7 +362,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   // On the launcher the picker chooses the engine the next conversation opens
   // on; until the operator picks one, that is the default profile, or the
   // first tool-enabled one when the default allows no tools (the server's
-  // own choice, `resolveBrahmaDefaultConnectionProfile`).
+  // own choice: the persona's fallback, `findToolEnabledProfileOrDefault`).
   const pickerActiveId = activeConnectionProfileId
     ?? (currentChatId ? null : (profiles.find(p => p.isDefault) ?? profiles[0])?.id ?? null)
 

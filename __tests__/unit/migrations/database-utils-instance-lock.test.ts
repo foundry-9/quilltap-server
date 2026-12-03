@@ -32,13 +32,10 @@ jest.mock('@/migrations/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
-  acquireInstanceLock: jest.fn(),
-  InstanceLockError: MockInstanceLockError,
-}));
-
+// Taking the lock and reporting a refusal is one door, shared with the
+// SQLite backend; its own behaviour is pinned in instance-lock-conflict.test.ts.
 jest.mock('@/lib/startup/instance-lock-conflict', () => ({
-  reportInstanceLockConflict: jest.fn(),
+  acquireInstanceLockOrReport: jest.fn(),
 }));
 
 jest.mock('@/lib/paths', () => ({
@@ -75,19 +72,16 @@ jest.mock('better-sqlite3', () => {
  * generation rather than captured once at file scope.
  */
 async function loadSubject() {
-  const { acquireInstanceLock } = jest.requireMock(
-    '@/lib/database/backends/sqlite/instance-lock',
-  ) as { acquireInstanceLock: jest.Mock };
+  const { acquireInstanceLockOrReport } = jest.requireMock('@/lib/startup/instance-lock-conflict') as {
+    acquireInstanceLockOrReport: jest.Mock;
+  };
   const { logger } = jest.requireMock('@/migrations/lib/logger') as {
     logger: { error: jest.Mock };
   };
   const DatabaseCtor = jest.requireMock('better-sqlite3') as unknown as jest.Mock;
-  const { reportInstanceLockConflict } = jest.requireMock('@/lib/startup/instance-lock-conflict') as {
-    reportInstanceLockConflict: jest.Mock;
-  };
   const { getSQLiteDatabase } = await import('@/migrations/lib/database-utils');
 
-  return { acquireInstanceLock, logger, DatabaseCtor, getSQLiteDatabase, reportInstanceLockConflict };
+  return { acquireInstanceLockOrReport, logger, DatabaseCtor, getSQLiteDatabase };
 }
 
 describe('migrations getSQLiteDatabase — instance lock', () => {
@@ -98,20 +92,23 @@ describe('migrations getSQLiteDatabase — instance lock', () => {
   });
 
   it('acquires the instance lock before opening the database', async () => {
-    const { acquireInstanceLock, DatabaseCtor, getSQLiteDatabase } = await loadSubject();
+    const { acquireInstanceLockOrReport, DatabaseCtor, getSQLiteDatabase } = await loadSubject();
 
     getSQLiteDatabase();
 
-    expect(acquireInstanceLock).toHaveBeenCalledWith('/tmp/quilltap-test/data/quilltap.lock');
+    // On a cold start this is the first open, so a refusal must reach the
+    // lock-conflict screen, not only the log: the door that takes the lock
+    // reports it.
+    expect(acquireInstanceLockOrReport).toHaveBeenCalledWith('/tmp/quilltap-test/data/quilltap.lock', 'run migrations');
     expect(openedPaths).toEqual(['/tmp/quilltap-test/data/quilltap.db']);
 
-    const lockOrder = acquireInstanceLock.mock.invocationCallOrder[0];
+    const lockOrder = acquireInstanceLockOrReport.mock.invocationCallOrder[0];
     const openOrder = DatabaseCtor.mock.invocationCallOrder[0];
     expect(lockOrder).toBeLessThan(openOrder);
   });
 
-  it('refuses to open the database when another instance holds the lock, and reports the conflict', async () => {
-    const { acquireInstanceLock, getSQLiteDatabase, reportInstanceLockConflict } = await loadSubject();
+  it('refuses to open the database when another instance holds the lock', async () => {
+    const { acquireInstanceLockOrReport, getSQLiteDatabase } = await loadSubject();
 
     const refusal = new MockInstanceLockError(
       {
@@ -122,15 +119,12 @@ describe('migrations getSQLiteDatabase — instance lock', () => {
       },
       '/tmp/quilltap-test/data/quilltap.lock',
     );
-    acquireInstanceLock.mockImplementation(() => {
+    acquireInstanceLockOrReport.mockImplementation(() => {
       throw refusal;
     });
 
     expect(() => getSQLiteDatabase()).toThrow(MockInstanceLockError);
     expect(openedPaths).toEqual([]);
-    // On a cold start this is the first open, so the refusal must reach the
-    // lock-conflict screen, not only the log.
-    expect(reportInstanceLockConflict).toHaveBeenCalledWith(refusal, 'run migrations');
   });
 
   it('opens the main database in the data directory, whatever SQLITE_PATH says', async () => {

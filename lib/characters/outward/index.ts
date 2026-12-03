@@ -14,9 +14,13 @@ export { outwardOf, type OutwardSubject, type OutwardOfOptions } from './outward
 export {
   loadOutwardCast,
   buildOutwardCast,
+  loadUserBinding,
+  speakingAsSeat,
   type OutwardCast,
   type OutwardSeat,
   type UserBinding,
+  type UserBindingOptions,
+  type SpeakingAs,
   type LoadOutwardCastOptions,
   type BuildOutwardCastOptions,
   type OutwardCastChat,
@@ -24,5 +28,4 @@ export {
 export { loadSpeakerNames, nameInForce, everySpeakerName, type SpeakerNames } from '@/lib/chat/speaker-names'
 export { seatNameTerms, loadSeatNameTerms, type SeatNameTerms } from './seat-names'
 export { outwardOfDisguise, disguisePhysicalDescription } from './disguised'
-export { loadDisguiseLedger as loadOutwardLedger } from '@/lib/disguises/ledger-loader'
 export { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger'

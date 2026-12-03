@@ -61,7 +61,7 @@ export function PronounGuidanceScopeDialog({
       title="A Matter of Tailoring"
       maxWidth="md"
       data-testid="pronoun-guidance-scope-dialog"
-      footerClassName="qt-dialog-footer-default flex flex-wrap gap-2 justify-end"
+      footerClassName="qt-dialog-footer-default flex-wrap"
       footer={
         <>
           <button type="button" onClick={onCancel} className="qt-button-ghost">

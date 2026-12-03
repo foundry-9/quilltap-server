@@ -204,6 +204,13 @@ describe('NanoGPT key validation', () => {
     fetchMock.mockRejectedValue(new Error('offline'));
     await expect(validateNanoGPTApiKey('key')).resolves.toBe(false);
   });
+
+  it('bounds the check with a deadline, and honours a profile Base URL', async () => {
+    respond(200);
+    await validateNanoGPTApiKey('key', 'https://proxy.example/v1/');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://proxy.example/v1/usage');
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
 });
 
 describe('NanoGPT image quality tiers', () => {
@@ -268,6 +275,18 @@ describe('NanoGPT moderation', () => {
 
     answer({ error: { message: 'Insufficient balance' } }, 402);
     await expect(moderationPlugin.moderate('text', 'key')).rejects.toThrow('402');
+  });
+
+  it('bounds the call with a deadline and says so when it passes', async () => {
+    answer({ results: [] });
+    await moderationPlugin.moderate('text', 'key', 'https://proxy.example/v1/');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://proxy.example/v1/moderations');
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+
+    fetchMock.mockRejectedValue(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    await expect(moderationPlugin.moderate('text', 'key')).rejects.toThrow(
+      'NanoGPT moderation did not answer within 15 seconds'
+    );
   });
 
   it('is named for the NanoGPT connection profiles whose key it borrows', () => {

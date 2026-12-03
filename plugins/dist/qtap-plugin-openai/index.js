@@ -26623,6 +26623,30 @@ function stripAllXMLToolMarkers(response) {
 
 // moderation-provider.ts
 var logger4 = createPluginLogger("qtap-plugin-openai:moderation");
+var OPENAI_MODERATION_TIMEOUT_MS = 15e3;
+async function postModeration(input, apiKey, baseUrl) {
+  const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}/v1/moderations` : "https://api.openai.com/v1/moderations";
+  logger4.debug("OpenAI moderation request", { context: "postModeration", url, chars: input.length });
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey}`,
+        "User-Agent": getQuilltapUserAgent()
+      },
+      body: JSON.stringify({ input }),
+      signal: AbortSignal.timeout(OPENAI_MODERATION_TIMEOUT_MS)
+    });
+  } catch (error) {
+    throw describeTimeout(error);
+  }
+}
+function describeTimeout(error) {
+  if (error?.name !== "TimeoutError") return error;
+  logger4.warn("OpenAI moderation timed out", { context: "postModeration", timeoutMs: OPENAI_MODERATION_TIMEOUT_MS });
+  return new Error(`OpenAI moderation did not answer within ${OPENAI_MODERATION_TIMEOUT_MS / 1e3} seconds`, { cause: error });
+}
 var moderationPlugin = {
   metadata: {
     providerName: "OPENAI",
@@ -26642,16 +26666,7 @@ var moderationPlugin = {
     isFree: true
   },
   moderate: async (content, apiKey, baseUrl) => {
-    const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}/v1/moderations` : "https://api.openai.com/v1/moderations";
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`,
-        "User-Agent": getQuilltapUserAgent()
-      },
-      body: JSON.stringify({ input: content })
-    });
+    const response = await postModeration(content, apiKey, baseUrl);
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");
       logger4.error("OpenAI moderation API error", {
@@ -26660,7 +26675,12 @@ var moderationPlugin = {
       });
       throw new Error(`OpenAI moderation API error (${response.status}): ${errorText}`);
     }
-    const data = await response.json();
+    let data;
+    try {
+      data = await response.json();
+    } catch (error) {
+      throw describeTimeout(error);
+    }
     if (!data.results || data.results.length === 0) {
       logger4.warn("OpenAI moderation returned empty results");
       return { flagged: false, categories: [] };
@@ -26682,16 +26702,7 @@ var moderationPlugin = {
   },
   validateApiKey: async (apiKey, baseUrl) => {
     try {
-      const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}/v1/moderations` : "https://api.openai.com/v1/moderations";
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`,
-          "User-Agent": getQuilltapUserAgent()
-        },
-        body: JSON.stringify({ input: "test" })
-      });
+      const response = await postModeration("test", apiKey, baseUrl);
       return response.ok;
     } catch {
       return false;

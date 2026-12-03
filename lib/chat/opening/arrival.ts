@@ -32,7 +32,7 @@
  * @module chat/opening/arrival
  */
 
-import { buildOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { DisguiseSelection, DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import { applyDisguiseSelections, sourceWearingFor } from '@/lib/disguises/arrival'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
@@ -264,12 +264,11 @@ export async function seatArrivals(
   )
   const announce = options.announceHostAdd ?? (options.source !== 'chat-start' || llmSeats.length > 1)
   // The room meets each arrival as the ledger in hand says (a disguise, or themself).
-  const roomCast = buildOutwardCast(
-    chat,
-    ROOM_VIEWER,
-    new Map(arrivals.filter((a) => a.character).map((a) => [a.character!.id, a.character!])),
-    { ledger },
-  )
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, {
+    ledger,
+    characters: arrivals.flatMap((a) => (a.character ? [a.character] : [])),
+    charactersOnly: true,
+  })
   if (announce) {
     for (const { participant, character } of arrivals) {
       if (!participant || !character) continue

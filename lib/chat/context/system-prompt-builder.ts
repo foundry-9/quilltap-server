@@ -5,15 +5,14 @@
  * and multi-character chat scenarios.
  */
 
-import type { Character, ChatParticipantBase, TimestampConfig } from '@/lib/schemas/types'
-import { type ParticipantStatus } from '@/lib/schemas/types'
+import type { Character, TimestampConfig } from '@/lib/schemas/types'
 import { calculateCurrentTimestamp, shouldInjectTimestamp } from '@/lib/chat/timestamp-utils'
 import { processTemplate, type TemplateContext } from '@/lib/templates/processor'
 import { firstActiveScenarioContent } from '@/lib/characters/active-scenarios'
 import type { SubpromptForPrompt } from '@/lib/subprompts/subprompts'
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description'
 import { outwardIdentityFacts, renderPublicIdentityFacts } from '@/lib/characters/public-identity'
-import { outwardOf, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward'
+import type { OutwardCharacter } from '@/lib/characters/outward'
 import { buildStoryCharacterSection } from './story-character-section'
 
 /**
@@ -231,7 +230,7 @@ export function buildIdentityStack(options: BuildIdentityStackOptions): string {
   // referent-fixing wrapper instead of policing the author's own person: a
   // body written as "Friday is warm" under "what you know about yourself"
   // still lands in the right place. Outward-facing consumers
-  // (buildPublicIdentityCard, buildOtherParticipantsInfo, Host whispers)
+  // (buildOutwardIdentityCard, Host whispers)
   // stay third person — their referent is someone other than the reader.
   // See docs/developer/features/complete/prompt-person-consistency.md.
   if (character.manifesto) {
@@ -291,12 +290,14 @@ export const NO_PUBLIC_IDENTITY_FALLBACK =
   '(no public identity on record — known to others only by the name above)'
 
 /**
- * Build a compact, SURFACE-LEVEL identity card for `character`: the public view
- * one character would have of another who has just addressed them — name, title,
- * aliases, the known facts (age, public progressions, pronouns — see
- * `lib/characters/public-identity.ts`), and the `identity` field (the project's "what strangers
- * know" vantage point), falling back to `description` (the acquaintance view) and
- * then {@link NO_PUBLIC_IDENTITY_FALLBACK} when neither is set.
+ * A compact, SURFACE-LEVEL identity card for a character as one viewer meets
+ * them (the outward door): the public view one character would have of another
+ * who has just addressed them — name, title (the door gives one only where the
+ * viewer can place who this is), aliases, the known facts (age, public
+ * progressions, pronouns — see `lib/characters/public-identity.ts`), and the
+ * `identity` field (the project's "what strangers know" vantage point), falling
+ * back to `description` (the acquaintance view) and then
+ * {@link NO_PUBLIC_IDENTITY_FALLBACK} when neither is set.
  *
  * Deliberately omits `personality` and `manifesto` — the character's PRIVATE
  * vantage points — so surfacing the card to a third party never leaks what others
@@ -304,26 +305,16 @@ export const NO_PUBLIC_IDENTITY_FALLBACK =
  * `userName` (their own name when they are the user-controlled persona, else the
  * generic "User").
  */
-export function buildPublicIdentityCard(character: Character, userName?: string | null): string {
-  return buildOutwardIdentityCard(outwardOf(character, ROOM_VIEWER), character.title, userName)
-}
-
-/**
- * {@link buildPublicIdentityCard} for a character as one viewer meets them
- * (the outward door). `title` is the real character's title, passed only when
- * the viewer knows who this is: the door does not carry it.
- */
 export function buildOutwardIdentityCard(
   outward: OutwardCharacter,
-  title: string | null | undefined,
   userName?: string | null,
 ): string {
   const templateContext: TemplateContext = { char: outward.name, user: userName || 'User' }
   const render = (value: string) => processTemplate(value, templateContext).trim()
 
   const lines: string[] = [`**${outward.name}**`]
-  if (title) {
-    const rendered = render(title)
+  if (outward.title) {
+    const rendered = render(outward.title)
     if (rendered) lines.push(`Title: ${rendered}`)
   }
   if (outward.aliases.length > 0) {
@@ -527,47 +518,6 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   }
 
   return parts.join('\n\n').trim()
-}
-
-/**
- * Build other participants info for system prompt
- * Supports CHARACTER participants (both LLM and user-controlled)
- */
-export function buildOtherParticipantsInfo(
-  respondingParticipantId: string,
-  allParticipants: ChatParticipantBase[],
-  participantCharacters: Map<string, Character>
-): OtherParticipantInfo[] {
-  const otherParticipants: OtherParticipantInfo[] = []
-
-  for (const participant of allParticipants) {
-    // Skip the responding participant
-    if (participant.id === respondingParticipantId) {
-      continue
-    }
-
-    // Skip removed participants
-    if (participant.status === 'removed') {
-      continue
-    }
-
-    // CHARACTER participants (both LLM and user-controlled)
-    if (participant.type === 'CHARACTER' && participant.characterId) {
-      const character = participantCharacters.get(participant.characterId)
-      if (character) {
-        otherParticipants.push({
-          name: character.name,
-          aliases: character.aliases && character.aliases.length > 0 ? character.aliases : undefined,
-          pronouns: character.pronouns || undefined,
-          description: character.title || character.description || undefined,
-          type: 'CHARACTER',
-          status: participant.status as ParticipantStatus,
-        })
-      }
-    }
-  }
-
-  return otherParticipants
 }
 
 /**

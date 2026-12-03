@@ -36,7 +36,7 @@ import { resolveUncensoredTextUnderstudy } from '@/lib/services/dangerous-conten
 import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import type { ConnectionProfile } from '@/lib/schemas/types';
 import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } from '@/lib/atlas/image-reference';
-import { buildOutwardCast, ROOM_VIEWER, loadOutwardLedger } from '@/lib/characters/outward';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { Character } from '@/lib/schemas/character.types';
 
 const importFromUrlSchema = z.object({
@@ -245,7 +245,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
       const workspace = (await repos.characters.findByUserId(user.id)) as Character[];
       // With a chat, every seat's outward names are people's too.
       const roomCast = chatForConcierge
-        ? buildOutwardCast(chatForConcierge, ROOM_VIEWER, new Map(workspace.map((c) => [c.id, c])), { ledger: await loadOutwardLedger(chatForConcierge.id) })
+        ? await loadOutwardCast(chatForConcierge, ROOM_VIEWER, { characters: workspace, charactersOnly: true })
         : null;
       const things = resolveAtlasImageReferences({ view, texts: [typedPrompt], people: workspace, cast: roomCast, path: 'image-dialog' });
       if (things.length > 0) {

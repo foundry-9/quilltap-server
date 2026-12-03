@@ -16,26 +16,17 @@
  * `OPENAI_COMPATIBLE` is deliberately absent: it is a local runtime as often
  * as a hosted gateway, and nothing about the profile says which.
  *
- * Dependency-free on purpose, so both server and client code may import it.
+ * Where a local server listens by default is the plugin manifest's
+ * `baseUrlDefault` (`getDefaultBaseUrl`, `lib/plugins/provider-validation.ts`),
+ * not restated here.
  *
  * @module llm/local-providers
  */
 
-/** Each local provider, and where its server listens by default. */
-const LOCAL_PROVIDER_DEFAULT_BASE_URLS: Readonly<Record<string, string>> = {
-  OLLAMA: 'http://localhost:11434',
-  LLAMA_CPP: 'http://localhost:9931',
-}
+/** The providers that run models on the user's own hardware. */
+const LOCAL_PROVIDERS: ReadonlySet<string> = new Set(['OLLAMA', 'LLAMA_CPP'])
 
 /** True when the provider runs models on the user's own hardware. */
 export function isLocalProvider(provider: string | null | undefined): boolean {
-  return !!provider && Object.hasOwn(LOCAL_PROVIDER_DEFAULT_BASE_URLS, provider.toUpperCase())
-}
-
-/**
- * Where a local provider's server listens when a profile leaves its base URL
- * blank; undefined for a provider that is not local.
- */
-export function localProviderDefaultBaseUrl(provider: string | null | undefined): string | undefined {
-  return isLocalProvider(provider) ? LOCAL_PROVIDER_DEFAULT_BASE_URLS[provider!.toUpperCase()] : undefined
+  return !!provider && LOCAL_PROVIDERS.has(provider.toUpperCase())
 }

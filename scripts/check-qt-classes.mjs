@@ -81,6 +81,7 @@ const SELECTOR = /\.((?:[a-z][a-z0-9-]*(?:\\\/[a-z0-9-]+)?\\:)*qt-[a-z0-9-]+(?:\
  */
 const MARKERS = {
   'qt-atlas-tab': 'tab anchor in the item control dialog; the look is qt-tab',
+  'qt-disguises-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-inventory-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-wardrobe-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-chat-concepts-group': 'grouping wrapper; its label and list carry the look',

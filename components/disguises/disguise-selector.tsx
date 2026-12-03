@@ -68,7 +68,8 @@ interface RowChoice {
   inOnIt: boolean
 }
 
-function choiceKey(d: Pick<ReachableDisguise, 'mountPointId' | 'path'>): string {
+/** A disguise's key as a choice: its file, `mountPointId:path`. */
+export function choiceKey(d: Pick<ReachableDisguise, 'mountPointId' | 'path'>): string {
   return `${d.mountPointId}:${d.path}`
 }
 
@@ -112,14 +113,14 @@ function CharacterDisguiseRow({ character, disguises, loading, previous, choice,
       >
         <span className="text-sm font-medium qt-text-primary">{character.name}</span>
         <span className="flex items-center gap-2">
-          <span className="text-xs qt-text-secondary" data-testid="disguise-selector-badge">{badge}</span>
+          <span className="qt-text-xs" data-testid="disguise-selector-badge">{badge}</span>
           <Icon name="chevron-down" className={`w-4 h-4 qt-text-secondary transition-transform ${expanded ? 'rotate-180' : ''}`} />
         </span>
       </button>
 
       {expanded && (
         <div className="mt-3 space-y-2" role="radiogroup" aria-label={`How ${character.name} arrives`}>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="qt-choice-label">
             <input
               type="radio"
               name={radioName}
@@ -131,7 +132,7 @@ function CharacterDisguiseRow({ character, disguises, loading, previous, choice,
             As themself
           </label>
           {previous && (
-            <label className="flex items-center gap-2 text-sm">
+            <label className="qt-choice-label">
               <input
                 type="radio"
                 name={radioName}
@@ -146,7 +147,7 @@ function CharacterDisguiseRow({ character, disguises, loading, previous, choice,
           )}
 
           {loading ? (
-            <p className="text-xs qt-text-secondary">Rummaging through the dressing room…</p>
+            <p className="qt-text-xs">Rummaging through the dressing room…</p>
           ) : (
             shelves.map((shelf) => (
               <div key={shelf.key} role="group" aria-label={disguiseOriginLabel(shelf.origin) ?? shelf.origin.name}>
@@ -155,18 +156,18 @@ function CharacterDisguiseRow({ character, disguises, loading, previous, choice,
                   const key = choiceKey(d)
                   const checked = choice.mode === 'chosen' && choice.key === key
                   return (
-                    <button
-                      key={key}
-                      type="button"
-                      role="radio"
-                      aria-checked={checked}
-                      className="qt-disguise-choice"
-                      onClick={() => onChange({ mode: 'chosen', key, inOnIt: choice.inOnIt })}
-                      disabled={disabled}
-                    >
+                    <label key={key} className="qt-disguise-choice">
+                      <input
+                        type="radio"
+                        name={radioName}
+                        className="qt-radio"
+                        checked={checked}
+                        onChange={() => onChange({ mode: 'chosen', key, inOnIt: choice.inOnIt })}
+                        disabled={disabled}
+                      />
                       <DisguisePortrait url={disguisePortraitUrl(d.imageFileId)} size={24} name={d.name} />
                       <span className="min-w-0 flex-1 truncate">{d.name}</span>
-                    </button>
+                    </label>
                   )
                 })}
               </div>
@@ -176,7 +177,7 @@ function CharacterDisguiseRow({ character, disguises, loading, previous, choice,
           {chosen && <DisguisePreview disguise={chosen} />}
 
           {choice.mode !== 'none' && (
-            <label htmlFor={inOnItId} className="flex items-center gap-2 text-sm">
+            <label htmlFor={inOnItId} className="qt-choice-label">
               <input
                 id={inOnItId}
                 type="checkbox"

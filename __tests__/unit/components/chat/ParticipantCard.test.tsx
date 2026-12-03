@@ -476,6 +476,19 @@ describe('ParticipantCard', () => {
       expect(onTalkativenessChange).toHaveBeenCalledWith('participant-char-1', 0.5)
     })
 
+    it('follows a talkativeness changed elsewhere after it was first drawn', () => {
+      const props = createDefaultProps()
+      const { rerender } = render(<ParticipantCard {...props} />)
+      expect(screen.getByText('70%')).toBeInTheDocument()
+
+      const changed = createCharacterParticipant()
+      changed.character = { ...changed.character!, talkativeness: 0.3 }
+      rerender(<ParticipantCard {...props} participant={changed} />)
+
+      expect(screen.getByText('30%')).toBeInTheDocument()
+      expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('0.3')
+    })
+
     it('shows no talkativeness slider on the seat the user types for', () => {
       const props = createDefaultProps({
         participant: createUserCharacterParticipant(),

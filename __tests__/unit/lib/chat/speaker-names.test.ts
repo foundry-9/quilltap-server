@@ -11,7 +11,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
-import { loadSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, nameOfSeatNow, seatIdForCharacter, speakerLabel } from '@/lib/chat/speaker-names'
 import { getRepositories } from '@/lib/repositories/factory'
 
 const mockRepos = getRepositories as jest.Mock
@@ -141,5 +141,36 @@ describe('speakerLabel', () => {
     const label = speakerLabel({ participantId: undefined, role: 'ASSISTANT' } as never, names)
     expect(label).not.toBe('ASSISTANT')
     expect(label).not.toBe('assistant')
+  })
+})
+
+describe('seatIdForCharacter options', () => {
+  const seats = [
+    { id: 'removed', characterId: 'char-tess', status: 'removed' as const },
+    { id: 'away', characterId: 'char-tess', status: 'absent' as const },
+    { id: 'here', characterId: 'char-tess', status: 'active' as const },
+  ]
+
+  it('takes the preferred seat when it holds the character', () => {
+    expect(seatIdForCharacter(seats, 'char-tess', { prefer: 'away' })).toBe('away')
+    expect(seatIdForCharacter(seats, 'char-tess', { prefer: 'someone-else' })).toBe('here')
+  })
+
+  it('leaves removed seats out on request', () => {
+    expect(seatIdForCharacter(seats.slice(0, 2), 'char-tess', { excludeRemoved: true })).toBe('away')
+    expect(seatIdForCharacter(seats.slice(0, 1), 'char-tess', { excludeRemoved: true })).toBeNull()
+  })
+})
+
+describe('nameOfSeatNow', () => {
+  it('names a seat by its name now, and nothing for no seat', async () => {
+    primeRepos()
+    mockRepos.mockReturnValue({
+      characters: { findByIdRaw: jest.fn(async (id: string) => (CHARS[id] ? { id, name: CHARS[id] } : null)) },
+      disguiseTimeline: { findByChatId: jest.fn(async () => []) },
+    })
+    const c = { id: 'chat-1', participants: [{ id: 'p-friday', characterId: 'char-friday', type: 'CHARACTER' }] } as never
+    expect(await nameOfSeatNow(c, 'p-friday')).toBe('Friday')
+    expect(await nameOfSeatNow(c, null)).toBeUndefined()
   })
 })

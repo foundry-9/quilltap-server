@@ -8,7 +8,9 @@
  *   qt-disguise-glyph         — the small mask beside a bubble's name
  *   qt-disguise-placeholder   — the mask drawn where a portrait has yet to come
  *   qt-disguise-wearer-line   — "W, in disguise" under the card's name
+ *   qt-disguise-name          — a disguise's name at the head of a card or preview
  *   qt-disguise-dialog-*      — the change-of-face dialog
+ *   qt-disguise-outfit-control — the outfit field's picker and title input
  *   qt-disguise-choice*       — one disguise in a shelf list (dialog and selector)
  *   qt-disguise-preview*      — the preview of the chosen disguise
  *   qt-disguise-selector*     — the "Arrives as" block
@@ -68,6 +70,13 @@
     border-radius: var(--qt-avatar-radius);
   }
 
+  /* The mask is half the box, never more than 3rem, at every size. */
+  .qt-disguise-placeholder > .qt-icon {
+    width: min(50%, 3rem);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
   .qt-disguise-wearer-line {
     display: flex;
     align-items: center;
@@ -76,6 +85,26 @@
     line-height: 1rem;
     font-style: italic;
     color: var(--color-muted-foreground);
+  }
+
+  .qt-disguise-name {
+    font-weight: 600;
+    color: var(--qt-text-primary-fg, var(--color-foreground));
+  }
+
+  /* A busy line: a spinner and what the dialog waits for. */
+  .qt-disguise-dialog-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .qt-disguise-outfit-control {
+    flex: 1 1 0%;
+    min-width: 10rem;
   }
 
   .qt-disguise-dialog-section {
@@ -167,12 +196,13 @@
   }
 
   .qt-disguise-choice[aria-pressed="true"],
-  .qt-disguise-choice[aria-checked="true"] {
+  .qt-disguise-choice:has(> input:checked) {
     border-color: var(--color-primary);
     background: color-mix(in srgb, var(--color-primary) 12%, transparent);
   }
 
-  .qt-disguise-choice:disabled {
+  .qt-disguise-choice:disabled,
+  .qt-disguise-choice:has(> input:disabled) {
     opacity: 0.5;
     cursor: not-allowed;
   }

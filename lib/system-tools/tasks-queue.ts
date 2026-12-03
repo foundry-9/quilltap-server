@@ -254,7 +254,9 @@ export function handleTasksQueueControl(mode: 'start' | 'stop') {
     if (action === 'start') {
       startProcessor();
     } else {
-      stopProcessor();
+      // Resolves once the child has drained its in-flight jobs (or been
+      // killed after the drain window) and the rest have been handed back.
+      await stopProcessor();
     }
 
     const processorStatus = getProcessorStatus();

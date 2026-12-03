@@ -281,10 +281,6 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     }
   }
 
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
-  }
-
   // ============================================================================
   // Custom query methods
   // ============================================================================

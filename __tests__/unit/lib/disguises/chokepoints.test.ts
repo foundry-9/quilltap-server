@@ -36,7 +36,7 @@ it('only lib/disguises/vault-writes.ts binds the folder store for disguises', ()
 })
 
 it('nothing outside lib/disguises/ writes a disguise file through the writer', () => {
-  const writers = grep('(create|update|delete)Disguises?(Many)?InMount|projectMountDisguises', SOURCE)
+  const writers = grep('(create|update|delete)Disguises?(Many)?InMount', SOURCE)
   expect(writers.filter((f) => !['lib/disguises/vault-writes.ts', 'lib/disguises/location.ts'].includes(f))).toEqual([])
   const projectors = grep('projectArrayIntoVaultFolder\\(', ['lib/disguises/*.ts'])
   expect(projectors).toEqual([])
@@ -84,10 +84,20 @@ it('the ledger is read on a prompt path only through the door and the disguise m
     f.startsWith('lib/disguises/') ||
     f.startsWith('lib/post-office/') ||
     f === 'lib/chat/speaker-names.ts' ||
-    // Not prompt paths: the extraction context, casting defaults, arrivals, chat actions.
+    // Not prompt paths: the extraction context, casting defaults and arrivals.
     f === 'lib/memory/extraction/context.ts' ||
-    f.startsWith('lib/chat/opening/') ||
-    f.startsWith('app/api/') ||
-    f === 'lib/services/chat-message/user-identity-resolver.service.ts'
+    f.startsWith('lib/chat/opening/')
   expect(readers.filter((f) => !allowed(f))).toEqual([])
+  // Nor is the read re-exported under another name for a caller to reach it.
+  expect(grep('loadDisguiseLedger as ', SOURCE)).toEqual([])
+})
+
+it('a cast is built only by the door: callers use loadOutwardCast, never buildOutwardCast', () => {
+  const builders = grep('buildOutwardCast\\(', SOURCE).filter(
+    (f) =>
+      !f.startsWith('lib/characters/outward/') &&
+      !f.startsWith('lib/disguises/') &&
+      !f.includes('__tests__/'),
+  )
+  expect(builders).toEqual([])
 })

@@ -5,7 +5,7 @@
  * digest that was not saved.
  */
 
-import { handleChildJobResult } from '../job-dispatcher';
+import { handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -218,5 +218,62 @@ describe('Commonplace mirror after a batch that deletes a digest', () => {
     await flush();
 
     expect(mirrorCommonplaceForDeletedDigests).not.toHaveBeenCalled();
+  });
+});
+
+describe('post-commit hooks and the shutdown drain', () => {
+  /** Has `promise` settled yet? */
+  async function isSettled(promise: Promise<unknown>): Promise<boolean> {
+    let settled = false;
+    void promise.then(() => { settled = true; }, () => { settled = true; });
+    await flush();
+    return settled;
+  }
+
+  it('settlePostCommitWork waits for a mirror still writing after the job completed', async () => {
+    jest.mocked(getRawDatabase).mockReturnValue(fakeDb() as never);
+    let finishMirror!: () => void;
+    mirrorCommonplaceAfterCommit.mockImplementationOnce(
+      () => new Promise<undefined>((resolve) => { finishMirror = () => resolve(undefined); }),
+    );
+    const job = consolidationJob('job-slow-mirror');
+    inFlight(job);
+
+    await handleChildJobResult({ type: 'job-result', jobId: job.id, ok: true, writes } as never);
+    expect(repos.backgroundJobs.markCompleted).toHaveBeenCalledWith('job-slow-mirror', 1);
+
+    const settled = settlePostCommitWork();
+    expect(await isSettled(settled)).toBe(false);
+
+    finishMirror();
+    await settled;
+  });
+
+  it('settlePostCommitWork waits for the deleted-digest mirror too', async () => {
+    jest.mocked(getRawDatabase).mockReturnValue(fakeDb() as never);
+    digestBucketsDeletedByWrites.mockResolvedValueOnce(new Map([['holder-1', new Set(['laura-1'])]]));
+    let finishMirror!: () => void;
+    mirrorCommonplaceForDeletedDigests.mockImplementationOnce(
+      () => new Promise<undefined>((resolve) => { finishMirror = () => resolve(undefined); }),
+    );
+    const job = { ...consolidationJob('job-delete'), type: 'MEMORY_REGENERATE_CHAT' } as BackgroundJob;
+    inFlight(job);
+
+    await handleChildJobResult({
+      type: 'job-result',
+      jobId: job.id,
+      ok: true,
+      writes: [{ method: 'memories.delete', args: ['digest-1'] }],
+    } as never);
+
+    const settled = settlePostCommitWork();
+    expect(await isSettled(settled)).toBe(false);
+
+    finishMirror();
+    await settled;
+  });
+
+  it('settlePostCommitWork resolves at once with nothing running', async () => {
+    await expect(settlePostCommitWork()).resolves.toBeUndefined();
   });
 });

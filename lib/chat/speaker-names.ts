@@ -19,6 +19,8 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { logger } from '@/lib/logger'
+import { isParticipantPresent, type ChatParticipantBase } from '@/lib/schemas/chat.types'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { DisguiseLedger } from '@/lib/disguises/ledger'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
@@ -76,6 +78,60 @@ export async function loadSpeakerNames(
   const current = new Map(own)
   for (const wearing of ledger.currentWearings()) current.set(wearing.participantId, wearing.snapshot.name)
   return new SpeakerNameBook(current, own, ledger.nameSpans())
+}
+
+/** How {@link seatIdForCharacter} picks among a character's seats. */
+export interface SeatPickOptions {
+  /** A seat that wins when it holds the character (the caller's own seat). */
+  prefer?: string | null
+  /**
+   * Leave removed seats out: null when the character holds only removed
+   * seats (a letter must not be addressed to a seat that has left).
+   */
+  excludeRemoved?: boolean
+}
+
+/**
+ * The seat a character occupies in a chat, when only the character is known:
+ * a present seat first, then one stepped away, then a removed one (unless
+ * `excludeRemoved`). The one picker every "this character's seat" reader
+ * uses. Pure.
+ */
+export function seatIdForCharacter(
+  participants: ReadonlyArray<Pick<ChatParticipantBase, 'id' | 'characterId' | 'status'>> | null | undefined,
+  characterId: string,
+  opts: SeatPickOptions = {},
+): string | null {
+  const mine = (participants ?? []).filter(
+    p => p.characterId === characterId && !(opts.excludeRemoved && p.status === 'removed'),
+  )
+  if (opts.prefer && mine.some(p => p.id === opts.prefer)) return opts.prefer
+  const rank = (p: Pick<ChatParticipantBase, 'status'>) =>
+    isParticipantPresent(p.status) ? 0 : p.status !== 'removed' ? 1 : 2
+  const best = [...mine].sort((a, b) => rank(a) - rank(b))[0]
+  return best?.id ?? null
+}
+
+/**
+ * The name one seat goes by now — {@link nameInForce} over a fresh
+ * {@link loadSpeakerNames} — or undefined when the seat cannot be named (the
+ * caller falls back to the character's own name). For a writer naming one
+ * seat outside a turn; a reader that already holds the turn's names asks
+ * `nameInForce` directly. Never throws.
+ */
+export async function nameOfSeatNow(
+  chat: SpeakerNamesChat,
+  participantId: string | null | undefined,
+): Promise<string | undefined> {
+  if (!participantId) return undefined
+  const name = nameInForce(await loadSpeakerNames(chat), participantId)
+  logger.debug('Seat named by the name in force', {
+    context: 'chat.speaker-names',
+    chatId: chat.id,
+    participantId,
+    named: name !== undefined,
+  })
+  return name
 }
 
 /**

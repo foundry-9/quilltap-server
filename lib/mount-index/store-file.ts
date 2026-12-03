@@ -407,13 +407,11 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     const folderDir = path.posix.dirname(finalPath);
     const folderId = folderDir !== '.' && folderDir !== '' ? await ensureFolderPath(mp.id, folderDir) : null;
 
-    // 'overwrite' (and force) re-point an existing link at new content — drop its
-    // stale chunks first so a re-extraction starts clean.
-    const existingLink = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, finalPath);
-    if (existingLink) {
-      await repos.docMountChunks.deleteByLinkId(existingLink.id);
-    }
-
+    // 'overwrite' re-points an existing link at the new content. Its stale
+    // chunks need no delete here: `linkBlobContent` retires the text and
+    // chunks derived from the old bytes in its own transaction, and keeps
+    // what was never derived from them (bug 155); the re-chunk below then
+    // runs behind the indexing lock (`reindexSingleFile`).
     linked = await repos.docMountFileLinks.linkBlobContent({
       mountPointId: mp.id,
       relativePath: finalPath,

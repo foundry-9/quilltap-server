@@ -34,9 +34,11 @@ import { runAtomicallyOnMainDb } from './main-db';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
+  CHAT_AVATAR_TIMELINE_COLUMNS,
   CHAT_AVATAR_TIMELINE_INSERT_SQL,
   CHAT_AVATAR_TIMELINE_TABLE,
 } from '../backends/sqlite/chat-avatar-timeline-ddl';
+import { upsertLedgerRows } from './ledger-upsert';
 import {
   AVATAR_TIMELINE_BASELINE_AT,
   AvatarTimelineSourceSchema,
@@ -184,30 +186,17 @@ export class ChatAvatarTimelineRepository {
 
   /** Restore and import: write rows as given, ids preserved. A failing row is logged and skipped. */
   async upsertRows(rows: ChatAvatarTimelineRow[]): Promise<number> {
-    let written = 0;
-    for (const row of rows) {
-      try {
-        await rawQuery(
-          `${CHAT_AVATAR_TIMELINE_INSERT_SQL}
-           ON CONFLICT ("id") DO UPDATE SET
-             "imageId" = excluded."imageId",
-             "effectiveAt" = excluded."effectiveAt",
-             "source" = excluded."source",
-             "createdAt" = excluded."createdAt"`,
-          insertParams(row),
-        );
-        written += 1;
-      } catch (error) {
-        log.warn('Skipped an avatar timeline row that could not be written', {
-          id: row.id,
-          chatId: row.chatId,
-          characterId: row.characterId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-    log.debug('Upserted avatar timeline rows', { requested: rows.length, written });
-    return written;
+    return upsertLedgerRows({
+      insertSql: CHAT_AVATAR_TIMELINE_INSERT_SQL,
+      columns: CHAT_AVATAR_TIMELINE_COLUMNS,
+      // A row's (chat, character) pair is its identity in the timeline.
+      keepOnConflict: ['chatId', 'characterId'],
+      params: insertParams,
+      module: 'avatar-timeline',
+      skippedMessage: 'Skipped an avatar timeline row that could not be written',
+      upsertedMessage: 'Upserted avatar timeline rows',
+      describe: (row) => ({ chatId: row.chatId, characterId: row.characterId }),
+    }, rows);
   }
 
   /** Character deleted: their timelines have no reader. */

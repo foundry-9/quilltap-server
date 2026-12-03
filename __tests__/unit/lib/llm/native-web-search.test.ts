@@ -5,7 +5,7 @@
  * web on the provider's side.
  */
 
-import { profileUsesNativeWebSearch } from '@/lib/llm/native-web-search'
+import { nativeWebSearchSupported, profileUsesNativeWebSearch } from '@/lib/llm/native-web-search'
 import { createLLMProvider } from '@/lib/llm'
 
 jest.mock('@/lib/logger', () => ({
@@ -17,6 +17,15 @@ jest.mock('@/lib/llm', () => ({
 }))
 
 const mockCreate = jest.mocked(createLLMProvider)
+
+describe('nativeWebSearchSupported', () => {
+  it('is true only when the profile asks and the provider supports it', () => {
+    expect(nativeWebSearchSupported({ useNativeWebSearch: true }, { supportsWebSearch: true })).toBe(true)
+    expect(nativeWebSearchSupported({ useNativeWebSearch: true }, { supportsWebSearch: false })).toBe(false)
+    expect(nativeWebSearchSupported({ useNativeWebSearch: false }, { supportsWebSearch: true })).toBe(false)
+    expect(nativeWebSearchSupported({ useNativeWebSearch: undefined } as never, {})).toBe(false)
+  })
+})
 
 describe('profileUsesNativeWebSearch', () => {
   beforeEach(() => {

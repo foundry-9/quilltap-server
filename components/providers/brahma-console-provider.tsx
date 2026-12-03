@@ -21,7 +21,6 @@ import {
   useContext,
   useState,
   useCallback,
-  useMemo,
   type ReactNode,
 } from 'react'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
@@ -71,8 +70,7 @@ const BrahmaConsoleContext = createContext<BrahmaConsoleContextValue | null>(nul
 
 export function BrahmaConsoleProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false)
-  const { profiles: allProfiles, loading: profilesLoading } = useConnectionProfiles()
-  const profiles = useMemo(() => allProfiles.filter(profile => profile.allowToolUse), [allProfiles])
+  const { profiles, loading: profilesLoading } = useConnectionProfiles({ toolsOnly: true })
 
   const openConsole = useCallback(() => setIsOpen(true), [])
   const closeConsole = useCallback(() => setIsOpen(false), [])

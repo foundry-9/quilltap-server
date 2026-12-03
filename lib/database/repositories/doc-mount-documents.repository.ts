@@ -13,7 +13,6 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { DocMountDocument, DocMountDocumentSchema } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -84,25 +83,6 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     // having run, so align that column here too rather than depending on
     // initialization order (a missing column reads as "document not found").
     ensureLinkGroupColumn(db);
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<DocMountDocument, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountDocument> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<DocMountDocument>): Promise<DocMountDocument | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

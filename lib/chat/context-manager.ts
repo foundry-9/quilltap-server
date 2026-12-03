@@ -264,7 +264,7 @@ export interface BuildContextOptions {
   /** Chat metadata */
   chat: ChatMetadataBase
   /** Existing messages in the conversation */
-  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null }>
+  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null }>
   /** New user message being sent (optional for continue mode) */
   newUserMessage?: string
   /**
@@ -549,9 +549,13 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   // the established-fact reminder and the whisper-reply note all label by it.
   const speakerNames = await loadSpeakerNames(chat)
   const cast = resolveCast(options, speakerNames)
-  // The room as the responding seat meets it (the outward door).
-  const outwardCast = cast
-    ? await loadOutwardCast(chat, seatViewer(cast.respondingParticipant.id), {
+  // The room as the responding seat meets it (the outward door): in every
+  // multi-character chat, and in a single-seat chat whose seat has worn a
+  // disguise (the wearer is still told of it, and answers to its name).
+  const everDisguised = speakerNames instanceof SpeakerNameBook && speakerNames.spans.size > 0
+  const outwardSeat = cast?.respondingParticipant ?? (everDisguised ? respondingParticipant : undefined)
+  const outwardCast = outwardSeat
+    ? await loadOutwardCast(chat, seatViewer(outwardSeat.id), {
         characters: options.participantCharacters,
       })
     : null
@@ -811,6 +815,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
       transcript,
       recentLines,
       workspaceCharacters,
+      speakerNames,
     }),
     respondingParticipant
       ? buildInformBlock({

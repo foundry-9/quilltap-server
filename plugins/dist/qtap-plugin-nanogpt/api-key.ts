@@ -8,7 +8,7 @@
  */
 
 import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
-import { NANOGPT_BASE_URL } from './models';
+import { NANOGPT_CHECK_TIMEOUT_MS, nanogptUrl } from './models';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
@@ -21,11 +21,12 @@ const logger = createPluginLogger('qtap-plugin-nanogpt');
 export async function validateNanoGPTApiKey(apiKey: string, baseUrl?: string): Promise<boolean> {
   if (!apiKey) return false;
   try {
-    const response = await fetch(`${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, '')}/usage`, {
+    const response = await fetch(nanogptUrl('/usage', baseUrl), {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'User-Agent': getQuilltapUserAgent(),
       },
+      signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS),
     });
     const rejected = response.status === 401 || response.status === 403;
     logger.debug('Checked NanoGPT API key', {

@@ -20,6 +20,7 @@
 
 import { logger } from '@/lib/logger'
 import { isParticipantPresent, type ChatParticipantBase } from '@/lib/schemas/chat.types'
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
 import { loadDisguiseLedger } from './ledger-loader'
 
 /**
@@ -73,7 +74,8 @@ export async function disguisedVaultTargets(
       if (ledger.knows(wearing, { kind: 'seat', participantId: p.id })) targets.add(p.id)
     }
     return [...targets]
-  } catch {
+  } catch (error) {
+    logger.warn('[Disguises] Could not read the ledger for a vault row\'s targets; the usual rule stands', { context: 'disguises', chatId: chat.id, error: String(error) })
     return null
   }
 }
@@ -95,7 +97,6 @@ export async function narrowRowNamingDisguisedVault(
     if (ledger.isEmpty) return null
     const { getRepositories } = await import('@/lib/repositories/factory')
     const repos = getRepositories()
-    const userSeat = chat.participants.find(p => p.controlledBy === 'user' && isParticipantPresent(p.status))
     for (const wearing of ledger.currentWearings()) {
       const wearer = await repos.characters.findByIdRaw(wearing.characterId)
       const vaultId = wearer?.characterDocumentMountPointId
@@ -103,7 +104,9 @@ export async function narrowRowNamingDisguisedVault(
       const vault = await repos.docMountPoints.findById(vaultId)
       if (!vault?.name || !text.includes(vault.name)) continue
       logger.debug('[Disguises] A Staff row names a disguised wearer\'s vault; narrowing it', { context: 'disguises', chatId: chat.id })
-      return disguisedVaultTargets(chat, wearing.participantId, userSeat?.id ?? null)
+      // The operator's seat is the `{{user}}` binding's.
+      const operatorSeatId = (await loadOutwardCast(chat, ROOM_VIEWER, { ledger })).userBinding()?.participantId ?? null
+      return disguisedVaultTargets(chat, wearing.participantId, operatorSeatId)
     }
   } catch (error) {
     logger.warn('[Disguises] Could not check a Staff row for a disguised vault', { context: 'disguises', chatId: chat.id, error: String(error) })

@@ -4,7 +4,7 @@
  * The Disguise routes (disguises spec, "API") over the in-memory store: the
  * factory's action dispatch, strict bodies, NAME_TAKEN as a 409 with its code,
  * Copy from a Character, a GET that never provisions, the character
- * collection's `?reach=true` pool (a chat's project when only the chat is
+ * collection's `?action=reach` pool (a chat's project when only the chat is
  * named), and transfers between shelves.
  */
 
@@ -127,17 +127,17 @@ it('copies a disguise from a character', async () => {
   expect(pathsIn(GENERAL_MP)).toEqual(['Disguises/Mrs Smith.md'])
 })
 
-it('answers ?reach=true with the wearer\'s pool, taking the chat\'s project when only the chat is named', async () => {
+it('answers ?action=reach with the wearer\'s pool, taking the chat\'s project when only the chat is named', async () => {
   await project.POST(req('/x', 'POST', { name: 'Mrs Smith' }), ctx(), { id: 'project-1' })
   await general.POST(req('/x', 'POST', { name: 'The Stranger' }), ctx(), {})
   await character.POST(req('/x', 'POST', { name: 'Count Orlov' }), ctx(), { id: 'c-a' })
 
-  const without = await json(await character.GET(req('/x?reach=true'), ctx(), { id: 'c-a' }))
+  const without = await json(await character.GET(req('/x?action=reach'), ctx(), { id: 'c-a' }))
   expect(without.body.disguises.map((d: { name: string }) => d.name)).toEqual(['Count Orlov', 'The Stranger'])
 
   const chatId = 'a0000000-0000-4000-8000-000000000001'
   state.chats.set(chatId, { id: chatId, projectId: 'project-1' })
-  const viaChat = await json(await character.GET(req(`/x?reach=true&chatId=${chatId}`), ctx(), { id: 'c-a' }))
+  const viaChat = await json(await character.GET(req(`/x?action=reach&chatId=${chatId}`), ctx(), { id: 'c-a' }))
   expect(viaChat.body.projectId).toBe('project-1')
   expect(viaChat.body.disguises.map((d: { name: string; origin: { scope: string }; path: string }) => [d.name, d.origin.scope, d.path])).toEqual([
     ['Count Orlov', 'character', 'Disguises/Count Orlov.md'],
@@ -145,8 +145,10 @@ it('answers ?reach=true with the wearer\'s pool, taking the chat\'s project when
     ['The Stranger', 'general', 'Disguises/The Stranger.md'],
   ])
 
-  expect((await character.GET(req('/x?reach=yes'), ctx(), { id: 'c-a' })).status).toBe(400)
-  expect((await character.GET(req('/x?reach=true'), ctx(), { id: 'c-nobody' })).status).toBe(404)
+  expect((await character.GET(req('/x?action=reach&projectId=not-a-uuid'), ctx(), { id: 'c-a' })).status).toBe(400)
+  expect((await character.GET(req('/x?action=reach'), ctx(), { id: 'c-nobody' })).status).toBe(404)
+  // Only the character collection answers it.
+  expect((await general.GET(req('/x?action=reach'), ctx(), {})).status).toBe(400)
   // The shelf list itself is unaffected.
   const own = await json(await character.GET(req('/x'), ctx(), { id: 'c-a' }))
   expect(own.body.disguises.map((d: { name: string }) => d.name)).toEqual(['Count Orlov'])

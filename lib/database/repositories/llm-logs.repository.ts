@@ -13,7 +13,6 @@
 
 import { logger } from '@/lib/logger';
 import { LLMLog, LLMLogSchema, LLMLogType } from '@/lib/schemas/types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
@@ -261,70 +260,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   /** How many rows the matching paged listing holds in all. */
   async countByScope(userId: string, scope: LLMLogListScope): Promise<number> {
     return this.count(this.scopeFilter(userId, scope));
-  }
-
-  /**
-   * Create a new log
-   * @param data The log data (without id, createdAt)
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   * @returns Promise<LLMLog> The created log with generated id and timestamp
-   */
-  async create(
-    data: Omit<LLMLog, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<LLMLog> {
-    return this.safeQuery(
-      async () => {
-        const log = await this._create(data, options);
-        return log;
-      },
-      'Error creating LLM log',
-      { userId: data.userId, type: data.type }
-    );
-  }
-
-  /**
-   * Update a log
-   * Note: LLM logs are typically immutable, but this method is provided for completeness
-   * @param id The log ID
-   * @param data Partial log data to update
-   * @returns Promise<LLMLog | null> The updated log if found, null otherwise
-   */
-  async update(id: string, data: Partial<LLMLog>): Promise<LLMLog | null> {
-    return this.safeQuery(
-      async () => {
-        const log = await this._update(id, data);
-
-        if (!log) {
-          logger.warn('LLM log not found for update', { logId: id });
-        }
-
-        return log;
-      },
-      'Error updating LLM log',
-      { logId: id }
-    );
-  }
-
-  /**
-   * Delete a log
-   * @param id The log ID
-   * @returns Promise<boolean> True if log was deleted, false if not found
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (!result) {
-          logger.warn('LLM log not found for deletion', { logId: id });
-        }
-
-        return result;
-      },
-      'Error deleting LLM log',
-      { logId: id }
-    );
   }
 
   /**

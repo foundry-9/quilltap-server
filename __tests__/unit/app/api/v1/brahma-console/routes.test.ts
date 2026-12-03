@@ -58,9 +58,11 @@ jest.mock('@/lib/doc-edit/uri-producers', () => ({
 
 jest.mock('@/lib/services/brahma-console/orchestrator.service', () => ({
   handleBrahmaConsoleMessage: jest.fn(async () => new ReadableStream({ start(c) { c.close() } })),
-  brahmaProfileRefusal: jest.fn((profile: { allowToolUse?: boolean }) =>
-    profile.allowToolUse === false ? 'tool use switched off' : null),
-  resolveBrahmaDefaultConnectionProfile: jest.fn(async (r: any, userId: string) => r.connections.findDefault(userId)),
+  BRAHMA_CONSOLE_PERSONA: {
+    label: 'Brahma Console',
+    requiresTools: true,
+    defaultConnectionProfile: jest.fn(async (r: any, userId: string) => r.connections.findDefault(userId)),
+  },
 }))
 
 import { NextRequest } from 'next/server'

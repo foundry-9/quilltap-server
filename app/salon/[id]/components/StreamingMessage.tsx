@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import { QuillAnimation } from '@/components/chat/QuillAnimation'
 import MessageContent from '@/components/chat/MessageContent'
 import Avatar from '@/components/ui/Avatar'
-import { Icon } from '@/components/ui/icon'
+import { DisguisePlaceholderAvatar } from './DisguisePlaceholderAvatar'
 import { PendingToolCalls } from './PendingToolCalls'
 import { ThinkingBlock } from '@/components/chat/ThinkingBlock'
 import type { StreamingToolBatch } from '../hooks/useSSEStreaming'
@@ -92,18 +92,7 @@ export function StreamingMessage({
         <div className={`flex-shrink-0 qt-chat-desktop-avatar${isDangerousChat ? ' qt-chat-avatar-dangerous' : ''}`}>
           {respondingCharacter?.disguisePlaceholder ? (
             // A disguise with no portrait yet: the mask, never the wearer's face.
-            <div className="flex flex-col items-center w-32 gap-1">
-              <span
-                role="img"
-                aria-label={`${respondingCharacter.name}: no portrait yet`}
-                className="qt-disguise-placeholder"
-                style={{ width: 120, height: 150 }}
-                data-testid="streaming-avatar-disguise-placeholder"
-              >
-                <Icon name="mask" className="w-12 h-12" />
-              </span>
-              <span className="text-sm font-medium text-center break-words">{respondingCharacter.name}</span>
-            </div>
+            <DisguisePlaceholderAvatar name={respondingCharacter.name} testId="streaming-avatar-disguise-placeholder" />
           ) : (
             <Avatar
               name={respondingCharacter?.name || 'AI'}

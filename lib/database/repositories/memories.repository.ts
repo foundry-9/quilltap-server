@@ -574,33 +574,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     data: MemoryCreateInput,
     options?: CreateOptions
   ): Promise<Memory> {
-    return this.safeQuery(
-      async () => {
-        const memory = await this._create(
-          { ...data, tier: data.tier ?? 'hot', consolidatedFrom: data.consolidatedFrom ?? [], keystone: data.keystone ?? false },
-          options,
-        );
-        return memory;
-      },
-      'Error creating memory',
-      { characterId: data.characterId }
-    );
-  }
-
-  /**
-   * Update a memory
-   * @param id The memory ID
-   * @param data Partial memory data to update
-   * @returns Promise<Memory | null> The updated memory if found, null otherwise
-   */
-  async update(id: string, data: Partial<Memory>): Promise<Memory | null> {
-    return this.safeQuery(
-      async () => {
-        const memory = await this._update(id, data);
-        return memory;
-      },
-      'Error updating memory',
-      { memoryId: id }
+    return this._create(
+      { ...data, tier: data.tier ?? 'hot', consolidatedFrom: data.consolidatedFrom ?? [], keystone: data.keystone ?? false },
+      options,
     );
   }
 

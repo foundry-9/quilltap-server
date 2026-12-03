@@ -322,6 +322,16 @@ export const PATCH = createContextParamsHandler<Params>(
 
       let currentPath = relativePath;
 
+      // A caption is kept only on a blob. Refuse before anything changes, so a
+      // request that answers 400 has not renamed the file on the way.
+      if (parsed.data.description !== undefined) {
+        const before = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
+        if (!before) {
+          logger.debug('[Mount Points v1] Refused a caption on a path that holds no blob', { mountPointId: id, relativePath });
+          return badRequest('Descriptions are only supported for binary (blob) files');
+        }
+      }
+
       // Rename first (so a description update lands on the new path).
       if (parsed.data.rename) {
         const moved = await moveFile({
@@ -342,7 +352,8 @@ export const PATCH = createContextParamsHandler<Params>(
       if (parsed.data.description !== undefined) {
         const meta = await repos.docMountBlobs.findByMountPointAndPath(id, currentPath);
         if (!meta) {
-          return badRequest('Descriptions are only supported for binary (blob) files');
+          // Checked above; a blob renamed in its own store stays a blob.
+          throw new FileOpError(`The renamed file no longer holds a blob: ${currentPath}`, 'SOURCE_NOT_FOUND');
         }
         await repos.docMountBlobs.updateDescription(meta.id, parsed.data.description, meta.linkId);
       }

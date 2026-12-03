@@ -20,10 +20,11 @@ jest.mock('@/lib/post-office/deliver', () => ({
   composeAndDeliverLetter: (...args: unknown[]) => mockComposeAndDeliverLetter(...args),
 }));
 // Who signs: the sender's own name here (no disguise in this chat).
+const mockDisguiseRecipient = jest.fn();
 jest.mock('@/lib/post-office/address', () => ({
   postalIdentityFor: async (_chatId: string, sender: { id: string; name: string }) => ({ name: sender.name, postalId: sender.id, disguiseId: null }),
+  disguiseRecipient: (...args: unknown[]) => mockDisguiseRecipient(...args),
 }));
-jest.mock('@/lib/disguises/ledger-loader', () => ({ loadDisguiseLedger: jest.fn() }));
 
 import { handleSendMail } from '@/app/api/v1/chats/[id]/actions/send-mail';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -125,6 +126,30 @@ describe('handleSendMail', () => {
     const req = createRequest({ fromCharacterId: PLAYER, toCharacterId: NPC, bodyMarkdown: 'Hello?' });
 
     const res = await handleSendMail(req, 'chat-1', CHAT, ctxWith(chars));
+
+    expect(res.status).toBe(404);
+    expect(mockComposeAndDeliverLetter).not.toHaveBeenCalled();
+  });
+
+  it('addresses a disguise through the addressing door, only one worn in this chat', async () => {
+    const chars = { [PLAYER]: { id: PLAYER, name: 'Bertie' } };
+    const DISGUISE = 'd0000000-0000-4000-8000-000000000003';
+    const recipient = { kind: 'disguise', disguiseId: DISGUISE, disguiseName: 'Captain Vane', wearer: null };
+    mockDisguiseRecipient.mockResolvedValue(recipient);
+    const req = createRequest({ fromCharacterId: PLAYER, toDisguiseId: DISGUISE, bodyMarkdown: 'Ahoy' });
+
+    const res = await handleSendMail(req, 'chat-1', CHAT, ctxWith(chars));
+
+    expect(res.status).toBe(201);
+    expect(mockDisguiseRecipient).toHaveBeenCalledWith(DISGUISE, { chatId: 'chat-1', wornInChat: true });
+    expect(mockComposeAndDeliverLetter).toHaveBeenCalledWith(expect.objectContaining({ recipient }));
+  });
+
+  it('returns 404 for a disguise the door refuses', async () => {
+    mockDisguiseRecipient.mockResolvedValue(null);
+    const req = createRequest({ fromCharacterId: PLAYER, toDisguiseId: 'd0000000-0000-4000-8000-000000000003', bodyMarkdown: 'Ahoy' });
+
+    const res = await handleSendMail(req, 'chat-1', CHAT, ctxWith({ [PLAYER]: { id: PLAYER, name: 'Bertie' } }));
 
     expect(res.status).toBe(404);
     expect(mockComposeAndDeliverLetter).not.toHaveBeenCalled();

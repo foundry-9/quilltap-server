@@ -14,20 +14,17 @@ import crypto from 'crypto';
 
 export type RepositoryMethodKind = 'read' | 'write' | 'unknown';
 
-export const READ_PREFIXES = ['find', 'get', 'list', 'count', 'search', 'has', 'exists', 'is', 'fetch', 'query', 'load', 'read'];
-export const WRITE_PREFIXES = ['create', 'update', 'delete', 'upsert', 'bulk', 'set', 'mark', 'reset', 'cleanup', 'clear', 'increment', 'decrement', 'add', 'remove', 'cancel', 'touch', 'save'];
+const READ_PREFIXES = ['find', 'get', 'list', 'count', 'search', 'has', 'exists', 'is', 'fetch', 'query', 'load', 'read'];
+const WRITE_PREFIXES = ['create', 'update', 'delete', 'upsert', 'bulk', 'set', 'mark', 'reset', 'cleanup', 'clear', 'increment', 'decrement', 'add', 'remove', 'cancel', 'touch', 'save'];
 
 /**
  * Explicit overrides for methods whose names don't match the prefixes above.
- * Format: `'<repoKey>.<methodName>': 'read' | 'write'`.
+ * Format: `'<repoKey>.<methodName>': 'read' | 'write'`. Only names the prefix
+ * rule would get wrong or leave unknown belong here; the guard test fails on
+ * an entry that restates the prefix rule.
  */
 export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // ---- Reads with non-conforming names -------------------------------------
-  'chats.getMessages': 'read',
-  'chats.getEquippedOutfitForCharacter': 'read',
-  'folders.findByPath': 'read',
-  'conversationChunks.findByInterchangeIndex': 'read',
-  'backgroundJobs.findByUserId': 'read',
   // The project roster gate (`lib/projects/roster-access.ts`). Doc tools and
   // `search_scriptorium` ask it inside an autonomous room that belongs to a
   // project; `can` is not a read prefix.
@@ -63,13 +60,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // so the `undefined` synthetic write result is fine; a caller that needs the
   // folder back must not run in the child.
   'folders.ensureByPath': 'write',
-  // memories
-  'memories.updateForCharacter': 'write',
-  // Footnote delta applied against the live row at commit (bug 231).
+  // memories: a footnote delta applied against the live row at commit (bug 231).
   'memories.appendReinforcementFootnotes': 'write',
-  // chats
-  'chats.updateMessage': 'write',
-  // The transcript counter's bump and its realtime hint. A write, so the parent
+  // chats: the transcript counter's bump and its realtime hint. A write, so the parent
   // replays it on its RW connection; the child's own publish would be a no-op
   // anyway. Callers discard the return.
   'chats.announceTranscriptChange': 'write',
@@ -101,25 +94,11 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // the return.
   'avatarTimeline.record': 'write',
   'disguiseTimeline.record': 'write',
-  // background jobs
-  'backgroundJobs.createBatch': 'write',
-  // embedding status
-  'embeddingStatus.markAsEmbedded': 'write',
-  'embeddingStatus.markAsFailed': 'write',
-  'embeddingStatus.markAllPendingByProfileId': 'write',
-  // tfidf vocabularies
-  'tfidfVocabularies.upsertByProfileId': 'write',
-  // help docs
-  'helpDocs.clearAllEmbeddings': 'write',
-  // `replaceForDoc` is buffered whole and replayed by the parent, so its
+  // help doc chunks: `replaceForDoc` is buffered whole and replayed by the parent, so its
   // internal creates never run in the child. Its return (a row count) is the
   // synthetic `undefined` — no caller may consume it. `deleteByDocId`
   // classifies as a write from its prefix already.
   'helpDocChunks.replaceForDoc': 'write',
-  // llm logs
-  'llmLogs.cleanupOldLogs': 'write',
-  // conversation chunks
-  'conversationChunks.upsert': 'write',
   // doc mount points
   'docMountPoints.refreshStats': 'write',
   // The one rename door (two-phase, with former names). Not reached from a job

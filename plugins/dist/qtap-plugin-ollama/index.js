@@ -531,8 +531,10 @@ var OllamaProvider = class {
     const attachmentResults = this.collectAttachmentFailures(params);
     const { requestBody, enableThinking } = this.buildRequestBody(params, true);
     try {
+      let streamController = new AbortController();
       const openStream = async () => {
         const controller = new AbortController();
+        streamController = controller;
         const firstByteTimer = setTimeout(
           () => controller.abort(),
           resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params))
@@ -575,6 +577,7 @@ var OllamaProvider = class {
       let reasoningSoFar = "";
       let inlineReasoningSeen = 0;
       let buffer = "";
+      let streamEnded = false;
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -636,6 +639,7 @@ var OllamaProvider = class {
                 totalCompletionTokens = data.eval_count;
               }
               if (data.done) {
+                streamEnded = true;
                 const tail = thinkParser.flush();
                 if (thinkParser.reasoning.length > inlineReasoningSeen) {
                   reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
@@ -705,9 +709,23 @@ var OllamaProvider = class {
               }
             }
           }
-          if (done) break;
+          if (done) {
+            streamEnded = true;
+            break;
+          }
         }
       } finally {
+        if (!streamEnded) {
+          logger.debug("Ollama stream left before it ended; cancelling the request", {
+            context: "OllamaProvider.streamMessage",
+            model: lastModel
+          });
+          streamController.abort();
+          try {
+            await reader.cancel();
+          } catch {
+          }
+        }
         reader.releaseLock();
       }
     } catch (error) {

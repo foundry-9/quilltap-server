@@ -10,6 +10,16 @@
 
 export const CHAT_DISGUISE_TIMELINE_TABLE = 'chat_disguise_timeline';
 
+/**
+ * By character: a deleted character's rows go, and the avatar rolls ask which
+ * disguises a character has worn. Added after the table shipped to
+ * development instances; `add-chat-disguise-timeline-character-index-v1`
+ * puts it on a table that already exists.
+ */
+export const CHAT_DISGUISE_TIMELINE_CHARACTER_INDEX = 'idx_chat_disguise_timeline_character';
+export const CHAT_DISGUISE_TIMELINE_CHARACTER_INDEX_DDL = `CREATE INDEX IF NOT EXISTS "${CHAT_DISGUISE_TIMELINE_CHARACTER_INDEX}"
+    ON "chat_disguise_timeline" ("characterId")`;
+
 export const CHAT_DISGUISE_TIMELINE_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS "chat_disguise_timeline" (
     "id" TEXT PRIMARY KEY,
@@ -37,6 +47,7 @@ export const CHAT_DISGUISE_TIMELINE_DDL: readonly string[] = [
     ON "chat_disguise_timeline" ("chatId", "participantId", "effectiveAt")`,
   `CREATE INDEX IF NOT EXISTS "idx_chat_disguise_timeline_disguise"
     ON "chat_disguise_timeline" ("disguiseId")`,
+  CHAT_DISGUISE_TIMELINE_CHARACTER_INDEX_DDL,
 ];
 
 export const CHAT_DISGUISE_TIMELINE_COLUMNS = [

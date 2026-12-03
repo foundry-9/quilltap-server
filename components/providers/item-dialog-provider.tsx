@@ -18,6 +18,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState, type Context, type ReactNode } from 'react'
 import type { ItemKind } from '@/lib/folder-browser/item-kind'
+import { GENERAL_CONTAINER, type WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 
 /**
  * What `open()` may pass the Wardrobe dialog, so it can preselect a character
@@ -64,6 +65,20 @@ export interface DisguisesDialogContext {
   projectId?: string
   /** Browse this group's shelf. */
   groupId?: string
+}
+
+/**
+ * The tier an Atlas or Disguises opener names: a character, a group, a
+ * project — and with nothing named (or a chat outside any project), Quilltap
+ * General. Pure.
+ */
+export function itemContainerForContext(
+  ctx: Pick<AtlasDialogContext | DisguisesDialogContext, 'characterId' | 'groupId' | 'projectId'> | null | undefined,
+): WardrobeContainer {
+  if (ctx?.characterId) return { scope: 'character', id: ctx.characterId }
+  if (ctx?.groupId) return { scope: 'group', id: ctx.groupId }
+  if (ctx?.projectId) return { scope: 'project', id: ctx.projectId }
+  return GENERAL_CONTAINER
 }
 
 /** Each kind's `open()` context. */

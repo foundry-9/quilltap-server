@@ -310,6 +310,7 @@ export async function saveImageToAlbum(
   await chunkAndInsertExtractedText({
     linkId: link.id,
     mountPointId,
+    relativePath,
     extractedText: markdown,
     repos,
   });

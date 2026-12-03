@@ -5,7 +5,7 @@
  */
 
 import { outwardOf, ROOM_VIEWER } from '@/lib/characters/outward';
-import { loadSpeakerNames, nameInForce, type SpeakerNamesChat } from '@/lib/chat/speaker-names';
+import { nameOfSeatNow, type SpeakerNamesChat } from '@/lib/chat/speaker-names';
 import { z } from 'zod';
 import { enrichWithDefaultImage, enrichWithApiKey } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -60,12 +60,11 @@ export async function resolveSeatNameInForce(
   participantId: string,
   fallback: string,
 ): Promise<string> {
-  const names = await loadSpeakerNames(chat);
-  const name = nameInForce(names, participantId) ?? fallback;
+  const inForce = await nameOfSeatNow(chat, participantId);
   logger.debug('[Chats v1] Seat name in force resolved for a Staff line', {
-    chatId: chat.id, participantId, fromBook: names.has(participantId),
+    chatId: chat.id, participantId, fromBook: inForce !== undefined,
   });
-  return name;
+  return inForce ?? fallback;
 }
 
 /**

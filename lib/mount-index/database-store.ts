@@ -95,7 +95,7 @@ export async function readDatabaseDocument(
  * text, or an uploaded .md/.txt/.json's own content (bug 260). Null when there
  * is no blob there or nothing usable was extracted.
  */
-export async function readDatabaseBlobText(
+async function readDatabaseBlobText(
   mountPointId: string,
   relativePath: string
 ): Promise<{ content: string; mtime: number; size: number; storedMimeType: string } | null> {
@@ -117,7 +117,7 @@ export async function readDatabaseBlobText(
  * no blob is there. Saving it writes a document at the same path, which
  * repoints the link and collects the blob (`linkDocumentContent`).
  */
-export async function readDatabaseBlobAsDocument(
+async function readDatabaseBlobAsDocument(
   mountPointId: string,
   relativePath: string
 ): Promise<{ content: string; mtime: number; size: number } | null> {
@@ -836,10 +836,12 @@ export async function moveDatabaseFolder(
     }
   }
 
-  // Walk every link in the mount and rewrite its relativePath + folderId
-  // when it falls inside the renamed folder. Post-refactor, path/folder
-  // membership lives entirely on doc_mount_file_links — documents and
-  // blobs are content-addressable and don't know where they appear.
+  // Walk every link in the mount and move it when it falls inside the
+  // renamed folder. Post-refactor, path/folder membership lives entirely on
+  // doc_mount_file_links — documents and blobs are content-addressable and
+  // don't know where they appear. `moveLink` is the one way a link moves: it
+  // re-derives the link's policy from the new path, so a folder carried into
+  // `Disguises/` closes its files and one carried out re-opens them.
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
   for (const link of links) {
     if (isInsideStoreFolder(link.relativePath, sourceFolder.path)) {
@@ -850,11 +852,13 @@ export async function moveDatabaseFolder(
         const newFolder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, newFolderPath);
         if (newFolder) newFolderId = newFolder.id;
       }
-      await repos.docMountFileLinks.update(link.id, {
+      await repos.docMountFileLinks.moveLink(link.id, {
+        mountPointId,
         relativePath: newPath,
         fileName: path.basename(newPath),
         folderId: newFolderId,
       });
+      logger.debug('Moved a link with its folder', { mountPointId, linkId: link.id, fromPath: link.relativePath, toPath: newPath });
       // Documents (text content) track their old path in event payloads.
       if (link.fileType !== 'blob') {
         movedDocuments.push({

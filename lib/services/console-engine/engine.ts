@@ -68,6 +68,7 @@ import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
 import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-attachments'
 import { normalizeToolCallSignature, researchGuardFor } from './loop-guard'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
+import { profileAllowsTools } from './tool-profile'
 
 const logger = createServiceLogger('ConsoleEngine')
 
@@ -106,10 +107,57 @@ export function consoleProfileRefusal<Plan extends ConsoleTurnPlanBase>(
   persona: Pick<ConsolePersona<Plan>, 'requiresTools' | 'label'>,
   connectionProfile: Pick<ConnectionProfile, 'allowToolUse'>,
 ): string | null {
-  if (persona.requiresTools && connectionProfile.allowToolUse === false) {
+  if (persona.requiresTools && !profileAllowsTools(connectionProfile)) {
     return `The ${persona.label} does its work with tools, and this connection profile has tool use switched off. Choose another profile, or allow tool use on this one.`
   }
   return null
+}
+
+/** What a console route gets when it asks for a profile to pin. */
+export type ConsolePinnedProfileResult =
+  | { ok: true; profile: ConnectionProfile }
+  | { ok: false; message: string }
+
+/**
+ * The connection profile a persona's route may pin on a conversation (opening
+ * one, or switching its model): the profile asked for, when the user owns it;
+ * with none asked for and a `fallback` given, the persona's own fallback
+ * (`defaultConnectionProfile`), or the fallback's `noProfileMessage` when there
+ * is none. Either way the persona must run on it (`consoleProfileRefusal`). A
+ * failure carries the sentence the route answers with (a 400).
+ */
+export async function resolveConsolePinnedProfile<Plan extends ConsoleTurnPlanBase>(
+  persona: Pick<ConsolePersona<Plan>, 'requiresTools' | 'label' | 'defaultConnectionProfile'>,
+  repos: ConsoleRepos,
+  userId: string,
+  requestedProfileId: string | null | undefined,
+  fallback?: { noProfileMessage: string },
+): Promise<ConsolePinnedProfileResult> {
+  let profile: ConnectionProfile | null
+  if (requestedProfileId || !fallback) {
+    profile = requestedProfileId ? await repos.connections.findById(requestedProfileId) : null
+    if (!profile || profile.userId !== userId) {
+      logger.debug('Console profile to pin not found for user', { persona: persona.label, requestedProfileId: requestedProfileId ?? null })
+      return { ok: false, message: 'Connection profile not found' }
+    }
+  } else {
+    profile = await persona.defaultConnectionProfile(repos, userId)
+    if (!profile) {
+      logger.debug('Console has no profile to fall back on', { persona: persona.label })
+      return { ok: false, message: fallback.noProfileMessage }
+    }
+  }
+  const refusal = consoleProfileRefusal(persona, profile)
+  if (refusal) {
+    logger.debug('Console profile refused: profile allows no tools', { persona: persona.label, profileId: profile.id })
+    return { ok: false, message: refusal }
+  }
+  logger.debug('Console profile resolved for pinning', {
+    persona: persona.label,
+    profileId: profile.id,
+    requested: !!requestedProfileId,
+  })
+  return { ok: true, profile }
 }
 
 /**

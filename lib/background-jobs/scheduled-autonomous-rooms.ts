@@ -12,50 +12,29 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueAutonomousRoomScheduleTick } from './queue-service';
+import { createIntervalScheduler } from './interval-scheduler';
 
 const moduleLogger = logger.child({ module: 'scheduled-autonomous-rooms' });
-
-let autonomousScheduler: ReturnType<typeof setInterval> | null = null;
-let autonomousSchedulerRunning = false;
 
 /** Default tick interval: 60s. The scheduler granularity caps how reactive
  *  the scheduler is to a cron's edge; one minute matches typical cron usage
  *  and is cheap. */
 const DEFAULT_TICK_INTERVAL_MS = 60_000;
 
-export function scheduleAutonomousRooms(intervalMs: number = DEFAULT_TICK_INTERVAL_MS): void {
-  if (autonomousSchedulerRunning) {
-    return;
-  }
-  autonomousSchedulerRunning = true;
-  autonomousScheduler = setInterval(() => {
-    runAutonomousRoomsScheduleTick().catch((error) => {
-      moduleLogger.error('Error in autonomous-rooms scheduler tick', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  }, intervalMs);
-  moduleLogger.info('Autonomous-rooms scheduler started', { intervalMs });
+const scheduler = createIntervalScheduler({
+  key: 'jobs.autonomousRoomsScheduler',
+  run: runAutonomousRoomsScheduleTick,
   // Run immediately on startup so a freshly-booted server picks up any
   // overdue runs that fall inside their freshness window.
-  runAutonomousRoomsScheduleTick().catch((error) => {
-    moduleLogger.error('Error in initial autonomous-rooms scheduler tick', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
+  startup: {},
+});
+
+export function scheduleAutonomousRooms(intervalMs: number = DEFAULT_TICK_INTERVAL_MS): void {
+  scheduler.start(intervalMs);
 }
 
 export function stopAutonomousRoomsScheduler(): void {
-  if (autonomousScheduler) {
-    clearInterval(autonomousScheduler);
-    autonomousScheduler = null;
-  }
-  autonomousSchedulerRunning = false;
-  moduleLogger.info('Autonomous-rooms scheduler stopped');
-}
-
-export function isAutonomousRoomsSchedulerRunning(): boolean {
-  return autonomousSchedulerRunning;
+  scheduler.stop();
 }
 
 /**

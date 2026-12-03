@@ -2304,6 +2304,21 @@
   }
 
   /**
+   * System prompt row — the named-prompt dropdown and the rebuild button
+   */
+  .qt-participant-card-prompt-row {
+    @apply flex items-center gap-1;
+  }
+
+  .qt-participant-card-prompt-row > select {
+    @apply flex-1 min-w-0;
+  }
+
+  .qt-participant-card-prompt-row > button {
+    @apply py-1 px-1.5 shrink-0;
+  }
+
+  /**
    * Talkativeness — label, slider and value on one line
    */
   .qt-participant-card-talk {

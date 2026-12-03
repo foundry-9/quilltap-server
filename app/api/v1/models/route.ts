@@ -24,11 +24,11 @@ import { logger } from '@/lib/logger';
 import {
   successResponse,
   badRequest,
-  notFound,
+  errorResponse,
 } from '@/lib/api/responses';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { createLLMProvider } from '@/lib/llm';
-import { requiresBaseUrl, requiresApiKey } from '@/lib/plugins/provider-validation';
+import { resolveProviderTarget } from '@/lib/plugins/provider-target';
 import { z } from 'zod';
 
 // ============================================================================
@@ -68,11 +68,13 @@ export const GET = createContextHandler(async (req, context) => {
 // ============================================================================
 
 // Validation schema
-const getModelsSchema = z.object({
-  provider: z.string().min(1, 'Provider is required'),
-  apiKeyId: z.string().optional(),
-  baseUrl: z.string().optional(),
-});
+const getModelsSchema = z
+  .object({
+    provider: z.string().min(1, 'Provider is required'),
+    apiKeyId: z.string().nullable().optional(),
+    baseUrl: z.string().nullable().optional(),
+  })
+  .strict();
 
 /**
  * POST /api/v1/models
@@ -94,29 +96,10 @@ export const POST = createContextHandler((req: NextRequest, ctx: RequestContext)
 
 async function handleFetchModels(req: NextRequest, { user, repos }: RequestContext) {
   const body = await req.json();
-  const { provider, apiKeyId, baseUrl } = getModelsSchema.parse(body);
-
-  // Get API key if provided (security: verify ownership)
-  let decryptedKey = '';
-  if (apiKeyId) {
-    const apiKey = await repos.connections.findApiKeyByIdAndUserId(apiKeyId, user.id);
-
-    if (!apiKey) {
-      return notFound('API key not found');
-    }
-
-    decryptedKey = apiKey.key_value;
-  }
-
-  // Validate baseUrl requirements
-  if (requiresBaseUrl(provider) && !baseUrl) {
-    return badRequest(`Base URL is required for ${provider} provider`);
-  }
-
-  // Validate API key requirements
-  if (requiresApiKey(provider) && !decryptedKey) {
-    return badRequest(`API key is required for ${provider} provider`);
-  }
+  const target = await resolveProviderTarget(repos, user.id, getModelsSchema.parse(body));
+  if (!target.ok) return errorResponse(target.message, target.status);
+  const { provider, apiKey: decryptedKey, baseUrl } = target;
+  logger.debug('[Models v1] Fetching models from provider', { provider, hasBaseUrl: !!baseUrl });
 
   // Create LLM provider instance
   const llmProvider = await createLLMProvider(provider, baseUrl);
@@ -206,8 +189,8 @@ type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | u
 
 /**
  * Check a model-management request names a provider that can manage models,
- * and resolve the stored key it names. Returns the response to send when it
- * cannot go ahead.
+ * and resolve its target (`resolveProviderTarget`). Returns the response to
+ * send when it cannot go ahead.
  */
 async function resolveModelServer(
   input: z.infer<typeof modelServerSchema>,
@@ -217,19 +200,9 @@ async function resolveModelServer(
   if (!providerManagesModels(provider)) {
     return badRequest(`${provider} does not manage models`);
   }
-  const baseUrl = input.baseUrl || undefined;
-  if (requiresBaseUrl(provider) && !baseUrl) {
-    return badRequest(`Base URL is required for ${provider} provider`);
-  }
-  let apiKey = '';
-  if (input.apiKeyId) {
-    const keyRow = await repos.connections.findApiKeyByIdAndUserId(input.apiKeyId, user.id);
-    if (!keyRow) {
-      return notFound('API key not found');
-    }
-    apiKey = keyRow.key_value;
-  }
-  return { provider, apiKey, baseUrl };
+  const target = await resolveProviderTarget(repos, user.id, input);
+  if (!target.ok) return errorResponse(target.message, target.status);
+  return { provider: target.provider, apiKey: target.apiKey, baseUrl: target.baseUrl };
 }
 
 /**

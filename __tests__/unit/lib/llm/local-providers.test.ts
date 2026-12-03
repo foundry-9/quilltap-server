@@ -5,10 +5,11 @@
  * treating "local" as "keyless" (dropping the key a llama-server asked for).
  */
 
-import { isLocalProvider, localProviderDefaultBaseUrl } from '@/lib/llm/local-providers'
+import { isLocalProvider } from '@/lib/llm/local-providers'
 import { getCheapLLMProvider, selectionFromProfile, type CheapLLMConfig } from '@/lib/llm/cheap-llm'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -17,6 +18,11 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 jest.mock('@/lib/llm/cheap-model-resolver', () => ({
   getResolvedCheapModel: jest.fn(() => null),
+}))
+
+jest.mock('@/lib/plugins/provider-validation', () => ({
+  ...jest.requireActual('@/lib/plugins/provider-validation'),
+  getDefaultBaseUrl: jest.fn(),
 }))
 
 function profile(id: string, provider: string, extra: Partial<ConnectionProfile> = {}): ConnectionProfile {
@@ -44,12 +50,6 @@ describe('isLocalProvider', () => {
       expect(isLocalProvider(provider)).toBe(false)
     }
   )
-
-  it('knows where each local server listens by default', () => {
-    expect(localProviderDefaultBaseUrl('OLLAMA')).toBe('http://localhost:11434')
-    expect(localProviderDefaultBaseUrl('LLAMA_CPP')).toBe('http://localhost:9931')
-    expect(localProviderDefaultBaseUrl('OPENAI')).toBeUndefined()
-  })
 })
 
 describe('cheap-LLM selection on llama.cpp', () => {
@@ -65,10 +65,15 @@ describe('cheap-LLM selection on llama.cpp', () => {
     })
   })
 
-  it('falls back to the default address when a local profile has none', () => {
+  it('falls back to the plugin manifest\'s default address when a local profile has none', () => {
+    jest.mocked(getDefaultBaseUrl).mockImplementation((provider) =>
+      provider === 'LLAMA_CPP' ? 'http://localhost:9931' : 'https://api.example.test')
     const blank = profile('lc2', 'LLAMA_CPP')
     expect(selectionFromProfile(blank, { localBaseUrlFallback: true }).baseUrl).toBe('http://localhost:9931')
+    expect(getDefaultBaseUrl).toHaveBeenCalledWith('LLAMA_CPP')
     expect(selectionFromProfile(blank).baseUrl).toBeUndefined()
+    // A hosted profile never takes a default address, fallback or not.
+    expect(selectionFromProfile(profile('oa3', 'OPENAI'), { localBaseUrlFallback: true }).baseUrl).toBeUndefined()
   })
 
   it('does not inject num_ctx — the context is fixed when the server starts', () => {

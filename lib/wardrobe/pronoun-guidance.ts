@@ -103,7 +103,7 @@ export function pronounGuidancePieces<T extends GuidedNode>(
 }
 
 /** True when the item names no pronoun guidance (offered to everyone). */
-export function hasNoPronounGuidance(item: { pronounGuidance?: readonly string[] | null }): boolean {
+function hasNoPronounGuidance(item: { pronounGuidance?: readonly string[] | null }): boolean {
   return (item.pronounGuidance?.length ?? 0) === 0;
 }
 

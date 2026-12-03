@@ -8,7 +8,7 @@
  * jsdom does not provide. `createContextHandler` is stubbed to hand the
  * fabricated `{ user, repos }` straight to the real `withCollectionActionDispatch`
  * (kept real via `requireActual` so `?action=` routing itself is exercised).
- * `runScenarioBuilder` / `resolveScenarioBuilderCapabilities` and the API-key
+ * `runScenarioBuilder` / `resolveWebCapabilities` and the API-key
  * resolver are mocked — this is a route test, not a service test.
  */
 
@@ -36,7 +36,10 @@ jest.mock('@/lib/api/middleware', () => {
 
 jest.mock('@/lib/services/scenario-builder/scenario-builder.service', () => ({
   runScenarioBuilder: jest.fn(async () => undefined),
-  resolveScenarioBuilderCapabilities: jest.fn(async () => ({
+}))
+
+jest.mock('@/lib/tools/web-capabilities', () => ({
+  resolveWebCapabilities: jest.fn(async () => ({
     webSearchConfigured: true,
     curlConfigured: false,
   })),
@@ -56,18 +59,16 @@ import { encodeFrame } from '@/lib/chat/stream-frames'
 const GET = GET_ as unknown as (req: unknown, ctx: unknown) => Promise<Response & { json(): Promise<any> }>
 const POST = POST_ as unknown as (req: unknown, ctx: unknown) => Promise<Response & { json(): Promise<any> }>
 
-import {
-  runScenarioBuilder,
-  resolveScenarioBuilderCapabilities,
-} from '@/lib/services/scenario-builder/scenario-builder.service'
+import { runScenarioBuilder } from '@/lib/services/scenario-builder/scenario-builder.service'
+import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
 import {
   resolveConnectionProfileApiKey,
   describeProfileApiKeyFailure,
 } from '@/lib/services/api-key.service'
 
 const runBuilder = runScenarioBuilder as jest.MockedFunction<typeof runScenarioBuilder>
-const resolveCapabilities = resolveScenarioBuilderCapabilities as jest.MockedFunction<
-  typeof resolveScenarioBuilderCapabilities
+const resolveCapabilities = resolveWebCapabilities as jest.MockedFunction<
+  typeof resolveWebCapabilities
 >
 const resolveApiKey = resolveConnectionProfileApiKey as jest.MockedFunction<
   typeof resolveConnectionProfileApiKey

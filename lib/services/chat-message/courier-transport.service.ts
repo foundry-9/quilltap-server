@@ -16,7 +16,7 @@
  */
 
 import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
-import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, nameInForce, nameOfSeatNow } from '@/lib/chat/speaker-names'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
   renderCourierRequestAsMarkdown,
@@ -165,7 +165,7 @@ export async function dispatchCourierTransport(
   safeEnqueue(controller, encodePendingExternalTurnEvent(encoder, {
     messageId: placeholderId,
     participantId: characterParticipant.id,
-    characterName: nameInForce(await loadSpeakerNames(chat), characterParticipant.id) ?? character.name,
+    characterName: (await nameOfSeatNow(chat, characterParticipant.id)) ?? character.name,
   }))
 
   safeEnqueue(controller, encodeDoneEvent(encoder, {

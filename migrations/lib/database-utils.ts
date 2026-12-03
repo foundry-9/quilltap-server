@@ -39,11 +39,7 @@ import {
   getMountIndexDatabasePath,
   getLLMLogsDatabasePath,
 } from '../../lib/paths';
-import {
-  acquireInstanceLock,
-  InstanceLockError,
-} from '../../lib/database/backends/sqlite/instance-lock';
-import { reportInstanceLockConflict } from '../../lib/startup/instance-lock-conflict';
+import { acquireInstanceLockOrReport } from '../../lib/startup/instance-lock-conflict';
 
 let sqliteDb: DatabaseType | null = null;
 
@@ -75,11 +71,12 @@ export function ensureSQLiteDataDir(): void {
  * The lock is deliberately NOT released by `closeSQLite()`: in the server the
  * migration runner closes its connection and the process keeps running under
  * the same lock. Release happens in the process teardown
- * (`lib/process-lifecycle.ts`), or in `instrumentation.ts` when start-up exits
- * before the backend registered one; a process that dies without releasing
+ * (`lib/process-lifecycle.ts`): start-up's provisional one, which also closes
+ * this connection (`lib/startup/startup-teardown.ts`), until the backend
+ * connects and registers its own; a process that dies without releasing
  * leaves a same-host lock that the next acquisition reaps as stale.
  *
- * A refusal is reported like the backend's (`reportInstanceLockConflict`), so
+ * A refusal is reported like the backend's (`acquireInstanceLockOrReport`), so
  * it reaches the lock-conflict screen. Start-up normally claims the lock
  * before this runs (`claimInstanceLockForStartup`), and this re-claims it.
  */
@@ -90,16 +87,9 @@ export function getSQLiteDatabase(): DatabaseType {
 
   ensureSQLiteDataDir();
 
-  try {
-    acquireInstanceLock(getInstanceLockPath());
-  } catch (lockError) {
-    if (lockError instanceof InstanceLockError) {
-      // Logged (with the holder only when there is one) and recorded for the
-      // lock-conflict screen, as the backend's refusal is.
-      reportInstanceLockConflict(lockError, 'run migrations');
-    }
-    throw lockError;
-  }
+  // A refusal is logged (with the holder only when there is one) and recorded
+  // for the lock-conflict screen, as the backend's is.
+  acquireInstanceLockOrReport(getInstanceLockPath(), 'run migrations');
 
   const dbPath = getSQLiteDatabasePath();
   logger.debug('Opening main database for migration', {

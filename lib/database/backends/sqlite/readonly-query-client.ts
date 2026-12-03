@@ -13,7 +13,7 @@
 
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
-import { PLAIN_CONNECTION, prepareConnection } from './prepare-connection';
+import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
 import { siblingSpecForHandle } from './sibling-database';
 
 const log = logger.child({ module: 'database:readonly-query-client' });
@@ -60,7 +60,8 @@ export function getReadonlyQueryClient(
 
   // The read-only twin gets what the database's own connection has. Only a
   // sibling database adds anything to the base set (the LLM logs' `regexp`,
-  // which `run_sql` tells the model it may use); any other handle is plain.
+  // which `run_sql` tells the model it may use); any other handle is the main
+  // database's.
   const sibling = siblingSpecForHandle(rwHandle);
 
   try {
@@ -68,7 +69,7 @@ export function getReadonlyQueryClient(
     try {
       // Key, SQL functions, and the verify probe that forces decryption of
       // page 1.
-      prepareConnection(db, sibling ?? PLAIN_CONNECTION);
+      prepareConnection(db, sibling ?? MAIN_DATABASE_CONNECTION);
       if (sibling) {
         log.debug('Read-only query connection prepared as a sibling database', {
           path,

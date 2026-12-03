@@ -31,6 +31,7 @@ import {
   wardrobeDesignUsesTools,
 } from '@/lib/services/wardrobe-design/wardrobe-design.service'
 import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
+import { profileAllowsTools } from '@/lib/llm/profile-tools'
 import { resolveWardrobeLocation } from '@/lib/wardrobe/location'
 import {
   wardrobeDesignRequestSchema,
@@ -88,7 +89,7 @@ export async function handleWardrobeDesign(req: NextRequest, { user, repos }: Re
     return notFound('Connection profile')
   }
 
-  if (connectionProfile.allowToolUse === false) {
+  if (!profileAllowsTools(connectionProfile)) {
     const reach = await resolveWardrobeDesignReach(repos, user.id, connectionProfile, body)
     if (wardrobeDesignUsesTools(reach)) {
       return badRequest(

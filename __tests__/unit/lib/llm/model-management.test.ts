@@ -9,6 +9,8 @@ const mockRewrite = jest.fn((url: string) => url.replace('localhost', 'host.dock
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { getProvider: (...args: unknown[]) => mockGetProvider(...args) },
+  // The registry's own rewrite, over the mocked host rewrite below.
+  resolveProviderBaseUrl: (url?: string) => (url ? mockRewrite(url) : url),
 }))
 jest.mock('@/lib/host-rewrite', () => ({
   rewriteLocalhostUrl: (url: string) => mockRewrite(url),

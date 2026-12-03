@@ -52,7 +52,7 @@ export function otherFoldPass(): ExtractionPass {
 
       const calls: PassCall[] = []
       for (const observer of speakers) {
-        const subjects = await subjectInputsFor(ctx, observer, pool)
+        const subjects = await subjectInputsFor(ctx, observer, pool, window.nowIso)
         if (subjects.length === 0) continue
         const last = lastMessage.get(observer.characterId) ?? window.messages[window.messages.length - 1]
         const sourceTime = firstValidIso(last?.createdAt)

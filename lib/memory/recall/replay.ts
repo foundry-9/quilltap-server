@@ -247,6 +247,7 @@ export async function runRecallReplay(input: RunRecallReplayInput): Promise<Reca
     role: m.role.toLowerCase() as 'user' | 'assistant',
     content: (m.role === 'ASSISTANT' ? stripToolArtifacts(m.content || '') : m.content) || '',
     participantId: m.participantId ?? null,
+    createdAt: m.createdAt ?? null,
   })).filter(m => m.content.length > 0)
 
   let signals: MemorySearchExtraction | null

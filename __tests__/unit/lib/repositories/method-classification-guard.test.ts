@@ -245,6 +245,14 @@ describe('repository method classification guard', () => {
     const missing = Object.keys(METHOD_OVERRIDES).filter((fqn) => !byFqn.has(fqn));
     expect(missing).toEqual([]);
   });
+
+  it('keeps METHOD_OVERRIDES to names the prefix rule would not classify the same way', () => {
+    // A repo key no override names: what the prefix rule alone answers.
+    const redundant = Object.entries(METHOD_OVERRIDES)
+      .filter(([fqn, kind]) => classifyRepositoryMethod('__prefix-rule-only__', fqn.split('.')[1]) === kind)
+      .map(([fqn]) => fqn);
+    expect(redundant).toEqual([]);
+  });
 });
 
 describe('the methods a job reaches through an unusual verb', () => {

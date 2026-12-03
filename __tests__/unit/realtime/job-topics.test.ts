@@ -113,4 +113,74 @@ describe('topicsForWriteBatch', () => {
   it('skips repository namespaces with no client-visible topic', () => {
     expect(topicsForWriteBatch([{ method: 'llmLogs.create', args: [{}] }])).toEqual([]);
   });
+
+  it.each([
+    ['inventory', 'Inventory/Pocket watch.md'],
+    ['atlas', 'Atlas/Places/Egg.md'],
+    ['disguises', 'Disguises/Butler.md'],
+    ['wardrobe', 'Wardrobe/Tops/Waistcoat.md'],
+  ])('names the %s topic for a document write under its folder', (topic, relativePath) => {
+    const hints = topicsForWriteBatch([
+      { method: 'docMountFileLinks.linkDocumentContent', args: [{ mountPointId: 'mp-1', relativePath }] },
+    ]);
+    expect(hints).toContainEqual({ topic });
+  });
+
+  it('matches a folder after a backslash or at the start of a bare string argument', () => {
+    expect(topicsForWriteBatch([{ method: 'docMountFolders.create', args: ['Inventory/Hats'] }]))
+      .toContainEqual({ topic: 'inventory' });
+    expect(topicsForWriteBatch([{ method: 'docMountFolders.create', args: [{ path: 'Characters\\Wardrobe/Hats' }] }]))
+      .toContainEqual({ topic: 'wardrobe' });
+  });
+
+  it('names the wardrobe topic for any wardrobe.* write, whatever its arguments', () => {
+    expect(topicsForWriteBatch([{ method: 'wardrobe.wearItem', args: [{ chatId: 'c' }] }]))
+      .toContainEqual({ topic: 'wardrobe' });
+  });
+
+  it('names no folder topic for a write outside the document stores, whatever its path', () => {
+    const hints = topicsForWriteBatch([{ method: 'chats.update', args: ['chat-1', { note: 'Inventory/Atlas/' }] }]);
+    expect(hints).toEqual([{ topic: 'chats', id: 'chat-1' }]);
+  });
+
+  it('emits the folder topics in table order, each once per batch', () => {
+    const hints = topicsForWriteBatch([
+      { method: 'docMountDocuments.upsert', args: [{ relativePath: 'Wardrobe/Hats/Bowler.md' }] },
+      { method: 'docMountDocuments.upsert', args: [{ relativePath: 'Inventory/Key.md', also: 'Atlas/Door.md' }] },
+      { method: 'docMountDocuments.upsert', args: [{ relativePath: 'Wardrobe/Hats/Topper.md' }] },
+    ]);
+    const folderTopics = ['inventory', 'atlas', 'disguises', 'wardrobe'];
+    expect(hints.filter((h) => folderTopics.includes(h.topic))).toEqual([
+      { topic: 'wardrobe' },
+      { topic: 'inventory' },
+      { topic: 'atlas' },
+    ]);
+  });
+
+  it('serialises a write\'s arguments at most once, and not at all once every folder topic is seen', () => {
+    const toJSON = jest.fn(() => 'Disguises/Butler.md');
+    const stringify = jest.spyOn(JSON, 'stringify');
+    try {
+      topicsForWriteBatch([
+        { method: 'docMountDocuments.upsert', args: [{ toJSON }] },
+      ]);
+      expect(toJSON).toHaveBeenCalledTimes(1);
+
+      stringify.mockClear();
+      topicsForWriteBatch([
+        { method: 'docMountDocuments.upsert', args: ['Inventory/a', 'Atlas/b', 'Disguises/c', 'Wardrobe/d'] },
+        { method: 'docMountDocuments.upsert', args: [{ huge: 'x'.repeat(10) }] },
+      ]);
+      expect(stringify).toHaveBeenCalledTimes(1);
+    } finally {
+      stringify.mockRestore();
+    }
+  });
+
+  it('treats arguments that cannot be serialised as naming no folder', () => {
+    const circular: Record<string, unknown> = { relativePath: 'Inventory/Key.md' };
+    circular.self = circular;
+    const hints = topicsForWriteBatch([{ method: 'docMountDocuments.upsert', args: [circular] }]);
+    expect(hints).not.toContainEqual({ topic: 'inventory' });
+  });
 });

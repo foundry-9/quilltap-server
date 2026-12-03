@@ -11,7 +11,6 @@
 
 import {
   GENERAL_CONTAINER,
-  decodeWardrobeContainer,
   encodeWardrobeContainer,
   type WardrobeContainer,
 } from '@/lib/wardrobe/wardrobe-container'
@@ -23,7 +22,6 @@ export const GENERAL_DISGUISE_CONTAINER: DisguiseContainer = GENERAL_CONTAINER
 export const GENERAL_DISGUISE_NAME = 'Quilltap General'
 
 export const encodeDisguiseContainer = encodeWardrobeContainer
-export const decodeDisguiseContainer = decodeWardrobeContainer
 
 /** The collection URL of a shelf. */
 export function disguiseCollectionUrl(container: DisguiseContainer): string {
@@ -65,10 +63,10 @@ export function disguiseImagesUrl(container: DisguiseContainer, disguiseId: stri
 
 /**
  * The disguises one character can be given: their own vault, their groups',
- * the project's and General (`GET …/characters/[id]/disguises?reach=true`).
+ * the project's and General (`GET …/characters/[id]/disguises?action=reach`).
  */
 export function disguiseReachUrl(characterId: string, opts: { projectId?: string | null; chatId?: string | null } = {}): string {
-  const query = new URLSearchParams({ reach: 'true' })
+  const query = new URLSearchParams({ action: 'reach' })
   if (opts.projectId) query.set('projectId', opts.projectId)
   if (opts.chatId) query.set('chatId', opts.chatId)
   return `/api/v1/characters/${characterId}/disguises?${query.toString()}`

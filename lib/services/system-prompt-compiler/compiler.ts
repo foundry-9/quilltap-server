@@ -34,7 +34,7 @@
  * cache write couldn't complete; the read-through fallback covers it.
  */
 
-import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+import { loadUserBinding } from '@/lib/characters/outward';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -97,18 +97,15 @@ export function getCompiledIdentityStack(
 
 /**
  * The `{{user}}` and `{{persona}}` binding: the operator's character as every
- * other seat is told of it, through the outward door (`cast.userBinding()`).
- * The same for every seat, in on a disguise or not.
+ * other seat is told of it, through the outward door (`loadUserBinding`, the
+ * first user-controlled seat). The same for every seat, in on a disguise or
+ * not. Never throws; the door logs a failed read.
  */
 async function resolveUserCharacter(
   chat: ChatMetadataBase,
 ): Promise<{ name: string; description: string } | null> {
-  try {
-    const binding = (await loadOutwardCast(chat, ROOM_VIEWER)).userBinding();
-    return binding ? { name: binding.name, description: binding.description } : null;
-  } catch {
-    return null;
-  }
+  const binding = await loadUserBinding(chat);
+  return binding ? { name: binding.name, description: binding.description } : null;
 }
 
 interface CompileForParticipantParams {

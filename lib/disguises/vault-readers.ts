@@ -226,11 +226,6 @@ export interface DisguiseFolderScan {
   pathById: Map<string, string>;
 }
 
-/** Every disguise record in a mount's `Disguises/`. */
-export async function readDisguiseRecords(mountPointId: string): Promise<DisguiseRecord[]> {
-  return (await scanDisguiseFolder(mountPointId)).records;
-}
-
 /**
  * Read and parse a mount's `Disguises/` once. Two files claiming one id: the
  * one at the disguise's own name wins (the newest of several at their own

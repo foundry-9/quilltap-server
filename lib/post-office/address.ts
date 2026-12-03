@@ -21,6 +21,7 @@ import { resolveCharacterByNameOrId } from '@/lib/services/character-resolver';
 import { buildDisguiseLedger, type DisguiseLedger } from '@/lib/disguises/ledger';
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
+import { seatIdForCharacter } from '@/lib/chat/speaker-names';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import { readLetter, resolveMailPath } from './mailbox';
 
@@ -60,12 +61,6 @@ async function originalLetter(sender: SenderRow, inReplyTo: string | null | unde
   }
 }
 
-/** The seat a character holds in a chat (present first). */
-function seatOf(chat: { participants: Array<{ id: string; characterId?: string | null; status: string; type: string }> }, characterId: string) {
-  const seats = chat.participants.filter(p => p.type === 'CHARACTER' && p.characterId === characterId);
-  return seats.find(p => p.status === 'active' || p.status === 'silent') ?? seats.find(p => p.status !== 'removed') ?? null;
-}
-
 /**
  * Who signs a letter:
  *   1. A reply to a letter that was addressed to a disguise is signed by that
@@ -86,9 +81,10 @@ export async function postalIdentityFor(
   }
   if (chatId) {
     const chat = await getRepositories().chats.findById(chatId);
-    const seat = chat ? seatOf(chat, sender.id) : null;
-    if (seat) {
-      const wearing = (await loadDisguiseLedger(chatId)).currentWearing(seat.id);
+    // The sender's seat there, present first; a seat that has left signs nothing.
+    const seatId = chat ? seatIdForCharacter(chat.participants, sender.id, { excludeRemoved: true }) : null;
+    if (seatId) {
+      const wearing = (await loadDisguiseLedger(chatId)).currentWearing(seatId);
       if (wearing) {
         logger.debug('Letter signed by the disguise the sender wears', { senderId: sender.id, chatId, disguiseId: wearing.disguiseId });
         return { name: wearing.snapshot.name, postalId: wearing.disguiseId, disguiseId: wearing.disguiseId };
@@ -125,6 +121,29 @@ async function wearerIn(chatId: string | null | undefined, disguiseId: string, l
 }
 
 /**
+ * A disguise as a letter's recipient, by its id: the newest name it was worn
+ * under, and the present seat in the sending chat wearing it now (null: the
+ * letter is held). Null when no ledger row names the id. With `wornInChat`,
+ * also null unless the disguise has been worn in `chatId` — Compose Mail
+ * addresses only a disguise the operator has met in that chat.
+ */
+export async function disguiseRecipient(
+  disguiseId: string,
+  opts: { chatId?: string | null; wornInChat?: boolean },
+): Promise<Extract<MailRecipient, { kind: 'disguise' }> | null> {
+  const ledger = opts.chatId ? await loadDisguiseLedger(opts.chatId) : undefined;
+  if (opts.wornInChat && !ledger?.rows.some(r => r.kind === 'on' && r.disguiseId === disguiseId)) {
+    logger.debug('Disguise recipient refused: never worn in this chat', { chatId: opts.chatId ?? null, disguiseId });
+    return null;
+  }
+  const disguise = await disguiseNamed(disguiseId);
+  if (!disguise) return null;
+  const wearer = await wearerIn(opts.chatId, disguiseId, ledger);
+  logger.debug('Letter addressed to a disguise by id', { chatId: opts.chatId ?? null, disguiseId, held: !wearer });
+  return { kind: 'disguise', ...disguise, wearer };
+}
+
+/**
  * Whom a letter reaches:
  *   1. A reply to a letter whose postal id is a disguise's: that disguise.
  *   2. A character by id.
@@ -141,10 +160,8 @@ export async function resolveMailRecipient(
 ): Promise<MailRecipient | null> {
   const original = await originalLetter(ctx.sender, ctx.inReplyTo);
   if (original?.frontmatter.fromCharacterId) {
-    const disguise = await disguiseNamed(original.frontmatter.fromCharacterId);
-    if (disguise) {
-      return { kind: 'disguise', ...disguise, wearer: await wearerIn(ctx.chatId, disguise.disguiseId) };
-    }
+    const disguise = await disguiseRecipient(original.frontmatter.fromCharacterId, { chatId: ctx.chatId });
+    if (disguise) return disguise;
   }
 
   const character = await resolveCharacterByNameOrId(ctx.userId, token);

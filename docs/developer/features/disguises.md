@@ -551,7 +551,7 @@ A disguise can be on from a seat's first moment. `seatArrival` is the one door, 
 - **Merge From.** A merged character arrives `previous_chat` by default, carrying the source chat's current snapshot, so the Host's recap (which names people as the source chat knew them) and the newcomer agree. What the source chat's cast knew does not travel: nobody in the receiving chat is in on it unless the operator says so.
 - **Continue Elsewhere.** `apply-chat-continuation.ts` copies the ledger rows of every travelling seat into the new chat with participant ids remapped (`upsertRows`), dropping from `knownTo` any seat left behind. Replayed lines keep their names, and travelling seats keep what they know. The left-behind card describes whoever was left as the room knew them.
 - **Autonomous rooms.** Selections apply at creation like any other chat. Changes afterwards need the room paused.
-- **The component.** `components/disguises/disguise-selector.tsx`, modelled on `components/wardrobe/outfit-selector.tsx`, mounted directly under the Starting Outfit block in `NewChatForm.tsx`, `AddCharacterDialog.tsx` and `MergeConversationModal.tsx`. One collapsed row per character with a badge: "As themself", "As Count Orlov", "As before: Count Orlov". Expanded: the character's reachable disguises grouped by shelf (`GET /api/v1/characters/[id]/disguises?reach=true&projectId=…`), a preview, and "The company knows who it is" (off by default). The row is hidden for a character with no reachable disguise and no previous one.
+- **The component.** `components/disguises/disguise-selector.tsx`, modelled on `components/wardrobe/outfit-selector.tsx`, mounted directly under the Starting Outfit block in `NewChatForm.tsx`, `AddCharacterDialog.tsx` and `MergeConversationModal.tsx`. One collapsed row per character with a badge: "As themself", "As Count Orlov", "As before: Count Orlov". Expanded: the character's reachable disguises grouped by shelf (`GET /api/v1/characters/[id]/disguises?action=reach&projectId=…`), a preview, and "The company knows who it is" (off by default). The row is hidden for a character with no reachable disguise and no previous one.
 
 ### The Salon
 
@@ -581,7 +581,7 @@ A disguise can be on from a seat's first moment. `seatArrival` is the one door, 
 | Route | Actions |
 |---|---|
 | `/api/v1/disguises`, `/api/v1/disguises/[disguiseId]` | General shelf. Collection: list, `folders`, create, the folder actions, `move-items`, `copy-items`, `duplicate`, `move-to-tier`, `copy-to-tier`, `copy-from-character`. Item: GET (also `?action=held-mail`), PUT, DELETE (also `?action=discard-held-mail`). |
-| `/api/v1/{characters,projects,groups}/[id]/disguises(/[disguiseId])` | The same through the factory. The character collection also answers `?reach=true&projectId=&chatId=` with the pool. |
+| `/api/v1/{characters,projects,groups}/[id]/disguises(/[disguiseId])` | The same through the factory. The character collection also answers `?action=reach&projectId=&chatId=` with the pool. |
 | `/api/v1/disguises/[disguiseId]/images` | Portraits, through `createItemImagesRoute`. |
 | `POST /api/v1/chats/[id]?action=disguise` | `{ participantId, op: 'put-on' \| 'take-off' \| 'change' \| 'refresh' \| 'set-audience', disguise?, announce?: 'swap' \| 'reveal' \| 'none', knownTo?: 'everyone' \| participantId[], dress?: boolean, changeBack?: boolean }` |
 | `GET /api/v1/chats/[id]?action=disguise-ledger` | The wearings, portraits resolved. |

@@ -14,6 +14,8 @@ import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 import { computeRequestPrefixHashes } from '@/lib/llm/cache-prefix-hashes'
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'
+import { nativeWebSearchSupported } from '@/lib/llm/native-web-search'
+import { profileAllowsTools } from '@/lib/llm/profile-tools'
 import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { detectToolCalls } from '@/lib/chat/tool-executor'
 import { withStallWatchdog } from '@/lib/llm/stream-watchdog'
@@ -369,13 +371,14 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     userId
   )
 
-  // Native web search requires both the profile setting AND provider support,
-  // on a surface that has not shut the web.
+  // Native web search: the profile asks and the provider supports it
+  // (`nativeWebSearchSupported`), on a surface that has not shut the web.
   const nativeAllowed = nativeWebSearch ?? (webSearch !== false)
-  const useNativeWebSearch = nativeAllowed && !!connectionProfile.useNativeWebSearch && !!provider.supportsWebSearch
+  const useNativeWebSearch = nativeAllowed && nativeWebSearchSupported(connectionProfile, provider)
+  logger.debug('Native web search resolved for the turn', { profileId: connectionProfile.id, nativeAllowed, useNativeWebSearch })
 
-  // Profile-level tool override - if allowToolUse is explicitly false, skip all tools
-  if (connectionProfile.allowToolUse === false) {
+  // Profile-level tool override - a profile that allows no tools gets none
+  if (!profileAllowsTools(connectionProfile)) {
     logger.debug('Profile allows no tools; the offer is empty', { userId, profileId: connectionProfile.id })
     return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]) }
   }

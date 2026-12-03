@@ -17,7 +17,7 @@ import { estimateTokens, truncateToTokenLimit } from '@/lib/tokens/token-counter
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { resolveStandingInstructionsSection } from './standing-instructions'
-import { buildOtherParticipantsInfo, buildSystemPrompt } from './system-prompt-builder'
+import { buildSystemPrompt } from './system-prompt-builder'
 import type {
   Character,
   ChatMetadataBase,
@@ -92,11 +92,9 @@ export async function buildTurnSystemPrompt(input: TurnSystemPromptInput): Promi
     logger.info('[ContextManager] Multi-character context built', {
       respondingCharacterName: character.name,
       respondingParticipantId: respondingParticipant.id,
-      otherParticipantNames: buildOtherParticipantsInfo(
-        respondingParticipant.id,
-        input.cast.allParticipants,
-        input.cast.participantCharacters,
-      ).map(p => p.name),
+      otherSeats: input.cast.allParticipants.filter(
+        p => p.id !== respondingParticipant.id && p.type === 'CHARACTER' && p.status !== 'removed',
+      ).length,
       systemPromptContainsIdentity: built.includes(`You are ${character.name}`),
     })
   }

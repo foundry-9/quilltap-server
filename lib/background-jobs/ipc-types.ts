@@ -135,14 +135,6 @@ export interface ChildLogMessage {
   };
 }
 
-/** Periodic snapshot for `getProcessorStatus()`. */
-export interface ChildStatusMessage {
-  type: 'status';
-  inFlight: number;
-  completedSinceLast: number;
-  failedSinceLast: number;
-}
-
 /** Acknowledge that the child has stopped accepting new jobs. */
 export interface ChildShutdownAckMessage {
   type: 'shutdown-ack';
@@ -238,7 +230,6 @@ export type ChildAgentRunMessage =
 export type ChildToParentMessage =
   | ChildJobResultMessage
   | ChildLogMessage
-  | ChildStatusMessage
   | ChildShutdownAckMessage
   | ChildHostRpcRequestMessage
   | ChildActivityMessage
@@ -252,7 +243,7 @@ export function isChildToParentMessage(value: unknown): value is ChildToParentMe
   if (!value || typeof value !== 'object') return false;
   const t = (value as { type?: unknown }).type;
   return (
-    t === 'job-result' || t === 'log' || t === 'status' || t === 'shutdown-ack' || t === 'host-rpc' ||
+    t === 'job-result' || t === 'log' || t === 'shutdown-ack' || t === 'host-rpc' ||
     t === 'activity' || t === 'agent-run'
   );
 }

@@ -38,6 +38,7 @@ import {
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
@@ -208,7 +209,7 @@ export interface ResolvedPath {
 export class PathResolutionError extends Error {
   constructor(
     message: string,
-    public code: 'INVALID_PATH' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'MISSING_CONTEXT' | 'TRAVERSAL_ATTEMPT'
+    public code: 'INVALID_PATH' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'MISSING_CONTEXT' | 'TRAVERSAL_ATTEMPT' | 'STORE_UNAVAILABLE'
   ) {
     super(message);
     this.name = 'PathResolutionError';
@@ -910,11 +911,39 @@ export async function statResolvedFile(resolved: ResolvedPath): Promise<Resolved
 }
 
 /**
+ * Refuse a write into a folder-backed store whose folder is not there (an
+ * unmounted drive, a host path not bound into the container): the `mkdir -p`
+ * a write makes would otherwise build the missing tree on the boot disk and
+ * call the write a success. The same guard `prepareFsDestination`
+ * (`lib/mount-index/file-ops.ts`) puts on the store browser's writes, as a
+ * `PathResolutionError('STORE_UNAVAILABLE')`. A path in no store (a project's
+ * legacy directory) has nothing to check.
+ */
+async function assertStoreFolderReachable(target: ResolvedPath): Promise<void> {
+  if (!target.mountPointId || isDatabaseBacked(target)) return;
+  const mp = await getRepositories().docMountPoints.findById(target.mountPointId);
+  if (!mp?.basePath) return;
+  try {
+    await assertBasePathAvailable(mp.basePath);
+  } catch (error) {
+    if (!(error instanceof BasePathUnavailableError)) throw error;
+    logger.warn('Refusing to write into a store whose folder cannot be reached', {
+      mountPointId: target.mountPointId,
+      relativePath: target.relativePath,
+      reason: error.reason,
+    });
+    throw new PathResolutionError(error.message, 'STORE_UNAVAILABLE');
+  }
+}
+
+/**
  * Move a file between two filesystem-backed ResolvedPaths, creating the
  * destination's parent directory. The caller checks for a taken destination.
+ * Refused when the destination's store folder cannot be reached.
  */
 export async function moveResolvedFile(from: ResolvedPath, to: ResolvedPath): Promise<void> {
   logger.debug('Moving resolved file', { from: from.relativePath, to: to.relativePath });
+  await assertStoreFolderReachable(to);
   await fs.mkdir(path.dirname(to.absolutePath), { recursive: true });
   await fs.rename(from.absolutePath, to.absolutePath);
 }
@@ -975,7 +1004,9 @@ export async function writeFileWithMtimeCheck(
       }
     }
 
-    // Ensure parent directory exists
+    // Ensure parent directory exists — inside a store only when the store's
+    // folder is there to put it in.
+    await assertStoreFolderReachable(target);
     const parentDir = path.dirname(absolutePath);
     await fs.mkdir(parentDir, { recursive: true });
 

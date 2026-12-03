@@ -45,6 +45,18 @@
   }
 
   /**
+   * Item row — one entry in an item browser (Disguises, Atlas, Inventory): a
+   * compact card laid out as a row. Worn with qt-card, after which it comes.
+   */
+  .qt-item-row {
+    @apply flex items-center gap-2 py-2 px-3;
+  }
+
+  .qt-item-row-archived {
+    @apply opacity-60;
+  }
+
+  /**
    * A card whose dropdown is open rises above its siblings. Without this the
    * hover lift turns the card into a stacking context, its menu is trapped
    * inside it, and later cards' buttons paint over the menu and take its clicks.

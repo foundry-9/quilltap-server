@@ -367,6 +367,10 @@ function applyLoras(body, model, loras, profileParameters) {
 
 // models.ts
 var NANOGPT_BASE_URL = "https://api.nano-gpt.com/api/v1";
+function nanogptUrl(path2, baseUrl) {
+  return `${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, "")}${path2}`;
+}
+var NANOGPT_CHECK_TIMEOUT_MS = 15e3;
 var STATIC_MODELS = [
   {
     id: "auto-model",
@@ -25765,11 +25769,12 @@ var logger3 = createPluginLogger("qtap-plugin-nanogpt");
 async function validateNanoGPTApiKey(apiKey, baseUrl) {
   if (!apiKey) return false;
   try {
-    const response = await fetch(`${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, "")}/usage`, {
+    const response = await fetch(nanogptUrl("/usage", baseUrl), {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "User-Agent": getQuilltapUserAgent()
-      }
+      },
+      signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS)
     });
     const rejected = response.status === 401 || response.status === 403;
     logger3.debug("Checked NanoGPT API key", {
@@ -27314,17 +27319,30 @@ var moderationPlugin = {
     isFree: false
   },
   moderate: async (content, apiKey, baseUrl) => {
-    const url = `${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, "")}/moderations`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-        "User-Agent": getQuilltapUserAgent()
-      },
-      body: JSON.stringify({ input: content })
-    });
-    if (!response.ok) {
+    const url = nanogptUrl("/moderations", baseUrl);
+    logger7.debug("NanoGPT moderation request", { context: "moderationPlugin.moderate", url, chars: content.length });
+    let response;
+    let data;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "User-Agent": getQuilltapUserAgent()
+        },
+        body: JSON.stringify({ input: content }),
+        signal: AbortSignal.timeout(NANOGPT_CHECK_TIMEOUT_MS)
+      });
+      if (response.ok) data = await response.json();
+    } catch (error) {
+      if (error?.name === "TimeoutError") {
+        logger7.warn("NanoGPT moderation timed out", { context: "moderationPlugin.moderate", timeoutMs: NANOGPT_CHECK_TIMEOUT_MS });
+        throw new Error(`NanoGPT moderation did not answer within ${NANOGPT_CHECK_TIMEOUT_MS / 1e3} seconds`, { cause: error });
+      }
+      throw error;
+    }
+    if (!response.ok || !data) {
       const errorText = await response.text().catch(() => "Unknown error");
       logger7.error("NanoGPT moderation API error", {
         context: "moderationPlugin.moderate",
@@ -27333,7 +27351,6 @@ var moderationPlugin = {
       });
       throw new Error(`NanoGPT moderation API error (${response.status}): ${errorText}`);
     }
-    const data = await response.json();
     const result = data.results?.[0];
     if (!result) {
       logger7.warn("NanoGPT moderation returned empty results", { context: "moderationPlugin.moderate" });

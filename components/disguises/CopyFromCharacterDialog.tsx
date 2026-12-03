@@ -94,7 +94,7 @@ export function CopyFromCharacterDialog({
         </p>
 
         <div className="space-y-1">
-          <label className="text-sm qt-text" htmlFor={`${fieldId}-character`}>Character</label>
+          <label className="qt-label" htmlFor={`${fieldId}-character`}>Character</label>
           <select
             id={`${fieldId}-character`}
             className="qt-select qt-select-sm w-full"
@@ -110,7 +110,7 @@ export function CopyFromCharacterDialog({
         </div>
 
         <div className="space-y-1">
-          <label className="text-sm qt-text" htmlFor={`${fieldId}-name`}>New name (optional)</label>
+          <label className="qt-label" htmlFor={`${fieldId}-name`}>New name (optional)</label>
           <input
             id={`${fieldId}-name`}
             type="text"

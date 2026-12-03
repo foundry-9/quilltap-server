@@ -6,13 +6,15 @@
  * README alone — the two disagree in places and the server wins.
  */
 
-import { getQuilltapUserAgent } from '@quilltap/plugin-utils';
+import { createPluginLogger, getQuilltapUserAgent } from '@quilltap/plugin-utils';
+
+const logger = createPluginLogger('qtap-plugin-llamacpp');
 
 /** Where a llama-server listens when started with no `--port`. */
 export const LLAMA_CPP_DEFAULT_BASE_URL = 'http://localhost:9931';
 
 /** How long a metadata lookup (`/health`, `/props`, `/v1/models`) may take. */
-const METADATA_TIMEOUT_MS = 10_000;
+export const METADATA_TIMEOUT_MS = 10_000;
 
 /**
  * The server root a profile's Base URL names.
@@ -125,36 +127,96 @@ export interface LlamaCppModelEntry {
   meta?: { n_ctx?: number; n_ctx_train?: number } | null;
 }
 
-async function getJson<T>(url: string, apiKey: string | undefined): Promise<T> {
+/** How one request to a llama-server is made; see {@link llamaCppRequest}. */
+export interface LlamaCppRequestOptions {
+  method?: 'GET' | 'POST' | 'DELETE';
+  apiKey?: string;
+  /** Sent as JSON; its presence also sets the JSON content type. */
+  body?: unknown;
+  /** Bounds the whole request. Ignored when `signal` is given. Default {@link METADATA_TIMEOUT_MS}. */
+  timeoutMs?: number;
+  /** The caller's own signal, for a budget it manages itself. */
+  signal?: AbortSignal;
+  /**
+   * Hand back a non-OK response instead of throwing its described error, for
+   * a caller that reads the status itself or needs the raw error body.
+   */
+  allowErrorStatus?: boolean;
+}
+
+/**
+ * The one way this plugin talks to a llama-server: the auth header, the
+ * timeout, a network failure turned into a sentence that names the server,
+ * and a non-OK answer turned into {@link describeHttpError}'s.
+ *
+ * A wrapped abort keeps the original error's name (`AbortError` /
+ * `TimeoutError`) so the host still recognises a timeout for what it is.
+ */
+export async function llamaCppRequest(
+  baseUrl: string,
+  path: string,
+  options: LlamaCppRequestOptions = {}
+): Promise<Response> {
+  const { method = 'GET', apiKey, body, timeoutMs = METADATA_TIMEOUT_MS, signal, allowErrorStatus = false } = options;
   let response: Response;
   try {
-    response = await fetch(url, {
-      method: 'GET',
-      headers: buildHeaders(apiKey),
-      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
+    response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: buildHeaders(apiKey, body !== undefined),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: signal ?? AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     // A bare "fetch failed" tells the reader nothing about where to look.
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `No llama-server answered at ${new URL(url).origin} (${reason}). Check that it is running and that the port matches its --port.`
+    logger.debug('llama-server request failed before an answer', { context: 'llamaCppRequest', baseUrl, method, path, reason });
+    const wrapped = new Error(
+      `No llama-server answered at ${baseUrl} (${reason}). Check that it is running and that the port matches its --port.`,
+      { cause: error }
     );
+    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+      wrapped.name = error.name;
+    }
+    throw wrapped;
   }
-  if (!response.ok) {
+  if (!response.ok && !allowErrorStatus) {
+    logger.debug('llama-server answered with an error status', { context: 'llamaCppRequest', baseUrl, method, path, status: response.status });
     throw describeHttpError(response.status, await response.text());
   }
+  return response;
+}
+
+async function getJson<T>(baseUrl: string, path: string, apiKey: string | undefined): Promise<T> {
+  const response = await llamaCppRequest(baseUrl, path, { apiKey });
   return (await response.json()) as T;
 }
 
 /** `GET /props` — the loaded model's context size, template and modalities. */
 export function fetchProps(baseUrl: string, apiKey?: string): Promise<LlamaCppProps> {
-  return getJson<LlamaCppProps>(`${baseUrl}/props`, apiKey);
+  return getJson<LlamaCppProps>(baseUrl, '/props', apiKey);
 }
 
 /** `GET /v1/models` — one entry for a single-model server, many for a router. */
 export async function fetchModelEntries(baseUrl: string, apiKey?: string): Promise<LlamaCppModelEntry[]> {
-  const body = await getJson<{ data?: LlamaCppModelEntry[] }>(`${baseUrl}/v1/models`, apiKey);
+  const body = await getJson<{ data?: LlamaCppModelEntry[] }>(baseUrl, '/v1/models', apiKey);
   return Array.isArray(body.data) ? body.data : [];
+}
+
+/**
+ * The ids of the models the server offers, for `getAvailableModels` on both
+ * the chat and the embedding provider. Never throws: a server that cannot be
+ * reached offers nothing, and the failure is logged.
+ */
+export async function listModelIds(baseUrl: string, apiKey?: string): Promise<string[]> {
+  try {
+    const entries = await fetchModelEntries(baseUrl, apiKey);
+    const ids = entries.map((e) => e.id).filter((id): id is string => !!id);
+    logger.debug('Listed llama.cpp models', { context: 'listModelIds', baseUrl, count: ids.length });
+    return ids;
+  } catch (error) {
+    logger.error('Failed to fetch llama.cpp models', { context: 'listModelIds', baseUrl }, error instanceof Error ? error : undefined);
+    return [];
+  }
 }
 
 /**
@@ -167,19 +229,7 @@ export async function fetchModelEntries(baseUrl: string, apiKey?: string): Promi
  * goes wrong throws with a sentence the profile editor can show.
  */
 export async function checkConnection(baseUrl: string, apiKey?: string): Promise<boolean> {
-  let health: Response;
-  try {
-    health = await fetch(`${baseUrl}/health`, {
-      method: 'GET',
-      headers: buildHeaders(apiKey),
-      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `No llama-server answered at ${baseUrl} (${reason}). Check that it is running and that the port matches its --port.`
-    );
-  }
+  const health = await llamaCppRequest(baseUrl, '/health', { apiKey, allowErrorStatus: true });
   if (health.status === 503) {
     throw new Error(
       `llama-server at ${baseUrl} is still loading its model. Give it a moment and try again.`
@@ -191,11 +241,7 @@ export async function checkConnection(baseUrl: string, apiKey?: string): Promise
     );
   }
 
-  const models = await fetch(`${baseUrl}/v1/models`, {
-    method: 'GET',
-    headers: buildHeaders(apiKey),
-    signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
-  });
+  const models = await llamaCppRequest(baseUrl, '/v1/models', { apiKey, allowErrorStatus: true });
   if (models.status === 401 || models.status === 403) return false;
   if (!models.ok) {
     throw describeHttpError(models.status, await models.text());

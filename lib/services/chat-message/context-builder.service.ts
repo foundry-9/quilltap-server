@@ -767,7 +767,7 @@ export function buildConversationMessages(
   isMultiCharacter: boolean,
   toolResultVerbatimTurns: number = DEFAULT_TOOL_RESULT_VERBATIM_TURNS,
 ): {
-  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null }>
+  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string }>
   messagesWithParticipants?: MessageWithParticipant[]
 } {
   // Filtered sequence: only type=message, roles USER/ASSISTANT/TOOL.
@@ -814,6 +814,8 @@ export function buildConversationMessages(
         // is not theirs to search on).
         ...(msg.participantId ? { participantId: msg.participantId } : {}),
         ...(msg.targetParticipantIds?.length ? { targetParticipantIds: msg.targetParticipantIds } : {}),
+        // When it was said: a line carries the name its seat went by then.
+        ...(msg.createdAt ? { createdAt: msg.createdAt } : {}),
       }
     })
     .filter((msg): msg is NonNullable<typeof msg> => msg !== null)

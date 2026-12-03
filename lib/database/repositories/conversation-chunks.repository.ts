@@ -51,25 +51,6 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
   }
 
   // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<ConversationChunk, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: import('./base.repository').CreateOptions
-  ): Promise<ConversationChunk> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<ConversationChunk>): Promise<ConversationChunk | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
-  }
-
-  // ============================================================================
   // Custom query methods
   // ============================================================================
 

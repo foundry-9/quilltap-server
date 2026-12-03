@@ -58,12 +58,9 @@ import {
   ORPHAN_TERMINAL_TRANSCRIPT_GRACE_MS,
   retentionCutoff,
 } from './maintenance/retention-constants';
+import { createIntervalScheduler } from './interval-scheduler';
 
 const moduleLogger = logger.child({ module: 'scheduled-maintenance' });
-
-/** Scheduler state */
-let maintenanceScheduler: ReturnType<typeof setInterval> | null = null;
-let maintenanceSchedulerRunning = false;
 
 /** Default interval: run daily (24 hours) */
 const DEFAULT_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -99,50 +96,30 @@ export interface MaintenanceSweepSummary {
   failures: string[];
 }
 
+const scheduler = createIntervalScheduler({
+  key: 'jobs.maintenanceScheduler',
+  run: runScheduledMaintenance,
+  // Run once shortly after startup, unless a sweep already completed recently
+  // (dev-restart friendly). The recurring interval still fires either way.
+  startup: { delayMs: STARTUP_GRACE_MS, run: runStartupMaintenanceTick },
+});
+
 /**
  * Start the daily maintenance driver.
  * @param intervalMs - How often to run (default: 24 hours)
  */
 export function scheduleMaintenance(intervalMs: number = DEFAULT_MAINTENANCE_INTERVAL_MS): void {
-  if (maintenanceSchedulerRunning) {
-    return;
-  }
-
-  maintenanceSchedulerRunning = true;
-  maintenanceScheduler = setInterval(() => {
-    runScheduledMaintenance().catch((error) => {
-      moduleLogger.error('Error in scheduled maintenance interval', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  }, intervalMs);
-
-  moduleLogger.info('Maintenance scheduler started', { intervalMs, startupGraceMs: STARTUP_GRACE_MS });
-
-  // Run once shortly after startup, unless a sweep already completed recently
-  // (dev-restart friendly). The recurring setInterval still fires either way.
-  setTimeout(() => {
-    runStartupMaintenanceTick().catch((error) => {
-      moduleLogger.error('Error in initial maintenance run', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  }, STARTUP_GRACE_MS);
+  scheduler.start(intervalMs);
 }
 
-/** Stop the maintenance driver. */
+/** Stop the maintenance driver, the start-up run included if it has not fired yet. */
 export function stopMaintenanceScheduler(): void {
-  if (maintenanceScheduler) {
-    clearInterval(maintenanceScheduler);
-    maintenanceScheduler = null;
-  }
-  maintenanceSchedulerRunning = false;
-  moduleLogger.info('Maintenance scheduler stopped');
+  scheduler.stop();
 }
 
 /** Return true if the scheduler is currently running. */
 export function isMaintenanceSchedulerRunning(): boolean {
-  return maintenanceSchedulerRunning;
+  return scheduler.isRunning();
 }
 
 /**

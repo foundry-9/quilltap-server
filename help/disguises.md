@@ -118,9 +118,9 @@ When a character learns the truth, through **Before their very eyes** or by bein
 
 Open **A Change of Face** again from the mask button.
 
-- **Change.** Pick a different disguise and click **Change**. The old disguise comes off and the new one goes on in one step, with one announcement.
+- **Change.** Pick a different disguise and click **Change**. The old disguise comes off and the new one goes on in one step, with one announcement. Characters who were in on the old disguise stay ticked under **Who is in on it?**, so they are in on the new one too. Untick anyone who should meet the new disguise as a stranger.
 - **Take It Off.** Removes the disguise, announced in the way you choose. If the disguise put an outfit on, **Change back (when taking it off)** is ticked: the character's clothes go back to what they wore before. Clear it to keep the disguise's clothes on.
-- **Refresh from the File.** Re-reads the disguise's file after you have edited it, without any announcement. If you renamed the disguise in its file, the refresh works as a change to the new name, with nothing said to the room.
+- **Refresh from the File.** Re-reads the disguise's file after you have edited it, without any announcement. Quilltap finds the file by the disguise's identity, so the refresh still works after you rename the disguise, move it into a folder or move it to another shelf the wearer can reach. If you renamed the disguise, the refresh works as a change to the new name, with nothing said to the room, and everyone who was in on it stays in on it.
 - **Let Them In.** Tick more characters under **Who is in on it?** and click **Let Them In**. Each one gets a private note from the Host. Characters already in on it show "already knows". There is no way to take knowledge back.
 
 If a character says out loud who they are, or another character guesses, Quilltap does not change anything by itself. Take the disguise off with **Before their very eyes**, or let the right characters in on it.

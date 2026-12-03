@@ -241,11 +241,14 @@ describe('danger scan scheduler', () => {
     stopDangerScanScheduler();
   });
 
-  it('does not start, or sweep, on the word of a legacy row', async () => {
+  it('does not sweep on the word of a legacy row', async () => {
     useRows([legacyRow(summaryClassifierOn), liveRow()]);
 
+    // The scheduler always starts; each run reads the instance's own row.
     await scheduleDangerScan(60 * 60 * 1000);
-    expect(isDangerScanSchedulerRunning()).toBe(false);
+    await flush();
+    expect(isDangerScanSchedulerRunning()).toBe(true);
+    expect(chats.findByUserId).not.toHaveBeenCalled();
 
     const result = await runScheduledDangerScan();
     expect(chats.findByUserId).not.toHaveBeenCalled();

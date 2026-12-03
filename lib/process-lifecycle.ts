@@ -8,17 +8,24 @@
  *   1. **Drain.** Every registered drain runs, all at once: the HTTP server
  *      stops accepting and lets in-flight requests finish (`server.ts`); the
  *      job child finishes its in-flight jobs and the parent applies their
- *      writes (`processor-host.ts`). The phase ends when every drain has
+ *      writes (`processor-host.ts`); the filesystem watchers stop, so no
+ *      debounce timer reaches for a closed database
+ *      (`lib/startup/watcher-shutdown.ts`). The phase ends when every drain has
  *      settled or after {@link SHUTDOWN_DRAIN_TIMEOUT_MS}, whichever is first.
  *   2. **Teardown.** The databases close in their one order and the instance
- *      lock is released: the function the SQLite backend registered with
- *      {@link registerDatabaseTeardown}. It runs once and never throws.
+ *      lock is released: the function registered with
+ *      {@link registerDatabaseTeardown}. Start-up puts a provisional one in
+ *      an empty slot the moment it claims the lock (close the migration
+ *      connection, release the lock: `lib/startup/startup-teardown.ts`); the
+ *      SQLite backend replaces it when it connects. It runs once and never
+ *      throws.
  *   3. **Exit.** Code 0 when every drain finished in time, 1 otherwise.
  *
  * A second stop signal cuts the drain short. A fatal error skips the drain
- * altogether (the process's state is no longer to be trusted), and so does the
- * instance-lock heartbeat when it finds the lock taken; both run the teardown
- * at once and exit 1.
+ * altogether (the process's state is no longer to be trusted), and so do the
+ * instance-lock heartbeat when it finds the lock taken, a start-up failure
+ * and `server.ts` failing to start: all of them go through
+ * {@link tearDownAndExit}, which runs the teardown at once and exits 1.
  *
  * Before this module the database client closed the databases and deleted the
  * lock file the moment the signal arrived, while `server.ts` let requests run
@@ -99,11 +106,32 @@ export function registerShutdownDrain(name: string, drain: ShutdownDrain): void 
 
 /**
  * Register the teardown: close every database and release the instance lock.
- * One slot; the SQLite backend fills it each time it connects in the parent.
+ * One slot, and the last registration wins: start-up fills it when it claims
+ * the lock, and the SQLite backend replaces that each time it connects in the
+ * parent.
  */
 export function registerDatabaseTeardown(teardown: DatabaseTeardown): void {
   getState().teardown = teardown;
   log.debug('Database teardown registered');
+}
+
+/**
+ * Fill the teardown slot only while it is empty. Start-up's provisional
+ * teardown goes in this way, so that start-up running again in a process whose
+ * backend has already registered its own (the deferred start-up after an
+ * unlock) never displaces the backend's.
+ *
+ * @returns true when it was registered
+ */
+export function registerProvisionalDatabaseTeardown(teardown: DatabaseTeardown): boolean {
+  const state = getState();
+  if (state.teardown) {
+    log.debug('Provisional database teardown not registered: a teardown is already registered');
+    return false;
+  }
+  state.teardown = teardown;
+  log.debug('Provisional database teardown registered');
+  return true;
 }
 
 // ============================================================================
@@ -112,8 +140,7 @@ export function registerDatabaseTeardown(teardown: DatabaseTeardown): void {
 
 /**
  * Run the registered teardown, once per process. Never throws. Called by
- * every way out: after the drain, on a fatal error, on a second signal, on
- * lock loss, and by `server.ts` when it fails to start.
+ * every way out: after the drain, and through {@link tearDownAndExit}.
  */
 export function runProcessTeardown(reason: string): void {
   const state = getState();
@@ -189,7 +216,7 @@ export async function shutDownGracefully(reason: string): Promise<void> {
   const state = getState();
   if (state.shuttingDown) {
     log.warn('Forced exit on second signal', { signal: reason });
-    exitNow(`forced: ${reason}`);
+    tearDownAndExit(`forced: ${reason}`);
     return;
   }
   state.shuttingDown = true;
@@ -202,10 +229,13 @@ export async function shutDownGracefully(reason: string): Promise<void> {
 }
 
 /**
- * The way out with no drain: tear down at once and exit 1. A fatal error,
- * a second stop signal, a shutdown that failed.
+ * The way out with no drain: tear down at once and exit 1. A fatal error, a
+ * second stop signal, a shutdown that failed, the instance lock lost, a
+ * start-up that must not serve (`instrumentation.ts`), and `server.ts` failing
+ * to start. Nothing else calls `process.exit` on the server's way out.
  */
-function exitNow(reason: string): void {
+export function tearDownAndExit(reason: string): void {
+  log.debug('Tearing down and exiting at once', { reason, exitCode: 1 });
   runProcessTeardown(reason);
   process.exit(1);
 }
@@ -237,7 +267,7 @@ export function handleUncaughtException(error: Error): void {
     error: error.message,
     stack: error.stack,
   });
-  exitNow('uncaught exception');
+  tearDownAndExit('uncaught exception');
 }
 
 /**
@@ -277,7 +307,25 @@ export function handleUnhandledRejection(reason: unknown): void {
     reason: errorMessage(reason),
     stack: reason instanceof Error ? reason.stack : undefined,
   });
-  exitNow('unhandled rejection');
+  tearDownAndExit('unhandled rejection');
+}
+
+/**
+ * True for an uncaught exception the process should outlive: one a single
+ * request or stream can cause. The one answer for the server and the job
+ * child alike ({@link handleUncaughtException}, `child-entry.ts`).
+ */
+export function isRecoverableUncaughtException(error: unknown): boolean {
+  return isClientDisconnectAbort(error) || isRecoverableContentParseError(error);
+}
+
+/**
+ * True for an unhandled rejection the process should outlive: a transient
+ * network failure or a truncated response body. The one answer for the server
+ * and the job child alike ({@link handleUnhandledRejection}, `child-entry.ts`).
+ */
+export function isRecoverableUnhandledRejection(reason: unknown): boolean {
+  return isRecoverableNetworkRejection(reason) || isRecoverableContentParseError(reason);
 }
 
 // ============================================================================
@@ -305,7 +353,7 @@ export function installProcessLifecycleHandlers(): void {
       // shutDownGracefully does not reject; this is the last guard before a
       // stop signal could leave the process running with nothing closed.
       log.error('Shutdown failed', { signal, error: errorMessage(error) });
-      exitNow(`shutdown failed: ${signal}`);
+      tearDownAndExit(`shutdown failed: ${signal}`);
     });
   };
   process.on('SIGTERM', onSignal);

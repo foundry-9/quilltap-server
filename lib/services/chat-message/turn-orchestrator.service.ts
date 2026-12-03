@@ -12,7 +12,7 @@ import {
 } from '@/lib/chat/turn-manager'
 import type { MessageEvent } from '@/lib/schemas/types'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
-import { loadSpeakerNames, nameInForce, type SpeakerNamesChat } from '@/lib/chat/speaker-names'
+import { nameOfSeatNow, type SpeakerNamesChat } from '@/lib/chat/speaker-names'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ProcessMessageResult } from './types'
 import {
@@ -307,7 +307,7 @@ async function seatNameInForce(
   participantId: string,
   fallback: string | undefined,
 ): Promise<string | undefined> {
-  const name = nameInForce(await loadSpeakerNames(chat), participantId) ?? fallback
+  const name = (await nameOfSeatNow(chat, participantId)) ?? fallback
   logger.debug('[TurnOrchestrator] Next speaker named by the seat in force', {
     chatId: chat.id,
     participantId,

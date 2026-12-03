@@ -831,10 +831,11 @@ describe('Instance Lock Manager', () => {
       lock: unknown;
       pidAlive: boolean;
       looksLikeNode: boolean;
+      askerPid: number;
       now: string;
     }
 
-    /** A PID that appears in no row, so no row is a re-entrant acquisition. */
+    /** The table's usual asker: a PID that appears in no lock, so no row is a re-entrant acquisition. */
     const ASKING_PID = 990001;
 
     // The CLI's `suspect` is a kind of held.
@@ -853,6 +854,7 @@ describe('Instance Lock Manager', () => {
     const decide = (row: Row) =>
       instanceLock.decideLockClaim(row.lock as Lock, facts({
         hostname: verdictTable.hostname,
+        pid: row.askerPid,
         pidAlive: row.pidAlive,
         looksLikeNode: row.looksLikeNode,
         now: new Date(row.now).getTime(),
@@ -984,6 +986,34 @@ describe('Instance Lock Manager', () => {
       jest.advanceTimersByTime(1000);
 
       expect(shutdown).toHaveBeenCalled();
+      exitSpy.mockRestore();
+    });
+
+    // The registered handler is the process lifecycle's tear-down-and-exit:
+    // it owns the exit. The lock module exits by itself only as a fallback.
+    it('leaves the exit to the registered shutdown handler', () => {
+      const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      const shutdown = jest.fn();
+      instanceLock.registerInstanceLockShutdownHandler(shutdown);
+
+      acquireThenTick(() => ({ ...ourLockOnDisk(), pid: 99999 }));
+      jest.advanceTimersByTime(1000);
+
+      expect(shutdown).toHaveBeenCalledTimes(1);
+      expect(exitSpy).not.toHaveBeenCalled();
+      exitSpy.mockRestore();
+    });
+
+    it('still exits 1 when the registered shutdown handler throws', () => {
+      const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      instanceLock.registerInstanceLockShutdownHandler(() => {
+        throw new Error('close failed');
+      });
+
+      acquireThenTick(() => ({ ...ourLockOnDisk(), pid: 99999 }));
+      jest.advanceTimersByTime(1000);
+
+      expect(exitSpy).toHaveBeenCalledWith(1);
       exitSpy.mockRestore();
     });
   });

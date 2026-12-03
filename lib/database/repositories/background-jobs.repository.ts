@@ -36,7 +36,7 @@ export interface QueueStats {
  * The rows {@link BackgroundJobsRepository.findByUserId} returns when the
  * caller names no limit: a recent-activity window, not the whole set.
  */
-export const USER_JOBS_DEFAULT_LIMIT = 100;
+const USER_JOBS_DEFAULT_LIMIT = 100;
 
 /**
  * Filter for a job the caller still owns: PROCESSING and, when the claimed
@@ -376,21 +376,16 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
-   * Create a new job
+   * Create a new job. Adds the job's type to the log; the base `create`
+   * already inserts inside `safeQuery` and logs "Entity created".
    */
   async create(
     data: Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<BackgroundJob> {
-    return this.safeQuery(
-      async () => {
-        const job = await this._create(data, options);
-        logger.info('Background job created', { jobId: job.id, type: data.type, userId: data.userId });
-        return job;
-      },
-      'Error creating background job',
-      { type: data.type, userId: data.userId }
-    );
+    const job = await this._create(data, options);
+    logger.debug('Background job created', { jobId: job.id, type: data.type, userId: data.userId });
+    return job;
   }
 
   /**
@@ -431,20 +426,6 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
       },
       'Error creating batch of background jobs',
       { count: jobs.length }
-    );
-  }
-
-  /**
-   * Update a job
-   */
-  async update(id: string, data: Partial<BackgroundJob>): Promise<BackgroundJob | null> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._update(id, data);
-        return result;
-      },
-      'Error updating background job',
-      { jobId: id }
     );
   }
 
@@ -558,20 +539,6 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         return validated;
       },
       'Error marking job as failed',
-      { jobId: id }
-    );
-  }
-
-  /**
-   * Delete a job
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-        return result;
-      },
-      'Error deleting background job',
       { jobId: id }
     );
   }

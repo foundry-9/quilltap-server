@@ -12,8 +12,7 @@
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
-import { applySqlcipherKey } from './sqlcipher-key';
-import { registerTextCodecFunction } from './text-codec-function';
+import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
 import { applyJournalMode } from './journal-mode';
 import { stopPeriodicCheckpoints, runShutdownCheckpoint } from './protection';
 import { closeReadonlyQueryClients } from './readonly-query-client';
@@ -85,16 +84,21 @@ export function getSQLiteClient(config: SQLiteConfig): DatabaseType {
 
   try {
     // Create or open the database
-    const db = new Database(config.path, {
-      // verbose: process.env.NODE_ENV === 'development' ? console.log : undefined,
-    });
+    const db = new Database(config.path);
 
-    // SQLCipher key MUST be the first pragma before any other operations.
-    applySqlcipherKey(db);
-    registerTextCodecFunction(db);
+    try {
+      // Key, SQL functions and the verify probe, in the one order that works;
+      // a wrong key fails here as `file is not a database`.
+      prepareConnection(db, MAIN_DATABASE_CONNECTION);
 
-    // Configure pragmas
-    configurePragmas(db, config);
+      // Configure pragmas (the journal-mode step can throw SQLITE_BUSY)
+      configurePragmas(db, config);
+    } catch (setupError) {
+      // The handle is not ours to keep: setDb has not run, so nothing else
+      // would ever close it.
+      closeAfterFailedSetup(db, config.path);
+      throw setupError;
+    }
 
     setDb(db);
     setInitFlag(true);
@@ -111,6 +115,22 @@ export function getSQLiteClient(config: SQLiteConfig): DatabaseType {
       error: error instanceof Error ? error.message : String(error),
     });
     throw error;
+  }
+}
+
+/**
+ * Close a main-database handle whose set-up failed after it was opened.
+ * Never throws, so the caller rethrows the set-up error, not a close error.
+ */
+function closeAfterFailedSetup(db: DatabaseType, dbPath: string): void {
+  try {
+    db.close();
+    logger.debug('Closed the main database handle after a failed set-up', { path: dbPath });
+  } catch (closeError) {
+    logger.debug('Could not close the main database handle after a failed set-up', {
+      path: dbPath,
+      error: closeError instanceof Error ? closeError.message : String(closeError),
+    });
   }
 }
 

@@ -3,7 +3,7 @@
  *
  * Disguise mutations, the shelf location and the file reference (disguises
  * spec, "Modules"): the per-shelf name rule run inside the write chain, the
- * `disguises` topic on every write and never on a read, the deletion hooks,
+ * `disguises` topic on every write and never on a read, deleting held mail,
  * Copy from a Character, `lookupDisguiseRef` and the snapshot.
  */
 
@@ -20,6 +20,7 @@ jest.mock('@/lib/mount-index/tiered-mount-pool', () => require('@/__tests__/help
 jest.mock('@/lib/mount-index/ensure-owner-store', () => ({ ensureOwnerOfficialStore: jest.fn() }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 jest.mock('@/lib/disguises/item-images', () => ({ cleanupDisguiseImages: jest.fn(async () => undefined) }))
+jest.mock('@/lib/post-office/held-mail', () => ({ deleteHeldMailForDisguises: jest.fn() }))
 
 import { addCharacter, GENERAL_MP, getFakeRepos, pathsIn, resetStore, state } from '@/__tests__/helpers/inventory-fake-store'
 import { publishRealtime } from '@/lib/realtime/bus'
@@ -33,9 +34,9 @@ import {
   disguiseBodyFromCharacter,
   duplicateDisguise,
   moveDisguisesToFolder,
-  registerDisguiseDeletionHook,
   updateDisguise,
 } from '@/lib/disguises/item-mutations'
+import { deleteHeldMailForDisguises } from '@/lib/post-office/held-mail'
 import { DisguiseNameTakenError } from '@/lib/disguises/errors'
 import { snapshotDisguise } from '@/lib/disguises/snapshot'
 import { DisguiseSnapshotSchema } from '@/lib/schemas/disguise.types'
@@ -126,39 +127,32 @@ describe('copies and filing', () => {
   })
 })
 
-describe('delete and its hooks', () => {
-  it('deletes the file and portraits, then runs every registered hook with the ids', async () => {
-    const d = await createDisguise(general, body('Orlov'))
-    const hook = jest.fn()
-    const failing = jest.fn(async () => {
-      throw new Error('post office closed')
-    })
-    const off = registerDisguiseDeletionHook(hook)
-    const offFailing = registerDisguiseDeletionHook(failing)
-    try {
-      const result = await deleteDisguise(repos(), general, d)
-      expect(result.deleted).toBe(true)
-      expect(pathsIn(GENERAL_MP)).toEqual([])
-      expect(cleanupDisguiseImages).toHaveBeenCalledWith(expect.anything(), d.id, expect.any(String), expect.any(Object))
-      expect(hook).toHaveBeenCalledWith([d.id])
-      expect(failing).toHaveBeenCalled()
-    } finally {
-      off()
-      offFailing()
-    }
+describe('delete and the held mail', () => {
+  beforeEach(() => {
+    jest.mocked(deleteHeldMailForDisguises).mockResolvedValue(undefined)
   })
 
-  it('runs no hook when nothing was deleted', async () => {
-    const hook = jest.fn()
-    const off = registerDisguiseDeletionHook(hook)
-    try {
-      const ghost = await createDisguise(general, body('Ghost'))
-      await general.delete([ghost.id])
-      await deleteDisguise(repos(), general, ghost)
-      expect(hook).not.toHaveBeenCalled()
-    } finally {
-      off()
-    }
+  it('deletes the file and portraits, then the letters held for it', async () => {
+    const d = await createDisguise(general, body('Orlov'))
+    const result = await deleteDisguise(repos(), general, d)
+    expect(result.deleted).toBe(true)
+    expect(pathsIn(GENERAL_MP)).toEqual([])
+    expect(cleanupDisguiseImages).toHaveBeenCalledWith(expect.anything(), d.id, expect.any(String), expect.any(Object))
+    expect(deleteHeldMailForDisguises).toHaveBeenCalledWith([d.id])
+  })
+
+  it('deletes the disguise all the same when the held mail cannot be deleted', async () => {
+    jest.mocked(deleteHeldMailForDisguises).mockRejectedValue(new Error('post office closed'))
+    const d = await createDisguise(general, body('Orlov'))
+    await expect(deleteDisguise(repos(), general, d)).resolves.toEqual({ deleted: true })
+    expect(pathsIn(GENERAL_MP)).toEqual([])
+  })
+
+  it('touches no held mail when nothing was deleted', async () => {
+    const ghost = await createDisguise(general, body('Ghost'))
+    await general.delete([ghost.id])
+    await deleteDisguise(repos(), general, ghost)
+    expect(deleteHeldMailForDisguises).not.toHaveBeenCalled()
   })
 })
 

@@ -13,7 +13,7 @@
  * @module components/characters/fields/PronounsField
  */
 
-import type { KeyboardEvent } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { STANDARD_PRONOUNS } from '@/lib/characters/pronoun-presets'
 import type { Pronouns, ValueBinding } from './types'
 
@@ -51,7 +51,10 @@ export interface PronounsFieldProps {
 
 export function PronounsField({ id, pronouns, description, disabled = false }: PronounsFieldProps) {
   const value = pronouns.value
-  const isCustom = value !== null && pronounPresetLabel(value) === 'Custom'
+  // Set when the user picks *Custom* over a preset, whose parts then seed the
+  // free fields; a value no preset matches is custom on its own.
+  const [customOpen, setCustomOpen] = useState(false)
+  const isCustom = customOpen || (value !== null && pronounPresetLabel(value) === 'Custom')
   const commitOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -61,23 +64,24 @@ export function PronounsField({ id, pronouns, description, disabled = false }: P
 
   return (
     <div>
-      <label htmlFor={id} className="block qt-text-label mb-1">
+      <label htmlFor={id} className="qt-label mb-1">
         Pronouns
       </label>
-      <p className="text-xs qt-text-secondary mb-2">{description}</p>
+      <p className="qt-text-xs mb-2">{description}</p>
       <select
         id={id}
-        value={pronounPresetLabel(value)}
+        value={isCustom ? 'Custom' : pronounPresetLabel(value)}
         disabled={disabled}
         onChange={(e) => {
           const selected = PRONOUN_PRESETS.find((p) => p.label === e.target.value)
           if (!selected) return
+          setCustomOpen(selected.value === 'custom')
           if (selected.value === null) {
             pronouns.onChange(null)
             pronouns.onCommit?.()
           } else if (selected.value === 'custom') {
             // Custom parts are committed as each one is left.
-            pronouns.onChange(value || { subject: '', object: '', possessive: '' })
+            pronouns.onChange(value ? { ...value } : { subject: '', object: '', possessive: '' })
           } else {
             pronouns.onChange({ ...selected.value })
             pronouns.onCommit?.()
@@ -95,7 +99,7 @@ export function PronounsField({ id, pronouns, description, disabled = false }: P
         <div className="mt-2 grid grid-cols-3 gap-2">
           {(['subject', 'object', 'possessive'] as const).map((part, i) => (
             <div key={part}>
-              <label htmlFor={`${id}-${part}`} className="block text-xs qt-text-secondary mb-1">
+              <label htmlFor={`${id}-${part}`} className="block qt-text-xs mb-1">
                 {part[0].toUpperCase() + part.slice(1)}
               </label>
               <input

@@ -30,11 +30,9 @@ import {
   type DisguiseLedgerSource,
 } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseSelection, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
-import { buildDisguiseLedger, type DisguiseLedger } from './ledger'
+import { buildDisguiseLedger, disguiseLedgerRow, nextEntryIndex, type DisguiseLedger } from './ledger'
 import { loadDisguiseLedger } from './ledger-loader'
-import { lookupDisguiseRef } from './location'
-import { loadDisguisePool } from './pool'
-import { snapshotDisguise } from './snapshot'
+import { resolveDisguiseInReach } from './wear-room'
 
 const CONTEXT = 'disguises'
 
@@ -98,68 +96,38 @@ export async function applyDisguiseSelections(
         if (!snapshot) continue
       } else {
         if (!selection.disguise) continue
-        const found = await lookupDisguiseRef(selection.disguise, repos, chat.userId)
-        if (found.status !== 'ok' || found.record.archivedAt) {
-          logger.warn('[Disguises] An arriving seat\'s disguise could not be found; it arrives as itself', {
-            context: CONTEXT, chatId: chat.id, participantId: participant.id, status: found.status,
+        const resolved = await resolveDisguiseInReach({
+          repos,
+          userId: chat.userId,
+          wearer: { id: seat.characterId },
+          projectId: chat.projectId ?? null,
+          ref: selection.disguise,
+        })
+        if (!resolved.ok) {
+          logger.warn('[Disguises] An arriving seat\'s disguise could not be worn; it arrives as itself', {
+            context: CONTEXT, chatId: chat.id, participantId: participant.id, code: resolved.code,
           })
           continue
         }
-        const pool = await loadDisguisePool(seat.characterId, { projectId: chat.projectId ?? null })
-        if (!pool.disguises.some(d => d.id === found.record.id && d.mountPointId === found.mountPointId)) {
-          logger.warn('[Disguises] An arriving seat\'s disguise is out of its reach; it arrives as itself', {
-            context: CONTEXT, chatId: chat.id, participantId: participant.id,
-          })
-          continue
-        }
-        snapshot = snapshotDisguise(found.record, { mountPointId: found.mountPointId, path: found.path, bodySha256: found.bodySha256 })
+        snapshot = resolved.snapshot
       }
 
-      const index = rows.filter(r => r.participantId === participant.id).reduce((m, r) => Math.max(m, r.entryIndex + 1), 0)
+      const index = nextEntryIndex(rows, participant.id)
       // A fresh seat at casting is covered from before its first line; a seat
       // with a history (a continuation's) changes from now.
-      const effectiveAt = opts.source === 'chat-start' && index === 0 ? DISGUISE_LEDGER_BASELINE_AT : now
-      const row: ChatDisguiseTimelineRow = snapshot
-        ? {
-            id: randomUUID(),
-            chatId: chat.id,
-            participantId: participant.id,
-            characterId: seat.characterId,
-            entryIndex: index,
-            effectiveAt,
+      const seatOf = (effectiveAt: string) => ({
+        chatId: chat.id, participantId: participant.id, characterId: seat.characterId, source: opts.source, effectiveAt,
+      })
+      const draft = snapshot
+        ? disguiseLedgerRow(seatOf(opts.source === 'chat-start' && index === 0 ? DISGUISE_LEDGER_BASELINE_AT : now), {
             kind: 'on',
-            disguiseId: snapshot.disguiseId,
-            disguiseName: snapshot.name,
             snapshot,
             announcement: 'arrival',
             knownTo: selection.inOnIt === 'everyone' ? 'everyone' : [],
             outfitEntryBefore: null,
-            sourceMountPointId: snapshot.source?.mountPointId ?? null,
-            sourcePath: snapshot.source?.path ?? null,
-            hostMessageId: null,
-            source: opts.source,
-            createdAt: now,
-          }
-        : {
-            id: randomUUID(),
-            chatId: chat.id,
-            participantId: participant.id,
-            characterId: seat.characterId,
-            entryIndex: index,
-            effectiveAt: now,
-            kind: 'off',
-            disguiseId: null,
-            disguiseName: current?.snapshot.name ?? null,
-            snapshot: null,
-            announcement: 'none',
-            knownTo: [],
-            outfitEntryBefore: null,
-            sourceMountPointId: null,
-            sourcePath: null,
-            hostMessageId: null,
-            source: opts.source,
-            createdAt: now,
-          }
+          })
+        : disguiseLedgerRow(seatOf(now), { kind: 'off', disguiseName: current?.snapshot.name ?? null, announcement: 'none' })
+      const row: ChatDisguiseTimelineRow = { ...draft, id: randomUUID(), entryIndex: index, createdAt: now }
       // The one writer; the row is kept in hand (no read-back).
       await repos.disguiseTimeline.record(row)
       rows.push(row)

@@ -90,6 +90,24 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   InstanceLockError: class InstanceLockError extends Error {},
 }));
 
+// Connecting the real backend installs the process's stop-signal and fatal
+// handlers (lib/process-lifecycle.ts). Left on the Jest worker, the SIGTERM
+// that stops the worker at the end of the run ran a real shutdown and printed
+// `process.exit called with "0"`. Take off whatever this suite added.
+const LIFECYCLE_EVENTS = ['SIGTERM', 'SIGINT', 'uncaughtException', 'unhandledRejection'] as const;
+const listenersBeforeSuite = new Map(
+  LIFECYCLE_EVENTS.map((event) => [event, process.listeners(event as NodeJS.Signals)]),
+);
+afterAll(() => {
+  for (const event of LIFECYCLE_EVENTS) {
+    const kept = listenersBeforeSuite.get(event) ?? [];
+    for (const listener of process.listeners(event as NodeJS.Signals)) {
+      if (!kept.includes(listener)) process.removeListener(event, listener as (...args: unknown[]) => void);
+    }
+  }
+  globalThis.__quilltapProcessLifecycle = undefined;
+});
+
 const TestRowSchema = z.object({
   id: z.string(),
   tags: z.array(z.string()).optional(),

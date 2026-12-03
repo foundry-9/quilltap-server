@@ -231,6 +231,43 @@ describe('reindexLinks', () => {
     expect(result.succeeded).toBe(2);
   });
 
+  it('matches a folder scope the way the store compares paths: case folded, normalised', async () => {
+    const repos = makeRepos({
+      links: [
+        link({ id: 'l-1', relativePath: 'lore/notes.pdf', fileType: 'pdf' }),
+        link({ id: 'l-2', relativePath: 'Lorebook/index.pdf', fileType: 'pdf' }),
+      ],
+    });
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>);
+
+    const result = await reindexLinks(mp(), { path: './Lore/' });
+
+    expect(result.processed).toBe(1);
+    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith('l-1', expect.any(Object));
+    expect(repos.docMountFileLinks.update).not.toHaveBeenCalledWith('l-2', expect.any(Object));
+  });
+
+  it('matches a single-file scope in another casing', async () => {
+    const repos = makeRepos({
+      links: [link({ id: 'l-1', relativePath: 'notes/A.pdf', fileType: 'pdf' })],
+    });
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>);
+
+    const result = await reindexLinks(mp(), { path: 'Notes//a.pdf' });
+
+    expect(result.processed).toBe(1);
+  });
+
+  it('treats the root as no scope and refuses a traversing one', async () => {
+    const repos = makeRepos({
+      links: [link({ id: 'l-1', relativePath: 'a.pdf', fileType: 'pdf' })],
+    });
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>);
+
+    expect((await reindexLinks(mp(), { path: '/' })).processed).toBe(1);
+    await expect(reindexLinks(mp(), { path: '../a.pdf' })).rejects.toMatchObject({ code: 'INVALID_PATH' });
+  });
+
   it('records failures with their messages and continues', async () => {
     mockConvertBufferToPlainText.mockRejectedValueOnce(new Error('boom'));
     const repos = makeRepos({

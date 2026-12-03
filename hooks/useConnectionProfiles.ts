@@ -36,6 +36,10 @@ function mapProfilesByChatUse(rows: Array<Record<string, unknown>>): ConnectionP
   return mapProfiles(orderProfilesByChatUse(rows))
 }
 
+const onlyWithTools = (profiles: ConnectionProfileInfo[]) => profiles.filter((p) => p.allowToolUse)
+const mapToolProfiles = (rows: Array<Record<string, unknown>>) => onlyWithTools(mapProfiles(rows))
+const mapToolProfilesByChatUse = (rows: Array<Record<string, unknown>>) => onlyWithTools(mapProfilesByChatUse(rows))
+
 const EMPTY_PROFILES: ConnectionProfileInfo[] = []
 
 /**
@@ -52,11 +56,21 @@ export function useConnectionProfiles(options: {
    * own order from Settings.
    */
   order?: 'settings' | 'chat-use'
+  /**
+   * Only the profiles with tool use switched on — for the agents that work
+   * only through their tools (Brahma, Calliope), which the server refuses to
+   * run on any other.
+   */
+  toolsOnly?: boolean
 } = {}) {
+  const byChatUse = options.order === 'chat-use'
+  const select = options.toolsOnly
+    ? (byChatUse ? mapToolProfilesByChatUse : mapToolProfiles)
+    : (byChatUse ? mapProfilesByChatUse : mapProfiles)
   const { data: profiles = EMPTY_PROFILES, isLoading: loading } = useConnectionProfilesQuery<
     Record<string, unknown>,
     ConnectionProfileInfo[]
-  >({ select: options.order === 'chat-use' ? mapProfilesByChatUse : mapProfiles, staleTime: Infinity })
+  >({ select, staleTime: Infinity })
 
   return {
     profiles,

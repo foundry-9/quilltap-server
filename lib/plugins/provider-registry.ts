@@ -58,6 +58,16 @@ const DEFAULT_CAPABILITIES = {
 // REGISTRY SINGLETON
 // ============================================================================
 
+/**
+ * The address a plugin is handed for a profile's base URL: rewritten for
+ * Docker (`rewriteLocalhostUrl`) when there is one. Every call the host makes
+ * into a provider plugin with a base URL goes through this — the registry's
+ * own factories and catalog read, and `lib/llm/model-management.ts`.
+ */
+export function resolveProviderBaseUrl(baseUrl?: string): string | undefined {
+  return baseUrl ? rewriteLocalhostUrl(baseUrl) : baseUrl;
+}
+
 class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   protected readonly registryName = 'provider-registry';
   protected readonly globalStateKey = '__quilltapProviderRegistryState';
@@ -87,7 +97,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   }
 
   private resolveBaseUrl(baseUrl?: string): string | undefined {
-    return baseUrl ? rewriteLocalhostUrl(baseUrl) : baseUrl;
+    return resolveProviderBaseUrl(baseUrl);
   }
 
   // =========================================================================

@@ -1059,5 +1059,9 @@ module.exports = [
   {
     "id": "add-held-mail-table-v1",
     "description": "add-held-mail-table-v1"
+  },
+  {
+    "id": "add-chat-disguise-timeline-character-index-v1",
+    "description": "Disguises: a characterId index on chat_disguise_timeline (per-character reads and deletes)"
   }
 ];

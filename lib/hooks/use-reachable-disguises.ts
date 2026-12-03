@@ -2,7 +2,7 @@
 
 /**
  * The disguises one character can be given — their own vault, their groups',
- * the project's and General (`GET /api/v1/characters/[id]/disguises?reach=true`,
+ * the project's and General (`GET /api/v1/characters/[id]/disguises?action=reach`,
  * `loadDisguisePool`). Read by the Salon's change-of-face dialog and the
  * "Arrives as" rows of New Chat, Add Character and Merge From.
  *

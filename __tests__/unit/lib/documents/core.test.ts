@@ -22,6 +22,7 @@ jest.mock('@/lib/doc-edit', () => ({
 }))
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn() }))
 jest.mock('@/lib/mount-index/link-groups', () => ({ reindexLinkGroupSiblings: jest.fn() }))
+jest.mock('@/lib/mount-index/file-ops', () => ({ updateLinkLocation: jest.fn() }))
 jest.mock('@/lib/mount-index/database-store', () => {
   class DatabaseStoreError extends Error {
     constructor(message: string, public code: string) {
@@ -69,6 +70,7 @@ import {
 } from '@/lib/doc-edit'
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
 import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups'
+import { updateLinkLocation } from '@/lib/mount-index/file-ops'
 import {
   readDatabaseBlobForDocument,
   databaseDocumentExists,
@@ -415,6 +417,31 @@ describe('renameDocument', () => {
 
       expect(moveResolvedFile).toHaveBeenCalled()
       expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'b.md', '/store/b.md')
+    })
+
+    it('re-points the file\'s link instead of indexing the new path as a new file', async () => {
+      jest.mocked(statResolvedFile).mockImplementation(async r => ((r as { relativePath: string }).relativePath === 'a.md' ? FILE : null))
+      mockFindLink.mockImplementation(async (_mp: string, rel: string) =>
+        rel === 'a.md' ? { id: 'link-a', fileId: 'file-a', fileType: 'markdown', relativePath: 'a.md' } : null)
+
+      await expect(renameDocument(disk('a.md'), disk('notes/b.md'))).resolves.toEqual({ ok: true })
+      await flush()
+
+      expect(updateLinkLocation).toHaveBeenCalledWith({ linkId: 'link-a', destMountPointId: 'mp-fs', destRelativePath: 'notes/b.md' })
+      expect(jest.mocked(updateLinkLocation).mock.invocationCallOrder[0])
+        .toBeGreaterThan(jest.mocked(moveResolvedFile).mock.invocationCallOrder[0])
+      // The refresh then finds the link where the file now is.
+      expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'notes/b.md', '/store/notes/b.md')
+    })
+
+    it('re-points nothing for a file the index does not hold, or outside any store', async () => {
+      jest.mocked(statResolvedFile).mockImplementation(async r => ((r as { relativePath: string }).relativePath === 'a.md' ? FILE : null))
+
+      await expect(renameDocument(disk('a.md'), disk('b.md'))).resolves.toEqual({ ok: true })
+      await expect(renameDocument(disk('a.md', { mountPointId: null }), disk('b.md', { mountPointId: null })))
+        .resolves.toEqual({ ok: true })
+
+      expect(updateLinkLocation).not.toHaveBeenCalled()
     })
 
     it('refuses a taken destination', async () => {

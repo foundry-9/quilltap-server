@@ -31,11 +31,8 @@ jest.mock('@/lib/services/agent-loop/one-shot-loop', () => ({
   // The real terminal-frame encoder: these tests read the frame it writes.
   encodeAgentResultEvent: jest.requireActual('@/lib/services/agent-loop/one-shot-loop').encodeAgentResultEvent,
 }))
-jest.mock('@/lib/llm/native-web-search', () => ({
-  profileUsesNativeWebSearch: jest.fn().mockResolvedValue(false),
-}))
 jest.mock('@/lib/tools/web-capabilities', () => ({
-  resolveWebCapabilities: jest.fn(),
+  resolveProfileWebReach: jest.fn(),
 }))
 jest.mock('@/lib/wardrobe/instruction-design/brief', () => ({
   buildWardrobeDesignBrief: jest.fn(),
@@ -43,9 +40,12 @@ jest.mock('@/lib/wardrobe/instruction-design/brief', () => ({
 
 import { buildTools } from '@/lib/services/chat-message/streaming.service'
 import { buildOneShotToolInstructions, runOneShotToolLoop } from '@/lib/services/agent-loop/one-shot-loop'
-import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
-import { profileUsesNativeWebSearch } from '@/lib/llm/native-web-search'
+import { resolveProfileWebReach } from '@/lib/tools/web-capabilities'
 import { buildWardrobeDesignBrief } from '@/lib/wardrobe/instruction-design/brief'
+
+/** What the profile can reach on the web (`resolveProfileWebReach`, tested with its module). */
+const setWebReach = (reach: { searchTool: boolean; webFetch: boolean; nativeSearch?: boolean }) =>
+  jest.mocked(resolveProfileWebReach).mockResolvedValue({ nativeSearch: false, ...reach })
 
 const profile = (over: Record<string, unknown> = {}) =>
   ({ id: 'conn-1', provider: 'anthropic', modelName: 'claude', allowToolUse: true, allowWebSearch: true, ...over }) as never
@@ -89,7 +89,7 @@ const loopArgs = () => jest.mocked(runOneShotToolLoop).mock.calls[0][0]
 
 beforeEach(() => {
   jest.clearAllMocks()
-  jest.mocked(resolveWebCapabilities).mockResolvedValue({ webSearchConfigured: true, curlConfigured: true })
+  setWebReach({ searchTool: true, webFetch: true })
   jest.mocked(buildWardrobeDesignBrief).mockResolvedValue({ text: 'BRIEF_TEXT', reusable: REUSABLE, parts: ['rail'] } as never)
   jest.mocked(buildTools).mockResolvedValue({
     tools: [{ function: { name: 'search' } }],
@@ -107,22 +107,23 @@ beforeEach(() => {
 })
 
 describe('resolveWardrobeDesignReach', () => {
-  it('needs the profile to allow web search and a search provider that is ready', async () => {
+  it('passes the profile\'s web reach through when the web is asked for', async () => {
     expect(await resolveWardrobeDesignReach({} as never, 'u', profile(), { searchStores: false, searchWeb: true })).toEqual({
       stores: false, webSearch: true, webFetch: true, nativeWebSearch: false, webWantedButUnavailable: false,
     })
+    setWebReach({ searchTool: false, webFetch: true })
     const noSearch = await resolveWardrobeDesignReach({} as never, 'u', profile({ allowWebSearch: false }), { searchStores: true, searchWeb: true })
     expect(noSearch).toMatchObject({ webSearch: false, webFetch: true, nativeWebSearch: false, webWantedButUnavailable: false })
   })
 
   it('offers no web search when the provider is not ready, even on a profile that allows it', async () => {
-    jest.mocked(resolveWebCapabilities).mockResolvedValue({ webSearchConfigured: false, curlConfigured: true })
+    setWebReach({ searchTool: false, webFetch: true })
     const reach = await resolveWardrobeDesignReach({} as never, 'u', profile(), { searchStores: false, searchWeb: true })
     expect(reach).toEqual({ stores: false, webSearch: false, webFetch: true, nativeWebSearch: false, webWantedButUnavailable: false })
   })
 
   it('reports a wanted web that cannot be had, and never looks when it was not wanted', async () => {
-    jest.mocked(resolveWebCapabilities).mockResolvedValue({ webSearchConfigured: false, curlConfigured: false })
+    setWebReach({ searchTool: false, webFetch: false })
     const none = await resolveWardrobeDesignReach({} as never, 'u', profile(), { searchStores: false, searchWeb: true })
     expect(none).toEqual({ stores: false, webSearch: false, webFetch: false, nativeWebSearch: false, webWantedButUnavailable: true })
     expect(wardrobeDesignUsesTools(none)).toBe(false)
@@ -130,18 +131,13 @@ describe('resolveWardrobeDesignReach', () => {
     jest.clearAllMocks()
     const off = await resolveWardrobeDesignReach({} as never, 'u', profile(), { searchStores: true, searchWeb: false })
     expect(off).toEqual({ stores: true, webSearch: false, webFetch: false, nativeWebSearch: false, webWantedButUnavailable: false })
-    expect(resolveWebCapabilities).not.toHaveBeenCalled()
+    expect(resolveProfileWebReach).not.toHaveBeenCalled()
   })
 })
 
 describe('resolveWardrobeDesignReach — native web search', () => {
-  afterEach(() => {
-    jest.mocked(profileUsesNativeWebSearch).mockResolvedValue(false)
-  })
-
   it('reaches the web through the profile alone, with no search provider and no curl', async () => {
-    jest.mocked(resolveWebCapabilities).mockResolvedValue({ webSearchConfigured: false, curlConfigured: false })
-    jest.mocked(profileUsesNativeWebSearch).mockResolvedValue(true)
+    setWebReach({ searchTool: false, webFetch: false, nativeSearch: true })
     const reach = await resolveWardrobeDesignReach({} as never, 'u', profile(), { searchStores: false, searchWeb: true })
     expect(reach).toEqual({
       stores: false, webSearch: false, webFetch: false, nativeWebSearch: true, webWantedButUnavailable: false,
@@ -151,15 +147,14 @@ describe('resolveWardrobeDesignReach — native web search', () => {
   })
 
   it('stays off when the operator did not ask for the web', async () => {
-    jest.mocked(profileUsesNativeWebSearch).mockResolvedValue(true)
+    setWebReach({ searchTool: true, webFetch: true, nativeSearch: true })
     const reach = await resolveWardrobeDesignReach({} as never, 'u', profile(), { searchStores: true, searchWeb: false })
     expect(reach.nativeWebSearch).toBe(false)
-    expect(profileUsesNativeWebSearch).not.toHaveBeenCalled()
+    expect(resolveProfileWebReach).not.toHaveBeenCalled()
   })
 
   it('hands the decision to buildTools, with or without other tools', async () => {
-    jest.mocked(resolveWebCapabilities).mockResolvedValue({ webSearchConfigured: false, curlConfigured: false })
-    jest.mocked(profileUsesNativeWebSearch).mockResolvedValue(true)
+    setWebReach({ searchTool: false, webFetch: false, nativeSearch: true })
     await runWardrobeInstructionDesign(options(), makeController())
     const calls = jest.mocked(buildTools).mock.calls
     const toolOptions = calls[calls.length - 1][0] as { nativeWebSearch?: boolean }
@@ -226,13 +221,14 @@ describe('runWardrobeInstructionDesign — the slate and the context', () => {
   })
 
   it('a profile that forbids web search gets none, but may still fetch pages', async () => {
+    setWebReach({ searchTool: false, webFetch: true })
     await runWardrobeInstructionDesign(options({}, profile({ allowWebSearch: false })), makeController())
     expect(toolOptions()).toMatchObject({ webSearch: false, pluginToolAllowlist: ['curl'] })
     expect(loopArgs().systemPrompt).toContain('You have no web search in this run')
   })
 
   it('nothing to look at: only submit_final_response, and still ceiling read', async () => {
-    jest.mocked(resolveWebCapabilities).mockResolvedValue({ webSearchConfigured: false, curlConfigured: false })
+    setWebReach({ searchTool: false, webFetch: false })
     await runWardrobeInstructionDesign(options({ searchStores: false }), makeController())
 
     expect(toolOptions()).toEqual(expect.objectContaining({ onlyTools: [], agentModeEnabled: true }))

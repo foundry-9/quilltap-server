@@ -15,10 +15,11 @@
  */
 
 /**
- * Leave after a start-up failure that must not serve: close the migration
- * layer's connection, run the process teardown (the backend's databases, if it
- * connected, then the instance lock), release the lock start-up claimed if the
- * backend never got as far as registering that teardown, and exit 1.
+ * Leave after a start-up failure that must not serve: the process lifecycle's
+ * tear-down-and-exit. The teardown it runs is the backend's (its databases,
+ * then the instance lock) once the backend has connected, and before that the
+ * provisional one start-up registered when it claimed the lock (the migration
+ * connection, then the lock: `lib/startup/startup-teardown.ts`).
  *
  * Node only, like everything `register` does. Next also compiles this file for
  * the Edge runtime, and only code behind the `NEXT_RUNTIME === 'nodejs'` test
@@ -28,16 +29,10 @@
 async function exitAfterFailedStartup(reason: string): Promise<never> {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     try {
-      const { closeSQLite } = await import('./migrations/lib/database-utils');
-      closeSQLite();
-    } catch { /* nothing open, or the module never loaded */ }
-    try {
-      const { runProcessTeardown } = await import('./lib/process-lifecycle');
-      runProcessTeardown(reason);
-      const { releaseActiveInstanceLock } = await import('./lib/database/backends/sqlite/instance-lock');
-      // A no-op when the teardown already released it.
-      releaseActiveInstanceLock();
+      const { tearDownAndExit } = await import('./lib/process-lifecycle');
+      tearDownAndExit(reason);
     } catch (teardownError) {
+      // Only an import that failed reaches here; tearDownAndExit never throws.
       console.error(
         '[startup] teardown before exit failed:',
         teardownError instanceof Error ? teardownError.message : String(teardownError),
@@ -212,6 +207,9 @@ export async function register() {
       // migrates a database file. Another instance holding it stops start-up
       // here with the server left up, so the "Database In Use" screen can say
       // who; the migration layer and the backend re-claim the same lock later.
+      // Once claimed, a stop signal or a failure before the backend connects
+      // still closes the migration connection and releases the lock: start-up
+      // registers a provisional teardown the backend replaces.
       {
         const { claimInstanceLockForStartup } = await import('./lib/startup/instance-lock-conflict');
         if (!(await claimInstanceLockForStartup())) {
@@ -219,6 +217,8 @@ export async function register() {
           // for the lock-conflict screen, as the version guard does.
           return;
         }
+        const { registerStartupTeardown } = await import('./lib/startup/startup-teardown');
+        registerStartupTeardown();
       }
 
       // On macOS/Windows, check if we need to copy legacy data BEFORE database init
@@ -994,8 +994,8 @@ export async function register() {
         const { scheduleMaintenance } = await import('./lib/background-jobs/scheduled-maintenance');
         scheduleMaintenance();
 
-        // Opt-in: starts only when some user has the Concierge on duty with
-        // summary classification switched on (Settings → The Concierge).
+        // Always starts; each run sweeps only while the Concierge's summary
+        // classifier is on (Settings → The Concierge).
         const { scheduleDangerScan } = await import('./lib/background-jobs/scheduled-danger-scan');
         await scheduleDangerScan();
 
@@ -1048,9 +1048,9 @@ export async function register() {
           });
         });
 
-        // Stop both watchers on SIGTERM / SIGINT, ahead of the database close.
-        const { registerWatcherShutdownHandlers } = await import('./lib/startup/watcher-shutdown');
-        registerWatcherShutdownHandlers();
+        // Stop both watchers in the shutdown drain, ahead of the database close.
+        const { registerWatcherShutdownDrain } = await import('./lib/startup/watcher-shutdown');
+        registerWatcherShutdownDrain();
 
         logger.info('Background schedulers and filesystem watchers started', {
           context: 'instrumentation.register',

@@ -26,6 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { spawn } = require('child_process');
 
 const QUILLTAP_PKG = path.join(__dirname, '..', '..', '..', '..', 'packages', 'quilltap');
 const {
@@ -51,6 +52,18 @@ afterEach(() => {
     }
   }
 });
+
+// A live, Node-shaped process that is not this one, to hold locks in tests. A
+// lock carrying this process's own PID is no live holder to the CLI, as it is
+// to the server: probing it would only find the asker.
+let liveHolder;
+beforeAll(() => {
+  liveHolder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], { stdio: 'ignore' });
+});
+afterAll(() => {
+  liveHolder.kill();
+});
+const livePid = () => liveHolder.pid;
 
 function writeLock(lockPath, overrides = {}) {
   const now = new Date().toISOString();
@@ -98,7 +111,11 @@ describe('quilltap CLI write-lock helpers', () => {
     expect(lock.pid).toBe(process.pid);
     expect(lock.hostname).toBe(os.hostname());
     expect(lock.history.some((h) => h.event === 'acquired')).toBe(true);
-    expect(getLockStatus(dir).state).toBe('active');
+    // Any other process on this machine finds it held.
+    const { assessLockRecord } = require(path.join(QUILLTAP_PKG, 'lib', 'lock-helpers'));
+    expect(assessLockRecord(lock, {
+      hostname: os.hostname(), askerPid: livePid(), pidAlive: true, looksLikeNode: true, now: Date.now(),
+    }).state).toBe('active');
   });
 
   it('release removes the lockfile and is idempotent', () => {
@@ -114,8 +131,8 @@ describe('quilltap CLI write-lock helpers', () => {
   });
 
   it('REFUSES to acquire when a live process holds the lock (no override)', () => {
-    // A lock owned by our own (live, node-shaped) pid reads as `active`.
-    writeLock(lockPath, { processTitle: 'node' });
+    // A lock owned by another live, node-shaped pid reads as `active`.
+    writeLock(lockPath, { pid: livePid(), processTitle: 'node' });
     expect(getLockStatus(dir).state).toBe('active');
 
     let caught;
@@ -197,14 +214,14 @@ describe('quilltap CLI lock verdict on a hostname that differs from ours', () =>
 
   it('is active, and --write refuses, when the PID is alive and Node-shaped (environment local)', () => {
     // The reported case: a server running on a Mac whose hostname has flipped.
-    writeLock(lockPath, { hostname: NOT_OUR_NAME, environment: 'local', lastHeartbeat: ago(20_000) });
+    writeLock(lockPath, { pid: livePid(), hostname: NOT_OUR_NAME, environment: 'local', lastHeartbeat: ago(20_000) });
 
     expect(getLockStatus(dir).state).toBe('active');
     expectRefusedAndUntouched();
   });
 
   it('stays active on a live Node-shaped PID even when the heartbeat has gone old', () => {
-    writeLock(lockPath, { hostname: NOT_OUR_NAME, environment: 'local', lastHeartbeat: ago(10 * 60_000) });
+    writeLock(lockPath, { pid: livePid(), hostname: NOT_OUR_NAME, environment: 'local', lastHeartbeat: ago(10 * 60_000) });
 
     expect(getLockStatus(dir).state).toBe('active');
     expectRefusedAndUntouched();
@@ -234,6 +251,36 @@ describe('quilltap CLI lock verdict on a hostname that differs from ours', () =>
     expect(getLockStatus(dir).state).toBe('stale');
   });
 
+  // A container whose server crashed as PID 1 leaves its lock; a later
+  // `docker run … quilltap db --write` is PID 1 in its own container. The probe
+  // of PID 1 finds the CLI itself, which used to read as a live Node holder
+  // forever (and `--lock-clean` refused too). The heartbeat decides instead.
+  it('does not take a lock carrying its own PID number under another hostname for a live holder', () => {
+    writeLock(lockPath, { hostname: NOT_OUR_NAME, environment: 'docker', lastHeartbeat: ago(10 * 60_000) });
+
+    const status = getLockStatus(dir);
+    expect(status.state).toBe('stale');
+    acquireWriteLock(dir);
+    const claimed = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+    expect(claimed.hostname).toBe(os.hostname());
+    expect(claimed.history.some((h) => h.event === 'stale-claimed')).toBe(true);
+  });
+
+  it('still holds a lock carrying its own PID number under another hostname while its heartbeat is fresh', () => {
+    writeLock(lockPath, { hostname: NOT_OUR_NAME, environment: 'docker', lastHeartbeat: ago(20_000) });
+
+    expect(getLockStatus(dir).state).toBe('active');
+    expectRefusedAndUntouched();
+  });
+
+  it('calls a lock carrying its own PID number under its own hostname stale: its writer is gone', () => {
+    writeLock(lockPath, { startedAt: '2020-01-01T00:00:00.000Z', lastHeartbeat: ago(20_000) });
+
+    const status = getLockStatus(dir);
+    expect(status.state).toBe('stale');
+    expect(status.reason).toMatch(/this process's own/);
+  });
+
   it('reports a lock file that is JSON but not a lock record as corrupt, without throwing', () => {
     fs.writeFileSync(lockPath, 'null');
     expect(getLockStatus(dir)).toEqual({ state: 'corrupt', lockPath });
@@ -251,6 +298,7 @@ describe('quilltap CLI lock predicate vs. the shared verdict table', () => {
 
   const assess = (row) => lockHelpers.assessLockRecord(row.lock, {
     hostname: fixture.hostname,
+    askerPid: row.askerPid,
     pidAlive: row.pidAlive,
     looksLikeNode: row.looksLikeNode,
     now: new Date(row.now).getTime(),
@@ -280,7 +328,7 @@ describe('quilltap CLI lock predicate vs. the shared verdict table', () => {
   it('says why it calls a reused same-host PID stale', () => {
     const verdict = lockHelpers.assessLockRecord(
       { pid: 4242, hostname: fixture.hostname, lastHeartbeat: '2026-06-01T08:00:00.000Z' },
-      { hostname: fixture.hostname, pidAlive: true, looksLikeNode: false, now: new Date('2026-06-01T12:00:00.000Z').getTime() },
+      { hostname: fixture.hostname, askerPid: 990001, pidAlive: true, looksLikeNode: false, now: new Date('2026-06-01T12:00:00.000Z').getTime() },
     );
 
     expect(verdict.state).toBe('stale');
@@ -292,8 +340,8 @@ describe('quilltap CLI lock predicate vs. the shared verdict table', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-lock-test-'));
     try {
       const lockPath = path.join(dir, 'quilltap.lock');
-      // Our own PID: alive and Node-shaped, so no probe needs faking.
-      writeLock(lockPath, { hostname: 'some-other-name.local' });
+      // A live Node process that is not us, so no probe needs faking.
+      writeLock(lockPath, { pid: livePid(), hostname: 'some-other-name.local' });
       const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
 
       const status = getLockStatus(dir);

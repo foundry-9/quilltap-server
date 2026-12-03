@@ -29,6 +29,19 @@ import { NANOGPT_LORA_FAMILIES } from './image-loras';
  */
 export const NANOGPT_BASE_URL = 'https://api.nano-gpt.com/api/v1';
 
+/** A route under the gateway root, or under a profile's own Base URL when it names one. */
+export function nanogptUrl(path: string, baseUrl?: string): string {
+  return `${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, '')}${path}`;
+}
+
+/**
+ * How long a moderation call or a key check may take. The host runs
+ * moderation inline before an image is made and sets no deadline of its own,
+ * so an endpoint that takes the connection and never answers would otherwise
+ * hang the request.
+ */
+export const NANOGPT_CHECK_TIMEOUT_MS = 15_000;
+
 export const STATIC_MODELS: ModelInfo[] = [
   {
     id: 'auto-model',

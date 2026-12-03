@@ -16,6 +16,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkDocument } from './chunker';
 import { withIndexPathLock } from './index-path-lock';
+import { normaliseRelativePath } from './path-utils';
+import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import type {
   DocMountPoint,
   DocMountFileLinkWithContent,
@@ -30,8 +32,8 @@ const EXTRACTABLE = new Set(['pdf', 'docx', 'markdown', 'txt', 'json', 'jsonl'])
 export interface ReindexOptions {
   /**
    * Optional path scope. Matches the link exactly (single file) or — if it
-   * names a folder prefix — every link beneath it. Leading and trailing
-   * slashes are normalised.
+   * names a folder — every link beneath it, compared as the store compares
+   * paths (ASCII case folded). Normalised by `normaliseRelativePath`.
    */
   path?: string;
   /**
@@ -51,17 +53,23 @@ export interface ReindexResult {
   errors: Array<{ relativePath: string; error: string }>;
 }
 
+/**
+ * The scope as a store path (`normaliseRelativePath`; the root is no scope).
+ * A traversing scope is a FileOpError('INVALID_PATH').
+ */
 function normalisePathScope(p: string | undefined): string | null {
   if (!p) return null;
-  let s = p.replace(/^\/+/, '').replace(/\/+$/, '');
-  if (s === '' || s === '.') return null;
-  return s;
+  const scope = normaliseRelativePath(p, { allowRoot: true });
+  return scope === '' ? null : scope;
 }
 
+/**
+ * The link is the scope, or inside it, by the store's fold: a row stored as
+ * `lore/notes.md` is in the scope `Lore`.
+ */
 function linkMatchesScope(link: DocMountFileLinkWithContent, scope: string | null): boolean {
   if (scope == null) return true;
-  if (link.relativePath === scope) return true;
-  return link.relativePath.startsWith(scope + '/');
+  return sameStorePath(link.relativePath, scope) || isInsideStoreFolder(link.relativePath, scope);
 }
 
 function shouldProcess(link: DocMountFileLinkWithContent, force: boolean): boolean {
@@ -172,6 +180,7 @@ export async function reindexLinks(
   const repos = getRepositories();
   const scope = normalisePathScope(options.path);
   const force = !!options.force;
+  logger.debug('Reindexing links', { mountPointId: mountPoint.id, scope, force });
 
   const allLinks = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
   const inScope = allLinks.filter(l => linkMatchesScope(l, scope));

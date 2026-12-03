@@ -231,9 +231,10 @@ jest.mock('@/lib/llm/plugin-factory', () => ({
 
 // Mock provider validation - default to valid.
 // `acceptsApiKey` / `requiresApiKey` default to true, matching the real
-// module's own safe fallback for a provider the plugin registry doesn't know.
-// Without them here, any code under test that asks about key requirements gets
-// `undefined` and dies on the call rather than on an assertion.
+// module's own safe fallback for a provider the plugin registry doesn't know;
+// `getDefaultBaseUrl` answers undefined, as it does for an unknown provider.
+// Without them here, any code under test that asks about a provider's
+// requirements gets `undefined` and dies on the call rather than on an assertion.
 jest.mock('@/lib/plugins/provider-validation', () => ({
   validateProviderConfig: jest.fn().mockReturnValue({
     valid: true,
@@ -242,6 +243,7 @@ jest.mock('@/lib/plugins/provider-validation', () => ({
   acceptsApiKey: jest.fn(() => true),
   requiresApiKey: jest.fn(() => true),
   requiresBaseUrl: jest.fn(() => false),
+  getDefaultBaseUrl: jest.fn(() => undefined),
 }))
 
 // Mock LLM module (re-exports from plugin-factory)

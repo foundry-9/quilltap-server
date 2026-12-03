@@ -18,7 +18,8 @@ import { useStoryBackground } from '@/hooks/useStoryBackground'
 import { ChatActionsProvider, type ChatActions } from '@/components/providers/chat-context'
 import { DisguiseOverlayProvider } from '@/components/disguises/disguise-overlay-context'
 import { DisguiseDialog } from '@/components/disguises/DisguiseDialog'
-import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
+import { DISGUISE_RUN_IN_PROGRESS_MESSAGE } from '@/lib/hooks/use-wear-disguise'
+import { disguisedFace, useDisguiseLedger, withDisguisedFace } from '@/lib/hooks/use-disguise-ledger'
 import { useQuickHide } from '@/components/providers/quick-hide-provider'
 import { usePageToolbar } from '@/components/providers/page-toolbar-provider'
 import { ImagesHiddenProvider } from '@/components/quick-hide/images-hidden-context'
@@ -628,10 +629,11 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     if (!p?.character) return null
     const disguise = disguises.disguiseAt(p.id)
     if (disguise) {
+      const face = disguisedFace(disguise)
       return {
-        name: disguise.name,
-        title: null,
-        character: { defaultImage: null, avatarUrl: disguise.portraitUrl },
+        name: face.name,
+        title: face.title,
+        character: { defaultImage: face.defaultImage, avatarUrl: face.avatarUrl ?? null },
       }
     }
     return {
@@ -1120,10 +1122,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
   const rawLlmCharacters = participantsWithImpersonation.llmCharacters
   const llmCharacters = useMemo(() => rawLlmCharacters.map(character => {
     const seat = chat?.participants.find(p => p.character?.id === character.id)
-    const disguise = seat ? disguises.disguiseAt(seat.id) : null
-    return disguise
-      ? { ...character, name: disguise.name, avatarUrl: disguise.portraitUrl ?? undefined, defaultImage: null }
-      : character
+    return withDisguisedFace(character, seat ? disguises.disguiseAt(seat.id) : null)
   }), [rawLlmCharacters, chat?.participants, disguises])
   const llmCharacterKey = llmCharacters
     .map(c => [c.id, c.name, characterAvatarSrc(c) ?? ''].join('|'))
@@ -1268,16 +1267,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     if (!participantId) return undefined
     const character = chat?.participants.find(p => p.id === participantId)?.character
     if (!character) return undefined
-    const disguise = disguises.disguiseAt(participantId)
-    if (!disguise) return character
-    return {
-      ...character,
-      name: disguise.name,
-      title: null,
-      avatarUrl: disguise.portraitUrl ?? undefined,
-      defaultImage: null,
-      disguisePlaceholder: !disguise.portraitUrl,
-    }
+    return withDisguisedFace(character, disguises.disguiseAt(participantId))
   }, [chat?.participants, disguises])
   const respondingCharacter = useMemo(
     () => shownCharacterFor(respondingParticipantId),
@@ -1536,9 +1526,13 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
               characters={participantsWithImpersonation.controlledCharacters.map(c => {
                 // A disguised seat reads "P (W)" here, with the disguise's face.
                 const disguise = disguises.disguiseAt(c.participantId)
-                return disguise
-                  ? { ...c, name: `${disguise.name} (${c.name})`, character: { defaultImage: null, avatarUrl: disguise.portraitUrl } }
-                  : c
+                if (!disguise) return c
+                const face = disguisedFace(disguise)
+                return {
+                  ...c,
+                  name: disguises.operatorLabel(c.participantId, c.name),
+                  character: { defaultImage: face.defaultImage, avatarUrl: face.avatarUrl ?? null },
+                }
               })}
               activeParticipantId={impersonation.activeTypingParticipantId}
               onSelect={impersonation.handleSetActiveSpeaker}
@@ -1640,7 +1634,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             busy={isGenerating}
             avatarFor={(participantId) => {
               const disguise = disguises.disguiseAt(participantId)
-              if (disguise) return disguise.portraitUrl
+              if (disguise) return disguisedFace(disguise).avatarUrl ?? null
               const character = chat?.participants.find(p => p.id === participantId)?.character
               return character as unknown as AvatarImageSource | undefined
             }}
@@ -2044,7 +2038,6 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
         const runBlocked = chat?.chatType === 'autonomous' && chat?.runState === 'running'
         return (
           <DisguiseDialog
-            isOpen
             onClose={() => setDisguiseTargetId(null)}
             chatId={id}
             projectId={chat?.projectId ?? null}
@@ -2052,7 +2045,7 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
             otherSeats={seated
               .filter(p => p.id !== target.id)
               .map(p => ({ participantId: p.id, characterId: p.character!.id, name: p.character!.name }))}
-            blockedReason={runBlocked ? 'The autonomous room is running. Pause it before anyone changes their face.' : null}
+            blockedReason={runBlocked ? DISGUISE_RUN_IN_PROGRESS_MESSAGE : null}
           />
         )
       })()}

@@ -20,7 +20,7 @@ import { getMemoryRecallSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { logger } from '@/lib/logger'
-import { buildOutwardCast, ROOM_VIEWER, seatViewer, type OutwardCharacter, loadOutwardLedger } from '@/lib/characters/outward'
+import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardCharacter } from '@/lib/characters/outward'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
 import { isInWhisperScope } from '@/lib/schemas/chat.types'
@@ -37,7 +37,7 @@ import type {
   Provider,
 } from '@/lib/schemas/types'
 
-type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null }
+type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null }
 
 /**
  * Whether a row is one the responding seat could hear: a public line, or a
@@ -168,11 +168,10 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
   const respondingSeatId = input.cast?.respondingParticipant?.id
     ?? roomParticipants.find(p => p.type === 'CHARACTER' && p.characterId === character.id)?.id
     ?? null
-  const outwardCast = buildOutwardCast(
+  const outwardCast = await loadOutwardCast(
     { id: chat.id, participants: roomParticipants },
     respondingSeatId ? seatViewer(respondingSeatId) : ROOM_VIEWER,
-    roomCharacters,
-    { ledger: await loadOutwardLedger(chat.id) },
+    { characters: roomCharacters, charactersOnly: true },
   )
   const outwardByCharacterId = new Map<string, OutwardCharacter>()
   for (const participant of roomParticipants) {
@@ -235,7 +234,8 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
         .map((m): ChatMessage => ({
           role: m.role.toLowerCase() as ChatMessage['role'],
           content: conversationText(m),
-          ...(m.participantId ? { participantId: m.participantId } : {}),
+          // A line carries the name it was spoken under: its seat, and when.
+          ...(m.participantId ? { participantId: m.participantId, ...(m.createdAt ? { createdAt: m.createdAt } : {}) } : {}),
         }))
         .filter(m => m.content.length > 0),
       ...(newUserMessage

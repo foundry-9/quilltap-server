@@ -29,6 +29,8 @@ import {
   CHAT_DISGUISE_TIMELINE_INSERT_SQL,
   CHAT_DISGUISE_TIMELINE_TABLE,
 } from '../backends/sqlite/chat-disguise-timeline-ddl';
+import { sqlInList } from '../backends/sqlite/in-list';
+import { upsertLedgerRows } from './ledger-upsert';
 import {
   ChatDisguiseTimelineRowSchema,
   type ChatDisguiseTimelineRow,
@@ -139,29 +141,18 @@ export class ChatDisguiseTimelineRepository {
 
   /** Restore, import and a continuation's copy: write rows as given, ids preserved. A failing row is logged and skipped. */
   async upsertRows(rows: ChatDisguiseTimelineRow[]): Promise<number> {
-    let written = 0;
-    for (const row of rows) {
-      try {
-        await rawQuery(
-          `${CHAT_DISGUISE_TIMELINE_INSERT_SQL}
-           ON CONFLICT ("id") DO UPDATE SET
-             ${CHAT_DISGUISE_TIMELINE_COLUMNS.filter((c) => c !== 'id').map((c) => `"${c}" = excluded."${c}"`).join(',\n             ')}`,
-          insertParams(row),
-        );
-        written += 1;
-      } catch (error) {
-        log.warn('Skipped a disguise ledger row that could not be written', {
-          id: row.id,
-          chatId: row.chatId,
-          participantId: row.participantId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
+    const written = await upsertLedgerRows({
+      insertSql: CHAT_DISGUISE_TIMELINE_INSERT_SQL,
+      columns: CHAT_DISGUISE_TIMELINE_COLUMNS,
+      params: insertParams,
+      module: 'disguise-timeline',
+      skippedMessage: 'Skipped a disguise ledger row that could not be written',
+      upsertedMessage: 'Upserted disguise ledger rows',
+      describe: (row) => ({ chatId: row.chatId, participantId: row.participantId }),
+    }, rows);
     if (written > 0) {
       for (const chatId of new Set(rows.map((r) => r.chatId))) publishRealtime('chats', chatId);
     }
-    log.debug('Upserted disguise ledger rows', { requested: rows.length, written });
     return written;
   }
 
@@ -192,10 +183,11 @@ export class ChatDisguiseTimelineRepository {
   /** Every row in chats where these seats sit (the post: disguises a sender has met). */
   async findByChatIds(chatIds: readonly string[]): Promise<ChatDisguiseTimelineRow[]> {
     if (chatIds.length === 0) return [];
+    const list = sqlInList(chatIds);
     const rows = await rawQuery<RawRow[]>(
-      `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" IN (${chatIds.map(() => '?').join(', ')})
+      `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" IN ${list.sql}
         ORDER BY "effectiveAt" ASC, "createdAt" ASC`,
-      [...chatIds],
+      list.params,
     );
     return rows.map(normalizeRow).filter((r): r is ChatDisguiseTimelineRow => r !== null);
   }

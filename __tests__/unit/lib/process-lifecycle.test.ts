@@ -21,9 +21,11 @@ import {
   handleUnhandledRejection,
   installProcessLifecycleHandlers,
   registerDatabaseTeardown,
+  registerProvisionalDatabaseTeardown,
   registerShutdownDrain,
   runProcessTeardown,
   shutDownGracefully,
+  tearDownAndExit,
 } from '@/lib/process-lifecycle';
 import { logger } from '@/lib/logger';
 
@@ -224,6 +226,42 @@ describe('the teardown', () => {
     await shutDownGracefully('SIGTERM');
 
     expect(events).toEqual(['exit:0']);
+  });
+});
+
+describe('tearDownAndExit (every way out with no drain)', () => {
+  it('tears down at once and exits 1, without running a drain', () => {
+    registerShutdownDrain('http server', async () => { events.push('drain'); });
+    registerRecordingTeardown();
+
+    tearDownAndExit('server failed to start');
+
+    expect(events).toEqual(['teardown:server failed to start', 'exit:1']);
+  });
+
+  it('runs whichever teardown was registered last: start-up’s, then the backend’s', () => {
+    registerDatabaseTeardown((reason) => { events.push(`start-up:${reason}`); });
+    registerDatabaseTeardown((reason) => { events.push(`backend:${reason}`); });
+
+    tearDownAndExit('instance lock lost');
+
+    expect(events).toEqual(['backend:instance lock lost', 'exit:1']);
+  });
+
+  it('fills an empty slot with a provisional teardown, but never displaces one', () => {
+    expect(registerProvisionalDatabaseTeardown((reason) => { events.push(`start-up:${reason}`); })).toBe(true);
+    registerDatabaseTeardown((reason) => { events.push(`backend:${reason}`); });
+    expect(registerProvisionalDatabaseTeardown((reason) => { events.push(`start-up again:${reason}`); })).toBe(false);
+
+    tearDownAndExit('SIGTERM');
+
+    expect(events).toEqual(['backend:SIGTERM', 'exit:1']);
+  });
+
+  it('still exits when no teardown was registered', () => {
+    tearDownAndExit('migrations failed');
+
+    expect(events).toEqual(['exit:1']);
   });
 });
 

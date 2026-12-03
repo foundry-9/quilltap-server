@@ -23,7 +23,7 @@ import { hashEquippedSlots, hasEquippedItems } from '@/lib/wardrobe/outfit-hash'
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
-import { buildOutwardCast, ROOM_VIEWER, type OutwardCharacter, loadOutwardLedger } from '@/lib/characters/outward';
+import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
 
 const logger = createServiceLogger('SceneStateTrackingHandler');
 
@@ -176,7 +176,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   // The scene is a shared artefact: each character is named and described as
   // the room sees them. The wardrobe and the scenario stay on the real
   // character (mechanics run on the truth).
-  const roomCast = buildOutwardCast(chat, ROOM_VIEWER, new Map(validCharacters.map(c => [c!.id, c!])), { ledger: await loadOutwardLedger(chat.id) });
+  const roomCast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: new Map(validCharacters.map(c => [c!.id, c!])), charactersOnly: true });
   const outwardByCharacterId = new Map<string, OutwardCharacter>();
   for (const seat of roomCast.present()) {
     const characterId = seat.participant.characterId;

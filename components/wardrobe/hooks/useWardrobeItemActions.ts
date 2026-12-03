@@ -401,7 +401,6 @@ export function useWardrobeItemActions({
     guidancePrompt,
     // handlers
     requestPronounGuidance,
-    changePronounGuidance,
     answerGuidancePrompt,
     toggleDefault,
     toggleArchived,

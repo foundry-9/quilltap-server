@@ -13,7 +13,7 @@
  * @module components/theme-editor/calliope/CalliopePanel
  */
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Icon } from '@/components/ui/icon'
 import { BaseModal } from '@/components/ui/BaseModal'
@@ -67,8 +67,7 @@ export function CalliopePanel({ draftId, draftName, seed, actions, onClose }: Ca
   const conversationId = useId()
   const queryClient = useQueryClient()
   // She works only through her tools; the server refuses a no-tools profile.
-  const { profiles: allProfiles } = useConnectionProfiles()
-  const profiles = useMemo(() => allProfiles.filter((p) => p.allowToolUse), [allProfiles])
+  const { profiles } = useConnectionProfiles({ toolsOnly: true })
   const chats = useCalliopeChats(draftId)
   const chatList = chats.data ?? []
   const [chatId, setChatId] = useState<string | null>(null)

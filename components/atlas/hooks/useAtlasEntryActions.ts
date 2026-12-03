@@ -17,6 +17,7 @@ import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema'
 import { GENERAL_ATLAS_CONTAINER, containerOfAtlasOrigin, type AtlasContainer } from '@/lib/atlas/container'
 import { AtlasRequestError, useAtlasMutations } from '@/lib/hooks/use-atlas'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
+import { describeItemRefusal } from '@/components/item-browser/item-tier'
 
 export type AtlasEditorState =
   /** `draft`: a new entry prefilled from the lore wizard. */
@@ -32,14 +33,11 @@ export interface AtlasEntryActionsOptions {
 
 /** The words for a refusal the server answered with a code. */
 export function describeAtlasRefusal(error: unknown, fallback: string): string {
-  if (error instanceof AtlasRequestError) {
-    if (error.code === 'NAME_TAKEN') {
-      const name = typeof error.details.name === 'string' ? error.details.name : 'that name'
-      return `An entry called "${name}" is already filed in this atlas. Choose another name, or give the newcomer the name as an alias instead.`
-    }
-    return error.message
-  }
-  return error instanceof Error ? error.message : fallback
+  return describeItemRefusal(error, fallback, {
+    RequestError: AtlasRequestError,
+    nameTaken: (name) =>
+      `An entry called "${name}" is already filed in this atlas. Choose another name, or give the newcomer the name as an alias instead.`,
+  })
 }
 
 export function useAtlasEntryActions({ container, requestConfirmation, requestAlert }: AtlasEntryActionsOptions) {

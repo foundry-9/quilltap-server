@@ -120,6 +120,11 @@ function makeIndex(
         if (link) Object.assign(link, data);
         return link ?? null;
       }),
+      moveLink: jest.fn(async (id: string, dest: Partial<FakeLink>) => {
+        const link = links.find(l => l.id === id);
+        if (link) Object.assign(link, { relativePath: dest.relativePath, fileName: dest.fileName, folderId: dest.folderId });
+        return link ?? null;
+      }),
       linkFilesystemFile: jest.fn(async (input: { relativePath: string; sha256: string; chunkCount?: number }) => {
         let link = find(input.relativePath);
         if (!link) {

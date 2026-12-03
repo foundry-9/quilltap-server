@@ -20,6 +20,7 @@ import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types'
 import { GENERAL_DISGUISE_CONTAINER, containerOfDisguiseOrigin, type DisguiseContainer } from '@/lib/disguises/container'
 import { DisguiseRequestError, fetchHeldMail, useDisguiseMutations } from '@/lib/hooks/use-disguises'
 import { useItemOverlays } from '@/components/item-browser/useItemOverlays'
+import { describeItemRefusal } from '@/components/item-browser/item-tier'
 
 export type DisguiseEditorState =
   | { kind: 'create'; folder: string }
@@ -34,14 +35,10 @@ export interface DisguiseActionsOptions {
 
 /** The words for a refusal the server answered with a code. */
 export function describeDisguiseRefusal(error: unknown, fallback: string): string {
-  if (error instanceof DisguiseRequestError) {
-    if (error.code === 'NAME_TAKEN') {
-      const name = typeof error.details.name === 'string' ? error.details.name : 'that name'
-      return `A disguise called "${name}" already hangs on this shelf. Choose another name for the newcomer.`
-    }
-    return error.message
-  }
-  return error instanceof Error ? error.message : fallback
+  return describeItemRefusal(error, fallback, {
+    RequestError: DisguiseRequestError,
+    nameTaken: (name) => `A disguise called "${name}" already hangs on this shelf. Choose another name for the newcomer.`,
+  })
 }
 
 /** The delete confirmation, with the letters that would go with it. */

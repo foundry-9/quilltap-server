@@ -18,8 +18,8 @@ import { CopyFromCharacterDialog } from '@/components/disguises/CopyFromCharacte
 import {
   DisguisesControlDialog,
   DisguisesPanel,
-  disguiseContainerForContext,
 } from '@/components/disguises/disguises-control-dialog'
+import { itemContainerForContext } from '@/components/providers/item-dialog-provider'
 import { DisguisesDialogProvider, useDisguisesDialog } from '@/components/providers/disguises-dialog-provider'
 import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types'
 import type { DisguiseActions } from '@/components/disguises/hooks/useDisguiseActions'
@@ -185,10 +185,10 @@ describe('the panel', () => {
 
 describe('the layout-level dialog', () => {
   it('opens on the shelf its opener names, General when none', async () => {
-    expect(disguiseContainerForContext(null)).toEqual({ scope: 'general', id: null })
-    expect(disguiseContainerForContext({ chatId: 'x' })).toEqual({ scope: 'general', id: null })
-    expect(disguiseContainerForContext({ groupId: 'g' })).toEqual({ scope: 'group', id: 'g' })
-    expect(disguiseContainerForContext({ characterId: 'c', projectId: 'p' })).toEqual({ scope: 'character', id: 'c' })
+    expect(itemContainerForContext(null)).toEqual({ scope: 'general', id: null })
+    expect(itemContainerForContext({ chatId: 'x' })).toEqual({ scope: 'general', id: null })
+    expect(itemContainerForContext({ groupId: 'g' })).toEqual({ scope: 'group', id: 'g' })
+    expect(itemContainerForContext({ characterId: 'c', projectId: 'p' })).toEqual({ scope: 'character', id: 'c' })
 
     function Opener() {
       const dialog = useDisguisesDialog()

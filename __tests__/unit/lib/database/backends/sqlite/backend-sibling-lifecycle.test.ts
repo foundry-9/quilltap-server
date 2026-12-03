@@ -46,7 +46,7 @@ import {
 import {
   installProcessLifecycleHandlers,
   registerDatabaseTeardown,
-  runProcessTeardown,
+  tearDownAndExit,
 } from '@/lib/process-lifecycle';
 import { loadLLMLogsConfig, loadMountIndexConfig, type SQLiteConfig } from '@/lib/database/config';
 import { logger } from '@/lib/logger';
@@ -103,11 +103,12 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   releaseActiveInstanceLock: jest.fn(),
   registerInstanceLockShutdownHandler: jest.fn(),
   InstanceLockError: class InstanceLockError extends Error {},
+  CORRUPT_LOCK_SETTLE_MS: 5_000,
 }));
 jest.mock('@/lib/process-lifecycle', () => ({
   installProcessLifecycleHandlers: jest.fn(),
   registerDatabaseTeardown: jest.fn(),
-  runProcessTeardown: jest.fn(),
+  tearDownAndExit: jest.fn(),
 }));
 
 const MAIN_CONFIG = { path: '/data/quilltap.db' } as SQLiteConfig;
@@ -556,12 +557,12 @@ describe('SQLiteBackend — the process teardown (#411)', () => {
     }
   });
 
-  it('points the instance-lock heartbeat’s lock-loss exit at the same teardown', async () => {
+  it('points the instance-lock heartbeat’s lock-loss exit at the lifecycle’s tear-down-and-exit', async () => {
     await new SQLiteBackend(MAIN_CONFIG).connect();
 
     const [handler] = jest.mocked(registerInstanceLockShutdownHandler).mock.calls[0];
     handler();
 
-    expect(runProcessTeardown).toHaveBeenCalledWith('instance lock lost');
+    expect(tearDownAndExit).toHaveBeenCalledWith('instance lock lost');
   });
 });

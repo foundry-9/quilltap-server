@@ -32,9 +32,11 @@ import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 import {
+  CHAT_WARDROBE_HISTORY_COLUMNS,
   CHAT_WARDROBE_HISTORY_INSERT_SQL,
   CHAT_WARDROBE_HISTORY_TABLE,
 } from '../backends/sqlite/chat-wardrobe-history-ddl';
+import { upsertLedgerRows } from './ledger-upsert';
 import {
   WardrobeHistorySourceSchema,
   type ChatWardrobeHistoryRow,
@@ -314,41 +316,26 @@ export class ChatWardrobeHistoryRepository {
   // ============================================================================
 
   /**
-   * Restore and import: write rows as given, ids and indices preserved. A row
-   * that would break an invariant (a second current row, a duplicate index)
-   * is logged and skipped rather than failing the whole restore.
+   * Restore and import: write rows as given, ids and indices preserved, the
+   * slots normalised and re-hashed. A row that would break an invariant (a
+   * second current row, a duplicate index) is logged and skipped rather than
+   * failing the whole restore.
    */
   async upsertRows(rows: ChatWardrobeHistoryRow[]): Promise<number> {
-    let written = 0;
-    for (const row of rows) {
-      try {
+    return upsertLedgerRows({
+      insertSql: CHAT_WARDROBE_HISTORY_INSERT_SQL,
+      columns: CHAT_WARDROBE_HISTORY_COLUMNS,
+      // A row's (chat, character) pair is its identity in the timeline.
+      keepOnConflict: ['chatId', 'characterId'],
+      params: (row) => {
         const slots = normalizeEquippedSlots(row.slots);
-        await rawQuery(
-          `${CHAT_WARDROBE_HISTORY_INSERT_SQL}
-           ON CONFLICT ("id") DO UPDATE SET
-             "entryIndex" = excluded."entryIndex",
-             "slots" = excluded."slots",
-             "slotsHash" = excluded."slotsHash",
-             "source" = excluded."source",
-             "actorCharacterId" = excluded."actorCharacterId",
-             "actorToolName" = excluded."actorToolName",
-             "isCurrent" = excluded."isCurrent",
-             "createdAt" = excluded."createdAt"`,
-          insertParams({ ...row, slots, slotsHash: hashEquippedSlots(slots) }),
-        );
-        written += 1;
-      } catch (error) {
-        log.warn('Skipped a wardrobe history row that would break the timeline', {
-          id: row.id,
-          chatId: row.chatId,
-          characterId: row.characterId,
-          entryIndex: row.entryIndex,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-    log.debug('Upserted wardrobe history rows', { requested: rows.length, written });
-    return written;
+        return insertParams({ ...row, slots, slotsHash: hashEquippedSlots(slots) });
+      },
+      module: 'wardrobe-history',
+      skippedMessage: 'Skipped a wardrobe history row that would break the timeline',
+      upsertedMessage: 'Upserted wardrobe history rows',
+      describe: (row) => ({ chatId: row.chatId, characterId: row.characterId, entryIndex: row.entryIndex }),
+    }, rows);
   }
 
   /** Character deleted: their timelines have no reader. */

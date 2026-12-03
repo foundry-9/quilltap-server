@@ -95,7 +95,7 @@ const KIND_COPY: Record<ItemControlKind, KindCopy> = {
     title: 'Disguises',
     selectLabel: 'Disguises:',
     placeholder: 'Select a shelf of disguises',
-    tabClass: 'qt-atlas-tab',
+    tabClass: 'qt-disguises-tab',
     characterLabel: (name) => `${name ?? 'this character'}'s own disguises`,
     project: 'this project',
     group: 'this group',

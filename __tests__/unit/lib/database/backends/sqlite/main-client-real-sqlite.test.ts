@@ -24,6 +24,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 
 import { getSQLiteClient, closeSQLiteClient, getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { loadSQLiteConfig } from '@/lib/database/config';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 import { logger } from '@/lib/logger';
 
 // The client imports the bare driver name, which the unit config maps to a
@@ -32,6 +33,12 @@ jest.mock('better-sqlite3', () => ({
   __esModule: true,
   default: require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')),
 }));
+
+// The real door, wrapped so one test can make it throw as SQLITE_BUSY would.
+jest.mock('@/lib/database/backends/sqlite/journal-mode', () => {
+  const actual = jest.requireActual('@/lib/database/backends/sqlite/journal-mode');
+  return { ...actual, applyJournalMode: jest.fn(actual.applyJournalMode) };
+});
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, unknown> => ({
@@ -201,5 +208,62 @@ describe('closing the main database (#411)', () => {
   it('does nothing, and reports success, when nothing is open', () => {
     expect(closeSQLiteClient()).toBe(true);
     expect(jest.mocked(logger.info)).not.toHaveBeenCalledWith('Closing SQLite database connection');
+  });
+});
+
+describe('a failed set-up closes the handle it opened', () => {
+  /** Count closes on every handle the real driver opens from here on. */
+  function spyOnClose(): jest.SpyInstance {
+    const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
+    return jest.spyOn(Database.prototype, 'close');
+  }
+
+  it('closes the handle when the journal-mode step throws, and rethrows', () => {
+    jest.mocked(applyJournalMode).mockImplementationOnce(() => {
+      throw new Error('database is locked');
+    });
+    const close = spyOnClose();
+
+    try {
+      expect(() => getSQLiteClient(loadSQLiteConfig())).toThrow('database is locked');
+
+      expect(close).toHaveBeenCalledTimes(1);
+      const handle = close.mock.contexts[0] as DatabaseType;
+      expect(handle.open).toBe(false);
+      expect(getRawDatabase()).toBeNull();
+    } finally {
+      close.mockRestore();
+    }
+  });
+
+  it('fails a wrong key as "file is not a database" and closes the handle', () => {
+    createAsParent();
+    process.env.ENCRYPTION_MASTER_PEPPER = Buffer.alloc(32, 9).toString('base64');
+    const close = spyOnClose();
+
+    try {
+      expect(() => getSQLiteClient(loadSQLiteConfig())).toThrow(/file is not a database/);
+
+      expect(close).toHaveBeenCalledTimes(1);
+      expect((close.mock.contexts[0] as DatabaseType).open).toBe(false);
+      expect(getRawDatabase()).toBeNull();
+    } finally {
+      close.mockRestore();
+    }
+  });
+
+  it('closes the job child’s read-only handle on a wrong key, and rethrows', () => {
+    createAsParent();
+    process.env.ENCRYPTION_MASTER_PEPPER = Buffer.alloc(32, 9).toString('base64');
+    const close = spyOnClose();
+
+    try {
+      expect(() => openAsJobChild()).toThrow(/file is not a database/);
+
+      expect(close).toHaveBeenCalledTimes(1);
+      expect((close.mock.contexts[0] as DatabaseType).open).toBe(false);
+    } finally {
+      close.mockRestore();
+    }
   });
 });

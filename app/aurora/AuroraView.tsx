@@ -354,7 +354,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
         <div className="flex flex-wrap gap-3">
           <button
             onClick={() => setShowArchived((v) => !v)}
-            className={`qt-button character-toolbar__button inline-flex items-center gap-1.5 rounded-lg border qt-border-default px-4 py-2 text-sm qt-shadow-sm transition focus-visible:outline-none focus-visible:ring-2 qt-focus-ring ${showArchived ? 'qt-bg-primary/20 qt-text-primary' : 'qt-bg-muted/70 qt-text-primary hover:qt-bg-muted'}`}
+            className={`qt-button qt-toolbar-button${showArchived ? ' qt-toolbar-button-active' : ''}`}
             title={showArchived ? 'Tuck the archived characters back out of sight' : 'Show characters resting in the archive'}
           >
             <Icon name="folder" className="w-4 h-4" />
@@ -362,20 +362,20 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
           </button>
           <button
             onClick={() => setResetBuiltinsDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
             title="Reset built-in characters to first-run defaults"
           >
             Reset Built-in Characters
           </button>
           <button
             onClick={() => setImportDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
           >
             Import from SillyTavern
           </button>
           <button
             onClick={() => setAIImportDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
             title="AI generation of character from any text source"
           >
             Summon From Lore
@@ -384,7 +384,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
             type="button"
             onClick={() => disguisesDialog?.open()}
             disabled={!disguisesDialog}
-            className="qt-button character-toolbar__button inline-flex items-center gap-1.5 rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
             title="The library of false faces: General's shelf, and every character's, group's and project's"
           >
             <Icon name="mask" className="w-4 h-4" />
@@ -392,14 +392,14 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
           </button>
           <button
             onClick={() => setCreateGroupDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
             title="Create a new group"
           >
             Create Group
           </button>
           <Link
             href="/aurora/new"
-            className="qt-button character-toolbar__button character-toolbar__button--primary qt-button-primary"
+            className="qt-button qt-button-primary"
           >
             Create Character
           </Link>

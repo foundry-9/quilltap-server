@@ -36,6 +36,15 @@ export const DISGUISE_NAME_MAX = 100;
 /** The most aliases one disguise may carry. */
 export const DISGUISE_MAX_ALIASES = 20;
 
+/** The oldest a disguise's fixed age may be. */
+export const DISGUISE_AGE_MAX = 100000;
+
+/** The most wardrobe references a disguise's outfit may carry. */
+export const DISGUISE_OUTFIT_MAX = 50;
+
+/** The longest one wardrobe reference (an item's id or title) may be. */
+export const DISGUISE_OUTFIT_REF_MAX = 200;
+
 /** A folder path relative to `Disguises/` in normal form (`''` = root). */
 export const DisguiseFolderPathSchema = z
   .string()
@@ -63,7 +72,7 @@ export const DisguisePhysicalPromptsSchema = z
 export type DisguisePhysicalPrompts = z.infer<typeof DisguisePhysicalPromptsSchema>;
 
 /** A wardrobe reference: an item's id or its title, resolved in the wearer's pool at put-on. */
-const OutfitRefSchema = z.string().trim().min(1).max(200);
+const OutfitRefSchema = z.string().trim().min(1).max(DISGUISE_OUTFIT_REF_MAX);
 
 export const DisguiseEntrySchema = z
   .object({
@@ -72,12 +81,12 @@ export const DisguiseEntrySchema = z
     aliases: z.array(DisguiseAliasSchema).max(DISGUISE_MAX_ALIASES).default([]),
     pronouns: PronounsSchema.nullable().default(null),
     /** A fixed age; null states none. */
-    age: z.number().int().min(0).max(100000).nullable().default(null),
+    age: z.number().int().min(0).max(DISGUISE_AGE_MAX).nullable().default(null),
     physicalPrompts: DisguisePhysicalPromptsSchema.default({}),
     /** False makes the wearer, to every image pipeline, a thing with no body to draw as one. */
     humanoid: z.boolean().default(true),
     /** Optional wardrobe references that go on with the disguise. */
-    outfit: z.array(OutfitRefSchema).max(50).default([]),
+    outfit: z.array(OutfitRefSchema).max(DISGUISE_OUTFIT_MAX).default([]),
     /** The current portrait among the disguise's own images. */
     imageFileId: UUIDSchema.nullable().default(null),
     /** Free-form data; every other top-level key is reserved. */
@@ -200,7 +209,7 @@ export type DisguiseSnapshot = z.infer<typeof DisguiseSnapshotSchema>;
 // ============================================================================
 
 /** The editable field set (no identity, timestamps, archive stamp or picture). */
-export const disguiseFieldsSchema = DisguiseEntrySchema.omit({
+const disguiseFieldsSchema = DisguiseEntrySchema.omit({
   id: true,
   createdAt: true,
   updatedAt: true,
@@ -261,10 +270,9 @@ export const disguiseTransferSchema = z.object({
   to: z.object({ scope: DisguiseScopeSchema, id: z.string().nullable().optional() }).strict(),
 }).strict();
 
-/** `GET /api/v1/characters/[id]/disguises?reach=true` query: the wearer's pool. */
+/** `GET /api/v1/characters/[id]/disguises?action=reach` query: the wearer's pool. */
 export const disguiseReachQuerySchema = z
   .object({
-    reach: z.literal('true'),
     projectId: UUIDSchema.optional(),
     chatId: UUIDSchema.optional(),
   })

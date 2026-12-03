@@ -8,61 +8,40 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueLLMLogCleanup } from './queue-service';
+import { createIntervalScheduler } from './interval-scheduler';
 
 const moduleLogger = logger.child({ module: 'scheduled-cleanup' });
 
-/** Cleanup scheduler state */
-let cleanupScheduler: ReturnType<typeof setInterval> | null = null;
-let cleanupSchedulerRunning = false;
-
 /** Default interval: run daily (24 hours) */
 const DEFAULT_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+const scheduler = createIntervalScheduler({
+  key: 'jobs.cleanupScheduler',
+  run: runScheduledCleanup,
+  // Run cleanup immediately on startup
+  startup: {},
+});
 
 /**
  * Schedule automatic LLM log cleanup to run periodically
  * @param intervalMs - How often to run cleanup (default: 24 hours)
  */
 export function scheduleCleanup(intervalMs: number = DEFAULT_CLEANUP_INTERVAL_MS): void {
-  if (cleanupSchedulerRunning) {
-    return;
-  }
-
-  cleanupSchedulerRunning = true;
-  cleanupScheduler = setInterval(() => {
-    runScheduledCleanup().catch((error) => {
-      moduleLogger.error('Error in scheduled cleanup interval', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-  }, intervalMs);
-
-  moduleLogger.info('Cleanup scheduler started', { intervalMs });
-
-  // Run cleanup immediately on startup
-  runScheduledCleanup().catch((error) => {
-    moduleLogger.error('Error in initial cleanup', {
-      error: error instanceof Error ? error.message : String(error),
-    });
-  });
+  scheduler.start(intervalMs);
 }
 
 /**
  * Stop the cleanup scheduler
  */
 export function stopCleanupScheduler(): void {
-  if (cleanupScheduler) {
-    clearInterval(cleanupScheduler);
-    cleanupScheduler = null;
-  }
-  cleanupSchedulerRunning = false;
-  moduleLogger.info('Cleanup scheduler stopped');
+  scheduler.stop();
 }
 
 /**
  * Check if the cleanup scheduler is running
  */
 export function isCleanupSchedulerRunning(): boolean {
-  return cleanupSchedulerRunning;
+  return scheduler.isRunning();
 }
 
 /**

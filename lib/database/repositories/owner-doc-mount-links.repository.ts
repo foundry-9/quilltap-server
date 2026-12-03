@@ -25,7 +25,6 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { BaseEntity, TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -116,22 +115,6 @@ export abstract class OwnerDocMountLinksRepository<
     db.exec(
       `CREATE INDEX IF NOT EXISTS "idx_${table}_mountPointId" ON "${table}" ("mountPointId")`
     );
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>, options?: CreateOptions): Promise<T> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<T>): Promise<T | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

@@ -16,7 +16,6 @@ import {
   DocMountFileLinkWithContent,
   DocMountFileSchema,
 } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -37,25 +36,6 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
     // migration deliberately keeps them rather than collapsing). Writers
     // check findBySha256 before creating so a matching row is reused.
     db.exec(`CREATE INDEX IF NOT EXISTS idx_doc_mount_files_sha256 ON doc_mount_files (sha256)`);
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<DocMountFile, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountFile> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<DocMountFile>): Promise<DocMountFile | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================

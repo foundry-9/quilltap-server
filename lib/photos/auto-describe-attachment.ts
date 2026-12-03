@@ -147,6 +147,7 @@ export async function autoDescribeChatImageAttachment(
         await chunkAndInsertExtractedText({
           linkId: link.id,
           mountPointId: link.mountPointId,
+          relativePath: link.relativePath,
           extractedText: description,
           repos,
         });

@@ -6,7 +6,7 @@ import { logger } from './lib/logger';
 import {
   installProcessLifecycleHandlers,
   registerShutdownDrain,
-  runProcessTeardown,
+  tearDownAndExit,
 } from './lib/process-lifecycle';
 
 const dev = process.env.NODE_ENV !== 'production';
@@ -156,6 +156,5 @@ async function main(): Promise<void> {
 main().catch((err) => {
   moduleLogger.error('Server failed to start', {}, err as Error);
   // Whatever start-up opened (the databases, the instance lock) closes first.
-  runProcessTeardown('server failed to start');
-  process.exit(1);
+  tearDownAndExit('server failed to start');
 });

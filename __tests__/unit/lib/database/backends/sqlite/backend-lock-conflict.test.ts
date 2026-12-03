@@ -7,7 +7,7 @@
  * the screen reported a holder that did not exist and never the reason (#410).
  * The error's kind and message now travel with it.
  *
- * Guards: lib/database/backends/sqlite/backend.ts (the setInstanceLockConflict call)
+ * Guards: lib/database/backends/sqlite/backend.ts (its acquireInstanceLockOrReport call)
  */
 
 import { SQLiteBackend } from '@/lib/database/backends/sqlite/backend';
@@ -79,6 +79,7 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => {
     acquireInstanceLock: jest.fn(),
     releaseActiveInstanceLock: jest.fn(),
     InstanceLockError: MockInstanceLockError,
+    CORRUPT_LOCK_SETTLE_MS: 5_000,
   };
 });
 // jest.setup.ts stubs startup-state globally; this suite reads what the

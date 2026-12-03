@@ -235,6 +235,25 @@ describe('storeMountFile — binary blobs', () => {
     expect(passed.description).toBeUndefined();
   });
 
+  it('an overwrite leaves the old chunks to the link writer, never deleting them outside the indexing lock', async () => {
+    // linkBlobContent retires text and chunks derived from the old bytes in
+    // its own transaction; a bare deleteByLinkId beside it was the
+    // interleavable delete #400 removed, and dropped chunks of text that was
+    // never derived from the bytes (a kept picture's caption, bug 155).
+    repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({ id: 'link-1', fileId: 'f-1', fileType: 'blob' });
+    await storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'data/raw.bin',
+      data: Buffer.from('new bytes'),
+      originalMimeType: 'application/octet-stream',
+      transcodeImages: false,
+      collisionStrategy: 'overwrite',
+      enqueueEmbedding: false,
+    });
+    expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledTimes(1);
+    expect(repos.docMountChunks.deleteByLinkId).not.toHaveBeenCalled();
+  });
+
   it('passes a caption the caller did give, an empty one included', async () => {
     for (const description of ['A portrait at dusk', '']) {
       repos.docMountFileLinks.linkBlobContent.mockClear();

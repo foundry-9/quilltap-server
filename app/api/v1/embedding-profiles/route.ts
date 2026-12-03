@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createContextHandler, RequestContext, enrichWithApiKey, enrichWithTags } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
-import { successResponse, created, notFound, badRequest, serverError, conflict } from '@/lib/api/responses';
+import { successResponse, created, notFound, badRequest, serverError, conflict, errorResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { EmbeddingProfileCreateSchema, EmbeddingProfileTestSchema } from '@/lib/embedding/embedding-profile-input';
 import { apiKeyExists } from '@/lib/schemas/profile-input';
@@ -21,6 +21,7 @@ import {
   getAllEmbeddingModels,
 } from '@/lib/plugins/provider-validation';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { resolveProviderTarget } from '@/lib/plugins/provider-target';
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-types';
 import type { EmbeddingProfile } from '@/lib/schemas/profile.types';
 
@@ -162,16 +163,17 @@ async function handleFetchModels(req: NextRequest, context: RequestContext) {
     // A local server may sit behind a key (a llama-server started with
     // --api-key). The caller names the stored key by id; the key itself never
     // travels in the URL.
-    let apiKey = '';
-    const apiKeyId = searchParams.get('apiKeyId');
-    if (apiKeyId) {
-      const keyRow = await context.repos.connections.findApiKeyById(apiKeyId);
-      if (!keyRow) {
-        return notFound('API key');
-      }
-      apiKey = keyRow.key_value;
-      logger.debug('[Embedding Profiles v1] Fetching models with a stored API key', { provider });
-    }
+    // A blank Base URL means the provider's own default address (the editor
+    // says "Leave empty for default URL"), which the instance above already has.
+    const target = await resolveProviderTarget(
+      context.repos,
+      context.user.id,
+      { provider, apiKeyId: searchParams.get('apiKeyId'), baseUrl },
+      { baseUrlOptional: true },
+    );
+    if (!target.ok) return errorResponse(target.message, target.status);
+    const { apiKey } = target;
+    logger.debug('[Embedding Profiles v1] Fetching models', { provider, hasApiKey: !!apiKey });
 
     const modelIds = await embeddingProvider.getAvailableModels(apiKey);
 

@@ -3,7 +3,7 @@
  *
  * GET  /api/v1/characters/[id]/disguises                  — the shelf's disguises (`?includeArchived`)
  * GET  /api/v1/characters/[id]/disguises?action=folders   — its folders
- * GET  /api/v1/characters/[id]/disguises?reach=true&projectId=&chatId= — the disguises this character can be given
+ * GET  /api/v1/characters/[id]/disguises?action=reach&projectId=&chatId= — the disguises this character can be given
  * POST /api/v1/characters/[id]/disguises                  — create a disguise there
  * POST …?action=duplicate | copy-from-character | create-folder | rename-folder | delete-folder | move-items | copy-items
  *

@@ -12,9 +12,8 @@
  *   - an empty or whitespace-only text is no text: a field left empty stays
  *     empty (a disguise replaces every outward fact; nothing shows through).
  *
- * Deleting a disguise runs the registered deletion hooks
- * ({@link registerDisguiseDeletionHook}) with the deleted ids, so what is
- * kept elsewhere for a disguise (held mail) goes with it.
+ * Deleting a disguise deletes its portraits and the letters held for it
+ * (held mail, D70).
  *
  * Every mutation logs at `debug`; refusals at `info` with the code.
  *
@@ -27,7 +26,6 @@ import { archivedPatch, foldItemName, nextCopyTitle } from '@/lib/mount-index/it
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { processSingleton } from '@/lib/utils/process-singleton';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import {
   normalizeDisguiseAliases,
@@ -46,6 +44,7 @@ import { moveItemsToFolderIn, type ItemFolderKind } from '@/lib/mount-index/item
 import { DisguiseNameTakenError, DisguiseRefusal, DisguiseShapeError } from '@/lib/disguises/errors';
 import type { DisguiseLocation, DisguiseWriteGuard } from '@/lib/disguises/location';
 import { cleanupDisguiseImages } from '@/lib/disguises/item-images';
+import { deleteHeldMailForDisguises } from '@/lib/post-office/held-mail';
 import { currentAge } from '@/lib/characters/birthday';
 import { getMemoryTimeZone } from '@/lib/memory/time/calendar';
 import type { Character } from '@/lib/schemas/character.types';
@@ -119,24 +118,18 @@ function nameFree(name: string, selfId: string | null, meta: Record<string, unkn
 // Create
 // ============================================================================
 
-export interface CreateDisguiseOptions {
-  /** Keep an existing disguise's identity and history (transfers). */
-  preserve?: Pick<DisguiseRecord, 'id' | 'createdAt' | 'updatedAt'> & Partial<Pick<DisguiseRecord, 'archivedAt' | 'imageFileId'>>;
-}
-
 /** Create a disguise on a shelf. */
 export async function createDisguise(
   location: DisguiseLocation,
   body: DisguiseCreateBody,
-  opts: CreateDisguiseOptions = {},
 ): Promise<DisguiseRecord> {
   const name = body.name.trim();
   const meta = { scope: location.scope, mountPointId: location.mountPointId, op: 'create', name };
   if (!name) refuse(new DisguiseShapeError('A disguise needs a name'), meta);
-  const guard = opts.preserve?.archivedAt ? undefined : nameFree(name, null, meta);
+  const guard = nameFree(name, null, meta);
   const now = new Date().toISOString();
   const record: DisguiseRecord = {
-    id: opts.preserve?.id ?? randomUUID(),
+    id: randomUUID(),
     name,
     aliases: normalizeDisguiseAliases(name, body.aliases),
     pronouns: body.pronouns ?? null,
@@ -144,11 +137,11 @@ export async function createDisguise(
     physicalPrompts: cleanPrompts(body.physicalPrompts),
     humanoid: body.humanoid ?? true,
     outfit: cleanOutfit(body.outfit),
-    imageFileId: opts.preserve?.imageFileId ?? null,
+    imageFileId: null,
     metadata: body.metadata ?? {},
-    archivedAt: opts.preserve?.archivedAt ?? null,
-    createdAt: opts.preserve?.createdAt ?? now,
-    updatedAt: opts.preserve?.updatedAt ?? now,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
     identity: cleanText(body.identity),
     description: cleanText(body.description),
     physicalDescription: cleanText(body.physicalDescription),
@@ -209,53 +202,11 @@ export async function updateDisguise(
   return updated;
 }
 
-/** Archive or restore a disguise. Restoring into a live name is `NAME_TAKEN`. */
-export function setDisguiseArchived(
-  location: DisguiseLocation,
-  current: DisguiseRecord,
-  archived: boolean,
-): Promise<DisguiseRecord | null> {
-  return updateDisguise(location, current, { archived });
-}
-
 // ============================================================================
 // Delete, and what goes with it
 // ============================================================================
 
-/**
- * Something kept elsewhere for a disguise that must go when the disguise
- * does (held mail). Called with the ids actually deleted; a hook that throws
- * is logged and does not stop the others.
- */
-export type DisguiseDeletionHook = (disguiseIds: readonly string[]) => Promise<void> | void;
-
-const deletionHooks = processSingleton('disguises.deletion-hooks', () => new Set<DisguiseDeletionHook>());
-
-/** Register a deletion hook; returns its unregister. Registering the same function twice is one hook. */
-export function registerDisguiseDeletionHook(hook: DisguiseDeletionHook): () => void {
-  deletionHooks.add(hook);
-  logger.debug('[DisguiseMutations] Deletion hook registered', { hooks: deletionHooks.size, context: 'disguises' });
-  return () => {
-    deletionHooks.delete(hook);
-  };
-}
-
-async function runDeletionHooks(disguiseIds: readonly string[]): Promise<void> {
-  if (disguiseIds.length === 0 || deletionHooks.size === 0) return;
-  for (const hook of Array.from(deletionHooks)) {
-    try {
-      await hook(disguiseIds);
-    } catch (error) {
-      logger.warn('[DisguiseMutations] A deletion hook failed; the disguise is deleted all the same', {
-        disguiseIds,
-        error: getErrorMessage(error),
-        context: 'disguises',
-      });
-    }
-  }
-}
-
-/** Delete a disguise and its portraits, then run the deletion hooks. */
+/** Delete a disguise, its portraits and the letters held for it. */
 export async function deleteDisguise(
   repos: RepositoryContainer,
   location: DisguiseLocation,
@@ -266,9 +217,17 @@ export async function deleteDisguise(
   const deleted = await location.delete([current.id]);
   if (deleted.length > 0) {
     await cleanupDisguiseImages(repos, current.id, '[DisguiseMutations]', meta);
-    await runDeletionHooks(deleted);
+    try {
+      await deleteHeldMailForDisguises(deleted);
+    } catch (error) {
+      logger.warn('[DisguiseMutations] Could not delete the held mail; the disguise is deleted all the same', {
+        ...meta,
+        error: getErrorMessage(error),
+        context: 'disguises',
+      });
+    }
   }
-  logOp('Deleted disguise', location, { disguiseId: current.id, deleted: deleted.length > 0, hooks: deletionHooks.size });
+  logOp('Deleted disguise', location, { disguiseId: current.id, deleted: deleted.length > 0 });
   return { deleted: deleted.length > 0 };
 }
 

@@ -31,7 +31,7 @@ import type { OutfitSelection } from '@/components/wardrobe'
 import type { OutfitSelectionMode } from '@/lib/schemas/wardrobe.types'
 import type { DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import { DisguiseSelector, type DisguiseSelection, type PreviousDisguises } from '@/components/disguises/disguise-selector'
-import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
+import { disguisesAsBefore, useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 
@@ -286,18 +286,13 @@ export default function AddCharacterDialog({
   const chatDisguises = useDisguiseLedger(isOpen ? chatId : null)
   const returning = useMemo(() => {
     if (!selectedCharacterId) return null
-    const wearing = chatDisguises.ledger.currentWearings().find(w => w.characterId === selectedCharacterId)
-    if (!wearing) return null
-    const portraitId = wearing.snapshot.portraitImageId
-    return { name: wearing.snapshot.name, portraitUrl: portraitId ? chatDisguises.portraitUrls[portraitId] ?? null : null }
+    const asBefore = disguisesAsBefore(chatDisguises, selectedCharacterId)
+    return asBefore.previous[selectedCharacterId] ? asBefore : null
   }, [chatDisguises, selectedCharacterId])
-  const previousDisguises = useMemo<PreviousDisguises | null>(
-    () => (returning && selectedCharacterId ? { [selectedCharacterId]: returning } : null),
-    [returning, selectedCharacterId],
-  )
+  const previousDisguises: PreviousDisguises | null = returning?.previous ?? null
   const disguiseModes = useMemo<Record<string, DisguiseSelectionMode> | null>(() => {
     if (!selectedCharacterId) return null
-    if (returning) return { [selectedCharacterId]: 'previous_chat' }
+    if (returning) return returning.modes
     return arrivalDefaults?.disguiseModes ?? null
   }, [selectedCharacterId, returning, arrivalDefaults])
 

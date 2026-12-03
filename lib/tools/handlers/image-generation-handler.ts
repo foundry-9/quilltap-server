@@ -55,8 +55,8 @@ import {
 } from '@/lib/services/dangerous-content/image-failover';
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
-import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
-import { buildOutwardCast, ROOM_VIEWER, loadOutwardLedger } from '@/lib/characters/outward';
+import { nameOfSeatNow } from '@/lib/chat/speaker-names';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { resolveProjectMountPointIdsForChat } from '@/lib/mount-index/tiered-mount-pool';
 import {
   resolveAesthetic,
@@ -117,12 +117,7 @@ async function resolveRequesterName(
     if (!chat) return 'the storyteller';
     const participant = chat.participants.find(p => p.id === callingParticipantId);
     if (!participant?.characterId) return 'the storyteller';
-    const inForce = nameInForce(await loadSpeakerNames(chat), callingParticipantId);
-    logger.debug('[ImageGeneration] Requester named by the seat in force', {
-      chatId,
-      participantId: callingParticipantId,
-      fromBook: inForce !== undefined,
-    });
+    const inForce = await nameOfSeatNow(chat, callingParticipantId);
     if (inForce) return inForce;
     const character = await repos.characters.findById(participant.characterId);
     return character?.name || 'the storyteller';
@@ -480,7 +475,7 @@ async function resolvePromptAtlas(
     const workspace = await repos.characters.findByUserId(userId);
     const people = workspace.map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
     // A picture is the room's: every seat's outward names are people's too.
-    const roomCast = chat ? buildOutwardCast(chat, ROOM_VIEWER, new Map(workspace.map(c => [c.id, c])), { ledger: await loadOutwardLedger(chat.id) }) : null;
+    const roomCast = chat ? await loadOutwardCast(chat, ROOM_VIEWER, { characters: workspace, charactersOnly: true }) : null;
     const personKeys = new Set<string>();
     for (const person of people) {
       for (const term of [person.name, ...person.aliases]) if (term?.trim()) personKeys.add(term.trim().toLowerCase());
@@ -937,8 +932,11 @@ async function resolveAppearances(
         .map((msg: any) => ({
           role: msg.role === 'USER' ? 'user' as const : 'assistant' as const,
           content: msg.content,
-          // The seat, so appearance resolution can label the line by speaker.
-          ...(msg.participantId ? { participantId: msg.participantId as string } : {}),
+          // The seat, and when it spoke, so appearance resolution labels the
+          // line by the name it was spoken under.
+          ...(msg.participantId
+            ? { participantId: msg.participantId as string, ...(msg.createdAt ? { createdAt: msg.createdAt as string } : {}) }
+            : {}),
         }));
 
     } catch (error) {

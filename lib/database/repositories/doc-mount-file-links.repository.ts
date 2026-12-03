@@ -45,6 +45,7 @@ import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
+import { sqlInList } from '../backends/sqlite/in-list';
 import { contentKindTypes, isExtractableBlobPath, locationFileType } from '@/lib/mount-index/path-utils';
 import {
   LINK_FILE_COLUMNS,
@@ -85,9 +86,6 @@ export interface LinkLocation {
   folderId: string | null;
 }
 
-/** Ids bound per `IN (...)` statement. */
-const ID_BATCH = 500;
-
 /**
  * Delete every chunk row belonging to `linkIds`; returns how many went.
  *
@@ -98,19 +96,15 @@ const ID_BATCH = 500;
  * else is a real failure and rolls the enclosing write back.
  */
 function dropChunksForLinks(db: SyncDb, linkIds: string[]): number {
-  let dropped = 0;
-  // Batched so a whole store's links stay under SQLite's bound-parameter cap.
-  for (let i = 0; i < linkIds.length; i += ID_BATCH) {
-    const batch = linkIds.slice(i, i + ID_BATCH);
-    const placeholders = batch.map(() => '?').join(', ');
-    try {
-      dropped += db.prepare(`DELETE FROM doc_mount_chunks WHERE linkId IN (${placeholders})`).run(...batch).changes;
-    } catch (err) {
-      if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
-      return dropped;
-    }
+  if (linkIds.length === 0) return 0;
+  // `sqlInList` keeps a whole store's links under SQLite's bound-parameter cap.
+  const list = sqlInList(linkIds);
+  try {
+    return db.prepare(`DELETE FROM doc_mount_chunks WHERE linkId IN ${list.sql}`).run(...list.params).changes;
+  } catch (err) {
+    if (!/no such table/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    return 0;
   }
-  return dropped;
 }
 
 /**
@@ -133,17 +127,16 @@ function retireDerivedBlobState(
 ): number {
   if (linkIds.length === 0) return 0;
   const chunks = dropChunksForLinks(db, linkIds);
-  for (let i = 0; i < linkIds.length; i += ID_BATCH) {
-    const batch = linkIds.slice(i, i + ID_BATCH);
-    db.prepare(
-      `UPDATE doc_mount_file_links SET
-         extractedText = NULL, extractedTextSha256 = NULL,
-         extractionStatus = 'none', extractionError = NULL,
-         conversionStatus = ?, conversionError = NULL,
-         plainTextLength = NULL, chunkCount = 0
-       WHERE id IN (${batch.map(() => '?').join(', ')})`
-    ).run(conversionStatus, ...batch);
-  }
+  const list = sqlInList(linkIds);
+  db.prepare(
+    `UPDATE doc_mount_file_links SET
+       extractedText = NULL, extractedTextSha256 = NULL,
+       extractionStatus = 'none', extractionError = NULL,
+       conversionStatus = ?, conversionError = NULL,
+       plainTextLength = NULL, chunkCount = 0
+     WHERE id IN ${list.sql}`
+  ).run(conversionStatus, ...list.params);
+  logger.debug('Retired derived blob state', { links: linkIds.length, chunks });
   return chunks;
 }
 
@@ -363,9 +356,10 @@ function fanOutGroupFileId(
     const moved = siblings.filter(bytesChanged).map(sib => sib.id);
     if (moved.length > 0) {
       dropChunksForLinks(db, moved);
+      const movedList = sqlInList(moved);
       db.prepare(
-        `UPDATE doc_mount_file_links SET chunkCount = 0 WHERE id IN (${moved.map(() => '?').join(', ')})`
-      ).run(...moved);
+        `UPDATE doc_mount_file_links SET chunkCount = 0 WHERE id IN ${movedList.sql}`
+      ).run(...movedList.params);
     }
     db.prepare(
       `UPDATE doc_mount_file_links SET
@@ -798,10 +792,6 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this._create(data, options);
   }
 
-  async update(id: string, data: Partial<DocMountFileLink>): Promise<DocMountFileLink | null> {
-    return this._update(id, data);
-  }
-
   /**
    * Delete a link: {@link deleteWithGC} under the base class's name. There is
    * no bare row delete on this repository, so the inherited door cannot skip
@@ -921,8 +911,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const unique = Array.from(new Set(ids));
     return this.safeQuery(
       async () => {
-        const placeholders = unique.map(() => '?').join(',');
-        return this.queryJoined(`WHERE l.id IN (${placeholders})`, unique);
+        const list = sqlInList(unique);
+        return this.queryJoined(`WHERE l.id IN ${list.sql}`, list.params);
       },
       'Error finding file links by ids',
       { count: unique.length },

@@ -22,29 +22,26 @@
  */
 
 import { useMemo, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import BaseModal from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { SegmentedRadioGroup, segmentedButtonClass, type SegmentedOption } from '@/components/ui/SegmentedRadioGroup'
-import { useItemDialogOptional } from '@/components/providers/item-dialog-provider'
-import { apiErrorMessage, apiFetch, ApiFetchError } from '@/lib/query/fetcher'
-import { queryKeys } from '@/lib/query/keys'
+import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { useDisguiseLedger } from '@/lib/hooks/use-disguise-ledger'
 import { useDisguiseHeldMail } from '@/lib/hooks/use-disguises'
+import { groupDisguisesByShelf, useReachableDisguises } from '@/lib/hooks/use-reachable-disguises'
 import {
-  groupDisguisesByShelf,
-  useReachableDisguises,
-  type ReachableDisguise,
-} from '@/lib/hooks/use-reachable-disguises'
+  useWearDisguise,
+  type DisguiseAnnounce,
+  type DisguiseOp,
+  type DisguiseRequestBody,
+} from '@/lib/hooks/use-wear-disguise'
 import { containerOfDisguiseOrigin, disguiseOriginLabel, GENERAL_DISGUISE_CONTAINER } from '@/lib/disguises/container'
-import { showErrorToast, showInfoToast, showSuccessToast, showWarningToast } from '@/lib/toast'
 import { formatDate } from '@/lib/format-time'
 import { DisguisePortrait, DisguisePreview, disguisePortraitUrl } from './disguise-preview'
-
-/** How the room hears of a change. */
-export type DisguiseAnnounce = 'swap' | 'reveal' | 'none'
+import { choiceKey } from './disguise-selector'
+import { checkDisguiseName, foldName, type NameCheckCharacter } from './disguise-name-check'
 
 const ANNOUNCE_OPTIONS: readonly SegmentedOption<DisguiseAnnounce>[] = [
   { value: 'swap', label: 'Slip out, stroll in', title: 'To the room, one person leaves and a stranger arrives' },
@@ -62,7 +59,6 @@ export interface DisguiseDialogSeat {
 }
 
 export interface DisguiseDialogProps {
-  isOpen: boolean
   onClose: () => void
   chatId: string
   /** The chat's project, whose shelf the seat can reach. */
@@ -75,61 +71,7 @@ export interface DisguiseDialogProps {
   blockedReason?: string | null
 }
 
-type DisguiseOp = 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience'
-
-interface DisguiseRequestBody {
-  participantId: string
-  op: DisguiseOp
-  disguise?: { mountPointId: string; path: string }
-  announce?: DisguiseAnnounce
-  knownTo?: 'everyone' | string[]
-  dress?: boolean
-  changeBack?: boolean
-}
-
-interface DisguiseActionResult {
-  data: {
-    hostMessageId: string | null
-    impostorOf: string[]
-    outfitSkipped: string[]
-    mailReleased: number | boolean
-  }
-}
-
-/** Lower-cased, trimmed: how two names are compared. Pure. */
-function fold(name: string): string {
-  return name.trim().toLocaleLowerCase()
-}
-
-/** Every name a disguise answers to, folded. Pure. */
-function disguiseNames(disguise: Pick<ReachableDisguise, 'name' | 'aliases'>): Set<string> {
-  return new Set([disguise.name, ...disguise.aliases].map(fold).filter(Boolean))
-}
-
-/** How a refusal reads to the operator. */
-function refusalMessage(err: unknown): string {
-  if (err instanceof ApiFetchError && err.info && typeof err.info === 'object') {
-    const info = err.info as { code?: string; details?: { name?: unknown } }
-    if (info.code === 'NAME_IN_ROOM') {
-      const name = typeof info.details?.name === 'string' ? info.details.name : 'That name'
-      return `${name} already answers to someone in the room. The Host cannot have two of them about.`
-    }
-    if (info.code === 'RUN_IN_PROGRESS') {
-      return 'The autonomous room is running. Pause it before anyone changes their face.'
-    }
-  }
-  return apiErrorMessage(err, 'The change of face could not be made.')
-}
-
-/** A workspace character, as the impostor check reads it. */
-interface NamedCharacter {
-  id: string
-  name: string
-  aliases?: string[] | null
-}
-
 export function DisguiseDialog({
-  isOpen,
   onClose,
   chatId,
   projectId = null,
@@ -137,11 +79,10 @@ export function DisguiseDialog({
   otherSeats,
   blockedReason = null,
 }: Readonly<DisguiseDialogProps>) {
-  const queryClient = useQueryClient()
   const overlay = useDisguiseLedger(chatId)
-  const reach = useReachableDisguises(seat.characterId, { projectId, chatId, enabled: isOpen })
-  const charactersQuery = useCharactersList<NamedCharacter>(undefined, { enabled: isOpen })
-  const libraryDialog = useItemDialogOptional('disguises')
+  const reach = useReachableDisguises(seat.characterId, { projectId, chatId })
+  const charactersQuery = useCharactersList<NameCheckCharacter>()
+  const libraryDialog = useDisguisesDialogOptional()
 
   const current = overlay.disguiseAt(seat.participantId)
   const shownName = current?.name ?? seat.name
@@ -155,21 +96,23 @@ export function DisguiseDialog({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [announce, setAnnounce] = useState<DisguiseAnnounce>('swap')
   const [inOnIt, setInOnIt] = useState<Set<string>>(() => new Set())
+  // Seats already in on the present face that the operator unticked for a change.
+  const [leftOut, setLeftOut] = useState<Set<string>>(() => new Set())
   const [dress, setDress] = useState(true)
   const [changeBack, setChangeBack] = useState(true)
   const [refusal, setRefusal] = useState<string | null>(null)
 
   const shelves = useMemo(() => {
-    const term = fold(search)
+    const term = foldName(search)
     const all = reach.data ?? []
     const matching = term
-      ? all.filter((d) => [d.name, ...d.aliases].some((n) => fold(n).includes(term)))
+      ? all.filter((d) => [d.name, ...d.aliases].some((n) => foldName(n).includes(term)))
       : all
     return groupDisguisesByShelf(matching)
   }, [reach.data, search])
 
   const selected = useMemo(
-    () => (reach.data ?? []).find((d) => `${d.mountPointId}:${d.path}` === selectedId) ?? null,
+    () => (reach.data ?? []).find((d) => choiceKey(d) === selectedId) ?? null,
     [reach.data, selectedId],
   )
   const selectedIsWorn = Boolean(selected && current && selected.id === current.wearing.disguiseId)
@@ -179,81 +122,50 @@ export function DisguiseDialog({
     selected?.id ?? null,
   )
 
-  // The name check, before anything is sent: a seat present who answers to
-  // the name (refused by the server), else a character elsewhere (an impostor).
-  const nameCheck = ((): { inRoom: string | null; impostorOf: string[] } => {
-    if (!selected) return { inRoom: null, impostorOf: [] }
-    const names = disguiseNames(selected)
-    const seatedIds = new Set([seat.characterId, ...otherSeats.map((s) => s.characterId)])
-    for (const other of otherSeats) {
-      const otherNames = [other.name, overlay.nameAt(other.participantId)].filter((n): n is string => !!n)
-      const clash = otherNames.find((n) => names.has(fold(n)))
-      if (clash) return { inRoom: clash, impostorOf: [] }
-    }
-    const impostorOf = (charactersQuery.data ?? [])
-      .filter((c) => !seatedIds.has(c.id))
-      .filter((c) => [c.name, ...(c.aliases ?? [])].some((n) => names.has(fold(n))))
-      .map((c) => c.name)
-    return { inRoom: null, impostorOf }
-  })()
+  // The name check, before anything is sent.
+  const nameCheck = checkDisguiseName(selected, {
+    seat,
+    otherSeats,
+    nameAt: (participantId) => overlay.nameAt(participantId),
+    characters: charactersQuery.data ?? [],
+  })
 
-  const mutation = useMutation({
-    mutationFn: (body: DisguiseRequestBody) =>
-      apiFetch<DisguiseActionResult>(`/api/v1/chats/${chatId}?action=disguise`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-    onSuccess: (result, body) => {
-      const { impostorOf = [], outfitSkipped = [], mailReleased } = result?.data ?? {}
-      const done: Record<DisguiseOp, string> = {
-        'put-on': 'The disguise is on.',
-        change: 'A new face, and nobody the wiser.',
-        'take-off': 'The disguise is off.',
-        refresh: 'The disguise has been refreshed from its file.',
-        'set-audience': 'They are in on it now.',
-      }
-      showSuccessToast(done[body.op])
-      if (impostorOf.length > 0) {
-        showWarningToast(`An impostor walks among us: the room will take them for ${impostorOf.join(', ')}.`)
-      }
-      if (outfitSkipped.length > 0) {
-        showInfoToast(`Not to be found in the wardrobe: ${outfitSkipped.join(', ')}.`)
-      }
-      const released = typeof mailReleased === 'number' ? mailReleased : mailReleased ? 1 : 0
-      if (released > 0) {
-        showInfoToast(released === 1 ? 'A letter that was waiting has been delivered.' : `${released} letters that were waiting have been delivered.`)
-      }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.chats.disguiseLedger(chatId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.chats.avatarTimeline(chatId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.chats.detail(chatId) })
+  const mutation = useWearDisguise(chatId, {
+    onDone: () => {
       setRefusal(null)
       onClose()
     },
-    onError: (err) => {
-      const message = refusalMessage(err)
-      setRefusal(message)
-      showErrorToast(message)
-    },
+    onRefused: setRefusal,
   })
   const busy = mutation.isPending
   const disabled = busy || Boolean(blockedReason)
 
-  const toggleInOnIt = (participantId: string, on: boolean) => {
-    setInOnIt((prev) => {
-      const next = new Set(prev)
-      if (on) next.add(participantId)
-      else next.delete(participantId)
-      return next
-    })
-  }
-
   const alreadyIn = (participantId: string): boolean =>
     currentAudience ? currentAudience.everyone || currentAudience.seats.has(participantId) : false
 
-  const knownToForSend = (): string[] | undefined => {
+  // Choosing another face makes the boxes describe the new wearing: those in on
+  // the present one stay ticked but may be unticked. Otherwise they can only let
+  // more seats in, and knowledge cannot be taken back.
+  const changing = Boolean(current && selected && !selectedIsWorn)
+
+  const isInOnIt = (participantId: string): boolean =>
+    inOnIt.has(participantId) || (alreadyIn(participantId) && !leftOut.has(participantId))
+
+  const toggleInOnIt = (participantId: string, on: boolean) => {
+    const update = (prev: Set<string>, add: boolean) => {
+      const next = new Set(prev)
+      if (add) next.add(participantId)
+      else next.delete(participantId)
+      return next
+    }
+    if (alreadyIn(participantId)) setLeftOut((prev) => update(prev, !on))
+    else setInOnIt((prev) => update(prev, on))
+  }
+
+  const knownToForSend = (op: 'put-on' | 'change'): string[] | undefined => {
     if (announce === 'reveal') return undefined
-    const seats = otherSeats.map((s) => s.participantId).filter((id) => inOnIt.has(id))
+    const ticked = op === 'change' ? isInOnIt : (id: string) => inOnIt.has(id)
+    const seats = otherSeats.map((s) => s.participantId).filter(ticked)
     return seats.length > 0 ? seats : undefined
   }
 
@@ -264,7 +176,7 @@ export function DisguiseDialog({
       if (!selected) return
       body.disguise = { mountPointId: selected.mountPointId, path: selected.path }
       body.announce = announce
-      const knownTo = knownToForSend()
+      const knownTo = knownToForSend(op)
       if (knownTo) body.knownTo = knownTo
       if (selected.outfit.length > 0) body.dress = dress
     } else if (op === 'take-off') {
@@ -328,7 +240,7 @@ export function DisguiseDialog({
 
   return (
     <BaseModal
-      isOpen={isOpen}
+      isOpen
       onClose={onClose}
       title="A Change of Face"
       subtitle={current ? `${seat.name}, presently going about as ${current.name}` : `${seat.name}, as themself`}
@@ -344,7 +256,7 @@ export function DisguiseDialog({
         </div>
       )}
       {busy && (
-        <div className="flex items-center gap-2 text-sm qt-text-secondary mb-3" role="status">
+        <div className="qt-disguise-dialog-status mb-3" role="status">
           <Spinner className="w-4 h-4" /> Waiting for the room to finish speaking…
         </div>
       )}
@@ -361,7 +273,7 @@ export function DisguiseDialog({
             <>
               <DisguisePortrait url={current.portraitUrl} size={48} name={current.name} />
               <div className="min-w-0">
-                <div className="font-semibold qt-text-primary">{current.name}</div>
+                <div className="qt-disguise-name">{current.name}</div>
                 <div className="qt-disguise-wearer-line">
                   <Icon name="mask" className="w-3 h-3" /> {seat.name}, in disguise since {formatDate(current.wearing.from)}
                 </div>
@@ -377,11 +289,11 @@ export function DisguiseDialog({
               </div>
             </>
           ) : (
-            <div className="text-sm qt-text-secondary">Their own face — no disguise at present.</div>
+            <div className="qt-text-small">Their own face — no disguise at present.</div>
           )}
         </div>
         {earlier.length > 0 && (
-          <div className="qt-disguise-dialog-history" aria-label="Earlier disguises in this chat">
+          <div className="qt-disguise-dialog-history" role="group" aria-label="Earlier disguises in this chat">
             <span className="font-medium">Earlier in this chat:</span>
             {earlier.map((w) => (
               <span key={`${w.disguiseId}:${w.from}`}>
@@ -405,11 +317,11 @@ export function DisguiseDialog({
           />
           <div className="qt-disguise-dialog-shelves">
             {reach.isLoading ? (
-              <div className="flex items-center gap-2 text-sm qt-text-secondary">
+              <div className="qt-disguise-dialog-status">
                 <Spinner className="w-4 h-4" /> Rummaging through the dressing room…
               </div>
             ) : shelves.length === 0 ? (
-              <div className="text-sm qt-text-secondary">
+              <div className="qt-text-small">
                 {search ? 'No disguise answers to that.' : 'Not a single disguise within reach. Make one in the library.'}
               </div>
             ) : (
@@ -417,7 +329,7 @@ export function DisguiseDialog({
                 <div key={shelf.key} role="group" aria-label={disguiseOriginLabel(shelf.origin) ?? shelf.origin.name}>
                   <div className="qt-disguise-dialog-shelf-heading">{disguiseOriginLabel(shelf.origin) ?? shelf.origin.name}</div>
                   {shelf.disguises.map((d) => {
-                    const key = `${d.mountPointId}:${d.path}`
+                    const key = choiceKey(d)
                     const worn = current?.wearing.disguiseId === d.id
                     return (
                       <button
@@ -449,7 +361,7 @@ export function DisguiseDialog({
               nameInRoom={nameCheck.inRoom}
             />
           ) : (
-            <div className="text-sm qt-text-secondary">Choose a disguise to see who the room would meet.</div>
+            <div className="qt-text-small">Choose a disguise to see who the room would meet.</div>
           )}
         </section>
       </div>
@@ -475,13 +387,13 @@ export function DisguiseDialog({
               const already = alreadyIn(other.participantId)
               const id = `disguise-in-on-it-${other.participantId}`
               return (
-                <label key={other.participantId} htmlFor={id} className="flex items-center gap-2 text-sm">
+                <label key={other.participantId} htmlFor={id} className="qt-choice-label">
                   <input
                     id={id}
                     type="checkbox"
                     className="qt-checkbox"
-                    checked={already || inOnIt.has(other.participantId)}
-                    disabled={disabled || already}
+                    checked={changing ? isInOnIt(other.participantId) : already || inOnIt.has(other.participantId)}
+                    disabled={disabled || (already && !changing)}
                     onChange={(e) => toggleInOnIt(other.participantId, e.target.checked)}
                   />
                   <span>{overlay.shownName(other.participantId, other.name)}</span>
@@ -494,7 +406,7 @@ export function DisguiseDialog({
       )}
 
       {selected && selected.outfit.length > 0 && (!current || !selectedIsWorn) && (
-        <label className="flex items-center gap-2 text-sm mb-2">
+        <label className="qt-choice-label mb-2">
           <input
             type="checkbox"
             className="qt-checkbox"
@@ -506,7 +418,7 @@ export function DisguiseDialog({
         </label>
       )}
       {current && current.wearing.outfitEntryBefore != null && (
-        <label className="flex items-center gap-2 text-sm mb-2">
+        <label className="qt-choice-label mb-2">
           <input
             type="checkbox"
             className="qt-checkbox"

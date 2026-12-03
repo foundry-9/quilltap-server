@@ -18,11 +18,11 @@
 
 // ── Subject ─────────────────────────────────────────────────────────────────
 import {
-  brahmaProfileRefusal,
+  BRAHMA_CONSOLE_PERSONA,
   handleBrahmaConsoleMessage,
   resolveBrahmaConnectionProfile,
-  resolveBrahmaDefaultConnectionProfile,
 } from '../orchestrator.service'
+import { consoleProfileRefusal } from '@/lib/services/console-engine/engine'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────
 jest.mock('@/lib/plugins/provider-validation', () => ({
@@ -510,9 +510,9 @@ describe('the Console runs only on tool-enabled profiles', () => {
   const WITH_TOOLS = { ...MOCK_PROFILE, id: 'conn-tools', allowToolUse: true }
 
   it('refuses a profile with tool use switched off, and no other', () => {
-    expect(brahmaProfileRefusal(NO_TOOLS as never)).toMatch(/tool use switched off/)
-    expect(brahmaProfileRefusal(WITH_TOOLS as never)).toBeNull()
-    expect(brahmaProfileRefusal(MOCK_PROFILE as never)).toBeNull()
+    expect(consoleProfileRefusal(BRAHMA_CONSOLE_PERSONA, NO_TOOLS as never)).toMatch(/tool use switched off/)
+    expect(consoleProfileRefusal(BRAHMA_CONSOLE_PERSONA, WITH_TOOLS as never)).toBeNull()
+    expect(consoleProfileRefusal(BRAHMA_CONSOLE_PERSONA, MOCK_PROFILE as never)).toBeNull()
   })
 
   it('does not call the model on a turn pinned to a no-tools profile', async () => {
@@ -532,7 +532,7 @@ describe('the Console runs only on tool-enabled profiles', () => {
   it('opens on the default profile when it allows tools', async () => {
     const findByUserId = jest.fn()
     const repos = { connections: { findDefault: jest.fn().mockResolvedValue(WITH_TOOLS), findByUserId } }
-    expect((await resolveBrahmaDefaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
+    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
     expect(findByUserId).not.toHaveBeenCalled()
   })
 
@@ -543,7 +543,7 @@ describe('the Console runs only on tool-enabled profiles', () => {
         findByUserId: jest.fn().mockResolvedValue([NO_TOOLS, WITH_TOOLS]),
       },
     }
-    expect((await resolveBrahmaDefaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
+    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-tools')
   })
 
   it('returns the no-tools default when nothing allows tools, to be refused', async () => {
@@ -553,6 +553,6 @@ describe('the Console runs only on tool-enabled profiles', () => {
         findByUserId: jest.fn().mockResolvedValue([NO_TOOLS]),
       },
     }
-    expect((await resolveBrahmaDefaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-plain')
+    expect((await BRAHMA_CONSOLE_PERSONA.defaultConnectionProfile(repos as never, 'user-1'))?.id).toBe('conn-plain')
   })
 })

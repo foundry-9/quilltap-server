@@ -19,7 +19,6 @@ import {
   DocMountChunkSchema,
   EDITABLE_TEXT_FILE_TYPES,
 } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -74,17 +73,6 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
   // ============================================================================
   // Abstract method implementations
   // ============================================================================
-
-  async create(
-    data: Omit<DocMountChunk, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountChunk> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<DocMountChunk>): Promise<DocMountChunk | null> {
-    return this._update(id, data);
-  }
 
   /**
    * Delete one chunk and drop the cached chunks of the store it was filed

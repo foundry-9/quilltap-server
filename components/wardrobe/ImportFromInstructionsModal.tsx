@@ -22,6 +22,7 @@ import { useQuery } from '@tanstack/react-query'
 import BaseModal from '@/components/ui/BaseModal'
 import { Icon } from '@/components/ui/icon'
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles'
+import { profileCanSearchWeb } from '@/lib/llm/profile-web-reach'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showErrorToast, showSuccessToast, showWarningToast } from '@/lib/toast'
@@ -150,7 +151,10 @@ export function describeWebReach(reach: {
   /** The profile searches the web natively, with no search provider. */
   profileSearchesNatively?: boolean
 }): string | null {
-  const canSearch = (reach.searchConfigured && reach.profileAllowsSearch) || !!reach.profileSearchesNatively
+  const canSearch = profileCanSearchWeb(
+    { allowWebSearch: reach.profileAllowsSearch, useNativeWebSearch: reach.profileSearchesNatively },
+    { webSearchConfigured: reach.searchConfigured },
+  )
   if (canSearch && reach.curlConfigured) return null
   if (!canSearch && !reach.curlConfigured) {
     return reach.searchConfigured
@@ -224,8 +228,9 @@ export function ImportFromInstructionsModal({
 
   const searchConfigured = defaults?.webSearchConfigured ?? false
   const curlConfigured = defaults?.curlConfigured ?? false
-  const canSearchWeb =
-    (searchConfigured && !!selectedProfile?.allowWebSearch) || !!selectedProfile?.useNativeWebSearch
+  const canSearchWeb = selectedProfile
+    ? profileCanSearchWeb(selectedProfile, { webSearchConfigured: searchConfigured })
+    : false
   const webReachable = canSearchWeb || curlConfigured
   const searchWeb = wantsWeb && webReachable
   const webNote =

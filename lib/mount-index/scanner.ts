@@ -407,9 +407,11 @@ async function indexFileOnDisk(
     // re-cased name are still "unchanged". The disk names the file: take its
     // spelling, and keep the chunks and embeddings.
     if (existing.relativePath !== relativePath) {
-      await repos.docMountFileLinks.update(existing.id, {
+      await repos.docMountFileLinks.moveLink(existing.id, {
+        mountPointId: mountPoint.id,
         relativePath,
         fileName: path.basename(relativePath),
+        folderId: existing.folderId ?? null,
       });
       logger.debug('Adopted a re-cased path for an unchanged file', {
         mountPointId: mountPoint.id,

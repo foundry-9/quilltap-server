@@ -50,7 +50,7 @@ import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { estimateTokens } from '@/lib/tokens/token-counter';
 import { isHostScenarioPost } from '@/lib/services/host-notifications/scenario-kinds';
 import type { ChatParticipantBase, Provider } from '@/lib/schemas/types';
-import { buildOutwardCast, ROOM_VIEWER, seatViewer, type OutwardSubject, loadOutwardLedger } from '@/lib/characters/outward';
+import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardSubject } from '@/lib/characters/outward';
 
 /** A workspace person full enough to stand on a seat in the cast. */
 function isOutwardSubject(p: { id?: string; name: string }): p is OutwardSubject {
@@ -322,11 +322,10 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
     // The room as the responding seat knows it: every seat's outward names are
     // people's, whoever is behind them.
     const cast = chat.participants?.length
-      ? buildOutwardCast(
+      ? await loadOutwardCast(
           { id: chat.id, participants: chat.participants },
           input.respondingParticipantId ? seatViewer(input.respondingParticipantId) : ROOM_VIEWER,
-          new Map(people.filter(isOutwardSubject).map((c) => [c.id, c])),
-          { ledger: await loadOutwardLedger(chat.id) },
+          { characters: people.filter(isOutwardSubject), charactersOnly: true },
         )
       : null;
     logger.debug('[AtlasLore] Person terms from the workspace and the cast', {

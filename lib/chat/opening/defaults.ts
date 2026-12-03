@@ -41,7 +41,6 @@ import { buildOutfitSummary, type OutfitSummary } from '@/lib/wardrobe/outfit-su
 import { requestedConciergeStateAtCreation } from './concierge'
 import { chatHasOutfitFor, defaultDisguiseMode, defaultOutfitMode } from './arrival'
 import { SCENARIO_KEYS, type CreateChatInput } from './schema'
-import { outwardOf, ROOM_VIEWER } from '@/lib/characters/outward'
 
 /** A prospective seat, as the defaults need to see it. */
 export interface CastingSeat {
@@ -188,8 +187,10 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
   }
 
   const defaults: CastingDefaults = {
-    // The title is shared with the room: it names each seat as the room knows it.
-    title: request?.title || titleForCast(llmSeats.map((s) => outwardOf(s.character, ROOM_VIEWER).name)),
+    // The cast as chosen. A disguise is not worn until casting records it, so a
+    // chat cast in one is retitled then, by the names the room knows
+    // (`castDisguises`).
+    title: request?.title || titleForCast(llmSeats.map((s) => s.character.name)),
     timestampConfig,
     imageProfileId,
     roleplayTemplateId,

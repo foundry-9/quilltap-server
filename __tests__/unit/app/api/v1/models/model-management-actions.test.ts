@@ -18,11 +18,15 @@ jest.mock('@/lib/llm/model-management', () => ({
   providerManagesModels: (...args: unknown[]) => mockManages(...args),
 }))
 jest.mock('@/lib/plugins/provider-validation', () => ({
-  requiresBaseUrl: jest.fn(() => true),
-  requiresApiKey: jest.fn(() => false),
+  requiresBaseUrl: jest.fn((provider: string) => provider === 'LLAMA_CPP'),
+  requiresApiKey: jest.fn((provider: string) => provider === 'OPENAI'),
+}))
+jest.mock('@/lib/llm', () => ({
+  createLLMProvider: jest.fn(),
 }))
 
 import { POST } from '../../../../../../app/api/v1/models/route'
+import { createLLMProvider } from '@/lib/llm'
 import { getServerSession } from '../../../../../../lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '../../../../../../lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../../../../lib/fixtures/mock-repositories'
@@ -114,5 +118,42 @@ describe('POST /api/v1/models?action=load|unload|download|remove', () => {
     expect(res.status).toBe(400)
     expect(mockRun).not.toHaveBeenCalled()
     expect(mockDescribe).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /api/v1/models (list a provider\'s models)', () => {
+  const getAvailableModels = jest.fn()
+
+  beforeEach(() => {
+    getAvailableModels.mockResolvedValue(['m1'])
+    jest.mocked(createLLMProvider).mockResolvedValue({ getAvailableModels } as never)
+    mockRepos.providerModels = { upsertModelsForProvider: jest.fn() }
+  })
+
+  it('lists with the stored key the request names, the provider upper-cased', async () => {
+    const res = await POST(req(null, { provider: 'openai', apiKeyId: KEY_ID }))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ provider: 'OPENAI', models: ['m1'] })
+    expect(createLLMProvider).toHaveBeenCalledWith('OPENAI', undefined)
+    expect(getAvailableModels).toHaveBeenCalledWith('sekrit')
+  })
+
+  it('refuses a provider that needs a key when none is named', async () => {
+    const res = await POST(req(null, { provider: 'OPENAI' }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe('API key is required for OPENAI provider')
+    expect(createLLMProvider).not.toHaveBeenCalled()
+  })
+
+  it('refuses a key that does not exist, saying so once', async () => {
+    const res = await POST(req(null, { provider: 'OPENAI', apiKeyId: '55555555-5555-4555-8555-555555555555' }))
+    expect(res.status).toBe(404)
+    expect((await res.json()).error).toBe('API key not found')
+  })
+
+  it('refuses a field it does not know (strict body)', async () => {
+    const res = await POST(req(null, { provider: 'OPENAI', apiKeyId: KEY_ID, modelName: 'x' }))
+    expect(res.status).toBe(400)
+    expect(createLLMProvider).not.toHaveBeenCalled()
   })
 })

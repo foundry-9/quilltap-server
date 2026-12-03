@@ -21,10 +21,10 @@ import {
   resolveProfileTimeoutMs,
 } from './profile-options';
 import {
-  buildHeaders,
   checkConnection,
   describeHttpError,
-  fetchModelEntries,
+  listModelIds,
+  llamaCppRequest,
   normalizeBaseUrl,
   readErrorBody,
 } from './server-info';
@@ -255,18 +255,15 @@ export class LlamaCppProvider implements TextProvider {
     logger.debug('llama.cpp chat completion', { context, baseUrl: this.baseUrl, ...this.describeBody(body) });
 
     try {
-      const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+      const response = await llamaCppRequest(this.baseUrl, '/v1/chat/completions', {
         method: 'POST',
-        headers: buildHeaders(apiKey, true),
-        body: JSON.stringify(body),
+        apiKey,
+        body,
         // Non-streaming: the whole exchange is one JSON blob, so bounding the
         // entire request is right. A server that stops answering fails
         // instead of hanging.
         signal: buildRequestAbortSignal(params, resolveProfileTimeoutMs(params)),
       });
-      if (!response.ok) {
-        throw describeHttpError(response.status, await response.text());
-      }
 
       const data = await response.json();
       const choice = data.choices?.[0];
@@ -319,17 +316,14 @@ export class LlamaCppProvider implements TextProvider {
       );
       let response: Response;
       try {
-        response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+        response = await llamaCppRequest(this.baseUrl, '/v1/chat/completions', {
           method: 'POST',
-          headers: buildHeaders(apiKey, true),
-          body: JSON.stringify(body),
+          apiKey,
+          body,
           signal: controller.signal,
         });
       } finally {
         clearTimeout(firstByteTimer);
-      }
-      if (!response.ok) {
-        throw describeHttpError(response.status, await response.text());
       }
 
       const reader = response.body?.getReader();
@@ -351,6 +345,11 @@ export class LlamaCppProvider implements TextProvider {
       let timings: WireTimings | undefined;
       let lastModel = params.model;
       let lastHeartbeat = Date.now();
+      // False until the server ends the stream itself. Anything else that
+      // leaves the loop — the consumer's `return()` on Stop or a stall, a
+      // thrown error — must hang up, or llama-server keeps generating into a
+      // socket nobody reads and holds its slot while it does.
+      let streamEnded = false;
 
       try {
         while (true) {
@@ -431,9 +430,21 @@ export class LlamaCppProvider implements TextProvider {
               }
             }
           }
-          if (done) break;
+          if (done) {
+            streamEnded = true;
+            break;
+          }
         }
       } finally {
+        if (!streamEnded) {
+          logger.debug('llama.cpp stream left before it ended; cancelling the request', { context, model: lastModel });
+          controller.abort();
+          try {
+            await reader.cancel();
+          } catch {
+            // Already closed or aborted; either way the socket is gone.
+          }
+        }
         reader.releaseLock();
       }
 
@@ -494,13 +505,7 @@ export class LlamaCppProvider implements TextProvider {
     return checkConnection(this.baseUrl, apiKey);
   }
 
-  async getAvailableModels(apiKey: string): Promise<string[]> {
-    try {
-      const entries = await fetchModelEntries(this.baseUrl, apiKey);
-      return entries.map((e) => e.id).filter((id): id is string => !!id);
-    } catch (error) {
-      logger.error('Failed to fetch llama.cpp models', { context: 'LlamaCppProvider.getAvailableModels', baseUrl: this.baseUrl }, error instanceof Error ? error : undefined);
-      return [];
-    }
+  getAvailableModels(apiKey: string): Promise<string[]> {
+    return listModelIds(this.baseUrl, apiKey);
   }
 }

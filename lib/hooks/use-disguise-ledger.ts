@@ -113,6 +113,68 @@ export function buildDisguiseOverlay(
   }
 }
 
+/**
+ * The face a disguised seat shows the room: the disguise's name and portrait,
+ * no title, never the wearer's own picture — and, when the disguise has no
+ * portrait yet, the flag to draw the mask placeholder.
+ */
+export interface DisguisedFace {
+  name: string
+  title: null
+  avatarUrl: string | undefined
+  defaultImage: null
+  disguisePlaceholder: boolean
+}
+
+/** A disguise's face, as every Salon surface draws a disguised seat. Pure. */
+export function disguisedFace(disguise: Pick<SeatDisguise, 'name' | 'portraitUrl'>): DisguisedFace {
+  return {
+    name: disguise.name,
+    title: null,
+    avatarUrl: disguise.portraitUrl ?? undefined,
+    defaultImage: null,
+    disguisePlaceholder: !disguise.portraitUrl,
+  }
+}
+
+/**
+ * A character as the room sees it: unchanged with no disguise, otherwise
+ * wearing {@link disguisedFace} over its own name, title and pictures. Pure.
+ */
+export function withDisguisedFace<T extends object>(
+  character: T,
+  disguise: Pick<SeatDisguise, 'name' | 'portraitUrl'> | null | undefined,
+): T | (Omit<T, keyof DisguisedFace> & DisguisedFace) {
+  return disguise ? { ...character, ...disguisedFace(disguise) } : character
+}
+
+/** A disguise as an arrival dialog offers it "as before": its name and face. */
+export interface DisguiseAsBefore {
+  name: string
+  portraitUrl: string | null
+}
+
+/**
+ * "As before": the disguise each character has on in this chat now, by
+ * character id, and the `previous_chat` mode that keeps it — what a seat
+ * re-added or merged from this chat arrives in unless the operator says
+ * otherwise. `characterId` narrows it to one character. Pure.
+ */
+export function disguisesAsBefore(
+  overlay: Pick<DisguiseOverlay, 'current'>,
+  characterId?: string | null,
+): { previous: Record<string, DisguiseAsBefore>; modes: Record<string, 'previous_chat'> } {
+  const previous: Record<string, DisguiseAsBefore> = {}
+  const modes: Record<string, 'previous_chat'> = {}
+  for (const seat of overlay.current().values()) {
+    const id = seat.wearing.characterId
+    if (characterId != null && id !== characterId) continue
+    previous[id] = { name: seat.name, portraitUrl: seat.portraitUrl }
+    modes[id] = 'previous_chat'
+  }
+  return { previous, modes }
+}
+
 /** The overlay of a chat nobody has disguised. */
 export const EMPTY_DISGUISE_OVERLAY: DisguiseOverlay = buildDisguiseOverlay([])
 

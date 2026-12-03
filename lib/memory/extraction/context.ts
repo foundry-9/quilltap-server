@@ -16,7 +16,7 @@
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import { getRepositories } from '@/lib/repositories/factory'
 import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
-import { buildOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward'
+import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward'
 import { isParticipantPresent } from '@/lib/schemas/types'
 import type { Character, ChatMetadata, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { Pronouns } from '@/lib/schemas/character.types'
@@ -73,16 +73,20 @@ export interface ExtractionContext {
   /**
    * The cast as one holder knows the room: each seated member's name and
    * pronouns as the holder's seat sees them (the outward door). Members
-   * outside the chat are as in {@link cast}. Memoised per holder.
+   * outside the chat are as in {@link cast}. `at` is the moment of the window
+   * being read: each seat is the face it wore then, so a turn extracted after
+   * a disguise went on or came off is still told as it was heard (rule 1).
+   * Memoised per holder for the latest `at`.
    */
-  castFor(holderId: string): ReadonlyMap<string, CastMember>
+  castFor(holderId: string, at?: string | null): Promise<ReadonlyMap<string, CastMember>>
   /**
    * A turn transcript as one holder heard it: every other speaker's slice
    * (and the user's line) labelled with the name and pronouns that holder's
-   * seat knows them by — a disguise's to a stranger, "P (W in disguise)" to
-   * someone in on it. The holder's own slices keep their own name.
+   * seat knew them by when the turn was spoken (`transcript.turnTimestamp`) —
+   * a disguise's to a stranger, "P (W in disguise)" to someone in on it. The
+   * holder's own slices keep their own name.
    */
-  transcriptFor(holderId: string, transcript: TurnTranscript): TurnTranscript
+  transcriptFor(holderId: string, transcript: TurnTranscript): Promise<TurnTranscript>
   /** The user-controlled character, when one is seated. */
   userCharacter: CastMember | null
   speakerNames: SpeakerNames
@@ -291,13 +295,18 @@ export async function buildExtractionContext(
 
   // Each holder's view of the room, from the characters already hydrated.
   const hydrated = new Map([...cast.values()].map(m => [m.characterId, m.character]))
-  const holderCasts = new Map<string, ReadonlyMap<string, CastMember>>()
-  const holderLabels = new Map<string, ReadonlyMap<string, SpeakerLabel>>()
-  const castFor = (holderId: string): ReadonlyMap<string, CastMember> => {
-    let view = holderCasts.get(holderId)
-    if (view) return view
+  interface HolderView {
+    cast: ReadonlyMap<string, CastMember>
+    labels: ReadonlyMap<string, SpeakerLabel>
+  }
+  const buildHolderView = async (holderId: string, at: string | null): Promise<HolderView> => {
     const holderSeat = cast.get(holderId)?.participantId ?? null
-    const outwardCast = buildOutwardCast(chat, holderSeat ? seatViewer(holderSeat) : ROOM_VIEWER, hydrated, { ledger })
+    const outwardCast = await loadOutwardCast(chat, holderSeat ? seatViewer(holderSeat) : ROOM_VIEWER, {
+      ledger,
+      characters: hydrated,
+      charactersOnly: true,
+      at,
+    })
     const next = new Map<string, CastMember>()
     const labels = new Map<string, SpeakerLabel>()
     for (const [id, m] of cast) {
@@ -326,17 +335,28 @@ export async function buildExtractionContext(
       chatId: chat.id,
       holderId,
       viewer: outwardCast.viewer.kind,
+      at,
       members: next.size,
     })
-    holderCasts.set(holderId, next)
-    holderLabels.set(holderId, labels)
-    view = next
+    return { cast: next, labels }
+  }
+  // One view per holder, for the moment last asked about: a unit of work reads
+  // its windows one at a time, and every call for a window shares its moment.
+  const holderViews = new Map<string, { at: string | null; view: Promise<HolderView> }>()
+  const viewFor = (holderId: string, at?: string | null): Promise<HolderView> => {
+    // A chat nobody has worn a disguise in looks the same at every moment.
+    const when = ledger.isEmpty ? null : at ?? null
+    const held = holderViews.get(holderId)
+    if (held && held.at === when) return held.view
+    const view = buildHolderView(holderId, when)
+    holderViews.set(holderId, { at: when, view })
     return view
   }
+  const castFor = async (holderId: string, at?: string | null): Promise<ReadonlyMap<string, CastMember>> =>
+    (await viewFor(holderId, at)).cast
 
-  const transcriptFor = (holderId: string, transcript: TurnTranscript): TurnTranscript => {
-    castFor(holderId)
-    const labels = holderLabels.get(holderId) ?? new Map<string, SpeakerLabel>()
+  const transcriptFor = async (holderId: string, transcript: TurnTranscript): Promise<TurnTranscript> => {
+    const { labels } = await viewFor(holderId, transcript.turnTimestamp)
     if (labels.size === 0) return transcript
     const relabel = (slice: TurnCharacterSlice): TurnCharacterSlice => {
       const label = labels.get(slice.characterId)

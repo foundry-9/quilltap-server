@@ -8,7 +8,10 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
-import { buildTurnNotes, composeTrailingMessage, type TrailingSections } from '@/lib/chat/context/turn-trailing'
+import { buildReferentSections, buildTurnNotes, composeTrailingMessage, type TrailingSections } from '@/lib/chat/context/turn-trailing'
+import { SpeakerNameBook } from '@/lib/chat/speaker-name-book'
+import { getRepositories } from '@/lib/repositories/factory'
+import type { Character, ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types'
 import { NOTHING_TO_ADD_SENTINEL } from '@/lib/chat/turn-manager/skip-signal'
 import { YIELD_SENTINEL } from '@/lib/chat/turn-manager/yield-signal'
 
@@ -94,5 +97,49 @@ describe('buildTurnNotes — the opening', () => {
     expect(notes.turnOpening).toContain('The chat is beginning now')
     expect(notes.turnOpening).toContain('invite Charlie to engage')
     expect(notes.turnSkip).toBe('')
+  })
+})
+
+describe('buildReferentSections — a line carries the name it was spoken under', () => {
+  const participants = [
+    { id: 'seat-m', type: 'CHARACTER', characterId: 'char-m', controlledBy: 'llm', status: 'active', displayOrder: 0 },
+    { id: 'seat-l', type: 'CHARACTER', characterId: 'char-l', controlledBy: 'llm', status: 'active', displayOrder: 1 },
+    { id: 'seat-u', type: 'CHARACTER', characterId: 'char-u', controlledBy: 'user', status: 'active', displayOrder: 2 },
+  ] as unknown as ChatParticipantBase[]
+  const person = (id: string, name: string) => ({ id, name, aliases: [], pronouns: null, physicalDescription: null })
+  const workspace = [person('char-m', 'Mara'), person('char-l', 'Lorian'), person('char-u', 'Pip'), person('char-t', 'Tess')]
+
+  // Mara went by "Captain Ashby Vane" from 10:00 to 11:00, and by her own name since.
+  const own = new Map([['seat-m', 'Mara'], ['seat-l', 'Lorian'], ['seat-u', 'Pip']])
+  const speakerNames = new SpeakerNameBook(own, own, new Map([
+    ['seat-m', [{ from: '2026-12-02T10:00:00.000Z', to: '2026-12-02T11:00:00.000Z', name: 'Captain Ashby Vane' }]],
+  ]))
+
+  beforeEach(() => {
+    jest.mocked(getRepositories).mockReturnValue({
+      disguiseTimeline: { findByChatId: jest.fn(async () => []) },
+      characters: { findByIdRaw: jest.fn(async () => { throw new Error('the caller handed the names down') }) },
+    } as never)
+  })
+
+  it('labels a line spoken under a disguise since taken off by the disguise', async () => {
+    const events = [
+      { type: 'message', role: 'ASSISTANT', participantId: 'seat-m', content: 'Has anyone seen Tess about?', createdAt: '2026-12-02T10:30:00.000Z' },
+      { type: 'message', role: 'USER', participantId: 'seat-u', content: 'Not since the harbour.', createdAt: '2026-12-02T12:00:00.000Z' },
+    ]
+    const { referentLedger } = await buildReferentSections({
+      chat: { id: 'chat-1', participants } as unknown as ChatMetadataBase,
+      userId: 'user-1',
+      character: workspace[1] as unknown as Character,
+      userCharacter: { name: 'Pip' },
+      respondingParticipant: participants[1],
+      allParticipants: participants,
+      transcript: { events: async () => events as never },
+      workspaceCharacters: Promise.resolve(workspace as never),
+      speakerNames,
+    })
+    expect(referentLedger).toContain('**Tess**')
+    expect(referentLedger).toContain('by Captain Ashby Vane')
+    expect(referentLedger).not.toContain('by Mara')
   })
 })

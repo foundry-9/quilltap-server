@@ -254,7 +254,10 @@ async function proactiveRecallTask(
   const speakerNames = await loadSpeakerNames(chat)
   const keywordLines = messagesSinceLastSpoke.reduce<ChatMessage[]>((acc, m) => {
     const role = m.role.toLowerCase() as ChatMessage['role']
-    const seat = m.participantId ? { participantId: m.participantId } : {}
+    // A line carries the name it was spoken under: its seat, and when.
+    const seat = m.participantId
+      ? { participantId: m.participantId, ...(m.createdAt ? { createdAt: m.createdAt } : {}) }
+      : {}
     if (role === 'assistant') {
       const cleaned = stripToolArtifacts(m.content || '')
       if (cleaned) acc.push({ role, content: cleaned, ...seat })

@@ -29,6 +29,8 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }));
 
+jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }));
+
 // Root package.json aliases better-sqlite3-multiple-ciphers as better-sqlite3,
 // so the real binding lives at the root alias. Load it by ABSOLUTE root path:
 // jest.config's moduleNameMapper maps the bare module names to the no-op mock
@@ -39,7 +41,9 @@ jest.mock('@/lib/repositories/factory', () => ({
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
 import { logger } from '@/lib/logger';
-import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups';
+import os from 'os';
+import fs from 'fs';
+import { reindexLinkGroupSiblings, unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
@@ -138,5 +142,54 @@ describe('Bug 15 — reindexLinkGroupSiblings fans out to hard-link siblings', (
 
     const joined = await links.findByMountPointAndPath('mp-1', 'doc.md');
     expect(joined?.linkGroupId).toBe(groupId);
+  });
+});
+
+describe('a sibling in a folder-backed store', () => {
+  let base = '';
+  beforeEach(() => {
+    base = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-link-group-'));
+    getRepositories.mockReturnValue({
+      docMountFileLinks: links,
+      docMountPoints: {
+        findById: async (id: string) =>
+          id === 'mp-fs' ? { id, mountType: 'filesystem', basePath: base } : { id, mountType: 'database', basePath: null },
+      },
+    });
+  });
+  afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
+
+  it('is re-indexed at its path resolved inside the store\'s folder', async () => {
+    const a = await writeDoc('mp-1', 'doc.md', V1);
+    const b = await writeDoc('mp-fs', 'notes/doc.md', V1);
+    await links.bindLinkGroup(a.id, b.id);
+
+    expect(await reindexLinkGroupSiblings('mp-1', 'doc.md')).toBe(1);
+    expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'notes/doc.md', path.join(base, 'notes/doc.md'));
+  });
+
+  it('is skipped, never read, when its stored path leaves the store', async () => {
+    const a = await writeDoc('mp-1', 'doc.md', V1);
+    const b = await writeDoc('mp-fs', '../outside/doc.md', V1);
+    await links.bindLinkGroup(a.id, b.id);
+
+    expect(await reindexLinkGroupSiblings('mp-1', 'doc.md')).toBe(0);
+    expect(reindexSingleFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('unlinkFileFromGroup', () => {
+  it('finds the file by its normalised path, as the other file ops do', async () => {
+    const a = await writeDoc('mp-1', 'notes/a.md', V1);
+    const b = await writeDoc('mp-2', 'a.md', V1);
+    await links.bindLinkGroup(a.id, b.id);
+
+    const result = await unlinkFileFromGroup('mp-1', '/notes//a.md');
+
+    expect(result).toMatchObject({ mountPointId: 'mp-1', path: 'notes/a.md', dissolved: true });
+  });
+
+  it('refuses a traversing path', async () => {
+    await expect(unlinkFileFromGroup('mp-1', '../a.md')).rejects.toMatchObject({ code: 'INVALID_PATH' });
   });
 });

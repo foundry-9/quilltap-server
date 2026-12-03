@@ -46,16 +46,19 @@ export function disguisePhysicalDescription(snapshot: DisguiseSnapshot): Physica
 
 /**
  * The disguise as a viewer meets it. `knownCharacterId` is the wearer's id
- * for someone in on it (and the operator), null for everyone else.
+ * for someone in on it (and the operator), null for everyone else; `title` is
+ * the wearer's, given only alongside it (a disguise has no title of its own).
  */
 export function outwardOfDisguise(
   snapshot: DisguiseSnapshot,
   knownCharacterId: string | null,
   controlledBy: 'llm' | 'user',
+  title: string | null = null,
 ): OutwardCharacter {
   return brandOutward({
     knownCharacterId,
     name: snapshot.name,
+    title: knownCharacterId ? nonEmpty(title) : null,
     aliases: [...(snapshot.aliases ?? [])],
     pronouns: snapshot.pronouns ?? null,
     age: snapshot.age ?? null,

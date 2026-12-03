@@ -28,7 +28,7 @@ export type FittingOutcome =
  * character cannot reach, and items that are not composites, are dropped;
  * each survivor is expanded to its leaves over the pool.
  */
-export function resolveWornBundles(pool: WearablePool, wornBundleIds: readonly string[]): WornBundle[] {
+function resolveWornBundles(pool: WearablePool, wornBundleIds: readonly string[]): WornBundle[] {
   const ids = Array.from(new Set(wornBundleIds));
   if (ids.length === 0) return [];
   const result = pool

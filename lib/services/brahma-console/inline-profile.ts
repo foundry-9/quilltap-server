@@ -24,7 +24,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getBrahmaConsoleSettings } from '@/lib/instance-settings'
-import { findToolEnabledProfile } from '@/lib/services/console-engine/tool-profile'
+import { findToolEnabledProfile, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 
@@ -42,7 +42,7 @@ async function findConfiguredProfile(
 ): Promise<ConnectionProfile | null> {
   const profile = await repos.connections.findById(profileId)
   if (profile && profile.userId === userId) {
-    if (profile.allowToolUse !== false) return profile
+    if (profileAllowsTools(profile)) return profile
     logger.warn('Inline Brahma connection profile has tool use switched off; falling through', {
       source,
       profileId,

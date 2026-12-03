@@ -35,6 +35,7 @@ import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities';
 import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
@@ -334,7 +335,7 @@ const handleSync: ActionHandler<IdParams> = async (req, { user, repos }, { id })
  * with its result": the body's schema, the 400 it answers when the body does
  * not fit, a verb phrase for logs and failures, and the op itself.
  */
-function fileOpAction<S extends z.ZodType, R extends object>(spec: {
+function fileOpAction<S extends z.ZodType, R extends object | null>(spec: {
   schema: S;
   invalid: string;
   label: string;
@@ -357,7 +358,7 @@ function fileOpAction<S extends z.ZodType, R extends object>(spec: {
       }
       logger.info('[Mount Points v1] File operation completed', {
         operation: spec.label,
-        ...result,
+        ...(result ?? {}),
         userId: user.id,
       });
       return successResponse(result);
@@ -423,12 +424,14 @@ const handleCopyFolder = fileOpAction({
  * `{ path }`: take a file out of its hard-link group. It keeps its content
  * and forks on its next write; a group left with one member dissolves.
  */
-const handleUnlinkFile: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
-  const body = await parseActionBody(req, filePathSchema, 'Unlink requires a non-empty path');
-  if (!body.ok) return body.response;
-  const result = await unlinkFileFromGroup(id, body.data.path);
-  return result ? successResponse(result) : notFound('File');
-};
+const handleUnlinkFile = fileOpAction({
+  schema: filePathSchema,
+  invalid: 'Unlink requires a non-empty path',
+  label: 'unlink file',
+  run: (id, body) => unlinkFileFromGroup(id, body.path),
+  missing: (result) => result === null,
+  missingLabel: 'File',
+});
 
 const handleWriteFile: ActionHandler<IdParams> = async (req, { user }, { id }) => {
   try {
@@ -493,6 +496,8 @@ function scopedWorkAction(
       const result = await run(mountPoint, body.data);
       return successResponse({ mountPointId: id, mountName: mountPoint.name, ...result });
     } catch (error) {
+      // A scope that is no store path (`../x`) is a refusal, answered as one.
+      if (error instanceof FileOpError) return fileOpFailure(error, verb.toLowerCase(), { mountPointId: id });
       logger.error(
         `[Mount Points v1] ${verb} failed`,
         { mountPointId: id },

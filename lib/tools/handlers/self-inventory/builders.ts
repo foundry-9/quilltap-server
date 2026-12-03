@@ -79,7 +79,7 @@ import { chatActivityAt } from '@/lib/chat/chat-activity';
 import { CHARACTER_VAULT_FILE_PATHS } from '@/lib/characters/vault/layout';
 import { CORE_VAULT_FILE_SUMMARIES } from '@/lib/services/character-field-semantics';
 import { composeOutwardIdentity } from '@/lib/characters/public-identity';
-import { buildOutwardCast, loadOutwardCast, ROOM_VIEWER, seatViewer, loadOutwardLedger } from '@/lib/characters/outward';
+import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
 
 async function buildVaultCharacterSection(
   character: Character,
@@ -543,7 +543,7 @@ async function resolveRespondingContext(
   // The room as the calling seat knows it (the outward door), from one read
   // of every seat's character.
   const real = await readSeatCharacters(chat);
-  const cast = buildOutwardCast(chat, seatViewer(respondingParticipant.id), real, { ledger: await loadOutwardLedger(chat.id) });
+  const cast = await loadOutwardCast(chat, seatViewer(respondingParticipant.id), { characters: real, charactersOnly: true });
   logger.debug('self_inventory: loaded the caller\'s cast', {
     context: 'self-inventory-handler',
     chatId: chat.id,
@@ -583,12 +583,8 @@ async function resolveRespondingContext(
         name: o.name,
         aliases: o.aliases.length > 0 ? o.aliases : undefined,
         pronouns: o.pronouns || undefined,
-        // The title is not an outward fact the door carries: it comes from
-        // the real character, and only for a seat the caller can place.
-        description:
-          (o.knownCharacterId === p.characterId ? real.get(p.characterId!)?.title : null) ||
-          o.description ||
-          undefined,
+        // The title only for a seat the caller can place (the door decides).
+        description: o.title || o.description || undefined,
         type: 'CHARACTER',
         status: p.status as OtherParticipantInfo['status'],
       });

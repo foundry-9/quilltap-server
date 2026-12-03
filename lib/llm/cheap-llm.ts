@@ -25,7 +25,8 @@ import {
 import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
 import { getResolvedCheapModel } from './cheap-model-resolver'
 import { LEGACY_CHEAPEST_MODEL_MAP } from './fallback-data'
-import { isLocalProvider, localProviderDefaultBaseUrl } from './local-providers'
+import { isLocalProvider } from './local-providers'
+import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import { resolveMaxTokens } from './model-context-data'
 
 /**
@@ -124,8 +125,9 @@ export function profileParams(
  * reroute, and the direct utility calls that pick a profile as-is) goes
  * through here.
  *
- * `localBaseUrlFallback` substitutes the provider's default address when a
- * local profile (see `lib/llm/local-providers.ts`) has no base URL of its own;
+ * `localBaseUrlFallback` substitutes the provider's default address (its
+ * plugin manifest's `baseUrlDefault`, via `getDefaultBaseUrl`) when a local
+ * profile (see `lib/llm/local-providers.ts`) has no base URL of its own;
  * non-local profiles always keep their own base URL (or none).
  */
 export function selectionFromProfile(
@@ -133,8 +135,17 @@ export function selectionFromProfile(
   options: { localBaseUrlFallback?: boolean } = {},
 ): CheapLLMSelection {
   const isLocal = isLocalProvider(profile.provider)
-  const baseUrl = profile.baseUrl
-    || (options.localBaseUrlFallback ? localProviderDefaultBaseUrl(profile.provider) : undefined)
+  const defaultBaseUrl = !profile.baseUrl && options.localBaseUrlFallback && isLocal
+    ? getDefaultBaseUrl(profile.provider)
+    : undefined
+  const baseUrl = profile.baseUrl || defaultBaseUrl
+  if (defaultBaseUrl) {
+    logger.debug('[CheapLLM] Local profile has no base URL; using the plugin default', {
+      profileId: profile.id,
+      provider: profile.provider,
+      baseUrl: defaultBaseUrl,
+    })
+  }
   return {
     provider: profile.provider,
     modelName: profile.modelName,

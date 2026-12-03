@@ -27,9 +27,13 @@ export const CHAT_AVATAR_TIMELINE_DDL: readonly string[] = [
     ON "chat_avatar_timeline" ("chatId", "characterId", "effectiveAt")`,
 ];
 
-/** The one INSERT. Positional: id, chatId, characterId, imageId, effectiveAt, source, createdAt. */
+export const CHAT_AVATAR_TIMELINE_COLUMNS = [
+  'id', 'chatId', 'characterId', 'imageId', 'effectiveAt', 'source', 'createdAt',
+] as const;
+
+/** The one INSERT, positional in {@link CHAT_AVATAR_TIMELINE_COLUMNS} order. */
 export const CHAT_AVATAR_TIMELINE_INSERT_SQL = `
   INSERT INTO "chat_avatar_timeline"
-    ("id", "chatId", "characterId", "imageId", "effectiveAt", "source", "createdAt")
-  VALUES (?, ?, ?, ?, ?, ?, ?)
+    (${CHAT_AVATAR_TIMELINE_COLUMNS.map((c) => `"${c}"`).join(', ')})
+  VALUES (${CHAT_AVATAR_TIMELINE_COLUMNS.map(() => '?').join(', ')})
 `;

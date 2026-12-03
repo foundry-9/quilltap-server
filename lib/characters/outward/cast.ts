@@ -20,12 +20,14 @@ import { logger } from '@/lib/logger'
 import type { Character } from '@/lib/schemas/character.types'
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
+import { findActiveUserParticipant } from '@/lib/chat/turn-manager/utils'
 import { getRepositories } from '@/lib/repositories/factory'
 import { outwardOf, type OutwardOfOptions, type OutwardSubject } from './outward-of'
 import { outwardOfDisguise } from './disguised'
 import type { DisguiseLedger, Wearing } from '@/lib/disguises/ledger'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { OutwardCharacter, OutwardViewer } from './types'
+import { ROOM_VIEWER } from './types'
 
 const CONTEXT = 'characters.outward.cast'
 
@@ -34,7 +36,7 @@ export interface OutwardSeat {
   participant: ChatParticipantBase
   outward: OutwardCharacter
   /**
-   * The wearing on the seat now, when the viewer knows who is under it (the
+   * The wearing on the seat (now, or at the cast's `at`), when the viewer knows who is under it (the
    * wearer, someone in on it, the operator). Absent for everyone else, and
    * for an undisguised seat.
    */
@@ -69,10 +71,45 @@ export interface OutwardCast {
   /** The names and aliases a seat answers to, for this viewer. */
   termsFor(participantId: string | null | undefined): string[]
   /**
-   * The operator's character as every other seat is told of it. With no
-   * `participantId`, the first user-controlled character seat.
+   * The operator's character as every other seat is told of it — the one
+   * source of `{{user}}` / `{{persona}}`. Which seat: see {@link UserBindingOptions}.
    */
-  userBinding(opts?: { participantId?: string | null }): UserBinding | null
+  userBinding(opts?: UserBindingOptions): UserBinding | null
+}
+
+/** The seat the human is speaking as: the "Speaking As" choice and the impersonated seats. */
+export interface SpeakingAs {
+  activeTypingParticipantId?: string | null
+  impersonatingParticipantIds?: readonly string[] | null
+}
+
+/**
+ * Which seat stands behind `{{user}}`. In order: `participantId` when named;
+ * with `speakingAs`, the seat the human is speaking as now
+ * ({@link speakingAsSeat}) — the responder's view of who it is talking to this
+ * turn; otherwise the first user-controlled character seat in participant
+ * order, a present one first — the same for every seat and every turn
+ * (identity stacks, Host announcements).
+ */
+export interface UserBindingOptions {
+  participantId?: string | null
+  speakingAs?: SpeakingAs
+}
+
+/**
+ * The seat the human is speaking as: the "Speaking As" seat when it is a
+ * present user-driven seat, else the first present user-controlled seat
+ * (`findActiveUserParticipant`). Pure.
+ */
+export function speakingAsSeat(
+  participants: ReadonlyArray<ChatParticipantBase> | null | undefined,
+  speakingAs: SpeakingAs,
+): ChatParticipantBase | null {
+  return findActiveUserParticipant(
+    [...(participants ?? [])],
+    speakingAs.activeTypingParticipantId,
+    speakingAs.impersonatingParticipantIds,
+  )
 }
 
 export interface BuildOutwardCastOptions extends OutwardOfOptions {
@@ -81,11 +118,24 @@ export interface BuildOutwardCastOptions extends OutwardOfOptions {
    * cannot read back (an arrival in the job child) hands it in memory.
    */
   ledger?: DisguiseLedger
+  /**
+   * The moment the room is seen at: each seat wears what it wore then, under
+   * the snapshot in force then (a line carries the face it was spoken under).
+   * Missing or unparsable reads as now. Who is in on a wearing is as it stands
+   * now: knowledge only grows.
+   */
+  at?: string | null
 }
 
 export interface LoadOutwardCastOptions extends BuildOutwardCastOptions {
   /** Characters the caller already holds (by character id); read for the rest. */
   characters?: ReadonlyMap<string, OutwardSubject> | Iterable<OutwardSubject>
+  /**
+   * Use exactly `characters` and read no others: a seat whose character is not
+   * among them is absent from the cast. For a caller that already holds every
+   * character it means to show (the workspace, the scene's own characters).
+   */
+  charactersOnly?: boolean
 }
 
 export type OutwardCastChat = Pick<ChatMetadataBase, 'id' | 'participants'>
@@ -122,16 +172,22 @@ export function buildOutwardCast(
   for (const participant of chat.participants ?? []) {
     if (participant.type !== 'CHARACTER' || !participant.characterId) continue
     const character = characters.get(participant.characterId)
-    const wearing = ledger.currentWearing(participant.id)
+    const wearing = ledger.wearingAt(participant.id, opts.at)
+    const snapshot = wearing ? ledger.snapshotAt(wearing, opts.at) : null
     const ownSeat = viewer.kind === 'seat' && viewer.participantId === participant.id
-    if (wearing && !ownSeat) {
+    if (wearing && snapshot && !ownSeat) {
       // A disguised seat. Everyone but the wearer meets the disguise; those in
       // on it (and the operator) know whose face it hides.
       const knows = ledger.knows(wearing, viewer)
       const controlledBy = participant.controlledBy === 'user' ? 'user' : 'llm'
       seats.set(participant.id, {
         participant,
-        outward: outwardOfDisguise(wearing.snapshot, knows ? participant.characterId : null, controlledBy),
+        outward: outwardOfDisguise(
+          snapshot,
+          knows ? participant.characterId : null,
+          controlledBy,
+          knows ? character?.title ?? null : null,
+        ),
         ...(knows ? { knownWearing: wearing } : {}),
       })
       if (knows && character) trueTerms.set(participant.id, [character.name, ...(character.aliases ?? [])])
@@ -144,7 +200,7 @@ export function buildOutwardCast(
       ...(wearing ? { knownWearing: wearing } : {}),
     })
     // The wearer answers to the worn name as well as their own.
-    if (wearing) trueTerms.set(participant.id, [wearing.snapshot.name, ...(wearing.snapshot.aliases ?? [])])
+    if (snapshot) trueTerms.set(participant.id, [snapshot.name, ...(snapshot.aliases ?? [])])
   }
   const ordered = [...seats.values()].sort((a, b) => byDisplayOrder(a.participant, b.participant))
 
@@ -164,14 +220,22 @@ export function buildOutwardCast(
       return [...new Set(terms.filter(t => t.trim().length > 0))]
     },
     userBinding: (bindOpts = {}) => {
-      // Without a seat named, the first user-controlled character seat in
-      // participant order — the rule every `{{user}}` resolver has used.
-      const chosen = bindOpts.participantId
-        ? seats.get(bindOpts.participantId)
+      // A seat named, or the seat the human is speaking as; otherwise the
+      // first present user-controlled character seat in participant order —
+      // a persona whose seat has left or stepped away does not keep `{{user}}`
+      // from the one in the room — else the first such seat at all.
+      const namedSeatId = bindOpts.participantId
+        ?? (bindOpts.speakingAs ? speakingAsSeat(chat.participants, bindOpts.speakingAs)?.id ?? null : undefined)
+      if (namedSeatId === null) return null
+      const userSeats = namedSeatId
+        ? []
         : (chat.participants ?? [])
             .filter(p => p.type === 'CHARACTER' && p.controlledBy === 'user' && p.characterId)
             .map(p => seats.get(p.id))
-            .find((s): s is OutwardSeat => !!s)
+            .filter((s): s is OutwardSeat => !!s)
+      const chosen = namedSeatId
+        ? seats.get(namedSeatId)
+        : userSeats.find(s => isParticipantPresent(s.participant.status)) ?? userSeats[0]
       if (!chosen?.participant.characterId) return null
       return {
         participantId: chosen.participant.id,
@@ -186,8 +250,10 @@ export function buildOutwardCast(
 /**
  * The room as one viewer meets it. Reads every seat's character — removed
  * seats included, since a removed seat can still be named — in one batch,
- * seeded with any the caller holds. Never throws: a character that cannot be
- * read costs that seat its place in the cast.
+ * seeded with any the caller holds (or only those, with `charactersOnly`), and
+ * the chat's disguise ledger unless one is handed in; the cast carries the
+ * ledger it was built on (`cast.ledger`). Never throws: a character that
+ * cannot be read costs that seat its place in the cast.
  */
 export async function loadOutwardCast(
   chat: OutwardCastChat,
@@ -195,7 +261,7 @@ export async function loadOutwardCast(
   opts: LoadOutwardCastOptions = {},
 ): Promise<OutwardCast> {
   const characters = asMap(opts.characters)
-  const wanted = [
+  const wanted = opts.charactersOnly ? [] : [
     ...new Set(
       (chat.participants ?? [])
         .map(p => p.characterId)
@@ -221,7 +287,38 @@ export async function loadOutwardCast(
     viewer: viewer.kind,
     seats: chat.participants?.length ?? 0,
     characters: characters.size,
+    charactersOnly: opts.charactersOnly === true,
     disguised: ledger.currentWearings().length,
+    at: opts.at ?? null,
   })
   return buildOutwardCast(chat, viewer, characters, { ...opts, ledger })
+}
+
+/**
+ * The `{{user}}` / `{{persona}}` binding read fresh: the room's cast and
+ * {@link OutwardCast.userBinding}. Every server-side `{{user}}` resolver comes
+ * here. Never throws: null when the chat has no seat to bind or the read fails.
+ */
+export async function loadUserBinding(
+  chat: OutwardCastChat,
+  opts: UserBindingOptions & LoadOutwardCastOptions = {},
+): Promise<UserBinding | null> {
+  if (!chat.participants?.length) return null
+  try {
+    const binding = (await loadOutwardCast(chat, ROOM_VIEWER, opts)).userBinding(opts)
+    logger.debug('Resolved the {{user}} binding', {
+      context: CONTEXT,
+      chatId: chat.id,
+      participantId: binding?.participantId ?? null,
+      speakingAs: !!opts.speakingAs,
+    })
+    return binding
+  } catch (error) {
+    logger.warn('Could not resolve the {{user}} binding; leaving it unbound', {
+      context: CONTEXT,
+      chatId: chat.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return null
+  }
 }

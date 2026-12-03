@@ -37,6 +37,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { transcodeToWebP } from '@/lib/mount-index/blob-transcode';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { resolveOwnerStore } from '@/lib/mount-index/reach';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
@@ -54,6 +55,12 @@ const HISTORY_FOLDER = 'images/history';
  * Look up the database-backed character vault for the given character, if any.
  * Returns null when the character has no vault, when the vault row points at a
  * filesystem/obsidian mount, or when the vault row is missing.
+ *
+ * The vault is the owner's store, so it is found by the one owner → store
+ * resolver, `resolveOwnerStore` (archived characters allowed: their vaults
+ * still read). Its reads are raw, so a character whose vault overlay is broken
+ * still finds a sound vault. The bridge has no caller identity of its own (one
+ * user per instance), so the owner check is the character row's own user.
  */
 export async function getCharacterVaultStore(
   characterId: string | null | undefined
@@ -62,13 +69,26 @@ export async function getCharacterVaultStore(
 
   try {
     const repos = getRepositories();
-    const character = await repos.characters.findById(characterId);
-    if (!character?.characterDocumentMountPointId) return null;
+    const row = await repos.characters.findByIdRaw(characterId);
+    if (!row) return null;
+    const owned = await resolveOwnerStore('character', characterId, repos, row.userId, {
+      archived: 'allow',
+      context: 'character-vault-bridge',
+    });
+    if (!owned) return null;
 
-    const mp = await repos.docMountPoints.findById(character.characterDocumentMountPointId);
+    const mp = await repos.docMountPoints.findById(owned.mountPointId);
     if (!mp) return null;
-    if (mp.mountType !== 'database') return null;
-    if (mp.storeType !== 'character') return null;
+    if (mp.mountType !== 'database' || mp.storeType !== 'character') {
+      logger.debug('Character store is not a database-backed vault', {
+        context: 'file-storage.character-vault-bridge',
+        characterId,
+        mountPointId: mp.id,
+        mountType: mp.mountType,
+        storeType: mp.storeType,
+      });
+      return null;
+    }
 
     return { mountPointId: mp.id, mountPointName: mp.name };
   } catch (error) {

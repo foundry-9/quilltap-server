@@ -42,8 +42,7 @@ import {
 } from '@/lib/services/agent-loop/one-shot-loop'
 import { newWardrobeTurnContainers } from '@/lib/wardrobe/turn-containers'
 import { BRAHMA_SQL_PROMPT } from '@/lib/brahma-console/brahma-sql-prompt'
-import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
-import { profileUsesNativeWebSearch } from '@/lib/llm/native-web-search'
+import { resolveProfileWebReach } from '@/lib/tools/web-capabilities'
 import type { WardrobeLocation } from '@/lib/wardrobe/location'
 import { buildWardrobeDesignBrief } from '@/lib/wardrobe/instruction-design/brief'
 import {
@@ -93,18 +92,17 @@ export async function resolveWardrobeDesignReach(
   profile: Pick<ConnectionProfile, 'allowWebSearch' | 'useNativeWebSearch' | 'provider' | 'baseUrl'>,
   asked: { searchStores: boolean; searchWeb: boolean },
 ): Promise<WardrobeDesignReach> {
-  const capabilities = asked.searchWeb
-    ? await resolveWebCapabilities(repos, userId)
-    : { webSearchConfigured: false, curlConfigured: false }
-  const webSearch = asked.searchWeb && !!profile.allowWebSearch && capabilities.webSearchConfigured
-  const webFetch = asked.searchWeb && capabilities.curlConfigured
-  const nativeWebSearch = asked.searchWeb && (await profileUsesNativeWebSearch(profile))
+  if (!asked.searchWeb) {
+    logger.debug('Wardrobe design: the web was not asked for', { searchStores: asked.searchStores })
+    return { stores: asked.searchStores, webSearch: false, webFetch: false, nativeWebSearch: false, webWantedButUnavailable: false }
+  }
+  const web = await resolveProfileWebReach(repos, userId, profile)
   return {
     stores: asked.searchStores,
-    webSearch,
-    webFetch,
-    nativeWebSearch,
-    webWantedButUnavailable: asked.searchWeb && !webSearch && !webFetch && !nativeWebSearch,
+    webSearch: web.searchTool,
+    webFetch: web.webFetch,
+    nativeWebSearch: web.nativeSearch,
+    webWantedButUnavailable: !web.searchTool && !web.webFetch && !web.nativeSearch,
   }
 }
 

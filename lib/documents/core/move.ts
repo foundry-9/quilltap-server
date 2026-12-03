@@ -35,7 +35,8 @@ function isCaseOnlyRename(from: string, to: string): boolean {
 /**
  * Move a document from one resolved path to another in the same store. A
  * database store moves the link row (`moveDatabaseDocument`); a filesystem
- * path is renamed on disk and then refreshed ({@link afterDocumentWrite}).
+ * path is renamed on disk, its link re-pointed (`updateLinkLocation`), and
+ * then refreshed ({@link afterDocumentWrite}).
  * Never overwrites: the source must be a file ({@link statDocument}), and the
  * destination must be held by nothing — a document, a folder or an uploaded
  * blob ({@link pathTaken}). `DatabaseStoreError` UNSUPPORTED (a target
@@ -79,8 +80,28 @@ export async function renameDocument(
     logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
     return { ok: false, reason: 'destination-taken' };
   }
+  // A file in a folder-backed store keeps its index entry: its link is found
+  // before the disk move and re-pointed after it (`updateLinkLocation`, on
+  // `moveLink`), so its chunks, embeddings, caption and hard-link group move
+  // with it. Indexed afresh, the new path was a new file and the old one stayed
+  // in search until the watcher saw it go.
+  const link = from.mountPointId
+    ? await getRepositories().docMountFileLinks.findByMountPointAndPath(from.mountPointId, from.relativePath)
+    : null;
   await moveResolvedFile(from, to);
-  logger.debug('renameDocument: moved file', { from: from.relativePath, to: to.relativePath });
+  if (link && from.mountPointId) {
+    const { updateLinkLocation } = await import('@/lib/mount-index/file-ops');
+    await updateLinkLocation({
+      linkId: link.id,
+      destMountPointId: to.mountPointId ?? from.mountPointId,
+      destRelativePath: to.relativePath,
+    });
+  }
+  logger.debug('renameDocument: moved file', {
+    from: from.relativePath,
+    to: to.relativePath,
+    linkMoved: !!link,
+  });
   afterDocumentWrite(to);
   return { ok: true };
 }
