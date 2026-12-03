@@ -14,6 +14,7 @@
 import {
   autoConfigureProfile,
   deriveModelClass,
+  practicalMaxTokens,
   profileUpdateFromAutoConfigure,
   type AutoConfigureResult,
 } from '@/lib/services/auto-configure.service'
@@ -642,8 +643,35 @@ describe('autoConfigureProfile', () => {
       mockParseLLMJson.mockReturnValue({ ...VALID_LLM_RESPONSE, maxContext: 8000, maxTokens: 32000 })
 
       const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
-      expect(result.maxTokens).toBe(8000)
+      // Capped to the window, then lowered: a limit that is the whole window leaves no room for a prompt.
+      expect(result.maxTokens).toBe(4000)
     })
+
+    it('should lower an output limit that is nearly the whole window, and say so', async () => {
+      mockLookupModelFacts.mockResolvedValue({
+        ...facts,
+        maxContext: 262_144,
+        maxTokens: 262_134,
+      })
+
+      const result = await autoConfigureProfile(TARGET, TEST_USER_ID)
+
+      expect(result.maxContext).toBe(262_144)
+      expect(result.maxTokens).toBe(131_072)
+      expect(result.fieldSources.maxTokens.kind).toBe('derived')
+      expect(result.fieldSources.maxTokens.label).toContain('262,134')
+      // The class still follows the model's stated limits.
+      expect(result.modelClass).toBe(deriveModelClass(262_144, 262_134))
+    })
+  })
+})
+
+describe('practicalMaxTokens', () => {
+  it('should leave an ordinary limit alone and halve one above 90% of the window', () => {
+    expect(practicalMaxTokens(200_000, 128_000)).toBe(128_000)
+    expect(practicalMaxTokens(100_000, 90_000)).toBe(90_000)
+    expect(practicalMaxTokens(100_000, 90_001)).toBe(50_000)
+    expect(practicalMaxTokens(262_144, 262_134)).toBe(131_072)
   })
 })
 

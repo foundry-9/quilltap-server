@@ -18,6 +18,14 @@
  * once per process and kept for the session; a catalog that could not be read
  * is retried after {@link FAILED_LOOKUP_RETRY_MS}, never on every call.
  *
+ * **Room in the context window.** Some routes (NanoGPT's among them) answer 400
+ * when the input plus `max_tokens` would pass the model's context window, and
+ * some catalogs give an output limit a few tokens short of the whole window
+ * (262,134 of 262,144), so a profile set to that limit could never send
+ * anything. When the live catalog states the window, the request is also
+ * capped to what is left after the estimated input and a margin
+ * ({@link roomForOutput}).
+ *
  * Applied in one place: {@link withOutputCeiling} wraps every text provider the
  * registry creates, so `sendMessage` and `streamMessage` never send more than
  * the ceiling, whichever caller built the request.
@@ -30,12 +38,26 @@ import type { LLMParams, TextProvider } from '@quilltap/plugin-types'
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { getPluginsByCapability } from '@/lib/plugins/registry'
+import { countToolSchemaTokens, estimateTokens } from '@/lib/tokens/token-counter'
 
 /** How long a failed catalog read is remembered before trying again. */
 export const FAILED_LOOKUP_RETRY_MS = 10 * 60 * 1000
 
+/** Smallest margin left between the estimated input and the window. */
+export const CONTEXT_MARGIN_MIN_TOKENS = 1024
+/** Margin as a share of the estimated input, when that is larger. */
+export const CONTEXT_MARGIN_INPUT_SHARE = 0.1
+/** The cap never goes below this: a request that large fails on its input anyway. */
+export const MIN_OUTPUT_ROOM_TOKENS = 1024
+/** Flat allowance for one attachment, which the text estimate cannot see. */
+const ATTACHMENT_TOKEN_ALLOWANCE = 2000
+/** Per-message framing (role markers and separators). */
+const MESSAGE_OVERHEAD_TOKENS = 6
+
 interface CeilingEntry {
   ceiling: number | null
+  /** The model's context window on this route, when the live catalog states it. */
+  contextWindow: number | null
   /** Set when the catalog could not be read; the entry is retried after this. */
   retryAfter?: number
 }
@@ -47,7 +69,7 @@ const ceilingCache = processSingleton(
 
 const inFlight = processSingleton(
   'llm.outputCeilingInFlight',
-  () => new Map<string, Promise<number | null>>()
+  () => new Map<string, Promise<CeilingEntry>>()
 )
 
 /** Forget every learned ceiling (tests, and after a plugin reload). */
@@ -91,15 +113,80 @@ async function lookUp(
   try {
     const { lookupLiveModelEntry } = await import('./model-catalog')
     const entry = await lookupLiveModelEntry({ provider, modelName: model, apiKey, baseUrl })
-    return { ceiling: lowest(declared, entry?.maxOutputTokens) }
+    return {
+      ceiling: lowest(declared, entry?.maxOutputTokens),
+      contextWindow: lowest(entry?.contextWindow),
+    }
   } catch (error) {
     logger.debug('[OutputCeiling] Live catalog unavailable; using the declared ceiling for now', {
       provider,
       model,
       error: error instanceof Error ? error.message : String(error),
     })
-    return { ceiling: declared, retryAfter: Date.now() + FAILED_LOOKUP_RETRY_MS }
+    return { ceiling: declared, contextWindow: null, retryAfter: Date.now() + FAILED_LOOKUP_RETRY_MS }
   }
+}
+
+/** The learned limits for a route, resolved once per session. */
+async function resolveLimits(
+  provider: string,
+  model: string,
+  apiKey: string,
+  baseUrl?: string,
+): Promise<CeilingEntry> {
+  const key = keyFor(provider, model, apiKey, baseUrl)
+  const cached = ceilingCache.get(key)
+  // An entry without `contextWindow` was cached by an older build of this
+  // module in the same process (dev hot reload); look it up again.
+  if (
+    cached
+    && cached.contextWindow !== undefined
+    && (cached.retryAfter === undefined || Date.now() < cached.retryAfter)
+  ) {
+    return cached
+  }
+
+  const pending = inFlight.get(key)
+  if (pending) return pending
+
+  const lookup = lookUp(provider, model, apiKey, baseUrl)
+    .then((entry) => {
+      ceilingCache.set(key, entry)
+      logger.debug('[OutputCeiling] Learned output ceiling', {
+        provider,
+        model,
+        ceiling: entry.ceiling,
+        contextWindow: entry.contextWindow,
+        provisional: entry.retryAfter !== undefined,
+      })
+      return entry
+    })
+    .finally(() => inFlight.delete(key))
+  inFlight.set(key, lookup)
+  return lookup
+}
+
+/** A rough count of the tokens a request's input occupies. */
+export function estimateInputTokens(params: LLMParams): number {
+  let total = countToolSchemaTokens(params.tools)
+  for (const message of params.messages ?? []) {
+    total += MESSAGE_OVERHEAD_TOKENS + estimateTokens(typeof message.content === 'string' ? message.content : '')
+    if (message.reasoningContent) total += estimateTokens(message.reasoningContent)
+    if (message.toolCalls?.length) total += estimateTokens(JSON.stringify(message.toolCalls))
+    total += (message.attachments?.length ?? 0) * ATTACHMENT_TOKEN_ALLOWANCE
+  }
+  return total
+}
+
+/**
+ * The output tokens a context window has room for after this request's
+ * input: the window less the estimated input and a margin for what the
+ * estimate misses. Never below {@link MIN_OUTPUT_ROOM_TOKENS}.
+ */
+export function roomForOutput(contextWindow: number, params: LLMParams): number {
+  const input = estimateInputTokens(params)
+  const margin = Math.max(CONTEXT_MARGIN_MIN_TOKENS, Math.ceil(input * CONTEXT_MARGIN_INPUT_SHARE))
+  return Math.max(MIN_OUTPUT_ROOM_TOKENS, contextWindow - input - margin)
 }
 
 /**
@@ -113,32 +200,13 @@ export async function resolveOutputCeiling(
   apiKey: string,
   baseUrl?: string,
 ): Promise<number | null> {
-  const key = keyFor(provider, model, apiKey, baseUrl)
-  const cached = ceilingCache.get(key)
-  if (cached && (cached.retryAfter === undefined || Date.now() < cached.retryAfter)) {
-    return cached.ceiling
-  }
-
-  const pending = inFlight.get(key)
-  if (pending) return pending
-
-  const lookup = lookUp(provider, model, apiKey, baseUrl)
-    .then((entry) => {
-      ceilingCache.set(key, entry)
-      logger.debug('[OutputCeiling] Learned output ceiling', {
-        provider,
-        model,
-        ceiling: entry.ceiling,
-        provisional: entry.retryAfter !== undefined,
-      })
-      return entry.ceiling
-    })
-    .finally(() => inFlight.delete(key))
-  inFlight.set(key, lookup)
-  return lookup
+  return (await resolveLimits(provider, model, apiKey, baseUrl)).ceiling
 }
 
-/** `params` with `maxTokens` lowered to the ceiling, when it is above it. */
+/**
+ * `params` with `maxTokens` lowered to the ceiling, and to the room the
+ * context window has left, when it is above either.
+ */
 export async function clampToOutputCeiling(
   provider: string,
   baseUrl: string | undefined,
@@ -146,15 +214,31 @@ export async function clampToOutputCeiling(
   apiKey: string,
 ): Promise<LLMParams> {
   if (typeof params.maxTokens !== 'number') return params
-  const ceiling = await resolveOutputCeiling(provider, params.model, apiKey, baseUrl)
-  if (ceiling === null || params.maxTokens <= ceiling) return params
-  logger.info('[OutputCeiling] Lowered max tokens to the provider ceiling', {
-    provider,
-    model: params.model,
-    requested: params.maxTokens,
-    ceiling,
-  })
-  return { ...params, maxTokens: ceiling }
+  const { ceiling, contextWindow } = await resolveLimits(provider, params.model, apiKey, baseUrl)
+  let maxTokens = params.maxTokens
+  if (ceiling !== null && maxTokens > ceiling) {
+    logger.info('[OutputCeiling] Lowered max tokens to the provider ceiling', {
+      provider,
+      model: params.model,
+      requested: maxTokens,
+      ceiling,
+    })
+    maxTokens = ceiling
+  }
+  if (contextWindow !== null) {
+    const room = roomForOutput(contextWindow, params)
+    if (maxTokens > room) {
+      logger.info('[OutputCeiling] Lowered max tokens to the room left in the context window', {
+        provider,
+        model: params.model,
+        requested: maxTokens,
+        contextWindow,
+        room,
+      })
+      maxTokens = room
+    }
+  }
+  return maxTokens === params.maxTokens ? params : { ...params, maxTokens }
 }
 
 /**

@@ -22,7 +22,11 @@ import {
   clearOutputCeilingCache,
   resolveOutputCeiling,
   withOutputCeiling,
+  roomForOutput,
+  estimateInputTokens,
   FAILED_LOOKUP_RETRY_MS,
+  CONTEXT_MARGIN_MIN_TOKENS,
+  MIN_OUTPUT_ROOM_TOKENS,
 } from '@/lib/llm/output-ceiling';
 import type { LLMParams, TextProvider } from '@quilltap/plugin-types';
 
@@ -114,6 +118,42 @@ describe('withOutputCeiling', () => {
 
     expect(chunks).toEqual([{ content: 'a' }]);
     expect(streamMessage.mock.calls[0][0].maxTokens).toBe(131072);
+  });
+
+  it('leaves room in the context window for the input', async () => {
+    // NanoGPT lists an output limit ten tokens short of the whole window.
+    mockLookupLiveModelEntry.mockResolvedValue({
+      id: 'abliterated-model', name: 'x', contextWindow: 262144, maxOutputTokens: 262134,
+    });
+    const { provider, sendMessage } = fakeProvider();
+    const wrapped = withOutputCeiling('NANOGPT', undefined, provider);
+
+    await wrapped.sendMessage(params(262134), 'key');
+    await wrapped.sendMessage(params(4000), 'key');
+
+    const [first, second] = sendMessage.mock.calls.map(([p]) => p.maxTokens as number);
+    expect(first).toBe(roomForOutput(262144, params(262134)));
+    expect(first).toBeLessThanOrEqual(262144 - CONTEXT_MARGIN_MIN_TOKENS);
+    expect(second).toBe(4000);
+  });
+
+  it('counts messages, tools and attachments as input, and keeps a floor', () => {
+    const big = {
+      model: 'm',
+      messages: [{ role: 'user', content: 'x'.repeat(40000), attachments: [{}] }],
+      tools: [{ type: 'function', function: { name: 't', description: 'y'.repeat(4000) } }],
+    } as unknown as LLMParams;
+    const input = estimateInputTokens(big);
+    expect(input).toBeGreaterThan(estimateInputTokens({ model: 'm', messages: big.messages } as LLMParams));
+    expect(roomForOutput(100000, big)).toBe(100000 - input - Math.ceil(input * 0.1));
+    expect(roomForOutput(2000, big)).toBe(MIN_OUTPUT_ROOM_TOKENS);
+  });
+
+  it('does not cap to a window the catalog does not state', async () => {
+    mockLookupLiveModelEntry.mockResolvedValue({ id: 'm', name: 'm', maxOutputTokens: 500000 });
+    const { provider, sendMessage } = fakeProvider();
+    await withOutputCeiling('NANOGPT', undefined, provider).sendMessage(params(400000), 'key');
+    expect(sendMessage.mock.calls[0][0].maxTokens).toBe(400000);
   });
 
   it('passes every other member through', async () => {

@@ -111,6 +111,8 @@ It checks sources in order of reliability and uses the first one that knows:
 
 When it finishes, the form lists each figure with where it came from, such as "NanoGPT's model catalog" or "estimated from web search and model knowledge", so you can tell a looked-up fact from a guess.
 
+Some catalogs list a maximum output that is nearly the whole context window, which would leave no room for your prompt. When the listed figure is above 90% of the window, Auto-Configure sets **Max Tokens** to half the window and shows the listed figure beside it. You can change it afterward.
+
 Two settings change only on good evidence:
 
 - **Supports image attachments (vision input)** is ticked only when a catalog says the model accepts images. Otherwise your choice stands.
@@ -132,7 +134,7 @@ Some providers no longer accept Temperature or Top P (Anthropic's current models
 
 Other numeric provider options behave the same way: an empty box means the model's own default applies, and the default is shown in grey inside the box.
 
-Quilltap never sends a Max Tokens higher than the model allows. It learns each model's real ceiling from the provider once per session. Your figure stays as you wrote it, but the request is capped.
+Quilltap never sends a Max Tokens higher than the model allows. It learns each model's real ceiling from the provider once per session. Your figure stays as you wrote it, but the request is capped. When the provider reports the model's context window, the request is also capped to the room left after your prompt, so a Max Tokens close to the whole window still works.
 
 Max Tokens and Top P are sent on every kind of reply, including the first reply to a message and regenerated ones. If a profile has a Max Tokens far above what you want to spend, lower it.
 

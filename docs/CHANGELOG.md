@@ -30,6 +30,12 @@
 - The disabled "N/A" talkativeness slider on your own seat is gone. The remove and speak-as buttons now have accessible names.
 - CSS: `qt-participant-avatar-tools` / `qt-participant-avatar-tool-button` are replaced by `qt-participant-card-tools` / `qt-participant-card-tool-button`; new `qt-participant-card-settings`, `qt-participant-card-talk`, `qt-participant-card-talk-value`, `qt-participant-card-turn` and `qt-participant-card-icon-button`.
 
+#### Max Tokens and the context window
+
+- **Fix: a Max Tokens close to the model's whole context window no longer fails every request.** NanoGPT's catalog lists some models with an output limit a few tokens short of the window (262,134 of 262,144 for `abliteration-ai/abliterated-model`). Auto-Configure wrote that figure to the profile, and NanoGPT then answered 400 ("Your prompt exceeds the model's context length") to any prompt over ten tokens, the Test Message included.
+- `lib/llm/output-ceiling.ts` now also learns the model's context window from the provider's live catalog and caps `maxTokens` to the room left after the estimated input (messages, tool schemas, a flat allowance per attachment) and a margin of 1,024 tokens or 10% of the input, whichever is larger. The cap never goes below 1,024. New exports `estimateInputTokens` and `roomForOutput`. A route whose catalog states no window is unchanged.
+- Auto-Configure no longer writes such a limit as Max Tokens. An output limit above 90% of the context window is lowered to half the window (`practicalMaxTokens` in `lib/services/auto-configure.service.ts`), and the result names the stated limit beside the figure. The model class still follows the stated limits.
+
 #### Native web search outside the Salon
 
 **Use provider native web search** on a connection profile only took effect in Salon chats. It now also applies in the Brahma Console (conversations and one-shot questions), the Scenario Builder for a real place, and the wardrobe's Import from Instructions when the web is asked for.

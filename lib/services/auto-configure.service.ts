@@ -107,6 +107,23 @@ const ESTIMATED: ModelFactSource = { kind: 'estimated', label: 'estimated from w
 const DEFAULTED: ModelFactSource = { kind: 'default', label: 'default (nothing better was available)' }
 const DERIVED: ModelFactSource = { kind: 'derived', label: 'derived from the context and output limits' }
 
+/** An output limit above this share of the context window leaves no room for a prompt. */
+export const NEAR_WINDOW_OUTPUT_SHARE = 0.9
+/** The share of the window such a limit is lowered to. */
+export const LOWERED_OUTPUT_SHARE = 0.5
+
+/**
+ * The Max Tokens to write for a model's limits. A catalog can give an output
+ * limit that is nearly the whole context window (262,134 of 262,144); sent as
+ * `max_tokens`, that leaves no room for the prompt on a route that counts
+ * input and output against one window. Such a limit is lowered to half the
+ * window; any other limit is returned as it is.
+ */
+export function practicalMaxTokens(maxContext: number, maxTokens: number): number {
+  if (maxTokens <= maxContext * NEAR_WINDOW_OUTPUT_SHARE) return maxTokens
+  return Math.max(1, Math.floor(maxContext * LOWERED_OUTPUT_SHARE))
+}
+
 /**
  * The model class whose limits fit: the smallest tier holding both the
  * context window and the output limit, rounding up; the largest tier when
@@ -580,13 +597,29 @@ export async function autoConfigureProfile(
   }
 
   const maxContext = pick('maxContext', facts.maxContext, estimate?.maxContext, 4096)
-  let maxTokens = pick('maxTokens', facts.maxTokens, estimate?.maxTokens, 4096)
-  if (maxTokens > maxContext) maxTokens = maxContext
+  // The class follows the model's stated limits; the profile's Max Tokens is
+  // lowered when the stated limit is nearly the whole window.
+  const statedMaxTokens = Math.min(pick('maxTokens', facts.maxTokens, estimate?.maxTokens, 4096), maxContext)
+  const maxTokens = practicalMaxTokens(maxContext, statedMaxTokens)
+  if (maxTokens !== statedMaxTokens) {
+    const stated = fieldSources.maxTokens
+    fieldSources.maxTokens = {
+      kind: 'derived',
+      label: `half the context window; the stated limit of ${statedMaxTokens.toLocaleString('en-US')} (${stated.label}) leaves no room for a prompt`,
+    }
+    logger.debug('[Auto-Configure] Lowered an output limit that was nearly the whole context window', {
+      provider,
+      modelName,
+      maxContext,
+      statedMaxTokens,
+      maxTokens,
+    })
+  }
   const temperature = pick('temperature', undefined, estimate?.temperature, 0.7)
   const topP = pick('topP', undefined, estimate?.topP, 1)
   const isDangerousCompatible = pick('isDangerousCompatible', undefined, estimate?.isDangerousCompatible, false)
 
-  const modelClass = deriveModelClass(maxContext, maxTokens)
+  const modelClass = deriveModelClass(maxContext, statedMaxTokens)
   fieldSources.modelClass = DERIVED
 
   const supportsTools = facts.supportsTools ?? null
