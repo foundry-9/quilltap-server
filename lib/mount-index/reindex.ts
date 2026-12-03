@@ -11,10 +11,10 @@
 
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkDocument } from './chunker';
+import { resolveFsAbsolute } from './file-ops';
 import { withIndexPathLock } from './index-path-lock';
 import { normaliseRelativePath } from './path-utils';
 import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
@@ -92,7 +92,10 @@ async function readSourceBytes(
   // a row's `source` is shared by every store that links the same bytes, and
   // a converted store's rows can still say `filesystem`.
   if (mountPoint.mountType !== 'database') {
-    return fs.readFile(resolveInsideSync(mountPoint.basePath, link.relativePath));
+    // The store's own door to its folder (`resolveFsAbsolute`), as the file
+    // operations use: the path comes from an index row, and what is at it on
+    // disk now need not be what was indexed.
+    return fs.readFile(resolveFsAbsolute(mountPoint, link.relativePath));
   }
   // Database-backed: bytes live in doc_mount_blobs or doc_mount_documents.
   const repos = getRepositories();

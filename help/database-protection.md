@@ -94,6 +94,7 @@ Things to know:
 
 - A warning appears about one minute before the lock. Move the mouse or press a key to stay unlocked.
 - If a model is streaming a reply when the lock falls, that reply is interrupted.
+- Background tasks stop while Quilltap is locked. A task that is running when the lock falls gets a few seconds to finish. If it does not, it goes back in the queue and is tried again after you unlock. Because of this, locking can take a few seconds.
 - Activity is checked once a minute, so the lock may land up to a minute later than the number you chose.
 
 ## Three databases

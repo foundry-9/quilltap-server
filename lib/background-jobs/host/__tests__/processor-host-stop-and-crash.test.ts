@@ -14,6 +14,13 @@
  * respawned five seconds on and spent the crash budget, until five presses
  * left `childCrashed` set. It now drains the child the way shutdown does,
  * abandons what did not finish, and stays stopped until started again.
+ *
+ * A suspension (locking the instance): the child has its own handles on the
+ * databases and its own copy of the key, and locking used to leave it running.
+ * `suspendProcessor` stops it, waits for this process to finish applying its
+ * results, and holds it stopped until `resumeProcessor` — a plain stop would
+ * be undone by the next enqueue or poll, which could land before the key had
+ * left memory.
  */
 
 import { EventEmitter } from 'events';
@@ -21,11 +28,14 @@ import {
   CHILD_DRAIN_TIMEOUT_MS,
   ensureProcessorRunning,
   getProcessorStatus,
+  resumeProcessor,
   stopProcessor,
+  suspendProcessor,
 } from '../processor-host';
 import {
   abandonInFlightJobs,
   getInFlightJobIds,
+  settlePostCommitWork,
   startDispatcher,
   stopDispatcher,
 } from '../job-dispatcher';
@@ -79,6 +89,8 @@ function childGoesAway(child: FakeChild, code: number | null, signal: string | n
 }
 
 const RESTART_BACKOFF_MS = 5_000;
+/** How long a stop waits for a child it had to kill to close. */
+const CHILD_KILL_GRACE_MS = 1_000;
 
 describe('processor host: a child that goes away', () => {
   const savedPepper = process.env.ENCRYPTION_MASTER_PEPPER;
@@ -242,6 +254,108 @@ describe('processor host: a child that goes away', () => {
     it('resolves at once with no child', async () => {
       await expect(stopProcessor()).resolves.toBeUndefined();
       expect(stopDispatcher).toHaveBeenCalled();
+    });
+
+    it('kills outright a child that outlives SIGTERM, so "stopped" means the child has gone', async () => {
+      ensureProcessorRunning();
+      const child = children[0];
+      child.kill.mockImplementation((signal?: string) => {
+        child.killed = true;
+        // SIGTERM is the child's to answer; this one does not.
+        if (signal === 'SIGKILL') childGoesAway(child, null, 'SIGKILL');
+        return true;
+      });
+
+      const stopped = stopProcessor();
+      await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS);
+      expect(child.kill).toHaveBeenCalledTimes(1);
+      expect(abandonInFlightJobs).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(CHILD_KILL_GRACE_MS);
+      await stopped;
+
+      expect(child.kill.mock.calls.map(call => call[0])).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+      expect(getProcessorStatus().running).toBe(false);
+    });
+  });
+
+  describe('a suspension for a lock', () => {
+    it('stops the child and waits for this process to finish with its results', async () => {
+      ensureProcessorRunning();
+      const child = children[0];
+
+      const suspended = suspendProcessor();
+      expect(stopDispatcher).toHaveBeenCalled();
+      expect(child.send).toHaveBeenCalledWith({ type: 'shutdown' });
+      expect(settlePostCommitWork).not.toHaveBeenCalled();
+
+      childGoesAway(child, 0);
+      await suspended;
+
+      expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+      // The applies and their post-commit hooks need the databases, which the
+      // caller closes next.
+      expect(settlePostCommitWork).toHaveBeenCalledTimes(1);
+      expect(getProcessorStatus().running).toBe(false);
+    });
+
+    it('holds: nothing that wakes the processor forks a child until it is resumed', async () => {
+      ensureProcessorRunning();
+      const suspended = suspendProcessor();
+      childGoesAway(children[0], 0);
+      await suspended;
+
+      // An enqueue, a poll of the Tasks Queue, a crash timer: all come here.
+      ensureProcessorRunning();
+      ensureProcessorRunning();
+      await jest.advanceTimersByTimeAsync(RESTART_BACKOFF_MS * 2);
+
+      expect(mockFork).toHaveBeenCalledTimes(1);
+      expect(getProcessorStatus().running).toBe(false);
+    });
+
+    it('a start asked for while it drains does not happen once the drain is over', async () => {
+      // A plain stop honours such a start. Here the key is about to leave
+      // memory, and the child it forked would have kept a copy.
+      ensureProcessorRunning();
+      const suspended = suspendProcessor();
+
+      ensureProcessorRunning();
+      childGoesAway(children[0], 0);
+      await suspended;
+      await Promise.resolve();
+
+      expect(mockFork).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds with no child running, too', async () => {
+      await suspendProcessor();
+
+      ensureProcessorRunning();
+
+      expect(mockFork).not.toHaveBeenCalled();
+    });
+
+    it('starts again when resumed', async () => {
+      ensureProcessorRunning();
+      const suspended = suspendProcessor();
+      childGoesAway(children[0], 0);
+      await suspended;
+
+      resumeProcessor();
+
+      expect(mockFork).toHaveBeenCalledTimes(2);
+      expect(startDispatcher).toHaveBeenCalledTimes(2);
+      expect(getProcessorStatus().running).toBe(true);
+    });
+
+    it('a resume with nothing suspended starts nothing', () => {
+      // A start that began locked: start-up itself starts the processor, at
+      // its own point in the sequence.
+      resumeProcessor();
+
+      expect(mockFork).not.toHaveBeenCalled();
     });
   });
 });

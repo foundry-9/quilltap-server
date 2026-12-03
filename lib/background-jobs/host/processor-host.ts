@@ -86,6 +86,11 @@ interface HostState {
   stoppedChild?: ChildProcess | null;
   /** The deliberate stop in progress, if any. */
   stopping?: Promise<void> | null;
+  /**
+   * The processor is held stopped for a lock (`suspendProcessor`): unlike a
+   * plain stop, no start reaches it until `resumeProcessor`.
+   */
+  suspended?: boolean;
 }
 
 declare global {
@@ -462,6 +467,12 @@ export function ensureProcessorRunning(): void {
   // re-enters the crash loop because the give-up path only suppresses the
   // setTimeout respawn — not the lazy spawn from this entrypoint.
   if (state.childCrashed) return;
+  // Held for a lock: a start now would fork a child that opens the databases
+  // the lock is closing. `resumeProcessor` starts it.
+  if (state.suspended) {
+    log.debug('Not starting the processor: it is suspended until the instance is unlocked');
+    return;
+  }
   // A stop still draining: start again once it has finished.
   if (state.stopping) {
     log.debug('Processor start requested while a stop is draining; starting once it finishes');
@@ -509,17 +520,70 @@ export function stopProcessor(): Promise<void> {
   state.stoppedChild = child;
   const closed = childClosed(child);
   const stopping = (async () => {
-    if (!(await drainChild(child, closed, 'stop'))) {
-      await settlesWithin(closed, CHILD_KILL_GRACE_MS);
+    let gone = await drainChild(child, closed, 'stop');
+    if (!gone) gone = await settlesWithin(closed, CHILD_KILL_GRACE_MS);
+    if (!gone) {
+      // SIGTERM is the child's to answer and SIGKILL is not. A stop that left
+      // the child alive would leave its database handles open behind a caller
+      // that was told the child had gone.
+      log.warn('Background-job child outlived SIGTERM; killing it outright', { pid: child.pid });
+      child.kill('SIGKILL');
+      gone = await settlesWithin(closed, CHILD_KILL_GRACE_MS);
+    }
+    if (!gone) {
+      log.error('Background-job child is still running after SIGKILL', { pid: child.pid });
     }
     await abandonInFlightJobs('The Tasks Queue was stopped before the job finished');
-    log.info('Processor stopped on request');
+    log.info('Processor stopped on request', { childGone: gone });
   })().finally(() => {
     state.stopping = null;
   });
   state.stopping = stopping;
   trackParentWork(stopping);
   return stopping;
+}
+
+/**
+ * Stop the processor because the instance is being locked, and hold it
+ * stopped. The job child has its own keyed handles on all three databases and
+ * a copy of the key in its environment, so a lock that left it running would
+ * lock only this process.
+ *
+ * Call it BEFORE the databases are suspended: it stops the child the way
+ * `stopProcessor` does, then waits for this process to finish applying what
+ * the child's jobs wrote and for the post-commit hooks those applies started,
+ * all of which need the databases open. Resolves once nothing here will touch
+ * a database again.
+ *
+ * Unlike a plain stop, no start gets through until {@link resumeProcessor}.
+ * An enqueue or a poll that wakes the processor in the moment between the
+ * child's exit and the key leaving memory would otherwise fork a new child
+ * with the key.
+ */
+export async function suspendProcessor(): Promise<void> {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+
+  const state = getState();
+  state.suspended = true;
+  log.info('Suspending the background-job processor for a lock');
+  await stopProcessor();
+  await settleParentWork();
+  log.info('Background-job processor suspended', { childGone: !state.child });
+}
+
+/**
+ * End a {@link suspendProcessor} and start the processor again. A no-op when
+ * the processor was never suspended (a start that began locked: start-up
+ * itself starts the processor once the key arrives).
+ */
+export function resumeProcessor(): void {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+
+  const state = getState();
+  if (!state.suspended) return;
+  state.suspended = false;
+  log.info('Resuming the background-job processor after an unlock');
+  ensureProcessorRunning();
 }
 
 export function isProcessorRunning(): boolean {

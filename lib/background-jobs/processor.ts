@@ -14,6 +14,8 @@ import { ensureProcessorRunning } from './host/processor-host';
 export {
   ensureProcessorRunning,
   stopProcessor,
+  suspendProcessor,
+  resumeProcessor,
   isProcessorRunning,
   getProcessorStatus,
   wakeProcessor,

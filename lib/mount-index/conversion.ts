@@ -531,12 +531,15 @@ function countStoreLinks(mountPointId: string): number {
 }
 
 /**
- * `relativePath` under `base`, refused when it would land outside. The paths
- * come from index rows, which an imported bundle can supply.
+ * `relativePath` under `base`, refused when it would land outside, by its
+ * real location as well as its spelling (the rule `resolveFsAbsolute` holds
+ * for a store's own folder; a deconversion's target is not yet a store's).
+ * The paths come from index rows, which an imported bundle can supply, and
+ * what is at one on disk need not be what was indexed there.
  */
 function containedPath(base: string, relativePath: string): string {
   try {
-    return resolveInsideSync(base, relativePath);
+    return resolveInsideSync(base, relativePath, { realpath: true });
   } catch (err) {
     if (err instanceof PathOutsideBaseError) {
       throw new Error(`Path is outside the store directory: ${relativePath}`);

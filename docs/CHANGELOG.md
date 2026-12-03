@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### Locking stops the background worker; store path checks
+
+- **Locking an instance stops the background worker until it is unlocked.** The worker was left running through a lock. Running tasks now get up to four seconds to finish; one that does not is returned to the queue and retried after the unlock. The lock request answers once the worker has exited, and nothing starts the worker again before the unlock (`suspendProcessor` / `resumeProcessor` in `processor-host.ts`).
+- **A stop that has finished means the worker has gone.** Stop Queue and the lock kill a worker that is still running one second after the stop signal.
+- **Reindex and Convert to Database resolve a file's path the way the scanner and the file operations do** (`resolveFsAbsolute`; the conversion's `containedPath`). A grep-test holds the rule for every path resolved in `lib/mount-index/` and `lib/doc-edit/`.
+- Help: `database-protection.md`.
+
 #### Refactor: disguises, providers, background jobs, document stores
 
 A refactor pass over everything changed since 4.15.0, with the bugs found on the way fixed. Deferred findings are filed as issues #421 to #432.

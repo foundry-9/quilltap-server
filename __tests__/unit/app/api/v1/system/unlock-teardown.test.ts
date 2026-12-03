@@ -27,8 +27,8 @@ import { closeSQLiteClient } from '@/lib/database/backends/sqlite/client';
 import { closeLLMLogsSQLiteClient } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { convertDatabaseToEncrypted } from '@/lib/startup/db-encryption-converter';
 import { getDatabaseEncryptionState } from '@/lib/startup/db-encryption-state';
-import { setupDbKey, getDbKeyState, getHasUserPassphrase, lockDbKey } from '@/lib/startup/dbkey';
-import { ensureProcessorRunning } from '@/lib/background-jobs';
+import { setupDbKey, getDbKeyState, getHasUserPassphrase, lockDbKey, unlockDbKey } from '@/lib/startup/dbkey';
+import { ensureProcessorRunning, resumeProcessor, suspendProcessor } from '@/lib/background-jobs';
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, unknown> => ({
@@ -43,6 +43,8 @@ jest.mock('@/lib/logger', () => {
 
 jest.mock('@/lib/background-jobs', () => ({
   ensureProcessorRunning: jest.fn(),
+  suspendProcessor: jest.fn(async () => undefined),
+  resumeProcessor: jest.fn(),
 }));
 jest.mock('@/lib/database/backends/sqlite/client', () => ({
   closeSQLiteClient: jest.fn(),
@@ -102,6 +104,8 @@ describe('bug 64 — unlock route teardown wiring', () => {
     jest.mocked(getDatabaseEncryptionState).mockReturnValue('plaintext' as never);
     jest.mocked(suspendDatabase).mockResolvedValue({ suspended: true, closeFailures: [] });
     jest.mocked(resumeDatabase).mockResolvedValue({} as never);
+    jest.mocked(suspendProcessor).mockResolvedValue(undefined);
+    jest.mocked(unlockDbKey).mockReturnValue(true as never);
   });
 
   afterEach(() => {
@@ -195,6 +199,56 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(closeLLMLogsSQLiteClient).not.toHaveBeenCalled();
       expect(lockDbKey).toHaveBeenCalled();
     });
+
+    it('stops the job child first: before the databases close and before the key is cleared', async () => {
+      // The child has its own handles on the databases and its own copy of the
+      // key. Its results are applied by this process, which needs the
+      // databases open, so the order is child, databases, key.
+      const res = await POST(postRequest('lock'));
+
+      expect(res.status).toBe(200);
+      const order = (fn: unknown) => jest.mocked(fn as jest.Mock).mock.invocationCallOrder[0];
+      expect(suspendProcessor).toHaveBeenCalledTimes(1);
+      expect(order(suspendProcessor)).toBeLessThan(order(suspendDatabase));
+      expect(order(suspendDatabase)).toBeLessThan(order(lockDbKey));
+    });
+
+    it('waits for the job child to be gone before it closes the databases', async () => {
+      let childGone!: () => void;
+      jest.mocked(suspendProcessor).mockReturnValue(new Promise<void>(resolve => { childGone = resolve; }));
+
+      const locking = POST(postRequest('lock'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(suspendProcessor).toHaveBeenCalled();
+      expect(suspendDatabase).not.toHaveBeenCalled();
+      expect(lockDbKey).not.toHaveBeenCalled();
+
+      childGone();
+      const res = await locking;
+
+      expect(res.status).toBe(200);
+      expect(suspendDatabase).toHaveBeenCalled();
+      expect(lockDbKey).toHaveBeenCalled();
+    });
+
+    it('still locks when the job child could not be stopped cleanly', async () => {
+      jest.mocked(suspendProcessor).mockRejectedValue(new Error('no'));
+
+      const res = await POST(postRequest('lock'));
+
+      expect(res.status).toBe(200);
+      expect(suspendDatabase).toHaveBeenCalled();
+      expect(lockDbKey).toHaveBeenCalled();
+    });
+
+    it('leaves the job child alone when there is nothing to lock', async () => {
+      jest.mocked(getHasUserPassphrase).mockReturnValue(false);
+
+      const res = await POST(postRequest('lock'));
+
+      expect(res.status).toBe(400);
+      expect(suspendProcessor).not.toHaveBeenCalled();
+    });
   });
 
   describe('?action=unlock', () => {
@@ -203,6 +257,33 @@ describe('bug 64 — unlock route teardown wiring', () => {
 
       expect(res.status).toBe(200);
       expect(resumeDatabase).toHaveBeenCalled();
+    });
+
+    it('lets the job processor go again once the databases are open', async () => {
+      const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+
+      expect(res.status).toBe(200);
+      expect(resumeProcessor).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(resumeDatabase).mock.invocationCallOrder[0])
+        .toBeLessThan(jest.mocked(resumeProcessor).mock.invocationCallOrder[0]);
+    });
+
+    it('keeps the job processor held when the databases could not be reopened', async () => {
+      jest.mocked(resumeDatabase).mockRejectedValue(new Error('nope') as never);
+
+      const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+
+      expect(res.status).toBe(500);
+      expect(resumeProcessor).not.toHaveBeenCalled();
+    });
+
+    it('keeps the job processor held on a wrong passphrase', async () => {
+      jest.mocked(unlockDbKey).mockReturnValue(false as never);
+
+      const res = await POST(postRequest('unlock', { passphrase: 'not-the-passphrase' }));
+
+      expect(res.status).toBe(401);
+      expect(resumeProcessor).not.toHaveBeenCalled();
     });
   });
 });

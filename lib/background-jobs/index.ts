@@ -35,6 +35,8 @@ export {
 export {
   startProcessor,
   stopProcessor,
+  suspendProcessor,
+  resumeProcessor,
   isProcessorRunning,
   resetStuckJobs,
   ensureProcessorRunning,

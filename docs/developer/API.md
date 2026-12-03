@@ -6528,9 +6528,11 @@ Change the passphrase protecting the `.dbkey` file. Requires the app to be in `r
 
 #### `POST /api/v1/system/unlock?action=lock`
 
-Re-lock the application: suspend the database and clear the pepper from memory. Used by the auto-lock idle timer. Requires the `resolved` state and a user passphrase (there is nothing to unlock with otherwise).
+Re-lock the application: stop the background-job child, suspend the database and clear the pepper from memory. Used by the auto-lock idle timer. Requires the `resolved` state and a user passphrase (there is nothing to unlock with otherwise).
 
 Suspension goes through `suspendDatabase()`, which closes the main, LLM-logs, and mount-index handles while keeping the cached backend instance. The matching `?action=unlock` calls `resumeDatabase()` to reopen them, so the lock → unlock cycle needs no restart. Rebuilding the backend instead would work at the handle level but drop the per-table column metadata that already-initialized repositories never re-register.
+
+The job child is stopped first (`suspendProcessor`): its running jobs get up to four seconds to finish, and one that does not is returned to the queue and retried after the unlock. The request does not answer until the child has exited, so it can take a few seconds. `?action=unlock` starts the processor again (`resumeProcessor`) once the databases are open.
 
 **Request Body**: `{}`
 

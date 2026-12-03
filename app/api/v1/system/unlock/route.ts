@@ -360,6 +360,18 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     return serverError('Unlocked, but the database could not be reopened. Restart Quilltap to continue.');
   }
 
+  // `handleLock` held the job processor stopped; the databases are open
+  // again, so let it work the queue. A no-op at a start that began locked,
+  // where it was never suspended and the deferred start-up below starts it.
+  try {
+    const { resumeProcessor } = await import('@/lib/background-jobs');
+    resumeProcessor();
+  } catch (wakeErr) {
+    unlockLogger.warn('Could not resume the background job processor after unlock', {
+      error: wakeErr instanceof Error ? wakeErr.message : String(wakeErr),
+    });
+  }
+
   // If the server was in locked mode, trigger deferred initialization
   if (startupState.getPhase() === 'locked') {
     unlockLogger.info('Server unlocked — triggering deferred startup initialization');
@@ -498,6 +510,21 @@ async function handleLock(): Promise<NextResponse> {
   if (!getHasUserPassphrase()) {
     unlockLogger.warn('Cannot lock: no user passphrase set');
     return badRequest('Cannot lock without a user passphrase');
+  }
+
+  // The job child goes first, while the databases are still open. It has its
+  // own handles on all three and its own copy of the key, so a lock that left
+  // it running would lock only this process. `suspendProcessor` lets its jobs
+  // finish (or hands them back to the queue), waits for this process to apply
+  // what they wrote, and keeps anything from starting it again until the
+  // unlock (`resumeProcessor` in `handleUnlock`).
+  try {
+    const { suspendProcessor } = await import('@/lib/background-jobs');
+    await suspendProcessor();
+  } catch (stopErr) {
+    unlockLogger.warn('Error stopping the background job processor during lock', {
+      error: stopErr instanceof Error ? stopErr.message : String(stopErr),
+    });
   }
 
   // Close database connections through the manager, so the backend and the
