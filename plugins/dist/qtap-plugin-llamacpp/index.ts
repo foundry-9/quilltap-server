@@ -8,11 +8,13 @@
  * - Thinking on its own channel, with an effort level and a token budget
  * - Image attachments for models loaded with a vision projector
  * - The llama.cpp sampler set (Top K, Min P, DRY, XTC, Mirostat, …)
+ * - Embeddings from a `llama-server` started with `--embeddings`
  */
 
-import type { ProviderOptionsSchema, TextProviderPlugin } from './types';
+import type { EmbeddingModelInfo, ProviderOptionsSchema, TextProviderPlugin } from './types';
 import { LlamaCppProvider, LLAMA_CPP_SUPPORTED_MIME_TYPES } from './provider';
 import { fetchLlamaCppModelCatalog } from './model-catalog';
+import { LlamaCppEmbeddingProvider } from './embedding-provider';
 import { DEFAULT_REQUEST_TIMEOUT_SECONDS } from './profile-options';
 import { LLAMA_CPP_DEFAULT_BASE_URL, normalizeBaseUrl } from './server-info';
 import {
@@ -62,7 +64,7 @@ const config = {
 const capabilities = {
   chat: true,
   imageGeneration: false,
-  embeddings: false,
+  embeddings: true,
   webSearch: false,
   // llama-server applies the model's Jinja chat template by default and parses
   // native tool calls out of it. The per-profile "Allow tool use" checkbox
@@ -326,6 +328,19 @@ export const plugin: TextProviderPlugin = {
    * Factory method to create a llama.cpp provider instance
    */
   createProvider: (baseUrl?: string) => new LlamaCppProvider(baseUrl),
+
+  /**
+   * Factory method to create a llama.cpp embedding provider instance. The
+   * address is that of a server started with `--embeddings`, which is a
+   * different server from the one a chat profile uses.
+   */
+  createEmbeddingProvider: (baseUrl?: string) => new LlamaCppEmbeddingProvider(baseUrl),
+
+  /**
+   * No static list: an embedding server serves the one model it was started
+   * with, which the profile editor reads with Fetch Installed Models.
+   */
+  getEmbeddingModels: (): EmbeddingModelInfo[] => [],
 
   /**
    * Get the list of models the server offers: one for a single-model server,

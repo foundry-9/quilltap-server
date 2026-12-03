@@ -1073,11 +1073,12 @@ Get the statically catalogued embedding models. With `&provider=OPENAI`, returns
 for that provider alone; without it, returns every provider's models grouped by provider name. Either way
 the result is cached into `provider_models` so the profile editor can render offline.
 
-#### `GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=…`
+#### `GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=…&apiKeyId=…`
 
 Ask the provider itself what it has installed, rather than reading the static catalogue. `provider` is
 required and must be one of the embedding providers; `baseUrl` is optional and forwarded to the provider
-instance. Local providers (and any provider whose plugin implements no `getAvailableModels`) answer with
+instance. `apiKeyId` is optional: the id of a stored key to send, for a local server that asks for one (a
+`llama-server` started with `--api-key`); an id that matches no key is a 404. Local providers (and any provider whose plugin implements no `getAvailableModels`) answer with
 an empty list rather than an error. Where a fetched model id also appears in the static catalogue, its
 name, dimensions, and description are merged in; every returned model carries `installed: true`.
 

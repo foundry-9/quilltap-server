@@ -16,7 +16,7 @@ The Commonplace Book (a character's long-term memory) needs a default embedding 
 
 Embedding profiles live in **Settings** under the **Connections** group, on the **Providers** card. There are two views, chosen with the buttons at the top of the card.
 
-- **By provider** (the default) shows one card per provider. Open the card for the provider that does your embedding (OpenAI, Ollama (Local), NanoGPT, OpenRouter, or Built-in (TF-IDF)). Its profiles are listed under **Profiles**, and embedding profiles carry an **Embedding** badge. Click a row to open that profile.
+- **By provider** (the default) shows one card per provider. Open the card for the provider that does your embedding (OpenAI, Ollama (Local), llama.cpp (Local), NanoGPT, OpenRouter, or Built-in (TF-IDF)). Its profiles are listed under **Profiles**, and embedding profiles carry an **Embedding** badge. Click a row to open that profile.
 - **By kind** shows four lists: **API Keys**, **Connection Profiles**, **Image Profiles** and **Embedding Profiles**. The Embedding Profiles list shows each profile with its model, dimensions, API key or base URL, and how many items are embedded. It also has the buttons for editing, deleting and re-embedding.
 
 Quilltap remembers your choice of view in this browser. A link to this page opens **By kind** with the Embedding Profiles list already open.
@@ -28,6 +28,7 @@ Quilltap remembers your choice of view in this browser. A link to this page open
 | **Built-in (TF-IDF)** | Nothing | Free | Works offline. Matches shared words rather than meaning, so it is weaker than the others. A good starting point. |
 | **OpenAI** | An OpenAI API key | Pay per use | Good quality. `text-embedding-3-small` is the usual choice. |
 | **Ollama** | Ollama running on your computer or network | Free | Private and offline. Quality and speed depend on your hardware. |
+| **llama.cpp** | A `llama-server` started with `--embeddings` | Free | Private and offline. For people who already run llama.cpp. It needs its own server, separate from the one you chat with. |
 | **NanoGPT** | A NanoGPT API key | Pay per use | One key also covers chat and images. Offers OpenAI, BGE, Qwen, Gemini and other embedding models. |
 | **OpenRouter** | An OpenRouter API key | Pay per use | One key also covers chat. Offers OpenAI and Cohere embedding models. |
 
@@ -37,6 +38,7 @@ The models Quilltap lists out of the box:
 
 - **OpenAI**: Text Embedding 3 Small (1536 dimensions, the cheaper choice), Text Embedding 3 Large (3072 dimensions, more accurate) and Ada 002 (an older model; 3 Small is the better choice).
 - **Ollama**: Nomic Embed Text (768), MixedBread Embed Large (1024), All MiniLM (384, small and fast), Snowflake Arctic Embed (1024) and others. You can type any model name you have installed.
+- **llama.cpp**: none. The server serves the one model it was started with, and **Fetch Installed Models** reads its name.
 - **NanoGPT** and **OpenRouter**: OpenAI's embedding models plus several others. NanoGPT's models can be fetched live from NanoGPT.
 
 A "dimension" here is just the length of the list of numbers. Bigger is not always better: it means more storage and slower searches.
@@ -48,9 +50,9 @@ A "dimension" here is just the length of the list of numbers. Bigger is not alwa
 3. Fill in the form:
    - **Profile Name** (required): any name that is not already used by another embedding profile.
    - **Provider** (required). Changing it clears the key and model fields.
-   - **API Key**: for providers that need one. If none are listed, add a key for that provider first.
-   - **Base URL**: for Ollama. Leave it empty to use the default, `http://localhost:11434`.
-   - **Model** (required, except for Built-in): choose from the list, or type a model name. For Ollama, click **Fetch Installed Models** to list the models installed on your Ollama server.
+   - **API Key**: for providers that need one. If none are listed, add a key for that provider first. For llama.cpp the field is **API Key (optional)**: leave it on "None — the server needs no key" unless you started the server with `--api-key`.
+   - **Base URL**: for Ollama and llama.cpp. Leave it empty to use the default, `http://localhost:11434` for Ollama and `http://localhost:9931` for llama.cpp.
+   - **Model** (required, except for Built-in): choose from the list, or type a model name. For Ollama and llama.cpp, click **Fetch Installed Models** to list what the server has.
    - **Dimensions (optional)**: the length of the vectors. Choosing a known model fills this in. Leave it empty to use the model's own length.
    - **Set as default embedding profile**: tick it to make this the profile Quilltap uses.
 4. Click **Create Profile**.
@@ -64,6 +66,23 @@ If you ticked the default box, Quilltap starts embedding your content with the n
 3. Create an Ollama embedding profile as described above. Leave **Base URL** empty if Ollama runs on the same computer, then click **Fetch Installed Models** and choose your model.
 
 If Quilltap runs in Docker, `localhost` inside the container is the container itself, not your computer. See [Connection Profiles](connection-profiles.md) for how to reach Ollama from Docker.
+
+## Set up llama.cpp for embeddings
+
+llama.cpp's server, `llama-server`, can compute embeddings, but only when it is started for that purpose. A server started with `--embeddings` does embeddings and nothing else, so it cannot also be your chat server. Run two servers on two ports: one for chat and one for embeddings.
+
+1. Get an embedding model in GGUF format, for example a GGUF build of `nomic-embed-text`.
+2. Start a server for it on its own port:
+
+   ```bash
+   llama-server -m nomic-embed-text.gguf --embeddings --port 9932 --ubatch-size 2048
+   ```
+
+3. Create a llama.cpp embedding profile as described above. Set **Base URL** to that server, here `http://localhost:9932`, click **Fetch Installed Models** and choose the model.
+
+Why `--ubatch-size`: an embedding server refuses any text longer than this many tokens, and the default is only 512 (a token is a word or part of a word). When a passage is longer, Quilltap shortens it to fit and embeds the opening part, so the rest of the passage is not searchable by meaning. Raising `--ubatch-size` toward the model's own context size (2048 for `nomic-embed-text`) lets longer passages be embedded whole.
+
+If the server was started with `--api-key`, store the key on the llama.cpp card first (**+ Add**, then **API key**) and select it in the profile before you click **Fetch Installed Models**.
 
 ## Edit an embedding profile
 
@@ -138,6 +157,10 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 **The profile card says "No API Key".** The profile has no key, or its key was deleted. Open the profile and choose a key. If you have a key for that provider, Quilltap links it automatically when you add it. See [API Keys](api-keys-settings.md).
 
 **Ollama connection failed, or Fetch Installed Models shows an error.** Check that Ollama is running, that **Base URL** matches it (the default is `http://localhost:11434`), and that the model is installed (`ollama pull <model>`). A firewall can also block the connection. Under Docker, see [Connection Profiles](connection-profiles.md).
+
+**A llama.cpp embedding profile fails with "This server does not support embeddings".** The profile points at a server that was not started with `--embeddings`, usually your chat server. Start a second `llama-server` with `--embeddings` on another port and put that address in **Base URL**.
+
+**llama.cpp search finds the start of long passages but not the rest.** The server's `--ubatch-size` is smaller than your passages, so Quilltap shortened them. Restart the server with a larger `--ubatch-size`, then use **Re-embed Everything** on the profile.
 
 **An OpenAI key does not work.** Use **Test** on the key row. An invalid result usually means a typo, a revoked key, or an account with no credit. Embeddings are billed separately from chat, so confirm that your OpenAI account has credit.
 

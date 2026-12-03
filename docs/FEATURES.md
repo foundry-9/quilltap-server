@@ -18,7 +18,7 @@ Connect to any major AI provider — or several at once. Quilltap uses a three-m
 | **Z.AI** | GLM families (GLM-4.6, GLM-4.5, vision). Reasoning, web search, CogView image generation. |
 | **NanoGPT** | Pay-as-you-go gateway to 600+ chat models, 200+ image models (Flux, HiDream, Recraft), and embeddings — one API key for all three. |
 | **Ollama** | Local/offline models (Llama, Phi, Mistral, etc.). Fully local, no API key needed. |
-| **llama.cpp** | Any GGUF model served by `llama-server`, single-model or router. Thinking with effort and token budget, image input, tool use, DRY/XTC/Mirostat samplers. Fully local, API key optional. |
+| **llama.cpp** | Any GGUF model served by `llama-server`, single-model or router. Thinking with effort and token budget, image input, tool use, DRY/XTC/Mirostat samplers, embeddings. Fully local, API key optional. |
 | **OpenRouter** | 200+ models through a unified API with automatic pricing. |
 | **OpenAI-Compatible** | LM Studio, vLLM, Together AI, Groq, and any compatible endpoint. |
 

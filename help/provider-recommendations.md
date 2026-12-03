@@ -71,6 +71,7 @@ Embeddings are what let the Commonplace Book match what a character remembers to
 
 - **OpenAI** `text-embedding-3-small` is the usual recommendation: good quality, fast, and very low cost. `text-embedding-3-large` is more accurate and costs more.
 - **Ollama** is free and private, if you can run it on your computer.
+- **llama.cpp** is also free and private. It needs a second `llama-server` started with `--embeddings`.
 - **NanoGPT** and **OpenRouter** can also serve embeddings, so one key can cover chat and embeddings.
 - **Built-in (TF-IDF)** needs nothing at all, but matches words rather than meaning, so its results are weaker.
 

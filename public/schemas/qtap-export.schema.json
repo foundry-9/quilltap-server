@@ -1456,7 +1456,7 @@
         "userId": { "$ref": "#/$defs/UUID" },
         "name": { "type": "string" },
         "provider": {
-          "enum": ["OPENAI", "OLLAMA", "OPENROUTER", "NANOGPT", "BUILTIN"],
+          "enum": ["OPENAI", "OLLAMA", "LLAMA_CPP", "OPENROUTER", "NANOGPT", "BUILTIN"],
           "description": "Embedding provider type"
         },
         "modelName": { "type": "string" },

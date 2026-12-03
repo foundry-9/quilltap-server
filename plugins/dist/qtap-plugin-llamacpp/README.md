@@ -12,8 +12,8 @@ Connects Quilltap to [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama
 - **Tool calling** through the model's own chat template
 - **The llama.cpp sampler set**: Top K, Min P, DRY, XTC, Typical P, Top N Sigma, Mirostat
 - **Optional API key** for a server started with `--api-key`
+- **Embeddings** from a second server started with `--embeddings`
 
-Embeddings are not provided by this plugin.
 
 ## Setup
 
@@ -39,6 +39,16 @@ Embeddings are not provided by this plugin.
 | `dry_multiplier`, `xtc_probability`, `xtc_threshold`, `typical_p`, `top_n_sigma`, `mirostat` | same key | Sent only when set |
 
 Keys with no field in the editor can be set by hand in the profile's parameters: `chat_template_kwargs`, `repeat_last_n`, `dry_base`, `dry_allowed_length`, `dry_penalty_last_n`, `dynatemp_range`, `dynatemp_exponent`, `mirostat_tau`, `mirostat_eta`, `cache_prompt`, `id_slot`. Anything else is dropped.
+
+## Embeddings
+
+`--embeddings` restricts a server to embedding work, so run a second server for it:
+
+```bash
+llama-server -m nomic-embed-text.gguf --embeddings --port 9932 --ubatch-size 2048
+```
+
+Point an embedding profile's Base URL at that server. An embedding server refuses any input longer than `--ubatch-size` tokens (512 by default); the plugin shortens such an input by the token counts in the server's error and retries, so a long passage is embedded by its opening. Raise `--ubatch-size` to embed longer passages whole.
 
 ## Notes
 

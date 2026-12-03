@@ -426,6 +426,7 @@ Also on a llama.cpp profile:
 - To send images, load the model with its vision projector (`--mmproj`, or a `-hf` model that includes one) and tick **Supports image attachments (vision input)**. **Auto-Configure** ticks it for you when the server reports a projector.
 - The server keeps the part of a prompt it has already read, so a follow-up turn starts faster than the first one. Quilltap does not count that reused part toward token budgets.
 - Local models cost nothing per message, so Quilltap shows their cost as zero.
+- llama.cpp can also compute embeddings, from a second server started with `--embeddings`. See [Embedding Profiles](embedding-profiles.md).
 
 ## Provider options: OpenAI Compatible
 

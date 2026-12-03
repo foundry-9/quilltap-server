@@ -4,6 +4,14 @@
 
 ### 4.16-dev
 
+#### llama.cpp embeddings (plugin 1.1.0)
+
+- **llama.cpp is an embedding provider.** An embedding profile can point at a `llama-server` started with `--embeddings` (`/v1/embeddings`). `LLAMA_CPP` joins the embedding provider list in the schema, the export schema and the profile editor; the API key is optional and Base URL defaults to `http://localhost:9931`. **Fetch Installed Models** reads the server's model, and `?action=fetch-models` takes an optional `apiKeyId` so it works on a server that asks for a key.
+- **Over-long inputs are shortened and retried.** An embedding server refuses any input longer than `--ubatch-size` tokens (512 by default). The plugin shortens the text by the token counts in the server's error and retries, so a long passage is embedded by its opening. Help recommends a larger `--ubatch-size`.
+- **Fix: an embedding profile's optional API key is now sent.** The key was looked up only for providers that require one. A provider that accepts a key without requiring it now sends the key the profile names, and fails if that key no longer exists.
+- The embedding profile editor shows **API Key (optional)** for such a provider, and the Base URL placeholder is the provider's own default.
+- Help: `embedding-profiles.md` gains "Set up llama.cpp for embeddings" and two troubleshooting entries.
+
 #### llama.cpp provider
 
 - **New bundled provider: llama.cpp** (`qtap-plugin-llamacpp` 1.0.0, provider `LLAMA_CPP`). Connects to a `llama-server` directly, single-model or router. Base URL defaults to `http://localhost:9931` and is accepted with or without `/v1`; the API key is optional. Chat only for now; embeddings are not included.

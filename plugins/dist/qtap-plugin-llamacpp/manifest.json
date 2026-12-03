@@ -2,8 +2,8 @@
   "$schema": "../../../public/schemas/plugin-manifest.schema.json",
   "name": "qtap-plugin-llamacpp",
   "title": "llama.cpp Provider",
-  "description": "Connects Quilltap to a llama.cpp server (llama-server) - local models with thinking, images, tools and the full sampler set",
-  "version": "1.0.0",
+  "description": "Connects Quilltap to a llama.cpp server (llama-server) - local models with thinking, images, tools, the full sampler set and embeddings",
+  "version": "1.1.0",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",
@@ -15,7 +15,8 @@
     "nodeVersion": ">=18.0.0"
   },
   "capabilities": [
-    "LLM_PROVIDER"
+    "LLM_PROVIDER",
+    "EMBEDDING_PROVIDER"
   ],
   "category": "PROVIDER",
   "main": "index.js",
@@ -54,7 +55,7 @@
     "capabilities": {
       "chat": true,
       "imageGeneration": false,
-      "embeddings": false,
+      "embeddings": true,
       "webSearch": false
     },
     "attachmentSupport": {

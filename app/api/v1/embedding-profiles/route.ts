@@ -5,7 +5,7 @@
  * POST /api/v1/embedding-profiles - Create a new embedding profile
  * POST /api/v1/embedding-profiles?action=test - Embed one short text with an unsaved profile's settings
  * GET /api/v1/embedding-profiles?action=list-models - List available embedding models
- * GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=... - Fetch installed models from provider
+ * GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=...&apiKeyId=... - Fetch installed models from provider (apiKeyId optional, for a server that asks for a key)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -159,7 +159,21 @@ async function handleFetchModels(req: NextRequest, context: RequestContext) {
       return successResponse({ provider, models: [] });
     }
 
-    const modelIds = await embeddingProvider.getAvailableModels('');
+    // A local server may sit behind a key (a llama-server started with
+    // --api-key). The caller names the stored key by id; the key itself never
+    // travels in the URL.
+    let apiKey = '';
+    const apiKeyId = searchParams.get('apiKeyId');
+    if (apiKeyId) {
+      const keyRow = await context.repos.connections.findApiKeyById(apiKeyId);
+      if (!keyRow) {
+        return notFound('API key');
+      }
+      apiKey = keyRow.key_value;
+      logger.debug('[Embedding Profiles v1] Fetching models with a stored API key', { provider });
+    }
+
+    const modelIds = await embeddingProvider.getAvailableModels(apiKey);
 
     // Get static model info for dimension hints
     const staticModels = getEmbeddingModels(provider);

@@ -155,6 +155,7 @@ export function ProfileModal({
         provider: form.formData.provider,
       })
       if (baseUrl) params.set('baseUrl', baseUrl)
+      if (form.formData.apiKeyId) params.set('apiKeyId', form.formData.apiKeyId)
 
       const result = await fetchJson<{ models: EmbeddingModel[] }>(
         `/api/v1/embedding-profiles?${params.toString()}`
@@ -179,6 +180,8 @@ export function ProfileModal({
   // Determine what the current provider needs
   const isBuiltin = form.formData.provider === 'BUILTIN'
   const needsApiKey = currentProviderInfo?.requiresApiKey ?? false
+  // A key that may be attached but is not demanded (llama.cpp behind --api-key).
+  const offersApiKey = needsApiKey || (currentProviderInfo?.acceptsApiKey ?? false)
   const needsBaseUrl = currentProviderInfo?.requiresBaseUrl ?? false
 
   const staticModels = embeddingModels[form.formData.provider] || []
@@ -259,10 +262,10 @@ export function ProfileModal({
             </div>
 
             {/* API Key (for providers that need it) */}
-            {needsApiKey && (
+            {offersApiKey && (
               <div>
                 <label className="qt-label mb-1" htmlFor={`${id}-api-key`}>
-                  API Key
+                  {needsApiKey ? 'API Key' : 'API Key (optional)'}
                 </label>
                 <select
                   id={`${id}-api-key`}
@@ -271,14 +274,14 @@ export function ProfileModal({
                   onChange={form.handleChange}
                   className="qt-select"
                 >
-                  <option value="">Select API Key...</option>
+                  <option value="">{needsApiKey ? 'Select API Key...' : 'None — the server needs no key'}</option>
                   {filteredApiKeys.map(key => (
                     <option key={key.id} value={key.id}>
                       {key.label}
                     </option>
                   ))}
                 </select>
-                {filteredApiKeys.length === 0 && (
+                {needsApiKey && filteredApiKeys.length === 0 && (
                   <p className="mt-1 qt-text-xs qt-text-secondary">
                     No {form.formData.provider} API keys found. Add one on the Providers card, in the Connections group, first.
                   </p>
@@ -299,7 +302,7 @@ export function ProfileModal({
                   value={form.formData.baseUrl}
                   onChange={form.handleChange}
                   className="qt-input"
-                  placeholder="http://localhost:11434"
+                  placeholder={currentProviderInfo?.baseUrlDefault ?? 'http://localhost:11434'}
                 />
                 <p className="mt-1 qt-text-xs">
                   Leave empty for default URL

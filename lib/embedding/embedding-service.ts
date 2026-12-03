@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-types'
+import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import type { EmbeddingProfile, EmbeddingProfileProvider } from '@/lib/schemas/types'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
@@ -149,16 +150,22 @@ async function generateApiEmbedding(
   // Get the embedding provider from the registry
   const embeddingProvider = providerRegistry.createEmbeddingProvider(providerName, profile.baseUrl || undefined)
 
-  // For API providers, we need an API key (except Ollama which doesn't require one)
+  // A provider that requires a key must have one. A provider that merely
+  // accepts one (a llama-server behind --api-key) sends the key the profile
+  // names; a named key that is gone fails rather than going out
+  // unauthenticated. Ollama neither requires nor accepts one.
   let apiKey = ''
   const plugin = providerRegistry.getProvider(providerName)
+  const keyRequired = plugin?.config.requiresApiKey === true
+  const keyOffered = !!profile.apiKeyId && !!plugin && providerAcceptsApiKey(plugin.config)
 
-  if (plugin?.config.requiresApiKey) {
+  if (keyRequired || keyOffered) {
     const key = await getApiKeyForProfile(profile, userId)
     if (!key) {
       throw new EmbeddingError(`No API key found for ${providerName} embedding profile`, providerName)
     }
     apiKey = key
+    logger.debug('[Embedding] Resolved API key for embedding profile', { provider: providerName, required: keyRequired })
   }
 
   // This is an API-based provider

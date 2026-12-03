@@ -103,7 +103,7 @@ function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = 
     const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
     return entries ? ` ${entries}` : "";
   };
-  const logger4 = {
+  const logger5 = {
     debug: (message, context) => {
       if (shouldLog("debug")) {
         console.debug(`[${prefix}] ${message}${formatContext(context)}`);
@@ -135,7 +135,7 @@ ${error.stack || error.message}` : ""
       });
     }
   };
-  return logger4;
+  return logger5;
 }
 function createPluginLogger(pluginName, minLevel = "debug") {
   const coreFactory = getCoreLoggerFactory();
@@ -813,6 +813,157 @@ async function fetchLlamaCppModelCatalog(baseUrl, apiKey) {
   return catalog;
 }
 
+// embedding-provider.ts
+var logger3 = createPluginLogger("qtap-plugin-llamacpp");
+var EMBEDDING_TIMEOUT_MS = 12e4;
+var MAX_TRUNCATION_ATTEMPTS = 4;
+var TRUNCATION_SAFETY = 0.9;
+function parseInputTooLarge(message) {
+  if (!message) return null;
+  const match = /input \((\d+) tokens\) is too large[\s\S]*?batch size: (\d+)/i.exec(message);
+  if (!match) return null;
+  const tokens = Number(match[1]);
+  const limit = Number(match[2]);
+  return tokens > 0 && limit > 0 ? { tokens, limit } : null;
+}
+function assertFiniteEmbedding(embedding) {
+  if (!Array.isArray(embedding) || embedding.length === 0) {
+    throw new Error("No embedding returned from llama.cpp");
+  }
+  for (let i = 0; i < embedding.length; i++) {
+    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
+      throw new Error("llama.cpp returned a non-finite (NaN/Inf) embedding");
+    }
+  }
+}
+var LlamaCppEmbeddingProvider = class {
+  constructor(baseUrl) {
+    this.baseUrl = normalizeBaseUrl(baseUrl);
+  }
+  async post(text, model, apiKey) {
+    try {
+      return await fetch(`${this.baseUrl}/v1/embeddings`, {
+        method: "POST",
+        headers: buildHeaders(apiKey, true),
+        body: JSON.stringify({ model, input: text }),
+        signal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS)
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `No llama-server answered at ${this.baseUrl} (${reason}). Check that the embedding server is running and that the port matches its --port.`
+      );
+    }
+  }
+  /**
+   * Generate an embedding for the given text.
+   *
+   * `options.dimensions` is not sent: llama-server ignores it and returns the
+   * model's full vector (measured), and the host shortens vectors itself when
+   * the profile asks for fewer dimensions.
+   *
+   * An input longer than the server can take in one batch is shortened and
+   * retried, so a long passage is embedded by its opening rather than not at
+   * all — the same result Ollama's `truncate: true` gives.
+   */
+  async generateEmbedding(text, model, apiKey, options) {
+    void options;
+    if (!text || text.trim().length === 0) {
+      throw new Error("Cannot embed empty input");
+    }
+    let input = text;
+    for (let attempt = 0; ; attempt++) {
+      const response = await this.post(input, model, apiKey);
+      if (!response.ok) {
+        const bodyText = await response.text();
+        let parsed = null;
+        try {
+          parsed = JSON.parse(bodyText);
+        } catch {
+        }
+        const tooLarge = parseInputTooLarge(readErrorBody(parsed)?.message);
+        if (tooLarge && attempt < MAX_TRUNCATION_ATTEMPTS) {
+          const keep = Math.max(1, Math.floor(input.length * (tooLarge.limit / tooLarge.tokens) * TRUNCATION_SAFETY));
+          logger3.warn("llama.cpp embedding input exceeds the server batch size; truncating and retrying", {
+            context: "LlamaCppEmbeddingProvider.generateEmbedding",
+            model,
+            inputTokens: tooLarge.tokens,
+            batchSize: tooLarge.limit,
+            fromChars: input.length,
+            toChars: keep,
+            hint: "start llama-server with a larger --ubatch-size to embed longer passages whole"
+          });
+          input = input.slice(0, keep);
+          continue;
+        }
+        const error = describeHttpError(response.status, bodyText);
+        logger3.error("llama.cpp embedding failed", {
+          context: "LlamaCppEmbeddingProvider.generateEmbedding",
+          baseUrl: this.baseUrl,
+          status: response.status,
+          model,
+          error: error.message
+        });
+        throw error;
+      }
+      const data = await response.json();
+      const embedding = Array.isArray(data.data) ? data.data[0]?.embedding : void 0;
+      assertFiniteEmbedding(embedding);
+      const promptTokens = typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : void 0;
+      logger3.debug("llama.cpp embedding generated", {
+        context: "LlamaCppEmbeddingProvider.generateEmbedding",
+        model,
+        dimensions: embedding.length,
+        promptTokens,
+        truncated: input.length < text.length
+      });
+      return {
+        embedding,
+        model,
+        dimensions: embedding.length,
+        ...promptTokens !== void 0 ? { usage: { promptTokens, totalTokens: data.usage.total_tokens ?? promptTokens } } : {}
+      };
+    }
+  }
+  /**
+   * Embed several texts. One request each: a batched request fails whole when
+   * any one input is over the server's limit, which would lose the per-input
+   * truncation above.
+   */
+  async generateBatchEmbeddings(texts, model, apiKey, options) {
+    const results = [];
+    for (const text of texts) {
+      results.push(await this.generateEmbedding(text, model, apiKey, options));
+    }
+    return results;
+  }
+  /** The models the server offers: one for a single-model server. */
+  async getAvailableModels(apiKey) {
+    try {
+      const entries = await fetchModelEntries(this.baseUrl, apiKey);
+      return entries.map((e) => e.id).filter((id) => !!id);
+    } catch (error) {
+      logger3.error("Failed to fetch llama.cpp models", {
+        context: "LlamaCppEmbeddingProvider.getAvailableModels",
+        baseUrl: this.baseUrl
+      }, error instanceof Error ? error : void 0);
+      return [];
+    }
+  }
+  /** Whether the server is up and has finished loading its model. */
+  async isAvailable(apiKey) {
+    try {
+      const response = await fetch(`${this.baseUrl}/health`, {
+        headers: buildHeaders(apiKey),
+        signal: AbortSignal.timeout(1e4)
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+};
+
 // node_modules/@quilltap/plugin-utils/dist/tools/index.mjs
 var TOOL_NAME_ALIASES = {
   // Direct mappings
@@ -1139,7 +1290,7 @@ function stripAllXMLToolMarkers(response) {
 }
 
 // index.ts
-var logger3 = createPluginLogger("qtap-plugin-llamacpp");
+var logger4 = createPluginLogger("qtap-plugin-llamacpp");
 var metadata = {
   providerName: "LLAMA_CPP",
   displayName: "llama.cpp",
@@ -1163,7 +1314,7 @@ var config = {
 var capabilities = {
   chat: true,
   imageGeneration: false,
-  embeddings: false,
+  embeddings: true,
   webSearch: false,
   // llama-server applies the model's Jinja chat template by default and parses
   // native tool calls out of it. The per-profile "Allow tool use" checkbox
@@ -1368,6 +1519,17 @@ var plugin = {
    */
   createProvider: (baseUrl) => new LlamaCppProvider(baseUrl),
   /**
+   * Factory method to create a llama.cpp embedding provider instance. The
+   * address is that of a server started with `--embeddings`, which is a
+   * different server from the one a chat profile uses.
+   */
+  createEmbeddingProvider: (baseUrl) => new LlamaCppEmbeddingProvider(baseUrl),
+  /**
+   * No static list: an embedding server serves the one model it was started
+   * with, which the profile editor reads with Fetch Installed Models.
+   */
+  getEmbeddingModels: () => [],
+  /**
    * Get the list of models the server offers: one for a single-model server,
    * every configured model for a router.
    */
@@ -1380,7 +1542,7 @@ var plugin = {
    */
   getModelCatalog: async (apiKey, baseUrl) => {
     const url = normalizeBaseUrl(baseUrl);
-    logger3.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
+    logger4.debug("Fetching llama.cpp model catalog", { context: "plugin.getModelCatalog", baseUrl: url });
     return fetchLlamaCppModelCatalog(url, apiKey);
   },
   /**
@@ -1398,7 +1560,7 @@ var plugin = {
     const formattedTools = [];
     for (const tool of tools) {
       if (!("function" in tool)) {
-        logger3.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
+        logger4.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
         continue;
       }
       formattedTools.push(tool);
@@ -1412,7 +1574,7 @@ var plugin = {
     try {
       return parseOpenAIToolCalls(response);
     } catch (error) {
-      logger3.error(
+      logger4.error(
         "Error parsing tool calls from llama.cpp response",
         { context: "plugin.parseToolCalls" },
         error instanceof Error ? error : void 0
@@ -1435,7 +1597,7 @@ var plugin = {
     try {
       return parseAllXMLAsToolCalls(text);
     } catch (error) {
-      logger3.error(
+      logger4.error(
         "Error parsing text tool calls",
         { context: "llamacpp.parseTextToolCalls" },
         error instanceof Error ? error : void 0
