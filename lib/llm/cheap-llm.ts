@@ -26,6 +26,7 @@ import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
 import { getResolvedCheapModel } from './cheap-model-resolver'
 import { LEGACY_CHEAPEST_MODEL_MAP } from './fallback-data'
 import { isLocalProvider } from './local-providers'
+import { isLocalProfileReachable } from './local-reachability'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import { resolveMaxTokens } from './model-context-data'
 
@@ -217,7 +218,9 @@ export function getCheapestModel(
  * 1. Global defaultCheapProfileId if set
  * 2. USER_DEFINED strategy with userDefinedProfileId
  * 3. USER_DEFINED with no usable profile chosen: any profile flagged isCheap
- * 4. LOCAL_FIRST or fallbackToLocal using Ollama
+ * 4. LOCAL_FIRST: the first local profile. Otherwise, with fallbackToLocal:
+ *    the first local profile whose server is answering
+ *    (`isLocalProfileReachable`, a cached check refreshed in the background)
  * 5. Fall back to current profile's cheapest model variant
  *
  * The strategy the operator picked is honoured: a profile flagged isCheap is
@@ -227,16 +230,12 @@ export function getCheapestModel(
  * @param currentProfile - The current connection profile being used for chat
  * @param config - Cheap LLM configuration
  * @param availableProfiles - All available connection profiles (for USER_DEFINED strategy)
- * @param ollamaAvailable - Whether Ollama is available locally
- * @param onNoCheapLLM - Callback when no cheap LLM is available (for toast notification)
  * @returns The selected cheap LLM configuration
  */
 export function getCheapLLMProvider(
   currentProfile: ConnectionProfile,
   config: CheapLLMConfig = DEFAULT_CHEAP_LLM_CONFIG,
-  availableProfiles: ConnectionProfile[] = [],
-  ollamaAvailable: boolean = false,
-  onNoCheapLLM?: () => void
+  availableProfiles: ConnectionProfile[] = []
 ): CheapLLMSelection {
 
   // Priority 1: Global default cheap profile (always takes precedence if set)
@@ -277,27 +276,39 @@ export function getCheapLLMProvider(
     return selectionFromProfile(cheapProfiles[0])
   }
 
-  // Priority 4: Local first (prefer a local provider if one is set up)
-  if (config.strategy === 'LOCAL_FIRST' || (config.fallbackToLocal && ollamaAvailable)) {
-    // Look for a local profile (Ollama, llama.cpp) in available profiles
+  // Priority 4: a local profile (Ollama, llama.cpp).
+  // LOCAL_FIRST asked for one outright, so the first local profile is taken
+  // as it stands. "Fallback to Local" is a preference, not a demand: it takes
+  // a local profile only while that profile's server is answering, so a
+  // server that is switched off costs nothing but the provider's cheapest
+  // model (#421).
+  if (config.strategy === 'LOCAL_FIRST') {
     const localProfile = availableProfiles.find(p => isLocalProvider(p.provider))
     if (localProfile) {
       return selectionFromProfile(localProfile, { localBaseUrlFallback: true })
     }
-
-    // If LOCAL_FIRST was explicitly requested but no local profile exists,
-    // we should still fall through to the cheapest provider
+    // No local profile exists: fall through to the cheapest provider.
+  } else if (config.fallbackToLocal) {
+    const reachableLocal = availableProfiles.find(
+      p => isLocalProvider(p.provider) && isLocalProfileReachable(p)
+    )
+    if (reachableLocal) {
+      logger.debug('[CheapLLM] Fallback to Local: using a local profile whose server is answering', {
+        context: 'getCheapLLMProvider',
+        strategy: config.strategy,
+        provider: reachableLocal.provider,
+        connectionProfileId: reachableLocal.id,
+      })
+      return selectionFromProfile(reachableLocal, { localBaseUrlFallback: true })
+    }
   }
 
   // Priority 5: the provider's cheapest model, on the current profile.
   // Under PROVIDER_CHEAPEST (the default, and the setup wizard's "Auto") this
-  // is the chosen path, not a fallback: no toast, and a debug line rather than
-  // a warning on every background call. Any other strategy that reaches here
-  // fell through, which is worth the toast and the warning.
+  // is the chosen path, not a fallback: a debug line rather than a warning on
+  // every background call. Any other strategy that reaches here fell through,
+  // which is worth the warning.
   const chosenPath = config.strategy === 'PROVIDER_CHEAPEST'
-  if (onNoCheapLLM && !chosenPath) {
-    onNoCheapLLM()
-  }
 
   // For a local provider, always use the current profile's model - all local
   // models are "free" and we can't assume what models the user has installed

@@ -71,7 +71,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   };
 
   const isDangerousChat = shouldUseUncensoredRoute(chat);
-  let cheapLLMSelection = getCheapLLMProvider(connectionProfile, cheapLLMConfig, availableProfiles, false);
+  let cheapLLMSelection = getCheapLLMProvider(connectionProfile, cheapLLMConfig, availableProfiles);
 
   // Unmoderated chats use the uncensored desk to avoid content refusals (the
   // policy's `routeDirect`). Pass the chat so a Locked chat's policy empties

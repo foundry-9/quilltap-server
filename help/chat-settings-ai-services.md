@@ -26,7 +26,7 @@ Other fields on the card:
 
 - **Global Default Cheap LLM (Optional Override)**: if you pick a profile here, it is used for all background work, whatever the strategy says. Leave it at **Not set** to let the strategy decide.
 - **Green Room Wardrobe Model (Optional)**: when a character is left to choose their own opening outfit, the cheap model chooses unless you name a different profile here. Matching clothes to a scene is a matter of taste, so you may prefer a stronger model. It makes one call per character each time the character arrives in a chat. See [Wardrobe](wardrobe.md).
-- **Fallback to Local** (on by default): if a local Ollama or llama.cpp profile exists and is reachable, background work uses it ahead of the provider's cheapest model, unless a profile is named above.
+- **Fallback to Local** (on by default): if you have a local Ollama or llama.cpp profile and its server is running, background work uses it ahead of the provider's cheapest model, unless a profile is named above. Quilltap checks whether the server is answering every minute or two. While it is not answering, background work goes to the provider's cheapest model instead, so the first background task after Quilltap starts, or after you start the local server, may still use the hosted model. Turn this off to keep background work on the hosted provider even when a local server is running.
 - **Allow a Similar-Tier Stand-In** (off by default): see the next section.
 
 The [Almanack](the-almanack.md) shows which profile and model background work will actually use, so you can check the result of these settings.

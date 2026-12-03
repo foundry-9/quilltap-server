@@ -95,8 +95,7 @@ export async function selectTurnCheapLLM(params: {
         defaultCheapProfileId: config.defaultCheapProfileId ?? undefined,
         outfitSelectionProfileId: config.outfitSelectionProfileId ?? undefined,
       },
-      allProfiles,
-      false // Ollama availability is not probed per turn
+      allProfiles
     )
     return { cheapLLMSelection, allProfiles }
   } catch (error) {

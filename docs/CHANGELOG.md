@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### Fallback to Local works
+
+- **Fallback to Local now sends background work to a local Ollama or llama.cpp profile whose server is answering**, ahead of the provider's cheapest model. The setting had no effect: the picker waited for a flag no caller ever set. Quilltap now checks each local profile's server in the background with the plugin's connection check and caches the answer (two minutes for a server that answered, one for a server that did not). A profile never checked counts as not answering, so the first background task after start-up may still use the hosted model. The setting is on by default, so anyone with a running local profile and the **Provider's cheapest** strategy will see background work, and the model the Almanack reports, move to it. Fixes #421
+- **Local First** is unchanged: it takes the first local profile without checking its server.
+- Removed the unused `ollamaAvailable` and `onNoCheapLLM` parameters of `getCheapLLMProvider`.
+- Help: `chat-settings-ai-services.md`.
+
 #### Document stores: write guards, one project store, one indexer
 
 - **Document stores refuse writes while they are being converted or are disabled.** The Scriptorium greyed out its write controls, but the server accepted the same writes from the API, the `quilltap docs` commands, the document tools and Document Mode, and a file written during a conversion could be missing from the converted store. File and folder operations, uploads, document saves, renames, deletes, captions and hard-link changes now check first (`assertStoreWritable`) and are refused with a message naming the store and the reason. The store API answers 409; a document tool reports a plain error; Document Mode and the Console's save answer 423 so the editor keeps unsaved text. Quilltap's own records (a character's vault files, generated images, restored uploads) are still written to a disabled store and are refused only during a conversion. Creating a folder in a disabled store now answers 409 where it answered 400. Fixes #424

@@ -314,8 +314,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
           const cheapLLMSelection = getCheapLLMProvider(
             defaultProfile,
             cheapLLMConfig,
-            allProfiles,
-            false
+            allProfiles
           );
 
           const classification = await classifyDangerousContent(

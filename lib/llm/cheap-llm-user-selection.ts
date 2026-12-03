@@ -40,8 +40,7 @@ export interface CheapLLMSelectionRepos {
 /**
  * Run the cheap-LLM ladder over an already-loaded profile set, falling back on
  * the default-flagged profile (else the first). Returns null when there are no
- * profiles at all. Ollama availability is not probed (`ollamaAvailable=false`),
- * matching every caller this replaced.
+ * profiles at all.
  */
 export function selectCheapLLMFromProfiles(
   allProfiles: ConnectionProfile[],
@@ -54,7 +53,7 @@ export function selectCheapLLMFromProfiles(
     })
     return null
   }
-  const selection = getCheapLLMProvider(defaultProfile, config, allProfiles, false)
+  const selection = getCheapLLMProvider(defaultProfile, config, allProfiles)
   logger.debug('[CheapLLM] Selected cheap LLM for user profile set', {
     context: 'selectCheapLLMFromProfiles',
     defaultProfileId: defaultProfile.id,

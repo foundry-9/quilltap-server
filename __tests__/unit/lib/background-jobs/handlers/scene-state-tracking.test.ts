@@ -434,8 +434,7 @@ describe('handleSceneStateTracking', () => {
     expect(mockGetCheapLLMProvider).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'profile-fallback' }),
       expect.any(Object),
-      expect.any(Array),
-      false
+      expect.any(Array)
     )
     expect(mockUpdateSceneState).toHaveBeenCalled()
   })
@@ -510,7 +509,7 @@ describe('handleSceneStateTracking', () => {
 
   // ─── Additional: uses getCheapLLMProvider with correct args ─────────────────
 
-  it('calls getCheapLLMProvider with the connection profile, config, available profiles, and false', async () => {
+  it('calls getCheapLLMProvider with the connection profile, config and available profiles', async () => {
     const job = buildJob()
 
     await handleSceneStateTracking(job as any)
@@ -518,8 +517,7 @@ describe('handleSceneStateTracking', () => {
     expect(mockGetCheapLLMProvider).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'profile-1' }),
       expect.objectContaining({ strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true }),
-      expect.any(Array),
-      false
+      expect.any(Array)
     )
   })
 
