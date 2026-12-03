@@ -279,6 +279,14 @@ export interface BuildToolsOptions {
   documentsOnlySearch?: boolean
   /** `false` withholds `search_web` even when the profile allows it. */
   webSearch?: boolean
+  /**
+   * `false` forbids the provider's native web search even when the profile
+   * asks for it. Absent, it follows `webSearch`: a surface that shuts
+   * `search_web` (`webSearch: false`) shuts native search too. A surface whose
+   * `search_web` and native search are decided separately (the Scenario
+   * Builder, the wardrobe's Import from Instructions) states both.
+   */
+  nativeWebSearch?: boolean
   /** `false` withholds the stores' `search` tool (it is otherwise on every surface). */
   storeSearch?: boolean
   /**
@@ -343,6 +351,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     pluginToolAllowlist,
     documentsOnlySearch,
     webSearch,
+    nativeWebSearch,
     storeSearch,
     effectCeiling,
     onlyTools,
@@ -360,8 +369,10 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     userId
   )
 
-  // Native web search requires both the profile setting AND provider support
-  const useNativeWebSearch = connectionProfile.useNativeWebSearch && provider.supportsWebSearch
+  // Native web search requires both the profile setting AND provider support,
+  // on a surface that has not shut the web.
+  const nativeAllowed = nativeWebSearch ?? (webSearch !== false)
+  const useNativeWebSearch = nativeAllowed && !!connectionProfile.useNativeWebSearch && !!provider.supportsWebSearch
 
   // Profile-level tool override - if allowToolUse is explicitly false, skip all tools
   if (connectionProfile.allowToolUse === false) {

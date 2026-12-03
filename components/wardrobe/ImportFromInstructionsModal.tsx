@@ -147,8 +147,10 @@ export function describeWebReach(reach: {
   searchConfigured: boolean
   profileAllowsSearch: boolean
   curlConfigured: boolean
+  /** The profile searches the web natively, with no search provider. */
+  profileSearchesNatively?: boolean
 }): string | null {
-  const canSearch = reach.searchConfigured && reach.profileAllowsSearch
+  const canSearch = (reach.searchConfigured && reach.profileAllowsSearch) || !!reach.profileSearchesNatively
   if (canSearch && reach.curlConfigured) return null
   if (!canSearch && !reach.curlConfigured) {
     return reach.searchConfigured
@@ -222,7 +224,8 @@ export function ImportFromInstructionsModal({
 
   const searchConfigured = defaults?.webSearchConfigured ?? false
   const curlConfigured = defaults?.curlConfigured ?? false
-  const canSearchWeb = searchConfigured && !!selectedProfile?.allowWebSearch
+  const canSearchWeb =
+    (searchConfigured && !!selectedProfile?.allowWebSearch) || !!selectedProfile?.useNativeWebSearch
   const webReachable = canSearchWeb || curlConfigured
   const searchWeb = wantsWeb && webReachable
   const webNote =
@@ -231,6 +234,7 @@ export function ImportFromInstructionsModal({
           searchConfigured,
           profileAllowsSearch: selectedProfile.allowWebSearch,
           curlConfigured,
+          profileSearchesNatively: !!selectedProfile.useNativeWebSearch,
         })
       : null
 

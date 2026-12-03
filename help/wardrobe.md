@@ -260,7 +260,7 @@ If you have no photo, describe what you want and Quilltap's design assistant, wh
 
 This calls the model you chose (and a search provider, if used), so it costs money. Aurora starts from a brief that includes who the wardrobe belongs to (for a character, their looks, pronouns and manner), any dressing instructions, and a list of what already hangs there, so it avoids duplicating items. While it works, the dialog shows each lookup. **Stop** returns you to your instructions with nothing created.
 
-Web access needs a search plugin with an API key and **Allow web search** on the chosen model's connection profile for searching, and the `curl` plugin with at least one permitted address pattern for opening pages (it can only fetch, never send). If neither is available, the web box is greyed out and says why. Aurora then designs from what it knows and says where it was unsure. A model with tool use switched off can neither search nor look anything up.
+Web access needs a way to search: either a search plugin with an API key and **Allow web search** on the chosen model's connection profile, or **Use provider native web search** on a profile whose provider has its own search. Opening pages needs the `curl` plugin with at least one permitted address pattern (it can only fetch, never send). If neither searching nor opening pages is available, the web box is greyed out and says why. Aurora then designs from what it knows and says where it was unsure. A model with tool use switched off can neither search nor look anything up.
 
 You then get the same review screen as the image import, plus Aurora's note about what the design rests on and what it could not confirm. Two extras:
 

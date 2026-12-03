@@ -199,7 +199,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
 
   // The persona's tool slate. Web search & curl flow from the profile /
   // installed plugins exactly as elsewhere.
-  const { tools, modelSupportsNativeTools, offer: toolOffer, pluginToolEffects } = await persona.buildTools({
+  const { tools, modelSupportsNativeTools, useNativeWebSearch, offer: toolOffer, pluginToolEffects } = await persona.buildTools({
     connectionProfile,
     userId,
     plan,
@@ -362,7 +362,9 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
       // loop uncached.
       modelParams: profileParams(connectionProfile) ?? {},
       tools: effectiveTools,
-      useNativeWebSearch: false,
+      // The profile's native web search, unless the persona shut the web
+      // (`buildTools` decides; see `lib/llm/native-web-search.ts`).
+      useNativeWebSearch,
       userId,
       chatId,
     })) {

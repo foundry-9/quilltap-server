@@ -14,6 +14,8 @@ export interface ConnectionProfileInfo {
   allowToolUse: boolean
   /** Whether the profile may offer the `search_web` tool. */
   allowWebSearch: boolean
+  /** Whether the profile asks for the provider's own web search. */
+  useNativeWebSearch?: boolean
 }
 
 function mapProfiles(rows: Array<Record<string, unknown>>): ConnectionProfileInfo[] {
@@ -25,6 +27,7 @@ function mapProfiles(rows: Array<Record<string, unknown>>): ConnectionProfileInf
     isDefault: p.isDefault === true,
     allowToolUse: p.allowToolUse !== false,
     allowWebSearch: p.allowWebSearch === true,
+    useNativeWebSearch: p.useNativeWebSearch === true,
   }))
 }
 

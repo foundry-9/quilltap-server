@@ -43,6 +43,7 @@ import {
 import { newWardrobeTurnContainers } from '@/lib/wardrobe/turn-containers'
 import { BRAHMA_SQL_PROMPT } from '@/lib/brahma-console/brahma-sql-prompt'
 import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
+import { profileUsesNativeWebSearch } from '@/lib/llm/native-web-search'
 import type { WardrobeLocation } from '@/lib/wardrobe/location'
 import { buildWardrobeDesignBrief } from '@/lib/wardrobe/instruction-design/brief'
 import {
@@ -89,7 +90,7 @@ export interface RunWardrobeDesignOptions {
 export async function resolveWardrobeDesignReach(
   repos: RunWardrobeDesignOptions['repos'],
   userId: string,
-  profile: Pick<ConnectionProfile, 'allowWebSearch'>,
+  profile: Pick<ConnectionProfile, 'allowWebSearch' | 'useNativeWebSearch' | 'provider' | 'baseUrl'>,
   asked: { searchStores: boolean; searchWeb: boolean },
 ): Promise<WardrobeDesignReach> {
   const capabilities = asked.searchWeb
@@ -97,11 +98,13 @@ export async function resolveWardrobeDesignReach(
     : { webSearchConfigured: false, curlConfigured: false }
   const webSearch = asked.searchWeb && !!profile.allowWebSearch && capabilities.webSearchConfigured
   const webFetch = asked.searchWeb && capabilities.curlConfigured
+  const nativeWebSearch = asked.searchWeb && (await profileUsesNativeWebSearch(profile))
   return {
     stores: asked.searchStores,
     webSearch,
     webFetch,
-    webWantedButUnavailable: asked.searchWeb && !webSearch && !webFetch,
+    nativeWebSearch,
+    webWantedButUnavailable: asked.searchWeb && !webSearch && !webFetch && !nativeWebSearch,
   }
 }
 
@@ -167,10 +170,11 @@ export async function runWardrobeInstructionDesign(
             sqlAccess: reach.stores,
             researchKit: reach.stores ? 'full' : 'off',
             webSearch: reach.webSearch,
+            nativeWebSearch: reach.nativeWebSearch,
             pluginToolAllowlist: reach.webFetch ? ['curl'] : [],
             effectCeiling: 'read',
           }
-        : { connectionProfile, userId, agentModeEnabled: true, onlyTools: [] },
+        : { connectionProfile, userId, agentModeEnabled: true, onlyTools: [], nativeWebSearch: reach.nativeWebSearch },
     )
 
     const toolInstructions = buildOneShotToolInstructions({

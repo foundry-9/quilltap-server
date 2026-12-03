@@ -99,7 +99,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(resolveWardrobeLocation).mockResolvedValue(LOCATION as never)
   jest.mocked(resolveWardrobeDesignReach).mockResolvedValue({
-    stores: true, webSearch: true, webFetch: false, webWantedButUnavailable: false,
+    stores: true, webSearch: true, webFetch: false, nativeWebSearch: false, webWantedButUnavailable: false,
   })
 })
 
@@ -156,7 +156,7 @@ describe('POST design-from-instructions — refusals', () => {
     expect((await refused.json()).error).toMatch(/tool use switched off/)
 
     jest.mocked(resolveWardrobeDesignReach).mockResolvedValue({
-      stores: false, webSearch: false, webFetch: false, webWantedButUnavailable: true,
+      stores: false, webSearch: false, webFetch: false, nativeWebSearch: false, webWantedButUnavailable: true,
     })
     const allowed = await handleWardrobeDesign(req(body({ searchStores: false })), ctx(repos))
     expect(allowed.status).toBe(200)

@@ -30,6 +30,18 @@
 - The disabled "N/A" talkativeness slider on your own seat is gone. The remove and speak-as buttons now have accessible names.
 - CSS: `qt-participant-avatar-tools` / `qt-participant-avatar-tool-button` are replaced by `qt-participant-card-tools` / `qt-participant-card-tool-button`; new `qt-participant-card-settings`, `qt-participant-card-talk`, `qt-participant-card-talk-value`, `qt-participant-card-turn` and `qt-participant-card-icon-button`.
 
+#### Native web search outside the Salon
+
+**Use provider native web search** on a connection profile only took effect in Salon chats. It now also applies in the Brahma Console (conversations and one-shot questions), the Scenario Builder for a real place, and the wardrobe's Import from Instructions when the web is asked for.
+
+- The console engine and `runOneShotToolLoop` passed `useNativeWebSearch: false` to every call. They now pass the answer `buildTools` returns.
+- `buildTools` takes a `nativeWebSearch` option so a surface can shut native search. Unset, it follows `webSearch`, so the surfaces that pass `webSearch: false` (Calliope's assistant, Pascal's research consult, Atlas lore) stay off the web.
+- New `lib/llm/native-web-search.ts` (`profileUsesNativeWebSearch`) for surfaces that must know before building tools.
+- Scenario Builder: a real-place run on a profile with native search counts as having the web even with no search plugin, and the prompt no longer tells the model to call `search_web` when that tool is absent. In-world runs never search.
+- Import from Instructions: the same, when **Consult the wider web** is ticked. The reach gains `nativeWebSearch`.
+- The Scenario Builder and Import from Instructions dialogs no longer warn that the web is out of reach for a profile that searches natively.
+- Not changed: connection-profile Auto-Configure still searches only through a search plugin.
+
 #### Cost estimates from provider catalogs; NanoGPT moderation (plugin 1.2.27)
 
 - **NanoGPT calls now have a cost estimate.** The pricing fetcher (`lib/llm/pricing-fetcher.ts`) reads prices from a provider plugin's live model catalog when the catalog states them, which NanoGPT's does. Before, a NanoGPT model had no price and its chats showed no estimated cost. The catalog is read once a day with a five-second limit; if it cannot be read, the fetch is retried after five minutes. Cache reads and writes are priced at the input rate, because the plugin's catalog entry has no field for cache rates.

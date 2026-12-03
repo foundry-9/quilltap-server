@@ -144,7 +144,7 @@ Max Tokens and Top P are sent on every kind of reply, including the first reply 
 - **Allow tool use** is described in its own section below.
 - **Announce the speaker in multi-character scenes ([Name] prefill)** is described in its own section below.
 - **Supports image attachments (vision input)** is described in its own section below.
-- **Allow web search tool** lets a character use Quilltap's web search tool when this profile is in use. If the provider has its own built-in web search, a second box, **Use provider native web search**, appears.
+- **Allow web search tool** lets a character use Quilltap's web search tool when this profile is in use. If the provider has its own built-in web search, a second box, **Use provider native web search**, appears. Native search is used in chats, in the Brahma Console, by the Scenario Builder for a real place, and by the wardrobe's **Import from instructions** when **Consult the wider web** is ticked. It needs no search plugin.
 
 **Model Class** and **Max Context (tokens)** sit below the checkboxes.
 

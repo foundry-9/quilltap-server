@@ -35,6 +35,7 @@ import {
   runOneShotToolLoop,
 } from '@/lib/services/agent-loop/one-shot-loop'
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
+import { profileUsesNativeWebSearch } from '@/lib/llm/native-web-search'
 import { resolveWebCapabilities, type WebCapabilities } from '@/lib/tools/web-capabilities'
 import { resolveScenarioBuilderMountPool } from '@/lib/scenario-builder/mount-pool'
 import {
@@ -79,13 +80,36 @@ export type ScenarioBuilderCapabilities = WebCapabilities
 /** The Scenario Builder's name for {@link resolveWebCapabilities}. */
 export const resolveScenarioBuilderCapabilities = resolveWebCapabilities
 
-/** Web search reaches this run only in real mode, on a profile that allows it, with a provider that has its key. */
+/** How web search reaches a run: the `search_web` tool, the provider's own search, both or neither. */
+export interface ScenarioWebReach {
+  /** `search_web`: real mode, a profile that allows it, a search provider that has its key. */
+  searchTool: boolean
+  /** The provider's native web search: real mode, on a profile that uses it. */
+  nativeSearch: boolean
+}
+
+/** Web search reaches a run only in real mode. */
+export async function resolveScenarioWebReach(
+  mode: ScenarioBuilderMode,
+  profile: ConnectionProfile,
+  userId: string,
+): Promise<ScenarioWebReach> {
+  if (mode !== 'real') return { searchTool: false, nativeSearch: false }
+  const [searchConfigured, nativeSearch] = await Promise.all([
+    profile.allowWebSearch ? isWebSearchConfigured(userId) : Promise.resolve(false),
+    profileUsesNativeWebSearch(profile),
+  ])
+  return { searchTool: searchConfigured, nativeSearch }
+}
+
+/** True when a run can search the web by either route. */
 export async function isScenarioWebAvailable(
   mode: ScenarioBuilderMode,
   profile: ConnectionProfile,
   userId: string,
 ): Promise<boolean> {
-  return mode === 'real' && !!profile.allowWebSearch && (await isWebSearchConfigured(userId))
+  const reach = await resolveScenarioWebReach(mode, profile, userId)
+  return reach.searchTool || reach.nativeSearch
 }
 
 /**
@@ -105,7 +129,8 @@ export async function runScenarioBuilder(
   // Tools need a chat id only for scoping; nothing reads or writes a chat row
   // with a synthetic one (the read-only slate posts no Librarian notices).
   const chatId = input.chat?.id ?? randomUUID()
-  const webAvailable = await isScenarioWebAvailable(input.mode, connectionProfile, userId)
+  const webReach = await resolveScenarioWebReach(input.mode, connectionProfile, userId)
+  const webAvailable = webReach.searchTool || webReach.nativeSearch
 
   try {
     const mountPool = await resolveScenarioBuilderMountPool({
@@ -125,6 +150,7 @@ export async function runScenarioBuilder(
       provider: connectionProfile.provider,
       model: connectionProfile.modelName,
       webAvailable,
+      webReach,
       pool: {
         participants: mountPool.participantMountPointIds.length,
         groups: mountPool.groupMountPointIds.length,
@@ -149,7 +175,8 @@ export async function runScenarioBuilder(
       includeWorkspaceTools: false,
       excludeMemorySearch: true, // narrowed further by documentsOnlySearch
       documentsOnlySearch: true,
-      webSearch: webAvailable,
+      webSearch: webReach.searchTool,
+      nativeWebSearch: webReach.nativeSearch,
       pluginToolAllowlist: input.mode === 'real' ? ['curl'] : [],
     })
 
@@ -160,7 +187,7 @@ export async function runScenarioBuilder(
       maxAgentTurns: SCENARIO_BUILDER_MAX_AGENT_TURNS,
       textBlockOptions: researchOnlyTextBlockToolOptions({
         search: true,
-        webSearch: webAvailable,
+        webSearch: webReach.searchTool,
         researchKit: 'documents',
       }),
     })
@@ -168,6 +195,7 @@ export async function runScenarioBuilder(
     const systemPrompt = buildScenarioBuilderSystemPrompt({
       mode: input.mode,
       webAvailable,
+      nativeWebSearchOnly: webReach.nativeSearch && !webReach.searchTool,
       toolInstructions,
       now: new Date(),
     })

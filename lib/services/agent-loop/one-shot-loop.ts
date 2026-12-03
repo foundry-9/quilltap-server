@@ -85,6 +85,8 @@ export const MAX_DUPLICATE_TOOL_CALLS = 2
 export interface BuiltTools {
   tools: unknown[]
   modelSupportsNativeTools: boolean
+  /** The profile's native web search, as `buildTools` resolved it for this surface. Absent reads as off. */
+  useNativeWebSearch?: boolean
 }
 
 export interface OneShotUsage {
@@ -272,6 +274,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     model: connectionProfile.modelName,
     toolCount: built.tools.length,
     useTextBlockTools,
+    useNativeWebSearch: built.useNativeWebSearch ?? false,
     maxAgentTurns,
     logType: logType ?? 'CHAT_MESSAGE',
     agentKind,
@@ -307,7 +310,9 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
       // loop uncached.
       modelParams: profileParams(connectionProfile) ?? {},
       tools: effectiveTools,
-      useNativeWebSearch: false,
+      // The profile's native web search, unless the surface shut the web
+      // (`buildTools` decides; see `lib/llm/native-web-search.ts`).
+      useNativeWebSearch: built.useNativeWebSearch ?? false,
       userId,
       chatId,
       logType,

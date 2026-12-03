@@ -57,7 +57,7 @@ Besides chatting, the Console has a small set of tools. A tool is something the 
 - **Documents.** It can find documents (by the words inside them, by name, or both), list documents and folders, and read files in full. In an ordinary conversation it can also write and change files. In a Writing Assistant conversation it can only read.
 - **Lookup shortcuts** that answer common questions about your data in one step. See "Lookup shortcuts" below.
 - **Read-only database questions.** See "Asking questions of the databases" below.
-- **The web**, if the connection profile you chose allows web search. If the `curl` plugin is installed and enabled, it can also fetch web pages by address. In a Writing Assistant conversation it can fetch a page but not send data to one.
+- **The web**, if the connection profile you chose allows web search. That is either **Allow web search tool** with a search plugin set up, or **Use provider native web search** on a provider that has its own search. With native search the provider may charge for a search on each step of an answer. If the `curl` plugin is installed and enabled, it can also fetch web pages by address. In a Writing Assistant conversation it can fetch a page but not send data to one.
 
 The Console has no memory of its own and does not take part in a character's memory. See "What the Console does not do".
 

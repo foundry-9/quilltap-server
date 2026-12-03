@@ -150,6 +150,8 @@ export function ScenarioBuilderDialog({
   const webUnreachable =
     mode === 'real' &&
     !!selectedProfile &&
+    // A profile that searches natively reaches the web with no search provider.
+    !selectedProfile.useNativeWebSearch &&
     (!selectedProfile.allowWebSearch || capabilities?.webSearchConfigured === false)
 
   const running = builder.phase === 'running'

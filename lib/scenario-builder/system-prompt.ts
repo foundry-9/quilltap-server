@@ -20,10 +20,12 @@ export const SCENARIO_TARGET_TOKENS = 1000
 export function buildScenarioBuilderSystemPrompt(opts: {
   mode: ScenarioBuilderMode
   webAvailable: boolean
+  /** The web is reached by the provider's own search alone: there is no `search_web` tool to call. */
+  nativeWebSearchOnly?: boolean
   toolInstructions: string
   now: Date
 }): string {
-  const { mode, webAvailable, toolInstructions, now } = opts
+  const { mode, webAvailable, nativeWebSearchOnly, toolInstructions, now } = opts
 
   const sections: string[] = []
 
@@ -45,6 +47,12 @@ Aim for ${SCENARIO_TARGET_TOKENS.toLocaleString('en-US')} tokens or fewer — a 
       '',
       'The location is a real place. Use `search_web` and `curl` to establish what it is actually like: its geography, its period details for the given time, and anything the details ask for. The document stores are open to you too (`find_documents`, `list_documents` and `doc_read_file`) — check them for anything the user has already written about this place. Cite nothing; write the scene.',
     ]
+    if (webAvailable && nativeWebSearchOnly) {
+      lines.push(
+        '',
+        'In this run web search is built into the model: there is no `search_web` tool to call. Look things up with the search you have, and use `curl` only if it is among your tools.',
+      )
+    }
     if (!webAvailable) {
       lines.push(
         '',
