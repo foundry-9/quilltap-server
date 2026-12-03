@@ -5,6 +5,10 @@
  * length, max output tokens and a `capabilities` object. Image, video, audio
  * and embedding models live in their own listings, so none appear here. A
  * field NanoGPT leaves null or absent stays undefined (unknown).
+ *
+ * `pricing.prompt` / `pricing.completion` are USD per million tokens and map
+ * straight onto `ModelInfo.pricing`. (The cache rates beside them are per
+ * thousand tokens and have no slot in `ModelInfo`, so they are not read.)
  */
 
 import type { ModelInfo } from '@quilltap/plugin-types';
@@ -25,6 +29,27 @@ interface NanoGPTTextModelEntry {
     reasoning?: boolean;
     tool_calling?: boolean;
   } | null;
+  pricing?: {
+    prompt?: number | null;
+    completion?: number | null;
+    unit?: string;
+  } | null;
+}
+
+/** A price NanoGPT states: a finite number, zero included (free models). */
+function price(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/**
+ * Input and output prices per million tokens, when NanoGPT states both in
+ * that unit. Anything else — a missing side, an unfamiliar unit — is unknown.
+ */
+function mapPricing(pricing: NanoGPTTextModelEntry['pricing']): ModelInfo['pricing'] {
+  if (!pricing || (pricing.unit !== undefined && pricing.unit !== 'per_million_tokens')) return undefined;
+  const input = price(pricing.prompt);
+  const output = price(pricing.completion);
+  return input !== undefined && output !== undefined ? { input, output } : undefined;
 }
 
 function positiveNumber(value: unknown): number | undefined {
@@ -46,6 +71,7 @@ export function mapNanoGPTEntry(entry: NanoGPTTextModelEntry): ModelInfo {
     supportsImages: flag(caps?.vision),
     supportsTools: flag(caps?.tool_calling),
     supportsThinking: flag(caps?.reasoning),
+    pricing: mapPricing(entry.pricing),
   };
 }
 

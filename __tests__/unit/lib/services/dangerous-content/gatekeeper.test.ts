@@ -295,7 +295,7 @@ describe('classifyContent', () => {
 
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
 
       const content = 'This is safe content for cache test 1'
 
@@ -341,7 +341,7 @@ describe('classifyContent', () => {
 
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
 
       const content1 = 'This is safe content for cache test 2a'
       const content2 = 'This is safe content for cache test 2b'
@@ -372,7 +372,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(mockProvider)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([mockProvider])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
 
       const content = 'Some dangerous content for provider test 1'
@@ -411,7 +411,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(mockProvider)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([mockProvider])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -433,6 +433,65 @@ describe('classifyContent', () => {
       expect(result.usage).toEqual({ promptTokens: 100, completionTokens: 50, totalTokens: 150 })
     })
 
+    it('prefers a free moderation provider over a billed one registered first', async () => {
+      const nanogpt = { metadata: { providerName: 'NANOGPT' }, moderate: jest.fn() }
+      const openai = {
+        metadata: { providerName: 'OPENAI' },
+        config: { requiresApiKey: true, requiresBaseUrl: false, isFree: true },
+        moderate: jest.fn().mockResolvedValue({ flagged: false, categories: [] }),
+      }
+      const mockRepos = {
+        connections: {
+          findByUserId: jest.fn().mockResolvedValue([
+            { id: 'c1', provider: 'NANOGPT', apiKeyId: 'key-n' },
+            { id: 'c2', provider: 'OPENAI', apiKeyId: 'key-o' },
+          ]),
+          findApiKeyByIdAndUserId: jest.fn().mockImplementation(async (id: string) => ({ key_value: `value-${id}` })),
+        },
+      }
+
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([nanogpt, openai])
+      ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
+
+      const content = 'Content for the provider preference test'
+      const result = await classifyContent(content, mockCheapLLMSelection, userId, mockSettings, chatId)
+
+      expect(openai.moderate).toHaveBeenCalledWith(content, 'value-key-o')
+      expect(nanogpt.moderate).not.toHaveBeenCalled()
+      expect(result.providerName).toBe('OPENAI')
+    })
+
+    it('uses a billed moderation provider when the free one has no key', async () => {
+      const nanogpt = {
+        metadata: { providerName: 'NANOGPT' },
+        moderate: jest.fn().mockResolvedValue({
+          flagged: true,
+          categories: [{ category: 'violence', score: 0.95, flagged: true }],
+        }),
+      }
+      const openai = { metadata: { providerName: 'OPENAI' }, config: { requiresApiKey: true, requiresBaseUrl: false, isFree: true }, moderate: jest.fn() }
+      const mockRepos = {
+        connections: {
+          findByUserId: jest.fn().mockResolvedValue([
+            { id: 'c0', provider: 'NANOGPT', apiKeyId: null },
+            { id: 'c1', provider: 'NANOGPT', apiKeyId: 'key-n' },
+          ]),
+          findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ key_value: 'ngpt-key' }),
+        },
+      }
+
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([nanogpt, openai])
+      ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
+
+      const content = 'Content for the billed provider test'
+      const result = await classifyContent(content, mockCheapLLMSelection, userId, mockSettings, chatId)
+
+      expect(nanogpt.moderate).toHaveBeenCalledWith(content, 'ngpt-key')
+      expect(openai.moderate).not.toHaveBeenCalled()
+      expect(result.isDangerous).toBe(true)
+      expect(result.providerName).toBe('NANOGPT')
+    })
+
     it('falls back to LLM when no moderation provider available', async () => {
       const mockLLMProvider = {
         sendMessage: jest.fn().mockResolvedValue({
@@ -448,7 +507,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -487,7 +546,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -513,7 +572,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
 
       const content = 'Content for llm test 2'
@@ -537,7 +596,7 @@ describe('classifyContent', () => {
         }),
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
       const localSelection: CheapLLMSelection = {
@@ -572,7 +631,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -604,7 +663,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -636,7 +695,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(mockProvider)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([mockProvider])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
 
       const content = 'Content for error test 2'
@@ -667,7 +726,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -707,7 +766,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(mockProvider)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([mockProvider])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
 
       const content = 'Content for logging test 1'
@@ -735,7 +794,7 @@ describe('classifyContent', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 

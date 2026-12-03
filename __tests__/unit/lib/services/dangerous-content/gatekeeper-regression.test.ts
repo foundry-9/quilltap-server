@@ -178,7 +178,7 @@ describe('DETECT_ONLY empty response regression', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -214,7 +214,7 @@ describe('DETECT_ONLY empty response regression', () => {
         },
       }
 
-      ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
       ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
       ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -357,7 +357,7 @@ describe('classification caching regression', () => {
       },
     }
 
-    ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+    ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
     ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
     ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -416,7 +416,7 @@ describe('classification caching regression', () => {
       },
     }
 
-    ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+    ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
     ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
     ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -479,7 +479,7 @@ describe('moderation provider fallback regression', () => {
       },
     }
 
-    ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(mockModerationProvider)
+    ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([mockModerationProvider])
     ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
     ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -516,7 +516,7 @@ describe('moderation provider fallback regression', () => {
       },
     }
 
-    ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(null)
+    ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([])
     ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
     ;(createLLMProvider as jest.Mock).mockResolvedValue(mockLLMProvider)
 
@@ -550,7 +550,7 @@ describe('moderation provider fallback regression', () => {
       },
     }
 
-    ;(moderationProviderRegistry.getDefaultProvider as jest.Mock).mockReturnValue(mockModerationProvider)
+    ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([mockModerationProvider])
     ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
 
     const content = 'Unique fallback regression content kappa-17'

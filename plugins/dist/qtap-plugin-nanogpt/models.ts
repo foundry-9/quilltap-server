@@ -19,10 +19,15 @@ import { NANOGPT_LORA_FAMILIES } from './image-loras';
 
 /**
  * NanoGPT's OpenAI-compatible gateway root. The single source of truth: the
- * chat, image, and embedding providers all import it from here, so the three
- * cannot drift apart.
+ * chat, image and embedding providers all import it from here, so they cannot
+ * drift apart.
+ *
+ * This is the direct API host. The website host (`nano-gpt.com`) serves the
+ * same routes behind an edge that turns away request bodies over about
+ * 4.5 MB; the direct host takes 32 MiB, which a turn carrying several
+ * pictures and a long history can need.
  */
-export const NANOGPT_BASE_URL = 'https://nano-gpt.com/api/v1';
+export const NANOGPT_BASE_URL = 'https://api.nano-gpt.com/api/v1';
 
 export const STATIC_MODELS: ModelInfo[] = [
   {
@@ -197,22 +202,34 @@ export const STATIC_EMBEDDING_MODELS: EmbeddingModelInfo[] = [
     description: 'Multilingual BAAI model with an 8K-token input window.',
   },
   {
-    id: 'jina-embeddings-v3',
-    name: 'Jina Embeddings v3',
-    dimensions: 1024,
-    description: 'Multilingual Jina model with an 8K-token input window.',
-  },
-  {
     id: 'Qwen/Qwen3-Embedding-0.6B',
     name: 'Qwen3 Embedding 0.6B',
     dimensions: 1024,
     description: 'Compact Qwen3 embedder with an 8K-token input window.',
   },
   {
+    id: 'Qwen/Qwen3-Embedding-4B',
+    name: 'Qwen3 Embedding 4B',
+    dimensions: 2560,
+    description: 'Mid-sized Qwen3 embedder.',
+  },
+  {
     id: 'qwen/qwen3-embedding-8b',
     name: 'Qwen3 Embedding 8B',
     dimensions: 4096,
     description: 'Large Qwen3 embedder with a 32K-token input window.',
+  },
+  {
+    id: 'BAAI/bge-large-en-v1.5',
+    name: 'BGE Large (English) v1.5',
+    dimensions: 1024,
+    description: 'English-only BAAI model with a 512-token input window.',
+  },
+  {
+    id: 'text-embedding-ada-002',
+    name: 'Text Embedding Ada 002',
+    dimensions: 1536,
+    description: 'OpenAI\'s older embedder, routed through NanoGPT. Kept for stores already embedded with it.',
   },
   {
     id: 'gemini-embedding-001',

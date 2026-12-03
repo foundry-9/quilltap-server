@@ -133,8 +133,8 @@ export class OpenAICompatibleProvider implements TextProvider {
   readonly supportsFileAttachments = false;
   /** No MIME types are supported for attachments */
   readonly supportedMimeTypes: string[] = [];
-  /** Web search is not supported */
-  readonly supportsWebSearch = false;
+  /** Web search is not supported; a subclass whose endpoint offers it may override */
+  readonly supportsWebSearch: boolean = false;
 
   /** Base URL for the API endpoint */
   protected readonly baseUrl: string;

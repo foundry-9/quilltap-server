@@ -185,7 +185,8 @@ Settings on the card:
 ### How the classifier decides
 
 1. If you have an OpenAI connection profile, Quilltap uses OpenAI's moderation endpoint. It is free with any OpenAI key and returns scores by category.
-2. Otherwise it asks your cheap LLM (the inexpensive model Quilltap uses for background tasks). This costs tokens per message, quality depends on the model, and each call is logged as a `DANGER_CLASSIFICATION` event.
+2. Otherwise, if you have a NanoGPT connection profile, it uses NanoGPT's moderation endpoint. NanoGPT bills each check at its moderation model's input rate, a small amount per message.
+3. Otherwise it asks your cheap LLM (the inexpensive model Quilltap uses for background tasks). This costs tokens per message, quality depends on the model, and each call is logged as a `DANGER_CLASSIFICATION` event.
 
 The categories are NSFW, Violence, Hate Speech, Self-Harm, Illegal Activity and Disturbing. Content is flagged when a category's score reaches your threshold, or when the moderation provider flags it on its own. Results are cached by content for five minutes (up to 200 entries). Only your messages are scanned, never the characters' replies. If classification fails for any reason, the message is sent as usual.
 
@@ -268,7 +269,7 @@ The **Dangerous Chats** toggle in the quick-hide menu (the eye on the rail, unde
 
 **A reroute produced a refusal anyway.** The uncensored profile may be more restrictive than you expected. Try a different profile on the desk.
 
-**Does the uncensored desk cost extra?** It calls your own providers, so each reroute is an extra request to a paid provider. Pre-screening adds one classification call per message unless you have an OpenAI profile, whose moderation endpoint is free.
+**Does the uncensored desk cost extra?** It calls your own providers, so each reroute is an extra request to a paid provider. Pre-screening adds one classification call per message unless you have an OpenAI profile, whose moderation endpoint is free. NanoGPT's moderation endpoint and the cheap LLM both charge a small amount per message.
 
 **Does the Concierge read my characters' replies?** The classifier only reads your messages, plus chat summaries if you turn that on. The Concierge reacts to refusals in replies.
 

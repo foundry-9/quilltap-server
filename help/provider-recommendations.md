@@ -78,7 +78,7 @@ See [Embedding Profiles](embedding-profiles.md).
 
 ## Moderation
 
-Pre-screening is optional and off by default. The Concierge works from providers' actual refusals without it. If you turn it on (open **Settings**, go to the **Moderation** group and open the **Pre-Screening (Advanced)** card), Quilltap classifies each message or image prompt before it is sent. If you have a connection profile for OpenAI, it uses OpenAI's moderation service, which is free to call. Without one, it asks your Cheap LLM (the background-task model) to do the classification instead, which costs a small amount per item.
+Pre-screening is optional and off by default. The Concierge works from providers' actual refusals without it. If you turn it on (open **Settings**, go to the **Moderation** group and open the **Pre-Screening (Advanced)** card), Quilltap classifies each message or image prompt before it is sent. If you have a connection profile for OpenAI, it uses OpenAI's moderation service, which is free to call. Without one, a NanoGPT profile is used for NanoGPT's moderation service, which bills a small amount per check. With neither, it asks your Cheap LLM (the background-task model) to do the classification instead, which costs a small amount per item.
 
 ## The simplest setup
 

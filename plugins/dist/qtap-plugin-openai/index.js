@@ -26638,7 +26638,8 @@ var moderationPlugin = {
   config: {
     requiresApiKey: true,
     apiKeyLabel: "OpenAI API Key",
-    requiresBaseUrl: false
+    requiresBaseUrl: false,
+    isFree: true
   },
   moderate: async (content, apiKey, baseUrl) => {
     const url = baseUrl ? `${baseUrl.replace(/\/$/, "")}/v1/moderations` : "https://api.openai.com/v1/moderations";

@@ -58,6 +58,7 @@ export const moderationPlugin: ModerationProviderPlugin = {
     requiresApiKey: true,
     apiKeyLabel: 'OpenAI API Key',
     requiresBaseUrl: false,
+    isFree: true,
   },
 
   moderate: async (

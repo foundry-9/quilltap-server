@@ -8,6 +8,7 @@
 
 import { Provider, ConnectionProfile } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getProviderModelCatalog, hasModelCatalog } from '@/lib/plugins/provider-registry'
 
 import { logger } from '@/lib/logger'
 import {
@@ -30,8 +31,18 @@ const OPENROUTER_FETCH_TIMEOUT_MS = 3000
 // cost estimates don't each pay the timeout when openrouter.ai is down.
 const OPENROUTER_NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000
 
+// Fail-fast timeout for a plugin's live model catalog, for the same reason.
+const PROVIDER_CATALOG_TIMEOUT_MS = 5000
+
+// How long a pricing cache built while a provider's catalog could not be read
+// stays good: short, so one outage does not cost that provider a day of prices.
+const PARTIAL_CACHE_TTL_MS = 5 * 60 * 1000
+
 // In-memory cache
 let pricingCache: PricingCache | null = null
+
+// When the in-memory cache goes stale (epoch ms)
+let pricingCacheExpiresAt = 0
 
 // OpenRouter public pricing cache (no auth required)
 let openRouterPublicCache: {
@@ -364,12 +375,69 @@ async function getApiKeyForProvider(
 }
 
 /**
- * Fetch pricing data for a specific provider
+ * Prices from a provider plugin's live model catalog (`getModelCatalog`), for
+ * the models whose entries state one. Empty when the plugin's catalog carries
+ * no prices or no profile has a key for it; throws when the catalog cannot be
+ * read in time.
+ */
+async function fetchProviderCatalogPricing(
+  provider: Provider,
+  profiles: ConnectionProfile[],
+  userId: string
+): Promise<ModelPricing[]> {
+  const creds = await getApiKeyForProvider(provider, profiles, userId)
+  if (!creds?.apiKey) return []
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Model catalog timed out after ${PROVIDER_CATALOG_TIMEOUT_MS}ms`)),
+      PROVIDER_CATALOG_TIMEOUT_MS
+    )
+  })
+  let catalog
+  try {
+    catalog = await Promise.race([getProviderModelCatalog(provider, creds.apiKey, creds.baseUrl), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+
+  const fetchedAt = new Date().toISOString()
+  const models: ModelPricing[] = []
+  for (const model of catalog ?? []) {
+    if (!model.pricing) continue
+    models.push({
+      modelId: model.id,
+      provider,
+      name: model.name || model.id,
+      promptCostPer1M: model.pricing.input,
+      completionCostPer1M: model.pricing.output,
+      contextLength: model.contextWindow ?? null,
+      maxCompletionTokens: model.maxOutputTokens ?? null,
+      supportsVision: model.supportsImages,
+      supportsTools: model.supportsTools,
+      fetchedAt,
+    })
+  }
+  logger.debug('Read pricing from provider model catalog', {
+    context: 'fetchProviderCatalogPricing',
+    provider,
+    catalogModels: catalog?.length ?? 0,
+    pricedModels: models.length,
+  })
+  return models
+}
+
+/**
+ * Fetch pricing data for a specific provider. `onCatalogFailure` is called
+ * when the provider's live catalog could not be read, so the caller can retry
+ * sooner than the usual cache lifetime.
  */
 async function fetchProviderPricing(
   provider: Provider,
   profiles: ConnectionProfile[],
-  userId: string
+  userId: string,
+  onCatalogFailure?: () => void
 ): Promise<ModelPricing[]> {
   // Ollama is special - uses baseUrl, no API key
   if (provider === 'OLLAMA') {
@@ -389,9 +457,22 @@ async function fetchProviderPricing(
     return []
   }
 
-  // Other providers use fallback pricing data
-  // We could potentially call their models endpoints to verify availability,
-  // but pricing is not exposed via API
+  // A plugin whose live model catalog states prices (NanoGPT) is priced from it.
+  if (hasModelCatalog(provider)) {
+    try {
+      const models = await fetchProviderCatalogPricing(provider, profiles, userId)
+      if (models.length > 0) return models
+    } catch (error) {
+      onCatalogFailure?.()
+      logger.warn('Failed to read pricing from provider model catalog', {
+        context: 'fetchProviderPricing',
+        provider,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  // Other providers use fallback pricing data: their APIs do not expose pricing
   return FALLBACK_PRICING[provider] || []
 }
 
@@ -412,8 +493,9 @@ async function refreshPricingCache(userId: string): Promise<PricingCache> {
   }
 
   // Fetch pricing for each provider in parallel
+  let catalogFailed = false
   const fetchPromises = providers.map(async provider => {
-    const models = await fetchProviderPricing(provider, profiles, userId)
+    const models = await fetchProviderPricing(provider, profiles, userId, () => { catalogFailed = true })
     return { provider, models }
   })
 
@@ -436,6 +518,7 @@ async function refreshPricingCache(userId: string): Promise<PricingCache> {
 
   // Update in-memory cache
   pricingCache = cache
+  pricingCacheExpiresAt = Date.now() + (catalogFailed ? PARTIAL_CACHE_TTL_MS : CACHE_TTL_MS)
 
   logger.info(
     'Refreshed pricing cache',
@@ -450,11 +533,8 @@ async function refreshPricingCache(userId: string): Promise<PricingCache> {
  */
 export async function getPricingCache(userId: string): Promise<PricingCache> {
   // Check if cache is fresh
-  if (pricingCache) {
-    const cacheAge = Date.now() - new Date(pricingCache.updatedAt).getTime()
-    if (cacheAge < CACHE_TTL_MS) {
-      return pricingCache
-    }
+  if (pricingCache && Date.now() < pricingCacheExpiresAt) {
+    return pricingCache
   }
 
   // Refresh cache

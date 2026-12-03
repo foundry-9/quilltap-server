@@ -28,7 +28,7 @@ Quilltap remembers your choice of view in this browser. A link to this page open
 | **Built-in (TF-IDF)** | Nothing | Free | Works offline. Matches shared words rather than meaning, so it is weaker than the others. A good starting point. |
 | **OpenAI** | An OpenAI API key | Pay per use | Good quality. `text-embedding-3-small` is the usual choice. |
 | **Ollama** | Ollama running on your computer or network | Free | Private and offline. Quality and speed depend on your hardware. |
-| **NanoGPT** | A NanoGPT API key | Pay per use | One key also covers chat and images. Offers OpenAI, BGE, Jina and other embedding models. |
+| **NanoGPT** | A NanoGPT API key | Pay per use | One key also covers chat and images. Offers OpenAI, BGE, Qwen, Gemini and other embedding models. |
 | **OpenRouter** | An OpenRouter API key | Pay per use | One key also covers chat. Offers OpenAI and Cohere embedding models. |
 
 Embedding prices are separate from chat prices and are usually very small. The provider's own price list has the current rates.

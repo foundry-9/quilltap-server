@@ -13,9 +13,14 @@ This plugin wires all three of its surfaces into Quilltap:
   options for Anthropic-routed models, sent as NanoGPT's body-level
   `promptCaching` helper). Cache reads are normalized into `cacheUsage` and
   excluded from billed prompt/total tokens.
+  Since 1.2.26: NanoGPT's own web search (the body-level `web_search` object,
+  sent when the profile has native web search on, with an optional engine and
+  depth), the `repetition_penalty` / `top_k` / `min_p` / `seed` sampling
+  controls, and the `max` reasoning effort.
 - **Image generation** — the OpenAI-compatible images route
   (`POST /api/v1/images/generations`), base64 responses, with live model
-  discovery via `GET /api/v1/image-models`.
+  discovery via `GET /api/v1/image-models`. A `quality` tier is sent for
+  the models whose catalog entry lists one.
 - **Embeddings** — `POST /api/v1/embeddings`, with live model discovery via
   `GET /api/v1/embedding-models`.
 
@@ -49,6 +54,25 @@ Since 1.2.19 the plugin also offers a live, detailed text-model catalog
 (`getModelCatalog`, from `GET /api/v1/models?detailed=true`): context length,
 max output tokens and the vision / tool-calling / reasoning flags, each left
 unknown when NanoGPT does not state it. Connection-profile Auto-Configure uses it.
+Since 1.2.26 each entry also carries NanoGPT's input and output price per
+million tokens, and the host prices NanoGPT calls from it.
+
+## Moderation
+
+Since 1.2.27 the plugin is also a moderation provider for the Concierge's
+pre-screening, through `POST /api/v1/moderations` with NanoGPT's default
+moderation model. NanoGPT bills these calls, so the host uses a free
+moderation provider (OpenAI's) when one has a key and reaches NanoGPT's only
+when none does.
+
+## API host and key validation
+
+Since 1.2.26 every request goes to the direct API host,
+`https://api.nano-gpt.com/api/v1`. The website host serves the same routes
+but turns away request bodies over about 4.5 MB; the direct host takes 32 MiB.
+
+NanoGPT's model listings answer 200 for any key, so a key is validated against
+`GET /api/v1/usage`, which answers 401 for a key NanoGPT does not recognise.
 
 
 NanoGPT's catalog is large and changes frequently, so the plugin prefers the

@@ -6,7 +6,8 @@
  * (`response_format: "b64_json"`) — exactly what Quilltap's consumers read.
  * Model discovery goes through GET /api/v1/image-models, a dedicated listing
  * with per-model capability flags; `?detailed=true` adds the per-model tags,
- * resolutions and image caps this plugin builds its options schema from.
+ * resolutions, image caps and quality tiers this plugin builds its options
+ * schema from.
  */
 
 import OpenAI from 'openai';
@@ -33,7 +34,7 @@ import { downloadRemoteImage } from './remote-image';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
-interface NanoGPTImageModelEntry {
+export interface NanoGPTImageModelEntry {
   id: string;
   name?: string;
   description?: string;
@@ -42,6 +43,8 @@ interface NanoGPTImageModelEntry {
   supported_parameters?: {
     resolutions?: string[];
     aspect_ratio?: string[];
+    /** A bare list of tiers, or `{ values, default }` — both appear live. */
+    quality?: string[] | { values?: string[]; default?: string };
   };
   capabilities?: {
     image_generation?: boolean;
@@ -72,6 +75,25 @@ function catalogEntry(model: string | undefined): NanoGPTImageModelEntry | undef
   if (!model || !catalogIsFresh()) return undefined;
   return detailedCatalog!.get(model);
 }
+
+/**
+ * The quality tiers a model's catalog entry lists, in NanoGPT's order; empty
+ * when it lists none. Most models take no `quality` at all, so the request
+ * carries one only for a model that advertises the tier asked for.
+ */
+export function qualityTiers(entry: NanoGPTImageModelEntry | undefined): string[] {
+  const quality = entry?.supported_parameters?.quality;
+  const values = Array.isArray(quality) ? quality : quality?.values;
+  return Array.isArray(values) ? values.filter((value) => typeof value === 'string') : [];
+}
+
+const QUALITY_LABELS: Record<string, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra High',
+  max: 'Max',
+};
 
 /**
  * Sizes offered when the catalog has nothing to say — the ones hidream
@@ -157,7 +179,8 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     // Fit the requested shape onto what this model lists — the host's portrait
     // and landscape sizes are provider-wide, and a size the model does not
     // list is a hard 400 (bug 269).
-    const sizeCatalog = (await this.catalogEntryFor(model, apiKey))?.supported_parameters;
+    const modelEntry = await this.catalogEntryFor(model, apiKey);
+    const sizeCatalog = modelEntry?.supported_parameters;
     const shape = fitImageShape(sizeCatalog, params.size, params.aspectRatio);
     if (shape.adjusted) {
       logger.debug('Fitted the requested image shape to the model', {
@@ -196,6 +219,19 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     if (params.negativePrompt) {
       extraBody.negative_prompt = params.negativePrompt;
     }
+    // Quality rides only for a model that lists the tier: the routes that
+    // have no such dial answer an unexpected one with a 400.
+    if (params.quality) {
+      if (qualityTiers(modelEntry).includes(params.quality)) {
+        extraBody.quality = params.quality;
+      } else {
+        logger.debug('Dropping an image quality tier the model does not list', {
+          context: 'NanoGPTImageProvider.generateImage',
+          model,
+          quality: params.quality,
+        });
+      }
+    }
 
     const passthroughKeys = applyPassthroughParameters(extraBody, params.profileParameters);
     const applied = applyLoras(extraBody, model, params.loras, params.profileParameters);
@@ -210,6 +246,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
       size: requestParams.size,
       aspectRatio: shape.aspectRatio,
       n: requestParams.n,
+      quality: extraBody.quality,
       loraDialect: applied.dialect,
       loraKeys: applied.keys,
       loraDropped: applied.dropped,
@@ -483,6 +520,25 @@ export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSch
       type: 'number',
       default: 1,
       helpText: `This model returns up to ${maxImages} per request. Leave blank for one.`,
+    });
+  }
+
+  // Quality tiers, for the handful of models (the GPT Image 2.5 and 2.6
+  // families among them) whose catalog entry lists any. Stored under the
+  // host-owned `quality` key, which arrives back as `ImageGenParams.quality`.
+  const tiers = qualityTiers(entry);
+  if (tiers.length > 0) {
+    fields.push({
+      key: 'quality',
+      label: 'Quality',
+      type: 'enum',
+      default: '',
+      helpText:
+        'How much effort the model spends on the picture. The higher tiers cost more and take longer.',
+      enumValues: [
+        { value: '', label: '(model default)' },
+        ...tiers.map((tier) => ({ value: tier, label: QUALITY_LABELS[tier] ?? tier })),
+      ],
     });
   }
 

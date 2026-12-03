@@ -366,9 +366,11 @@ Both are gateways: one account and key that reach many models from different com
 **NanoGPT:**
 
 - **Fetch Models** loads the gateway's current model list. Models whose ID ends in `:thinking` reason without being asked, and their reasoning shows in the thinking section.
-- **Reasoning Effort** asks routed models to reason, from **Minimal** to **XHigh**. **None** asks the model to answer directly. **(model default)** leaves it to the model. Not every model shows its reasoning, and reasoning tokens bill as output, so a high effort on a wordy model costs more.
+- **Reasoning Effort** asks routed models to reason, from **Minimal** to **Max**. **None** asks the model to answer directly. **(model default)** leaves it to the model. Not every model shows its reasoning, and reasoning tokens bill as output, so a high effort on a wordy model costs more.
 - **Enable Prompt Caching** matters for Claude models routed through NanoGPT. Others cache by themselves. Cached requests are billed pay-as-you-go even if a subscription would otherwise cover the model.
 - **Cache Duration** (shown when caching is on): 5 minutes (1.25x write cost, default) or 1 hour (2x).
+- **Sampling** holds six optional settings: **Repetition Penalty**, **Frequency Penalty**, **Presence Penalty**, **Top K**, **Min P** and **Seed**. Leave a box empty to use the model's own value. They mostly matter for open-weight models; many commercial models ignore them. A Repetition Penalty a little above 1 (1.05 to 1.15) helps a model that keeps repeating itself. A Seed asks for repeatable output but does not guarantee it.
+- **Web Search** applies when **Use provider native web search** is ticked. NanoGPT then searches the web before the model answers and charges for each search on top of the tokens. **Search Engine** chooses who does the searching: **(NanoGPT default)**, **Native** (the model's own search, which fails on a model that has none), Linkup, Tavily, Brave, Exa, Kagi or Perplexity. **Search Depth** is **Standard** or **Deep**. Deep costs more (about ten times as much on Linkup) and only Linkup, Tavily and Brave offer it.
 
 **OpenRouter:**
 

@@ -2,6 +2,12 @@
 
 All notable changes to @quilltap/plugin-utils will be documented in this file.
 
+## [3.0.2] - 2026-12-03
+
+### Changed
+
+- `OpenAICompatibleProvider.supportsWebSearch` is typed `boolean` instead of the literal `false`, so a subclass whose endpoint offers web search can override it with `true`. The default is still `false`.
+
 ## [3.0.1] - 2026-11-30
 
 No change in behavior and no change to this package's exports.

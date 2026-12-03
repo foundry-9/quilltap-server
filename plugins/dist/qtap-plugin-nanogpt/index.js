@@ -67,6 +67,7 @@ var require_x509_transport_state = __commonJS({
 var index_exports = {};
 __export(index_exports, {
   default: () => index_default,
+  moderationPlugin: () => moderationPlugin,
   plugin: () => plugin
 });
 module.exports = __toCommonJS(index_exports);
@@ -149,7 +150,7 @@ function createConsoleLoggerWithChild(prefix, minLevel = "debug", baseContext = 
     const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
     return entries ? ` ${entries}` : "";
   };
-  const logger7 = {
+  const logger9 = {
     debug: (message, context) => {
       if (shouldLog("debug")) {
         console.debug(`[${prefix}] ${message}${formatContext(context)}`);
@@ -181,7 +182,7 @@ ${error.stack || error.message}` : ""
       });
     }
   };
-  return logger7;
+  return logger9;
 }
 function createPluginLogger(pluginName, minLevel = "debug") {
   const coreFactory = getCoreLoggerFactory();
@@ -365,7 +366,7 @@ function applyLoras(body, model, loras, profileParameters) {
 }
 
 // models.ts
-var NANOGPT_BASE_URL = "https://nano-gpt.com/api/v1";
+var NANOGPT_BASE_URL = "https://api.nano-gpt.com/api/v1";
 var STATIC_MODELS = [
   {
     id: "auto-model",
@@ -507,22 +508,34 @@ var STATIC_EMBEDDING_MODELS = [
     description: "Multilingual BAAI model with an 8K-token input window."
   },
   {
-    id: "jina-embeddings-v3",
-    name: "Jina Embeddings v3",
-    dimensions: 1024,
-    description: "Multilingual Jina model with an 8K-token input window."
-  },
-  {
     id: "Qwen/Qwen3-Embedding-0.6B",
     name: "Qwen3 Embedding 0.6B",
     dimensions: 1024,
     description: "Compact Qwen3 embedder with an 8K-token input window."
   },
   {
+    id: "Qwen/Qwen3-Embedding-4B",
+    name: "Qwen3 Embedding 4B",
+    dimensions: 2560,
+    description: "Mid-sized Qwen3 embedder."
+  },
+  {
     id: "qwen/qwen3-embedding-8b",
     name: "Qwen3 Embedding 8B",
     dimensions: 4096,
     description: "Large Qwen3 embedder with a 32K-token input window."
+  },
+  {
+    id: "BAAI/bge-large-en-v1.5",
+    name: "BGE Large (English) v1.5",
+    dimensions: 1024,
+    description: "English-only BAAI model with a 512-token input window."
+  },
+  {
+    id: "text-embedding-ada-002",
+    name: "Text Embedding Ada 002",
+    dimensions: 1536,
+    description: "OpenAI's older embedder, routed through NanoGPT. Kept for stores already embedded with it."
   },
   {
     id: "gemini-embedding-001",
@@ -534,6 +547,15 @@ var STATIC_EMBEDDING_MODELS = [
 
 // model-catalog.ts
 var logger2 = createPluginLogger("qtap-plugin-nanogpt");
+function price(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
+}
+function mapPricing(pricing) {
+  if (!pricing || pricing.unit !== void 0 && pricing.unit !== "per_million_tokens") return void 0;
+  const input = price(pricing.prompt);
+  const output = price(pricing.completion);
+  return input !== void 0 && output !== void 0 ? { input, output } : void 0;
+}
 function positiveNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
 }
@@ -550,7 +572,8 @@ function mapNanoGPTEntry(entry) {
     maxOutputTokens: positiveNumber(entry.max_output_tokens),
     supportsImages: flag(caps?.vision),
     supportsTools: flag(caps?.tool_calling),
-    supportsThinking: flag(caps?.reasoning)
+    supportsThinking: flag(caps?.reasoning),
+    pricing: mapPricing(entry.pricing)
   };
 }
 async function fetchNanoGPTModelCatalog(apiKey) {
@@ -1202,11 +1225,11 @@ var parseLogLevel = (maybeLevel, sourceName, client) => {
 };
 function noop() {
 }
-function makeLogFn(fnLevel, logger7, logLevel) {
-  if (!logger7 || levelNumbers[fnLevel] > levelNumbers[logLevel]) {
+function makeLogFn(fnLevel, logger9, logLevel) {
+  if (!logger9 || levelNumbers[fnLevel] > levelNumbers[logLevel]) {
     return noop;
   } else {
-    return logger7[fnLevel].bind(logger7);
+    return logger9[fnLevel].bind(logger9);
   }
 }
 var noopLogger = {
@@ -1217,22 +1240,22 @@ var noopLogger = {
 };
 var cachedLoggers = /* @__PURE__ */ new WeakMap();
 function loggerFor(client) {
-  const logger7 = client.logger;
+  const logger9 = client.logger;
   const logLevel = client.logLevel ?? "off";
-  if (!logger7) {
+  if (!logger9) {
     return noopLogger;
   }
-  const cachedLogger = cachedLoggers.get(logger7);
+  const cachedLogger = cachedLoggers.get(logger9);
   if (cachedLogger && cachedLogger[0] === logLevel) {
     return cachedLogger[1];
   }
   const levelLogger = {
-    error: makeLogFn("error", logger7, logLevel),
-    warn: makeLogFn("warn", logger7, logLevel),
-    info: makeLogFn("info", logger7, logLevel),
-    debug: makeLogFn("debug", logger7, logLevel)
+    error: makeLogFn("error", logger9, logLevel),
+    warn: makeLogFn("warn", logger9, logLevel),
+    info: makeLogFn("info", logger9, logLevel),
+    debug: makeLogFn("debug", logger9, logLevel)
   };
-  cachedLoggers.set(logger7, [logLevel, levelLogger]);
+  cachedLoggers.set(logger9, [logLevel, levelLogger]);
   return levelLogger;
 }
 var sensitiveQueryNames = /* @__PURE__ */ new Set([
@@ -1388,7 +1411,7 @@ var Stream = class _Stream {
    */
   static fromSSEResponse(response, controller, client, synthesizeEventData, streamMode = "legacy") {
     let consumed = false;
-    const logger7 = client ? loggerFor(client) : console;
+    const logger9 = client ? loggerFor(client) : console;
     async function* iterator() {
       if (consumed) {
         throw new OpenAIError("Cannot iterate over a consumed stream, use `.tee()` to split the stream.");
@@ -1414,8 +1437,8 @@ var Stream = class _Stream {
           try {
             data = JSON.parse(sse.data);
           } catch {
-            logger7.error(`Could not parse message into JSON:`);
-            logger7.error(`From chunk:`);
+            logger9.error(`Could not parse message into JSON:`);
+            logger9.error(`From chunk:`);
             throw new SyntaxError("Error reading response: malformed server-sent event JSON.");
           }
           if (streamMode === "legacy") {
@@ -25112,23 +25135,23 @@ _a3 = OpenAI, _OpenAI_encoder = /* @__PURE__ */ new WeakMap(), _OpenAI_x509Authe
       map.set(key, entry);
   }
   return sanitizedValue;
-}, _OpenAI_sanitizeLogger = function _OpenAI_sanitizeLogger2(logger7) {
-  if (__classPrivateFieldGet(_a3, _a3, "f", _OpenAI_sanitizedLoggers).has(logger7))
-    return logger7;
+}, _OpenAI_sanitizeLogger = function _OpenAI_sanitizeLogger2(logger9) {
+  if (__classPrivateFieldGet(_a3, _a3, "f", _OpenAI_sanitizedLoggers).has(logger9))
+    return logger9;
   const sanitized = new globalThis.Proxy(/* @__PURE__ */ Object.create(null), {
     get: (_facade, property) => {
-      const value = globalThis.Reflect.get(logger7, property, logger7);
+      const value = globalThis.Reflect.get(logger9, property, logger9);
       if (typeof value !== "function")
         return value;
       if (typeof property !== "string" || !["debug", "info", "warn", "error", "trace", "log"].includes(property)) {
-        return value.bind(logger7);
+        return value.bind(logger9);
       }
       return (...args) => {
         const seen = /* @__PURE__ */ new WeakMap();
-        return globalThis.Reflect.apply(value, logger7, args.map((entry) => __classPrivateFieldGet(this, _OpenAI_instances, "m", _OpenAI_sanitizeLogValue).call(this, entry, seen)));
+        return globalThis.Reflect.apply(value, logger9, args.map((entry) => __classPrivateFieldGet(this, _OpenAI_instances, "m", _OpenAI_sanitizeLogValue).call(this, entry, seen)));
       };
     },
-    set: (_facade, property, value) => globalThis.Reflect.set(logger7, property, value, logger7)
+    set: (_facade, property, value) => globalThis.Reflect.set(logger9, property, value, logger9)
   });
   __classPrivateFieldGet(_a3, _a3, "f", _OpenAI_sanitizedLoggers).add(sanitized);
   return sanitized;
@@ -25239,7 +25262,7 @@ function createConsoleLoggerWithChild2(prefix, minLevel = "debug", baseContext =
     const entries = Object.entries(merged).filter(([key]) => key !== "context").map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
     return entries ? ` ${entries}` : "";
   };
-  const logger7 = {
+  const logger9 = {
     debug: (message, context) => {
       if (shouldLog("debug")) {
         console.debug(`[${prefix}] ${message}${formatContext(context)}`);
@@ -25271,7 +25294,7 @@ ${error.stack || error.message}` : ""
       });
     }
   };
-  return logger7;
+  return logger9;
 }
 function createPluginLogger2(pluginName, minLevel = "debug") {
   const coreFactory = getCoreLoggerFactory2();
@@ -25737,6 +25760,34 @@ var OpenAICompatibleProvider = class {
   }
 };
 
+// api-key.ts
+var logger3 = createPluginLogger("qtap-plugin-nanogpt");
+async function validateNanoGPTApiKey(apiKey, baseUrl) {
+  if (!apiKey) return false;
+  try {
+    const response = await fetch(`${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, "")}/usage`, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "User-Agent": getQuilltapUserAgent()
+      }
+    });
+    const rejected = response.status === 401 || response.status === 403;
+    logger3.debug("Checked NanoGPT API key", {
+      context: "validateNanoGPTApiKey",
+      status: response.status,
+      rejected
+    });
+    return !rejected;
+  } catch (error) {
+    logger3.error(
+      "NanoGPT API key check could not reach NanoGPT",
+      { context: "validateNanoGPTApiKey" },
+      error instanceof Error ? error : void 0
+    );
+    return false;
+  }
+}
+
 // provider.ts
 var NANOGPT_SUPPORTED_IMAGE_MIME_TYPES = [
   "image/jpeg",
@@ -25747,10 +25798,35 @@ var NANOGPT_SUPPORTED_IMAGE_MIME_TYPES = [
 var NANOGPT_PROFILE_PARAM_ALLOWLIST = [
   "frequency_penalty",
   "presence_penalty",
+  "repetition_penalty",
+  "top_k",
+  "min_p",
+  "seed",
   "logprobs",
   "top_logprobs",
   "reasoning_effort"
 ];
+var NANOGPT_WEB_SEARCH_PROVIDERS = [
+  "native",
+  "linkup",
+  "tavily",
+  "brave",
+  "exa",
+  "kagi",
+  "perplexity"
+];
+var DEEP_SEARCH_PROVIDERS = ["linkup", "tavily", "brave"];
+function buildWebSearchOption(profileParameters) {
+  const option = { enabled: true };
+  const provider = profileParameters?.webSearchProvider;
+  if (typeof provider === "string" && NANOGPT_WEB_SEARCH_PROVIDERS.includes(provider)) {
+    option.provider = provider;
+  }
+  if (profileParameters?.webSearchDepth === "deep" && (option.provider === void 0 || DEEP_SEARCH_PROVIDERS.includes(option.provider))) {
+    option.depth = "deep";
+  }
+  return option;
+}
 function promptCacheCutIndex(messages) {
   let latestUser = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -25771,7 +25847,15 @@ var NanoGPTProvider = class extends OpenAICompatibleProvider {
       requireApiKey: config2?.requireApiKey ?? true,
       attachmentErrorMessage: config2?.attachmentErrorMessage ?? "NanoGPT forwards images only for image MIME types NanoGPT accepts."
     });
+    this.supportsWebSearch = true;
     this.profileParamAllowlist = NANOGPT_PROFILE_PARAM_ALLOWLIST;
+  }
+  /**
+   * NanoGPT's model listing answers 200 for any key, so the base class's
+   * list-the-models check would pass a typo. Ask a route that reads the key.
+   */
+  async validateApiKey(apiKey) {
+    return validateNanoGPTApiKey(apiKey, this.baseUrl);
   }
   /**
    * The bytes win whenever there are any. A URL is used only when it is one the
@@ -25925,6 +26009,16 @@ var NanoGPTProvider = class extends OpenAICompatibleProvider {
         model: params.model,
         ttl,
         cutAfterMessageIndex
+      });
+    }
+    if (params.webSearchEnabled) {
+      const webSearch = buildWebSearchOption(params.profileParameters);
+      body.web_search = webSearch;
+      this.logger.debug("NanoGPT web search requested", {
+        context: "NanoGPTProvider.buildBody",
+        model: params.model,
+        provider: webSearch.provider ?? "(NanoGPT default)",
+        depth: webSearch.depth ?? "standard"
       });
     }
     this.applyProfileParams(body, params);
@@ -26153,7 +26247,7 @@ function fitImageShape(catalog, size, aspectRatio) {
 // remote-image.ts
 var import_node_net = require("node:net");
 var import_node_dns = require("node:dns");
-var logger3 = createPluginLogger("qtap-plugin-nanogpt");
+var logger4 = createPluginLogger("qtap-plugin-nanogpt");
 var MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 var MAX_HOPS = 3;
 var TIMEOUT_MS = 6e4;
@@ -26263,7 +26357,7 @@ async function assertPublicHttps(rawUrl) {
   }
   const addresses = (0, import_node_net.isIP)(host) ? [{ address: host }] : await import_node_dns.promises.lookup(host, { all: true, verbatim: true });
   if (!addresses.length || addresses.some((a) => isNonPublicAddress(a.address))) {
-    logger3.debug("Refused non-public image host", { host });
+    logger4.debug("Refused non-public image host", { host });
     throw new Error("Image URL points at a non-public address");
   }
   return url;
@@ -26318,7 +26412,7 @@ async function downloadRemoteImage(rawUrl, label) {
 }
 
 // image-provider.ts
-var logger4 = createPluginLogger("qtap-plugin-nanogpt");
+var logger5 = createPluginLogger("qtap-plugin-nanogpt");
 var CATALOG_TTL_MS = 60 * 60 * 1e3;
 var detailedCatalog = null;
 var detailedCatalogFetchedAt = 0;
@@ -26329,6 +26423,18 @@ function catalogEntry(model) {
   if (!model || !catalogIsFresh()) return void 0;
   return detailedCatalog.get(model);
 }
+function qualityTiers(entry) {
+  const quality = entry?.supported_parameters?.quality;
+  const values = Array.isArray(quality) ? quality : quality?.values;
+  return Array.isArray(values) ? values.filter((value) => typeof value === "string") : [];
+}
+var QUALITY_LABELS = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra High",
+  max: "Max"
+};
 var FALLBACK_SIZES = [
   "1024x1024",
   "768x1360",
@@ -26389,10 +26495,11 @@ var NanoGPTImageProvider = class {
       // change upstream cannot silently hand us URLs.
       response_format: "b64_json"
     };
-    const sizeCatalog = (await this.catalogEntryFor(model, apiKey))?.supported_parameters;
+    const modelEntry = await this.catalogEntryFor(model, apiKey);
+    const sizeCatalog = modelEntry?.supported_parameters;
     const shape = fitImageShape(sizeCatalog, params.size, params.aspectRatio);
     if (shape.adjusted) {
-      logger4.debug("Fitted the requested image shape to the model", {
+      logger5.debug("Fitted the requested image shape to the model", {
         context: "NanoGPTImageProvider.generateImage",
         model,
         requestedSize: params.size,
@@ -26420,14 +26527,26 @@ var NanoGPTImageProvider = class {
     if (params.negativePrompt) {
       extraBody.negative_prompt = params.negativePrompt;
     }
+    if (params.quality) {
+      if (qualityTiers(modelEntry).includes(params.quality)) {
+        extraBody.quality = params.quality;
+      } else {
+        logger5.debug("Dropping an image quality tier the model does not list", {
+          context: "NanoGPTImageProvider.generateImage",
+          model,
+          quality: params.quality
+        });
+      }
+    }
     const passthroughKeys = applyPassthroughParameters(extraBody, params.profileParameters);
     const applied = applyLoras(extraBody, model, params.loras, params.profileParameters);
-    logger4.debug("Posting NanoGPT image request", {
+    logger5.debug("Posting NanoGPT image request", {
       context: "NanoGPTImageProvider.generateImage",
       model,
       size: requestParams.size,
       aspectRatio: shape.aspectRatio,
       n: requestParams.n,
+      quality: extraBody.quality,
       loraDialect: applied.dialect,
       loraKeys: applied.keys,
       loraDropped: applied.dropped,
@@ -26440,7 +26559,7 @@ var NanoGPTImageProvider = class {
       } catch (error) {
         const square = isNonSquare(requestParams.size, extraBody.aspect_ratio) && isShapeFailure(error) ? fitImageShape(sizeCatalog, "1024x1024", void 0) : null;
         if (!square) throw error;
-        logger4.warn("NanoGPT turned down a non-square image; retrying once as a square", {
+        logger5.warn("NanoGPT turned down a non-square image; retrying once as a square", {
           context: "NanoGPTImageProvider.generateImage",
           model,
           size: requestParams.size,
@@ -26458,7 +26577,7 @@ var NanoGPTImageProvider = class {
         response = await client.images.generate(requestParams);
       }
     } catch (error) {
-      logger4.error("NanoGPT image request failed", {
+      logger5.error("NanoGPT image request failed", {
         context: "NanoGPTImageProvider.generateImage",
         model,
         size: requestParams.size,
@@ -26473,7 +26592,7 @@ var NanoGPTImageProvider = class {
       throw error;
     }
     if (!("data" in response) || !response.data || !Array.isArray(response.data)) {
-      logger4.error("Invalid response from NanoGPT Images API", {
+      logger5.error("Invalid response from NanoGPT Images API", {
         context: "NanoGPTImageProvider.generateImage"
       });
       throw new Error("Invalid response from NanoGPT Images API");
@@ -26529,7 +26648,7 @@ var NanoGPTImageProvider = class {
     );
     for (const id of STATIC_IMAGE_MODEL_IDS) merged.add(id);
     const imageModels = Array.from(merged).sort();
-    logger4.debug("Discovered NanoGPT image-generation models", {
+    logger5.debug("Discovered NanoGPT image-generation models", {
       context: "NanoGPTImageProvider.getAvailableModels",
       count: imageModels.length
     });
@@ -26545,7 +26664,7 @@ var NanoGPTImageProvider = class {
       try {
         await this.fetchDetailedCatalog(apiKey);
       } catch (error) {
-        logger4.warn("Could not refresh the NanoGPT image catalog; posting the size as asked", {
+        logger5.warn("Could not refresh the NanoGPT image catalog; posting the size as asked", {
           context: "NanoGPTImageProvider.catalogEntryFor",
           model,
           error: error instanceof Error ? error.message : String(error)
@@ -26576,7 +26695,7 @@ var NanoGPTImageProvider = class {
     const entries = Array.isArray(payload.data) ? payload.data : [];
     detailedCatalog = new Map(entries.map((entry) => [entry.id, entry]));
     detailedCatalogFetchedAt = Date.now();
-    logger4.debug("Cached the detailed NanoGPT image catalog", {
+    logger5.debug("Cached the detailed NanoGPT image catalog", {
       context: "NanoGPTImageProvider.fetchDetailedCatalog",
       count: entries.length,
       loraTagged: entries.filter((e) => e.tags?.includes("lora")).length
@@ -26629,6 +26748,20 @@ function getNanoGPTImageOptionsSchema(model) {
       type: "number",
       default: 1,
       helpText: `This model returns up to ${maxImages} per request. Leave blank for one.`
+    });
+  }
+  const tiers = qualityTiers(entry);
+  if (tiers.length > 0) {
+    fields.push({
+      key: "quality",
+      label: "Quality",
+      type: "enum",
+      default: "",
+      helpText: "How much effort the model spends on the picture. The higher tiers cost more and take longer.",
+      enumValues: [
+        { value: "", label: "(model default)" },
+        ...tiers.map((tier) => ({ value: tier, label: QUALITY_LABELS[tier] ?? tier }))
+      ]
     });
   }
   const diffusionModels = [
@@ -26684,7 +26817,7 @@ function getNanoGPTImageOptionsSchema(model) {
 }
 
 // embedding-provider.ts
-var logger5 = createPluginLogger("qtap-plugin-nanogpt");
+var logger6 = createPluginLogger("qtap-plugin-nanogpt");
 var NanoGPTEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = baseUrl || NANOGPT_BASE_URL;
@@ -26718,7 +26851,7 @@ var NanoGPTEmbeddingProvider = class {
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       const errorMessage = error.error?.message || response.statusText;
-      logger5.error("NanoGPT embedding failed", {
+      logger6.error("NanoGPT embedding failed", {
         context: "NanoGPTEmbeddingProvider.generateEmbedding",
         status: response.status,
         error: errorMessage
@@ -26766,7 +26899,7 @@ var NanoGPTEmbeddingProvider = class {
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       const errorMessage = error.error?.message || response.statusText;
-      logger5.error("NanoGPT batch embedding failed", {
+      logger6.error("NanoGPT batch embedding failed", {
         context: "NanoGPTEmbeddingProvider.generateBatchEmbeddings",
         status: response.status,
         error: errorMessage
@@ -26810,7 +26943,7 @@ var NanoGPTEmbeddingProvider = class {
       const models = Array.isArray(data.data) ? data.data.map((m) => m.id) : [];
       return models.length > 0 ? models : STATIC_EMBEDDING_MODELS.map((m) => m.id);
     } catch (error) {
-      logger5.error("Failed to fetch NanoGPT embedding models", {
+      logger6.error("Failed to fetch NanoGPT embedding models", {
         context: "NanoGPTEmbeddingProvider.getAvailableModels"
       }, error instanceof Error ? error : void 0);
       return STATIC_EMBEDDING_MODELS.map((m) => m.id);
@@ -27160,8 +27293,76 @@ function stripAllXMLToolMarkers(response) {
   return stripped;
 }
 
+// moderation-provider.ts
+var logger7 = createPluginLogger("qtap-plugin-nanogpt:moderation");
+var moderationPlugin = {
+  metadata: {
+    providerName: "NANOGPT",
+    displayName: "NanoGPT Moderation",
+    description: "Content moderation via the NanoGPT moderation endpoint (billed per use)",
+    abbreviation: "NGT",
+    colors: {
+      bg: "bg-emerald-100",
+      text: "text-emerald-800",
+      icon: "text-emerald-600"
+    }
+  },
+  config: {
+    requiresApiKey: true,
+    apiKeyLabel: "NanoGPT API Key",
+    requiresBaseUrl: false,
+    isFree: false
+  },
+  moderate: async (content, apiKey, baseUrl) => {
+    const url = `${(baseUrl || NANOGPT_BASE_URL).replace(/\/$/, "")}/moderations`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "User-Agent": getQuilltapUserAgent()
+      },
+      body: JSON.stringify({ input: content })
+    });
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "Unknown error");
+      logger7.error("NanoGPT moderation API error", {
+        context: "moderationPlugin.moderate",
+        status: response.status,
+        error: errorText
+      });
+      throw new Error(`NanoGPT moderation API error (${response.status}): ${errorText}`);
+    }
+    const data = await response.json();
+    const result = data.results?.[0];
+    if (!result) {
+      logger7.warn("NanoGPT moderation returned empty results", { context: "moderationPlugin.moderate" });
+      return { flagged: false, categories: [] };
+    }
+    const names = /* @__PURE__ */ new Set([
+      ...Object.keys(result.categories ?? {}),
+      ...Object.keys(result.category_scores ?? {})
+    ]);
+    const categories = [];
+    for (const category of names) {
+      const flagged = result.categories?.[category] === true;
+      const score = result.category_scores?.[category] ?? (flagged ? 1 : 0);
+      categories.push({ category, flagged, score });
+    }
+    logger7.debug("NanoGPT moderation complete", {
+      context: "moderationPlugin.moderate",
+      model: data.model,
+      flagged: result.flagged,
+      categoryCount: categories.length
+    });
+    return { flagged: result.flagged === true, categories };
+  },
+  // The usage route checks the key without paying for a moderation call.
+  validateApiKey: (apiKey, baseUrl) => validateNanoGPTApiKey(apiKey, baseUrl)
+};
+
 // index.ts
-var logger6 = createPluginLogger("qtap-plugin-nanogpt");
+var logger8 = createPluginLogger("qtap-plugin-nanogpt");
 var NANOGPT_IMAGE_CONSTRAINTS = {
   maxImagesPerRequest: 1,
   supportedSizes: [
@@ -27202,7 +27403,7 @@ var capabilities = {
   chat: true,
   imageGeneration: true,
   embeddings: true,
-  webSearch: false,
+  webSearch: true,
   toolUse: true
 };
 var attachmentSupport = {
@@ -27239,7 +27440,84 @@ var optionsSchema = {
             { value: "low", label: "Low" },
             { value: "medium", label: "Medium" },
             { value: "high", label: "High" },
-            { value: "xhigh", label: "XHigh" }
+            { value: "xhigh", label: "XHigh" },
+            { value: "max", label: "Max" }
+          ]
+        }
+      ]
+    },
+    {
+      title: "Sampling",
+      helpText: "Finer dials than temperature for the open-weight models NanoGPT routes, most of which read them; the grander commercial houses politely ignore what they have no use for. Leave any of them blank and the model keeps its own counsel.",
+      fields: [
+        {
+          key: "repetition_penalty",
+          label: "Repetition Penalty",
+          type: "number",
+          helpText: "Discourages words already on the page. 1 is off; a little above 1 (say 1.05 to 1.15) curbs a model that has taken to repeating itself. Below 1 invites loops and misspellings."
+        },
+        {
+          key: "frequency_penalty",
+          label: "Frequency Penalty",
+          type: "number",
+          helpText: "From -2 to 2; 0 is off. Penalises a word more each time it recurs."
+        },
+        {
+          key: "presence_penalty",
+          label: "Presence Penalty",
+          type: "number",
+          helpText: "From -2 to 2; 0 is off. Penalises any word that has appeared at all, nudging the model toward fresh subjects."
+        },
+        {
+          key: "top_k",
+          label: "Top K",
+          type: "number",
+          helpText: "Considers only the K likeliest next words at each step. Smaller is steadier; larger is more adventurous."
+        },
+        {
+          key: "min_p",
+          label: "Min P",
+          type: "number",
+          helpText: "From 0 to 1. Discards any next word less likely than this fraction of the favourite \u2014 a tidy way to keep a warm temperature from wandering into nonsense."
+        },
+        {
+          key: "seed",
+          label: "Seed",
+          type: "number",
+          helpText: "A whole number that asks for the same roll of the dice each time. Honoured where the route supports it, and never a guarantee: a different upstream house deals a different hand."
+        }
+      ]
+    },
+    {
+      title: "Web Search",
+      helpText: 'These apply when "Use provider native web search" is ticked above: NanoGPT then looks things up before the model answers, and bills each search on top of the tokens \u2014 a fraction of a cent for most engines, several cents for a deep one.',
+      fields: [
+        {
+          key: "webSearchProvider",
+          label: "Search Engine",
+          type: "enum",
+          default: "",
+          helpText: "NanoGPT's own choice is the model's native search where it has one (recent GPT models) and Linkup otherwise. Native asks for the model's own search outright, and fails on a model that has none.",
+          enumValues: [
+            { value: "", label: "(NanoGPT default)" },
+            { value: "native", label: "Native (the model's own)" },
+            { value: "linkup", label: "Linkup" },
+            { value: "tavily", label: "Tavily" },
+            { value: "brave", label: "Brave" },
+            { value: "exa", label: "Exa" },
+            { value: "kagi", label: "Kagi" },
+            { value: "perplexity", label: "Perplexity" }
+          ]
+        },
+        {
+          key: "webSearchDepth",
+          label: "Search Depth",
+          type: "enum",
+          default: "",
+          helpText: "Deep reads further and costs more \u2014 about ten times as much on Linkup. Only Linkup, Tavily and Brave have a deep search; the other engines take no notice.",
+          enumValues: [
+            { value: "", label: "Standard" },
+            { value: "deep", label: "Deep" }
           ]
         }
       ]
@@ -27309,7 +27587,7 @@ var plugin = {
    */
   thinkingTurnRule: {
     optionKey: "reasoning_effort",
-    enabledValues: ["minimal", "low", "medium", "high", "xhigh"],
+    enabledValues: ["minimal", "low", "medium", "high", "xhigh", "max"],
     disabledValues: ["none"]
   },
   createProvider: (_baseUrl) => {
@@ -27330,7 +27608,7 @@ var plugin = {
       for (const id of STATIC_IMAGE_MODEL_IDS) merged.delete(id);
       return Array.from(merged).sort();
     } catch (error) {
-      logger6.error(
+      logger8.error(
         "Failed to fetch NanoGPT models",
         { context: "plugin.getAvailableModels" },
         error instanceof Error ? error : void 0
@@ -27339,9 +27617,9 @@ var plugin = {
     }
   },
   getModelCatalog: async (apiKey, _baseUrl) => {
-    logger6.debug("Fetching NanoGPT model catalog", { context: "plugin.getModelCatalog" });
+    logger8.debug("Fetching NanoGPT model catalog", { context: "plugin.getModelCatalog" });
     const catalog = await fetchNanoGPTModelCatalog(apiKey);
-    logger6.debug("NanoGPT model catalog ready", {
+    logger8.debug("NanoGPT model catalog ready", {
       context: "plugin.getModelCatalog",
       count: catalog.length
     });
@@ -27352,7 +27630,7 @@ var plugin = {
       const provider = new NanoGPTProvider();
       return await provider.validateApiKey(apiKey);
     } catch (error) {
-      logger6.error(
+      logger8.error(
         "Error validating NanoGPT API key",
         { context: "plugin.validateApiKey" },
         error instanceof Error ? error : void 0
@@ -27388,14 +27666,14 @@ var plugin = {
       const formatted = [];
       for (const tool of tools) {
         if (!("function" in tool)) {
-          logger6.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
+          logger8.warn("Skipping tool with invalid format", { context: "plugin.formatTools" });
           continue;
         }
         formatted.push(tool);
       }
       return formatted;
     } catch (error) {
-      logger6.error(
+      logger8.error(
         "Error formatting tools for NanoGPT",
         { context: "plugin.formatTools" },
         error instanceof Error ? error : void 0
@@ -27407,7 +27685,7 @@ var plugin = {
     try {
       return parseOpenAIToolCalls(response);
     } catch (error) {
-      logger6.error(
+      logger8.error(
         "Error parsing tool calls from NanoGPT response",
         { context: "plugin.parseToolCalls" },
         error instanceof Error ? error : void 0
@@ -27422,7 +27700,7 @@ var plugin = {
     try {
       return parseAllXMLAsToolCalls(text);
     } catch (error) {
-      logger6.error(
+      logger8.error(
         "Error parsing text tool calls",
         { context: "nanogpt.parseTextToolCalls" },
         error instanceof Error ? error : void 0
@@ -27437,5 +27715,6 @@ var plugin = {
 var index_default = plugin;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  moderationPlugin,
   plugin
 });

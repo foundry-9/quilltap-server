@@ -30,6 +30,28 @@
 - The disabled "N/A" talkativeness slider on your own seat is gone. The remove and speak-as buttons now have accessible names.
 - CSS: `qt-participant-avatar-tools` / `qt-participant-avatar-tool-button` are replaced by `qt-participant-card-tools` / `qt-participant-card-tool-button`; new `qt-participant-card-settings`, `qt-participant-card-talk`, `qt-participant-card-talk-value`, `qt-participant-card-turn` and `qt-participant-card-icon-button`.
 
+#### Cost estimates from provider catalogs; NanoGPT moderation (plugin 1.2.27)
+
+- **NanoGPT calls now have a cost estimate.** The pricing fetcher (`lib/llm/pricing-fetcher.ts`) reads prices from a provider plugin's live model catalog when the catalog states them, which NanoGPT's does. Before, a NanoGPT model had no price and its chats showed no estimated cost. The catalog is read once a day with a five-second limit; if it cannot be read, the fetch is retried after five minutes. Cache reads and writes are priced at the input rate, because the plugin's catalog entry has no field for cache rates.
+- **NanoGPT is a moderation provider.** The plugin registers `MODERATION_PROVIDER` and calls `POST /api/v1/moderations` with NanoGPT's default moderation model. NanoGPT bills these calls.
+- **The Concierge's pre-screen picks a moderation provider that has a key.** It used the first registered moderation provider and fell back to the cheap LLM when that one had no key. It now takes the first provider with a key on a connection profile, trying free endpoints before billed ones. A moderation plugin says its endpoint is free with the new `isFree` flag in its `config` (`@quilltap/plugin-types` 2.15.0); the OpenAI plugin (1.0.82) sets it, and a plugin that does not is treated as billed. With an OpenAI profile nothing changes; with a NanoGPT profile and no OpenAI profile, pre-screening uses NanoGPT's moderation endpoint instead of the cheap LLM.
+- Fix: the moderation key lookup read only the first connection profile for the provider and gave up if that profile had no key, even when a later one did.
+- `@quilltap/plugin-types` 2.15.0: `isFree?: boolean` on the moderation and scoring provider config types.
+- `@quilltap/plugin-utils` 3.0.2: `OpenAICompatibleProvider.supportsWebSearch` is typed `boolean`, so a subclass can turn it on without a cast.
+
+#### NanoGPT plugin 1.2.26: web search, sampling controls, pricing, key validation
+
+Changes from a review of the plugin against NanoGPT's API documentation.
+
+- **Native web search.** The plugin now declares web search, so NanoGPT connection profiles show **Use provider native web search**. When it is ticked, requests carry NanoGPT's `web_search` object. Two new profile options, **Search Engine** (NanoGPT default, Native, Linkup, Tavily, Brave, Exa, Kagi, Perplexity) and **Search Depth** (Standard, Deep), shape it. NanoGPT bills each search on top of the tokens.
+- **Sampling options.** A new **Sampling** group on NanoGPT profiles: Repetition Penalty, Frequency Penalty, Presence Penalty, Top K, Min P and Seed. `repetition_penalty`, `top_k`, `min_p` and `seed` are newly forwarded; the two OpenAI penalties were forwarded before but had no field in the editor.
+- **Reasoning Effort gains Max**, the tier above XHigh.
+- **Fix: any NanoGPT API key passed validation.** NanoGPT's model listing answers 200 whatever key it is sent, so the list-the-models check accepted a mistyped key. The key is now checked against `GET /api/v1/usage`, which rejects a key NanoGPT does not recognise. A rate limit or outage does not fail a key.
+- **Direct API host.** Requests go to `https://api.nano-gpt.com/api/v1` instead of `https://nano-gpt.com/api/v1`. The website host limits request bodies to about 4.5 MB; the direct host takes 32 MiB.
+- **Model catalog pricing.** `getModelCatalog` entries now carry NanoGPT's input and output price per million tokens.
+- **Image quality.** A model whose catalog entry lists quality tiers (the GPT Image 2.5 and 2.6 families, among others) gets a **Quality** option on its image profile, and the tier is sent with the request. Other models are sent no `quality`.
+- **Embedding fallback list.** Removed `jina-embeddings-v3`, which NanoGPT no longer lists; added `Qwen/Qwen3-Embedding-4B`, `BAAI/bge-large-en-v1.5` and `text-embedding-ada-002`. The live list from **Fetch Models** is unaffected.
+
 #### Dependencies: npm update across root, packages and plugins; Lexical 0.54
 
 - Ran `npm update -S` in the root project, the CLI and every plugin, and plain `npm update` in `packages/plugin-types` and `packages/plugin-utils` (lockfiles only; neither is bumped or republished). Notable bumps: `next` and `eslint-config-next` 16.5.0, `openai` 7.68, `@openrouter/sdk` 1.5.167 (root and the openrouter plugin), `@anthropic-ai/sdk` 1.16 (anthropic plugin), `mermaid` 12.4.1, `dompurify` 3.5.1, `remark-smartypants` 3.1.0, `tar` 8.1.0 (root and the CLI), `@testing-library/user-event` 14.6.14.
