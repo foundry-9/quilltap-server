@@ -4,6 +4,10 @@
 
 ### 4.16-dev
 
+#### Docs: 4.16.0 release notes drafted
+
+- New `docs/releases/4.16.0.md`, a draft covering the cycle since 4.15.0: Disguises, the llama.cpp provider, native web search outside the Salon, the NanoGPT plugin work, and the document-store, instance-lock and shutdown fixes (#396 to #432). `pubDate` and the signature date are placeholders until the release date is set.
+
 #### Fallback to Local works
 
 - **Fallback to Local now sends background work to a local Ollama or llama.cpp profile whose server is answering**, ahead of the provider's cheapest model. The setting had no effect: the picker waited for a flag no caller ever set. Quilltap now checks each local profile's server in the background with the plugin's connection check and caches the answer (two minutes for a server that answered, one for a server that did not). A profile never checked counts as not answering, so the first background task after start-up may still use the hosted model. The setting is on by default, so anyone with a running local profile and the **Provider's cheapest** strategy will see background work, and the model the Almanack reports, move to it. Fixes #421
