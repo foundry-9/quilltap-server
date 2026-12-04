@@ -4,6 +4,10 @@
 
 ### 4.16-dev
 
+#### Docs: 4.16.0 release notes updated
+
+- `docs/releases/4.16.0.md` now covers the work since the draft: Search & Replace across the instance, the Brave Search plugin, the character tool changes, `state` delete and curl `DELETE` counting as destructive, the Almanack review, the create-only blank document, the single embedding per document-store chunk, and the dependency versions. `pubDate` and the signature date are still placeholders.
+
 #### A new blank document never replaces a file
 
 - **Fixed a blank document being written over a file that reached the same path a moment earlier.** `ensureDocument` checked that the path was free and then wrote the blank as an ordinary write, so a document saved between the two was replaced by an empty one. It is the writer behind `doc_open_document` (with `create: true`, and with no path) and the operator's new-document action.
