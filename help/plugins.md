@@ -23,7 +23,7 @@ A plugin lists what it provides as capability badges on its card. The common one
 
 - **LLM_PROVIDER**, **IMAGE_PROVIDER** and **EMBEDDING_PROVIDER**: a service that supplies chat models, images or embeddings. These are the providers you see on the **Providers** card.
 - **TOOL_PROVIDER**: a tool that a model can call during a chat. The curl tool (which fetches web pages and API responses) and the MCP Server Connector (which connects to Model Context Protocol servers) are examples.
-- **SEARCH_PROVIDER**: a web search backend for the search tool. Serper is bundled.
+- **SEARCH_PROVIDER**: a web search backend for the search tool. Serper (Google results) and Brave Search are bundled. Each needs its own API key, and you only need one of them. Web search uses the first search plugin that has an active key.
 - **MODERATION_PROVIDER**: content screening, used by the Concierge's pre-screening.
 - **SYSTEM_PROMPT**: ready-made system prompts for characters. The Default System Prompts plugin is bundled.
 - **THEME**: an older way of supplying a look for Quilltap. Themes are now normally installed as theme bundles on the Appearance page. See [Themes](themes.md).

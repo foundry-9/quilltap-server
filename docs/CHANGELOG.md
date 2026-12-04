@@ -4,6 +4,12 @@
 
 ### 4.16-dev
 
+#### Brave Search plugin
+
+- **New bundled search plugin, `qtap-plugin-search-brave`**, which runs the `search_web` tool on the Brave Search API. Add a **Brave Web Search** key in Settings, **API Keys**. Brave requires a payment card and gives a monthly credit; see Brave's pricing page.
+- **Web search uses the first search plugin that has an active API key**, instead of the first one registered. With two search plugins bundled, the old rule would have picked a provider with no key and failed every search. The choice is made in one place, `resolveSearchProvider`. When no search plugin has a key, the error names each of them.
+- Help: `api-keys-settings.md`, `plugins.md`.
+
 #### Docs: 4.16.0 release notes drafted
 
 - New `docs/releases/4.16.0.md`, a draft covering the cycle since 4.15.0: Disguises, the llama.cpp provider, native web search outside the Salon, the NanoGPT plugin work, and the document-store, instance-lock and shutdown fixes (#396 to #432). `pubDate` and the signature date are placeholders until the release date is set.

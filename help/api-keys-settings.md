@@ -122,7 +122,14 @@ The key form offers these providers:
 - **OpenRouter**: one key for hundreds of models from many companies.
 - **OpenAI-Compatible**: any service that speaks OpenAI's protocol (Together, Fireworks, Groq, a hosted vLLM, a company gateway). The key is optional.
 
-Search plugins such as Serper also take a key. Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
+Search plugins also take a key. Two are bundled, and one key for either is enough for the web search tool:
+
+- **Serper Web Search**: Google results through [serper.dev](https://serper.dev/).
+- **Brave Web Search**: results from Brave's own index through the [Brave Search API](https://brave.com/search/api/). Brave asks for a payment card when you subscribe and gives a monthly credit that covers a modest number of searches; check Brave's pricing page for the current terms.
+
+If you save an active key for both, Quilltap uses one of them for every search. To choose, turn off or delete the key you do not want used.
+
+Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 
 ## If something goes wrong
 

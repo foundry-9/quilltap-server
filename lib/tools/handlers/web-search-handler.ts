@@ -15,6 +15,7 @@ import {
 } from '../web-search-tool'
 import { logger } from '@/lib/logger'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
+import type { SearchProviderPlugin } from '@quilltap/plugin-types'
 
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
 
@@ -74,29 +75,64 @@ const SERPER_API_URL = 'https://google.serper.dev/search'
 /**
  * Whether a web search would actually have a backend to run on for this user.
  *
- * It asks the question the way {@link executeWebSearchTool} answers it: the
- * registered search provider, with an active API key for it when it needs one;
- * failing a provider, the legacy `SERPER_API_KEY` env var. A provider that is
- * registered but has no key is NOT configured — offering `search_web` then
- * only buys a failure on every call. Never throws: a key lookup that fails
- * reads as no key.
+ * It asks the question the way {@link executeWebSearchTool} answers it, through
+ * {@link resolveSearchProvider}: a registered search provider that needs no API
+ * key or has an active one; failing any provider, the legacy `SERPER_API_KEY`
+ * env var. A provider that is registered but has no key is NOT configured —
+ * offering `search_web` then only buys a failure on every call. Never throws:
+ * a key lookup that fails reads as no key.
  */
 export async function isWebSearchConfigured(userId: string): Promise<boolean> {
-  const provider = searchProviderRegistry.getDefaultProvider()
-  if (!provider) {
+  const resolved = await resolveSearchProvider(userId)
+  if (!resolved) {
     return !!process.env.SERPER_API_KEY
   }
-  if (!provider.config.requiresApiKey) {
-    return true
-  }
-  const apiKey = await getSearchProviderApiKey(provider.metadata.providerName, userId)
-  if (!apiKey) {
-    logger.debug('Web search provider is registered but has no API key; web search is not configured', {
+  if (!resolved.usable) {
+    logger.debug('Web search providers are registered but none has an API key; web search is not configured', {
       userId,
-      provider: provider.metadata.providerName,
+      providers: resolved.registered,
     })
   }
-  return !!apiKey
+  return resolved.usable
+}
+
+/** The provider a web search runs on, as {@link resolveSearchProvider} chose it. */
+type ResolvedSearchProvider =
+  | { usable: true; provider: SearchProviderPlugin; apiKey: string }
+  | { usable: false; registered: string[] }
+
+/**
+ * Choose the search provider a web search runs on. This is the only place that
+ * decides it: the first registered provider that can actually run — one that
+ * needs no API key, or one with an active key stored. Several search plugins
+ * can be installed at once (Serper and Brave are both bundled), so the first
+ * registered one is not necessarily the one the user gave a key to.
+ *
+ * @returns null when no provider is registered; `usable: false` with the
+ *   display names of the registered providers when none of them has a key.
+ */
+async function resolveSearchProvider(userId: string): Promise<ResolvedSearchProvider | null> {
+  const providers = searchProviderRegistry.getAllProviders()
+  if (providers.length === 0) {
+    return null
+  }
+
+  for (const provider of providers) {
+    if (!provider.config.requiresApiKey) {
+      return { usable: true, provider, apiKey: '' }
+    }
+    const apiKey = await getSearchProviderApiKey(provider.metadata.providerName, userId)
+    if (apiKey) {
+      logger.debug('Resolved web search provider', {
+        userId,
+        provider: provider.metadata.providerName,
+        registeredCount: providers.length,
+      })
+      return { usable: true, provider, apiKey }
+    }
+  }
+
+  return { usable: false, registered: providers.map((p) => p.metadata.displayName) }
 }
 
 /**
@@ -159,37 +195,31 @@ export async function executeWebSearchTool(
     const { query, maxResults = 5 } = parsed
 
     // Try to use a registered search provider plugin
-    const provider = searchProviderRegistry.getDefaultProvider()
+    const resolved = await resolveSearchProvider(context.userId)
 
-    if (provider) {
-      // Look up the API key from the database
-      let apiKey: string | null = null
-
-      if (provider.config.requiresApiKey) {
-        apiKey = await getSearchProviderApiKey(
-          provider.metadata.providerName,
-          context.userId
-        )
-
-        if (!apiKey) {
-          logger.warn('Web search provider requires API key but none found', {
-            userId: context.userId,
-            provider: provider.metadata.providerName,
-          })
-          return {
-            success: false,
-            error: `No API key configured for ${provider.metadata.displayName}. Please add your API key in Settings > API Keys.`,
-            totalFound: 0,
-            query,
-          }
-        }
+    if (resolved && !resolved.usable) {
+      logger.warn('Web search providers require an API key but none found', {
+        userId: context.userId,
+        providers: resolved.registered,
+      })
+      return {
+        success: false,
+        error: resolved.registered.length === 1
+          ? `No API key configured for ${resolved.registered[0]}. Please add your API key in Settings > API Keys.`
+          : `No API key configured for a web search provider (${resolved.registered.join(', ')}). Please add an API key for one of them in Settings > API Keys.`,
+        totalFound: 0,
+        query,
       }
+    }
+
+    if (resolved) {
+      const { provider, apiKey } = resolved
 
       // Execute search via the provider plugin
       const providerResult = await provider.executeSearch(
         query,
         maxResults,
-        apiKey ?? '',
+        apiKey,
         undefined
       )
 

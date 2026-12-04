@@ -372,7 +372,7 @@ Plugins are self-contained modules in `plugins/dist/qtap-plugin-*/` (source and 
 
 - **LLM Providers** - Connect to AI services (OpenAI, Anthropic, Grok, Google, Ollama, OpenRouter, OpenAI-compatible)
 - **Embedding Providers** - Vector embeddings for memory and semantic search (e.g., the bundled `builtin-embeddings` plugin)
-- **Search Providers** - Web search backends for the `web_search` tool (e.g., `search-serper`, `curl`)
+- **Search Providers** - Web search backends for the `web_search` tool (e.g., `search-serper`, `search-brave`)
 - **Tool Providers** - Custom LLM tools (e.g., the `mcp` connector for Model Context Protocol servers)
 - **System Prompts** - Custom system prompt templates for characters
 - **Roleplay Templates** - Message formatting templates

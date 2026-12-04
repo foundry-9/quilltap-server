@@ -565,6 +565,8 @@ When the `search_web` tool is invoked, Quilltap looks up the API key for the sea
 
 If your plugin sets `config.requiresApiKey: true`, the `search_web` tool will not be available unless the user has configured a valid API key for your provider.
 
+Several search provider plugins can be installed at once (Serper and Brave are both bundled). A search runs on the first registered provider that can run: one that needs no API key, or one with an active key stored. A provider without a key is skipped, so installing your plugin does not take web search away from a user who has a key for another provider. `resolveSearchProvider` in `lib/tools/handlers/web-search-handler.ts` makes this choice.
+
 ---
 
 ## Building Your Plugin
@@ -704,6 +706,8 @@ This plugin integrates [Serper.dev](https://serper.dev/) (Google search results)
 - SVG icon data for the provider badge
 
 The Serper plugin is a single-file implementation (plus manifest), which is typical for search provider plugins. It is a good starting point for your own plugin.
+
+The bundled Brave plugin, **`plugins/dist/qtap-plugin-search-brave/`**, is a second example for an API that takes a `GET` with query parameters and reports errors with a code in a JSON body ([Brave Search API](https://brave.com/search/api/)).
 
 ---
 
