@@ -386,7 +386,56 @@ describe('enqueueDeduped (refactor 4.13 §5.3)', () => {
       { id: 'embed-running', type: 'EMBEDDING_GENERATE', status: 'PROCESSING', payload: { entityId: 'e1' } },
     ];
     expect((await enqueueSceneStateTracking('u', { chatId: 'c1' } as any)).isNew).toBe(true);
-    expect((await enqueueEmbeddingGenerate('u', { entityId: 'e1', entityType: 'MOUNT_CHUNK', profileId: 'p' } as any)).isNew).toBe(true);
+    // A memory, a conversation chunk and a help doc are rewritten in place,
+    // so a running job may have read the text before the change.
+    for (const entityType of ['MEMORY', 'CONVERSATION_CHUNK', 'HELP_DOC'] as const) {
+      expect((await enqueueEmbeddingGenerate('u', { entityId: 'e1', entityType, profileId: 'p' })).isNew).toBe(true);
+    }
+  });
+
+  it("a document-store chunk's running embedding job absorbs a second request for it", async () => {
+    // A chunk's text never changes under its id, so the running job is
+    // embedding exactly what the second request asks for.
+    queued = [
+      { id: 'embed-running', type: 'EMBEDDING_GENERATE', status: 'PROCESSING', payload: { entityType: 'MOUNT_CHUNK', entityId: 'chunk-1', profileId: 'p' } },
+    ];
+    const result = await enqueueEmbeddingGenerate('u', { entityType: 'MOUNT_CHUNK', entityId: 'chunk-1', profileId: 'p' });
+    expect(result).toEqual({ jobId: 'embed-running', isNew: false });
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+    expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('EMBEDDING_GENERATE', ['PENDING', 'PROCESSING'], {
+      userId: 'u', payloadField: 'entityId', payloadValue: 'chunk-1',
+    });
+
+    // Another chunk's running job stands for nothing but its own chunk.
+    expect((await enqueueEmbeddingGenerate('u', { entityType: 'MOUNT_CHUNK', entityId: 'chunk-2', profileId: 'p' })).isNew).toBe(true);
+  });
+
+  it('the embedding batch skips by the same rule as the single enqueue', async () => {
+    queued = [
+      { id: 'j1', type: 'EMBEDDING_GENERATE', status: 'PROCESSING', payload: { entityType: 'MOUNT_CHUNK', entityId: 'chunk-running', profileId: 'p' } },
+      { id: 'j2', type: 'EMBEDDING_GENERATE', status: 'PENDING', payload: { entityType: 'MOUNT_CHUNK', entityId: 'chunk-queued', profileId: 'p' } },
+      { id: 'j3', type: 'EMBEDDING_GENERATE', status: 'PROCESSING', payload: { entityType: 'MEMORY', entityId: 'memory-running', profileId: 'p' } },
+      { id: 'j4', type: 'EMBEDDING_GENERATE', status: 'PENDING', payload: { entityType: 'MEMORY', entityId: 'memory-queued', profileId: 'p' } },
+    ];
+    const payloads = [
+      { entityType: 'MOUNT_CHUNK' as const, entityId: 'chunk-running', profileId: 'p' },
+      { entityType: 'MOUNT_CHUNK' as const, entityId: 'chunk-queued', profileId: 'p' },
+      { entityType: 'MOUNT_CHUNK' as const, entityId: 'chunk-new', profileId: 'p' },
+      { entityType: 'MEMORY' as const, entityId: 'memory-running', profileId: 'p' },
+      { entityType: 'MEMORY' as const, entityId: 'memory-queued', profileId: 'p' },
+    ];
+
+    await enqueueEmbeddingGenerateMany('u', payloads);
+
+    const inserted = backgroundJobs.createBatch.mock.calls[0][0].map((row: { payload: { entityId: string } }) => row.payload.entityId);
+    // The running memory job may have read the old text, so the memory is
+    // queued again; the running chunk job stands for its chunk.
+    expect(inserted).toEqual(['chunk-new', 'memory-running']);
+  });
+
+  it('an embedding batch with no document-store chunk reads queued jobs only', async () => {
+    await enqueueEmbeddingGenerateMany('u', [{ entityType: 'MEMORY', entityId: 'm1', profileId: 'p' }]);
+    expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('EMBEDDING_GENERATE', ['PENDING']);
   });
 
   it('a title update at the same checkpoint is absorbed by the running job', async () => {

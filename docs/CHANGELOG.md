@@ -4,6 +4,14 @@
 
 ### 4.16-dev
 
+#### Document-store chunks are embedded once
+
+- **Fixed a chunk being sent to the embedding provider twice when two documents in one store were written a few milliseconds apart.** Every write to a store queues an embedding job for each chunk in it that has no vector yet. A job is claimed about a millisecond after it is queued, and only a job still waiting counted as a duplicate, so the second write's pass queued a second job for each of the first write's chunks. The stored vector was correct; the provider was called, and with a paid profile charged, twice.
+- A job that is already running now stands for a second request to embed the same document-store chunk (`EMBEDDING_GENERATE_ABSORBS` in `lib/background-jobs/queue-service.ts`, used by `enqueueEmbeddingGenerate` and `enqueueEmbeddingGenerateMany`). A chunk's text never changes under its id, so the running job is embedding the same text. Memories, conversation chunks and help docs are rewritten in place and keep the old rule: only a waiting job absorbs a request.
+- A chunk whose job fails for good is queued again by the next pass over its store, as before.
+- New grep-test `mount-chunk-text-chokepoint.test.ts`: nothing updates a chunk row except `updateEmbedding`, and no SQL sets `content` on `doc_mount_chunks`.
+- Rules: `docs/developer/rules/document-stores.md` (Indexing a file), `docs/developer/rules/data-and-jobs.md` (Background jobs).
+
 #### Search & Replace across the whole instance
 
 - **New tool: Library → Search & Replace** (`/search-replace`, a workspace tab). It replaces a word or phrase in every class of record at once. A search first shows, per class, how many records and occurrences would change, with sample lines. Each class can be switched off, and the replace runs only on the classes left on.
