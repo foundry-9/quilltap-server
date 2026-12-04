@@ -90,8 +90,8 @@ export const FileEntrySchema = z.object({
   generationPrompt: z.string().nullable().optional(),
   generationModel: z.string().nullable().optional(),
   generationRevisedPrompt: z.string().nullable().optional(),
-  // Avatar configuration cache key — the hash of everything deterministic about
-  // the generation that produced this file (prompt, profile, model, params).
+  // Avatar configuration cache key — the hash of the avatar prompt that
+  // produced this file (never the image profile or model that painted it).
   // Set only on cached-avatar rows; every other file leaves it null. Derived
   // exclusively by `lib/image-gen/avatar-cache.ts`.
   generationKey: z.string().nullable().optional(),

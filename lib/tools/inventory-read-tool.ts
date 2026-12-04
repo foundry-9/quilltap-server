@@ -36,6 +36,7 @@ export interface InventoryReadToolOutput {
   is_own?: boolean
   description?: string | null
   image_description?: string | null
+  show_in_avatar?: boolean
   emoji?: string | null
   metadata?: Record<string, unknown>
   parent_id?: string | null

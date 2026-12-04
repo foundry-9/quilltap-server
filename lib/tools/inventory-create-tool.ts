@@ -25,6 +25,13 @@ export const inventoryObjectFieldsShape = {
     .max(2000)
     .describe(INVENTORY_IMAGE_DESCRIPTION_GUIDANCE)
     .optional(),
+  show_in_avatar: z
+    .boolean()
+    .describe(
+      'Whether it appears in your head-and-shoulders portrait while carried. True only for something ' +
+      'seen at or above the shoulders (spectacles, a hat, a pipe). Defaults to false.',
+    )
+    .optional(),
   emoji: z.string().max(16).describe('A single emoji glyph for it.').optional(),
   max_equipped: z
     .number()

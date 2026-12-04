@@ -252,6 +252,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-transcript-version-column-v1': 'Fitting each conversation with a bell-pull, so every open window hears when a new line is set down…',
   'add-file-generation-key-column-v1': 'Ruling a fresh column in the portrait ledger, one line per costume…',
   'collapse-duplicate-avatar-rolls-v1': 'Hanging one definitive likeness per outfit and clearing the rest of the sittings from the attic…',
+  'rekey-avatar-rolls-prompt-only-v1': 'Re-labelling every portrait in the gallery by its sitter\'s attire alone, never mind which painter held the brush…',
   'clear-generated-image-placeholder-descriptions-v1': 'Peeling the placeholder labels off your pictures, so they may be looked at properly…',
   'clear-scenario-seeded-chat-summaries-v1': 'Separating the scene that was set from the tale that was told, so nobody greets you from the wrong room…',
   'recompress-oversized-mount-blobs-v1': 'Re-mounting the oversized plates in lighter frames, the pictures unchanged…',

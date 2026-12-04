@@ -39,7 +39,7 @@ import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
-import { deriveAvatarCacheKeys, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
+import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
 
@@ -185,8 +185,9 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     projectOfficialMountPointId: await getProjectOfficialMountPointId(chat.projectId),
   });
   // What the character carries in this chat (the Inventory's image phrase),
-  // beside the outfit. Null when nothing carried is depicted.
-  const carrying = await loadCarryingPhrase(repos, chat, payload.characterId);
+  // beside the outfit — only the objects flagged to show in an avatar. Null
+  // when nothing carried is depicted.
+  const carrying = await loadCarryingPhrase(repos, chat, payload.characterId, { avatarOnly: true });
   // The face is what the room sees of the character's seat (the outward
   // door); the outfit and what they carry stay the real character's. The
   // seat is found by the character it holds — a present one first.
@@ -223,30 +224,15 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
 
   // 5. Avatar configuration cache.
   //
-  // Built from the ORIGINAL profile, before the Concierge classification below,
-  // so a hit skips that LLM call as well as the image call, the WebP transcode
-  // and the file write. A Concierge reroute therefore stores its image under
-  // the originally-requested key — correct (same inputs, same outcome), though
-  // it means a cached row's generationModel need not match its key's model.
-  //
-  // These params are reused verbatim for generation on a miss; only a reroute
-  // rebuilds them, since the fallback provider's shape mechanism, LoRA support
-  // and stored options are all its own.
-  const { params: avatarParams } = buildImageGenParams({
-    profile: imageProfile,
-    prompt,
-    overrides: { n: 1, style: 'natural' },
-    orientation: 'portrait',
-    logContext: { context: 'background-jobs.character-avatar', jobId: job.id },
-  });
-  const cacheKeys = deriveAvatarCacheKeys({
-    provider: imageProfile.provider,
-    imageProfileId: imageProfile.id,
-    params: avatarParams,
-  });
+  // Keyed on the prompt alone — the profile and model that would paint it are
+  // not part of a configuration, so a portrait this character already has in
+  // this outfit is reused whichever profile the chat uses. Looked up before the
+  // Concierge classification below, so a hit skips that LLM call as well as the
+  // image call, the WebP transcode and the file write.
+  const cacheKey = deriveAvatarCacheKey(prompt);
 
   if (!payload.force) {
-    const cached = await lookupCachedAvatar(repos, cacheKeys, payload.characterId);
+    const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId);
     if (cached) {
       await bindAvatarToChat(repos, {
         chat,
@@ -269,6 +255,17 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       return;
     }
   }
+
+  // Params for the requested profile, used verbatim for generation; only a
+  // reroute rebuilds them, since the fallback provider's shape mechanism, LoRA
+  // support and stored options are all its own.
+  const { params: avatarParams } = buildImageGenParams({
+    profile: imageProfile,
+    prompt,
+    overrides: { n: 1, style: 'natural' },
+    orientation: 'portrait',
+    logContext: { context: 'background-jobs.character-avatar', jobId: job.id },
+  });
 
   // 6. Concierge check — classify the prompt for dangerous content when the
   // chat's pre-screen is on (off duty, Locked and Unmoderated chats skip it)
@@ -507,11 +504,10 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
         model: effectiveImageProfile.modelName,
         revisedPrompt: decoded.revisedPrompt,
       },
-      // Bind this configuration's cache key to the new image — last write wins,
-      // which is exactly what makes a forced reroll the new canonical portrait
-      // for this character in this outfit. Keyed on the requested profile, not
-      // the rerouted one.
-      generationKey: cacheKeys.key,
+      // Bind this configuration's cache key to the new image — the newest
+      // holder wins, which is exactly what makes a forced reroll the new
+      // canonical portrait for this character in this outfit.
+      generationKey: cacheKey,
       // Moderated, uncensored by choice, sent to the desk, or the understudy's.
       generationModeration: failover.moderation,
     });

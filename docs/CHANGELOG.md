@@ -4,6 +4,23 @@
 
 ### 4.16-dev
 
+#### Avatars are repainted less often
+
+**Behavior change on upgrade (includes a migration).** After this change, and once `rekey-avatar-rolls-prompt-only-v1` has run at the next start:
+
+- Carried Inventory objects no longer appear in avatars unless **Show in avatar** is turned on for them. It is off on every existing object, so anything that should stay in a portrait (spectacles, for example) must be marked by hand.
+- Changing a chat's image profile no longer repaints an outfit that already has an avatar. Where several models painted the same prompt, the newest picture is used.
+- Characters carrying unmarked objects get one new avatar per outfit, the first time that outfit comes up without the objects.
+
+Details:
+
+- **An avatar is now reused whichever image profile the chat uses.** The avatar cache keyed a portrait on its prompt and on the image profile, model and provider settings, so a chat on another image profile repainted a character who already had a portrait in that outfit. The key is now the prompt alone (`deriveAvatarCacheKey(prompt)`, format `v: 2`, in `lib/image-gen/avatar-cache.ts`). When several portraits share a prompt, the newest is used. To get a portrait from a different provider, use the regenerate button on the character's portrait in the Salon sidebar.
+- **Carried objects appear in an avatar only when marked.** Inventory objects have a new **Show in avatar** setting (`showInAvatar`, off by default, inherited from an archetype like the other fields). The avatar's carrying phrase is drawn only from objects with it on (`renderCarryingPhrase(items, { avatarOnly: true })`); story backgrounds and the image tool still show everything carried that has a drawing description. Picking up or putting down an unmarked object no longer causes a new avatar. **After upgrading, turn the setting on for anything that should stay in a portrait, such as spectacles.**
+- The `inventory_create` and `inventory_update` tools take `show_in_avatar`, and `inventory_read` reports it.
+- New migration `rekey-avatar-rolls-prompt-only-v1`: gives every existing cached avatar the new key, derived from its stored prompt, so existing portraits stay reusable. Nothing is deleted and no chat changes what it shows.
+- Release notes: `docs/releases/4.16.0.md` covers both changes ("Portraits That Stay Painted") and lists the behavior change and the migration under **Upgrading**; the migration count there is now eight.
+- Docs: `DDL.md` (`files.generationKey`), `API.md`, `docs/developer/rules/item-families.md`. Help: `inventory.md`, `chat-participants.md`, `wardrobe.md`.
+
 #### Docs: 4.16.0 release notes updated
 
 - `docs/releases/4.16.0.md` now covers the work since the draft: Search & Replace across the instance, the Brave Search plugin, the character tool changes, `state` delete and curl `DELETE` counting as destructive, the Almanack review, the create-only blank document, the single embedding per document-store chunk, and the dependency versions. `pubDate` and the signature date are still placeholders.

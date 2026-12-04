@@ -1063,5 +1063,9 @@ module.exports = [
   {
     "id": "add-chat-disguise-timeline-character-index-v1",
     "description": "Disguises: a characterId index on chat_disguise_timeline (per-character reads and deletes)"
+  },
+  {
+    "id": "rekey-avatar-rolls-prompt-only-v1",
+    "description": "Avatar configuration cache: keys become the prompt alone (no image profile or model)"
   }
 ];

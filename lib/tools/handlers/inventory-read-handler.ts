@@ -62,6 +62,7 @@ export async function executeInventoryReadTool(
       is_own: match.own,
       description: item.description ?? null,
       image_description: item.imageDescription ?? null,
+      show_in_avatar: item.showInAvatar,
       emoji: item.emoji ?? null,
       metadata: item.metadata ?? {},
       parent_id: item.parentId ?? null,
@@ -86,7 +87,7 @@ export function formatInventoryReadResults(output: InventoryReadToolOutput): str
   ];
   if (output.archetype_title) lines.push(`Instance of: ${output.archetype_title}`);
   if (output.description) lines.push(`Description: ${output.description}`);
-  if (output.image_description) lines.push(`Looks: ${output.image_description}`);
+  if (output.image_description) lines.push(`Looks: ${output.image_description}${output.show_in_avatar ? ' (shown in your portrait)' : ''}`);
   lines.push(`At most ${output.max_equipped} carried at a time${output.can_copy ? '' : ' · cannot be copied'}${output.has_picture ? ' · has a picture' : ''}`);
   if (output.folder) lines.push(`Folder: ${output.folder}`);
   if (output.metadata && Object.keys(output.metadata).length > 0) lines.push(`Metadata: ${JSON.stringify(output.metadata)}`);

@@ -1412,6 +1412,10 @@ exports[`tool definitions: derived OpenAI parameters inventoryCreate: parameters
       "minLength": 1,
       "type": "string",
     },
+    "show_in_avatar": {
+      "description": "Whether it appears in your head-and-shoulders portrait while carried. True only for something seen at or above the shoulders (spectacles, a hat, a pipe). Defaults to false.",
+      "type": "boolean",
+    },
     "title": {
       "description": "A proper title ("Excalibur"), shown first when set.",
       "maxLength": 200,
@@ -1607,6 +1611,10 @@ exports[`tool definitions: derived OpenAI parameters inventoryUpdate: parameters
       "maxLength": 200,
       "minLength": 1,
       "type": "string",
+    },
+    "show_in_avatar": {
+      "description": "Whether it appears in your head-and-shoulders portrait while carried. True only for something seen at or above the shoulders (spectacles, a hat, a pipe). Defaults to false.",
+      "type": "boolean",
     },
     "title": {
       "description": "A proper title ("Excalibur"), shown first when set.",

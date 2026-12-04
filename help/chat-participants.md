@@ -214,7 +214,7 @@ Per-chat settings. Each saves when you change it.
 - **Project**: assigns this chat to a project, or none.
 - **Image Provider**: which image profile makes pictures for this chat. **None (image generation disabled)** turns it off.
 - **Announce Generated Images**: **Inherit from project**, **Announce to characters** or **Keep silent**. This controls whether characters are told when the Lantern (the image system) makes a new image. See [The Lantern](lantern.md).
-- **Auto-generate character avatars**: when ticked, a character gets a new portrait when their outfit changes. If they have worn the outfit before, Quilltap reuses that portrait. See [The Wardrobe](wardrobe.md).
+- **Auto-generate character avatars**: when ticked, a character gets a new portrait when their outfit changes. If they have worn the outfit before, Quilltap reuses that portrait, whichever image provider painted it. See [The Wardrobe](wardrobe.md).
 - **Tools...** opens the per-chat tool list. See [Tools](tools.md).
 - **Run Tool...** lets you run a tool yourself. See [Run Tool](run-tool.md).
 - **Regenerate Background**: appears only when story backgrounds are turned on. See [Story Backgrounds](story-backgrounds.md).

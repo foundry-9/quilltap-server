@@ -43,6 +43,7 @@ export async function executeInventoryCreateTool(
       ...(parsed.title !== undefined ? { title: parsed.title.trim() || null } : {}),
       ...(parsed.description !== undefined ? { description: parsed.description } : {}),
       ...(parsed.image_description !== undefined ? { imageDescription: parsed.image_description } : {}),
+      ...(parsed.show_in_avatar !== undefined ? { showInAvatar: parsed.show_in_avatar } : {}),
       ...(parsed.emoji !== undefined ? { emoji: parsed.emoji } : {}),
       ...(parsed.max_equipped !== undefined ? { maxEquipped: parsed.max_equipped } : {}),
       ...(parsed.metadata !== undefined ? { metadata: parsed.metadata } : {}),

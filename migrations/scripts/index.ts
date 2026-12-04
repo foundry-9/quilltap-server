@@ -509,6 +509,8 @@ import { addChatDisguiseTimelineTableMigration } from './add-chat-disguise-timel
 import { addHeldMailTableMigration } from './add-held-mail-table-v1';
 // Disguises: a characterId index on chat_disguise_timeline (per-character reads and deletes)
 import { addChatDisguiseTimelineCharacterIndexMigration } from './add-chat-disguise-timeline-character-index-v1';
+// Avatar configuration cache: keys become the prompt alone (no image profile or model)
+import { rekeyAvatarRollsPromptOnlyMigration } from './rekey-avatar-rolls-prompt-only-v1';
 
 /**
  * All available migrations.
@@ -1054,6 +1056,8 @@ export const migrations: Migration[] = [
   addHeldMailTableMigration,
   // Disguises: a characterId index on chat_disguise_timeline
   addChatDisguiseTimelineCharacterIndexMigration,
+  // Avatar configuration cache: re-key every roll on its prompt alone
+  rekeyAvatarRollsPromptOnlyMigration,
 ];
 
 export {
@@ -1546,5 +1550,6 @@ export {
   addChatDisguiseTimelineTableMigration,
   addHeldMailTableMigration,
   addChatDisguiseTimelineCharacterIndexMigration,
+  rekeyAvatarRollsPromptOnlyMigration,
 };
 

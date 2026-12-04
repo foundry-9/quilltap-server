@@ -43,7 +43,8 @@ Every item has a **Name**, which says what it is ("sword"). It may also have a *
 Each item has two descriptions, written for two different readers:
 
 - **What the characters know about it.** The model reads this on every turn while the item is carried, for example "A broad blade of pattern-welded steel…". An item with no description is carried silently: the model is told nothing about it. The list and the **Carrying now** pane mark such items.
-- **How it should be drawn.** These are hints for image generation. While the item is carried they are added to the character's appearance, so avatars, story backgrounds and the image tool all show it ("carrying a longsword with a jewelled pommel"). Keep it short and visual. If you leave it empty, the item does not appear in any picture of the character. The item's own picture falls back to its description, title or name.
+- **How it should be drawn.** These are hints for image generation. While the item is carried they are added to the character's appearance, so story backgrounds and the image tool show it ("carrying a longsword with a jewelled pommel"). Avatars show it only if **Show in avatar** is also on. Keep it short and visual. If you leave it empty, the item does not appear in any picture of the character. The item's own picture falls back to its description, title or name.
+- **Show in avatar.** Whether the item is drawn into the character's avatar while carried. An avatar is a head-and-shoulders portrait, so turn this on only for things that would be seen there, such as spectacles, a hat or a pipe. It is off by default. With it off, picking the item up or putting it down never causes a new avatar to be painted.
 
 The other fields:
 
@@ -202,6 +203,8 @@ The [`self_inventory`](character-system-transparency.md) tool is not part of thi
 **A character does not mention an item they carry.** Check that the item has a description. Items with none are carried silently. Also check that the character is actually carrying it in this chat: open their **Carrying now** pane.
 
 **An item does not appear in pictures.** The **How it should be drawn** field is empty. Fill it in.
+
+**An item appears in story backgrounds but not in the character's avatar.** **Show in avatar** is off for it. Turn it on in the editor, then change the character's outfit or use the regenerate button on their portrait.
 
 **An item is not carried when I start a chat.** It needs **Equipped by default**, and it must be within the character's reach. A project shelf is closed to a character that the project roster leaves off. Defaults apply only when the character arrives.
 

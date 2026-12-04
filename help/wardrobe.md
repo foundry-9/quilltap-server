@@ -405,7 +405,7 @@ Quilltap can generate a new portrait whenever an outfit changes. Turn on **Auto-
 
 Quilltap files each portrait against the exact set of garments, the same image model and its settings. When a character puts the same outfit on again, the saved portrait is reused: it costs nothing, appears at once, and keeps the character looking the same. Change any item and it is a different outfit and needs a new portrait.
 
-If the saved portrait is poor, use the **regenerate** button on the character's portrait in the **Participants** drawer of the chat sidebar. The new portrait replaces the saved one for that outfit, and is reused from then on. The character's standing portrait (their avatar everywhere else) is not changed.
+If the saved portrait is poor, use the **regenerate** button on the character's portrait in the **Participants** drawer of the chat sidebar. The new portrait replaces the saved one for that outfit, and is reused from then on. This is also how to get a portrait from a different image provider: changing the chat's image provider does not repaint an outfit that already has a portrait. The character's standing portrait (their avatar everywhere else) is not changed.
 
 Chats begun before the Hair slot existed work normally. They had a bug where such outfits produced no portrait and no scene description; that is fixed.
 
