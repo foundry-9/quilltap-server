@@ -3,22 +3,21 @@
  *
  * Document Mode in the job child (#417).
  *
- * An autonomous room's turn runs `doc_open_document`, `doc_focus` and
- * `doc_close_document` in the forked job child, where `chatDocuments.openDocument`
- * and `closeDocumentById` are buffered for the parent. Without an overlay a
- * later `findOpenForChat` read only committed rows, so focus and close could
- * not see a document opened earlier in the same turn, and closing it with
- * nothing else open left the chat in normal mode beside an open row.
+ * An autonomous room's turn runs `doc_open_document` and `doc_focus` in the
+ * forked job child, where `chatDocuments.openDocument` is buffered for the
+ * parent. Without an overlay a later `findOpenForChat` read only committed
+ * rows, so focus could not see a document opened earlier in the same turn.
  *
  * These drive the real handlers through the child proxy, then apply the
  * flushed batch the way the parent's repository would.
  */
 
-import { handleOpenDocument, handleCloseDocument, handleDocFocus } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
+import { handleOpenDocument, handleDocFocus } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRepositories as realRepositorySource } from '@/lib/database/repositories';
-import { resolveDocEditPath } from '@/lib/doc-edit';
-import { readDocument, viewTargetFor } from '@/lib/documents/core';
+import { PathResolutionError, resolveDocEditPath } from '@/lib/doc-edit';
+import { ensureDocument, readDocument, viewTargetFor } from '@/lib/documents/core';
+import { assertCharacterMayWrite } from '@/lib/tools/handlers/doc-edit/shared';
 import {
   __resetProxyCacheForTesting,
   flushPendingWrites,
@@ -52,7 +51,9 @@ jest.mock('@/lib/tools/handlers/doc-edit/shared', () => {
   return {
     ...actual,
     buildReadResolutionContext: jest.fn(async () => ({ characterId: 'char-1' })),
+    buildWriteResolutionContext: jest.fn(async () => ({ characterId: 'char-1' })),
     assertCharacterMayRead: jest.fn(async () => undefined),
+    assertCharacterMayWrite: jest.fn(async () => undefined),
     resolveActorOrigin: jest.fn(async () => undefined),
     uriForResolvedPath: jest.fn(async () => 'qtap://Lore/Notes/plan.md'),
   };
@@ -147,63 +148,35 @@ function applyBatch(writes: ChildWritePayload[], start: ChatDocument[]) {
   return { rows, documentMode };
 }
 
-it('focus and close find a document opened earlier in the same turn; the batch leaves nothing open and the chat in normal mode', async () => {
-  const { focus, close, writes } = await runWithJobScope('job-open-close', async () => {
+it('focus finds a document opened earlier in the same turn; the batch leaves it open and the chat in Document Mode', async () => {
+  const { focus, writes } = await runWithJobScope('job-open-focus', async () => {
     const opened = await handleOpenDocument({ mount_point: 'Lore', path: 'Notes/plan.md' }, ctx);
     expect(opened.success).toBe(true);
     const focus = await handleDocFocus({ path: 'Notes/plan.md', line: 3 }, ctx);
-    const close = await handleCloseDocument({ path: 'Notes/plan.md' }, ctx);
-    return { focus, close, writes: flushPendingWrites() };
+    return { focus, writes: flushPendingWrites() };
   });
 
   expect(focus.success).toBe(true);
   expect(focus.result).toEqual(expect.objectContaining({ filePath: 'Notes/plan.md', line: 3 }));
-  expect(close).toEqual(expect.objectContaining({ success: true }));
-  expect(close.formattedText).not.toMatch(/No document was open/);
   expect(real.chatDocuments.openDocument).not.toHaveBeenCalled();
-  expect(real.chatDocuments.closeDocumentById).not.toHaveBeenCalled();
 
   const applied = applyBatch(writes, snapshot);
-  expect(applied.rows.filter((r) => r.isActive)).toEqual([]);
-  expect(applied.documentMode).toBe('normal');
+  expect(applied.rows.filter((r) => r.isActive).map((r) => r.filePath)).toEqual(['Notes/plan.md']);
+  expect(applied.documentMode).toBe('split');
 });
 
-it('reopening a closed document reactivates its row, and closing it again leaves that row inactive', async () => {
+it('reopening a closed document reactivates its row', async () => {
   snapshot = [row('row-plan', 'Notes/plan.md', false, '2026-11-30T09:00:00.000Z')];
 
-  const { close, writes } = await runWithJobScope('job-reopen', async () => {
+  const writes = await runWithJobScope('job-reopen', async () => {
     await handleOpenDocument({ mount_point: 'Lore', path: 'Notes/plan.md' }, ctx);
-    const close = await handleCloseDocument({ path: 'Notes/plan.md' }, ctx);
-    return { close, writes: flushPendingWrites() };
+    return flushPendingWrites();
   });
 
-  expect(close.success).toBe(true);
-  expect(writes.map((w) => w.method)).toEqual([
-    'chatDocuments.openDocument',
-    'chats.update',
-    'chatDocuments.closeDocumentById',
-    'chats.update',
-  ]);
-  expect(writes[2].args).toEqual([CHAT, 'row-plan']);
+  expect(writes.map((w) => w.method)).toEqual(['chatDocuments.openDocument', 'chats.update']);
 
   const applied = applyBatch(writes, snapshot);
-  expect(applied.rows).toEqual([expect.objectContaining({ id: 'row-plan', isActive: false })]);
-  expect(applied.documentMode).toBe('normal');
-});
-
-it('closes the document it opened while another stays open, and keeps the chat in Document Mode', async () => {
-  snapshot = [row('row-outline', 'Notes/outline.md', true, '2026-11-30T09:00:00.000Z')];
-
-  const { close, writes } = await runWithJobScope('job-two-open', async () => {
-    await handleOpenDocument({ mount_point: 'Lore', path: 'Notes/plan.md' }, ctx);
-    const close = await handleCloseDocument({ path: 'Notes/plan.md' }, ctx);
-    return { close, writes: flushPendingWrites() };
-  });
-
-  // Not "No open document matches … nothing was closed".
-  expect(close.success).toBe(true);
-  const applied = applyBatch(writes, snapshot);
-  expect(applied.rows.filter((r) => r.isActive).map((r) => r.filePath)).toEqual(['Notes/outline.md']);
+  expect(applied.rows).toEqual([expect.objectContaining({ id: 'row-plan', isActive: true })]);
   expect(applied.documentMode).toBe('split');
 });
 
@@ -216,6 +189,69 @@ it('two opens of one path in a turn show one open document', async () => {
 
   expect(open).toHaveLength(1);
   expect(open[0]).toEqual(expect.objectContaining({ filePath: 'Notes/plan.md', mountPoint: STORE_ID, isActive: true }));
+});
+
+describe('a new document at a path the caller names (create: true)', () => {
+  it('makes the document through the core, opens it, and reads nothing back', async () => {
+    jest.mocked(ensureDocument).mockResolvedValue({ created: true, mtime: 5 });
+
+    const { opened, writes } = await runWithJobScope('job-create', async () => {
+      const opened = await handleOpenDocument({ mount_point: 'Lore', path: 'Journal/first.md', create: true }, ctx);
+      return { opened, writes: flushPendingWrites() };
+    });
+
+    expect(opened.success).toBe(true);
+    expect(opened.result).toEqual(expect.objectContaining({ filePath: 'Journal/first.md', isNew: true, mtime: 5, displayTitle: 'first.md' }));
+    expect(ensureDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Journal/first.md', mountPointId: STORE_ID }));
+    // In the job child the write is only buffered: the new file is not read back.
+    expect(readDocument).not.toHaveBeenCalled();
+    expect(writes.map((w) => w.method)).toEqual(['chatDocuments.openDocument', 'chats.update']);
+  });
+
+  it('opens what is already at the path, changing nothing', async () => {
+    jest.mocked(ensureDocument).mockResolvedValue({ created: false });
+
+    const opened = await runWithJobScope('job-create-taken', async () =>
+      handleOpenDocument({ mount_point: 'Lore', path: 'Notes/plan.md', create: true }, ctx));
+
+    expect(opened.success).toBe(true);
+    expect(opened.result).toEqual(expect.objectContaining({ filePath: 'Notes/plan.md', isNew: false, mtime: 1 }));
+    expect(readDocument).toHaveBeenCalled();
+  });
+
+  it('is refused where the character may not write, and makes nothing', async () => {
+    jest.mocked(assertCharacterMayWrite).mockRejectedValueOnce(
+      new PathResolutionError('This document is read-only to characters: Journal/first.md', 'ACCESS_DENIED'),
+    );
+
+    const opened = await runWithJobScope('job-create-refused', async () =>
+      handleOpenDocument({ mount_point: 'Lore', path: 'Journal/first.md', create: true }, ctx));
+
+    expect(opened.success).toBe(false);
+    expect(opened.error).toContain('read-only to characters');
+    expect(ensureDocument).not.toHaveBeenCalled();
+  });
+
+  it('refuses a path that is not a text file', async () => {
+    const opened = await runWithJobScope('job-create-binary', async () =>
+      handleOpenDocument({ mount_point: 'Lore', path: 'Pictures/map.png', create: true }, ctx));
+
+    expect(opened.success).toBe(false);
+    expect(opened.error).toContain('must be a text file');
+    expect(ensureDocument).not.toHaveBeenCalled();
+  });
+
+  it('without create, a missing file is an error that says how to start one', async () => {
+    jest.mocked(readDocument).mockRejectedValueOnce(new Error('ENOENT'));
+
+    const opened = await runWithJobScope('job-missing', async () =>
+      handleOpenDocument({ mount_point: 'Lore', path: 'Journal/first.md' }, ctx));
+
+    expect(opened.success).toBe(false);
+    expect(opened.error).toContain('File not found: Journal/first.md');
+    expect(opened.error).toContain('create: true');
+    expect(ensureDocument).not.toHaveBeenCalled();
+  });
 });
 
 it('leaves another chat\'s reads to the snapshot', async () => {

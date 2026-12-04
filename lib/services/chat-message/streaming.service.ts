@@ -36,6 +36,7 @@ import {
   type ResponseStatus,
 } from '@/lib/chat/stream-frames'
 import { inventoryToolFlags } from '@/lib/tools/inventory-tool-flags'
+import { currentToolNames } from '@/lib/tools/former-names'
 import { customToolEffectMap } from '@/lib/pascal/tool-effect'
 import { stripTransportTags } from '@/lib/chat/image-transport-budget'
 import {
@@ -225,7 +226,7 @@ export interface BuildToolsOptions {
   canDressThemselves?: boolean
   /** wardrobe_create / _update / _archive (default on) */
   canCreateOutfits?: boolean
-  /** The nine inventory_* tools (default on) */
+  /** The eight inventory_* tools (default on) */
   canManageInventory?: boolean
   /**
    * Which `doc_*` tools to build: `'full'` (the whole family — chat surfaces
@@ -466,8 +467,10 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     onlyTools,
   })
 
-  // Filter out disabled tools (individual IDs and group patterns)
-  const hasDisabledTools = disabledTools.length > 0
+  // Filter out disabled tools (individual IDs and group patterns). A stored
+  // list may hold a tool's former name; it is read as today's.
+  const disabledToolNames = currentToolNames(disabledTools)
+  const hasDisabledTools = disabledToolNames.length > 0
   const hasDisabledGroups = disabledToolGroups.length > 0
 
   if (hasDisabledTools || hasDisabledGroups) {
@@ -512,7 +515,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
       // Check if tool is disabled (handles both individual and group patterns)
       return !isToolDisabled(
         toolName,
-        disabledTools,
+        disabledToolNames,
         disabledToolGroups,
         sourceMetadata
       )

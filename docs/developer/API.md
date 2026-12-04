@@ -4053,7 +4053,7 @@ Edit the room's schedule, budget caps, visibility, destructive-tool authorizatio
 
 ### The Post Office
 
-Inter-character mail. A player-character can post a letter to another character; delivered mail lands in the recipient's vault `Mail/` folder and is announced by the `suparna` Staff sender. Characters also reach this through the `send_mail`, `list_mail`, `read_mail` and `discard_mail` LLM tools.
+Inter-character mail. A player-character can post a letter to another character; delivered mail lands in the recipient's vault `Mail/` folder and is announced by the `suparna` Staff sender. Characters also reach this through the `send_mail`, `list_mail` and `read_mail` LLM tools (`discard_mail` was removed in 4.16).
 
 #### `POST /api/v1/chats/[id]?action=send-mail`
 
@@ -4444,7 +4444,7 @@ this chat".
 
 List the chat's images across all nine ways one reaches a conversation:
 uploads and library links, `generate_image` output, images from either Generate
-Image entry point, `attach_image` re-shows of kept album pictures, Librarian
+Image entry point, `show_image` re-shows of kept album pictures, Librarian
 attaches from a document store, Lantern story backgrounds (including superseded
 ones), Aurora avatar repaints (likewise), the cast's standing portraits, and
 images referenced only by a Markdown `![](…)` in message prose.
@@ -7465,16 +7465,16 @@ The full list lives in `lib/tools/*-tool.ts`. Highlights:
 | `web_search` | Web search via the configured search provider plugin | Requires web search enabled in connection profile |
 | `help_search` / `help_navigate` / `help_settings` | Search and navigate the in-app help system | Always available |
 | `project_info` | Project file access (trimmed action set in v4.3) | Chat must be in a project |
-| `doc_read_file` / `doc_write_file` / `doc_str_replace` / `doc_grep` / `doc_list_files` / `doc_open_document` / `doc_close_document` / `doc_focus` / `doc_create_folder` / `doc_delete_folder` / `doc_delete_file` / `doc_move_file` / `doc_move_folder` / `doc_copy_file` / `doc_insert_text` / `doc_read_heading` / `doc_update_heading` / `doc_read_frontmatter` / `doc_update_frontmatter` / `doc_read_blob` / `doc_write_blob` / `doc_list_blobs` / `doc_delete_blob` | Document-store (Scriptorium) read/write tools — replaces the old `file_management` tool | Document store available; some require Document Mode |
+| `doc_read_file` / `doc_write_file` / `doc_str_replace` / `doc_grep` / `doc_list_files` / `doc_open_document` / `doc_focus` / `doc_create_folder` / `doc_delete_folder` / `doc_delete_file` / `doc_move_file` / `doc_move_folder` / `doc_copy_file` / `doc_insert_text` / `doc_read_heading` / `doc_update_heading` / `doc_read_frontmatter` / `doc_update_frontmatter` / `doc_read_blob` / `doc_write_blob` / `doc_list_blobs` / `doc_delete_blob` | Document-store (Scriptorium) read/write tools — replaces the old `file_management` tool | Document store available; some require Document Mode |
 | `self_inventory` | Character introspection (loaded memories, wardrobe, vault access) | Always available |
 | `state` | Persistent chat state (Pascal: inventory, stats, counters) | Always available |
 | `rng` | Dice / coin / random rolls (Pascal) | Always available |
 | `whisper` | Send a private message to a specific character | Multi-character chats |
 | `read_conversation` | Read prior conversation history with filters | Always available |
-| `upsert_annotation` / `delete_annotation` | Manage conversation annotations | Always available |
+| `upsert_annotation` | Add or revise the character's own conversation annotation (`delete_annotation` was removed in 4.16) | Always available |
 | `wardrobe_list` / `wardrobe_read` / `wardrobe_wear` / `wardrobe_take_off` | Browse/inspect/wear/remove wardrobe items (own + project + Quilltap General) | `canDressThemselves` |
 | `wardrobe_create` / `wardrobe_update` / `wardrobe_archive` | Author/edit/retire wardrobe items (own items only for edit/archive) | `canCreateOutfits` |
-| `inventory_list` / `inventory_read` / `inventory_equip` / `inventory_unequip` / `inventory_pick_up` / `inventory_create` / `inventory_update` / `inventory_archive` / `inventory_give` | The objects a character carries (category `inventory`): list with states, read one, equip / unequip, pick up an instance of a reachable archetype, make / amend / archive their own, give one of their own to another participant | `canManageInventory` (null = on); never on the Brahma Console or the Scenario Builder |
+| `inventory_list` / `inventory_read` / `inventory_equip` / `inventory_unequip` / `inventory_create` / `inventory_update` / `inventory_archive` / `inventory_give` | The objects a character carries (category `inventory`): list with states, read one, equip / unequip (equipping a ref that names only an archetype makes an instance of the character's own; `inventory_pick_up` was folded into `inventory_equip` in 4.16), make / amend / archive their own, give one of their own to another participant | `canManageInventory` (null = on); never on the Brahma Console or the Scenario Builder |
 | `log_create_entry` / `log_grep` / `log_read` | The Log (category `log`, group "The Log"): write a line stamped with the current chat and character; JavaScript-regex search over every entry; read by chat, character (name or id) and ISO-8601 date range. grep/read answer `{ entries: [{ id, message, conversationId, characterId, characterName, createdAt }], count, limit }` over the whole instance. Store: `log_entries` in the LLM logs database | On by default in the Salon; per-chat/project tool settings can switch each off; never on the Brahma Console |
 | `read_memory` / `edit_memory` | The calling character's own memories (category `memory`, group "The Commonplace Book"): read one by id as `{ memory, context }`; edit takes the whole `memory` object back and writes the changed fields through `updateMemory`. Keystones refused | `canEditMemories` (default off) |
 | `submit_final_response` | Agent-mode wrap-up | Agent mode only |

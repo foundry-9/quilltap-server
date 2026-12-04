@@ -62,7 +62,13 @@ export function buildBidSection(params: {
     '- act: do something that changes the world (write a document, change clothes, move an object, send a letter, run a tool with effects), then speak.',
   ];
   if (offer.destroyOffered) {
-    tiers.push(`- destroy: delete something (${namesWithEffect(offer, 'destroy').join(', ')}). Only when deletion is truly the point.`);
+    // A tool that deletes only on some inputs is named with that said, so it
+    // is not read as a Destroy tool whenever it is used.
+    const deleters = [
+      ...namesWithEffect(offer, 'destroy'),
+      ...(offer.destroyByInput ?? []).map((name) => `${name} when it deletes`),
+    ];
+    tiers.push(`- destroy: delete something (${deleters.join(', ')}). Only when deletion is truly the point.`);
   }
 
   const lines: string[] = [

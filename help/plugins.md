@@ -113,6 +113,8 @@ To write your own plugin, see the developer documents on plugin manifests and in
 
 **A tool plugin is on but the model does not use it.** Tools are also controlled per chat and per project. See [Tools Usage](tools-usage.md).
 
+**The curl tool refuses a DELETE request.** A DELETE removes something on another service, which Quilltap cannot undo, so it counts as a destructive use. It is refused in an autonomous room that does not allow destructive tools, and in Storyteller mode unless the character's bid was Destroy. Other requests are not affected. See [Autonomous Rooms](autonomous-rooms.md).
+
 **The curl tool blocks every request.** **Allowed URL Patterns** is empty. Add the sites you want to allow in the plugin's **Settings**.
 
 **A new provider shows no models.** Add its API key first (see [API Keys](api-keys-settings.md)), then create a connection profile.

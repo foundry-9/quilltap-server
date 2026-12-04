@@ -1,5 +1,5 @@
 /**
- * Document UI tool handlers: doc_open_document, doc_close_document, doc_focus.
+ * Document UI tool handlers: doc_open_document, doc_focus.
  *
  * These handlers control the split-panel editor pane in the Salon — opening,
  * closing, and focusing documents in Document Mode. They write to the
@@ -14,11 +14,11 @@ import { projectRosterAdmits } from '@/lib/projects/roster-access';
 import {
   resolveDocEditPath,
   resolveMountPointRef,
+  isTextFile,
   PathResolutionError,
   type DocEditScope,
 } from '@/lib/doc-edit';
 import { docOpenDocumentTargetPath, type DocOpenDocumentInput, type DocOpenDocumentOutput } from '../../doc-open-document-tool';
-import type { DocCloseDocumentInput, DocCloseDocumentOutput } from '../../doc-close-document-tool';
 import type { DocFocusInput } from '../../doc-focus-tool';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
@@ -34,8 +34,10 @@ import {
   type DocEditToolContext,
   applyQtapUriToInput,
   buildReadResolutionContext,
+  buildWriteResolutionContext,
   uriForResolvedPath,
   assertCharacterMayRead,
+  assertCharacterMayWrite,
   resolveActorOrigin,
   publishedMountPoint,
 } from './shared';
@@ -132,7 +134,64 @@ export async function handleOpenDocument(
   // stays open through a rename of the store.
   let recordedStore = recordedMountPoint(requestedScope, null, input.mount_point);
 
-  if (filePath) {
+  // A new document at a path the caller names (`create: true`): a write,
+  // resolved and guarded as `doc_write_file`'s is, and made through the core's
+  // writer. Nothing is read back afterwards — in the job child the write is
+  // only buffered. A file already at the path is left alone and opened below.
+  let createdAtPath = false;
+  if (filePath && input.create === true) {
+    try {
+      const resolved = await resolveDocEditPath(
+        requestedScope,
+        filePath,
+        await buildWriteResolutionContext({ mount_point: input.mount_point }, context),
+      );
+      // character_write:false, a peer's vault, an owner-managed file → refused.
+      await assertCharacterMayWrite(resolved, context);
+      if (!isTextFile(resolved.relativePath)) {
+        return { success: false, error: `A new document must be a text file, such as a .md file: ${filePath}` };
+      }
+      const ensured = await ensureDocument(resolved);
+      if (ensured.created) {
+        createdAtPath = true;
+        isNew = true;
+        mtime = ensured.mtime;
+        storeName = publishedMountPoint(resolved, input.mount_point);
+        recordedStore = recordedMountPoint(requestedScope, resolved, input.mount_point);
+        docUri = await uriForResolvedPath(resolved);
+        if (!input.title) {
+          displayTitle = path.basename(filePath);
+        }
+        logger.debug('doc_open_document: created a new document at the path given', {
+          chatId: context.chatId,
+          filePath,
+          scope: requestedScope,
+          mountPoint: storeName,
+        });
+      } else {
+        logger.debug('doc_open_document: create asked for a path that is taken; opening what is there', {
+          chatId: context.chatId,
+          filePath,
+          scope: requestedScope,
+        });
+      }
+    } catch (error) {
+      if (error instanceof PathResolutionError) {
+        return { success: false, error: error.message };
+      }
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      logger.debug('doc_open_document: could not create a document at the path given', {
+        chatId: context.chatId,
+        filePath,
+        error: errorMsg,
+      });
+      return { success: false, error: `Failed to create the document: ${errorMsg}` };
+    }
+  }
+
+  if (filePath && createdAtPath) {
+    // Made above; there is nothing more to resolve.
+  } else if (filePath) {
     // Opening an existing file — resolve the path to verify it exists.
     // Treated as a read so peer vaults are reachable when the chat's
     // cross-character read flag is enabled.
@@ -161,7 +220,12 @@ export async function handleOpenDocument(
       if (error instanceof PathResolutionError) {
         return { success: false, error: error.message };
       }
-      return { success: false, error: `File not found: ${filePath}` };
+      return {
+        success: false,
+        error:
+          `File not found: ${filePath}. Check the path and the store with doc_list_files. ` +
+          'To start a new document at this path instead, call again with `create: true`.',
+      };
     }
   } else {
     // Creating a new blank document
@@ -271,100 +335,6 @@ export async function handleOpenDocument(
     formattedText: isNew
       ? `Created and opened new document "${displayTitle}" in ${mode} mode.`
       : `Opened document "${displayTitle}" (${filePath}) in ${mode} mode.`,
-  };
-}
-
-/**
- * Handle doc_close_document: close the document editor pane.
- * Returns to normal chat layout. Document state is cached for the session.
- */
-export async function handleCloseDocument(
-  input: DocCloseDocumentInput,
-  context: DocEditToolContext
-): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
-  const repos = getRepositories();
-
-  try {
-    // Resolve which open document to close (named by path, or the most recently
-    // opened when omitted), then recompute documentMode from what remains so it
-    // only returns to 'normal' once the last document closes.
-    const { target, open } = await resolveOpenDocTarget(context, {
-      path: input.path,
-      scope: input.scope,
-      mount_point: input.mount_point,
-    });
-
-    if (!target && open.length > 0) {
-      // Documents are open, and the one named is not among them: nothing is
-      // closed and the chat stays in Document Mode. Say which path missed and
-      // what is open, so the caller can name the one it meant.
-      const openPaths = open.map((d) => `"${d.filePath}"`).join(', ');
-      logger.debug('doc_close_document: no open document matches the one named', {
-        chatId: context.chatId,
-        path: input.path,
-        scope: input.scope,
-        mountPoint: input.mount_point,
-        openCount: open.length,
-      });
-      const error =
-        `No open document matches "${input.path}"; nothing was closed. ` +
-        `Open now: ${openPaths}. Name one of those by its path, or omit \`path\` to close the most recently opened.`;
-      return { success: false, error, formattedText: `Error: ${error}` };
-    }
-
-    if (!target) {
-      // Nothing is open at all — make sure the mode flag agrees.
-      logger.debug('doc_close_document: nothing open; resetting the chat to normal mode', {
-        chatId: context.chatId,
-      });
-      await repos.chats.update(context.chatId, {
-        documentMode: 'normal',
-      } as Record<string, unknown>);
-      return {
-        success: true,
-        result: { success: true, message: 'No document was open.' },
-        formattedText: 'No document was open to close.',
-      };
-    }
-
-    await repos.chatDocuments.closeDocumentById(context.chatId, target.id);
-
-    // What is left open is worked out from the list already in hand, not read
-    // back: in the job child the close is only buffered, so a second read
-    // still shows the document open and the chat never left Document Mode.
-    const remaining = open.filter((d) => d.id !== target.id);
-    if (remaining.length === 0) {
-      await repos.chats.update(context.chatId, {
-        documentMode: 'normal',
-      } as Record<string, unknown>);
-    }
-  } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
-    logger.error('Failed to close document', {
-      chatId: context.chatId,
-      error: errorMsg,
-    });
-    return { success: false, error: `Failed to close document: ${errorMsg}` };
-  }
-
-  const message = input.reason
-    ? `Closed the document. ${input.reason}`
-    : 'Closed the document and returned to chat view.';
-
-  const result: DocCloseDocumentOutput = {
-    success: true,
-    message,
-  };
-
-  logger.info('Closed document in Document Mode', {
-    chatId: context.chatId,
-    reason: input.reason,
-  });
-
-  return {
-    success: true,
-    result,
-    formattedText: message,
   };
 }
 

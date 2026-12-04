@@ -37,9 +37,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // ---- Writes with non-conforming names ------------------------------------
   // Document Mode's open-document rows. Each of these reads the chat's rows
   // and then writes one, so it is buffered *whole* and replayed by the parent,
-  // where the read is true. `doc_open_document` / `doc_close_document` reach
-  // `openDocument` and `closeDocumentById` during an autonomous turn and
-  // discard the return (the synthetic `undefined`). The child proxy's
+  // where the read is true. `doc_open_document` reaches `openDocument`
+  // during an autonomous turn and discards the return (the synthetic
+  // `undefined`). The child proxy's
   // chat-documents overlay records each, so a later `findOpenForChat` /
   // `findByChatId` in the same job sees them (#417).
   'chatDocuments.openDocument': 'write',
@@ -182,7 +182,7 @@ export function classifyRepositoryMethod(repoKey: string, methodName: string): R
  *
  * Every other write — an update, a delete, an `openDocument` — returns
  * `undefined`. A caller in the child must not branch on it; it reads first
- * instead (`delete_annotation`, #416).
+ * instead (#416).
  */
 export function syntheticWriteResult(methodName: string, args: unknown[]): unknown {
   if (methodName.startsWith('create') && !methodName.startsWith('createBatch')) {

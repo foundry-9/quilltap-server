@@ -53,19 +53,19 @@ The **Tools…** dialog sorts built-in tools into groups. These are the tools an
 | Random Number Generator | Rolls dice, flips coins, picks a participant. See [RNG Tool](rng-tool.md). |
 | State Manager | Gets, sets or deletes saved values for the chat (chat state). |
 | Ask Carina | Asks a designated answerer character a quick question outside the conversation. See [Carina](carina.md). |
-| Send Mail, List Mail, Read Mail, Discard Mail | The Post Office: letters between characters. See [The Post Office](post-office.md). |
+| Send Mail, List Mail, Read Mail | The Post Office: letters between characters. See [The Post Office](post-office.md). |
 | Whisper | Sends a private message to one character in a multi-character chat. |
 | Self-Inventory | Reports on the character itself. The character can ask for any of these parts: vault files (its own and its groups'), who can read or write those vaults, memory totals and the memories loaded into this turn, how many conversations it has had, the system prompt, the last turn's provider, model and token use, Quilltap's version and release notes, where it is right now (chat, project, groups, other characters present, attached files), and what it holds (wardrobe, Inventory, custom tools). Transparent characters only. |
-| Read Conversation, Annotate Conversation, Remove Annotation | Reads this or another conversation's transcript and manages the character's own margin notes. |
+| Read Conversation, Annotate Conversation | Reads this or another conversation's transcript and adds or revises the character's own margin notes. |
 | List Terminals, Read Terminal | Read-only view of the chat's terminals. |
 
-**Document Editing**: Read Document, Write Document, Find & Replace in Document, Insert Text in Document, Search Documents, List Documents, Read and Update Frontmatter, Read and Update Heading Section, Move/Rename, Copy, Delete Document, Create and Delete Folder, and Open, Close and Focus Document for the document pane beside the chat. See [Document Editing Tools](document-editing-tools.md).
+**Document Editing**: Read Document, Write Document, Find & Replace in Document, Insert Text in Document, Search Documents, List Documents, Read and Update Frontmatter, Read and Update Heading Section, Move/Rename, Copy, Delete Document, Create and Delete Folder, and Open and Focus Document for the document pane beside the chat. See [Document Editing Tools](document-editing-tools.md).
 
-**Photo Albums**: Keep Image, List Kept Images, Attach Kept Image, Describe Image. See [Keep Image Tools](keep-image-tools.md).
+**Photo Albums**: Keep Image, List Kept Images, Show Kept Image, Describe Image. See [Keep Image Tools](keep-image-tools.md).
 
 **Wardrobe**: List, Read, Create, Update and Archive Wardrobe Item, Wear, Take Off, Return to an Earlier Outfit, and Outfit History. See [Wardrobe](wardrobe.md).
 
-**Inventory**: List, Read, Create, Update, Archive, Give, Equip, Unequip and Pick Up objects. See [The Inventory](inventory.md).
+**Inventory**: List, Read, Create, Update, Archive, Give, Equip and Unequip objects. See [The Inventory](inventory.md).
 
 **The Commonplace Book**: Read Memory and Edit Memory, for a character allowed to edit their own memories.
 

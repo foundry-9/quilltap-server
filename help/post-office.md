@@ -22,7 +22,7 @@ A tool is an action a model can choose to take while it writes a reply. A charac
 
 Quilltap does not keep a copy of a sent letter in the sender's files. A posted letter belongs to the recipient. So a reply always answers a letter the sender received, and the file name for `in_reply_to` comes from the sender's own `Mail/` folder.
 
-The mail tools (**Send Mail**, **List Mail**, **Read Mail** and **Discard Mail**) are among the tools a character can be given. See [Tools Usage](tools-usage.md) for how tools are turned on and off.
+The mail tools (**Send Mail**, **List Mail** and **Read Mail**) are among the tools a character can be given. See [Tools Usage](tools-usage.md) for how tools are turned on and off.
 
 ## Send a letter yourself
 
@@ -48,7 +48,7 @@ You can see these files in the Scriptorium like any other documents in the chara
 
 ## How the recipient is told
 
-Whenever a character is about to take a turn, the Post Office checks their mailbox. If letters have arrived since the last check, Suparṇā posts a private message to that character. It names each sender, gives the date, reads the letter, and reminds the character how to answer or discard it.
+Whenever a character is about to take a turn, the Post Office checks their mailbox. If letters have arrived since the last check, Suparṇā posts a private message to that character. It names each sender, gives the date, reads the letter, and reminds the character how to read it again or answer it.
 
 - Each letter is announced once. After that it is marked as announced.
 - If the character's turn fails before their reply is saved, the letter was not really heard, so it is announced again on their next turn.
@@ -58,14 +58,15 @@ Whenever a character is about to take a turn, the Post Office checks their mailb
 
 If a letter is addressed to a character you play, Suparṇā shows it to you when you open the chat, and again within a turn or two if one arrives while you are in the conversation. This announcement is a private message to you alone, and it is shown already expanded so you can read it right away. Other characters do not see it.
 
-## Reading, answering and discarding
+## Reading and answering
 
 A character can always manage their own mail, even if they cannot use the ordinary document tools on their own vault. The mail tools only ever touch the caller's own mailbox, and a letter is named by its file name only (for example `1718370000000-from-ariadne.md`), with no folder.
 
-- **List mail:** `list_mail` takes no arguments. It lists the character's own letters, newest first, with sender, date, whether each has been announced, the file name, and the exact calls for reading, answering and discarding.
+- **List mail:** `list_mail` takes no arguments. It lists the character's own letters, newest first, with sender, date, whether each has been announced, the file name, and the exact calls for reading and answering.
 - **Read a letter:** `read_mail({ letter: "1718370000000-from-ariadne.md" })`. Reading a letter before it is announced means Suparṇā will not announce it later.
 - **Answer a letter:** call `send_mail` again with `in_reply_to` set to the letter's file name. The reply quotes the original.
-- **Discard a letter:** `discard_mail({ letter: "1718370000000-from-ariadne.md" })`. This cannot be undone. If the letter file is also linked somewhere else in your instance, only this link is removed. The text itself is deleted once nothing else points at it. In an autonomous room, discarding counts as a destructive tool and is held back unless the room allows destructive tools (see [Autonomous Rooms](autonomous-rooms.md)).
+
+There is no mail tool for discarding a letter. Letters stay in the character's `Mail/` folder, and you can delete one yourself as you would any other file in the vault.
 
 A character can do this even when System Transparency is off for them (see [Character System Transparency](character-system-transparency.md)), because the mail tools use their own access to the character's own mailbox.
 

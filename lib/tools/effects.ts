@@ -28,11 +28,8 @@ import {
   type ToolEffectSpec,
 } from './effect-types';
 import { askCarinaToolEffect } from './ask-carina-tool';
-import { attachImageToolEffect } from './attach-image-tool';
-import { deleteAnnotationToolEffect } from './delete-annotation-tool';
+import { showImageToolEffect } from './show-image-tool';
 import { describeImageToolEffect } from './describe-image-tool';
-import { discardMailToolEffect } from './discard-mail-tool';
-import { docCloseDocumentToolEffect } from './doc-close-document-tool';
 import { docCopyFileToolEffect } from './doc-copy-file-tool';
 import { docCreateFolderToolEffect } from './doc-create-folder-tool';
 import { docDeleteBlobToolEffect } from './doc-delete-blob-tool';
@@ -65,7 +62,6 @@ import { inventoryCreateToolEffect } from './inventory-create-tool';
 import { inventoryEquipToolEffect } from './inventory-equip-tool';
 import { inventoryGiveToolEffect } from './inventory-give-tool';
 import { inventoryListToolEffect } from './inventory-list-tool';
-import { inventoryPickUpToolEffect } from './inventory-pick-up-tool';
 import { inventoryReadToolEffect } from './inventory-read-tool';
 import { readMemoryToolEffect } from './read-memory-tool';
 import { editMemoryToolEffect } from './edit-memory-tool';
@@ -124,11 +120,8 @@ export * from './effect-types';
 /** Built-in tool name → declared effect. */
 export const BUILT_IN_TOOL_EFFECTS: Readonly<Record<string, ToolEffectSpec>> = {
   ask_carina: askCarinaToolEffect,
-  attach_image: attachImageToolEffect,
-  delete_annotation: deleteAnnotationToolEffect,
+  show_image: showImageToolEffect,
   describe_image: describeImageToolEffect,
-  discard_mail: discardMailToolEffect,
-  doc_close_document: docCloseDocumentToolEffect,
   doc_copy_file: docCopyFileToolEffect,
   doc_create_folder: docCreateFolderToolEffect,
   doc_delete_blob: docDeleteBlobToolEffect,
@@ -162,7 +155,6 @@ export const BUILT_IN_TOOL_EFFECTS: Readonly<Record<string, ToolEffectSpec>> = {
   inventory_equip: inventoryEquipToolEffect,
   inventory_give: inventoryGiveToolEffect,
   inventory_list: inventoryListToolEffect,
-  inventory_pick_up: inventoryPickUpToolEffect,
   inventory_read: inventoryReadToolEffect,
   inventory_unequip: inventoryUnequipToolEffect,
   inventory_update: inventoryUpdateToolEffect,

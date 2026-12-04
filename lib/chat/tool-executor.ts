@@ -119,11 +119,6 @@ import {
   type UpsertAnnotationToolContext,
 } from '@/lib/tools/handlers/upsert-annotation-handler';
 import {
-  executeDeleteAnnotationTool,
-  formatDeleteAnnotationResults,
-  type DeleteAnnotationToolContext,
-} from '@/lib/tools/handlers/delete-annotation-handler';
-import {
   executeTerminalReadTool,
   executeTerminalListTool,
   formatTerminalReadResults,
@@ -329,7 +324,6 @@ const BUILT_IN_TOOLS = new Set<string>([
   // Scriptorium tools
   'read_conversation',
   'upsert_annotation',
-  'delete_annotation',
   'search',
   // Brahma Console — read-only SQL access + lookup shortcuts (operator surface only)
   'run_sql',
@@ -360,7 +354,6 @@ const BUILT_IN_TOOLS = new Set<string>([
   'send_mail',
   'list_mail',
   'read_mail',
-  'discard_mail',
 ]);
 
 export async function executeToolCallWithContext(
@@ -1007,45 +1000,6 @@ export async function executeToolCallWithContext(
       };
     }
 
-    // Handle delete_annotation (Scriptorium)
-    if (toolCall.name === 'delete_annotation') {
-      // Resolve character name from calling participant (same as upsert)
-      let characterName = 'Unknown';
-      if (context.callingParticipantId) {
-        const repos = getRepositories();
-        const chat = await repos.chats.findById(chatId);
-        if (chat) {
-          const participant = chat.participants.find(p => p.id === context.callingParticipantId);
-          if (participant?.characterId) {
-            const character = await repos.characters.findById(participant.characterId);
-            if (character) {
-              characterName = character.name;
-            }
-          }
-        }
-      }
-
-      const deleteContext: DeleteAnnotationToolContext = {
-        userId,
-        chatId,
-        characterName,
-      };
-
-      const result = await executeDeleteAnnotationTool(toolCall.arguments, deleteContext);
-      const formattedResult = formatDeleteAnnotationResults(result);
-
-      return {
-        toolName: 'delete_annotation',
-        success: result.success,
-        result: result.success ? {
-          formattedText: formattedResult,
-          message_index: result.message_index,
-          character_name: result.character_name,
-        } : null,
-        error: result.success ? undefined : result.error,
-      };
-    }
-
     // Handle search (Scriptorium unified search)
     if (toolCall.name === 'search') {
       // Character surfaces require a character (memories/conversations are
@@ -1223,11 +1177,11 @@ export async function executeToolCallWithContext(
 
       const result = await executeDocEditTool(toolCall.name, toolCall.arguments, docEditContext);
 
-      // attach_image returns an array of image descriptors (mirroring
+      // show_image returns an array of image descriptors (mirroring
       // generate_image) so processToolCalls' generated-image collector
       // picks them up. Pass the array through unchanged rather than
       // spreading it into a Record like the rest of the doc-edit tools.
-      if (toolCall.name === 'attach_image') {
+      if (toolCall.name === 'show_image') {
         return {
           toolName: toolCall.name,
           success: result.success,
@@ -1311,22 +1265,6 @@ export async function executeToolCallWithContext(
         toolName: 'read_mail',
         success: out.success,
         result: { formattedText: formatReadMailResults(out), path: out.path },
-        error: out.success ? undefined : out.error,
-      };
-    }
-
-    // Handle discard_mail (Post Office — discard one letter from the caller's own mailbox)
-    if (toolCall.name === 'discard_mail') {
-      const { executeDiscardMailTool, formatDiscardMailResults } = await import('@/lib/tools/handlers/discard-mail-handler');
-      const out = await executeDiscardMailTool(toolCall.arguments, {
-        userId,
-        chatId,
-        characterId,
-      });
-      return {
-        toolName: 'discard_mail',
-        success: out.success,
-        result: { formattedText: formatDiscardMailResults(out), path: out.path },
         error: out.success ? undefined : out.error,
       };
     }

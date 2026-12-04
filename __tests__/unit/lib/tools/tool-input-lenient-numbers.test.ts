@@ -18,7 +18,6 @@
  */
 
 import { z } from 'zod'
-import { deleteAnnotationToolInputSchema } from '@/lib/tools/delete-annotation-tool'
 import { docFocusToolInputSchema } from '@/lib/tools/doc-focus-tool'
 import { docGrepToolInputSchema } from '@/lib/tools/doc-grep-tool'
 import { docReadFileToolInputSchema } from '@/lib/tools/doc-read-file-tool'
@@ -55,15 +54,6 @@ interface NumericFieldCase {
 }
 
 const cases: NumericFieldCase[] = [
-  {
-    name: 'delete_annotation.message_index',
-    schema: deleteAnnotationToolInputSchema,
-    field: 'message_index',
-    base: {},
-    quoted: '3',
-    expected: 3,
-    outOfBounds: '-1',
-  },
   {
     name: 'doc_focus.line',
     schema: docFocusToolInputSchema,

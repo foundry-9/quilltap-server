@@ -1,5 +1,5 @@
 /**
- * Unit tests for keep_image / list_images / attach_image / describe_image handlers.
+ * Unit tests for keep_image / list_images / show_image / describe_image handlers.
  *
  * The pure-function builders (buildKeptImageMarkdown, parseKeptImageFrontmatter,
  * buildSlugAndFilename) are exercised under __tests__/unit/lib/photos/.
@@ -297,10 +297,10 @@ describe('photo album handlers', () => {
     mockReadImageBuffer.mockResolvedValue(IMAGE_BYTES);
   });
 
-  it('registers keep_image, list_images, attach_image in DOC_EDIT_TOOL_NAMES', () => {
+  it('registers keep_image, list_images, show_image in DOC_EDIT_TOOL_NAMES', () => {
     expect(DOC_EDIT_TOOL_NAMES.has('keep_image')).toBe(true);
     expect(DOC_EDIT_TOOL_NAMES.has('list_images')).toBe(true);
-    expect(DOC_EDIT_TOOL_NAMES.has('attach_image')).toBe(true);
+    expect(DOC_EDIT_TOOL_NAMES.has('show_image')).toBe(true);
   });
 
   describe('keep_image', () => {
@@ -538,10 +538,10 @@ describe('photo album handlers', () => {
     });
   });
 
-  describe('attach_image', () => {
+  describe('show_image', () => {
     it('attaches by link id when the link lives in the caller vault', async () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(buildLink());
-      const result = await executeDocEditTool('attach_image', { uuid: 'link-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       expect(result.success).toBe(true);
       expect(Array.isArray(result.result)).toBe(true);
       const descriptors = result.result as Array<Record<string, unknown>>;
@@ -559,7 +559,7 @@ describe('photo album handlers', () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValueOnce(null);
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValueOnce(buildLink());
 
-      const result = await executeDocEditTool('attach_image', { uuid: 'img-uuid-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'img-uuid-1' }, baseContext);
       expect(result.success).toBe(true);
       const descriptors = result.result as Array<Record<string, unknown>>;
       expect(descriptors[0].id).toBe('link-1');
@@ -570,7 +570,7 @@ describe('photo album handlers', () => {
       mockGetImageById.mockResolvedValue(buildFileEntry());
       mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([]);
 
-      const result = await executeDocEditTool('attach_image', { uuid: 'img-uuid-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'img-uuid-1' }, baseContext);
       expect(result.success).toBe(false);
       // Bug 92: the error must redirect a model that wanted to LOOK at the
       // image, not just repeat the filing instruction it already misread.
@@ -582,7 +582,7 @@ describe('photo album handlers', () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
         buildLink({ mountPointId: 'mp-someone-else' })
       );
-      const result = await executeDocEditTool('attach_image', { uuid: 'link-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/another character/);
     });
@@ -591,7 +591,7 @@ describe('photo album handlers', () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(
         buildLink({ relativePath: 'images/avatar.webp' })
       );
-      const result = await executeDocEditTool('attach_image', { uuid: 'link-1' }, baseContext);
+      const result = await executeDocEditTool('show_image', { uuid: 'link-1' }, baseContext);
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/not a kept image/);
     });
@@ -680,7 +680,7 @@ describe('photo album handlers', () => {
     });
 
     it('does NOT require the image to be in the caller`s album', async () => {
-      // The album requirement is exactly what made attach_image a dead end for
+      // The album requirement is exactly what made show_image a dead end for
       // a model that only wanted to look. Reproducing it here would rebuild
       // the trap.
       mockGetImageById.mockResolvedValue({ ...imageEntry, description: 'A picture.' } as never);

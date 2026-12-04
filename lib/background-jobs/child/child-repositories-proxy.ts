@@ -112,8 +112,8 @@ interface JobScope {
    * Read-your-writes overlay for Document Mode's open-document rows (#417),
    * in the order the job buffered them. `chatDocuments.findOpenForChat`,
    * `findActiveForChat` and `findByChatId` replay these over the chat's
-   * snapshot rows, so `doc_focus` / `doc_close_document` see a document
-   * `doc_open_document` opened earlier in the same turn.
+   * snapshot rows, so `doc_focus` sees a document `doc_open_document`
+   * opened earlier in the same turn.
    */
   chatDocumentOps: ChatDocumentOp[];
   /**

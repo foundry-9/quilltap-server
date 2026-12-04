@@ -168,8 +168,6 @@ function resolveSource(ctx: FormContext, source: ToolFieldSource): Promise<ToolF
       return customToolChoices(ctx);
     case 'conversations':
       return conversationChoices(ctx, source.current === true);
-    case 'annotations':
-      return annotationChoices(ctx);
     case 'helpUrls':
       return Promise.resolve(helpUrlChoices());
     case 'static':
@@ -341,7 +339,8 @@ const INVENTORY_SETS: Record<
   },
   equippable: {
     refOptions: { includeArchetypes: true },
-    keep: (item, _own, equipped) => !item.archivedAt && !item.isArchetype && (item.kind === 'kit' || (isEquippable(item) && !equipped)),
+    // An archetype is taken up as a new instance of the character's own.
+    keep: (item, _own, equipped) => !item.archivedAt && (item.isArchetype || item.kind === 'kit' || (isEquippable(item) && !equipped)),
     empty: 'Nothing within reach is waiting to be taken up.',
   },
   carried: {
@@ -353,11 +352,6 @@ const INVENTORY_SETS: Record<
       return kitState(item, carried, (id) => inv.serverPool.resolveId(id)) !== 'none';
     },
     empty: 'This character is carrying nothing here.',
-  },
-  archetypes: {
-    refOptions: { includeArchetypes: true },
-    keep: (item) => item.isArchetype && !item.archivedAt,
-    empty: 'No archetype is within reach to pick up an instance of.',
   },
 };
 
@@ -778,22 +772,6 @@ async function conversationChoices(ctx: FormContext, current: boolean): Promise<
     })),
   ];
   return open(options, { truncated: chats.length > CONVERSATION_LIMIT + 1 });
-}
-
-async function annotationChoices(ctx: FormContext): Promise<ToolFieldChoices> {
-  if (!ctx.characterId) return open([], { emptyNote: NO_CHARACTER });
-  const [character, annotations] = await Promise.all([
-    ctx.repos.characters.findByIdRaw(ctx.characterId),
-    ctx.repos.conversationAnnotations.findByChatId(ctx.chatId),
-  ]);
-  // Annotations are kept under the character's name.
-  const mine = annotations
-    .filter((a) => a.characterName === character?.name)
-    .sort((a, b) => a.messageIndex - b.messageIndex);
-  return open(
-    mine.map((a) => ({ value: a.messageIndex, label: `Message ${a.messageIndex}`, detail: snippet(a.content) })),
-    { emptyNote: 'This character has annotated nothing in this chat.' },
-  );
 }
 
 function helpUrlChoices(): ToolFieldChoices {

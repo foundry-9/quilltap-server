@@ -13,8 +13,6 @@
  *    `docMountBlobs.create` facade, and from the job child over host-RPC (#427).
  *  - `doc_open_document` refuses a URI that names no file (`qtap://general`);
  *    a new blank document is asked for only by omitting both `uri` and `path`.
- *  - `doc_close_document` closes the document it is given or reports that none
- *    matches; the chat leaves Document Mode only when nothing is left open.
  *
  * The mount resolution helpers are mocked; the handlers' own checks and the
  * real `assertCharacterMayWrite` run. `getRepositories` is globally mocked by
@@ -23,7 +21,7 @@
 
 // ── Subject ─────────────────────────────────────────────────────────────────
 import { handleDeleteBlob, handleWriteBlob } from '../doc-edit/blob-handlers';
-import { handleOpenDocument, handleCloseDocument } from '../doc-edit/document-ui-handlers';
+import { handleOpenDocument } from '../doc-edit/document-ui-handlers';
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 import { getRepositories } from '@/lib/repositories/factory';
@@ -498,94 +496,6 @@ describe('doc_open_document', () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/names no file/);
   });
-});
-
-describe('doc_close_document', () => {
-  const draft = { id: 'cd-1', chatId: 'chat-1', filePath: 'Notes/draft.md', scope: 'project', mountPoint: null };
-  const outline = { id: 'cd-2', chatId: 'chat-1', filePath: 'Notes/outline.md', scope: 'project', mountPoint: null };
-
-  let open: Array<typeof draft>;
-  let chatDocuments: { findOpenForChat: jest.Mock; closeDocumentById: jest.Mock };
-  let chats: { update: jest.Mock };
-
-  beforeEach(() => {
-    open = [draft, outline];
-    chatDocuments = {
-      findOpenForChat: jest.fn(async () => open),
-      closeDocumentById: jest.fn(async (_chatId: string, id: string) => {
-        open = open.filter((d) => d.id !== id);
-        return true;
-      }),
-    };
-    chats = { update: jest.fn().mockResolvedValue({}) };
-    jest.mocked(getRepositories).mockReturnValue({
-      chatDocuments,
-      chats,
-      docMountPoints: { findAll: jest.fn().mockResolvedValue([]) },
-    } as never);
-  });
-
-  it('with two documents open and a path that matches neither, closes nothing and says so', async () => {
-    const result = await handleCloseDocument({ path: 'Notes/missing.md' }, ctx);
-
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('Notes/missing.md');
-    expect(chatDocuments.closeDocumentById).not.toHaveBeenCalled();
-    // The other documents are still open: the chat stays in Document Mode.
-    expect(chats.update).not.toHaveBeenCalled();
-  });
-
-  it('names the documents that are open, so the caller can pick one', async () => {
-    const result = await handleCloseDocument({ path: 'Notes/missing.md' }, ctx);
-
-    expect(result.error).toContain('Notes/draft.md');
-    expect(result.error).toContain('Notes/outline.md');
-  });
-
-  it('closes the named document and stays in Document Mode while another is open', async () => {
-    const result = await handleCloseDocument({ path: 'Notes/draft.md' }, ctx);
-
-    expect(result.success).toBe(true);
-    expect(chatDocuments.closeDocumentById).toHaveBeenCalledWith('chat-1', 'cd-1');
-    expect(chats.update).not.toHaveBeenCalled();
-  });
-
-  it('returns the chat to normal in the job child, where the close is only buffered', async () => {
-    // The child reads a snapshot: after the buffered close the document still
-    // reads as open. Counting what is left from a second read kept the chat
-    // in Document Mode with nothing open.
-    open = [draft];
-    chatDocuments.closeDocumentById.mockImplementation(async () => undefined);
-
-    const result = await handleCloseDocument({}, ctx);
-
-    expect(result.success).toBe(true);
-    expect(chatDocuments.closeDocumentById).toHaveBeenCalledWith('chat-1', 'cd-1');
-    expect(chats.update).toHaveBeenCalledWith('chat-1', { documentMode: 'normal' });
-  });
-
-  it('returns the chat to normal when the last open document is closed', async () => {
-    open = [draft];
-
-    const result = await handleCloseDocument({}, ctx);
-
-    expect(result.success).toBe(true);
-    expect(chatDocuments.closeDocumentById).toHaveBeenCalledWith('chat-1', 'cd-1');
-    expect(chats.update).toHaveBeenCalledWith('chat-1', { documentMode: 'normal' });
-  });
-
-  it.each([{}, { path: 'Notes/missing.md' }])(
-    'with nothing open (%j), reports that and makes sure the chat is in normal mode',
-    async (input) => {
-      open = [];
-
-      const result = await handleCloseDocument(input, ctx);
-
-      expect(result.success).toBe(true);
-      expect(result.result).toEqual({ success: true, message: 'No document was open.' });
-      expect(chats.update).toHaveBeenCalledWith('chat-1', { documentMode: 'normal' });
-    },
-  );
 });
 
 /**

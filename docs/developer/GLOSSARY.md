@@ -15,7 +15,7 @@ The house names for Quilltap's features, with their routes, settings links and c
 | **The Commonplace Book** | character memory (self-managed RAG) — `/settings?tab=memory` |
 | **The Lantern** | story-background / image subsystem — `/settings?tab=images` |
 | **The Concierge** | refusal failover to the uncensored desk, per-chat Moderated / Unmoderated / Locked, opt-in pre-screen — `/settings?tab=concierge` |
-| **Pascal the Croupier** | RNG / game-state — `/settings?persona=pascal`; custom-tool editor **Pascal's Workbench** — `/custom-tools`; the **Inventory** (objects characters carry, per-tier `Inventory/` JSON files, per-chat equipped set; the nine `inventory_*` tools gated by `canManageInventory`; custom tools' `inventory` / `inventoryCount` subjects, `{{inventory.*}}`, `$inventory` and `inventory` effects) — code in `lib/inventory/` |
+| **Pascal the Croupier** | RNG / game-state — `/settings?persona=pascal`; custom-tool editor **Pascal's Workbench** — `/custom-tools`; the **Inventory** (objects characters carry, per-tier `Inventory/` JSON files, per-chat equipped set; the eight `inventory_*` tools gated by `canManageInventory`; custom tools' `inventory` / `inventoryCount` subjects, `{{inventory.*}}`, `$inventory` and `inventory` effects) — code in `lib/inventory/` |
 | **Saquel Ytzama** | encryption / secrets / API keys — `/settings?persona=saquel` |
 | **The Librarian** | synthetic author for Document-Mode events + character `doc_*` calls |
 | **The Host** | synthetic author for Salon participation + autonomous-room events, and the Scenario Builder (`/salon/new`) |

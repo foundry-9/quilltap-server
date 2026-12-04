@@ -266,7 +266,7 @@ Find conversations by words in the title or summary, who took part, and a date w
   if (options.inventoryList) {
     toolDocs.push(`
 ### List Inventory
-See the objects you carry and can reach (not clothing). Each shows whether it is equipped, carried in your vault, or reachable in a shared store; archetypes can be picked up.
+See the objects you carry and can reach (not clothing). Each shows whether it is equipped, carried in your vault, or reachable in a shared store; equip an archetype and you get an instance of your own.
 [[LIST_INVENTORY /]]
 Only what you have equipped: [[LIST_INVENTORY equipped="true" /]]`)
   }
@@ -280,7 +280,7 @@ Only what you have equipped: [[LIST_INVENTORY equipped="true" /]]`)
   if (options.inventoryEquip) {
     toolDocs.push(`
 ### Equip an Object
-Take up an object (or kit) by id, title or name; several separated by commas.
+Take up an object (or kit) by id, title or name; several separated by commas. Name an archetype and your own instance of it is made and carried.
 [[EQUIP_ITEM ref="Excalibur" /]]
 [[EQUIP_ITEM refs="lantern,signet ring" /]]`)
   }
@@ -290,14 +290,6 @@ Take up an object (or kit) by id, title or name; several separated by commas.
 ### Unequip an Object
 Set down an object you carry.
 [[UNEQUIP_ITEM ref="lantern" /]]`)
-  }
-
-  if (options.inventoryPickUp) {
-    toolDocs.push(`
-### Pick Up an Object
-Make an instance of an archetype in your own vault, equipped unless equip="false".
-[[PICK_UP ref="magic bow" /]]
-With a title of its own: [[PICK_UP ref="magic bow" title="Whisperwind" /]]`)
   }
 
   if (options.inventoryCreate) {

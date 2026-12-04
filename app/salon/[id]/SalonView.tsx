@@ -515,8 +515,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
     setPauseState: chatControls.setPauseState,
     onStorytellerEvent: handleStorytellerEvent,
     onToolResult: (name, success, result) => {
-      // React to LLM opening/closing documents
-      if (success && (name === 'doc_open_document' || name === 'doc_close_document')) {
+      // React to LLM opening a document
+      if (success && name === 'doc_open_document') {
         documentModeHook.reloadFromServer()
       }
       // React to LLM writing/moving/deleting files or folders — any of these can

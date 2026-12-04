@@ -153,7 +153,7 @@ export async function processToolCalls(
       resultText = `Error: ${toolResult.error || 'Unknown error'}${toolResult.message ? ` - ${toolResult.message}` : ''}`
     } else if (toolResult.toolName === 'generate_image') {
       resultText = `Generated ${(toolResult.result as unknown[])?.length || 1} image(s)`
-    } else if (toolResult.toolName === 'attach_image') {
+    } else if (toolResult.toolName === 'show_image') {
       resultText = `Attached ${(toolResult.result as unknown[])?.length || 1} kept image(s)`
     } else if (isResearchKitResult(toolResult.result)) {
       // The research kit answers in text, already cut under its ceiling.
@@ -219,10 +219,10 @@ export async function saveToolMessages(
 
   for (const toolMsg of toolMessages) {
     const toolMessageId = crypto.randomUUID()
-    // Include image IDs as attachments on the tool message. attach_image
+    // Include image IDs as attachments on the tool message. show_image
     // resurfaces previously-kept images via the same generatedImagePaths
     // pipeline as generate_image, so its descriptors get attached too.
-    const toolAttachments = (toolMsg.toolName === 'generate_image' || toolMsg.toolName === 'attach_image')
+    const toolAttachments = (toolMsg.toolName === 'generate_image' || toolMsg.toolName === 'show_image')
       ? generatedImageIds
       : []
 

@@ -206,7 +206,7 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
     expect(entries[0].messageId).toBeUndefined();
   });
 
-  it('#4 an attach_image re-show, recorded only as a link id on a message', async () => {
+  it('#4 an show_image re-show, recorded only as a link id on a message', async () => {
     const repos = makeRepos({
       events: [message({ id: 'msg-2', role: 'TOOL', attachments: ['link-kept'] })],
       links: [

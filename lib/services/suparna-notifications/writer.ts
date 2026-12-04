@@ -4,7 +4,7 @@
  * Suparṇā is the personified mail carrier. When a character is about to take a
  * turn, the Post Office checks that character's mailbox; any letters not yet
  * announced trigger this whisper, which reads each new letter aloud, names the
- * sender and date, and reminds the character how to read/answer/discard it —
+ * sender and date, and reminds the character how to read or answer it —
  * naming each letter by its file name, the handle `read_mail` takes.
  *
  * Unlike the Commonplace Book whisper (a per-turn snapshot that sweeps its own
@@ -41,7 +41,7 @@ function quoteBody(body: string): string {
 
 /**
  * Persona-voiced whisper for the Salon transcript / UI (and `opaqueContent`).
- * Reads each new letter aloud and appends the read/answer/discard reminders.
+ * Reads each new letter aloud and appends the read/answer reminders.
  */
 export function buildSuparnaMailWhisper(letters: DeliveredLetterSummary[]): string {
   if (letters.length === 0) return '';
@@ -75,7 +75,7 @@ export function buildSuparnaMailLLMContext(letters: DeliveredLetterSummary[]): s
   );
   const howto =
     `You can read any letter again with read_mail({ letter: "<its file name>" }), ` +
-    `answer it with send_mail (set in_reply_to to its file name), or discard it with discard_mail({ letter: "<its file name>" }).`;
+    `or answer it with send_mail (set in_reply_to to its file name).`;
   return `${intro}\n\n${parts.join('\n\n')}\n\n${howto}`;
 }
 

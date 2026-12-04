@@ -137,7 +137,14 @@ function isReadOnlyCurlCall(input) {
   }
   return READ_ONLY_METHODS.has(input.request ?? "GET");
 }
+function curlCallEffect(input) {
+  if (isReadOnlyCurlCall(input)) {
+    return "read";
+  }
+  return validateCurlInput(input) && input.request === "DELETE" ? "destroy" : "write";
+}
 var CURL_READ_ONLY_NOTE = "Only GET, HEAD and OPTIONS requests are allowed this turn.";
+var CURL_NO_DELETE_NOTE = "DELETE requests are not allowed this turn; every other method is.";
 
 // node_modules/domelementtype/lib/esm/index.js
 var ElementType;
@@ -6737,16 +6744,17 @@ var plugin = {
     return [curlToolDefinition];
   },
   /**
-   * A GET, HEAD or OPTIONS reads; every other method can change something in
-   * the outside world and is a write. On a turn that allows only lookups the
-   * host keeps curl listed with the note and refuses the writing calls.
+   * A GET, HEAD or OPTIONS reads; a DELETE removes something in the outside
+   * world and is a destroy; every other method can change something there and
+   * is a write. On a turn whose ceiling sits below a call's effect the host
+   * keeps curl listed with the matching note and refuses that call.
    */
   getToolEffects(_config) {
     return {
       curl: {
-        max: "write",
-        of: (input) => isReadOnlyCurlCall(input) ? "read" : "write",
-        notes: { read: CURL_READ_ONLY_NOTE }
+        max: "destroy",
+        of: (input) => curlCallEffect(input),
+        notes: { read: CURL_READ_ONLY_NOTE, write: CURL_NO_DELETE_NOTE }
       }
     };
   },

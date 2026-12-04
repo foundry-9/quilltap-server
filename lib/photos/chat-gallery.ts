@@ -3,7 +3,7 @@
  *
  * A Salon conversation accumulates pictures from many directions, and each
  * direction records its picture somewhere different: an upload lands in
- * `files.linkedTo`, an `attach_image` re-show lands only in a message's
+ * `files.linkedTo`, an `show_image` re-show lands only in a message's
  * `attachments`, a Lantern backdrop lands in `files.linkedTo` *and*
  * `chats.storyBackgroundImageId` (and usually posts no message at all), a
  * participant's standing portrait lands in `characters.defaultImageId` and is
@@ -65,7 +65,7 @@ export type ChatGallerySource =
   | 'story-background'  // a backdrop the Lantern painted for this chat
   | 'avatar'            // an Aurora repaint during this chat
   | 'portrait'          // a participant's standing portrait
-  | 'kept'              // re-shown out of an album by attach_image
+  | 'kept'              // re-shown out of an album by show_image
   | 'inline';           // referenced by a Markdown ![](…) in message text
 
 /** Every source, in the order the UI shows its filter chips. */
@@ -151,7 +151,7 @@ export interface MountAttachmentEntry {
  *
  * Mount-file attachments are recorded *only* on the message that announced
  * them — `files.addLink` on a link id is a silent no-op, so there is no
- * `linkedTo` row to find them by. This is sources #4 (`attach_image` re-show
+ * `linkedTo` row to find them by. This is sources #4 (`show_image` re-show
  * of a kept vault image) and #5 (a Librarian attach from a document store).
  *
  * Lifted out of the `/chats/[id]/files` route so the file listing and the

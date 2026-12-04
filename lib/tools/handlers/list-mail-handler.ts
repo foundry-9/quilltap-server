@@ -3,7 +3,7 @@
  *
  * Lists the CALLER's own mailbox (and only its own — requirement: it never
  * reaches another character's postbox) and spells out the exact tool calls to
- * read (`read_mail`), answer, or discard each letter. A missing/empty `Mail/` folder is not an
+ * read (`read_mail`) or answer each letter. A missing/empty `Mail/` folder is not an
  * error — it reads as an empty postbox.
  */
 
@@ -63,7 +63,7 @@ export async function executeListMailTool(
 
     const header =
       `Your postbox holds ${letters.length} letter${letters.length === 1 ? '' : 's'}, newest first. ` +
-      `(Each letter is named by its file name — hand that to read_mail, discard_mail, or send_mail's in_reply_to.)`;
+      `(Each letter is named by its file name — hand that to read_mail or send_mail's in_reply_to.)`;
 
     const blocks = letters.map(
       (letter, i) => `${formatLetterHeading(letter, i + 1)}\n${formatLetterActions(letter)}`,

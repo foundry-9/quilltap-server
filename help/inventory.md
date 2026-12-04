@@ -170,15 +170,14 @@ Every **⋮** menu works from the keyboard. The arrow keys move between entries,
 
 ## What characters can do for themselves
 
-A character can manage their own inventory with nine tools. All of them need a model that supports tool use.
+A character can manage their own inventory with eight tools. All of them need a model that supports tool use.
 
 | Tool | What it does |
 |---|---|
 | `inventory_list` | Lists what the character carries and can reach, marking each as **equipped** (on them in this chat), **carried** (in their vault but not equipped) or **reachable** (on a shared shelf, read-only). |
 | `inventory_read` | Reads one object in full: both descriptions, metadata, its archetype, how many may be carried, and a kit's members. |
-| `inventory_equip` | Takes up one to eight objects or kits. If one would break a limit, nothing changes and the character is told why. |
+| `inventory_equip` | Takes up one to eight objects or kits. If one would break a limit, nothing changes and the character is told why. Naming an archetype makes an instance of it in the character's own vault and takes that up; the limit is checked first. (Before version 4.16 this was a separate tool, `inventory_pick_up`.) |
 | `inventory_unequip` | Puts objects down. A kit puts down all its members. |
-| `inventory_pick_up` | Makes an instance of a reachable archetype in the character's own vault and equips it unless told not to. The limit is checked first. |
 | `inventory_create` | Makes a new object of their own. It is never an archetype, kit or copyable item. The character is asked to give drawing hints of 200 characters or fewer, because an item without hints is invisible in pictures. |
 | `inventory_update` | Edits one of their own objects. Shared objects cannot be edited this way. On an instance, a change is an override. |
 | `inventory_archive` | Archives or restores one of their own objects. Archiving also puts it down in every chat. |

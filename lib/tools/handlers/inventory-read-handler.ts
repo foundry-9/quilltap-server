@@ -82,7 +82,7 @@ export function formatInventoryReadResults(output: InventoryReadToolOutput): str
   if (!output.success) return `Inventory Error: ${output.error || 'Unknown error'}`;
   const lines = [
     `${output.emoji ? `${output.emoji} ` : ''}${inventoryDisplayName({ name: output.name ?? '', title: output.title })} [${output.id}]`,
-    `State: ${output.kind === 'archetype' ? 'archetype (pick up an instance with inventory_pick_up)' : output.state} · ${output.tier}${output.is_own ? '' : ' [shared — read-only]'}`,
+    `State: ${output.kind === 'archetype' ? 'archetype (inventory_equip it to get an instance of your own)' : output.state} · ${output.tier}${output.is_own ? '' : ' [shared — read-only]'}`,
   ];
   if (output.archetype_title) lines.push(`Instance of: ${output.archetype_title}`);
   if (output.description) lines.push(`Description: ${output.description}`);

@@ -91,7 +91,7 @@ export function formatInventoryListResults(output: InventoryListToolOutput): str
   const lines = [`Inventory (${output.total_count} object${output.total_count === 1 ? '' : 's'}):`];
   for (const row of output.items) {
     const label = inventoryDisplayName({ name: row.name, title: row.title });
-    const state = row.kind === 'archetype' ? 'archetype — pick up an instance' : row.state;
+    const state = row.kind === 'archetype' ? 'archetype — equip it to get an instance of your own' : row.state;
     const kit = row.kit_state ? ` [kit: ${row.kit_state}]` : '';
     const folder = row.folder ? ` [folder: ${row.folder}]` : '';
     const shared = row.is_own ? '' : ' [shared — read-only]';

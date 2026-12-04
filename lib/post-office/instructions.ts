@@ -1,8 +1,8 @@
 /**
  * The Post Office — agent-facing instruction snippets
  *
- * Single source for the literal tool calls we hand a character so it can read,
- * answer, or discard a letter. Reused by `list_mail`, `read_mail` and by
+ * Single source for the literal tool calls we hand a character so it can read
+ * or answer a letter. Reused by `list_mail`, `read_mail` and by
  * Suparṇā's mail whisper so they never drift. A letter is named to the Post
  * Office tools by its bare file name — `read_mail` and `send_mail` put the
  * `Mail/` folder on it themselves, and reach the caller's own mailbox whether
@@ -32,7 +32,6 @@ export function formatLetterActions(
   }
   lines.push(
     `   • Answer it: send_mail({ character: "${from}", message: "…your reply…", in_reply_to: "${name}" })`,
-    `   • Discard it: discard_mail({ letter: "${name}" })`,
   );
   return lines.join('\n');
 }

@@ -13,7 +13,7 @@ import type {
   ToolExecutionResult,
   UniversalTool,
 } from '@quilltap/plugin-types';
-import { CURL_READ_ONLY_NOTE, curlToolDefinition, isReadOnlyCurlCall, validateCurlInput } from './curl-tool';
+import { CURL_NO_DELETE_NOTE, CURL_READ_ONLY_NOTE, curlCallEffect, curlToolDefinition, validateCurlInput } from './curl-tool';
 import { executeCurlRequest } from './curl-handler';
 import type { CurlToolInput, CurlToolConfig, CurlToolOutput } from './types';
 
@@ -40,16 +40,17 @@ export const plugin: ToolPlugin = {
   },
 
   /**
-   * A GET, HEAD or OPTIONS reads; every other method can change something in
-   * the outside world and is a write. On a turn that allows only lookups the
-   * host keeps curl listed with the note and refuses the writing calls.
+   * A GET, HEAD or OPTIONS reads; a DELETE removes something in the outside
+   * world and is a destroy; every other method can change something there and
+   * is a write. On a turn whose ceiling sits below a call's effect the host
+   * keeps curl listed with the matching note and refuses that call.
    */
   getToolEffects(_config: Record<string, unknown>): Record<string, ToolCallEffect> {
     return {
       curl: {
-        max: 'write',
-        of: (input) => (isReadOnlyCurlCall(input) ? 'read' : 'write'),
-        notes: { read: CURL_READ_ONLY_NOTE },
+        max: 'destroy',
+        of: (input) => curlCallEffect(input),
+        notes: { read: CURL_READ_ONLY_NOTE, write: CURL_NO_DELETE_NOTE },
       },
     };
   },

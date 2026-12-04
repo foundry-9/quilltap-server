@@ -2,7 +2,7 @@
  * Tests for the list_mail tool handler.
  *
  * The mailbox listing is mocked; the handler's formatting (the per-letter
- * read_mail / send_mail / discard_mail snippets, naming each letter by its
+ * read_mail / send_mail snippets, naming each letter by its
  * file name) runs for real. `getRepositories` is globally mocked by jest.setup.
  */
 
@@ -54,7 +54,7 @@ describe('executeListMailTool', () => {
     expect(out.listing).toBe('Your postbox stands empty.');
   });
 
-  it('lists letters with working read/reply/discard snippets by file name', async () => {
+  it('lists letters with working read/reply snippets by file name', async () => {
     jest.mocked(listMailbox).mockResolvedValue([
       letter({ path: 'Mail/200-from-bertie.md', from: 'Bertie', sentAt: '2026-06-12T00:00:00.000Z' }),
     ]);
@@ -65,7 +65,7 @@ describe('executeListMailTool', () => {
     expect(out.listing).toContain('Letter: 200-from-bertie.md');
     expect(out.listing).toContain('read_mail({ letter: "200-from-bertie.md" })');
     expect(out.listing).toContain('in_reply_to: "200-from-bertie.md"');
-    expect(out.listing).toContain('discard_mail({ letter: "200-from-bertie.md" })');
+    expect(out.listing).not.toContain('discard_mail');
     expect(out.listing).not.toContain('doc_delete_file');
     expect(out.listing).not.toContain('doc_read_file');
   });

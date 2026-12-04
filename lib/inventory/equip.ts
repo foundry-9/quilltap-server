@@ -29,8 +29,8 @@
  * which publishes the chat's realtime topic. Plain async functions, so the tools and Pascal's effects call
  * them.
  *
- * {@link pickUpItems} is the third gesture (a character's `inventory_pick_up`
- * and a Pascal `pick_up` effect): an instance of each named archetype is made
+ * {@link pickUpItems} is the third gesture (a character's `inventory_equip`
+ * naming an archetype, and a Pascal `pick_up` effect): an instance of each named archetype is made
  * in the character's vault root and, by default, equipped — the cap checked
  * over the whole plan *before* any instance is written, so a breach creates
  * nothing.
