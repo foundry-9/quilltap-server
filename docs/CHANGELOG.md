@@ -4,6 +4,22 @@
 
 ### 4.16-dev
 
+#### The Almanack: formatting fix and a content review
+
+- **Fixed "The Shape of the Chats" and "Background Jobs" printing each bullet on a line of its own.** Two bullet lists separated only by a blank line are one "loose" list in Markdown, which wraps every item in a paragraph. The renderer now puts a lead-in line between adjacent lists, a test fails if two lists ever touch again, and the report viewer draws loose lists correctly in reports compiled before this fix.
+- **Wardrobe item counts no longer include item pictures.** The count took every file under `Wardrobe/`, so each picture in `Wardrobe/images/` counted as an item.
+- **Stored vector widths are read correctly.** About one legacy float32 vector in 256 begins with the quantized format's magic byte by chance and was reported as a width of its own. The check now matches the magic, version and dtype bytes (`EMBEDDING_WIDTH_SQL`).
+- **Chats:** counts by Concierge mode (Moderated, Unmoderated, Locked) and by turn order (rotation, turns, Storyteller); chats in a project, started from a scenario, switched by the Concierge, with a seat being impersonated, with tools switched off, allowing cross-character vault reads, and with Inventory in hand; cache-read and cache-write token totals. "Dangerous Chats" is now "Chats the classifier has flagged", and connection profiles are counted as "uncensored" (the name the settings use), cheap, with a fallback, and Courier.
+- **New "Salon Records" section:** Storyteller rounds, Informs, annotations, outfit history, the wardrobe wear ledger, avatar and disguise timelines, letters held for a disguise, and memory-extraction cursors.
+- **Memory:** cold-tier memories, digests, keystones, memories about another character, and linked memories. Instance settings now list memory consolidation, the extraction pass, the maintenance phases, per-turn past-conversation search, the Brahma Console and Calliope assistant limits, and the number of taboo phrases (a count; the phrases are never printed).
+- **Characters:** archived characters and characters with a default partner.
+- **Feature settings added:** background-work model selection (strategy, Fallback to Local, stand-in on failure, the opening-outfit model), autonomous room defaults (collected before but never printed), composer options, smart typography, token display, timestamp options, and the remaining context-compression and wardrobe-image settings.
+- **New "Web Search" section** listing each installed search plugin, whether it is ready, and the one a search would run on (`describeWebSearchBackends`, beside `resolveSearchProvider`).
+- **Models by Provider lists providers that need no API key** (Ollama, llama.cpp) when a connection profile uses them, from the cached model list. The accepted key types include the search plugins' keys, and a search plugin's stored key no longer logs a "Provider not found in registry" warning on every run.
+- **Scriptorium:** Inventory, Atlas and Disguises entries by tier; system prompts, subprompts, conversation summaries, Commonplace digest files, group Knowledge files and theme drafts; document-chunk vector widths with a mismatch warning.
+- **Embedding pipeline:** help doc sections and TF-IDF vocabularies. The wire records count the lines in the Log (`LogEntriesRepository.countEntries`).
+- Help: `the-almanack.md`.
+
 #### Dependency updates
 
 - `npm update` across the app, the CLI, the hand-published packages and every bundled plugin. Notable: `openai` 7.69.0, `@anthropic-ai/sdk` 1.17.0, `@openrouter/sdk` 1.5.175, `tar` 8.1.2, `@tanstack/react-virtual` 3.14.32; plugins now require `@quilltap/plugin-types` ^2.16.0 and `@quilltap/plugin-utils` ^3.0.2.

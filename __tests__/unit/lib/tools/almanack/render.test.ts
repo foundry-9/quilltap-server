@@ -48,6 +48,48 @@ describe('renderAlmanackMarkdown', () => {
     expect(ALMANACK_PHASES).toHaveLength(7)
   })
 
+  it('never separates two bullet lists with only a blank line', () => {
+    // Markdown reads `- a`, blank, `- b` as one "loose" list and wraps every
+    // item in a paragraph; the viewer then drew each bullet on a line of its
+    // own. A list that follows a list needs a lead-in line between them.
+    const lines = renderAlmanackMarkdown(makeAlmanackFixture()).split('\n')
+    const offenders: string[] = []
+    for (let i = 2; i < lines.length; i++) {
+      if (lines[i].startsWith('- ') && lines[i - 1] === '' && lines[i - 2].startsWith('- ')) {
+        offenders.push(`${lines[i - 2]} ⏎ ⏎ ${lines[i]}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('reports the Concierge mode and turn order of the chats by their UI names', () => {
+    const md = renderAlmanackMarkdown(makeAlmanackFixture())
+    expect(md).toContain('- **Unmoderated**: 62')
+    expect(md).toContain('- **Storyteller**: 25')
+  })
+
+  it('counts taboo phrases without printing them', () => {
+    const md = renderAlmanackMarkdown(makeAlmanackFixture())
+    expect(md).toContain('**Taboo phrases**: 6')
+  })
+
+  it('flags document chunks whose width differs from the active embedding profile', () => {
+    const base = makeAlmanackFixture()
+    expect(renderAlmanackMarkdown(base)).not.toContain('some document chunks are not')
+    const mismatched = renderAlmanackMarkdown(
+      makeAlmanackFixture({
+        scriptorium: {
+          ...base.scriptorium,
+          content: {
+            ...base.scriptorium.content,
+            chunkDimensions: [{ dimensions: 768, vectors: 10 }],
+          },
+        },
+      }),
+    )
+    expect(mismatched).toContain('some document chunks are not 1536 wide')
+  })
+
   describe('caveats', () => {
     it('states the LLM-logging retention that bounds the wire records', () => {
       const md = renderAlmanackMarkdown(makeAlmanackFixture())

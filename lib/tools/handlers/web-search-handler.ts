@@ -96,6 +96,39 @@ export async function isWebSearchConfigured(userId: string): Promise<boolean> {
   return resolved.usable
 }
 
+/**
+ * A read-only account of the installed search backends, for diagnostics (the
+ * Almanack). `active` is {@link resolveSearchProvider}'s own choice, so the
+ * report names the provider a search would really run on. Display names and
+ * readiness only — never a key.
+ */
+export async function describeWebSearchBackends(userId: string): Promise<{
+  providers: Array<{ displayName: string; requiresApiKey: boolean; ready: boolean }>
+  active: string | null
+  legacySerperEnv: boolean
+}> {
+  const providers = await Promise.all(
+    searchProviderRegistry.getAllProviders().map(async (provider) => ({
+      displayName: provider.metadata.displayName,
+      requiresApiKey: provider.config.requiresApiKey,
+      ready:
+        !provider.config.requiresApiKey ||
+        !!(await getSearchProviderApiKey(provider.metadata.providerName, userId)),
+    })),
+  )
+  const resolved = await resolveSearchProvider(userId)
+  logger.debug('Described web search backends', {
+    userId,
+    registered: providers.length,
+    usable: !!resolved?.usable,
+  })
+  return {
+    providers,
+    active: resolved?.usable ? resolved.provider.metadata.displayName : null,
+    legacySerperEnv: !!process.env.SERPER_API_KEY,
+  }
+}
+
 /** The provider a web search runs on, as {@link resolveSearchProvider} chose it. */
 type ResolvedSearchProvider =
   | { usable: true; provider: SearchProviderPlugin; apiKey: string }

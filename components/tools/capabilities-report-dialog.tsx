@@ -104,12 +104,12 @@ export function CapabilitiesReportDialog({
             ),
             // List styling
             ul: ({ children }) => (
-              <ul className="list-disc list-inside my-2 space-y-1">
+              <ul className="list-disc list-outside pl-6 my-2 space-y-1">
                 {children}
               </ul>
             ),
             li: ({ children }) => (
-              <li className="ml-2">{children}</li>
+              <li>{children}</li>
             ),
             // Code styling
             code: ({ children, className }) => {

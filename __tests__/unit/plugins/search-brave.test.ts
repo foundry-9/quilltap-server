@@ -43,9 +43,7 @@ describe('Brave Search Provider Plugin', () => {
     })
 
     it('agrees with its manifest', () => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const manifest = require('@/plugins/dist/qtap-plugin-search-brave/manifest.json')
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const pkg = require('@/plugins/dist/qtap-plugin-search-brave/package.json')
       expect(manifest.version).toBe(pkg.version)
       expect(manifest.searchProviderConfig.providerName).toBe(plugin.metadata.providerName)

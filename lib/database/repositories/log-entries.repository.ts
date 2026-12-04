@@ -127,6 +127,19 @@ export class LogEntriesRepository extends AbstractDedicatedDbRepository<LogEntry
     );
   }
 
+  /** How many entries the Log holds — the Almanack's read. 0 while the logs DB is degraded. */
+  async countEntries(): Promise<number> {
+    return this.withRawDb(
+      0,
+      (db) => {
+        const row = db.prepare(`SELECT COUNT(*) AS n FROM log_entries`).get() as { n: number };
+        logger.debug('Log entries counted', { count: row.n });
+        return row.n;
+      },
+      'Error counting log entries'
+    );
+  }
+
   // ============================================================================
   // Retention
   // ============================================================================

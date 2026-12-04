@@ -53,9 +53,11 @@ import {
   collectProviderInfo,
   collectProviderModelCache,
   collectThemeInfo,
+  collectWebSearch,
   emptyMCPServers,
   emptyPluginBreakdown,
   emptyThemeInfo,
+  emptyWebSearch,
 } from './phase2-machinery';
 import {
   collectAutonomousRooms,
@@ -68,6 +70,7 @@ import {
   collectFeatureConfig,
   collectInstanceSettings,
   collectMemoryBreakdown,
+  collectSalonRecords,
   collectStorageStats,
   collectTerminal,
   defaultFeatureConfig,
@@ -80,6 +83,7 @@ import {
   emptyDatabaseStats,
   emptyEmbeddingPipeline,
   emptyMemoryResult,
+  emptySalonRecords,
   emptyStorageStats,
   emptyTerminal,
 } from './phase3-ledgers';
@@ -143,6 +147,7 @@ export async function generateAlmanackData(
     embeddingProvider,
     imageProviders,
     embeddingProviders,
+    webSearch,
     mcpServers,
     themeInfo,
   ] = await Promise.all([
@@ -156,6 +161,7 @@ export async function generateAlmanackData(
     collect('embeddingProvider', {}, () => collectEmbeddingInfo(userId)),
     collect('imageProviders', [], () => collectImageProviders()),
     collect('embeddingProviders', [], () => collectEmbeddingProviders()),
+    collect('webSearch', emptyWebSearch(), () => collectWebSearch(userId)),
     collect('mcpServers', emptyMCPServers(), () => collectMCPServers(userId)),
     collect('themeInfo', emptyThemeInfo(), () => collectThemeInfo(userId)),
   ]);
@@ -166,6 +172,7 @@ export async function generateAlmanackData(
     databaseStats,
     chatStats,
     chatBreakdown,
+    salonRecords,
     autonomousRooms,
     memoryResult,
     characterBreakdown,
@@ -179,6 +186,7 @@ export async function generateAlmanackData(
     collect('databaseStats', emptyDatabaseStats(), () => collectDatabaseStats(userId)),
     collect('chatStats', emptyChatStats(), () => collectChatStats(userId)),
     collect('chatBreakdown', emptyChatBreakdown(), () => collectChatBreakdown(userId)),
+    collect('salonRecords', emptySalonRecords(), () => collectSalonRecords()),
     collect('autonomousRooms', emptyAutonomousRooms(), () => collectAutonomousRooms(userId)),
     collect('memoryBreakdown', emptyMemoryResult(), () => collectMemoryBreakdown()),
     collect('characterBreakdown', emptyCharacterBreakdown(), () =>
@@ -231,12 +239,14 @@ export async function generateAlmanackData(
     embeddingProvider,
     imageProviders,
     embeddingProviders,
+    webSearch,
     mcpServers,
     themeInfo,
 
     databaseStats,
     chatStats,
     chatBreakdown,
+    salonRecords,
     autonomousRooms,
     memoryBreakdown: memoryResult.breakdown,
     characterBreakdown,
