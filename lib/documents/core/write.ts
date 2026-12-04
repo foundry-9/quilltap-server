@@ -25,6 +25,15 @@ function isMtimeConflict(error: unknown): boolean {
 }
 
 /**
+ * A create-only write that found something at the path: the disk writer's
+ * `PathResolutionError` and the database store's `DatabaseStoreError` both
+ * carry the code `PATH_TAKEN`.
+ */
+function isPathTakenError(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'PATH_TAKEN';
+}
+
+/**
  * Whether chunking a just-written document is the store writer's business,
  * not the core's.
  *
@@ -112,9 +121,24 @@ export async function writeDocument(
   opts: DocumentWriteOptions = {},
 ): Promise<{ mtime: number }> {
   await guardDocumentWrite(resolved, 'write', 'writeDocument', opts);
+  return writeThroughStore(resolved, content, expectedMtime, false);
+}
+
+/**
+ * The write itself, after the guard: the store's writer, the conflict
+ * mapping and the refresh. `createOnly` is {@link ensureDocument}'s alone.
+ */
+async function writeThroughStore(
+  resolved: ResolvedPath,
+  content: string,
+  expectedMtime: number | undefined,
+  createOnly: boolean,
+): Promise<{ mtime: number }> {
   let mtime: number;
   try {
-    ({ mtime } = await writeFileWithMtimeCheck(resolved, content, expectedMtime));
+    ({ mtime } = createOnly
+      ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { createOnly: true })
+      : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
   } catch (error) {
     if (isMtimeConflict(error)) {
       logger.debug('writeDocument: mtime conflict', {
@@ -137,10 +161,16 @@ export async function writeDocument(
 
 /**
  * Make sure a document exists at the path, creating it blank when nothing is
- * there. Creates through {@link writeDocument} — never raw `fs` — so a
- * database store gets a document row and every store its refresh.
+ * there. Creates through the same store writer as {@link writeDocument} —
+ * never raw `fs` — so a database store gets a document row and every store
+ * its refresh.
  * `created: false` means something was already there — a document, a folder
- * or an uploaded blob ({@link pathTaken}) — and was left untouched. Refused
+ * or an uploaded blob ({@link pathTaken}) — and was left untouched. The blank
+ * is written create-only: a file that takes the path after the
+ * {@link pathTaken} check is kept, never written over with the blank, and
+ * the answer is `created: false`. In the job child a database store's write
+ * is only buffered, so the answer there can be `created: true` for a path
+ * taken meanwhile; the parent still leaves that file alone. Refused
  * outright when the store is being converted or is disabled
  * ({@link guardDocumentWrite}): a caller asks for a document to be made.
  */
@@ -156,7 +186,19 @@ export async function ensureDocument(
     });
     return { created: false };
   }
-  const { mtime } = await writeDocument(resolved, '', undefined, opts);
+  let mtime: number;
+  try {
+    ({ mtime } = await writeThroughStore(resolved, '', undefined, true));
+  } catch (error) {
+    if (isPathTakenError(error)) {
+      logger.debug('ensureDocument: the path was taken while the blank was being made; nothing created', {
+        relativePath: resolved.relativePath,
+        mountPointId: resolved.mountPointId,
+      });
+      return { created: false };
+    }
+    throw error;
+  }
   logger.debug('ensureDocument: created a blank document', {
     relativePath: resolved.relativePath,
     mountPointId: resolved.mountPointId,

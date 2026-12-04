@@ -86,6 +86,26 @@ describe('deleteResolvedFile', () => {
  * drive) is refused: `mkdir -p` would otherwise build the store's tree on the
  * boot disk and call the write a success.
  */
+describe('a create-only write', () => {
+  it('writes the file when nothing is at the path', async () => {
+    await writeFileWithMtimeCheck(resolvedAt('new.md'), '', undefined, { createOnly: true });
+    expect(await fs.readFile(path.join(dir, 'new.md'), 'utf-8')).toBe('');
+  });
+
+  it('refuses a path a file holds and leaves the file as it was', async () => {
+    await fs.writeFile(path.join(dir, 'chapter.md'), 'Chapter one.');
+    await expect(writeFileWithMtimeCheck(resolvedAt('chapter.md'), '', undefined, { createOnly: true }))
+      .rejects.toMatchObject({ name: 'PathResolutionError', code: 'PATH_TAKEN' });
+    expect(await fs.readFile(path.join(dir, 'chapter.md'), 'utf-8')).toBe('Chapter one.');
+  });
+
+  it('still replaces a file when it is not asked for', async () => {
+    await fs.writeFile(path.join(dir, 'chapter.md'), 'Chapter one.');
+    await writeFileWithMtimeCheck(resolvedAt('chapter.md'), 'Chapter two.');
+    expect(await fs.readFile(path.join(dir, 'chapter.md'), 'utf-8')).toBe('Chapter two.');
+  });
+});
+
 describe('a store whose folder is missing', () => {
   let storeBase: string;
   const inStore = (rel: string): ResolvedPath => ({

@@ -210,7 +210,7 @@ export interface ResolvedPath {
 export class PathResolutionError extends Error {
   constructor(
     message: string,
-    public code: 'INVALID_PATH' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'MISSING_CONTEXT' | 'TRAVERSAL_ATTEMPT' | 'STORE_UNAVAILABLE'
+    public code: 'INVALID_PATH' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'MISSING_CONTEXT' | 'TRAVERSAL_ATTEMPT' | 'STORE_UNAVAILABLE' | 'PATH_TAKEN'
   ) {
     super(message);
     this.name = 'PathResolutionError';
@@ -975,15 +975,27 @@ export async function deleteResolvedFile(resolved: ResolvedPath): Promise<void> 
  * the write is rejected (file was modified by another process). For
  * database-backed document stores the same check runs against the stored
  * lastModified timestamp.
+ *
+ * With `createOnly` the file is written only when nothing is at the path, and
+ * the check and the write are one step (an exclusive create on disk, the
+ * write's own transaction in a database store), so a file that arrives in
+ * between is never written over. A held path throws with the code
+ * `PATH_TAKEN` and nothing written.
  */
 export async function writeFileWithMtimeCheck(
   target: ResolvedPath,
   content: string,
-  expectedMtime?: number
+  expectedMtime?: number,
+  opts: { createOnly?: boolean } = {}
 ): Promise<{ mtime: number }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
       throw new Error('Database-backed ResolvedPath is missing mountPointId');
+    }
+    if (opts.createOnly) {
+      return await writeDatabaseDocument(target.mountPointId, target.relativePath, content, expectedMtime, {
+        createOnly: true,
+      });
     }
     return await writeDatabaseDocument(
       target.mountPointId,
@@ -1025,8 +1037,16 @@ export async function writeFileWithMtimeCheck(
     const parentDir = path.dirname(absolutePath);
     await fs.mkdir(parentDir, { recursive: true });
 
-    // Write the file
-    await fs.writeFile(absolutePath, content, 'utf-8');
+    // Write the file. `wx` fails when anything is already at the path.
+    try {
+      await fs.writeFile(absolutePath, content, { encoding: 'utf-8', flag: opts.createOnly ? 'wx' : 'w' });
+    } catch (writeError) {
+      if (opts.createOnly && (writeError as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        logger.debug('Create-only write found the path held; nothing written', { path: target.relativePath });
+        throw new PathResolutionError(`Something is already at ${target.relativePath}; nothing was written.`, 'PATH_TAKEN');
+      }
+      throw writeError;
+    }
 
     // Get the new mtime
     const stats = await fs.stat(absolutePath);
@@ -1034,6 +1054,9 @@ export async function writeFileWithMtimeCheck(
 
     return { mtime };
   } catch (error) {
+    if (error instanceof PathResolutionError && error.code === 'PATH_TAKEN') {
+      throw error;
+    }
     if (error instanceof Error) {
       logger.warn(`Failed to write file ${absolutePath}: ${error.message}`);
       throw error;

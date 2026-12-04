@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### A new blank document never replaces a file
+
+- **Fixed a blank document being written over a file that reached the same path a moment earlier.** `ensureDocument` checked that the path was free and then wrote the blank as an ordinary write, so a document saved between the two was replaced by an empty one. It is the writer behind `doc_open_document` (with `create: true`, and with no path) and the operator's new-document action.
+- The blank is now written create-only. On disk it is an exclusive create (`wx`). In a database-backed store `linkDocumentContent` takes `createOnly` and checks the path inside the write's own transaction; a held path (a document or an uploaded blob, whatever the ASCII letter case) is answered `{ pathTaken: true }` with nothing written. `writeFileWithMtimeCheck` and `writeDatabaseDocument` pass the option down and throw with the code `PATH_TAKEN`; `ensureDocument` answers `created: false`, and the caller opens the file that is there.
+- A create buffered in the job child is checked when the parent applies it, and a held path is left alone without failing the batch. The child has already answered `created: true` by then.
+- Ordinary writes are unchanged.
+
 #### Document-store chunks are embedded once
 
 - **Fixed a chunk being sent to the embedding provider twice when two documents in one store were written a few milliseconds apart.** Every write to a store queues an embedding job for each chunk in it that has no vector yet. A job is claimed about a millisecond after it is queued, and only a job still waiting counted as a duplicate, so the second write's pass queued a second job for each of the first write's chunks. The stored vector was correct; the provider was called, and with a paid profile charged, twice.

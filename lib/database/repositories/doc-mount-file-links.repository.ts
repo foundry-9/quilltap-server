@@ -679,6 +679,21 @@ interface LinkDocumentInput {
   linkId?: string;
 }
 
+/** What a document write hands back. */
+interface LinkedDocument {
+  link: DocMountFileLinkWithContent;
+  file: DocMountFile;
+  documentId: string;
+  /** Hard-link group members repointed by this write; each needs re-chunking. */
+  groupSiblings: GroupSibling[];
+}
+
+/**
+ * Thrown inside `linkDocumentContent`'s transaction to roll it back when a
+ * create-only write finds the path held. Never leaves the method.
+ */
+class PathTakenRollback extends Error {}
+
 interface LinkFilesystemFileInput {
   mountPointId: string;
   relativePath: string;
@@ -1705,14 +1720,17 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   /**
    * Write a text document into a database-backed mount as a hard-linkable
    * resource. Same dedup-by-sha rules as linkBlobContent.
+   *
+   * With `createOnly`, the write lands only when no link (a document or an
+   * uploaded blob) holds the path. The check is made inside the write's own
+   * transaction, so nothing can take the path between the check and the
+   * insert. A held path is answered `{ pathTaken: true }` with nothing
+   * written; it is an answer and not an error, so a create buffered in the
+   * job child and applied here later cannot fail its batch.
    */
-  async linkDocumentContent(input: LinkDocumentInput): Promise<{
-    link: DocMountFileLinkWithContent;
-    file: DocMountFile;
-    documentId: string;
-    /** Hard-link group members repointed by this write; each needs re-chunking. */
-    groupSiblings: GroupSibling[];
-  }> {
+  async linkDocumentContent(input: LinkDocumentInput & { createOnly: true }): Promise<LinkedDocument | { pathTaken: true }>;
+  async linkDocumentContent(input: LinkDocumentInput): Promise<LinkedDocument>;
+  async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | { pathTaken: true }> {
     const db = await this.ensureRawDb();
 
     const now = new Date().toISOString();
@@ -1771,6 +1789,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // updates the row stored as `notes.md` and keeps its casing. ASCII-only
       // (NOCASE); the JS twin of this rule is `foldStorePath` (#224).
       const existingLink = findLinkAtPath(db, input.mountPointId, canonicalRel);
+      if (existingLink && input.createOnly === true) {
+        // Rolls back the content rows and folders made above.
+        throw new PathTakenRollback();
+      }
 
       // Per-document policy (`policyFor`): closed under `Disguises/` whatever
       // the caller says; for markdown elsewhere, the frontmatter in `content`
@@ -1868,7 +1890,20 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       return { fileRow: fileRow!, documentId, linkId, groupSiblings, chunksDropped: contentChanged };
     });
 
-    const { fileRow: finalFile, documentId, linkId, groupSiblings, chunksDropped } = tx();
+    let written: ReturnType<typeof tx>;
+    try {
+      written = tx();
+    } catch (error) {
+      if (error instanceof PathTakenRollback) {
+        logger.debug('linkDocumentContent: create-only write found the path held; nothing written', {
+          mountPointId: input.mountPointId,
+          relativePath: input.relativePath,
+        });
+        return { pathTaken: true };
+      }
+      throw error;
+    }
+    const { fileRow: finalFile, documentId, linkId, groupSiblings, chunksDropped } = written;
 
     if (chunksDropped) {
       // The rows this write deleted are cached per mount (and a fanned-out

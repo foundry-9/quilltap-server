@@ -85,7 +85,7 @@ function normaliseRelativePath(relativePath: string): string {
 }
 
 export class DatabaseStoreError extends Error {
-  constructor(message: string, public code: 'NOT_FOUND' | 'UNSUPPORTED' | 'CONFLICT' | 'INVALID' | 'NOT_EMPTY') {
+  constructor(message: string, public code: 'NOT_FOUND' | 'UNSUPPORTED' | 'CONFLICT' | 'INVALID' | 'NOT_EMPTY' | 'PATH_TAKEN') {
     super(message);
     this.name = 'DatabaseStoreError';
   }
@@ -260,11 +260,22 @@ export async function readDatabaseDocumentIfExists(
 // WRITE (create or update)
 // ============================================================================
 
+/**
+ * Write a document, creating or replacing it.
+ *
+ * With `createOnly` the document is written only when nothing holds the path:
+ * the store checks inside the write's own transaction, and a held path throws
+ * a `PATH_TAKEN` {@link DatabaseStoreError} with nothing written. In the job
+ * child the write is only buffered, so nothing is thrown there; the parent
+ * makes the same check when it applies the write, and leaves a held path
+ * alone.
+ */
 export async function writeDatabaseDocument(
   mountPointId: string,
   relativePath: string,
   content: string,
-  expectedMtime?: number
+  expectedMtime?: number,
+  opts: { createOnly?: boolean } = {}
 ): Promise<{ mtime: number }> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -304,7 +315,7 @@ export async function writeDatabaseDocument(
   // timestamp is passed in so the mtime handed back below is the one stored:
   // the writer's own clock runs a moment later, and a caller that saved again
   // with the mtime it was given was told its own write was somebody else's.
-  await repos.docMountFileLinks.linkDocumentContent({
+  const documentInput = {
     mountPointId,
     relativePath: rel,
     fileName,
@@ -315,7 +326,18 @@ export async function writeDatabaseDocument(
     plainTextLength: content.length,
     fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
     lastModified: now,
-  });
+  };
+  if (opts.createOnly) {
+    // The job child's proxy answers a buffered write with a stand-in, so the
+    // answer is read defensively.
+    const linked = await repos.docMountFileLinks.linkDocumentContent({ ...documentInput, createOnly: true });
+    if (linked && 'pathTaken' in linked) {
+      logger.debug('writeDatabaseDocument: create-only write found the path held', { mountPointId, relativePath: rel });
+      throw new DatabaseStoreError(`Something is already at ${rel}; nothing was written.`, 'PATH_TAKEN');
+    }
+  } else {
+    await repos.docMountFileLinks.linkDocumentContent(documentInput);
+  }
 
   // Chunk the just-written content so it is immediately searchable. The write
   // above only records the document + link row (chunkCount 0 on a repoint);

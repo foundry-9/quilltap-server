@@ -307,6 +307,80 @@ describe('a document written over an uploaded text blob', () => {
   });
 });
 
+describe('a create-only document write', () => {
+  // `ensureDocument` checks that a path is free and then writes a blank. A
+  // document that lands in between must survive: the write decides inside
+  // its own transaction, and a held path is answered, not thrown, so a
+  // create buffered in the job child cannot fail the batch it is applied in.
+  const CHAPTER = '# Chapter One\nThe tide went out and did not come back.';
+
+  it('writes when nothing holds the path', async () => {
+    const result = await links.linkDocumentContent({
+      mountPointId: 'mp-1', relativePath: 'drafts/new.md', fileName: 'new.md', folderId: null,
+      fileType: 'markdown', content: '', contentSha256: shaOf(''), plainTextLength: 0, fileSizeBytes: 0,
+      createOnly: true,
+    });
+
+    expect('pathTaken' in result).toBe(false);
+    expect((db.prepare('SELECT COUNT(*) AS c FROM doc_mount_file_links').get() as { c: number }).c).toBe(1);
+  });
+
+  it('leaves a document already at the path as it was', async () => {
+    const chapter = await writeDoc('mp-1', 'drafts/chapter.md', CHAPTER);
+    const before = linkRow(chapter.id);
+
+    const result = await links.linkDocumentContent({
+      mountPointId: 'mp-1', relativePath: 'drafts/chapter.md', fileName: 'chapter.md', folderId: null,
+      fileType: 'markdown', content: '', contentSha256: shaOf(''), plainTextLength: 0, fileSizeBytes: 0,
+      createOnly: true,
+    });
+
+    expect(result).toEqual({ pathTaken: true });
+    expect(linkRow(chapter.id)).toEqual(before);
+    const text = db.prepare(
+      'SELECT d.content FROM doc_mount_documents d WHERE d.fileId = ?'
+    ).get(before.fileId) as { content: string };
+    expect(text.content).toBe(CHAPTER);
+    // The blank's content rows went with the rolled-back transaction.
+    expect((db.prepare('SELECT COUNT(*) AS c FROM doc_mount_files').get() as { c: number }).c).toBe(1);
+    expect((db.prepare('SELECT COUNT(*) AS c FROM doc_mount_documents').get() as { c: number }).c).toBe(1);
+  });
+
+  it('treats a path that differs only in letter case as held', async () => {
+    await writeDoc('mp-1', 'drafts/chapter.md', CHAPTER);
+
+    const result = await links.linkDocumentContent({
+      mountPointId: 'mp-1', relativePath: 'Drafts/CHAPTER.md', fileName: 'CHAPTER.md', folderId: null,
+      fileType: 'markdown', content: '', contentSha256: shaOf(''), plainTextLength: 0, fileSizeBytes: 0,
+      createOnly: true,
+    });
+
+    expect(result).toEqual({ pathTaken: true });
+  });
+
+  it('leaves an uploaded blob at the path as it was', async () => {
+    const upload = await writeBlob('mp-1', 'scan.md', Buffer.from(CHAPTER));
+    const before = linkRow(upload.id);
+
+    const result = await links.linkDocumentContent({
+      mountPointId: 'mp-1', relativePath: 'scan.md', fileName: 'scan.md', folderId: null,
+      fileType: 'markdown', content: '', contentSha256: shaOf(''), plainTextLength: 0, fileSizeBytes: 0,
+      createOnly: true,
+    });
+
+    expect(result).toEqual({ pathTaken: true });
+    expect(linkRow(upload.id)).toEqual(before);
+  });
+
+  it('still replaces the document when it is not asked for', async () => {
+    const chapter = await writeDoc('mp-1', 'drafts/chapter.md', CHAPTER);
+    const replaced = await writeDoc('mp-1', 'drafts/chapter.md', '');
+
+    expect(replaced.id).toBe(chapter.id);
+    expect(linkRow(chapter.id).fileId).not.toBe(chapter.fileId);
+  });
+});
+
 describe('per-location timestamps may be supplied by the writer', () => {
   const MTIME = '2026-09-19T14:02:11.000Z';
   const BIRTH = '2024-01-05T09:30:00.000Z';

@@ -339,9 +339,33 @@ describe('ensureDocument', () => {
       jest.mocked(writeFileWithMtimeCheck).mockResolvedValue({ mtime: 9 })
 
       await expect(ensureDocument(resolved)).resolves.toEqual({ created: true, mtime: 9 })
-      expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, '', undefined)
+      expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, '', undefined, { createOnly: true })
     },
   )
+
+  // The path was free when it was checked and held by the time the blank was
+  // written: the blank must not replace what arrived. The writer refuses (an
+  // exclusive create on disk, the write's own transaction in a database
+  // store) and the caller is told nothing was created.
+  it.each([['database', db('new.md')], ['filesystem', disk('new.md')]])(
+    'keeps a file that took the path in a %s store after the check',
+    async (_kind, resolved) => {
+      jest.mocked(writeFileWithMtimeCheck).mockRejectedValue(
+        Object.assign(new Error('Something is already at new.md; nothing was written.'), { code: 'PATH_TAKEN' }),
+      )
+
+      await expect(ensureDocument(resolved)).resolves.toEqual({ created: false })
+      await flush()
+      expect(reindexSingleFile).not.toHaveBeenCalled()
+      expect(enqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled()
+    },
+  )
+
+  it('still throws when the blank cannot be written for another reason', async () => {
+    jest.mocked(writeFileWithMtimeCheck).mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }))
+
+    await expect(ensureDocument(disk('new.md'))).rejects.toThrow('denied')
+  })
 
   it('leaves an existing document untouched', async () => {
     jest.mocked(databaseDocumentExists).mockResolvedValue(true)
