@@ -4,6 +4,12 @@
 
 ### 4.16-dev
 
+#### Dependency updates
+
+- `npm update` across the app, the CLI, the hand-published packages and every bundled plugin. Notable: `openai` 7.69.0, `@anthropic-ai/sdk` 1.17.0, `@openrouter/sdk` 1.5.175, `tar` 8.1.2, `@tanstack/react-virtual` 3.14.32; plugins now require `@quilltap/plugin-types` ^2.16.0 and `@quilltap/plugin-utils` ^3.0.2.
+- `plugin-types` and `plugin-utils` still typecheck and build; only their lockfiles changed, so neither needs publishing.
+- Patch bump and rebuild of all 17 bundled plugins.
+
 #### Brave Search plugin
 
 - **New bundled search plugin, `qtap-plugin-search-brave`**, which runs the `search_web` tool on the Brave Search API. Add a **Brave Web Search** key in Settings, **API Keys**. Brave requires a payment card and gives a monthly credit; see Brave's pricing page.

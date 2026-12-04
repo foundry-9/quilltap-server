@@ -1474,7 +1474,7 @@ function addRequestID(value, response) {
 }
 
 // node_modules/openai/version.mjs
-var VERSION = "7.68.0";
+var VERSION = "7.69.0";
 
 // node_modules/openai/internal/detect-platform.mjs
 var isRunningInBrowser = () => {
@@ -10133,12 +10133,12 @@ var APIKeys = class extends APIResource {
     })));
   }
   /**
-   * Updates the scopes and/or expiration of an existing API key in the project,
-   * including a service-account-owned key. Requires permission to write project API
-   * keys.
+   * Updates the scopes, expiration, or monthly hard spend limit of an existing
+   * project API key, including keys owned by service accounts. Requires permission
+   * to write project API keys.
    *
-   * Provide at least one of `scopes` or `expires_in_seconds`. Omitted fields stay
-   * unchanged; neither field accepts `null`. Both changes are saved together.
+   * Provide at least one of `scopes`, `expires_in_seconds`, or `spend_limit`.
+   * Omitted fields stay unchanged. Set `spend_limit` to `null` to remove the limit.
    *
    * `scopes` replaces the key's scope restrictions using the same scope identifiers
    * as the dashboard. An empty array means All permissions, subject to the owner's
@@ -13331,9 +13331,13 @@ function resolveResourceRequestOptions51(options, buildOptions) {
 }
 var Files = class extends APIResource {
   /**
-   * Copies inline bytes or a Files API file into a connected execution environment,
-   * replacing an existing regular file at the same path. Upload between turns and
-   * wait for success before starting the next turn. See
+   * Writes inline bytes or a Files API file, replacing an existing regular file at
+   * the same path. Uploading wakes a suspended session-owned sandbox that supports
+   * restore. Early in that restore, uploads can return success once their files are
+   * durably saved. Later uploads wait for the sandbox to connect. Upload between
+   * turns and wait for all uploads to succeed before sending input. The next turn
+   * waits for all accepted files to be installed. If installation fails after a
+   * successful upload, the session fails and its error identifies the file. See
    * [environment files](https://developers.openai.com/api/docs/guides/agents-api/environments/files).
    *
    * @example
@@ -25023,7 +25027,7 @@ var manifest_default = {
   name: "qtap-plugin-z-ai",
   title: "Z.AI (GLM)",
   description: "Z.AI GLM models and CogView image generation for Quilltap",
-  version: "1.1.46",
+  version: "1.1.47",
   author: {
     name: "Foundry-9 LLC",
     email: "charles.sebold@foundry-9.com",

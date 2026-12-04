@@ -1,6 +1,6 @@
 {
   "name": "@foundry-9/quilltap",
-  "version": "4.16.0-dev.34",
+  "version": "4.16.0-dev.35",
   "private": true,
   "author": {
     "name": "Charles Sebold",
@@ -70,7 +70,7 @@
     "@quilltap/plugin-types": "^2.16.0",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-query-devtools": "^5.108.4",
-    "@tanstack/react-virtual": "^3.14.31",
+    "@tanstack/react-virtual": "^3.14.32",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/addon-web-links": "^0.12.0",
@@ -90,7 +90,7 @@
     "next": "^16.5.0",
     "node-fetch": "^3.3.2",
     "node-pty": "^1.1.0",
-    "openai": "^7.68.0",
+    "openai": "^7.69.0",
     "pdfjs-dist": "^6.5.438",
     "postcss": "^8.5.34",
     "prismjs": "^1.30.0",
@@ -110,7 +110,7 @@
     "semver": "^7.8.6",
     "sharp": "^0.35.6",
     "svg2roughjs": "^3.2.3",
-    "tar": "^8.1.0",
+    "tar": "^8.1.2",
     "unified": "^11.0.5",
     "wawoff2": "2.0.1",
     "ws": "^8.23.1",
@@ -120,7 +120,7 @@
   },
   "devDependencies": {
     "@jest/globals": "^30.3.0",
-    "@openrouter/sdk": "^1.5.167",
+    "@openrouter/sdk": "^1.5.175",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/eslint-plugin-query": "^5.108.4",
     "@testing-library/jest-dom": "^7.0.1",

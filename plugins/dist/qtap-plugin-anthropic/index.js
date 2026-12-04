@@ -70,7 +70,7 @@ function isAbortError(err) {
   ("name" in err && err.name === "AbortError" || // Expo fetch
   "message" in err && String(err.message).includes("FetchRequestCanceledException"));
 }
-var castToError;
+var castToError, describeFetchFailure;
 var init_errors = __esm({
   "node_modules/@anthropic-ai/sdk/internal/errors.mjs"() {
     castToError = (err) => {
@@ -98,13 +98,36 @@ var init_errors = __esm({
       }
       return new Error(err);
     };
+    describeFetchFailure = (err) => {
+      let innermost = err;
+      const seen = /* @__PURE__ */ new Set();
+      while (typeof innermost.cause === "object" && innermost.cause !== null && !seen.has(innermost.cause)) {
+        seen.add(innermost);
+        innermost = innermost.cause;
+      }
+      const { code, name } = innermost;
+      return typeof code === "string" ? code : typeof name === "string" ? name : "Error";
+    };
   }
 });
 
 // node_modules/@anthropic-ai/sdk/core/error.mjs
-var AnthropicError, APIError, APIUserAbortError, APIConnectionError, APIConnectionTimeoutError, RetryableError, BadRequestError, AuthenticationError, PaymentRequiredError, PermissionDeniedError, NotFoundError, RequestTimeoutError, ConflictError, PreconditionFailedError, ContentTooLargeError, UnprocessableEntityError, RateLimitError, RequestHeaderFieldsTooLargeError, ClientClosedRequestError, InternalServerError, NotImplementedError, ServiceUnavailableError, GatewayTimeoutError, OverloadedError, STATUS_ERROR_CLASSES;
+function withoutCredentials(request) {
+  if (!request)
+    return void 0;
+  try {
+    const url = new URL(request.url);
+    url.username = "";
+    url.password = "";
+    return { method: request.method, url: url.href };
+  } catch {
+    return void 0;
+  }
+}
+var _APIError_request, AnthropicError, CredentialsError, APIError, APIUserAbortError, APIConnectionError, APIConnectionTimeoutError, RetryableError, BadRequestError, AuthenticationError, PaymentRequiredError, PermissionDeniedError, NotFoundError, RequestTimeoutError, ConflictError, PreconditionFailedError, ContentTooLargeError, UnprocessableEntityError, RateLimitError, RequestHeaderFieldsTooLargeError, ClientClosedRequestError, InternalServerError, NotImplementedError, ServiceUnavailableError, GatewayTimeoutError, OverloadedError, STATUS_ERROR_CLASSES;
 var init_error = __esm({
   "node_modules/@anthropic-ai/sdk/core/error.mjs"() {
+    init_tslib();
     init_errors();
     AnthropicError = /* @__PURE__ */ (() => {
       class AnthropicError2 extends Error {
@@ -117,15 +140,24 @@ var init_error = __esm({
       AnthropicError2._errorName = "AnthropicError";
       return AnthropicError2;
     })();
+    CredentialsError = /* @__PURE__ */ (() => {
+      class CredentialsError2 extends AnthropicError {
+      }
+      CredentialsError2._errorName = "CredentialsError";
+      return CredentialsError2;
+    })();
     APIError = /* @__PURE__ */ (() => {
       class APIError2 extends AnthropicError {
-        constructor(status, error, message, headers, type) {
-          super(`${APIError2.makeMessage(status, error, message)}`);
+        constructor(status, error, message, headers, type, options) {
+          const request = withoutCredentials(options?.request);
+          super(`${APIError2.makeMessage(status, error, message, headers, request)}`);
+          _APIError_request.set(this, void 0);
           this.status = status;
           this.headers = headers;
           this.requestID = headers?.get("request-id");
           this.workspaceID = headers?.get("anthropic-workspace-id");
           this.error = error;
+          __classPrivateFieldSet(this, _APIError_request, request, "f");
           const body = error ?? {};
           this.apiMessage = body.error?.message ?? null;
           this.type = type ?? body.error?.type ?? null;
@@ -133,34 +165,59 @@ var init_error = __esm({
           this.errorCode = typeof errorCode === "string" ? errorCode : null;
           this.details = body.error?.details ?? null;
         }
-        static makeMessage(status, error, message) {
-          const msg = error?.message ? typeof error.message === "string" ? error.message : JSON.stringify(error.message) : error ? JSON.stringify(error) : message;
+        /**
+         * The method and URL of the request that caused the error. The client built
+         * them, except that the URL's origin and path come from `Response.url` if it is
+         * set, which shows where a redirect or a rewritten URL led. The URL has no
+         * username or password. `undefined` if the error was given no request, or one
+         * whose URL isn't absolute.
+         */
+        get request() {
+          return __classPrivateFieldGet(this, _APIError_request, "f");
+        }
+        static makeMessage(status, error, message, headers, request) {
+          const body = error ?? {};
+          const apiMessage = body.error?.message;
+          const msg = typeof apiMessage === "string" && apiMessage ? apiMessage : error?.message ? typeof error.message === "string" ? error.message : JSON.stringify(error.message) : error ? JSON.stringify(error) : message;
+          const values = [
+            ["error_code", body.error?.details?.error_code],
+            ["request_id", headers?.get("request-id") || body.request_id],
+            ["path", request && new URL(request.url).pathname],
+            ["type", body.error?.type]
+          ].flatMap(([label, value]) => typeof value === "string" && value ? [`${label}: ${value}`] : []);
+          const brackets = values.length ? ` (${values.join(", ")})` : "";
+          const details = body.error?.details;
+          const hasMoreThanCode = details != null && (typeof details !== "object" || Array.isArray(details) || Object.keys(details).some((key) => key !== "error_code"));
+          const suffix = msg === apiMessage && hasMoreThanCode ? `${brackets}
+
+${JSON.stringify(details, null, 2)}` : brackets;
           if (status && msg) {
-            return `${status} ${msg}`;
+            return `${status} ${msg}${suffix}`;
           }
           if (status) {
-            return `${status} status code (no body)`;
+            return `${status} status code (no body)${suffix}`;
           }
           if (msg) {
-            return msg;
+            return `${msg}${suffix}`;
           }
-          return "(no status code or body)";
+          return `(no status code or body)${suffix}`;
         }
-        static generate(status, errorResponse, message, headers) {
+        static generate(status, errorResponse, message, headers, options) {
           if (!status || !headers) {
             return new APIConnectionError({ message, cause: castToError(errorResponse) });
           }
           const error = errorResponse;
           const errorClass = STATUS_ERROR_CLASSES.get(status);
           if (errorClass) {
-            return new errorClass(status, error, message, headers);
+            return new errorClass(status, error, message, headers, void 0, options);
           }
           if (status >= 500) {
-            return new InternalServerError(status, error, message, headers);
+            return new InternalServerError(status, error, message, headers, void 0, options);
           }
-          return new APIError2(status, error, message, headers);
+          return new APIError2(status, error, message, headers, void 0, options);
         }
       }
+      _APIError_request = /* @__PURE__ */ new WeakMap();
       APIError2._errorName = "APIError";
       return APIError2;
     })();
@@ -410,7 +467,7 @@ var init_sleep = __esm({
 var VERSION;
 var init_version = __esm({
   "node_modules/@anthropic-ai/sdk/version.mjs"() {
-    VERSION = "1.16.0";
+    VERSION = "1.17.0";
   }
 });
 
@@ -647,6 +704,17 @@ async function* ReadableStreamToAsyncIterable(stream2) {
     droppedReaders?.unregister(reader);
   }
 }
+async function* iterBody(body) {
+  const locked = body.locked;
+  try {
+    yield* ReadableStreamToAsyncIterable(body);
+  } catch (err) {
+    const error = castToError(err);
+    if (!locked && error.name === "TypeError")
+      throw new APIConnectionError({ cause: error });
+    throw err;
+  }
+}
 async function CancelReadableStream(stream2) {
   if (stream2 === null || typeof stream2 !== "object")
     return;
@@ -662,6 +730,8 @@ async function CancelReadableStream(stream2) {
 var droppedReaders;
 var init_shims = __esm({
   "node_modules/@anthropic-ai/sdk/internal/shims.mjs"() {
+    init_error();
+    init_errors();
     droppedReaders = typeof FinalizationRegistry === "undefined" ? void 0 : /* @__PURE__ */ new FinalizationRegistry(async (iter) => {
       try {
         await iter.return?.();
@@ -1759,9 +1829,13 @@ var init_bytes = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs
-function findNewlineIndex(buffer, startIndex) {
+function findNewlineIndex(buffer, startIndex, hasCarriage) {
   const newline = 10;
   const carriage = 13;
+  if (!hasCarriage) {
+    const i = buffer.indexOf(newline, startIndex ?? 0);
+    return i === -1 ? null : { preceding: i, index: i + 1, carriage: false };
+  }
   for (let i = startIndex ?? 0; i < buffer.length; i++) {
     if (buffer[i] === newline) {
       return { preceding: i, index: i + 1, carriage: false };
@@ -1772,7 +1846,7 @@ function findNewlineIndex(buffer, startIndex) {
   }
   return null;
 }
-var _LineDecoder_buffer, _LineDecoder_carriageReturnIndex, LineDecoder;
+var _LineDecoder_buffer, _LineDecoder_carriageReturnIndex, _LineDecoder_hasCarriage, LineDecoder;
 var init_line = __esm({
   "node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs"() {
     init_tslib();
@@ -1782,18 +1856,22 @@ var init_line = __esm({
         constructor() {
           _LineDecoder_buffer.set(this, void 0);
           _LineDecoder_carriageReturnIndex.set(this, void 0);
+          _LineDecoder_hasCarriage.set(this, void 0);
           __classPrivateFieldSet(this, _LineDecoder_buffer, new Uint8Array(), "f");
           __classPrivateFieldSet(this, _LineDecoder_carriageReturnIndex, null, "f");
+          __classPrivateFieldSet(this, _LineDecoder_hasCarriage, false, "f");
         }
         decode(chunk) {
           if (chunk == null) {
             return [];
           }
           const binaryChunk = chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : typeof chunk === "string" ? encodeUTF8(chunk) : chunk;
+          const pendingLength = __classPrivateFieldGet(this, _LineDecoder_buffer, "f").length;
           __classPrivateFieldSet(this, _LineDecoder_buffer, concatBytes([__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), binaryChunk]), "f");
+          const hasCarriage = __classPrivateFieldSet(this, _LineDecoder_hasCarriage, __classPrivateFieldGet(this, _LineDecoder_hasCarriage, "f") || __classPrivateFieldGet(this, _LineDecoder_buffer, "f").includes(13, pendingLength), "f");
           const lines = [];
           let patternIndex;
-          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"))) != null) {
+          while ((patternIndex = findNewlineIndex(__classPrivateFieldGet(this, _LineDecoder_buffer, "f"), __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f"), hasCarriage)) != null) {
             if (patternIndex.carriage && __classPrivateFieldGet(this, _LineDecoder_carriageReturnIndex, "f") == null) {
               __classPrivateFieldSet(this, _LineDecoder_carriageReturnIndex, patternIndex.index, "f");
               continue;
@@ -1819,7 +1897,7 @@ var init_line = __esm({
           return this.decode("\n");
         }
       }
-      _LineDecoder_buffer = /* @__PURE__ */ new WeakMap(), _LineDecoder_carriageReturnIndex = /* @__PURE__ */ new WeakMap();
+      _LineDecoder_buffer = /* @__PURE__ */ new WeakMap(), _LineDecoder_carriageReturnIndex = /* @__PURE__ */ new WeakMap(), _LineDecoder_hasCarriage = /* @__PURE__ */ new WeakMap();
       LineDecoder2.NEWLINE_CHARS = /* @__PURE__ */ new Set(["\n", "\r"]);
       LineDecoder2.NEWLINE_REGEXP = /\r\n|[\n\r]/g;
       return LineDecoder2;
@@ -1983,7 +2061,7 @@ async function* _iterSSEMessages(response, controller) {
       data.push(value);
     return null;
   };
-  for await (const chunk of ReadableStreamToAsyncIterable(response.body)) {
+  for await (const chunk of iterBody(response.body)) {
     if (chunk == null)
       continue;
     const decoded = decoder.decode(typeof chunk === "string" ? encodeUTF8(chunk) : chunk, { stream: true });
@@ -2059,7 +2137,7 @@ var init_streaming = __esm({
         static rawEvents(response, controller = new AbortController()) {
           return _iterSSEMessages(response, controller);
         }
-        static fromSSEResponse(response, controller, client) {
+        static fromSSEResponse(response, controller, client, errorOptions) {
           let consumed = false;
           const logger3 = client ? loggerFor(client) : console;
           async function* iterator() {
@@ -2079,7 +2157,7 @@ var init_streaming = __esm({
                 if (sse.event === "error") {
                   const body = safeJSON(sse.data) ?? sse.data;
                   const type = body?.error?.type;
-                  throw new APIError(void 0, body, void 0, response.headers, type);
+                  throw new APIError(void 0, body, void 0, response.headers, type, errorOptions);
                 } else {
                   if (!sse.data)
                     continue;
@@ -3170,7 +3248,7 @@ async function defaultParseResponse(client, props) {
   const body = await (async () => {
     if (props.options.stream) {
       loggerFor(client).debug("response", response.status, response.url, response.headers, response.body);
-      return Stream.fromSSEResponse(response, props.controller, client);
+      return Stream.fromSSEResponse(response, props.controller, client, props.errorOptions);
     }
     if (response.status === 204) {
       return null;
@@ -3186,10 +3264,10 @@ async function defaultParseResponse(client, props) {
       if (contentLength === "0") {
         return void 0;
       }
-      const json = await response.json();
+      const json = await readBody(response, () => response.json());
       return addResponseIDs(json, response);
     }
-    const text = await response.text();
+    const text = await readBody(response, () => response.text());
     return text;
   })().finally(() => {
     if (!props.options.stream && !props.options.__binaryResponse) {
@@ -3205,6 +3283,17 @@ async function defaultParseResponse(client, props) {
   });
   return body;
 }
+async function readBody(response, read) {
+  const unread = !response.bodyUsed && !response.body?.locked;
+  try {
+    return await read();
+  } catch (err) {
+    const error = castToError(err);
+    if (unread && error.name === "TypeError")
+      throw new APIConnectionError({ cause: error });
+    throw err;
+  }
+}
 function addResponseIDs(value, response) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value;
@@ -3216,6 +3305,8 @@ function addResponseIDs(value, response) {
 }
 var init_parse = __esm({
   "node_modules/@anthropic-ai/sdk/internal/parse.mjs"() {
+    init_error();
+    init_errors();
     init_streaming();
     init_log();
     init_request_signal();
@@ -4132,6 +4223,7 @@ var _APIPromise_client, APIPromise;
 var init_api_promise = __esm({
   "node_modules/@anthropic-ai/sdk/core/api-promise.mjs"() {
     init_tslib();
+    init_error();
     init_parse();
     init_tracing();
     init_uploads();
@@ -4167,6 +4259,7 @@ var init_api_promise = __esm({
          */
         asResponse() {
           return this.responsePromise.then((props) => {
+            props.retry = void 0;
             const span = props.options.__span?.span;
             if (span && !this.parsedPromise) {
               const result = { status: "success", ...props, data: void 0 };
@@ -4188,7 +4281,8 @@ var init_api_promise = __esm({
          * to your `tsconfig.json`.
          */
         async withResponse() {
-          const [data, response] = await Promise.all([this.parse(), this.asResponse()]);
+          const data = await this.parse();
+          const response = await this.asResponse();
           return {
             data,
             response,
@@ -4203,18 +4297,40 @@ var init_api_promise = __esm({
           return this.parsedPromise;
         }
         /**
+         * Parses the response, and sends the request again when its body fails to read on the transport.
+         *
+         * This is the only retry that happens here and not in the request loop. The request is sent when
+         * the method is called, but its body is read only once the caller awaits the promise, and
+         * `.asResponse()` has to return at the headers without reading it. The request loop has ended by
+         * then and cannot know which of the two the caller will pick. The request is never sent again from
+         * here once the caller has taken `.asResponse()`, for a stream or a binary response, whose bodies
+         * the caller reads, or when the response said `x-should-retry: false`. Every other retry, for a
+         * status or for a connection that fails before the headers, stays in the request loop.
+         */
+        async parseResponseRetrying(props) {
+          for (; ; ) {
+            try {
+              return await this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
+            } catch (err) {
+              if (!(err instanceof APIConnectionError) || !props.retry)
+                throw err;
+              Object.assign(props, await props.retry());
+            }
+          }
+        }
+        /**
          * Parses the body of an API call. When the call has a span, the span ends with the parse, or,
          * when the parse returns a streamed body, when the application has read that stream.
          */
         async parseResponseTraced(props) {
           const call = props.options.__span;
           if (!call) {
-            return this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
+            return this.parseResponseRetrying(props);
           }
           const { span } = call;
           let data;
           try {
-            data = await this.parseResponse(__classPrivateFieldGet(this, _APIPromise_client, "f"), props);
+            data = await this.parseResponseRetrying(props);
           } catch (error) {
             const result2 = { status: "error", ...props, error };
             guardTracing(__classPrivateFieldGet(this, _APIPromise_client, "f"), () => endApiCallSpan(span, result2));
@@ -4722,7 +4838,7 @@ var init_files = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/shared.mjs
-var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, SandboxEgressRestrictedError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
+var ClaudeCodeKeyCreatorNotMemberError, ClaudeCodeVersionTooOldError, CMEKKeyDisabledError, CMEKKeyNetworkBlockedError, OrganizationOnHoldError, OrganizationTypeNotSupportedError, OrganizationURLFetchDisabledError, ParentOrganizationRequiredError, RequestBodyEncodingInvalidError, RequestBodyEncodingUnsupportedError, WorkspaceHumanReviewDisabledError, LinkedOrganizationBillingUnavailableError, LinkedOrganizationSpendLimitReachedError, SandboxEgressRestrictedError, RequestBodyTooLargeAfterDecodingError, ContractSpendLimitReachedError, EnforcedSpendLimitReachedError, RampLimitExceededError, CMEKContextUnavailableError, CMEKKeyUnreachableError, StorageNotReadyError;
 var init_shared = __esm({
   "node_modules/@anthropic-ai/sdk/resources/shared.mjs"() {
     init_error();
@@ -4761,6 +4877,12 @@ var init_shared = __esm({
       }
       OrganizationTypeNotSupportedError2._errorName = "OrganizationTypeNotSupportedError";
       return OrganizationTypeNotSupportedError2;
+    })();
+    OrganizationURLFetchDisabledError = /* @__PURE__ */ (() => {
+      class OrganizationURLFetchDisabledError2 extends BadRequestError {
+      }
+      OrganizationURLFetchDisabledError2._errorName = "OrganizationURLFetchDisabledError";
+      return OrganizationURLFetchDisabledError2;
     })();
     ParentOrganizationRequiredError = /* @__PURE__ */ (() => {
       class ParentOrganizationRequiredError2 extends BadRequestError {
@@ -6351,2169 +6473,16 @@ var require_timing_safe_equal = __commonJS({
   }
 });
 
-// node_modules/@stablelib/random/lib/source/browser.js
-var require_browser = __commonJS({
-  "node_modules/@stablelib/random/lib/source/browser.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.BrowserRandomSource = void 0;
-    var QUOTA = 65536;
-    var BrowserRandomSource = class {
-      constructor() {
-        this.isAvailable = false;
-        this.isInstantiated = false;
-        const browserCrypto = typeof self !== "undefined" ? self.crypto || self.msCrypto : null;
-        if (browserCrypto && browserCrypto.getRandomValues !== void 0) {
-          this._crypto = browserCrypto;
-          this.isAvailable = true;
-          this.isInstantiated = true;
-        }
-      }
-      randomBytes(length) {
-        if (!this.isAvailable || !this._crypto) {
-          throw new Error("Browser random byte generator is not available.");
-        }
-        const out = new Uint8Array(length);
-        for (let i = 0; i < out.length; i += QUOTA) {
-          this._crypto.getRandomValues(out.subarray(i, i + Math.min(out.length - i, QUOTA)));
-        }
-        return out;
-      }
-    };
-    exports2.BrowserRandomSource = BrowserRandomSource;
-  }
-});
-
-// node_modules/@stablelib/wipe/lib/wipe.js
-var require_wipe = __commonJS({
-  "node_modules/@stablelib/wipe/lib/wipe.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    function wipe(array) {
-      for (var i = 0; i < array.length; i++) {
-        array[i] = 0;
-      }
-      return array;
-    }
-    exports2.wipe = wipe;
-  }
-});
-
-// node_modules/@stablelib/random/lib/source/node.js
-var require_node = __commonJS({
-  "node_modules/@stablelib/random/lib/source/node.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.NodeRandomSource = void 0;
-    var wipe_1 = require_wipe();
-    var NodeRandomSource = class {
-      constructor() {
-        this.isAvailable = false;
-        this.isInstantiated = false;
-        if (typeof require !== "undefined") {
-          const nodeCrypto = require("crypto");
-          if (nodeCrypto && nodeCrypto.randomBytes) {
-            this._crypto = nodeCrypto;
-            this.isAvailable = true;
-            this.isInstantiated = true;
-          }
-        }
-      }
-      randomBytes(length) {
-        if (!this.isAvailable || !this._crypto) {
-          throw new Error("Node.js random byte generator is not available.");
-        }
-        let buffer = this._crypto.randomBytes(length);
-        if (buffer.length !== length) {
-          throw new Error("NodeRandomSource: got fewer bytes than requested");
-        }
-        const out = new Uint8Array(length);
-        for (let i = 0; i < out.length; i++) {
-          out[i] = buffer[i];
-        }
-        (0, wipe_1.wipe)(buffer);
-        return out;
-      }
-    };
-    exports2.NodeRandomSource = NodeRandomSource;
-  }
-});
-
-// node_modules/@stablelib/random/lib/source/system.js
-var require_system = __commonJS({
-  "node_modules/@stablelib/random/lib/source/system.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.SystemRandomSource = void 0;
-    var browser_1 = require_browser();
-    var node_1 = require_node();
-    var SystemRandomSource = class {
-      constructor() {
-        this.isAvailable = false;
-        this.name = "";
-        this._source = new browser_1.BrowserRandomSource();
-        if (this._source.isAvailable) {
-          this.isAvailable = true;
-          this.name = "Browser";
-          return;
-        }
-        this._source = new node_1.NodeRandomSource();
-        if (this._source.isAvailable) {
-          this.isAvailable = true;
-          this.name = "Node";
-          return;
-        }
-      }
-      randomBytes(length) {
-        if (!this.isAvailable) {
-          throw new Error("System random byte generator is not available.");
-        }
-        return this._source.randomBytes(length);
-      }
-    };
-    exports2.SystemRandomSource = SystemRandomSource;
-  }
-});
-
-// node_modules/@stablelib/int/lib/int.js
-var require_int = __commonJS({
-  "node_modules/@stablelib/int/lib/int.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    function imulShim(a, b) {
-      var ah = a >>> 16 & 65535, al = a & 65535;
-      var bh = b >>> 16 & 65535, bl = b & 65535;
-      return al * bl + (ah * bl + al * bh << 16 >>> 0) | 0;
-    }
-    exports2.mul = Math.imul || imulShim;
-    function add(a, b) {
-      return a + b | 0;
-    }
-    exports2.add = add;
-    function sub(a, b) {
-      return a - b | 0;
-    }
-    exports2.sub = sub;
-    function rotl(x, n) {
-      return x << n | x >>> 32 - n;
-    }
-    exports2.rotl = rotl;
-    function rotr(x, n) {
-      return x << 32 - n | x >>> n;
-    }
-    exports2.rotr = rotr;
-    function isIntegerShim(n) {
-      return typeof n === "number" && isFinite(n) && Math.floor(n) === n;
-    }
-    exports2.isInteger = Number.isInteger || isIntegerShim;
-    exports2.MAX_SAFE_INTEGER = 9007199254740991;
-    exports2.isSafeInteger = function(n) {
-      return exports2.isInteger(n) && (n >= -exports2.MAX_SAFE_INTEGER && n <= exports2.MAX_SAFE_INTEGER);
-    };
-  }
-});
-
-// node_modules/@stablelib/binary/lib/binary.js
-var require_binary = __commonJS({
-  "node_modules/@stablelib/binary/lib/binary.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    var int_1 = require_int();
-    function readInt16BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return (array[offset + 0] << 8 | array[offset + 1]) << 16 >> 16;
-    }
-    exports2.readInt16BE = readInt16BE;
-    function readUint16BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return (array[offset + 0] << 8 | array[offset + 1]) >>> 0;
-    }
-    exports2.readUint16BE = readUint16BE;
-    function readInt16LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return (array[offset + 1] << 8 | array[offset]) << 16 >> 16;
-    }
-    exports2.readInt16LE = readInt16LE;
-    function readUint16LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return (array[offset + 1] << 8 | array[offset]) >>> 0;
-    }
-    exports2.readUint16LE = readUint16LE;
-    function writeUint16BE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(2);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      out[offset + 0] = value >>> 8;
-      out[offset + 1] = value >>> 0;
-      return out;
-    }
-    exports2.writeUint16BE = writeUint16BE;
-    exports2.writeInt16BE = writeUint16BE;
-    function writeUint16LE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(2);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      out[offset + 0] = value >>> 0;
-      out[offset + 1] = value >>> 8;
-      return out;
-    }
-    exports2.writeUint16LE = writeUint16LE;
-    exports2.writeInt16LE = writeUint16LE;
-    function readInt32BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return array[offset] << 24 | array[offset + 1] << 16 | array[offset + 2] << 8 | array[offset + 3];
-    }
-    exports2.readInt32BE = readInt32BE;
-    function readUint32BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return (array[offset] << 24 | array[offset + 1] << 16 | array[offset + 2] << 8 | array[offset + 3]) >>> 0;
-    }
-    exports2.readUint32BE = readUint32BE;
-    function readInt32LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return array[offset + 3] << 24 | array[offset + 2] << 16 | array[offset + 1] << 8 | array[offset];
-    }
-    exports2.readInt32LE = readInt32LE;
-    function readUint32LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      return (array[offset + 3] << 24 | array[offset + 2] << 16 | array[offset + 1] << 8 | array[offset]) >>> 0;
-    }
-    exports2.readUint32LE = readUint32LE;
-    function writeUint32BE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(4);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      out[offset + 0] = value >>> 24;
-      out[offset + 1] = value >>> 16;
-      out[offset + 2] = value >>> 8;
-      out[offset + 3] = value >>> 0;
-      return out;
-    }
-    exports2.writeUint32BE = writeUint32BE;
-    exports2.writeInt32BE = writeUint32BE;
-    function writeUint32LE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(4);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      out[offset + 0] = value >>> 0;
-      out[offset + 1] = value >>> 8;
-      out[offset + 2] = value >>> 16;
-      out[offset + 3] = value >>> 24;
-      return out;
-    }
-    exports2.writeUint32LE = writeUint32LE;
-    exports2.writeInt32LE = writeUint32LE;
-    function readInt64BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var hi = readInt32BE(array, offset);
-      var lo = readInt32BE(array, offset + 4);
-      return hi * 4294967296 + lo - (lo >> 31) * 4294967296;
-    }
-    exports2.readInt64BE = readInt64BE;
-    function readUint64BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var hi = readUint32BE(array, offset);
-      var lo = readUint32BE(array, offset + 4);
-      return hi * 4294967296 + lo;
-    }
-    exports2.readUint64BE = readUint64BE;
-    function readInt64LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var lo = readInt32LE(array, offset);
-      var hi = readInt32LE(array, offset + 4);
-      return hi * 4294967296 + lo - (lo >> 31) * 4294967296;
-    }
-    exports2.readInt64LE = readInt64LE;
-    function readUint64LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var lo = readUint32LE(array, offset);
-      var hi = readUint32LE(array, offset + 4);
-      return hi * 4294967296 + lo;
-    }
-    exports2.readUint64LE = readUint64LE;
-    function writeUint64BE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(8);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      writeUint32BE(value / 4294967296 >>> 0, out, offset);
-      writeUint32BE(value >>> 0, out, offset + 4);
-      return out;
-    }
-    exports2.writeUint64BE = writeUint64BE;
-    exports2.writeInt64BE = writeUint64BE;
-    function writeUint64LE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(8);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      writeUint32LE(value >>> 0, out, offset);
-      writeUint32LE(value / 4294967296 >>> 0, out, offset + 4);
-      return out;
-    }
-    exports2.writeUint64LE = writeUint64LE;
-    exports2.writeInt64LE = writeUint64LE;
-    function readUintBE(bitLength, array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      if (bitLength % 8 !== 0) {
-        throw new Error("readUintBE supports only bitLengths divisible by 8");
-      }
-      if (bitLength / 8 > array.length - offset) {
-        throw new Error("readUintBE: array is too short for the given bitLength");
-      }
-      var result = 0;
-      var mul = 1;
-      for (var i = bitLength / 8 + offset - 1; i >= offset; i--) {
-        result += array[i] * mul;
-        mul *= 256;
-      }
-      return result;
-    }
-    exports2.readUintBE = readUintBE;
-    function readUintLE(bitLength, array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      if (bitLength % 8 !== 0) {
-        throw new Error("readUintLE supports only bitLengths divisible by 8");
-      }
-      if (bitLength / 8 > array.length - offset) {
-        throw new Error("readUintLE: array is too short for the given bitLength");
-      }
-      var result = 0;
-      var mul = 1;
-      for (var i = offset; i < offset + bitLength / 8; i++) {
-        result += array[i] * mul;
-        mul *= 256;
-      }
-      return result;
-    }
-    exports2.readUintLE = readUintLE;
-    function writeUintBE(bitLength, value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(bitLength / 8);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      if (bitLength % 8 !== 0) {
-        throw new Error("writeUintBE supports only bitLengths divisible by 8");
-      }
-      if (!int_1.isSafeInteger(value)) {
-        throw new Error("writeUintBE value must be an integer");
-      }
-      var div = 1;
-      for (var i = bitLength / 8 + offset - 1; i >= offset; i--) {
-        out[i] = value / div & 255;
-        div *= 256;
-      }
-      return out;
-    }
-    exports2.writeUintBE = writeUintBE;
-    function writeUintLE(bitLength, value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(bitLength / 8);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      if (bitLength % 8 !== 0) {
-        throw new Error("writeUintLE supports only bitLengths divisible by 8");
-      }
-      if (!int_1.isSafeInteger(value)) {
-        throw new Error("writeUintLE value must be an integer");
-      }
-      var div = 1;
-      for (var i = offset; i < offset + bitLength / 8; i++) {
-        out[i] = value / div & 255;
-        div *= 256;
-      }
-      return out;
-    }
-    exports2.writeUintLE = writeUintLE;
-    function readFloat32BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(array.buffer, array.byteOffset, array.byteLength);
-      return view.getFloat32(offset);
-    }
-    exports2.readFloat32BE = readFloat32BE;
-    function readFloat32LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(array.buffer, array.byteOffset, array.byteLength);
-      return view.getFloat32(offset, true);
-    }
-    exports2.readFloat32LE = readFloat32LE;
-    function readFloat64BE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(array.buffer, array.byteOffset, array.byteLength);
-      return view.getFloat64(offset);
-    }
-    exports2.readFloat64BE = readFloat64BE;
-    function readFloat64LE(array, offset) {
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(array.buffer, array.byteOffset, array.byteLength);
-      return view.getFloat64(offset, true);
-    }
-    exports2.readFloat64LE = readFloat64LE;
-    function writeFloat32BE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(4);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-      view.setFloat32(offset, value);
-      return out;
-    }
-    exports2.writeFloat32BE = writeFloat32BE;
-    function writeFloat32LE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(4);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-      view.setFloat32(offset, value, true);
-      return out;
-    }
-    exports2.writeFloat32LE = writeFloat32LE;
-    function writeFloat64BE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(8);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-      view.setFloat64(offset, value);
-      return out;
-    }
-    exports2.writeFloat64BE = writeFloat64BE;
-    function writeFloat64LE(value, out, offset) {
-      if (out === void 0) {
-        out = new Uint8Array(8);
-      }
-      if (offset === void 0) {
-        offset = 0;
-      }
-      var view = new DataView(out.buffer, out.byteOffset, out.byteLength);
-      view.setFloat64(offset, value, true);
-      return out;
-    }
-    exports2.writeFloat64LE = writeFloat64LE;
-  }
-});
-
-// node_modules/@stablelib/random/lib/random.js
-var require_random = __commonJS({
-  "node_modules/@stablelib/random/lib/random.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.randomStringForEntropy = exports2.randomString = exports2.randomUint32 = exports2.randomBytes = exports2.defaultRandomSource = void 0;
-    var system_1 = require_system();
-    var binary_1 = require_binary();
-    var wipe_1 = require_wipe();
-    exports2.defaultRandomSource = new system_1.SystemRandomSource();
-    function randomBytes(length, prng = exports2.defaultRandomSource) {
-      return prng.randomBytes(length);
-    }
-    exports2.randomBytes = randomBytes;
-    function randomUint32(prng = exports2.defaultRandomSource) {
-      const buf = randomBytes(4, prng);
-      const result = (0, binary_1.readUint32LE)(buf);
-      (0, wipe_1.wipe)(buf);
-      return result;
-    }
-    exports2.randomUint32 = randomUint32;
-    var ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    function randomString(length, charset = ALPHANUMERIC, prng = exports2.defaultRandomSource) {
-      if (charset.length < 2) {
-        throw new Error("randomString charset is too short");
-      }
-      if (charset.length > 256) {
-        throw new Error("randomString charset is too long");
-      }
-      let out = "";
-      const charsLen = charset.length;
-      const maxByte = 256 - 256 % charsLen;
-      while (length > 0) {
-        const buf = randomBytes(Math.ceil(length * 256 / maxByte), prng);
-        for (let i = 0; i < buf.length && length > 0; i++) {
-          const randomByte = buf[i];
-          if (randomByte < maxByte) {
-            out += charset.charAt(randomByte % charsLen);
-            length--;
-          }
-        }
-        (0, wipe_1.wipe)(buf);
-      }
-      return out;
-    }
-    exports2.randomString = randomString;
-    function randomStringForEntropy(bits, charset = ALPHANUMERIC, prng = exports2.defaultRandomSource) {
-      const length = Math.ceil(bits / (Math.log(charset.length) / Math.LN2));
-      return randomString(length, charset, prng);
-    }
-    exports2.randomStringForEntropy = randomStringForEntropy;
-  }
-});
-
-// node_modules/@stablelib/sha512/lib/sha512.js
-var require_sha512 = __commonJS({
-  "node_modules/@stablelib/sha512/lib/sha512.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    var binary_1 = require_binary();
-    var wipe_1 = require_wipe();
-    exports2.DIGEST_LENGTH = 64;
-    exports2.BLOCK_SIZE = 128;
-    var SHA512 = (
-      /** @class */
-      (function() {
-        function SHA5122() {
-          this.digestLength = exports2.DIGEST_LENGTH;
-          this.blockSize = exports2.BLOCK_SIZE;
-          this._stateHi = new Int32Array(8);
-          this._stateLo = new Int32Array(8);
-          this._tempHi = new Int32Array(16);
-          this._tempLo = new Int32Array(16);
-          this._buffer = new Uint8Array(256);
-          this._bufferLength = 0;
-          this._bytesHashed = 0;
-          this._finished = false;
-          this.reset();
-        }
-        SHA5122.prototype._initState = function() {
-          this._stateHi[0] = 1779033703;
-          this._stateHi[1] = 3144134277;
-          this._stateHi[2] = 1013904242;
-          this._stateHi[3] = 2773480762;
-          this._stateHi[4] = 1359893119;
-          this._stateHi[5] = 2600822924;
-          this._stateHi[6] = 528734635;
-          this._stateHi[7] = 1541459225;
-          this._stateLo[0] = 4089235720;
-          this._stateLo[1] = 2227873595;
-          this._stateLo[2] = 4271175723;
-          this._stateLo[3] = 1595750129;
-          this._stateLo[4] = 2917565137;
-          this._stateLo[5] = 725511199;
-          this._stateLo[6] = 4215389547;
-          this._stateLo[7] = 327033209;
-        };
-        SHA5122.prototype.reset = function() {
-          this._initState();
-          this._bufferLength = 0;
-          this._bytesHashed = 0;
-          this._finished = false;
-          return this;
-        };
-        SHA5122.prototype.clean = function() {
-          wipe_1.wipe(this._buffer);
-          wipe_1.wipe(this._tempHi);
-          wipe_1.wipe(this._tempLo);
-          this.reset();
-        };
-        SHA5122.prototype.update = function(data, dataLength) {
-          if (dataLength === void 0) {
-            dataLength = data.length;
-          }
-          if (this._finished) {
-            throw new Error("SHA512: can't update because hash was finished.");
-          }
-          var dataPos = 0;
-          this._bytesHashed += dataLength;
-          if (this._bufferLength > 0) {
-            while (this._bufferLength < exports2.BLOCK_SIZE && dataLength > 0) {
-              this._buffer[this._bufferLength++] = data[dataPos++];
-              dataLength--;
-            }
-            if (this._bufferLength === this.blockSize) {
-              hashBlocks(this._tempHi, this._tempLo, this._stateHi, this._stateLo, this._buffer, 0, this.blockSize);
-              this._bufferLength = 0;
-            }
-          }
-          if (dataLength >= this.blockSize) {
-            dataPos = hashBlocks(this._tempHi, this._tempLo, this._stateHi, this._stateLo, data, dataPos, dataLength);
-            dataLength %= this.blockSize;
-          }
-          while (dataLength > 0) {
-            this._buffer[this._bufferLength++] = data[dataPos++];
-            dataLength--;
-          }
-          return this;
-        };
-        SHA5122.prototype.finish = function(out) {
-          if (!this._finished) {
-            var bytesHashed = this._bytesHashed;
-            var left = this._bufferLength;
-            var bitLenHi = bytesHashed / 536870912 | 0;
-            var bitLenLo = bytesHashed << 3;
-            var padLength = bytesHashed % 128 < 112 ? 128 : 256;
-            this._buffer[left] = 128;
-            for (var i = left + 1; i < padLength - 8; i++) {
-              this._buffer[i] = 0;
-            }
-            binary_1.writeUint32BE(bitLenHi, this._buffer, padLength - 8);
-            binary_1.writeUint32BE(bitLenLo, this._buffer, padLength - 4);
-            hashBlocks(this._tempHi, this._tempLo, this._stateHi, this._stateLo, this._buffer, 0, padLength);
-            this._finished = true;
-          }
-          for (var i = 0; i < this.digestLength / 8; i++) {
-            binary_1.writeUint32BE(this._stateHi[i], out, i * 8);
-            binary_1.writeUint32BE(this._stateLo[i], out, i * 8 + 4);
-          }
-          return this;
-        };
-        SHA5122.prototype.digest = function() {
-          var out = new Uint8Array(this.digestLength);
-          this.finish(out);
-          return out;
-        };
-        SHA5122.prototype.saveState = function() {
-          if (this._finished) {
-            throw new Error("SHA256: cannot save finished state");
-          }
-          return {
-            stateHi: new Int32Array(this._stateHi),
-            stateLo: new Int32Array(this._stateLo),
-            buffer: this._bufferLength > 0 ? new Uint8Array(this._buffer) : void 0,
-            bufferLength: this._bufferLength,
-            bytesHashed: this._bytesHashed
-          };
-        };
-        SHA5122.prototype.restoreState = function(savedState) {
-          this._stateHi.set(savedState.stateHi);
-          this._stateLo.set(savedState.stateLo);
-          this._bufferLength = savedState.bufferLength;
-          if (savedState.buffer) {
-            this._buffer.set(savedState.buffer);
-          }
-          this._bytesHashed = savedState.bytesHashed;
-          this._finished = false;
-          return this;
-        };
-        SHA5122.prototype.cleanSavedState = function(savedState) {
-          wipe_1.wipe(savedState.stateHi);
-          wipe_1.wipe(savedState.stateLo);
-          if (savedState.buffer) {
-            wipe_1.wipe(savedState.buffer);
-          }
-          savedState.bufferLength = 0;
-          savedState.bytesHashed = 0;
-        };
-        return SHA5122;
-      })()
-    );
-    exports2.SHA512 = SHA512;
-    var K = new Int32Array([
-      1116352408,
-      3609767458,
-      1899447441,
-      602891725,
-      3049323471,
-      3964484399,
-      3921009573,
-      2173295548,
-      961987163,
-      4081628472,
-      1508970993,
-      3053834265,
-      2453635748,
-      2937671579,
-      2870763221,
-      3664609560,
-      3624381080,
-      2734883394,
-      310598401,
-      1164996542,
-      607225278,
-      1323610764,
-      1426881987,
-      3590304994,
-      1925078388,
-      4068182383,
-      2162078206,
-      991336113,
-      2614888103,
-      633803317,
-      3248222580,
-      3479774868,
-      3835390401,
-      2666613458,
-      4022224774,
-      944711139,
-      264347078,
-      2341262773,
-      604807628,
-      2007800933,
-      770255983,
-      1495990901,
-      1249150122,
-      1856431235,
-      1555081692,
-      3175218132,
-      1996064986,
-      2198950837,
-      2554220882,
-      3999719339,
-      2821834349,
-      766784016,
-      2952996808,
-      2566594879,
-      3210313671,
-      3203337956,
-      3336571891,
-      1034457026,
-      3584528711,
-      2466948901,
-      113926993,
-      3758326383,
-      338241895,
-      168717936,
-      666307205,
-      1188179964,
-      773529912,
-      1546045734,
-      1294757372,
-      1522805485,
-      1396182291,
-      2643833823,
-      1695183700,
-      2343527390,
-      1986661051,
-      1014477480,
-      2177026350,
-      1206759142,
-      2456956037,
-      344077627,
-      2730485921,
-      1290863460,
-      2820302411,
-      3158454273,
-      3259730800,
-      3505952657,
-      3345764771,
-      106217008,
-      3516065817,
-      3606008344,
-      3600352804,
-      1432725776,
-      4094571909,
-      1467031594,
-      275423344,
-      851169720,
-      430227734,
-      3100823752,
-      506948616,
-      1363258195,
-      659060556,
-      3750685593,
-      883997877,
-      3785050280,
-      958139571,
-      3318307427,
-      1322822218,
-      3812723403,
-      1537002063,
-      2003034995,
-      1747873779,
-      3602036899,
-      1955562222,
-      1575990012,
-      2024104815,
-      1125592928,
-      2227730452,
-      2716904306,
-      2361852424,
-      442776044,
-      2428436474,
-      593698344,
-      2756734187,
-      3733110249,
-      3204031479,
-      2999351573,
-      3329325298,
-      3815920427,
-      3391569614,
-      3928383900,
-      3515267271,
-      566280711,
-      3940187606,
-      3454069534,
-      4118630271,
-      4000239992,
-      116418474,
-      1914138554,
-      174292421,
-      2731055270,
-      289380356,
-      3203993006,
-      460393269,
-      320620315,
-      685471733,
-      587496836,
-      852142971,
-      1086792851,
-      1017036298,
-      365543100,
-      1126000580,
-      2618297676,
-      1288033470,
-      3409855158,
-      1501505948,
-      4234509866,
-      1607167915,
-      987167468,
-      1816402316,
-      1246189591
-    ]);
-    function hashBlocks(wh, wl, hh, hl, m, pos, len) {
-      var ah0 = hh[0], ah1 = hh[1], ah2 = hh[2], ah3 = hh[3], ah4 = hh[4], ah5 = hh[5], ah6 = hh[6], ah7 = hh[7], al0 = hl[0], al1 = hl[1], al2 = hl[2], al3 = hl[3], al4 = hl[4], al5 = hl[5], al6 = hl[6], al7 = hl[7];
-      var h, l;
-      var th, tl;
-      var a, b, c, d;
-      while (len >= 128) {
-        for (var i = 0; i < 16; i++) {
-          var j = 8 * i + pos;
-          wh[i] = binary_1.readUint32BE(m, j);
-          wl[i] = binary_1.readUint32BE(m, j + 4);
-        }
-        for (var i = 0; i < 80; i++) {
-          var bh0 = ah0;
-          var bh1 = ah1;
-          var bh2 = ah2;
-          var bh3 = ah3;
-          var bh4 = ah4;
-          var bh5 = ah5;
-          var bh6 = ah6;
-          var bh7 = ah7;
-          var bl0 = al0;
-          var bl1 = al1;
-          var bl2 = al2;
-          var bl3 = al3;
-          var bl4 = al4;
-          var bl5 = al5;
-          var bl6 = al6;
-          var bl7 = al7;
-          h = ah7;
-          l = al7;
-          a = l & 65535;
-          b = l >>> 16;
-          c = h & 65535;
-          d = h >>> 16;
-          h = (ah4 >>> 14 | al4 << 32 - 14) ^ (ah4 >>> 18 | al4 << 32 - 18) ^ (al4 >>> 41 - 32 | ah4 << 32 - (41 - 32));
-          l = (al4 >>> 14 | ah4 << 32 - 14) ^ (al4 >>> 18 | ah4 << 32 - 18) ^ (ah4 >>> 41 - 32 | al4 << 32 - (41 - 32));
-          a += l & 65535;
-          b += l >>> 16;
-          c += h & 65535;
-          d += h >>> 16;
-          h = ah4 & ah5 ^ ~ah4 & ah6;
-          l = al4 & al5 ^ ~al4 & al6;
-          a += l & 65535;
-          b += l >>> 16;
-          c += h & 65535;
-          d += h >>> 16;
-          h = K[i * 2];
-          l = K[i * 2 + 1];
-          a += l & 65535;
-          b += l >>> 16;
-          c += h & 65535;
-          d += h >>> 16;
-          h = wh[i % 16];
-          l = wl[i % 16];
-          a += l & 65535;
-          b += l >>> 16;
-          c += h & 65535;
-          d += h >>> 16;
-          b += a >>> 16;
-          c += b >>> 16;
-          d += c >>> 16;
-          th = c & 65535 | d << 16;
-          tl = a & 65535 | b << 16;
-          h = th;
-          l = tl;
-          a = l & 65535;
-          b = l >>> 16;
-          c = h & 65535;
-          d = h >>> 16;
-          h = (ah0 >>> 28 | al0 << 32 - 28) ^ (al0 >>> 34 - 32 | ah0 << 32 - (34 - 32)) ^ (al0 >>> 39 - 32 | ah0 << 32 - (39 - 32));
-          l = (al0 >>> 28 | ah0 << 32 - 28) ^ (ah0 >>> 34 - 32 | al0 << 32 - (34 - 32)) ^ (ah0 >>> 39 - 32 | al0 << 32 - (39 - 32));
-          a += l & 65535;
-          b += l >>> 16;
-          c += h & 65535;
-          d += h >>> 16;
-          h = ah0 & ah1 ^ ah0 & ah2 ^ ah1 & ah2;
-          l = al0 & al1 ^ al0 & al2 ^ al1 & al2;
-          a += l & 65535;
-          b += l >>> 16;
-          c += h & 65535;
-          d += h >>> 16;
-          b += a >>> 16;
-          c += b >>> 16;
-          d += c >>> 16;
-          bh7 = c & 65535 | d << 16;
-          bl7 = a & 65535 | b << 16;
-          h = bh3;
-          l = bl3;
-          a = l & 65535;
-          b = l >>> 16;
-          c = h & 65535;
-          d = h >>> 16;
-          h = th;
-          l = tl;
-          a += l & 65535;
-          b += l >>> 16;
-          c += h & 65535;
-          d += h >>> 16;
-          b += a >>> 16;
-          c += b >>> 16;
-          d += c >>> 16;
-          bh3 = c & 65535 | d << 16;
-          bl3 = a & 65535 | b << 16;
-          ah1 = bh0;
-          ah2 = bh1;
-          ah3 = bh2;
-          ah4 = bh3;
-          ah5 = bh4;
-          ah6 = bh5;
-          ah7 = bh6;
-          ah0 = bh7;
-          al1 = bl0;
-          al2 = bl1;
-          al3 = bl2;
-          al4 = bl3;
-          al5 = bl4;
-          al6 = bl5;
-          al7 = bl6;
-          al0 = bl7;
-          if (i % 16 === 15) {
-            for (var j = 0; j < 16; j++) {
-              h = wh[j];
-              l = wl[j];
-              a = l & 65535;
-              b = l >>> 16;
-              c = h & 65535;
-              d = h >>> 16;
-              h = wh[(j + 9) % 16];
-              l = wl[(j + 9) % 16];
-              a += l & 65535;
-              b += l >>> 16;
-              c += h & 65535;
-              d += h >>> 16;
-              th = wh[(j + 1) % 16];
-              tl = wl[(j + 1) % 16];
-              h = (th >>> 1 | tl << 32 - 1) ^ (th >>> 8 | tl << 32 - 8) ^ th >>> 7;
-              l = (tl >>> 1 | th << 32 - 1) ^ (tl >>> 8 | th << 32 - 8) ^ (tl >>> 7 | th << 32 - 7);
-              a += l & 65535;
-              b += l >>> 16;
-              c += h & 65535;
-              d += h >>> 16;
-              th = wh[(j + 14) % 16];
-              tl = wl[(j + 14) % 16];
-              h = (th >>> 19 | tl << 32 - 19) ^ (tl >>> 61 - 32 | th << 32 - (61 - 32)) ^ th >>> 6;
-              l = (tl >>> 19 | th << 32 - 19) ^ (th >>> 61 - 32 | tl << 32 - (61 - 32)) ^ (tl >>> 6 | th << 32 - 6);
-              a += l & 65535;
-              b += l >>> 16;
-              c += h & 65535;
-              d += h >>> 16;
-              b += a >>> 16;
-              c += b >>> 16;
-              d += c >>> 16;
-              wh[j] = c & 65535 | d << 16;
-              wl[j] = a & 65535 | b << 16;
-            }
-          }
-        }
-        h = ah0;
-        l = al0;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[0];
-        l = hl[0];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[0] = ah0 = c & 65535 | d << 16;
-        hl[0] = al0 = a & 65535 | b << 16;
-        h = ah1;
-        l = al1;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[1];
-        l = hl[1];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[1] = ah1 = c & 65535 | d << 16;
-        hl[1] = al1 = a & 65535 | b << 16;
-        h = ah2;
-        l = al2;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[2];
-        l = hl[2];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[2] = ah2 = c & 65535 | d << 16;
-        hl[2] = al2 = a & 65535 | b << 16;
-        h = ah3;
-        l = al3;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[3];
-        l = hl[3];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[3] = ah3 = c & 65535 | d << 16;
-        hl[3] = al3 = a & 65535 | b << 16;
-        h = ah4;
-        l = al4;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[4];
-        l = hl[4];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[4] = ah4 = c & 65535 | d << 16;
-        hl[4] = al4 = a & 65535 | b << 16;
-        h = ah5;
-        l = al5;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[5];
-        l = hl[5];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[5] = ah5 = c & 65535 | d << 16;
-        hl[5] = al5 = a & 65535 | b << 16;
-        h = ah6;
-        l = al6;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[6];
-        l = hl[6];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[6] = ah6 = c & 65535 | d << 16;
-        hl[6] = al6 = a & 65535 | b << 16;
-        h = ah7;
-        l = al7;
-        a = l & 65535;
-        b = l >>> 16;
-        c = h & 65535;
-        d = h >>> 16;
-        h = hh[7];
-        l = hl[7];
-        a += l & 65535;
-        b += l >>> 16;
-        c += h & 65535;
-        d += h >>> 16;
-        b += a >>> 16;
-        c += b >>> 16;
-        d += c >>> 16;
-        hh[7] = ah7 = c & 65535 | d << 16;
-        hl[7] = al7 = a & 65535 | b << 16;
-        pos += 128;
-        len -= 128;
-      }
-      return pos;
-    }
-    function hash(data) {
-      var h = new SHA512();
-      h.update(data);
-      var digest = h.digest();
-      h.clean();
-      return digest;
-    }
-    exports2.hash = hash;
-  }
-});
-
-// node_modules/@stablelib/ed25519/lib/ed25519.js
-var require_ed25519 = __commonJS({
-  "node_modules/@stablelib/ed25519/lib/ed25519.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.convertSecretKeyToX25519 = exports2.convertPublicKeyToX25519 = exports2.verify = exports2.sign = exports2.extractPublicKeyFromSecretKey = exports2.generateKeyPair = exports2.generateKeyPairFromSeed = exports2.SEED_LENGTH = exports2.SECRET_KEY_LENGTH = exports2.PUBLIC_KEY_LENGTH = exports2.SIGNATURE_LENGTH = void 0;
-    var random_1 = require_random();
-    var sha512_1 = require_sha512();
-    var wipe_1 = require_wipe();
-    exports2.SIGNATURE_LENGTH = 64;
-    exports2.PUBLIC_KEY_LENGTH = 32;
-    exports2.SECRET_KEY_LENGTH = 64;
-    exports2.SEED_LENGTH = 32;
-    function gf(init) {
-      const r = new Float64Array(16);
-      if (init) {
-        for (let i = 0; i < init.length; i++) {
-          r[i] = init[i];
-        }
-      }
-      return r;
-    }
-    var _9 = new Uint8Array(32);
-    _9[0] = 9;
-    var gf0 = gf();
-    var gf1 = gf([1]);
-    var D = gf([
-      30883,
-      4953,
-      19914,
-      30187,
-      55467,
-      16705,
-      2637,
-      112,
-      59544,
-      30585,
-      16505,
-      36039,
-      65139,
-      11119,
-      27886,
-      20995
-    ]);
-    var D2 = gf([
-      61785,
-      9906,
-      39828,
-      60374,
-      45398,
-      33411,
-      5274,
-      224,
-      53552,
-      61171,
-      33010,
-      6542,
-      64743,
-      22239,
-      55772,
-      9222
-    ]);
-    var X = gf([
-      54554,
-      36645,
-      11616,
-      51542,
-      42930,
-      38181,
-      51040,
-      26924,
-      56412,
-      64982,
-      57905,
-      49316,
-      21502,
-      52590,
-      14035,
-      8553
-    ]);
-    var Y = gf([
-      26200,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214,
-      26214
-    ]);
-    var I = gf([
-      41136,
-      18958,
-      6951,
-      50414,
-      58488,
-      44335,
-      6150,
-      12099,
-      55207,
-      15867,
-      153,
-      11085,
-      57099,
-      20417,
-      9344,
-      11139
-    ]);
-    function set25519(r, a) {
-      for (let i = 0; i < 16; i++) {
-        r[i] = a[i] | 0;
-      }
-    }
-    function car25519(o) {
-      let c = 1;
-      for (let i = 0; i < 16; i++) {
-        let v = o[i] + c + 65535;
-        c = Math.floor(v / 65536);
-        o[i] = v - c * 65536;
-      }
-      o[0] += c - 1 + 37 * (c - 1);
-    }
-    function sel25519(p, q, b) {
-      const c = ~(b - 1);
-      for (let i = 0; i < 16; i++) {
-        const t = c & (p[i] ^ q[i]);
-        p[i] ^= t;
-        q[i] ^= t;
-      }
-    }
-    function pack25519(o, n) {
-      const m = gf();
-      const t = gf();
-      for (let i = 0; i < 16; i++) {
-        t[i] = n[i];
-      }
-      car25519(t);
-      car25519(t);
-      car25519(t);
-      for (let j = 0; j < 2; j++) {
-        m[0] = t[0] - 65517;
-        for (let i = 1; i < 15; i++) {
-          m[i] = t[i] - 65535 - (m[i - 1] >> 16 & 1);
-          m[i - 1] &= 65535;
-        }
-        m[15] = t[15] - 32767 - (m[14] >> 16 & 1);
-        const b = m[15] >> 16 & 1;
-        m[14] &= 65535;
-        sel25519(t, m, 1 - b);
-      }
-      for (let i = 0; i < 16; i++) {
-        o[2 * i] = t[i] & 255;
-        o[2 * i + 1] = t[i] >> 8;
-      }
-    }
-    function verify32(x, y) {
-      let d = 0;
-      for (let i = 0; i < 32; i++) {
-        d |= x[i] ^ y[i];
-      }
-      return (1 & d - 1 >>> 8) - 1;
-    }
-    function neq25519(a, b) {
-      const c = new Uint8Array(32);
-      const d = new Uint8Array(32);
-      pack25519(c, a);
-      pack25519(d, b);
-      return verify32(c, d);
-    }
-    function par25519(a) {
-      const d = new Uint8Array(32);
-      pack25519(d, a);
-      return d[0] & 1;
-    }
-    function unpack25519(o, n) {
-      for (let i = 0; i < 16; i++) {
-        o[i] = n[2 * i] + (n[2 * i + 1] << 8);
-      }
-      o[15] &= 32767;
-    }
-    function add(o, a, b) {
-      for (let i = 0; i < 16; i++) {
-        o[i] = a[i] + b[i];
-      }
-    }
-    function sub(o, a, b) {
-      for (let i = 0; i < 16; i++) {
-        o[i] = a[i] - b[i];
-      }
-    }
-    function mul(o, a, b) {
-      let v, c, t0 = 0, t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, t8 = 0, t9 = 0, t10 = 0, t11 = 0, t12 = 0, t13 = 0, t14 = 0, t15 = 0, t16 = 0, t17 = 0, t18 = 0, t19 = 0, t20 = 0, t21 = 0, t22 = 0, t23 = 0, t24 = 0, t25 = 0, t26 = 0, t27 = 0, t28 = 0, t29 = 0, t30 = 0, b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3], b4 = b[4], b5 = b[5], b6 = b[6], b7 = b[7], b8 = b[8], b9 = b[9], b10 = b[10], b11 = b[11], b12 = b[12], b13 = b[13], b14 = b[14], b15 = b[15];
-      v = a[0];
-      t0 += v * b0;
-      t1 += v * b1;
-      t2 += v * b2;
-      t3 += v * b3;
-      t4 += v * b4;
-      t5 += v * b5;
-      t6 += v * b6;
-      t7 += v * b7;
-      t8 += v * b8;
-      t9 += v * b9;
-      t10 += v * b10;
-      t11 += v * b11;
-      t12 += v * b12;
-      t13 += v * b13;
-      t14 += v * b14;
-      t15 += v * b15;
-      v = a[1];
-      t1 += v * b0;
-      t2 += v * b1;
-      t3 += v * b2;
-      t4 += v * b3;
-      t5 += v * b4;
-      t6 += v * b5;
-      t7 += v * b6;
-      t8 += v * b7;
-      t9 += v * b8;
-      t10 += v * b9;
-      t11 += v * b10;
-      t12 += v * b11;
-      t13 += v * b12;
-      t14 += v * b13;
-      t15 += v * b14;
-      t16 += v * b15;
-      v = a[2];
-      t2 += v * b0;
-      t3 += v * b1;
-      t4 += v * b2;
-      t5 += v * b3;
-      t6 += v * b4;
-      t7 += v * b5;
-      t8 += v * b6;
-      t9 += v * b7;
-      t10 += v * b8;
-      t11 += v * b9;
-      t12 += v * b10;
-      t13 += v * b11;
-      t14 += v * b12;
-      t15 += v * b13;
-      t16 += v * b14;
-      t17 += v * b15;
-      v = a[3];
-      t3 += v * b0;
-      t4 += v * b1;
-      t5 += v * b2;
-      t6 += v * b3;
-      t7 += v * b4;
-      t8 += v * b5;
-      t9 += v * b6;
-      t10 += v * b7;
-      t11 += v * b8;
-      t12 += v * b9;
-      t13 += v * b10;
-      t14 += v * b11;
-      t15 += v * b12;
-      t16 += v * b13;
-      t17 += v * b14;
-      t18 += v * b15;
-      v = a[4];
-      t4 += v * b0;
-      t5 += v * b1;
-      t6 += v * b2;
-      t7 += v * b3;
-      t8 += v * b4;
-      t9 += v * b5;
-      t10 += v * b6;
-      t11 += v * b7;
-      t12 += v * b8;
-      t13 += v * b9;
-      t14 += v * b10;
-      t15 += v * b11;
-      t16 += v * b12;
-      t17 += v * b13;
-      t18 += v * b14;
-      t19 += v * b15;
-      v = a[5];
-      t5 += v * b0;
-      t6 += v * b1;
-      t7 += v * b2;
-      t8 += v * b3;
-      t9 += v * b4;
-      t10 += v * b5;
-      t11 += v * b6;
-      t12 += v * b7;
-      t13 += v * b8;
-      t14 += v * b9;
-      t15 += v * b10;
-      t16 += v * b11;
-      t17 += v * b12;
-      t18 += v * b13;
-      t19 += v * b14;
-      t20 += v * b15;
-      v = a[6];
-      t6 += v * b0;
-      t7 += v * b1;
-      t8 += v * b2;
-      t9 += v * b3;
-      t10 += v * b4;
-      t11 += v * b5;
-      t12 += v * b6;
-      t13 += v * b7;
-      t14 += v * b8;
-      t15 += v * b9;
-      t16 += v * b10;
-      t17 += v * b11;
-      t18 += v * b12;
-      t19 += v * b13;
-      t20 += v * b14;
-      t21 += v * b15;
-      v = a[7];
-      t7 += v * b0;
-      t8 += v * b1;
-      t9 += v * b2;
-      t10 += v * b3;
-      t11 += v * b4;
-      t12 += v * b5;
-      t13 += v * b6;
-      t14 += v * b7;
-      t15 += v * b8;
-      t16 += v * b9;
-      t17 += v * b10;
-      t18 += v * b11;
-      t19 += v * b12;
-      t20 += v * b13;
-      t21 += v * b14;
-      t22 += v * b15;
-      v = a[8];
-      t8 += v * b0;
-      t9 += v * b1;
-      t10 += v * b2;
-      t11 += v * b3;
-      t12 += v * b4;
-      t13 += v * b5;
-      t14 += v * b6;
-      t15 += v * b7;
-      t16 += v * b8;
-      t17 += v * b9;
-      t18 += v * b10;
-      t19 += v * b11;
-      t20 += v * b12;
-      t21 += v * b13;
-      t22 += v * b14;
-      t23 += v * b15;
-      v = a[9];
-      t9 += v * b0;
-      t10 += v * b1;
-      t11 += v * b2;
-      t12 += v * b3;
-      t13 += v * b4;
-      t14 += v * b5;
-      t15 += v * b6;
-      t16 += v * b7;
-      t17 += v * b8;
-      t18 += v * b9;
-      t19 += v * b10;
-      t20 += v * b11;
-      t21 += v * b12;
-      t22 += v * b13;
-      t23 += v * b14;
-      t24 += v * b15;
-      v = a[10];
-      t10 += v * b0;
-      t11 += v * b1;
-      t12 += v * b2;
-      t13 += v * b3;
-      t14 += v * b4;
-      t15 += v * b5;
-      t16 += v * b6;
-      t17 += v * b7;
-      t18 += v * b8;
-      t19 += v * b9;
-      t20 += v * b10;
-      t21 += v * b11;
-      t22 += v * b12;
-      t23 += v * b13;
-      t24 += v * b14;
-      t25 += v * b15;
-      v = a[11];
-      t11 += v * b0;
-      t12 += v * b1;
-      t13 += v * b2;
-      t14 += v * b3;
-      t15 += v * b4;
-      t16 += v * b5;
-      t17 += v * b6;
-      t18 += v * b7;
-      t19 += v * b8;
-      t20 += v * b9;
-      t21 += v * b10;
-      t22 += v * b11;
-      t23 += v * b12;
-      t24 += v * b13;
-      t25 += v * b14;
-      t26 += v * b15;
-      v = a[12];
-      t12 += v * b0;
-      t13 += v * b1;
-      t14 += v * b2;
-      t15 += v * b3;
-      t16 += v * b4;
-      t17 += v * b5;
-      t18 += v * b6;
-      t19 += v * b7;
-      t20 += v * b8;
-      t21 += v * b9;
-      t22 += v * b10;
-      t23 += v * b11;
-      t24 += v * b12;
-      t25 += v * b13;
-      t26 += v * b14;
-      t27 += v * b15;
-      v = a[13];
-      t13 += v * b0;
-      t14 += v * b1;
-      t15 += v * b2;
-      t16 += v * b3;
-      t17 += v * b4;
-      t18 += v * b5;
-      t19 += v * b6;
-      t20 += v * b7;
-      t21 += v * b8;
-      t22 += v * b9;
-      t23 += v * b10;
-      t24 += v * b11;
-      t25 += v * b12;
-      t26 += v * b13;
-      t27 += v * b14;
-      t28 += v * b15;
-      v = a[14];
-      t14 += v * b0;
-      t15 += v * b1;
-      t16 += v * b2;
-      t17 += v * b3;
-      t18 += v * b4;
-      t19 += v * b5;
-      t20 += v * b6;
-      t21 += v * b7;
-      t22 += v * b8;
-      t23 += v * b9;
-      t24 += v * b10;
-      t25 += v * b11;
-      t26 += v * b12;
-      t27 += v * b13;
-      t28 += v * b14;
-      t29 += v * b15;
-      v = a[15];
-      t15 += v * b0;
-      t16 += v * b1;
-      t17 += v * b2;
-      t18 += v * b3;
-      t19 += v * b4;
-      t20 += v * b5;
-      t21 += v * b6;
-      t22 += v * b7;
-      t23 += v * b8;
-      t24 += v * b9;
-      t25 += v * b10;
-      t26 += v * b11;
-      t27 += v * b12;
-      t28 += v * b13;
-      t29 += v * b14;
-      t30 += v * b15;
-      t0 += 38 * t16;
-      t1 += 38 * t17;
-      t2 += 38 * t18;
-      t3 += 38 * t19;
-      t4 += 38 * t20;
-      t5 += 38 * t21;
-      t6 += 38 * t22;
-      t7 += 38 * t23;
-      t8 += 38 * t24;
-      t9 += 38 * t25;
-      t10 += 38 * t26;
-      t11 += 38 * t27;
-      t12 += 38 * t28;
-      t13 += 38 * t29;
-      t14 += 38 * t30;
-      c = 1;
-      v = t0 + c + 65535;
-      c = Math.floor(v / 65536);
-      t0 = v - c * 65536;
-      v = t1 + c + 65535;
-      c = Math.floor(v / 65536);
-      t1 = v - c * 65536;
-      v = t2 + c + 65535;
-      c = Math.floor(v / 65536);
-      t2 = v - c * 65536;
-      v = t3 + c + 65535;
-      c = Math.floor(v / 65536);
-      t3 = v - c * 65536;
-      v = t4 + c + 65535;
-      c = Math.floor(v / 65536);
-      t4 = v - c * 65536;
-      v = t5 + c + 65535;
-      c = Math.floor(v / 65536);
-      t5 = v - c * 65536;
-      v = t6 + c + 65535;
-      c = Math.floor(v / 65536);
-      t6 = v - c * 65536;
-      v = t7 + c + 65535;
-      c = Math.floor(v / 65536);
-      t7 = v - c * 65536;
-      v = t8 + c + 65535;
-      c = Math.floor(v / 65536);
-      t8 = v - c * 65536;
-      v = t9 + c + 65535;
-      c = Math.floor(v / 65536);
-      t9 = v - c * 65536;
-      v = t10 + c + 65535;
-      c = Math.floor(v / 65536);
-      t10 = v - c * 65536;
-      v = t11 + c + 65535;
-      c = Math.floor(v / 65536);
-      t11 = v - c * 65536;
-      v = t12 + c + 65535;
-      c = Math.floor(v / 65536);
-      t12 = v - c * 65536;
-      v = t13 + c + 65535;
-      c = Math.floor(v / 65536);
-      t13 = v - c * 65536;
-      v = t14 + c + 65535;
-      c = Math.floor(v / 65536);
-      t14 = v - c * 65536;
-      v = t15 + c + 65535;
-      c = Math.floor(v / 65536);
-      t15 = v - c * 65536;
-      t0 += c - 1 + 37 * (c - 1);
-      c = 1;
-      v = t0 + c + 65535;
-      c = Math.floor(v / 65536);
-      t0 = v - c * 65536;
-      v = t1 + c + 65535;
-      c = Math.floor(v / 65536);
-      t1 = v - c * 65536;
-      v = t2 + c + 65535;
-      c = Math.floor(v / 65536);
-      t2 = v - c * 65536;
-      v = t3 + c + 65535;
-      c = Math.floor(v / 65536);
-      t3 = v - c * 65536;
-      v = t4 + c + 65535;
-      c = Math.floor(v / 65536);
-      t4 = v - c * 65536;
-      v = t5 + c + 65535;
-      c = Math.floor(v / 65536);
-      t5 = v - c * 65536;
-      v = t6 + c + 65535;
-      c = Math.floor(v / 65536);
-      t6 = v - c * 65536;
-      v = t7 + c + 65535;
-      c = Math.floor(v / 65536);
-      t7 = v - c * 65536;
-      v = t8 + c + 65535;
-      c = Math.floor(v / 65536);
-      t8 = v - c * 65536;
-      v = t9 + c + 65535;
-      c = Math.floor(v / 65536);
-      t9 = v - c * 65536;
-      v = t10 + c + 65535;
-      c = Math.floor(v / 65536);
-      t10 = v - c * 65536;
-      v = t11 + c + 65535;
-      c = Math.floor(v / 65536);
-      t11 = v - c * 65536;
-      v = t12 + c + 65535;
-      c = Math.floor(v / 65536);
-      t12 = v - c * 65536;
-      v = t13 + c + 65535;
-      c = Math.floor(v / 65536);
-      t13 = v - c * 65536;
-      v = t14 + c + 65535;
-      c = Math.floor(v / 65536);
-      t14 = v - c * 65536;
-      v = t15 + c + 65535;
-      c = Math.floor(v / 65536);
-      t15 = v - c * 65536;
-      t0 += c - 1 + 37 * (c - 1);
-      o[0] = t0;
-      o[1] = t1;
-      o[2] = t2;
-      o[3] = t3;
-      o[4] = t4;
-      o[5] = t5;
-      o[6] = t6;
-      o[7] = t7;
-      o[8] = t8;
-      o[9] = t9;
-      o[10] = t10;
-      o[11] = t11;
-      o[12] = t12;
-      o[13] = t13;
-      o[14] = t14;
-      o[15] = t15;
-    }
-    function square(o, a) {
-      mul(o, a, a);
-    }
-    function inv25519(o, i) {
-      const c = gf();
-      let a;
-      for (a = 0; a < 16; a++) {
-        c[a] = i[a];
-      }
-      for (a = 253; a >= 0; a--) {
-        square(c, c);
-        if (a !== 2 && a !== 4) {
-          mul(c, c, i);
-        }
-      }
-      for (a = 0; a < 16; a++) {
-        o[a] = c[a];
-      }
-    }
-    function pow2523(o, i) {
-      const c = gf();
-      let a;
-      for (a = 0; a < 16; a++) {
-        c[a] = i[a];
-      }
-      for (a = 250; a >= 0; a--) {
-        square(c, c);
-        if (a !== 1) {
-          mul(c, c, i);
-        }
-      }
-      for (a = 0; a < 16; a++) {
-        o[a] = c[a];
-      }
-    }
-    function edadd(p, q) {
-      const a = gf(), b = gf(), c = gf(), d = gf(), e = gf(), f = gf(), g = gf(), h = gf(), t = gf();
-      sub(a, p[1], p[0]);
-      sub(t, q[1], q[0]);
-      mul(a, a, t);
-      add(b, p[0], p[1]);
-      add(t, q[0], q[1]);
-      mul(b, b, t);
-      mul(c, p[3], q[3]);
-      mul(c, c, D2);
-      mul(d, p[2], q[2]);
-      add(d, d, d);
-      sub(e, b, a);
-      sub(f, d, c);
-      add(g, d, c);
-      add(h, b, a);
-      mul(p[0], e, f);
-      mul(p[1], h, g);
-      mul(p[2], g, f);
-      mul(p[3], e, h);
-    }
-    function cswap(p, q, b) {
-      for (let i = 0; i < 4; i++) {
-        sel25519(p[i], q[i], b);
-      }
-    }
-    function pack(r, p) {
-      const tx = gf(), ty = gf(), zi = gf();
-      inv25519(zi, p[2]);
-      mul(tx, p[0], zi);
-      mul(ty, p[1], zi);
-      pack25519(r, ty);
-      r[31] ^= par25519(tx) << 7;
-    }
-    function scalarmult(p, q, s) {
-      set25519(p[0], gf0);
-      set25519(p[1], gf1);
-      set25519(p[2], gf1);
-      set25519(p[3], gf0);
-      for (let i = 255; i >= 0; --i) {
-        const b = s[i / 8 | 0] >> (i & 7) & 1;
-        cswap(p, q, b);
-        edadd(q, p);
-        edadd(p, p);
-        cswap(p, q, b);
-      }
-    }
-    function scalarbase(p, s) {
-      const q = [gf(), gf(), gf(), gf()];
-      set25519(q[0], X);
-      set25519(q[1], Y);
-      set25519(q[2], gf1);
-      mul(q[3], X, Y);
-      scalarmult(p, q, s);
-    }
-    function generateKeyPairFromSeed(seed) {
-      if (seed.length !== exports2.SEED_LENGTH) {
-        throw new Error(`ed25519: seed must be ${exports2.SEED_LENGTH} bytes`);
-      }
-      const d = (0, sha512_1.hash)(seed);
-      d[0] &= 248;
-      d[31] &= 127;
-      d[31] |= 64;
-      const publicKey = new Uint8Array(32);
-      const p = [gf(), gf(), gf(), gf()];
-      scalarbase(p, d);
-      pack(publicKey, p);
-      const secretKey = new Uint8Array(64);
-      secretKey.set(seed);
-      secretKey.set(publicKey, 32);
-      return {
-        publicKey,
-        secretKey
-      };
-    }
-    exports2.generateKeyPairFromSeed = generateKeyPairFromSeed;
-    function generateKeyPair(prng) {
-      const seed = (0, random_1.randomBytes)(32, prng);
-      const result = generateKeyPairFromSeed(seed);
-      (0, wipe_1.wipe)(seed);
-      return result;
-    }
-    exports2.generateKeyPair = generateKeyPair;
-    function extractPublicKeyFromSecretKey(secretKey) {
-      if (secretKey.length !== exports2.SECRET_KEY_LENGTH) {
-        throw new Error(`ed25519: secret key must be ${exports2.SECRET_KEY_LENGTH} bytes`);
-      }
-      return new Uint8Array(secretKey.subarray(32));
-    }
-    exports2.extractPublicKeyFromSecretKey = extractPublicKeyFromSecretKey;
-    var L = new Float64Array([
-      237,
-      211,
-      245,
-      92,
-      26,
-      99,
-      18,
-      88,
-      214,
-      156,
-      247,
-      162,
-      222,
-      249,
-      222,
-      20,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      16
-    ]);
-    function modL(r, x) {
-      let carry;
-      let i;
-      let j;
-      let k;
-      for (i = 63; i >= 32; --i) {
-        carry = 0;
-        for (j = i - 32, k = i - 12; j < k; ++j) {
-          x[j] += carry - 16 * x[i] * L[j - (i - 32)];
-          carry = Math.floor((x[j] + 128) / 256);
-          x[j] -= carry * 256;
-        }
-        x[j] += carry;
-        x[i] = 0;
-      }
-      carry = 0;
-      for (j = 0; j < 32; j++) {
-        x[j] += carry - (x[31] >> 4) * L[j];
-        carry = x[j] >> 8;
-        x[j] &= 255;
-      }
-      for (j = 0; j < 32; j++) {
-        x[j] -= carry * L[j];
-      }
-      for (i = 0; i < 32; i++) {
-        x[i + 1] += x[i] >> 8;
-        r[i] = x[i] & 255;
-      }
-    }
-    function reduce(r) {
-      const x = new Float64Array(64);
-      for (let i = 0; i < 64; i++) {
-        x[i] = r[i];
-      }
-      for (let i = 0; i < 64; i++) {
-        r[i] = 0;
-      }
-      modL(r, x);
-    }
-    function sign(secretKey, message) {
-      const x = new Float64Array(64);
-      const p = [gf(), gf(), gf(), gf()];
-      const d = (0, sha512_1.hash)(secretKey.subarray(0, 32));
-      d[0] &= 248;
-      d[31] &= 127;
-      d[31] |= 64;
-      const signature = new Uint8Array(64);
-      signature.set(d.subarray(32), 32);
-      const hs = new sha512_1.SHA512();
-      hs.update(signature.subarray(32));
-      hs.update(message);
-      const r = hs.digest();
-      hs.clean();
-      reduce(r);
-      scalarbase(p, r);
-      pack(signature, p);
-      hs.reset();
-      hs.update(signature.subarray(0, 32));
-      hs.update(secretKey.subarray(32));
-      hs.update(message);
-      const h = hs.digest();
-      reduce(h);
-      for (let i = 0; i < 32; i++) {
-        x[i] = r[i];
-      }
-      for (let i = 0; i < 32; i++) {
-        for (let j = 0; j < 32; j++) {
-          x[i + j] += h[i] * d[j];
-        }
-      }
-      modL(signature.subarray(32), x);
-      return signature;
-    }
-    exports2.sign = sign;
-    function unpackneg(r, p) {
-      const t = gf(), chk = gf(), num = gf(), den = gf(), den2 = gf(), den4 = gf(), den6 = gf();
-      set25519(r[2], gf1);
-      unpack25519(r[1], p);
-      square(num, r[1]);
-      mul(den, num, D);
-      sub(num, num, r[2]);
-      add(den, r[2], den);
-      square(den2, den);
-      square(den4, den2);
-      mul(den6, den4, den2);
-      mul(t, den6, num);
-      mul(t, t, den);
-      pow2523(t, t);
-      mul(t, t, num);
-      mul(t, t, den);
-      mul(t, t, den);
-      mul(r[0], t, den);
-      square(chk, r[0]);
-      mul(chk, chk, den);
-      if (neq25519(chk, num)) {
-        mul(r[0], r[0], I);
-      }
-      square(chk, r[0]);
-      mul(chk, chk, den);
-      if (neq25519(chk, num)) {
-        return -1;
-      }
-      if (par25519(r[0]) === p[31] >> 7) {
-        sub(r[0], gf0, r[0]);
-      }
-      mul(r[3], r[0], r[1]);
-      return 0;
-    }
-    function verify(publicKey, message, signature) {
-      const t = new Uint8Array(32);
-      const p = [gf(), gf(), gf(), gf()];
-      const q = [gf(), gf(), gf(), gf()];
-      if (signature.length !== exports2.SIGNATURE_LENGTH) {
-        throw new Error(`ed25519: signature must be ${exports2.SIGNATURE_LENGTH} bytes`);
-      }
-      if (unpackneg(q, publicKey)) {
-        return false;
-      }
-      const hs = new sha512_1.SHA512();
-      hs.update(signature.subarray(0, 32));
-      hs.update(publicKey);
-      hs.update(message);
-      const h = hs.digest();
-      reduce(h);
-      scalarmult(p, q, h);
-      scalarbase(q, signature.subarray(32));
-      edadd(p, q);
-      pack(t, p);
-      if (verify32(signature, t)) {
-        return false;
-      }
-      return true;
-    }
-    exports2.verify = verify;
-    function convertPublicKeyToX25519(publicKey) {
-      let q = [gf(), gf(), gf(), gf()];
-      if (unpackneg(q, publicKey)) {
-        throw new Error("Ed25519: invalid public key");
-      }
-      let a = gf();
-      let b = gf();
-      let y = q[1];
-      add(a, gf1, y);
-      sub(b, gf1, y);
-      inv25519(b, b);
-      mul(a, a, b);
-      let z = new Uint8Array(32);
-      pack25519(z, a);
-      return z;
-    }
-    exports2.convertPublicKeyToX25519 = convertPublicKeyToX25519;
-    function convertSecretKeyToX25519(secretKey) {
-      const d = (0, sha512_1.hash)(secretKey.subarray(0, 32));
-      d[0] &= 248;
-      d[31] &= 127;
-      d[31] |= 64;
-      const o = new Uint8Array(d.subarray(0, 32));
-      (0, wipe_1.wipe)(d);
-      return o;
-    }
-    exports2.convertSecretKeyToX25519 = convertSecretKeyToX25519;
-  }
-});
-
 // node_modules/standardwebhooks/dist/index.js
 var require_dist = __commonJS({
   "node_modules/standardwebhooks/dist/index.js"(exports2) {
     "use strict";
-    var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o, m, k, k2) {
-      if (k2 === void 0) k2 = k;
-      var desc = Object.getOwnPropertyDescriptor(m, k);
-      if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-        desc = { enumerable: true, get: function() {
-          return m[k];
-        } };
-      }
-      Object.defineProperty(o, k2, desc);
-    }) : (function(o, m, k, k2) {
-      if (k2 === void 0) k2 = k;
-      o[k2] = m[k];
-    }));
-    var __setModuleDefault = exports2 && exports2.__setModuleDefault || (Object.create ? (function(o, v) {
-      Object.defineProperty(o, "default", { enumerable: true, value: v });
-    }) : function(o, v) {
-      o["default"] = v;
-    });
-    var __importStar = exports2 && exports2.__importStar || /* @__PURE__ */ (function() {
-      var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function(o2) {
-          var ar = [];
-          for (var k in o2) if (Object.prototype.hasOwnProperty.call(o2, k)) ar[ar.length] = k;
-          return ar;
-        };
-        return ownKeys(o);
-      };
-      return function(mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) {
-          for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        }
-        __setModuleDefault(result, mod);
-        return result;
-      };
-    })();
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.WebhookAsymmetricSigner = exports2.WebhookAsymmetric = exports2.Webhook = exports2.WebhookVerificationError = void 0;
-    var base64 = __importStar(require_base64());
-    var sha256 = __importStar(require_sha256());
+    exports2.Webhook = exports2.WebhookVerificationError = void 0;
+    var base64 = require_base64();
+    var sha256 = require_sha256();
     var timing_safe_equal_1 = require_timing_safe_equal();
     var WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60;
-    var ED25519_PUBLIC_KEY_LENGTH = 32;
-    var ED25519_SEED_LENGTH = 32;
-    var ED25519_SIGNATURE_LENGTH = 64;
-    var ED25519_SPKI_PREFIX = Uint8Array.of(48, 42, 48, 5, 6, 3, 43, 101, 112, 3, 33, 0);
-    var ed25519Module;
-    function ed25519() {
-      if (ed25519Module === void 0) {
-        ed25519Module = require_ed25519();
-      }
-      return ed25519Module;
-    }
     var ExtendableError = class _ExtendableError extends Error {
       constructor(message) {
         super(message);
@@ -8539,65 +6508,6 @@ var require_dist = __commonJS({
       }
       throw new Error("Expected payload to be of type string, Buffer or Uint8Array.");
     }
-    function parseHeaders(headers) {
-      const normalizedHeaders = {};
-      for (const key of Object.keys(headers)) {
-        normalizedHeaders[key.toLowerCase()] = headers[key];
-      }
-      const msgId = normalizedHeaders["webhook-id"];
-      const msgSignature = normalizedHeaders["webhook-signature"];
-      const msgTimestamp = normalizedHeaders["webhook-timestamp"];
-      if (!msgSignature || !msgId || !msgTimestamp) {
-        throw new WebhookVerificationError("Missing required headers");
-      }
-      return { msgId, msgSignature, timestamp: verifyTimestamp(msgTimestamp) };
-    }
-    function verifyTimestamp(timestampHeader) {
-      const now = Math.floor(Date.now() / 1e3);
-      const timestamp = parseInt(timestampHeader, 10);
-      if (Number.isNaN(timestamp)) {
-        throw new WebhookVerificationError("Invalid Signature Headers");
-      }
-      if (now - timestamp > WEBHOOK_TOLERANCE_IN_SECONDS) {
-        throw new WebhookVerificationError("Message timestamp too old");
-      }
-      if (timestamp > now + WEBHOOK_TOLERANCE_IN_SECONDS) {
-        throw new WebhookVerificationError("Message timestamp too new");
-      }
-      return new Date(timestamp * 1e3);
-    }
-    function parsePayload(payload, bytes, options) {
-      var _a2;
-      const jsonParse = (_a2 = options === null || options === void 0 ? void 0 : options.jsonParse) !== null && _a2 !== void 0 ? _a2 : true;
-      if (bytes.length === 0) {
-        return void 0;
-      }
-      if (jsonParse) {
-        return JSON.parse(typeof payload === "string" ? payload : new TextDecoder().decode(bytes));
-      } else {
-        return void 0;
-      }
-    }
-    function concatBytes2(a, b) {
-      const ret = new Uint8Array(a.length + b.length);
-      ret.set(a);
-      ret.set(b, a.length);
-      return ret;
-    }
-    function validateEndpointId(endpointId) {
-      if (typeof endpointId !== "string" || endpointId.length === 0) {
-        throw new Error("Endpoint ID can't be empty.");
-      }
-      if (endpointId.includes(".")) {
-        throw new Error(`Endpoint ID can't contain ".".`);
-      }
-    }
-    function challengeResponse(endpointKey, challenge, identifier) {
-      const encoder = new TextEncoder();
-      const verificationKey = sha256.hmac(endpointKey, encoder.encode("wev-v1"));
-      const signature = base64.encode(sha256.hmac(verificationKey, encoder.encode(challenge)));
-      return `${identifier},${signature}`;
-    }
     var Webhook2 = class _Webhook {
       constructor(secret, options) {
         if ((options === null || options === void 0 ? void 0 : options.format) === "raw") {
@@ -8620,7 +6530,19 @@ var require_dist = __commonJS({
         }
       }
       verify(payload, headers, options) {
-        const { msgId, msgSignature, timestamp } = parseHeaders(headers);
+        var _a2;
+        const jsonParse = (_a2 = options === null || options === void 0 ? void 0 : options.jsonParse) !== null && _a2 !== void 0 ? _a2 : true;
+        const normalizedHeaders = {};
+        for (const key of Object.keys(headers)) {
+          normalizedHeaders[key.toLowerCase()] = headers[key];
+        }
+        const msgId = normalizedHeaders["webhook-id"];
+        const msgSignature = normalizedHeaders["webhook-signature"];
+        const msgTimestamp = normalizedHeaders["webhook-timestamp"];
+        if (!msgSignature || !msgId || !msgTimestamp) {
+          throw new WebhookVerificationError("Missing required headers");
+        }
+        const timestamp = this.verifyTimestamp(msgTimestamp);
         const bytes = payloadBytes(payload);
         const encoder = new globalThis.TextEncoder();
         const expectedSignature = encoder.encode(this.sign(msgId, timestamp, bytes));
@@ -8628,18 +6550,30 @@ var require_dist = __commonJS({
         if (!passedSignatures.some((versionedSignature) => (0, timing_safe_equal_1.timingSafeEqual)(encoder.encode(versionedSignature), expectedSignature))) {
           throw new WebhookVerificationError("No matching signature found");
         }
-        return parsePayload(payload, bytes, options);
+        if (bytes.length === 0) {
+          return void 0;
+        }
+        if (jsonParse) {
+          return JSON.parse(typeof payload === "string" ? payload : new TextDecoder().decode(bytes));
+        } else {
+          return void 0;
+        }
       }
       sign(msgId, timestamp, payload) {
         const bytes = payloadBytes(payload);
         const timestampNumber = Math.floor(timestamp.getTime() / 1e3);
         const prefix = new TextEncoder().encode(`${msgId}.${timestampNumber}.`);
-        const toSign = concatBytes2(prefix, bytes);
+        const toSign = new Uint8Array(prefix.length + bytes.length);
+        toSign.set(prefix);
+        toSign.set(bytes, prefix.length);
         const expectedSignature = base64.encode(sha256.hmac(this.key, toSign));
         return `v1,${expectedSignature}`;
       }
       endpointVerificationResponse(challenge) {
-        return challengeResponse(this.key, challenge, "v1");
+        const encoder = new TextEncoder();
+        const verificationKey = sha256.hmac(this.key, encoder.encode("wev-v1"));
+        const signature = base64.encode(sha256.hmac(verificationKey, encoder.encode(challenge)));
+        return `v1,${signature}`;
       }
       verifyEndpointVerificationResponse(challenge, header) {
         if (!header) {
@@ -8651,133 +6585,23 @@ var require_dist = __commonJS({
           throw new WebhookVerificationError("No matching signature found");
         }
       }
+      verifyTimestamp(timestampHeader) {
+        const now = Math.floor(Date.now() / 1e3);
+        const timestamp = parseInt(timestampHeader, 10);
+        if (Number.isNaN(timestamp)) {
+          throw new WebhookVerificationError("Invalid Signature Headers");
+        }
+        if (now - timestamp > WEBHOOK_TOLERANCE_IN_SECONDS) {
+          throw new WebhookVerificationError("Message timestamp too old");
+        }
+        if (timestamp > now + WEBHOOK_TOLERANCE_IN_SECONDS) {
+          throw new WebhookVerificationError("Message timestamp too new");
+        }
+        return new Date(timestamp * 1e3);
+      }
     };
     exports2.Webhook = Webhook2;
     Webhook2.prefix = "whsec_";
-    var WebhookAsymmetric = class _WebhookAsymmetric {
-      constructor(endpointId, publicKeys) {
-        if (!Array.isArray(publicKeys) || publicKeys.length === 0) {
-          throw new Error("Public keys can't be empty.");
-        }
-        this.publicKeys = publicKeys.map((publicKey) => {
-          if (typeof publicKey !== "string") {
-            throw new Error("Expected public key to be of type string");
-          }
-          if (!publicKey.startsWith(_WebhookAsymmetric.prefix)) {
-            throw new Error(`Public key must start with "${_WebhookAsymmetric.prefix}".`);
-          }
-          const key = base64.decode(publicKey.substring(_WebhookAsymmetric.prefix.length));
-          if (key.length !== ED25519_PUBLIC_KEY_LENGTH) {
-            throw new Error(`Public key must be ${ED25519_PUBLIC_KEY_LENGTH} bytes, got ${key.length}.`);
-          }
-          return key;
-        });
-        validateEndpointId(endpointId);
-        this.endpointId = endpointId;
-      }
-      static signedContentHash(endpointId, msgId, timestamp, payload) {
-        validateEndpointId(endpointId);
-        const bytes = payloadBytes(payload);
-        const timestampNumber = Math.floor(timestamp.getTime() / 1e3);
-        const prefix = new TextEncoder().encode(`${endpointId}.${msgId}.${timestampNumber}.`);
-        return sha256.hash(concatBytes2(prefix, bytes));
-      }
-      static formatSignature(signature) {
-        if (!(ArrayBuffer.isView(signature) && signature.BYTES_PER_ELEMENT === 1) || signature.byteLength !== ED25519_SIGNATURE_LENGTH) {
-          throw new Error(`Signature must be ${ED25519_SIGNATURE_LENGTH} bytes.`);
-        }
-        return `v2a,${base64.encode(signature)}`;
-      }
-      static formatPublicKey(publicKey) {
-        if (!(ArrayBuffer.isView(publicKey) && publicKey.BYTES_PER_ELEMENT === 1)) {
-          throw new Error("Public key must be bytes.");
-        }
-        let raw = new Uint8Array(publicKey.buffer, publicKey.byteOffset, publicKey.byteLength);
-        if (raw.byteLength === ED25519_SPKI_PREFIX.length + ED25519_PUBLIC_KEY_LENGTH) {
-          if (!ED25519_SPKI_PREFIX.every((b, i) => raw[i] === b)) {
-            throw new Error("Public key is not an ed25519 SubjectPublicKeyInfo.");
-          }
-          raw = raw.subarray(ED25519_SPKI_PREFIX.length);
-        }
-        if (raw.byteLength !== ED25519_PUBLIC_KEY_LENGTH) {
-          throw new Error(`Public key must be ${ED25519_PUBLIC_KEY_LENGTH} bytes.`);
-        }
-        return `whpk_${base64.encode(raw)}`;
-      }
-      verify(payload, headers, options) {
-        const { msgId, msgSignature, timestamp } = parseHeaders(headers);
-        const bytes = payloadBytes(payload);
-        const digest = _WebhookAsymmetric.signedContentHash(this.endpointId, msgId, timestamp, bytes);
-        const found = msgSignature.split(" ").some((versionedSignature) => {
-          if (!versionedSignature.startsWith("v2a,")) {
-            return false;
-          }
-          let signature;
-          try {
-            signature = base64.decode(versionedSignature.substring("v2a,".length));
-          } catch (_a2) {
-            return false;
-          }
-          if (signature.length !== ED25519_SIGNATURE_LENGTH) {
-            return false;
-          }
-          return this.publicKeys.some((publicKey) => ed25519().verify(publicKey, digest, signature));
-        });
-        if (!found) {
-          throw new WebhookVerificationError("No matching signature found");
-        }
-        return parsePayload(payload, bytes, options);
-      }
-      endpointVerificationResponse(challenge) {
-        return this.challengeResponse(this.publicKeys[0], challenge);
-      }
-      verifyEndpointVerificationResponse(challenge, header) {
-        if (!header) {
-          throw new WebhookVerificationError("Missing challenge response");
-        }
-        const encoder = new globalThis.TextEncoder();
-        const passed = encoder.encode(header);
-        for (const publicKey of this.publicKeys) {
-          const expected = encoder.encode(this.challengeResponse(publicKey, challenge));
-          if ((0, timing_safe_equal_1.timingSafeEqual)(passed, expected)) {
-            return;
-          }
-        }
-        throw new WebhookVerificationError("No matching signature found");
-      }
-      challengeResponse(publicKey, challenge) {
-        const endpointKey = concatBytes2(publicKey, new TextEncoder().encode(`.${this.endpointId}`));
-        return challengeResponse(endpointKey, challenge, "v2a");
-      }
-    };
-    exports2.WebhookAsymmetric = WebhookAsymmetric;
-    WebhookAsymmetric.prefix = "whpk_";
-    var WebhookAsymmetricSigner = class _WebhookAsymmetricSigner {
-      constructor(secretKey) {
-        if (typeof secretKey !== "string") {
-          throw new Error("Expected secret key to be of type string");
-        }
-        if (!secretKey.startsWith(_WebhookAsymmetricSigner.prefix)) {
-          throw new Error(`Secret key must start with "${_WebhookAsymmetricSigner.prefix}".`);
-        }
-        const seed = base64.decode(secretKey.substring(_WebhookAsymmetricSigner.prefix.length));
-        if (seed.length !== ED25519_SEED_LENGTH) {
-          throw new Error(`Secret key must be ${ED25519_SEED_LENGTH} bytes, got ${seed.length}.`);
-        }
-        const keyPair = ed25519().generateKeyPairFromSeed(seed);
-        this.secretKey = keyPair.secretKey;
-        this.publicKeyBytes = keyPair.publicKey;
-      }
-      sign(endpointId, msgId, timestamp, payload) {
-        const digest = WebhookAsymmetric.signedContentHash(endpointId, msgId, timestamp, payload);
-        return WebhookAsymmetric.formatSignature(ed25519().sign(this.secretKey, digest));
-      }
-      publicKey() {
-        return WebhookAsymmetric.formatPublicKey(this.publicKeyBytes);
-      }
-    };
-    exports2.WebhookAsymmetricSigner = WebhookAsymmetricSigner;
-    WebhookAsymmetricSigner.prefix = "whsk_";
   }
 });
 
@@ -8886,7 +6710,11 @@ var init_agents = __esm({
          * ```ts
          * const betaManagedAgentsAgent =
          *   await client.beta.agents.create({
-         *     model: 'claude-opus-5-5',
+         *     model: {
+         *       id: 'claude-opus-5-5',
+         *       effort: 'high',
+         *       speed: 'standard',
+         *     },
          *     name: 'My First Agent',
          *   });
          * ```
@@ -9957,7 +7785,7 @@ function sessionLog({ client, sessionId }) {
   const logger3 = loggerFor(client);
   return (level, message, fields) => logger3[level](message, { component: "session-tool-runner", session_id: sessionId, ...fields });
 }
-var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_maxConcurrentCalls, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOptions, _SessionToolRunner_closeTools, _SessionRun_instances, _SessionRun_options, _SessionRun_log, _SessionRun_tools, _SessionRun_running, _SessionRun_countdown, _SessionRun_threadSignals, _SessionRun_stopping, _SessionRun_view, _SessionRun_connected, _SessionRun_reconnectDelayMs, _SessionRun_readAttempts, _SessionRun_handled, _SessionRun_held, _SessionRun_otelContext, _SessionRun_readConnection, _SessionRun_readStream, _SessionRun_reportIdle, _SessionRun_stop, _SessionRun_actOnView, _SessionRun_runCall, _SessionRun_execute, _SessionRun_callTool, _SessionRun_post, _SessionRun_yield, _SessionRun_requestOptions, _SessionView_instances, _SessionView_terminated, _SessionView_seenBefore, _SessionView_seenAt, _SessionView_calls, _SessionView_applyCall, _SessionView_applyResult, _SessionView_applySessionIdle, _SessionView_applyThreadStatus, _SessionView_applyThreadIdleOrTerminated, _SessionView_applyListed, _SessionView_callsAmong, _RunningCalls_limit, _RunningCalls_hooks, _RunningCalls_byThread, _ThreadSignals_byThread, _IdleCountdown_maxIdleMs, _IdleCountdown_activeAt, _IdleCountdown_endsAt, _IdleCountdown_timer, _IdleCountdown_connection, _ResultPoster_instances, _ResultPoster_options, _ResultPoster_beganAt, _ResultPoster_attempts, _ResultPoster_send, _ResultPoster_waitToRetry, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, TOOL_RETURN_TIMEOUT_MS, STOPPED_TOOL_TIMEOUT_MS, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DRAIN_TIMEOUT_MS, DEFAULT_MAX_IDLE_MS, SessionToolRunner, SessionRun, SessionView, TrackedCall, RunningCalls, ThreadSignals, IdleCountdown, ResultPoster;
+var _SessionToolRunner_instances, _SessionToolRunner_consumed, _SessionToolRunner_maxConcurrentCalls, _SessionToolRunner_controller, _SessionToolRunner_detachExternal, _SessionToolRunner_requestOptions, _SessionToolRunner_closeTools, _SessionRun_instances, _SessionRun_options, _SessionRun_log, _SessionRun_tools, _SessionRun_running, _SessionRun_countdown, _SessionRun_threadSignals, _SessionRun_stopping, _SessionRun_view, _SessionRun_connected, _SessionRun_reconnectDelayMs, _SessionRun_readAttempts, _SessionRun_handled, _SessionRun_held, _SessionRun_otelContext, _SessionRun_readConnection, _SessionRun_readStream, _SessionRun_reportIdle, _SessionRun_stop, _SessionRun_actOnView, _SessionRun_runCall, _SessionRun_execute, _SessionRun_callTool, _SessionRun_post, _SessionRun_yield, _SessionRun_requestOptions, _SessionView_instances, _SessionView_terminated, _SessionView_seenBefore, _SessionView_seenAt, _SessionView_calls, _SessionView_applyCall, _SessionView_applyResult, _SessionView_applySessionIdle, _SessionView_applyThreadStatus, _SessionView_applyThreadIdleOrTerminated, _SessionView_applyListed, _SessionView_callsAmong, _RunningCalls_limit, _RunningCalls_hooks, _RunningCalls_byThread, _ThreadSignals_byThread, _IdleCountdown_maxIdleMs, _IdleCountdown_activeAt, _IdleCountdown_endsAt, _IdleCountdown_timer, _IdleCountdown_connection, _ResultPoster_instances, _ResultPoster_options, _ResultPoster_beganAt, _ResultPoster_attempts, _ResultPoster_send, _ResultPoster_waitToRetry, STREAM_BACKOFF_START_MS, STREAM_BACKOFF_CAP_MS, TOOL_TIMEOUT_MS, TOOL_RETURN_TIMEOUT_MS, STOPPED_TOOL_TIMEOUT_MS, REQUEST_TIMEOUT_MS, REQUEST_TIMEOUT_CAP_MS, SEND_BACKOFF_START_MS, SEND_BACKOFF_CAP_MS, SEND_RETRY_WINDOW_MS, DRAIN_TIMEOUT_MS, HISTORY_EVENT_TYPES, DEFAULT_MAX_IDLE_MS, SessionToolRunner, SessionRun, SessionView, TrackedCall, RunningCalls, ThreadSignals, IdleCountdown, ResultPoster;
 var init_SessionToolRunner = __esm({
   "node_modules/@anthropic-ai/sdk/lib/tools/SessionToolRunner.mjs"() {
     init_tslib();
@@ -9986,6 +7814,22 @@ var init_SessionToolRunner = __esm({
     SEND_BACKOFF_CAP_MS = 3e4;
     SEND_RETRY_WINDOW_MS = 5 * 6e4;
     DRAIN_TIMEOUT_MS = 3e4;
+    HISTORY_EVENT_TYPES = [
+      "agent.tool_use",
+      "agent.custom_tool_use",
+      "agent.tool_result",
+      "user.tool_result",
+      "user.custom_tool_result",
+      "user.tool_confirmation",
+      "session.status_idle",
+      "session.status_running",
+      "session.status_rescheduled",
+      "session.status_terminated",
+      "session.thread_status_running",
+      "session.thread_status_rescheduled",
+      "session.thread_status_idle",
+      "session.thread_status_terminated"
+    ];
     DEFAULT_MAX_IDLE_MS = 6e4;
     SessionToolRunner = /* @__PURE__ */ (() => {
       class SessionToolRunner2 {
@@ -10117,7 +7961,7 @@ var init_SessionToolRunner = __esm({
           const readsBegan = performance.now();
           const session = checkJSON(await inTime(sessions.retrieve(sessionId, {}, options)));
           const view = __classPrivateFieldGet(this, _SessionRun_view, "f").withoutEvents();
-          let page = await inTime(sessions.events.list(sessionId, { limit: 1e3 }, options));
+          let page = await inTime(sessions.events.list(sessionId, { limit: 1e3, types: HISTORY_EVENT_TYPES }, options));
           while (page) {
             checkJSON(page["body"]);
             for (const ev of page.data)
@@ -10588,8 +8432,7 @@ var init_SessionToolRunner = __esm({
           if (!failure)
             return { result, posted: true };
           if (failure instanceof APIError && (failure.status === 400 || failure.status === 413)) {
-            const reason = failure.apiMessage ? `${failure.status} ${failure.apiMessage}` : failure.message;
-            const text = `The API refused the result of tool '${call.name}': ${reason}`;
+            const text = `The API refused the result of tool '${call.name}': ${failure.message}`;
             const errorResult = buildResultEvent(call, [{ type: "text", text }], true);
             if (!await __classPrivateFieldGet(this, _ResultPoster_instances, "m", _ResultPoster_send).call(this, errorResult))
               return { result: errorResult, posted: true };
@@ -12795,13 +10638,13 @@ function betaEditTool(ctx) {
       if (ro !== void 0) {
         throw new ToolError(`edit: ${file_path} is inside read-only directory ${ro}`);
       }
+      const { maxFileBytes: limit2 = DEFAULT_MAX_FILE_BYTES } = ctx;
       let data;
       try {
         const st = await fs4.stat(abs);
         if (!st.isFile()) {
           throw new ToolError(`edit: ${file_path} is not a regular file`);
         }
-        const { maxFileBytes: limit2 = DEFAULT_MAX_FILE_BYTES } = ctx;
         if (limit2 !== null && st.size > limit2) {
           throw new ToolError(`edit: ${file_path} is ${st.size} bytes, exceeds ${limit2}-byte limit. The edit tool loads the whole file and cannot modify a file this large.`);
         }
@@ -12814,6 +10657,12 @@ function betaEditTool(ctx) {
       const count2 = data.split(old_string).length - 1;
       if (count2 === 0)
         throw new ToolError(`edit: old_string not found in ${file_path}`);
+      if (replace_all && count2 > 1 && limit2 !== null) {
+        const size = Buffer.byteLength(data) + count2 * (Buffer.byteLength(new_string) - Buffer.byteLength(old_string));
+        if (size > limit2) {
+          throw new ToolError(`edit: ${count2} replacements would make ${file_path} ${size} bytes, exceeds ${limit2}-byte limit.`);
+        }
+      }
       let updated;
       if (replace_all) {
         updated = data.split(old_string).join(new_string);
@@ -15145,7 +12994,7 @@ var init_jsonl = __esm({
             }
             throw new AnthropicError(`Attempted to iterate over a response with no body`);
           }
-          return new JSONLDecoder2(ReadableStreamToAsyncIterable(response.body), controller, response);
+          return new JSONLDecoder2(iterBody(response.body), controller, response);
         }
       }
       return JSONLDecoder2;
@@ -17069,6 +14918,58 @@ var init_plugins = __esm({
   }
 });
 
+// node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/projects.mjs
+var Projects;
+var init_projects = __esm({
+  "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/projects.mjs"() {
+    init_resource();
+    init_pagination();
+    init_tracing();
+    Projects = class extends APIResource {
+      /**
+       * Get per-project activity for a given day, with cursor-based pagination.
+       *
+       * Returns activity metrics for each project in the new projects experience, sorted
+       * by project ID. Classic projects are reported by `/apps/chat/projects` instead.
+       * Use `group_by[]` to break projects out per member or per RBAC group, and
+       * `filter[]` to scope results; the parameter descriptions list the supported
+       * dimensions. Available to organizations on a Claude Enterprise plan that have
+       * these projects turned on; other organizations get a 404. Requires an API key
+       * with the `read:analytics` scope.
+       *
+       * @example
+       * ```ts
+       * // Automatically fetches more pages as needed.
+       * for await (const betaAnalyticsSessionProjectActivity of client.beta.organization.analytics.projects.list()) {
+       *   // ...
+       * }
+       * ```
+       */
+      list(query = {}, options) {
+        return this._client.getAPIList("/v1/organizations/analytics/projects", PageCursor, {
+          query,
+          ...options,
+          __qualifiers: { beta: "true" },
+          __span: startApiCallSpan(this._client, "anthropic.organization.analytics.projects.list", options, {
+            route: "/v1/organizations/analytics/projects",
+            queryParams: [
+              "date",
+              "ending_date",
+              "filter",
+              "group_by",
+              "limit",
+              "order",
+              "order_by",
+              "page",
+              "starting_date"
+            ]
+          })
+        });
+      }
+    };
+  }
+});
+
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/skills.mjs
 var Skills;
 var init_skills2 = __esm({
@@ -17514,13 +15415,13 @@ var init_users = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs
-var Projects;
-var init_projects = __esm({
+var Projects2;
+var init_projects2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/projects.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Projects = class extends APIResource {
+    Projects2 = class extends APIResource {
       /**
        * Get per-project activity for a given day, with cursor-based pagination.
        *
@@ -17568,16 +15469,16 @@ var Chat;
 var init_chat = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/analytics/apps/chat/chat.mjs"() {
     init_resource();
-    init_projects();
-    init_projects();
+    init_projects2();
+    init_projects2();
     Chat = /* @__PURE__ */ (() => {
       class Chat3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects(this._client);
+          this.projects = new Projects2(this._client);
         }
       }
-      Chat3.Projects = Projects;
+      Chat3.Projects = Projects2;
       return Chat3;
     })();
   }
@@ -17618,6 +15519,8 @@ var init_analytics = __esm({
     init_cost_report();
     init_plugins();
     init_plugins();
+    init_projects();
+    init_projects();
     init_skills2();
     init_skills2();
     init_summaries();
@@ -17641,6 +15544,7 @@ var init_analytics = __esm({
           this.summaries = new Summaries(this._client);
           this.users = new Users(this._client);
           this.apps = new Apps(this._client);
+          this.projects = new Projects(this._client);
           this.connectors = new Connectors(this._client);
           this.plugins = new Plugins(this._client);
           this.skills = new Skills(this._client);
@@ -17656,6 +15560,7 @@ var init_analytics = __esm({
       Analytics3.Summaries = Summaries;
       Analytics3.Users = Users;
       Analytics3.Apps = Apps;
+      Analytics3.Projects = Projects;
       Analytics3.Connectors = Connectors;
       Analytics3.Plugins = Plugins;
       Analytics3.Skills = Skills;
@@ -18265,7 +16170,7 @@ var init_invites = __esm({
        * ```ts
        * const betaOrganizationInvite =
        *   await client.beta.organization.invites.create({
-       *     email: 'user@emaildomain.com',
+       *     email: 'user@example.com',
        *     role: 'user',
        *   });
        * ```
@@ -19612,8 +17517,12 @@ var init_slack_channels = __esm({
        *   await client.beta.organization.claudeTag.slackChannels.create(
        *     {
        *       slack: {
-       *         channel_id: 'C0456EFGH',
        *         workspace_id: 'T0123ABCD',
+       *         channel_id: 'C0456EFGH',
+       *       },
+       *       settings: {
+       *         enabled: true,
+       *         instructions: 'Keep replies short.',
        *       },
        *     },
        *   );
@@ -19873,7 +17782,12 @@ var init_slack_workspaces = __esm({
        * const betaClaudeTagSlackWorkspace =
        *   await client.beta.organization.claudeTag.slackWorkspaces.update(
        *     'slws_01Hq8TzW5mKc2YbX7vNd4RfJ',
-       *     { settings: {} },
+       *     {
+       *       settings: {
+       *         enabled: true,
+       *         instructions: 'Keep replies short.',
+       *       },
+       *     },
        *   );
        * ```
        */
@@ -21853,21 +19767,21 @@ var init_data_controls = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs
-var Projects2;
-var init_projects2 = __esm({
+var Projects3;
+var init_projects3 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/projects/projects.mjs"() {
     init_resource();
     init_data_controls();
     init_data_controls();
-    Projects2 = /* @__PURE__ */ (() => {
-      class Projects4 extends APIResource {
+    Projects3 = /* @__PURE__ */ (() => {
+      class Projects5 extends APIResource {
         constructor() {
           super(...arguments);
           this.dataControls = new DataControls(this._client);
         }
       }
-      Projects4.DataControls = DataControls;
-      return Projects4;
+      Projects5.DataControls = DataControls;
+      return Projects5;
     })();
   }
 });
@@ -21877,16 +19791,16 @@ var Google;
 var init_google = __esm({
   "node_modules/@anthropic-ai/sdk/resources/beta/organization/providers/google/google.mjs"() {
     init_resource();
-    init_projects2();
-    init_projects2();
+    init_projects3();
+    init_projects3();
     Google = /* @__PURE__ */ (() => {
       class Google3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects2(this._client);
+          this.projects = new Projects3(this._client);
         }
       }
-      Google3.Projects = Projects2;
+      Google3.Projects = Projects3;
       return Google3;
     })();
   }
@@ -21950,8 +19864,7 @@ var init_members = __esm({
       }
       /**
        * Add a User to an RBAC Group. Membership of groups provisioned by an identity
-       * provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -21983,8 +19896,7 @@ var init_members = __esm({
       }
       /**
        * Remove a User from an RBAC Group. Membership of groups provisioned by an
-       * identity provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * identity provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -22094,8 +20006,7 @@ var init_rbac_groups2 = __esm({
         }
         /**
          * Update an RBAC Group's name. Groups provisioned by an identity provider (source
-         * type `"scim"`) cannot be modified via the API while an organization in the
-         * tenant uses SCIM provisioning.
+         * type `"scim"`) cannot be modified via the API.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -22147,8 +20058,7 @@ var init_rbac_groups2 = __esm({
         }
         /**
          * Delete an RBAC Group. Groups provisioned by an identity provider (source type
-         * `"scim"`) cannot be deleted via the API while an organization in the tenant uses
-         * SCIM provisioning.
+         * `"scim"`) cannot be deleted via the API while a directory is connected.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -25596,7 +23506,9 @@ var init_tunnels = __esm({
          *
          * @example
          * ```ts
-         * const betaTunnel = await client.beta.tunnels.create({});
+         * const betaTunnel = await client.beta.tunnels.create({
+         *   display_name: 'Internal MCP servers',
+         * });
          * ```
          */
         create(params, options) {
@@ -26840,13 +24752,13 @@ var init_ThreadState = __esm({
     init_stainless_helper_header();
     init_values();
     Turn = class {
-      constructor(fields, ownMessages, ownCreateOnly) {
+      constructor(fields, ownMessages, ownCreateOnly, threading) {
         this.fields = fields;
         this.ownMessages = ownMessages;
         this.ownCreateOnly = ownCreateOnly;
         this.deferredMessages = [];
         this.replacementHistory = null;
-        this.createOnly = createOnlyJSON(fields);
+        this.createOnly = threading ? createOnlyJSON(fields) : null;
       }
     };
     ThreadState = /* @__PURE__ */ (() => {
@@ -26998,7 +24910,7 @@ var init_ThreadState = __esm({
             ownCreateOnly.system = fields.system;
           if (fields.tools !== void 0)
             ownCreateOnly.tools = fields.tools;
-          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, ownMessages, ownCreateOnly), "f");
+          return __classPrivateFieldSet(this, _ThreadState_turn, new Turn({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }, ownMessages, ownCreateOnly, this.threading), "f");
         }
         /**
          * Mark `turn` finished, take back the messages its call staged if no reply to them started, and apply the history
@@ -27067,7 +24979,7 @@ var init_ThreadState = __esm({
           if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type === "create") {
             __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...turn.ownCreateOnly }, "f");
           }
-          if (this.threading) {
+          if (this.threading && turn.createOnly) {
             __classPrivateFieldSet(this, _ThreadState_anchor, {
               type: "continue",
               previousMessageId: message.id,
@@ -27112,6 +25024,8 @@ var init_ThreadState = __esm({
         }
         /** Throws if the thread refuses a turn with the overrides `fields`, as that turn would before it is sent. */
         checkNextTurn(fields) {
+          if (!this.threading)
+            return;
           __classPrivateFieldGet(this, _ThreadState_instances, "m", _ThreadState_checkCreateOnly).call(this, createOnlyJSON({ ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), ...definedEntries(fields) }));
         }
       }
@@ -27161,7 +25075,7 @@ var init_ThreadState = __esm({
           __classPrivateFieldSet(this, _ThreadState_fields, { ...__classPrivateFieldGet(this, _ThreadState_fields, "f"), container: { ...container, id: containerId } }, "f");
         }
       }, _ThreadState_checkCreateOnly = function _ThreadState_checkCreateOnly2(createOnly) {
-        if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type !== "continue")
+        if (__classPrivateFieldGet(this, _ThreadState_anchor, "f").type !== "continue" || !createOnly)
           return;
         const { createdWith } = __classPrivateFieldGet(this, _ThreadState_anchor, "f");
         const changed = CREATE_ONLY_FIELDS.filter((field) => createOnly[field] !== createdWith[field]);
@@ -28238,7 +26152,10 @@ var init_BetaMessageThread = __esm({
           const { params, options } = this._state.buildCreateArguments(turn, turnOptions, { stream: stream2 });
           const request = this._client.beta.messages.create({ ...params, stream: stream2 }, options);
           try {
-            return { request, props: await request._responseProps() };
+            const props = await request._responseProps();
+            if (!stream2)
+              await request;
+            return { request, props };
           } catch (error) {
             if (!this._state.recoversFrom(error))
               throw error;
@@ -28360,6 +26277,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
          * @throws {OrganizationOnHoldError}
+         * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
          * @throws {ToolNameConflictError}
@@ -29838,6 +27756,7 @@ Please migrate to a newer model. Visit https://docs.anthropic.com/en/docs/resour
          * @throws {CompactionSignatureInvalidError}
          * @throws {CompactionToolChangesMismatchError}
          * @throws {OrganizationOnHoldError}
+         * @throws {OrganizationURLFetchDisabledError}
          * @throws {RequestBodyEncodingInvalidError}
          * @throws {RequestBodyEncodingUnsupportedError}
          * @throws {ToolNameConflictError}
@@ -30252,7 +28171,7 @@ var init_invites2 = __esm({
          * ```ts
          * const organizationInvite =
          *   await client.organization.invites.create({
-         *     email: 'user@emaildomain.com',
+         *     email: 'user@example.com',
          *     role: 'user',
          *   });
          * ```
@@ -30850,13 +28769,13 @@ var init_users4 = __esm({
 });
 
 // node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs
-var Projects3;
-var init_projects3 = __esm({
+var Projects4;
+var init_projects4 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/projects.mjs"() {
     init_resource();
     init_pagination();
     init_tracing();
-    Projects3 = class extends APIResource {
+    Projects4 = class extends APIResource {
       /**
        * Get per-project activity for a given day, with cursor-based pagination.
        *
@@ -30903,16 +28822,16 @@ var Chat2;
 var init_chat2 = __esm({
   "node_modules/@anthropic-ai/sdk/resources/organization/analytics/apps/chat/chat.mjs"() {
     init_resource();
-    init_projects3();
-    init_projects3();
+    init_projects4();
+    init_projects4();
     Chat2 = /* @__PURE__ */ (() => {
       class Chat3 extends APIResource {
         constructor() {
           super(...arguments);
-          this.projects = new Projects3(this._client);
+          this.projects = new Projects4(this._client);
         }
       }
-      Chat3.Projects = Projects3;
+      Chat3.Projects = Projects4;
       return Chat3;
     })();
   }
@@ -31542,8 +29461,7 @@ var init_members3 = __esm({
       }
       /**
        * Add a User to an RBAC Group. Membership of groups provisioned by an identity
-       * provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -31574,8 +29492,7 @@ var init_members3 = __esm({
       }
       /**
        * Remove a User from an RBAC Group. Membership of groups provisioned by an
-       * identity provider (source type `"scim"`) cannot be modified via the API while an
-       * organization in the tenant uses SCIM provisioning.
+       * identity provider (source type `"scim"`) cannot be modified via the API.
        *
        * The RBAC Groups API is available to Claude Enterprise organizations only.
        *
@@ -31688,8 +29605,7 @@ var init_rbac_groups3 = __esm({
         }
         /**
          * Update an RBAC Group's name. Groups provisioned by an identity provider (source
-         * type `"scim"`) cannot be modified via the API while an organization in the
-         * tenant uses SCIM provisioning.
+         * type `"scim"`) cannot be modified via the API.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -31739,8 +29655,7 @@ var init_rbac_groups3 = __esm({
         }
         /**
          * Delete an RBAC Group. Groups provisioned by an identity provider (source type
-         * `"scim"`) cannot be deleted via the API while an organization in the tenant uses
-         * SCIM provisioning.
+         * `"scim"`) cannot be deleted via the API while a directory is connected.
          *
          * The RBAC Groups API is available to Claude Enterprise organizations only.
          *
@@ -33785,6 +31700,7 @@ var init_error_classes = __esm({
       ["400 organization_not_enrolled_in_beta", BetaOrganizationNotEnrolledInBetaError],
       ["400 organization_on_hold", OrganizationOnHoldError],
       ["400 organization_type_not_supported", OrganizationTypeNotSupportedError],
+      ["400 organization_url_fetch_disabled", OrganizationURLFetchDisabledError],
       ["400 parent_organization_required", ParentOrganizationRequiredError],
       ["400 provider_not_allowed", BetaProviderNotAllowedError],
       ["400 rbac_group_grants_owner_access", RBACGroupGrantsOwnerAccessError],
@@ -33885,6 +31801,9 @@ function requireSecureTokenEndpoint(baseURL) {
   try {
     u = new URL(baseURL);
   } catch (err) {
+    if (baseURL.includes("@")) {
+      throw new WorkloadIdentityError("Invalid token endpoint base URL (the URL is left out because it may hold a password)");
+    }
     throw new WorkloadIdentityError(`Invalid token endpoint base URL "${baseURL}": ${err}`);
   }
   if (u.protocol === "https:")
@@ -33892,6 +31811,9 @@ function requireSecureTokenEndpoint(baseURL) {
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1" || host === "::1")) {
     return;
+  }
+  if (baseURL.includes("@")) {
+    throw new WorkloadIdentityError("Refusing to send credential over non-https token endpoint (the URL is left out because it may hold a password)");
   }
   throw new WorkloadIdentityError(`Refusing to send credential over non-https token endpoint "${baseURL}"`);
 }
@@ -34409,6 +32331,9 @@ function oidcFederationProvider(config2) {
         body: JSON.stringify(body)
       });
     } catch (err) {
+      if (config2.baseURL.includes("@")) {
+        throw new WorkloadIdentityError("Failed to reach token endpoint (the URL and the reason are left out because the URL may hold a password)");
+      }
       throw new WorkloadIdentityError(`Failed to reach token endpoint ${url}: ${err}`);
     }
     const requestId = resp.headers.get("Request-Id");
@@ -34490,6 +32415,9 @@ function userOAuthProvider(config2) {
         body: JSON.stringify(body)
       });
     } catch (err) {
+      if (config2.baseURL.includes("@")) {
+        throw new WorkloadIdentityError("User OAuth refresh failed to reach token endpoint (the reason is left out because the URL may hold a password)");
+      }
       throw new WorkloadIdentityError(`User OAuth refresh failed to reach token endpoint: ${err}`);
     }
     const requestId = resp.headers.get("Request-Id");
@@ -35296,7 +33224,7 @@ var init_client = __esm({
           if (nulls.has("authorization")) {
             return;
           }
-          throw new Error('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set. Or for the "Authorization" header to be explicitly omitted');
+          throw new CredentialsError('Could not resolve authentication method. Expected one of apiKey, authToken, credentials, config, or profile to be set. Or for the "Authorization" header to be explicitly omitted');
         }
         _authFlags(opts) {
           let flags = this._requestAuthFlags.get(opts);
@@ -35352,14 +33280,14 @@ var init_client = __esm({
         getUserAgent() {
           return `Anthropic/JS ${VERSION}`;
         }
-        makeStatusError(status, error, message, headers) {
+        makeStatusError(status, error, message, headers, options) {
           const body = error ?? {};
           const errorCode = body.error?.details?.error_code;
           const errorClass = typeof errorCode === "string" ? ERROR_CODE_CLASSES.get(`${status} ${errorCode}`) : void 0;
           if (errorClass) {
-            return new errorClass(status, error, message, headers);
+            return new errorClass(status, error, message, headers, void 0, options);
           }
-          return APIError.generate(status, error, message, headers);
+          return APIError.generate(status, error, message, headers, options);
         }
         buildURL(path4, query, defaultBaseURL) {
           const baseURL = !__classPrivateFieldGet(this, _BaseAnthropic_instances, "m", _BaseAnthropic_baseURLOverridden).call(this) && defaultBaseURL || this.baseURL;
@@ -35476,8 +33404,15 @@ var init_client = __esm({
           if (!span) {
             return this.makeRequest(options, retriesRemaining, void 0);
           }
+          return this.insideCallSpan(span, options, () => this.makeRequest(options, retriesRemaining, void 0, span));
+        }
+        /**
+         * Runs `request`, which sends the API call made with `options`, inside `span`, its call span,
+         * and ends the span when `request` fails.
+         */
+        async insideCallSpan(span, options, request) {
           try {
-            return await context.with(trace.setSpan(context.active(), span), () => this.makeRequest(options, retriesRemaining, void 0, span));
+            return await context.with(trace.setSpan(context.active(), span), request);
           } catch (error) {
             const result = { status: "error", options, error };
             guardTracing(this, () => endApiCallSpan(span, result));
@@ -35501,7 +33436,8 @@ var init_client = __esm({
           const requestLogID = "log_" + (Math.random() * (1 << 24) | 0).toString(16).padStart(6, "0");
           const retryLogStr = retryOfRequestLogID === void 0 ? "" : `, retryOf: ${retryOfRequestLogID}`;
           if (span && this.openTelemetry.propagation) {
-            req.headers = guardTracing(this, () => injectTraceHeaders(span, req.headers)) ?? req.headers;
+            const { headers } = req;
+            req.headers = guardTracing(this, () => injectTraceHeaders(span, headers)) ?? headers;
           }
           const startTime = Date.now();
           if (options.signal?.aborted) {
@@ -35548,16 +33484,25 @@ var init_client = __esm({
               durationMs: headersTime - startTime,
               message: response.message
             });
+            const host = new URL(url).host;
             if (isTimeout) {
-              throw new APIConnectionTimeoutError();
+              const waited = controller.signal.aborted ? ` after ${timeout / 1e3}s` : "";
+              throw new APIConnectionTimeoutError({ message: `Request to ${host} timed out${waited}` });
             }
             if (hasMiddleware && !isFetchOriginError(response)) {
               throw response;
             }
-            throw new APIConnectionError({ cause: response });
+            throw new APIConnectionError({
+              message: `Connection to ${host} failed: ${describeFetchFailure(response)}`,
+              cause: response
+            });
           }
           const specialHeaders = [...response.headers.entries()].filter(([name]) => name === "request-id" || name === "anthropic-workspace-id").map(([name, value]) => ", " + name + ": " + JSON.stringify(value)).join("");
           const responseInfo = `[${requestLogID}${retryLogStr}${specialHeaders}] ${req.method} ${url} ${response.ok ? "succeeded" : "failed"} with status ${response.status} in ${headersTime - startTime}ms`;
+          const { origin, pathname } = new URL(response.url || url, url);
+          const errorOptions = {
+            request: { method: options.method, url: origin + pathname + new URL(url).search }
+          };
           if (!response.ok) {
             const shouldRetry = await this.shouldRetry(response, options);
             if (retriesRemaining && shouldRetry) {
@@ -35588,7 +33533,7 @@ var init_client = __esm({
               durationMs: Date.now() - startTime
             });
             releaseRequestSignal(controller);
-            const err = this.makeStatusError(response.status, errJSON, errMessage, response.headers);
+            const err = this.makeStatusError(response.status, errJSON, errMessage, response.headers, errorOptions);
             throw err;
           }
           loggerFor(this).info(responseInfo);
@@ -35599,8 +33544,28 @@ var init_client = __esm({
             headers: response.headers,
             durationMs: headersTime - startTime
           });
+          const retries = retriesRemaining;
+          let resend;
+          const resent = new Promise((resolve2) => resend = resolve2).then(() => {
+            loggerFor(this).info(`[${requestLogID}] connection failed while reading the response - retrying, ${retries} attempts remaining`);
+            const request = () => this.retryRequest(options, retries, retryOfRequestLogID ?? requestLogID, span);
+            return span ? this.insideCallSpan(span, options, request) : request();
+          });
+          const retry = retries && response.headers.get("x-should-retry") !== "false" ? () => {
+            resend();
+            return resent;
+          } : void 0;
           armAbandonmentBackstop(response.body ?? response, controller);
-          return { response, options, controller, requestLogID, retryOfRequestLogID, startTime };
+          return {
+            response,
+            options,
+            controller,
+            requestLogID,
+            retryOfRequestLogID,
+            startTime,
+            errorOptions,
+            retry
+          };
         }
         getAPIList(path4, Page2, opts) {
           return this.requestAPIList(Page2, opts && "then" in opts ? opts.then((opts2) => ({ method: "get", path: path4, ...opts2 })) : { method: "get", path: path4, ...opts });
@@ -35832,6 +33797,7 @@ var init_client = __esm({
       BaseAnthropic2.Anthropic = _a;
       BaseAnthropic2.DEFAULT_TIMEOUT = 6e5;
       BaseAnthropic2.AnthropicError = AnthropicError;
+      BaseAnthropic2.CredentialsError = CredentialsError;
       BaseAnthropic2.APIError = APIError;
       BaseAnthropic2.APIConnectionError = APIConnectionError;
       BaseAnthropic2.APIConnectionTimeoutError = APIConnectionTimeoutError;
@@ -35926,6 +33892,7 @@ var init_client = __esm({
       Anthropic2.CMEKKeyNetworkBlockedError = CMEKKeyNetworkBlockedError;
       Anthropic2.OrganizationOnHoldError = OrganizationOnHoldError;
       Anthropic2.OrganizationTypeNotSupportedError = OrganizationTypeNotSupportedError;
+      Anthropic2.OrganizationURLFetchDisabledError = OrganizationURLFetchDisabledError;
       Anthropic2.ParentOrganizationRequiredError = ParentOrganizationRequiredError;
       Anthropic2.RequestBodyEncodingInvalidError = RequestBodyEncodingInvalidError;
       Anthropic2.RequestBodyEncodingUnsupportedError = RequestBodyEncodingUnsupportedError;
