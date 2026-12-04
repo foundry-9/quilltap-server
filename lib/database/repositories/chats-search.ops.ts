@@ -16,6 +16,14 @@ import type { ChatOpsContext } from './chats-ops-context';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { ChatMessagesOps } from './chats-messages.ops';
 import { safeQuery } from './safe-query';
+import { createTextMatcher, EXACT_MATCH, type TextMatchOptions } from '@/lib/search-replace/text-matcher';
+import {
+  emptyMessageReplaceCounts,
+  planMessageReplacement,
+  MESSAGE_REPLACE_CLASSES,
+  type MessageReplaceClass,
+  type MessageReplaceCounts,
+} from '@/lib/search-replace/message-plan';
 
 /** Maximum allowed search query length to prevent excessive memory usage */
 export const MAX_SEARCH_QUERY_LENGTH = 1000;
@@ -115,6 +123,14 @@ function buildLikeSearchSql(chatIdList: string): string {
   `);
 }
 
+/** How a replace over a chat's messages matches, and which classes of row it rewrites. */
+export interface MessageReplaceOptions {
+  /** Defaults to an exact, case-sensitive substring match. */
+  match?: TextMatchOptions;
+  /** Defaults to both classes: what was spoken, and the staff's lines. */
+  classes?: readonly MessageReplaceClass[];
+}
+
 export class ChatSearchReplaceOps {
   constructor(
     private readonly ctx: ChatOpsContext,
@@ -122,12 +138,18 @@ export class ChatSearchReplaceOps {
   ) {}
 
   /**
-   * Count messages containing specific text in a chat
+   * Count the messages in a chat that a replace would rewrite. Which rows
+   * count is `planMessageReplacement`'s rule, the same one
+   * {@link replaceInMessages} writes by.
    * @param chatId The chat ID
    * @param searchText Text to search for
    * @returns Number of messages containing the text
    */
-  async countMessagesWithText(chatId: string, searchText: string): Promise<number> {
+  async countMessagesWithText(
+    chatId: string,
+    searchText: string,
+    options: MessageReplaceOptions = {}
+  ): Promise<number> {
     return safeQuery(async () => {
       if (searchText.length > MAX_SEARCH_QUERY_LENGTH) {
         logger.warn('Search text exceeds maximum length', {
@@ -137,16 +159,43 @@ export class ChatSearchReplaceOps {
         });
         return 0;
       }
+      const matcher = createTextMatcher(searchText, '', options.match ?? EXACT_MATCH);
+      const classes = options.classes ?? MESSAGE_REPLACE_CLASSES;
       const messages = await this.messagesOps.getMessages(chatId);
       let count = 0;
 
       for (const msg of messages) {
-        if (msg.type === 'message' && msg.content.includes(searchText)) {
-          count++;
-        }
+        if (planMessageReplacement(msg, matcher, classes)) count++;
       }
       return count;
     }, 'Failed to count messages with text', { chatId }, 0);
+  }
+
+  /**
+   * The chats that hold `likeText` in a message's text, as a case-folding
+   * substring scan: the candidates a replace across every chat needs to look
+   * at, so it does not read every conversation in the instance. The scan
+   * folds ASCII letter case only, so hand it a matcher's `prefilterText`,
+   * never a raw search term.
+   *
+   * Rethrows: a failed scan must not look like "no chat holds the term",
+   * which would end a replace having silently skipped every message.
+   */
+  async findChatIdsWithMessageText(likeText: string): Promise<string[]> {
+    return safeQuery(async () => {
+      const pattern = `%${escapeLikeLiteral(likeText)}%`;
+      const rows = await rawQuery<Array<{ chatId: string }>>(
+        `SELECT DISTINCT mm."chatId" AS chatId
+           FROM "chat_messages" mm
+          WHERE mm."type" = 'message'
+            AND mm."role" IN ('USER','ASSISTANT')
+            AND (qt_text(mm."content") LIKE ? ESCAPE '\\'
+                 OR qt_text(mm."opaqueContent") LIKE ? ESCAPE '\\')`,
+        [pattern, pattern]
+      );
+      logger.debug('Found chats holding message text', { chats: rows.length });
+      return rows.map(row => row.chatId);
+    }, 'Failed to find chats holding message text');
   }
 
   /**
@@ -225,38 +274,47 @@ export class ChatSearchReplaceOps {
   }
 
   /**
-   * Replace text in all messages of a chat
+   * Replace text in a chat's messages.
+   *
+   * Which rows are rewritten, and how, is `planMessageReplacement`'s rule
+   * (`lib/search-replace/message-plan.ts`): messages spoken as USER or
+   * ASSISTANT, with a staff line's `opaqueContent` twin rewritten beside its
+   * `content`. TOOL rows hold JSON records and are never touched.
+   *
    * @param chatId The chat ID
    * @param searchText Text to find
    * @param replaceText Text to replace with
-   * @returns Number of messages updated
+   * @returns Per class, the messages updated and the occurrences replaced
    */
   async replaceInMessages(
     chatId: string,
     searchText: string,
-    replaceText: string
-  ): Promise<number> {
+    replaceText: string,
+    options: MessageReplaceOptions = {}
+  ): Promise<MessageReplaceCounts> {
     return safeQuery(async () => {
+      const matcher = createTextMatcher(searchText, replaceText, options.match ?? EXACT_MATCH);
+      const classes = options.classes ?? MESSAGE_REPLACE_CLASSES;
       const messages = await this.messagesOps.getMessages(chatId);
+      const counts = emptyMessageReplaceCounts();
       let updatedCount = 0;
 
       const messagesCollection = await this.ctx.getMessagesCollection();
       for (const msg of messages) {
-        if (msg.type === 'message' && msg.content.includes(searchText)) {
-          const newContent = msg.content.split(searchText).join(replaceText);
-          if (newContent !== msg.content) {
-            ChatEventSchema.parse({ ...msg, content: newContent });
-            await messagesCollection.updateOne(
-              { id: msg.id } as QueryFilter,
-              { $set: { content: newContent } }
-            );
-            updatedCount++;
-          }
-        }
+        const plan = planMessageReplacement(msg, matcher, classes);
+        if (!plan) continue;
+        ChatEventSchema.parse({ ...msg, ...plan.patch });
+        await messagesCollection.updateOne(
+          { id: msg.id } as QueryFilter,
+          { $set: plan.patch }
+        );
+        counts[plan.class].messages++;
+        counts[plan.class].occurrences += plan.occurrences;
+        updatedCount++;
       }
 
       if (updatedCount === 0) {
-        return 0;
+        return counts;
       }
 
       // Note: We intentionally don't update chat.updatedAt here since message edits
@@ -268,8 +326,8 @@ export class ChatSearchReplaceOps {
       // is displaying had its text rewritten underneath it.
       await this.messagesOps.announceTranscriptChange(chatId);
 
-      logger.info('Replaced text in messages', { chatId, updatedCount });
-      return updatedCount;
+      logger.info('Replaced text in messages', { chatId, updatedCount, counts });
+      return counts;
     }, 'Failed to replace text in messages', { chatId });
   }
 }

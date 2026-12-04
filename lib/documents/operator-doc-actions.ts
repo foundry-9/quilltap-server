@@ -104,6 +104,31 @@ export async function resolveOperatorDocPath(
   });
 }
 
+/**
+ * {@link resolveOperatorDocPath} for a caller that already holds the store: a
+ * sweep over every document in it (the Library's Search & Replace). The
+ * operator override gathers every enabled store on each call and looks each
+ * one up, which is a query per store per document; handing the resolver the
+ * one store as its whole pool resolves the same path with a single lookup.
+ * No character is named, so the path is resolved as the operator's and
+ * nothing a character may not see is hidden.
+ */
+export async function resolveOperatorDocPathInStore(
+  mountPointId: string,
+  filePath: string,
+): Promise<ResolvedPath> {
+  return resolveDocEditPath('document_store', filePath, {
+    mountPoint: mountPointId,
+    mountPool: {
+      characterMountPointId: null,
+      participantMountPointIds: [],
+      groupMountPointIds: [],
+      projectMountPointIds: [mountPointId],
+      globalMountPointId: null,
+    },
+  });
+}
+
 /** Classify a resolved target for qtap:// link gating: document, image, or other. */
 export async function classifyResolvedTarget(
   repos: RepositoryContainer,

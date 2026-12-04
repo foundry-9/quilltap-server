@@ -67,7 +67,7 @@ The code is built on chokepoints: for most decisions there is one function allow
 | Documents, stores, what a character can reach | [document-stores.md](docs/developer/rules/document-stores.md) |
 | Wardrobe, Inventory, Atlas, scenarios | [item-families.md](docs/developer/rules/item-families.md) |
 | API routes, request origin, served bytes, paths, server-side fetches | [api-and-security.md](docs/developer/rules/api-and-security.md) · [API.md](docs/developer/API.md) |
-| Schema, migrations, background jobs, realtime, search, import / export | [data-and-jobs.md](docs/developer/rules/data-and-jobs.md) · [DDL.md](docs/developer/DDL.md) · [BACKGROUND_JOBS_CHILD.md](docs/developer/BACKGROUND_JOBS_CHILD.md) |
+| Schema, migrations, background jobs, realtime, search, search and replace, import / export | [data-and-jobs.md](docs/developer/rules/data-and-jobs.md) · [DDL.md](docs/developer/DDL.md) · [BACKGROUND_JOBS_CHILD.md](docs/developer/BACKGROUND_JOBS_CHILD.md) |
 | Client data fetching, modals, settings cards, accessibility | [frontend.md](docs/developer/rules/frontend.md) |
 | Themes, CSS classes, CSS variables, `app/styles/` | [themes.md](docs/developer/rules/themes.md) |
 | Dependencies, native modules, builds, Next.js conventions | [platform.md](docs/developer/rules/platform.md) |

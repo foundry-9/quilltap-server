@@ -14,6 +14,9 @@ jest.mock('@/lib/logger', () => ({
 }));
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/memory/admission', () => ({ updateMemory: jest.fn() }));
+// The message half of the service (which also queues the archive render) is
+// not under test here.
+jest.mock('@/lib/search-replace/replace-chat-messages', () => ({ replaceInChatMessages: jest.fn() }));
 
 const mockEdit = updateMemory as jest.Mock;
 const mockRepos = getRepositories as jest.Mock;

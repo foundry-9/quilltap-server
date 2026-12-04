@@ -1,0 +1,117 @@
+/** The Library's global Search & Replace page: stale previews, the checked classes, the ledger. */
+import React from 'react'
+import { screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { renderWithQuery } from '../../../helpers/renderWithQuery'
+import { SearchReplaceView } from '@/app/search-replace/SearchReplaceView'
+import { REPLACE_TARGET_IDS } from '@/lib/search-replace/targets'
+import type { GlobalReplacePreview, GlobalReplaceResult } from '@/lib/search-replace/types'
+
+const mockConfirm = jest.fn()
+jest.mock('@/lib/alert', () => ({
+  showConfirmation: (...args: unknown[]) => mockConfirm(...args),
+}))
+jest.mock('@/components/providers/theme-provider', () => ({
+  useSubsystemBackgroundStyle: () => undefined,
+}))
+
+const preview: GlobalReplacePreview = {
+  targets: [
+    {
+      id: 'messages',
+      records: 12,
+      occurrences: 31,
+      samples: [{ location: 'Chat: The Long Night', excerpt: { before: 'met ', match: 'Bob', after: ' at dusk' } }],
+      notes: [],
+    },
+    { id: 'memories', records: 0, occurrences: 0, samples: [], notes: [] },
+    { id: 'documents', records: 3, occurrences: 4, samples: [], notes: [] },
+  ],
+  totalRecords: 15,
+  totalOccurrences: 35,
+}
+
+const result: GlobalReplaceResult = {
+  targets: [
+    {
+      id: 'messages',
+      recordsChanged: 12,
+      occurrences: 31,
+      reembedded: 0,
+      reembedQueued: 5,
+      errors: ['Chat 7 was locked'],
+      errorCount: 1,
+      notes: [],
+    },
+  ],
+  totalRecordsChanged: 12,
+  totalOccurrences: 31,
+  totalErrors: 1,
+  durationMs: 1500,
+}
+
+function installFetch() {
+  const calls: { url: string; body?: Record<string, unknown> }[] = []
+  ;(global.fetch as jest.Mock).mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.includes('global-progress')) return { ok: false, status: 404, body: null }
+    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    const payload = url.includes('global-preview') ? preview : result
+    return { ok: true, status: 200, statusText: 'OK', json: async () => payload }
+  })
+  return calls
+}
+
+async function search() {
+  fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Bob' } })
+  fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'Robert' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  await screen.findByText('12 messages · 31 occurrences', undefined, { timeout: 4000 })
+}
+
+describe('SearchReplaceView', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockConfirm.mockResolvedValue(true)
+  })
+
+  it('drops the preview and disables Replace… when the Find text changes', async () => {
+    installFetch()
+    renderWithQuery(<SearchReplaceView />)
+    await search()
+    expect(screen.getByRole('button', { name: 'Replace…' })).toBeEnabled()
+
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Bobby' } })
+
+    expect(screen.queryByText('12 messages · 31 occurrences')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Replace…' })).toBeDisabled()
+  })
+
+  it('sends only the checked classes that have matches', async () => {
+    const calls = installFetch()
+    renderWithQuery(<SearchReplaceView />)
+    await search()
+
+    // Documents has matches but is switched off; memories is on but empty.
+    fireEvent.click(screen.getByLabelText('Documents'))
+    fireEvent.click(screen.getByRole('button', { name: 'Replace…' }))
+
+    await waitFor(() => expect(calls.some((c) => c.url.includes('global-execute'))).toBe(true), { timeout: 4000 })
+    const execute = calls.find((c) => c.url.includes('global-execute'))!
+    expect(execute.body?.targets).toEqual(['messages'])
+    expect(typeof execute.body?.progressId).toBe('string')
+    expect(calls.find((c) => c.url.includes('global-preview'))?.body?.targets).toEqual([...REPLACE_TARGET_IDS])
+  })
+
+  it('shows a class’s counts and errors in the ledger', async () => {
+    installFetch()
+    renderWithQuery(<SearchReplaceView />)
+    await search()
+    fireEvent.click(screen.getByRole('button', { name: 'Replace…' }))
+
+    const ledger = await screen.findByRole('region', { name: 'The Ledger' }, { timeout: 4000 })
+    expect(within(ledger).getByText('12 messages changed · 31 occurrences')).toBeInTheDocument()
+    expect(within(ledger).getByText('5 queued for re-embedding')).toBeInTheDocument()
+    expect(within(ledger).getByText('1 error')).toBeInTheDocument()
+    fireEvent.click(within(ledger).getByRole('button', { name: 'Show errors' }))
+    expect(within(ledger).getByText('Chat 7 was locked')).toBeVisible()
+  })
+})

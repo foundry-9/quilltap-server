@@ -52,7 +52,7 @@ const PARENT_ONLY_METHODS: Record<string, string> = {
   'characters.provisionOfficialStore': "restore and the repository's own create, both in the parent",
   'projects.provisionOfficialStore': "restore and the repository's own create, both in the parent",
   'groups.provisionOfficialStore': "restore and the repository's own create, both in the parent",
-  'chats.replaceInMessages': 'the search-and-replace route only; returns the count it reports',
+  'chats.replaceInMessages': 'the search-and-replace services only (through replaceInChatMessages); returns the counts they report',
   'embeddingProfiles.unsetAllDefaults': 'the embedding-profile routes only',
   'imageProfiles.unsetAllDefaults': 'the image-profile routes only',
   'promptTemplates.seedSamplePrompts': 'start-up seeding',

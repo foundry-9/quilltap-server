@@ -1,0 +1,117 @@
+/**
+ * Search & Replace over chat messages: what was spoken, and the staff's lines.
+ *
+ * One pass over each chat answers for both classes. Which rows count and what
+ * they become is `planMessageReplacement`; the write is
+ * `replaceInChatMessages`, which also queues the archive render that brings a
+ * changed chat's chunks and embeddings up to date.
+ *
+ * @module search-replace/global/messages
+ */
+
+import { getRepositories } from '@/lib/repositories/factory';
+import { logger } from '@/lib/logger';
+import type { ChatMetadata } from '@/lib/schemas/types';
+import { planMessageReplacement, type MessageReplaceClass } from '../message-plan';
+import { replaceInChatMessages } from '../replace-chat-messages';
+import type { ReplaceTargetId } from '../targets';
+import type { TargetOutcome, TargetPreview } from '../types';
+import { chatLabel, listReplaceableChats } from './chats';
+import {
+  errorText,
+  OutcomeTally,
+  PreviewTally,
+  type ProgressReporter,
+  type ReplaceRun,
+  type ReplaceTargetHandler,
+} from './handler';
+
+const log = logger.child({ module: 'search-replace:global:messages' });
+
+type MessageTargetId = 'messages' | 'staff-messages';
+
+const IDS = ['messages', 'staff-messages'] as const satisfies readonly MessageTargetId[];
+
+const CLASS_OF: Record<MessageTargetId, MessageReplaceClass> = {
+  messages: 'spoken',
+  'staff-messages': 'staff',
+};
+
+const TARGET_OF: Record<MessageReplaceClass, MessageTargetId> = {
+  spoken: 'messages',
+  staff: 'staff-messages',
+};
+
+function wantedIds(wanted: ReadonlySet<ReplaceTargetId>): MessageTargetId[] {
+  return IDS.filter((id) => wanted.has(id));
+}
+
+/**
+ * The chats worth reading: those the index says hold the term, when the
+ * matcher has text a case-folding scan can narrow by; every chat otherwise.
+ */
+async function candidateChats(run: ReplaceRun): Promise<ChatMetadata[]> {
+  const chats = await listReplaceableChats(run.userId);
+  const prefilter = run.matcher.prefilterText;
+  if (prefilter === null) {
+    log.debug('No prefilter for this term; reading every chat', { chats: chats.length });
+    return chats;
+  }
+  const holding = new Set(await getRepositories().chats.findChatIdsWithMessageText(prefilter));
+  const candidates = chats.filter((chat) => holding.has(chat.id));
+  log.debug('Narrowed the chats to read', { chats: chats.length, candidates: candidates.length });
+  return candidates;
+}
+
+export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
+  ids: IDS,
+
+  async scan(run, wanted): Promise<TargetPreview[]> {
+    const ids = wantedIds(wanted);
+    const classes = ids.map((id) => CLASS_OF[id]);
+    const tallies = new Map(ids.map((id) => [id, new PreviewTally(id)]));
+    const repos = getRepositories();
+
+    for (const chat of await candidateChats(run)) {
+      const location = chatLabel(chat);
+      for (const event of await repos.chats.getMessages(chat.id)) {
+        const plan = planMessageReplacement(event, run.matcher, classes, 1);
+        if (!plan) continue;
+        const tally = tallies.get(TARGET_OF[plan.class]);
+        if (!tally) continue;
+        tally.add(
+          plan.occurrences,
+          tally.samplesWanted > 0 ? plan.excerpts.map((excerpt) => ({ location, excerpt })) : [],
+        );
+      }
+    }
+    return ids.map((id) => tallies.get(id)!.done());
+  },
+
+  async apply(run, wanted, report: ProgressReporter): Promise<TargetOutcome[]> {
+    const ids = wantedIds(wanted);
+    const classes = ids.map((id) => CLASS_OF[id]);
+    const tallies = new Map(ids.map((id) => [id, new OutcomeTally(id)]));
+    const chats = await candidateChats(run);
+
+    for (let i = 0; i < chats.length; i++) {
+      const chat = chats[i];
+      try {
+        const outcome = await replaceInChatMessages(chat.id, run.matcher, run.userId, classes);
+        for (const id of ids) {
+          const counts = outcome.counts[CLASS_OF[id]];
+          if (counts.messages === 0) continue;
+          tallies.get(id)!.changedMany(counts.messages, counts.occurrences, {
+            queued: outcome.renderQueued ? 1 : 0,
+          });
+        }
+      } catch (error) {
+        const message = `${chatLabel(chat)}: ${errorText(error)}`;
+        log.error('Could not replace text in a chat\'s messages', { chatId: chat.id, error: errorText(error) });
+        for (const id of ids) tallies.get(id)!.fail(message);
+      }
+      report(ids[0], i + 1, chats.length);
+    }
+    return ids.map((id) => tallies.get(id)!.done());
+  },
+};

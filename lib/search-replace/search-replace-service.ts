@@ -8,6 +8,9 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { updateMemory, type MemoryEditPatch } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
+import { createTextMatcher } from './text-matcher';
+import { planMemoryRewrite } from './memory-plan';
+import { replaceInChatMessages } from './replace-chat-messages';
 import type { ChatMetadata, Memory } from '@/lib/schemas/types';
 import type {
   SearchReplaceScope,
@@ -19,8 +22,8 @@ import type {
 /**
  * The fields of one memory a search and replace would rewrite: content,
  * summary and keywords. Null when the search text appears in none of them.
- * Pure, so the replacement is computed from the row as read and the write can
- * go through `updateMemory` with the old row as its baseline (bug 233).
+ * An exact, case-sensitive match; the plan itself is `planMemoryRewrite`,
+ * shared with the Library's global tool.
  */
 export function planMemoryReplacement(
   memory: Pick<Memory, 'content' | 'summary' | 'keywords'>,
@@ -28,16 +31,7 @@ export function planMemoryReplacement(
   replaceText: string
 ): MemoryEditPatch | null {
   if (!searchText) return null;
-  const replace = (text: string) => text.split(searchText).join(replaceText);
-  const patch: MemoryEditPatch = {};
-
-  if (memory.content.includes(searchText)) patch.content = replace(memory.content);
-  if (memory.summary.includes(searchText)) patch.summary = replace(memory.summary);
-  if (memory.keywords?.some((keyword) => keyword.includes(searchText))) {
-    patch.keywords = memory.keywords.map((keyword) => replace(keyword));
-  }
-
-  return Object.keys(patch).length > 0 ? patch : null;
+  return planMemoryRewrite(memory, createTextMatcher(searchText, replaceText))?.patch ?? null;
 }
 
 /**
@@ -172,6 +166,7 @@ export async function executeSearchReplace(
   });
 
   const repos = getRepositories();
+  const matcher = createTextMatcher(request.searchText, request.replaceText);
   let messagesUpdated = 0;
   let memoriesUpdated = 0;
   let chatsAffected = 0;
@@ -186,11 +181,9 @@ export async function executeSearchReplace(
         onProgress?.('Updating messages', i + 1, chatIds.length);
 
         try {
-          const updated = await repos.chats.replaceInMessages(
-            chatId,
-            request.searchText,
-            request.replaceText
-          );
+          // The shared door: rewrites the rows and queues the archive render
+          // that brings the chat's chunks and embeddings up to date.
+          const { messagesUpdated: updated } = await replaceInChatMessages(chatId, matcher, userId);
           if (updated > 0) {
             messagesUpdated += updated;
             chatsAffected++;

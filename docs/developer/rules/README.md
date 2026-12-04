@@ -98,7 +98,7 @@ Read before adding or changing an API route, a WebSocket handler, anything that 
 
 ## [Data, background jobs and migrations](data-and-jobs.md)
 
-Read before changing a schema, writing a migration, adding or changing a background job, writing raw SQL against chat messages, publishing a realtime hint, or touching import, restore, backup or export.
+Read before changing a schema, writing a migration, adding or changing a background job, writing raw SQL against chat messages, publishing a realtime hint, rewriting text in bulk (search and replace), or touching import, restore, backup or export.
 
 - Background jobs
 - Repositories
@@ -107,6 +107,7 @@ Read before changing a schema, writing a migration, adding or changing a backgro
 - Data and schema changes
 - Writing migrations
 - Message search and compressed text columns
+- Search and replace: `createTextMatcher`, the class handlers
 - Import and restore
 - Export exclusions
 

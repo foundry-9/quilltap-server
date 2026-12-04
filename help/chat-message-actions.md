@@ -164,6 +164,10 @@ These are buttons in the chat sidebar, on the right of the Salon. Open the **Org
 
 Use it to fix a repeated misspelling or change a name across the chat. When memories are included, Quilltap re-reads each changed memory so it is recalled with the new wording. If the embedding provider is unavailable at that moment, that memory is left unchanged and named in the list of errors.
 
+The match is exact and case-sensitive. It covers messages from you and your characters and the system messages in the chat. Records of tool calls are not changed. After messages change, Quilltap rebuilds the chat's searchable archive in the background so that searches by meaning use the new wording.
+
+To change a term in every chat, and in memories, characters and documents too, use the Library's tool instead. See [Search & Replace](search-and-replace.md).
+
 ### Bulk Replace (bulk re-attribution)
 
 1. Open the **Edit Content** drawer and click **Bulk Replace**. The **Bulk Character Replace** window opens.

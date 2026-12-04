@@ -72,7 +72,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
   {
     id: 'memory-search',
     label: 'Commonplace Book',
-    documents: ['embedding-profiles', 'memory-maintenance', 'search'],
+    documents: ['embedding-profiles', 'memory-maintenance', 'search', 'search-and-replace'],
   },
   {
     id: 'ai-providers',
@@ -160,6 +160,7 @@ export const URL_CATEGORY_MAP: readonly { pattern: string; categoryId: string }[
   { pattern: '/salon', categoryId: 'chats' },
   { pattern: '/aurora', categoryId: 'characters' },
   { pattern: '/files', categoryId: 'files' },
+  { pattern: '/search-replace', categoryId: 'memory-search' },
   { pattern: '/setup', categoryId: 'getting-started' },
   { pattern: '/', categoryId: 'getting-started' },
 ];

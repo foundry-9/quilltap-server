@@ -4,6 +4,19 @@
 
 ### 4.16-dev
 
+#### Search & Replace across the whole instance
+
+- **New tool: Library → Search & Replace** (`/search-replace`, a workspace tab). It replaces a word or phrase in every class of record at once. A search first shows, per class, how many records and occurrences would change, with sample lines. Each class can be switched off, and the replace runs only on the classes left on.
+- **Classes:** messages, staff announcements, conversation titles, running summaries, memories, characters, groups, projects, documents in every enabled store, scenarios, letters, and Atlas, Wardrobe, Inventory and Disguises files. Archived characters, disabled stores, tool-call records, file and store names, custom tool definitions, theme drafts and LLM logs are not touched.
+- **Re-embedding is automatic and each class says how.** A memory is embedded again before it is saved (through `updateMemory`), and is left unchanged if the embedding fails; after five failures in a row the memories class stops and reports how many it did not attempt. A document's write re-chunks it and queues its embedding. A chat whose messages changed gets a conversation render queued in the backfill lane, which re-embeds only the chunks whose text changed.
+- **Options:** **Match case** and **Whole words only**, both on by default. The search text is literal, and so is the replacement.
+- **Structured files are rewritten by value.** In Markdown front matter and in JSON and JSON-lines files, string values change and keys do not, the result always parses, and a value that is a UUID is left alone. A JSON file that holds the term but does not parse is skipped and reported.
+- **API:** `POST /api/v1/search-replace?action=global-preview`, `POST …?action=global-execute` (one run at a time; a second is a 409) and `GET …?action=global-progress&id=` (SSE). A replace runs in the request and cannot be undone.
+- **The per-chat and per-character Search & Replace wizard now shares the same code.** After it changes messages it queues the conversation render, which it did not do before, so the searchable archive no longer keeps the old wording until the chat's next turn. It rewrites a staff message's persona-free copy along with the message, and it no longer rewrites tool-call records, whose content is JSON.
+- **A character's Rename / Replace** plans and writes the character's own fields through the same shared code. Its replacement text is now literal: `$&` and `$1` in a new name are written as typed.
+- New: `lib/search-replace/` (`text-matcher.ts`, `structured-text.ts`, `targets.ts`, `message-plan.ts`, `memory-plan.ts`, `character-plan.ts`, `replace-chat-messages.ts`, `global/`), `rewriteContextSummary` (`lib/chat/context-summary.ts`), `ChatsRepository.findChatIdsWithMessageText`, `resolveOperatorDocPathInStore`. `ChatsRepository.replaceInMessages` now takes match options and returns counts per class.
+- Rules: `docs/developer/rules/data-and-jobs.md` (Search and replace). Help: `search-and-replace.md` (new), `navigation.md`, `chat-message-actions.md`, `character-editing.md`.
+
 #### Character tools: three removed, one renamed, one merged
 
 - **Removed `delete_annotation`, `discard_mail` and `doc_close_document`.** A character can still revise its annotation with `upsert_annotation`. Deleting a letter and closing a document pane are left to the operator. Suparṇā's mail notices and `list_mail` no longer offer a discard call.

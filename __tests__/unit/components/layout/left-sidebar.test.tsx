@@ -131,7 +131,7 @@ describe('LeftSidebar', () => {
     expect(railButton('library')).toHaveAttribute('aria-expanded', 'true')
     const menu = screen.getByRole('menu', { name: 'Library' })
     expect(within(menu).getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
-      'Projects', 'Files', 'The Scriptorium', 'My Photos', 'Open Document…',
+      'Projects', 'Files', 'The Scriptorium', 'My Photos', 'Open Document…', 'Search & Replace',
     ])
     expect(within(menu).getByRole('menuitem', { name: 'Files' })).toHaveAttribute('href', '/files')
 

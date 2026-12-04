@@ -25,6 +25,7 @@ import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
 import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
 
 /**
  * Rolling-window summarization cadence.
@@ -764,6 +765,64 @@ export async function invalidateContextSummaryIfMessageCovered(
       error instanceof Error ? error : new Error(String(error)))
     return false
   }
+}
+
+/**
+ * Rewrite the words of a chat's running summary without re-folding it: search
+ * and replace renaming a thing the summary mentions. The summary still covers
+ * the same turns, so the fold anchors and the generation stay as they are;
+ * only the text changes, on the chat row and in the copy kept in every
+ * participant's vault (`Conversation Summaries/`), which is re-chunked and
+ * queued for embedding by its own write.
+ *
+ * `rewrite` returns the new text; returning the text it was given means
+ * "nothing to change". A summary that is only the scenario the chat was
+ * created with (the pre-4.1 shape, `isScenarioSeededSummary`) is left alone:
+ * every reader treats it as no summary at all, and rewriting it would make it
+ * look like a real one.
+ *
+ * The Librarian's whisper that carries the summary into the transcript is a
+ * chat message and is rewritten with the staff's other lines, not here.
+ *
+ * @returns true when the summary was rewritten
+ */
+export async function rewriteContextSummary(
+  chatId: string,
+  rewrite: (summary: string) => string,
+): Promise<boolean> {
+  const repos = getRepositories()
+  const chat = await repos.chats.findById(chatId)
+  if (!chat || !chat.contextSummary || isScenarioSeededSummary(chat)) return false
+
+  const newSummary = rewrite(chat.contextSummary)
+  if (newSummary === chat.contextSummary) return false
+
+  await repos.chats.update(chatId, { contextSummary: newSummary })
+  logger.debug('[Context Summary] Rewrote the running summary in place', {
+    chatId,
+    lengthBefore: chat.contextSummary.length,
+    lengthAfter: newSummary.length,
+  })
+
+  // Mirror the rewritten text into the participants' vaults, as a fold does.
+  // Best-effort: the chat row is the summary of record.
+  try {
+    const stats = computeConversationStats(await repos.chats.getMessages(chatId))
+    await writeConversationSummaryToVaults({
+      chatId,
+      chatTitle: chat.title,
+      summary: newSummary,
+      summaryGeneration: chat.compactionGeneration ?? 0,
+      participantCharacterIds: Array.from(new Set(chat.participants.map(p => p.characterId))),
+      messageCount: stats.messageCount,
+      firstMessageAt: stats.firstMessageAt,
+      lastMessageAt: stats.lastMessageAt,
+      updatedAt: new Date().toISOString(),
+    })
+  } catch (e) {
+    logger.error('[Context Summary] Failed to mirror a rewritten summary into character vaults:', { chatId }, e instanceof Error ? e : new Error(String(e)))
+  }
+  return true
 }
 
 /**

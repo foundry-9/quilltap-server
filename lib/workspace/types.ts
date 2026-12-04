@@ -45,6 +45,7 @@ export type TabKind =
   | 'custom-tools' // Pascal's Workbench — payload: CustomToolsTabPayload (absent = library view)
   | 'theme-editor' // Calliope's theme editor — payload: ThemeEditorTabPayload (absent = the draft list)
   | 'theme-specimens' // Calliope's specimen gallery — no payload; wears whatever theme is shown
+  | 'search-replace' // the Library's global Search & Replace — no payload
 
 /**
  * Every `TabKind`, as a runtime list. The one source for the persistence
@@ -81,6 +82,7 @@ export const TAB_KINDS = [
   'custom-tools',
   'theme-editor',
   'theme-specimens',
+  'search-replace',
 ] as const satisfies readonly TabKind[]
 
 // Compile-time exhaustiveness: errors if any `TabKind` is missing above.

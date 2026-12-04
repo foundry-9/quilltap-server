@@ -355,7 +355,7 @@ Conversations and Memories start collapsed, with counts beside the headings. Cli
 
 Both tools rewrite existing text and show a preview first.
 
-**Search & Replace** opens a short wizard. It finds a word or phrase across this character's conversations and, if you tick **Include memories**, their memories. You review the matches before you click **Replace All**.
+**Search & Replace** opens a short wizard. It finds a word or phrase across this character's conversations and, if you tick **Include memories**, their memories. You review the matches before you click **Replace All**. To change a term everywhere in Quilltap, not only for this character, see [Search & Replace](search-and-replace.md).
 
 **Rename / Replace** is a full rename. One pass covers the character's own fields (name, title, identity, description, manifesto, personality, scenarios, first message, example dialogues, aliases, and system prompts), the physical description and its image prompts, every memory, and the titles and message text of every conversation the character is in. Messages written by Quilltap's system staff (the Lantern, Aurora, the Host, and so on) are left alone.
 

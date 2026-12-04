@@ -28,8 +28,14 @@
 import { logger } from '@/lib/logger';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import type { RequestContext } from '@/lib/api/middleware';
-import type { Character, CharacterScenario, CharacterSystemPrompt, PhysicalDescription } from '@/lib/schemas/character.types';
-import type { CharacterUpdate } from '@/lib/database/repositories/characters.repository';
+import type { Character } from '@/lib/schemas/character.types';
+import { createTextMatcher, type TextMatcher } from '@/lib/search-replace/text-matcher';
+import {
+  applyCharacterRewrite,
+  planCharacterRewrite,
+  rewriteText,
+  type TextRewriteHit,
+} from '@/lib/search-replace/character-plan';
 
 type Repos = RequestContext['repos'];
 
@@ -73,34 +79,6 @@ export interface RenamePreviewResponse {
   summary: RenameSummary;
 }
 
-/** Escapes regex metacharacters so a literal term matches literally. */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Search-and-replace one term in a string. Returns the rewritten text, whether
- * anything changed, and how many occurrences were swapped.
- */
-function performReplacement(
-  text: string | null | undefined,
-  pair: ReplacementPair
-): { result: string | null; changed: boolean; matches: number } {
-  if (!text) {
-    return { result: null, changed: false, matches: 0 };
-  }
-
-  const flags = pair.caseSensitive ? 'g' : 'gi';
-  const regex = new RegExp(escapeRegex(pair.oldValue), flags);
-  const matches = (text.match(regex) || []).length;
-
-  if (matches === 0) {
-    return { result: text, changed: false, matches: 0 };
-  }
-
-  return { result: text.replace(regex, pair.newValue), changed: true, matches };
-}
-
 /** A short snippet of surrounding text for the preview table. */
 function getContext(text: string, searchTerm: string): string {
   const MAX_LENGTH = 100;
@@ -116,36 +94,40 @@ function getContext(text: string, searchTerm: string): string {
   return context;
 }
 
+/** The matcher for one replacement pair. The replacement text is always literal. */
+function matcherFor(pair: ReplacementPair): TextMatcher {
+  return createTextMatcher(pair.oldValue, pair.newValue, {
+    caseSensitive: pair.caseSensitive,
+    wholeWord: false,
+  });
+}
+
+/** One matcher's hit on one field, as the preview table shows it. */
+function toReplacementResult(hit: TextRewriteHit): ReplacementResult {
+  return {
+    field: hit.field,
+    location: hit.location,
+    oldText: hit.matcher.searchText,
+    newText: hit.matcher.replaceText,
+    context: getContext(hit.before, hit.matcher.searchText),
+  };
+}
+
 /**
- * Apply every replacement pair to a single string field in sequence, recording a
+ * Apply every replacement to a single string field in sequence, recording a
  * preview row per matched pair. Returns the rewritten value and total matches.
  */
 function rewriteField(
   value: string | null | undefined,
-  replacements: ReplacementPair[],
+  matchers: readonly TextMatcher[],
   field: string,
   location: string,
   out: ReplacementResult[]
 ): { value: string | null | undefined; matches: number } {
-  if (typeof value !== 'string') return { value, matches: 0 };
-
-  let current = value;
-  let total = 0;
-  for (const pair of replacements) {
-    const { result, changed, matches } = performReplacement(current, pair);
-    if (changed && result !== null) {
-      out.push({
-        field,
-        location,
-        oldText: pair.oldValue,
-        newText: pair.newValue,
-        context: getContext(current, pair.oldValue),
-      });
-      current = result;
-      total += matches;
-    }
-  }
-  return { value: current, matches: total };
+  const hits: TextRewriteHit[] = [];
+  const rewritten = rewriteText(value, matchers, field, location, hits);
+  out.push(...hits.map(toReplacementResult));
+  return { value: rewritten.value, matches: rewritten.occurrences };
 }
 
 /**
@@ -181,146 +163,22 @@ export async function runCharacterRename(
     total: 0,
   };
 
-  const characterUpdates: CharacterUpdate = {};
-  // Prompts and scenarios are written one item at a time (D6), never as a
-  // whole array through update().
-  const scenarioUpdates: CharacterScenario[] = [];
-  const promptUpdates: CharacterSystemPrompt[] = [];
-  const location = `Character: ${character.name}`;
-
-  // ── 1. Scalar character fields ──────────────────────────────────────────
-  // `name` lands on the DB row; the rest are vault-managed (the repo routes
-  // them there on update).
-  const scalarFields: (keyof Character)[] = [
-    'name', 'title', 'identity', 'description', 'manifesto',
-    'personality', 'firstMessage', 'exampleDialogues',
-  ];
-  for (const field of scalarFields) {
-    const { value, matches } = rewriteField(
-      character[field] as string | null | undefined,
-      allReplacements,
-      field,
-      location,
-      replacements
-    );
-    if (matches > 0) {
-      (characterUpdates as Record<string, unknown>)[field] = value;
-      summary.characterFields += matches;
-    }
-  }
-
-  // ── 2. Aliases (array of name-like strings) ─────────────────────────────
-  if (character.aliases && character.aliases.length > 0) {
-    let aliasesChanged = false;
-    const updatedAliases = character.aliases.map((alias) => {
-      const { value, matches } = rewriteField(alias, allReplacements, 'alias', location, replacements);
-      if (matches > 0) {
-        aliasesChanged = true;
-        summary.characterFields += matches;
-      }
-      return typeof value === 'string' ? value : alias;
+  // ── 1–5. The character's own fields ─────────────────────────────────────
+  // Scalar fields, aliases, scenarios, system prompts and the physical
+  // description: which fields are covered, and the door each is written
+  // through, is `planCharacterRewrite` / `applyCharacterRewrite`, shared with
+  // the Library's global Search & Replace.
+  const matchers = allReplacements.map(matcherFor);
+  const characterPlan = planCharacterRewrite(character, matchers);
+  replacements.push(...characterPlan.hits.map(toReplacementResult));
+  summary.characterFields = characterPlan.fieldOccurrences;
+  summary.physicalDescriptions = characterPlan.physicalOccurrences;
+  if (characterPlan.scenarios.length > 0 || characterPlan.systemPrompts.length > 0) {
+    logger.debug('[CharacterRename] Prompts and scenarios to rewrite', {
+      characterId,
+      scenarios: characterPlan.scenarios.length,
+      systemPrompts: characterPlan.systemPrompts.length,
     });
-    if (aliasesChanged) characterUpdates.aliases = updatedAliases;
-  }
-
-  // ── 3. Scenarios (title / content / description) ────────────────────────
-  const scenarios = character.scenarios ?? [];
-  if (scenarios.length > 0) {
-    let scenariosChanged = false;
-    const updatedScenarios: CharacterScenario[] = scenarios.map((scenario) => {
-      const next = { ...scenario };
-      const scLocation = `Scenario: ${scenario.title}`;
-      const scFields: (keyof CharacterScenario)[] = ['title', 'content', 'description'];
-      let touched = false;
-      for (const field of scFields) {
-        const { value, matches } = rewriteField(
-          scenario[field] as string | null | undefined,
-          allReplacements,
-          `scenario.${field}`,
-          scLocation,
-          replacements
-        );
-        if (matches > 0) {
-          (next as Record<string, unknown>)[field] = value;
-          summary.characterFields += matches;
-          touched = true;
-        }
-      }
-      if (touched) {
-        next.updatedAt = new Date().toISOString();
-        scenariosChanged = true;
-        scenarioUpdates.push(next);
-      }
-      return next;
-    });
-    if (scenariosChanged) {
-      logger.debug('[CharacterRename] Scenarios to rewrite', { characterId, count: updatedScenarios.filter((x, i) => x !== scenarios[i]).length });
-    }
-  }
-
-  // ── 4. System prompts (name / content) ──────────────────────────────────
-  const systemPrompts = character.systemPrompts ?? [];
-  if (systemPrompts.length > 0) {
-    let promptsChanged = false;
-    const updatedPrompts: CharacterSystemPrompt[] = systemPrompts.map((prompt) => {
-      const next = { ...prompt };
-      const spLocation = `System Prompt: ${prompt.name}`;
-      const spFields: (keyof CharacterSystemPrompt)[] = ['name', 'content'];
-      let touched = false;
-      for (const field of spFields) {
-        const { value, matches } = rewriteField(
-          prompt[field] as string | null | undefined,
-          allReplacements,
-          `systemPrompt.${field}`,
-          spLocation,
-          replacements
-        );
-        if (matches > 0) {
-          (next as Record<string, unknown>)[field] = value;
-          summary.characterFields += matches;
-          touched = true;
-        }
-      }
-      if (touched) {
-        next.updatedAt = new Date().toISOString();
-        promptsChanged = true;
-        promptUpdates.push(next);
-      }
-      return next;
-    });
-    if (promptsChanged) {
-      logger.debug('[CharacterRename] Prompts to rewrite', { characterId, count: updatedPrompts.filter((x, i) => x !== systemPrompts[i]).length });
-    }
-  }
-
-  // ── 5. Physical description (single object + prompt variants) ───────────
-  const physical = character.physicalDescription;
-  if (physical) {
-    const next: PhysicalDescription = { ...physical };
-    const pdLocation = 'Physical description';
-    const pdFields: (keyof PhysicalDescription)[] = [
-      'headAndShouldersPrompt', 'shortPrompt',
-      'mediumPrompt', 'longPrompt', 'completePrompt', 'fullDescription',
-    ];
-    let touched = false;
-    for (const field of pdFields) {
-      const { value, matches } = rewriteField(
-        physical[field] as string | null | undefined,
-        allReplacements,
-        `physicalDescription.${field}`,
-        pdLocation,
-        replacements
-      );
-      if (matches > 0) {
-        (next as Record<string, unknown>)[field] = value;
-        summary.physicalDescriptions += matches;
-        touched = true;
-      }
-    }
-    if (touched) {
-      next.updatedAt = new Date().toISOString();
-      characterUpdates.physicalDescription = next;
-    }
   }
 
   // ── 6. Memories (content / summary / keywords) ──────────────────────────
@@ -330,13 +188,13 @@ export async function runCharacterRename(
     const updates: Partial<{ content: string; summary: string; keywords: string[] }> = {};
     const memLocation = `Memory: ${memory.id.slice(0, 8)}...`;
 
-    const contentRes = rewriteField(memory.content, allReplacements, 'memory.content', memLocation, replacements);
+    const contentRes = rewriteField(memory.content, matchers, 'memory.content', memLocation, replacements);
     if (contentRes.matches > 0) {
       updates.content = contentRes.value as string;
       summary.memories += contentRes.matches;
     }
 
-    const summaryRes = rewriteField(memory.summary, allReplacements, 'memory.summary', memLocation, replacements);
+    const summaryRes = rewriteField(memory.summary, matchers, 'memory.summary', memLocation, replacements);
     if (summaryRes.matches > 0) {
       updates.summary = summaryRes.value as string;
       summary.memories += summaryRes.matches;
@@ -346,10 +204,10 @@ export async function runCharacterRename(
       let keywordsChanged = false;
       const updatedKeywords = memory.keywords.map((keyword) => {
         let current = keyword;
-        for (const pair of allReplacements) {
-          const { result, changed } = performReplacement(current, pair);
-          if (changed && result !== null) {
-            current = result;
+        for (const matcher of matchers) {
+          const replaced = matcher.replace(current);
+          if (replaced.count > 0) {
+            current = replaced.text;
             keywordsChanged = true;
           }
         }
@@ -368,7 +226,7 @@ export async function runCharacterRename(
   const chatUpdates: Array<{ chatId: string; titleUpdate?: string; messageUpdates: Array<{ messageId: string; content: string }> }> = [];
   for (const chat of chats) {
     const chatLocation = `Chat: ${chat.title}`;
-    const titleRes = rewriteField(chat.title, allReplacements, 'chat.title', chatLocation, replacements);
+    const titleRes = rewriteField(chat.title, matchers, 'chat.title', chatLocation, replacements);
     const titleUpdate = titleRes.matches > 0 ? (titleRes.value as string) : undefined;
     if (titleRes.matches > 0) summary.chatTitles += titleRes.matches;
 
@@ -380,7 +238,7 @@ export async function runCharacterRename(
       // structured payloads and opaque rewrites that a blind replace would corrupt.
       if (message.type !== 'message' || message.systemSender) continue;
 
-      const res = rewriteField(message.content, allReplacements, 'chat.message', chatLocation, replacements);
+      const res = rewriteField(message.content, matchers, 'chat.message', chatLocation, replacements);
       if (res.matches > 0) {
         messageUpdates.push({ messageId: message.id, content: res.value as string });
         summary.chatMessages += res.matches;
@@ -403,31 +261,15 @@ export async function runCharacterRename(
       characterName: character.name,
       totalChanges: summary.total,
       characterFieldsChanged: [
-        ...Object.keys(characterUpdates),
-        ...(scenarioUpdates.length > 0 ? ['scenarios'] : []),
-        ...(promptUpdates.length > 0 ? ['systemPrompts'] : []),
+        ...Object.keys(characterPlan.update),
+        ...(characterPlan.scenarios.length > 0 ? ['scenarios'] : []),
+        ...(characterPlan.systemPrompts.length > 0 ? ['systemPrompts'] : []),
       ],
       memoriesChanged: memoryUpdates.length,
       chatsChanged: chatUpdates.length,
     });
 
-    if (Object.keys(characterUpdates).length > 0) {
-      await repos.characters.update(characterId, characterUpdates);
-    }
-    for (const scenario of scenarioUpdates) {
-      await repos.characters.updateScenario(characterId, scenario.id, {
-        title: scenario.title,
-        content: scenario.content,
-        ...(scenario.description !== undefined && { description: scenario.description }),
-      });
-    }
-    // A prompt rewrite never moves the default: the flag is carried as it is.
-    for (const prompt of promptUpdates) {
-      await repos.characters.updateSystemPrompt(characterId, prompt.id, {
-        name: prompt.name,
-        content: prompt.content,
-      });
-    }
+    await applyCharacterRewrite(repos, characterId, characterPlan);
 
     for (const { id, updates } of memoryUpdates) {
       await repos.memories.update(id, updates);

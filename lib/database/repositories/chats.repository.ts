@@ -43,7 +43,8 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
-import { ChatSearchReplaceOps, type GlobalMessageSearchHit } from './chats-search.ops';
+import { ChatSearchReplaceOps, type GlobalMessageSearchHit, type MessageReplaceOptions } from './chats-search.ops';
+import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 
 /**
  * The chat's Concierge state columns — patch-only on this table (see
@@ -812,16 +813,26 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // SEARCH AND REPLACE OPERATIONS (delegated to ChatSearchReplaceOps)
   // ============================================================================
 
-  async countMessagesWithText(chatId: string, searchText: string): Promise<number> {
-    return this.searchOps.countMessagesWithText(chatId, searchText);
+  async countMessagesWithText(
+    chatId: string,
+    searchText: string,
+    options?: MessageReplaceOptions
+  ): Promise<number> {
+    return this.searchOps.countMessagesWithText(chatId, searchText, options);
+  }
+
+  /** The chats holding `likeText` in a message (a case-folding scan); see `ChatSearchReplaceOps`. */
+  async findChatIdsWithMessageText(likeText: string): Promise<string[]> {
+    return this.searchOps.findChatIdsWithMessageText(likeText);
   }
 
   async replaceInMessages(
     chatId: string,
     searchText: string,
-    replaceText: string
-  ): Promise<number> {
-    return this.searchOps.replaceInMessages(chatId, searchText, replaceText);
+    replaceText: string,
+    options?: MessageReplaceOptions
+  ): Promise<MessageReplaceCounts> {
+    return this.searchOps.replaceInMessages(chatId, searchText, replaceText, options);
   }
 
   async searchMessagesGlobal(

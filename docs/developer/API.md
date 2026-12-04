@@ -147,7 +147,7 @@ GET /api/v1/characters/[id]?action=export  # Export character
 
 **Path-segment actions moved (4.13).** Every action that used to be a path segment or a body discriminator is now `?action=` on its parent route: `wardrobe?action=analyze-image|preview-avatar|move-to-tier|copy-to-tier`, `atlas?action=move-to-tier|copy-to-tier`, `inventory?action=move-to-tier|copy-to-tier`, `groups?action=scenarios`, `system/plugins?action=state|initialize|upgrades|mark-upgrades-notified`, `system/directories` (a plain read), `chats/[id]?action=turn-*` and `system/tools?action=tasks-queue-start|stop`. The old forms (and `lib/api/deprecated-path.ts`, which kept them answering) were removed in 4.14; an old body-discriminator action (`chats/[id]?action=turn`, `POST system/tools?action=tasks-queue`) is now an unknown action, a 400.
 
-**Accepted exceptions.** `GET /api/v1/files/proxy/[...key]` and `GET /api/v1/chats/[id]/qtap-target` are byte routes: the page CSP is lifted from them by path in `next.config.js` (a query string cannot be matched there), and `files/proxy` URLs are written into stored content. `/api/v1/search-replace?action=preview|execute` is a feature route that already dispatches on `?action=`.
+**Accepted exceptions.** `GET /api/v1/files/proxy/[...key]` and `GET /api/v1/chats/[id]/qtap-target` are byte routes: the page CSP is lifted from them by path in `next.config.js` (a query string cannot be matched there), and `files/proxy` URLs are written into stored content. `/api/v1/search-replace?action=preview|execute|global-preview|global-execute|global-progress` is a feature route that already dispatches on `?action=`.
 ### Legacy Routes Removed
 
 As of v2.8, legacy routes (without `/v1/` prefix) have been removed. Only `/api/v1/` routes are supported.
@@ -7072,7 +7072,7 @@ Every result carries `id`, `type`, `name`, `matchedField`, `matchedValue`,
 
 ### Search & Replace
 
-Bulk search-and-replace across chat messages and memories.
+Bulk search-and-replace. `execute` and `preview` are scoped to one chat or one character and cover messages and memories. The `global-*` actions cover every class of record in the instance.
 
 #### `POST /api/v1/search-replace?action=execute`
 
@@ -7108,7 +7108,95 @@ Preview counts for a search/replace operation without executing.
 
 Returns preview counts of matches found.
 
-**Note**: A POST with no action parameter returns `400 Bad Request` with message "Action parameter required: execute or preview".
+**Note**: A POST with no action parameter returns `400 Bad Request` with message "Action parameter required: execute, preview, global-execute or global-preview".
+
+Both scoped actions match exactly and case-sensitively. They rewrite `message` rows spoken as USER or ASSISTANT (a staff row's `opaqueContent` with its `content`), never a TOOL row, and queue a conversation render for each chat they change.
+
+#### `POST /api/v1/search-replace?action=global-preview`
+
+Count what a replace across the whole instance would change, class by class. Writes nothing. This is the Library's Search & Replace tab (`/search-replace`).
+
+**Request Body** (strict: an unknown field is a `400`):
+
+```json
+{
+  "searchText": "Old Town",
+  "replaceText": "New Town",
+  "caseSensitive": true,
+  "wholeWord": true,
+  "targets": ["messages", "memories", "documents"]
+}
+```
+
+- `searchText`: 1 to 1000 characters, with at least one that is not whitespace. Matched literally.
+- `replaceText`: up to 1000 characters, written literally; empty deletes the term. Must differ from `searchText`.
+- `wholeWord`: no letter, digit or underscore directly before a term that starts with one, or after a term that ends with one.
+- `targets`: at least one class id from `REPLACE_TARGETS` (`lib/search-replace/targets.ts`): `messages`, `staff-messages`, `chat-titles`, `summaries`, `memories`, `characters`, `groups`, `projects`, `documents`, `scenarios`, `mail`, `atlas`, `wardrobe`, `inventory`, `disguises`.
+
+**Response**: `200 OK`
+
+```json
+{
+  "targets": [
+    {
+      "id": "messages",
+      "records": 12,
+      "occurrences": 31,
+      "samples": [
+        { "location": "Chat: The Long Night", "excerpt": { "before": "We met in ", "match": "Old Town", "after": " at dusk." } }
+      ],
+      "notes": []
+    }
+  ],
+  "totalRecords": 12,
+  "totalOccurrences": 31
+}
+```
+
+One entry per requested class, in catalogue order, with up to 8 samples each (`field` names the part of the record where there is more than one). A class that could not be searched answers with zeros and a note. `notes` also reports files and stores that were skipped.
+
+#### `POST /api/v1/search-replace?action=global-execute`
+
+Rewrite the term in the requested classes. Same body as `global-preview`, plus an optional `progressId` (a UUID the caller makes up) to publish progress under. The request blocks until the replace is done. It cannot be undone, and there is no transaction across classes: a record that fails is reported and the rest continue.
+
+Each class is written through its own door, which is what keeps embeddings in step: a memory is embedded again before it is written, a document's write re-chunks it and queues its embedding, and a chat whose messages changed has a conversation render queued.
+
+**Response**: `200 OK`
+
+```json
+{
+  "targets": [
+    {
+      "id": "memories",
+      "recordsChanged": 40,
+      "occurrences": 52,
+      "reembedded": 38,
+      "reembedQueued": 0,
+      "errors": ["Memory of Ada was left unchanged: its new text could not be embedded (…)"],
+      "errorCount": 1,
+      "notes": []
+    }
+  ],
+  "totalRecordsChanged": 40,
+  "totalOccurrences": 52,
+  "totalErrors": 1,
+  "durationMs": 18234
+}
+```
+
+`reembedQueued` counts conversations for the two message classes and records rewritten for the others. `errors` holds the first 20 failures; `errorCount` is the total.
+
+**Errors**: `400` for an invalid body; `409` when a replace is already running (one at a time per instance).
+
+#### `GET /api/v1/search-replace?action=global-progress&id=<progressId>`
+
+Server-sent events for a running replace, on the operation-progress bus. The backlog is replayed to a reader that attaches late. Each `data:` frame is one of:
+
+- `{ "kind": "target", "targetId": "messages", "label": "Messages & Staff announcements", "index": 1, "total": 4, "ts": … }` when a step begins. A step may serve several classes.
+- `{ "kind": "progress", "targetId": "messages", "done": 12, "total": 40, "ts": … }` at most every 200 ms, and always for the last record.
+- `{ "kind": "done", "ts": … }` or `{ "kind": "error", "message": "…", "ts": … }`, after which the stream closes.
+
+`400` when `id` is missing or not a UUID.
 
 ---
 

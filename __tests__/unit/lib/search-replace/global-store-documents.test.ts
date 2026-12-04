@@ -1,0 +1,220 @@
+/**
+ * The sweep over documents in the Scriptorium's stores: which class a file
+ * is, which files are left to the class that owns them, and that every write
+ * goes through the document core under the file's own mtime.
+ */
+
+import { classifyStoreDocument, storeDocumentsHandler } from '@/lib/search-replace/global/store-documents';
+import { createTextMatcher } from '@/lib/search-replace/text-matcher';
+import { getRepositories } from '@/lib/repositories/factory';
+import { readDocument, writeDocument, DocumentConflictError } from '@/lib/documents/core';
+import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
+import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
+import { classifyMount } from '@/lib/mount-index/reach';
+import type { ReplaceTargetId } from '@/lib/search-replace/targets';
+
+jest.mock('@/lib/logger', () => {
+  const make = (): Record<string, unknown> => ({
+    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn(() => make()),
+  });
+  return { logger: make() };
+});
+jest.mock('@/lib/logging/create-logger', () => ({
+  createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
+}));
+jest.mock('@/lib/documents/core', () => {
+  class MockDocumentConflictError extends Error {}
+  return { readDocument: jest.fn(), writeDocument: jest.fn(), DocumentConflictError: MockDocumentConflictError };
+});
+jest.mock('@/lib/documents/operator-doc-actions', () => ({ resolveOperatorDocPathInStore: jest.fn() }));
+jest.mock('@/lib/mount-index/searchable-stores', () => ({ resolveSearchableStores: jest.fn() }));
+jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
+// Folder names only: the modules that own them drag in the whole feature.
+jest.mock('@/lib/post-office/mailbox', () => ({ MAIL_FOLDER: 'Mail' }));
+jest.mock('@/lib/file-storage/conversation-summary-vault-bridge', () => ({ SUMMARIES_FOLDER: 'Conversation Summaries' }));
+jest.mock('@/lib/mount-index/character-vault', () => ({ CHARACTER_WARDROBE_FOLDER: 'Wardrobe' }));
+jest.mock('@/lib/mount-index/scenarios-common', () => ({ SCENARIOS_FOLDER: 'Scenarios' }));
+jest.mock('@/lib/themes/drafts/location', () => ({ THEME_DRAFTS_FOLDER: 'Themes' }));
+
+const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1' };
+const wanted = (...ids: ReplaceTargetId[]) => new Set<ReplaceTargetId>(ids);
+const noReport = jest.fn();
+
+describe('classifyStoreDocument', () => {
+  it('calls every text file in an unowned store a plain document', () => {
+    expect(classifyStoreDocument(null, 'Mail/letter.md')).toBe('documents');
+    expect(classifyStoreDocument(null, 'Atlas/Old Town.md')).toBe('documents');
+    expect(classifyStoreDocument(null, 'properties.json')).toBe('documents');
+  });
+
+  it('sorts the item folders of an owned store into their classes', () => {
+    expect(classifyStoreDocument('general', 'Atlas/Old Town.md')).toBe('atlas');
+    expect(classifyStoreDocument('project', 'wardrobe/Coats/Red Coat.md')).toBe('wardrobe');
+    expect(classifyStoreDocument('group', 'Inventory/lamp.json')).toBe('inventory');
+    expect(classifyStoreDocument('character', 'Disguises/The Stranger.md')).toBe('disguises');
+    expect(classifyStoreDocument('character', 'Mail/2026-01-01 letter.md')).toBe('mail');
+    expect(classifyStoreDocument('general', 'Scenarios/The Docks.md')).toBe('scenarios');
+    expect(classifyStoreDocument('character', 'Knowledge/History.md')).toBe('documents');
+  });
+
+  it('leaves a character\'s managed files to the Characters class', () => {
+    expect(classifyStoreDocument('character', 'identity.md')).toBeNull();
+    expect(classifyStoreDocument('character', 'Properties.json')).toBeNull();
+    expect(classifyStoreDocument('character', 'Prompts/Default.md')).toBeNull();
+    expect(classifyStoreDocument('character', 'Scenarios/Market day.md')).toBeNull();
+    // A note the operator keeps at the vault's root is nobody's field.
+    expect(classifyStoreDocument('character', 'notes.md')).toBe('documents');
+  });
+
+  it('leaves mirrors to their sources', () => {
+    expect(classifyStoreDocument('character', 'Conversation Summaries/A night.md')).toBeNull();
+    expect(classifyStoreDocument('character', 'Commonplace/Self.md')).toBeNull();
+  });
+
+  it('leaves a project\'s or group\'s overlay files to their own class', () => {
+    expect(classifyStoreDocument('project', 'instructions.md')).toBeNull();
+    expect(classifyStoreDocument('group', 'description.md')).toBeNull();
+    expect(classifyStoreDocument('project', 'state.json')).toBeNull();
+    expect(classifyStoreDocument('project', 'Notes/instructions.md')).toBe('documents');
+    expect(classifyStoreDocument('character', 'instructions.md')).toBe('documents');
+  });
+
+  it('never touches tool definitions, theme drafts, kept pictures or General\'s state', () => {
+    expect(classifyStoreDocument('general', 'Tools/roll.tool.json')).toBeNull();
+    expect(classifyStoreDocument('general', 'Themes/draft-1/theme.json')).toBeNull();
+    expect(classifyStoreDocument('character', 'photos/portrait.md')).toBeNull();
+    expect(classifyStoreDocument('general', 'state.json')).toBeNull();
+  });
+});
+
+describe('storeDocumentsHandler', () => {
+  const dbStore = { id: 'db-1', name: 'Field Notes', mountType: 'database', enabled: true, conversionStatus: 'idle' };
+  const fsStore = { id: 'fs-1', name: 'Obsidian', mountType: 'filesystem', enabled: true, conversionStatus: 'idle' };
+  let repos: { docMountDocuments: Record<string, jest.Mock>; docMountFileLinks: Record<string, jest.Mock> };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    repos = {
+      docMountDocuments: { findByMountPointId: jest.fn(async () => []) },
+      docMountFileLinks: { findByMountPointId: jest.fn(async () => []) },
+    };
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+    jest.mocked(resolveSearchableStores).mockResolvedValue({ stores: [dbStore, fsStore], enabledCount: 2, excludedCount: 0 } as never);
+    jest.mocked(classifyMount).mockImplementation(async (id: string) =>
+      (id === 'db-1' ? { scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false } : null) as never,
+    );
+    jest.mocked(resolveOperatorDocPathInStore).mockImplementation(async (mountPointId: string, filePath: string) =>
+      ({ mountPointId, relativePath: filePath }) as never,
+    );
+  });
+
+  it('counts each class from one walk, reading a folder store through the core', async () => {
+    repos.docMountDocuments.findByMountPointId.mockResolvedValue([
+      { relativePath: 'Atlas/Old Town.md', fileType: 'markdown', content: '---\nname: Old Town\n---\nOld Town.\n' },
+      { relativePath: 'Lore/River.md', fileType: 'markdown', content: 'The river skirts Old Town.' },
+      { relativePath: 'Tools/roll.tool.json', fileType: 'json', content: '{"title":"Old Town roll"}' },
+      { relativePath: 'scan.pdf', fileType: 'pdf', content: 'Old Town' },
+    ]);
+    repos.docMountFileLinks.findByMountPointId.mockResolvedValue([
+      { relativePath: 'Daily/Monday.md', fileType: 'markdown' },
+      { relativePath: 'image.png', fileType: 'blob' },
+    ]);
+    jest.mocked(readDocument).mockResolvedValue({ content: 'Walked to Old Town.', mtime: 5, size: 19, source: 'document' });
+
+    const previews = await storeDocumentsHandler.scan(run, wanted('documents', 'atlas'));
+
+    expect(previews.map((p) => [p.id, p.records, p.occurrences])).toEqual([
+      ['documents', 2, 2],
+      ['atlas', 1, 2],
+    ]);
+    expect(resolveOperatorDocPathInStore).toHaveBeenCalledTimes(1);
+    expect(resolveOperatorDocPathInStore).toHaveBeenCalledWith('fs-1', 'Daily/Monday.md');
+    expect(previews[0].samples.map((s) => s.location)).toEqual(['Lore/River.md in Field Notes', 'Daily/Monday.md in Obsidian']);
+    expect(writeDocument).not.toHaveBeenCalled();
+  });
+
+  it('writes the store\'s current text back under its own mtime', async () => {
+    repos.docMountDocuments.findByMountPointId.mockResolvedValue([
+      { relativePath: 'Lore/River.md', fileType: 'markdown', content: 'The river skirts Old Town.' },
+      { relativePath: 'Lore/Hills.md', fileType: 'markdown', content: 'Nothing of note.' },
+    ]);
+    // The text moved on since the listing was read: the write uses what the core reads now.
+    jest.mocked(readDocument).mockResolvedValue({
+      content: 'The river skirts Old Town, and Old Town knows it.',
+      mtime: 42,
+      size: 50,
+      source: 'document',
+    });
+
+    const [outcome] = await storeDocumentsHandler.apply(run, wanted('documents'), noReport);
+
+    expect(readDocument).toHaveBeenCalledTimes(1);
+    expect(writeDocument).toHaveBeenCalledWith(
+      { mountPointId: 'db-1', relativePath: 'Lore/River.md' },
+      'The river skirts New Town, and New Town knows it.',
+      42,
+    );
+    expect(outcome).toMatchObject({ id: 'documents', recordsChanged: 1, occurrences: 2, reembedQueued: 1, errorCount: 0 });
+  });
+
+  it('never writes back the extracted text of an uploaded blob', async () => {
+    repos.docMountFileLinks.findByMountPointId.mockResolvedValue([{ relativePath: 'upload.md', fileType: 'markdown' }]);
+    jest.mocked(readDocument).mockResolvedValue({ content: 'Old Town', mtime: 1, size: 8, source: 'blob-bytes' });
+
+    const [outcome] = await storeDocumentsHandler.apply(run, wanted('documents'), noReport);
+
+    expect(writeDocument).not.toHaveBeenCalled();
+    expect(outcome.recordsChanged).toBe(0);
+  });
+
+  it('reports a document that changed under it and goes on', async () => {
+    repos.docMountDocuments.findByMountPointId.mockResolvedValue([
+      { relativePath: 'a.md', fileType: 'markdown', content: 'Old Town' },
+      { relativePath: 'b.md', fileType: 'markdown', content: 'Old Town' },
+    ]);
+    jest.mocked(readDocument).mockResolvedValue({ content: 'Old Town', mtime: 1, size: 8, source: 'document' });
+    jest.mocked(writeDocument)
+      .mockRejectedValueOnce(new DocumentConflictError('mtime mismatch'))
+      .mockResolvedValueOnce({ mtime: 2 });
+
+    const [outcome] = await storeDocumentsHandler.apply(run, wanted('documents'), noReport);
+
+    expect(outcome.recordsChanged).toBe(1);
+    expect(outcome.errorCount).toBe(1);
+    expect(outcome.errors[0]).toBe('a.md in Field Notes: it changed while the replace was running and was left as it is');
+    expect(noReport).toHaveBeenLastCalledWith('documents', 2, 2);
+  });
+
+  it('leaves a store that is being converted alone, and says so', async () => {
+    jest.mocked(resolveSearchableStores).mockResolvedValue({
+      stores: [{ ...dbStore, conversionStatus: 'converting' }],
+      enabledCount: 1,
+      excludedCount: 0,
+    } as never);
+
+    const [preview] = await storeDocumentsHandler.scan(run, wanted('documents'));
+
+    expect(repos.docMountDocuments.findByMountPointId).not.toHaveBeenCalled();
+    expect(preview.notes).toEqual(['"Field Notes" was left alone: it is being converted.']);
+  });
+
+  it('counts a disguise as rewritten but never as queued for embedding', async () => {
+    repos.docMountDocuments.findByMountPointId.mockResolvedValue([
+      { relativePath: 'Disguises/Stranger.md', fileType: 'markdown', content: 'A stranger from Old Town.' },
+    ]);
+    jest.mocked(readDocument).mockResolvedValue({ content: 'A stranger from Old Town.', mtime: 1, size: 25, source: 'document' });
+
+    const [outcome] = await storeDocumentsHandler.apply(run, wanted('disguises'), noReport);
+
+    expect(outcome).toMatchObject({ id: 'disguises', recordsChanged: 1, reembedQueued: 0 });
+  });
+
+  it('says how many JSON files hold the term but do not parse', async () => {
+    repos.docMountDocuments.findByMountPointId.mockResolvedValue([
+      { relativePath: 'Inventory/lamp.json', fileType: 'json', content: '{ "title": Old Town' },
+    ]);
+    const [preview] = await storeDocumentsHandler.scan(run, wanted('inventory'));
+    expect(preview.records).toBe(0);
+    expect(preview.notes[0]).toContain('1 file holds the term but could not be read as the JSON');
+  });
+});
