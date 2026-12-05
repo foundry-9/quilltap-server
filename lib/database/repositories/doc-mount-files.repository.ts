@@ -76,6 +76,39 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
   }
 
   /**
+   * A store's totals, counted in SQL: how many files (links) it holds, their
+   * summed size, and the sum of the links' recorded `chunkCount`. The same
+   * join as {@link findByMountPointId}, without building a row per file.
+   *
+   * The stats passes ask this after every write to a store. Hydrating every
+   * row to take `.length` of the result is what made a Search & Replace over
+   * a large database store run the parent out of memory: a burst of writes
+   * starts one pass after another, and each pass built every link row again.
+   *
+   * Null when the mount index cannot be read, so a caller writes no zeros
+   * over the stats it already has.
+   */
+  async countByMountPointId(
+    mountPointId: string
+  ): Promise<{ files: number; bytes: number; linkChunks: number } | null> {
+    return this.withRawDb(
+      null,
+      (db) => {
+        const row = db.prepare(
+          `SELECT COUNT(*) AS files,
+                  COALESCE(SUM(f.fileSizeBytes), 0) AS bytes,
+                  COALESCE(SUM(l.chunkCount), 0) AS linkChunks
+           ${LINK_FILE_FROM}
+           WHERE l.mountPointId = ?`
+        ).get(mountPointId) as { files: number; bytes: number; linkChunks: number };
+        return { files: row.files, bytes: row.bytes, linkChunks: row.linkChunks };
+      },
+      'Error counting files by mount point ID',
+      { mountPointId }
+    );
+  }
+
+  /**
    * Joined link + content row for a (mountPointId, relativePath) pair.
    */
   async findByMountPointAndPath(

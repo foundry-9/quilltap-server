@@ -376,9 +376,12 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * to keep summary stats accurate without requiring a full scan.
    */
   async refreshStats(id: string): Promise<void> {
-    // Coalesced per store: the pass reads every file and chunk row, and a
-    // burst of writes to one store (a Search & Replace) asks for one each
-    // (#442). A request made during a pass is served by the next one.
+    // Coalesced per store (#442): a request made during a pass is served by
+    // the next one. That bounds concurrency, not the number of passes — a
+    // steady stream of writes (a Search & Replace) still starts about one
+    // pass per write — so the pass counts in SQL and never builds a row per
+    // file or chunk. Hydrating them here, chunk vectors and all, once per
+    // write, is what ran the parent out of memory.
     return coalesceStatsRefresh(id, async () => {
       logger.debug('Refreshing store stats', { mountPointId: id });
       await this.safeQuery(
@@ -386,12 +389,17 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
           const { getRepositories } = await import('./index');
           const repos = getRepositories();
 
-          const files = await repos.docMountFiles.findByMountPointId(id);
-          const chunks = await repos.docMountChunks.findByMountPointId(id);
+          const files = await repos.docMountFiles.countByMountPointId(id);
+          const chunkCount = await repos.docMountChunks.countByMountPointId(id);
+          if (files === null || chunkCount === null) {
+            logger.debug('Store stats left as they were: the mount index could not be counted', {
+              mountPointId: id,
+            });
+            return;
+          }
 
-          const fileCount = files.length;
-          const chunkCount = chunks.length;
-          const totalSizeBytes = files.reduce((sum, f) => sum + (f.fileSizeBytes || 0), 0);
+          const fileCount = files.files;
+          const totalSizeBytes = files.bytes;
 
           await this._update(id, {
             fileCount,

@@ -133,8 +133,10 @@ beforeEach(() => {
       ]),
     },
     docMountChunks: {
-      findByMountPointId: jest.fn(async (mountPointId: string) =>
-        [...chunks.values()].filter(chunk => chunk.mountPointId === mountPointId)),
+      findUnembeddedByMountPointId: jest.fn(async (mountPointId: string) =>
+        [...chunks.values()]
+          .filter(chunk => chunk.mountPointId === mountPointId && !chunk.embedding)
+          .map(chunk => ({ id: chunk.id, linkId: chunk.linkId }))),
       clearEmbeddingsByLinkId: jest.fn(async () => 0),
       findById: jest.fn(async (id: string) => chunks.get(id) ?? null),
       updateEmbedding: jest.fn(async (id: string, embedding: Float32Array) => {

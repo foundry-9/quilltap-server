@@ -100,6 +100,7 @@ function makeIndex(
     },
     docMountFiles: {
       findByMountPointId: jest.fn(async () => links.map(l => ({ ...l }))),
+      countByMountPointId: jest.fn(async () => ({ files: links.length, bytes: 0, linkChunks: 0 })),
     },
     docMountFolders: {
       findByMountPointId: jest.fn(async () => folders.map(f => ({ ...f }))),

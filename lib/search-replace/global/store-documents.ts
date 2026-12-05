@@ -34,6 +34,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import { readDocument, writeDocument, DocumentConflictError } from '@/lib/documents/core';
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
@@ -331,6 +332,11 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
     for (const candidate of listing.candidates) candidate.preloaded = undefined;
 
     for (let i = 0; i < toVisit.length; i++) {
+      // A database store's read and write are synchronous SQLite calls, so
+      // without this the whole sweep runs in microtasks: no Stop request,
+      // progress event, log line or job message gets through until it ends,
+      // and everything they hold piles up in the meantime.
+      await yieldToEventLoop();
       if (run.stopRequested()) break;
       const candidate = toVisit[i];
       const tally = tallies.get(candidate.classId);
