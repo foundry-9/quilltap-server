@@ -22,6 +22,8 @@ import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
+import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { mapLimited } from '@/lib/utils/map-limited';
 import { validateQtapExport } from '@/lib/validation/qtap-schema-validator';
 import {
   FULL_FIELD_SEMANTICS,
@@ -1041,8 +1043,14 @@ export async function runAIImportStreaming(
     const charName = stepResults.character_basics.name;
     const charContext = `${enrichedContext}\n\nCharacter name: ${charName}`;
 
+    // Steps 2 to 7 each read the source and the character's name and nothing
+    // of one another, and each writes its own slot of `stepResults`, so they
+    // are gathered here and run side by side below. Every one catches its own
+    // failure (non-fatal), so one step's error never stops the others.
+    const contentSteps: Array<() => Promise<void>> = [];
+
     // Step 2: First Message & Example Dialogues
-    if (shouldRunStep('first_message')) {
+    if (shouldRunStep('first_message')) contentSteps.push(async () => {
       onProgress({ type: 'step_start', step: 'first_message' });
       try {
         const raw = await callLLM(
@@ -1063,10 +1071,10 @@ export async function runAIImportStreaming(
         onProgress({ type: 'step_error', step: 'first_message', error: msg });
         logger.warn('[AIImport] First message step failed (non-fatal)', { error: msg });
       }
-    }
+    });
 
     // Step 3: System Prompts
-    if (shouldRunStep('system_prompts')) {
+    if (shouldRunStep('system_prompts')) contentSteps.push(async () => {
       onProgress({ type: 'step_start', step: 'system_prompts' });
       try {
         const raw = await callLLM(
@@ -1087,10 +1095,10 @@ export async function runAIImportStreaming(
         onProgress({ type: 'step_error', step: 'system_prompts', error: msg });
         logger.warn('[AIImport] System prompts step failed (non-fatal)', { error: msg });
       }
-    }
+    });
 
     // Step 4: Physical Descriptions
-    if (shouldRunStep('physical_descriptions')) {
+    if (shouldRunStep('physical_descriptions')) contentSteps.push(async () => {
       onProgress({ type: 'step_start', step: 'physical_descriptions' });
       try {
         const raw = await callLLM(
@@ -1116,10 +1124,10 @@ export async function runAIImportStreaming(
         onProgress({ type: 'step_error', step: 'physical_descriptions', error: msg });
         logger.warn('[AIImport] Physical descriptions step failed (non-fatal)', { error: msg });
       }
-    }
+    });
 
     // Step 4b: Wardrobe Items
-    if (shouldRunStep('wardrobe_items')) {
+    if (shouldRunStep('wardrobe_items')) contentSteps.push(async () => {
       onProgress({ type: 'step_start', step: 'wardrobe_items' });
       try {
         const raw = await callLLM(
@@ -1141,10 +1149,10 @@ export async function runAIImportStreaming(
         onProgress({ type: 'step_error', step: 'wardrobe_items', error: msg });
         logger.warn('[AIImport] Wardrobe items step failed (non-fatal)', { error: msg });
       }
-    }
+    });
 
     // Step 5: Properties (pronouns + aliases; step keeps its historical name)
-    if (shouldRunStep('pronouns')) {
+    if (shouldRunStep('pronouns')) contentSteps.push(async () => {
       onProgress({ type: 'step_start', step: 'pronouns' });
       try {
         const raw = await callLLM(
@@ -1170,10 +1178,10 @@ export async function runAIImportStreaming(
         onProgress({ type: 'step_error', step: 'pronouns', error: msg });
         logger.warn('[AIImport] Properties step failed (non-fatal)', { error: msg });
       }
-    }
+    });
 
     // Step 6: Memories (if requested)
-    if (request.includeMemories && shouldRunStep('memories')) {
+    if (request.includeMemories && shouldRunStep('memories')) contentSteps.push(async () => {
       onProgress({ type: 'step_start', step: 'memories' });
       try {
         const raw = await callLLM(
@@ -1194,10 +1202,10 @@ export async function runAIImportStreaming(
         onProgress({ type: 'step_error', step: 'memories', error: msg });
         logger.warn('[AIImport] Memories step failed (non-fatal)', { error: msg });
       }
-    }
+    });
 
     // Step 7: Example Chats (if requested)
-    if (request.includeChats && shouldRunStep('chats')) {
+    if (request.includeChats && shouldRunStep('chats')) contentSteps.push(async () => {
       onProgress({ type: 'step_start', step: 'chats' });
       try {
         const raw = await callLLM(
@@ -1218,7 +1226,14 @@ export async function runAIImportStreaming(
         onProgress({ type: 'step_error', step: 'chats', error: msg });
         logger.warn('[AIImport] Chats step failed (non-fatal)', { error: msg });
       }
-    }
+    });
+
+    const { maxParallelCalls } = await getCharacterGenerationSettings();
+    logger.debug('[AIImport] Running content steps', {
+      stepCount: contentSteps.length,
+      maxParallelCalls,
+    });
+    await mapLimited(contentSteps, maxParallelCalls, (step) => step());
 
     // Step 8: Assembly (no LLM call)
     onProgress({ type: 'step_start', step: 'assembly' });

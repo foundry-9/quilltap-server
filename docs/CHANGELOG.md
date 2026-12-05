@@ -4,6 +4,14 @@
 
 ### 4.16-dev
 
+#### Refine and Summon From Lore make their model calls in parallel
+
+- **Refine from Memories and Instructions runs its suggestion passes side by side.** After the analysis, the passes (general fields, each scenario, each system prompt, physical description, wardrobe, aliases, new system prompts) only read the analysis, so they no longer wait for each other. Suggestions are still returned in the fixed pass order. The progress line now shows how many passes have finished and which are in flight, in place of "pass N of M".
+- **Summon From Lore runs its content steps side by side.** After the source analysis and Character Basics, the remaining steps (first message, system prompts, physical descriptions, wardrobe, pronouns and aliases, memories, example chat) run together. Assembly, validation and repair still run last.
+- **New setting: Settings → Characters & Prompts → Character Generation.** `characterGeneration.maxParallelCalls` (instance setting, integer 1–16, default 4) caps how many of those calls are in flight at once; 1 restores the old one-at-a-time behavior. The card warns that raising it does not help most local models, which answer one request at a time. New route `GET`/`PUT /api/v1/settings/character-generation`. Token use is unchanged.
+- `mapLimited` moved from the collage composer to `lib/utils/map-limited.ts` so both generators and the composer share one bounded-concurrency helper.
+- Help: new `character-generation.md`; `character-optimizer.md`, `ai-character-import.md` and `settings.md` updated.
+
 #### Avatars are repainted less often
 
 **Behavior change on upgrade (includes a migration).** After this change, and once `rekey-avatar-rolls-prompt-only-v1` has run at the next start:

@@ -16,6 +16,7 @@
 import sharp from 'sharp';
 import { logger } from '@/lib/logger';
 import { fileStorageManager } from '@/lib/file-storage/manager';
+import { mapLimited } from '@/lib/utils/map-limited';
 import type { FileEntry } from '@/lib/schemas/types';
 import { MIN_COLLAGE_POOL, type PlannedTile } from './layout';
 import type { CollageSource } from './pools';
@@ -38,20 +39,6 @@ interface RenderedTile {
   left: number;
   top: number;
   key: string;
-}
-
-/** Run `work` over `items`, at most `limit` at a time, keeping order. */
-async function mapLimited<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await work(items[i]);
-    }
-  });
-  await Promise.all(runners);
-  return out;
 }
 
 /**

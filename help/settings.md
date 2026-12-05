@@ -69,7 +69,7 @@ What characters remember and how much history each reply gets. Cards: **Context 
 
 ### Characters & Prompts
 
-Cards: **Roleplay Templates**, **Prompts**, **Aurora's Core Whisper** and **Taboo** (phrases no character may use). See [Roleplay Templates](roleplay-templates.md), [Prompts](prompts.md), [Core Whisper](core-whisper.md) and [Taboo](taboo.md).
+Cards: **Roleplay Templates**, **Prompts**, **Aurora's Core Whisper**, **Taboo** (phrases no character may use) and **Character Generation** (how many model calls Refine and Summon From Lore make at once). See [Roleplay Templates](roleplay-templates.md), [Prompts](prompts.md), [Core Whisper](core-whisper.md), [Taboo](taboo.md) and [Character Generation](character-generation.md).
 
 ### Images
 

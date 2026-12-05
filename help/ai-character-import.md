@@ -42,7 +42,7 @@ Click **Generate Character** to start.
 
 ## Step 3: Generation
 
-Quilltap works through the character one part at a time and shows the state of each part: waiting, in progress, finished, or finished with a warning. It can take a minute or more, longer for long sources.
+Quilltap works through the character part by part and shows the state of each part: waiting, in progress, finished, or finished with a warning. The source analysis and **Character Basics** run first. The parts after them do not depend on each other, so several run at the same time (four by default) and more than one can show as in progress. To change how many run at once, see [Character Generation](character-generation.md). A run can take a minute or more, longer for long sources.
 
 | Part | What it produces |
 |---|---|
@@ -128,6 +128,8 @@ A summoned character is created as a roleplay character. If you want an assistan
 **An uploaded file is rejected.** Only `.txt`, `.md` and `.pdf` files are accepted. For anything else, copy the text and paste it into the **Freeform Text** box.
 
 **A part shows a warning.** That part failed or was cut off. The rest of the character is usable. Open the character after import and fill in the missing field by hand, or use **Add More & Regenerate** to run the failed part again before importing.
+
+**Several parts show rate-limit or "too many requests" warnings.** Your provider is refusing that many requests at once. Lower the number in [Character Generation](character-generation.md), then regenerate the parts that failed.
 
 **The character sounds wrong in chat.** Review the system prompts and edit them on the character's **Prompts** section. See [Character System Prompts](character-system-prompts.md).
 

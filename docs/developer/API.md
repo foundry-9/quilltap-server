@@ -573,6 +573,30 @@ Update the retention window. Merges with the current value and validates (intege
 }
 ```
 
+#### `GET /api/v1/settings/character-generation`
+
+Read the instance-wide character-generation settings (`instance_settings['characterGeneration']`). `maxParallelCalls` caps how many independent model calls a Refine from Memories and Instructions run or a Summon From Lore run has in flight at once.
+
+**Response:**
+
+```json
+{
+  "maxParallelCalls": 4
+}
+```
+
+#### `PUT /api/v1/settings/character-generation`
+
+Update the cap. Merges with the current value and validates (integer, 1–16). Takes effect on the next run started.
+
+**Request Body:**
+
+```json
+{
+  "maxParallelCalls": 8
+}
+```
+
 #### `GET /api/v1/settings/brahma-console`
 
 Read the instance-wide Brahma Console settings (`instance_settings['brahmaConsole']`, not a `chat_settings`

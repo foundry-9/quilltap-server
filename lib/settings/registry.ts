@@ -427,6 +427,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     keywords: ['taboo', 'banned', 'forbidden', 'phrase', 'blocklist', 'slop'],
     help: 'taboo',
   },
+  {
+    id: 'character-generation',
+    group: 'characters-prompts',
+    title: 'Character Generation',
+    description: 'How many model calls Refine and Summon From Lore make at once',
+    persona: 'aurora',
+    keywords: ['parallel', 'concurrency', 'speed', 'refine', 'optimizer', 'summon', 'lore', 'import', 'local model'],
+    help: 'character-generation',
+  },
 
   // --- Images ----------------------------------------------------------------
   {

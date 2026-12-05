@@ -358,6 +358,27 @@ export const DataRetentionSettingsSchema = z.object({
 export type DataRetentionSettings = z.infer<typeof DataRetentionSettingsSchema>;
 
 // ============================================================================
+// CHARACTER GENERATION (parallel model calls)
+// ============================================================================
+
+/**
+ * How many model calls the character generators make at once. Refine from
+ * Memories and Instructions (the Character Optimizer) and Summon From Lore
+ * (the AI import) each make a run of calls that do not read one another's
+ * answers; this caps how many of them are in flight together. 1 runs them one
+ * after another, as before 4.16.
+ *
+ * Stored instance-wide in `instance_settings['characterGeneration']`.
+ * Accessors: `getCharacterGenerationSettings` /
+ * `setCharacterGenerationSettings` in `lib/instance-settings`.
+ */
+export const CharacterGenerationSettingsSchema = z.object({
+  maxParallelCalls: z.number().int().min(1).max(16).default(4),
+});
+
+export type CharacterGenerationSettings = z.infer<typeof CharacterGenerationSettingsSchema>;
+
+// ============================================================================
 // BRAHMA CONSOLE (agentic tool-use loop budget)
 // ============================================================================
 

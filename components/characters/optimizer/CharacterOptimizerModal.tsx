@@ -420,11 +420,11 @@ export function CharacterOptimizerModal({
               ))}
             </div>
 
-            {optimizer.progressStep === 'generating' && optimizer.progressSubStep && (
-              <p className="qt-caption text-center">
-                {optimizer.progressSubStep.label}
-                {optimizer.progressSubStep.total > 1 && (
-                  <> &mdash; pass {optimizer.progressSubStep.index} of {optimizer.progressSubStep.total}</>
+            {optimizer.progressStep === 'generating' && optimizer.progressPasses && (
+              <p className="qt-caption text-center" aria-live="polite">
+                {optimizer.progressPasses.completed} of {optimizer.progressPasses.total} passes finished
+                {optimizer.progressPasses.active.length > 0 && (
+                  <> &mdash; now at work on: {optimizer.progressPasses.active.map((pass) => pass.label).join(' · ')}</>
                 )}
               </p>
             )}

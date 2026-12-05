@@ -20,6 +20,8 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { logger } from '@/lib/logger';
 import { sortBySalience } from '@/lib/memory/scoring';
+import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { mapLimited } from '@/lib/utils/map-limited';
 import { parseLLMJson, stripCodeFences } from '@/lib/llm/llm-json';
 import {
   FIELD_SEMANTICS_PREAMBLE,
@@ -105,6 +107,10 @@ export type OptimizerSubStepKind =
   | 'properties'
   | 'newSystemPrompts';
 
+/**
+ * One suggestion pass. `index` is its place in the run's fixed order (1-based),
+ * not the order it started or finished in: several passes run at once.
+ */
 export interface OptimizerSubStep {
   kind: OptimizerSubStepKind;
   label: string;
@@ -1097,32 +1103,53 @@ export async function runCharacterOptimizer(
     const existingScenarios: CharacterScenario[] = character.scenarios ?? [];
     const existingPrompts: CharacterSystemPrompt[] = character.systemPrompts ?? [];
 
-    const subSteps: Array<{ kind: OptimizerSubStepKind; label: string }> = [
-      { kind: 'general', label: 'General fields' },
-      ...existingScenarios.map((s) => ({
+    // Every pass in the run's fixed order. The order decides each pass's
+    // `index` and where its suggestions land in the final list; it does not
+    // decide when the pass runs.
+    const passes: Array<{ kind: OptimizerSubStepKind; label: string; instruction: string }> = [
+      {
+        kind: 'general',
+        label: 'General fields',
+        instruction: getGeneralFieldsSuggestionsPrompt(analysis),
+      },
+      ...existingScenarios.map((scenario) => ({
         kind: 'scenario' as OptimizerSubStepKind,
-        label: `Scenario: ${s.title}`,
+        label: `Scenario: ${scenario.title}`,
+        instruction: getScenarioSuggestionPrompt(analysis, scenario),
       })),
-      ...existingPrompts.map((p) => ({
+      ...existingPrompts.map((prompt) => ({
         kind: 'systemPrompt' as OptimizerSubStepKind,
-        label: `System prompt: ${p.name}`,
+        label: `System prompt: ${prompt.name}`,
+        instruction: getSystemPromptSuggestionPrompt(analysis, prompt, characterKind),
       })),
-      { kind: 'physicalDescription', label: 'Physical description' },
-      { kind: 'wardrobe', label: 'Wardrobe' },
-      { kind: 'properties', label: 'Aliases' },
-      { kind: 'newSystemPrompts', label: 'Proposed new system prompts' },
+      {
+        kind: 'physicalDescription',
+        label: 'Physical description',
+        instruction: getPhysicalDescriptionSuggestionPrompt(analysis, character.physicalDescription ?? null),
+      },
+      {
+        kind: 'wardrobe',
+        label: 'Wardrobe',
+        instruction: getWardrobeSuggestionPrompt(analysis, wardrobeItems),
+      },
+      {
+        kind: 'properties',
+        label: 'Aliases',
+        instruction: getPropertiesSuggestionPrompt(analysis, character),
+      },
+      {
+        kind: 'newSystemPrompts',
+        label: 'Proposed new system prompts',
+        instruction: getNewSystemPromptsSuggestionPrompt(analysis, characterKind),
+      },
     ];
-    const totalSubSteps = subSteps.length;
-    let subStepIndex = 0;
-    const allSuggestions: OptimizerSuggestion[] = [];
+    const totalSubSteps = passes.length;
 
     const runSubStepCore = async (
-      kind: OptimizerSubStepKind,
-      label: string,
+      subStep: OptimizerSubStep,
       instruction: string,
-    ): Promise<void> => {
-      const index = ++subStepIndex;
-      const subStep: OptimizerSubStep = { kind, label, index, total: totalSubSteps };
+    ): Promise<OptimizerSuggestion[]> => {
+      const { label } = subStep;
       onProgress({ type: 'substep_start', step: 'generating', subStep });
 
       let raw: string;
@@ -1150,7 +1177,7 @@ export async function runCharacterOptimizer(
           error: callError instanceof Error ? callError.message : String(callError),
         });
         onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
-        return;
+        return [];
       }
 
       let parsed: OptimizerSuggestion[] = [];
@@ -1202,8 +1229,6 @@ export async function runCharacterOptimizer(
         }))
         .filter((s) => !(s.field === 'wardrobeItems' && !s.subId && !s.wardrobeItem));
 
-      allSuggestions.push(...filtered);
-
       await logLLMCall({
         userId,
         type: 'CHARACTER_OPTIMIZER',
@@ -1237,79 +1262,53 @@ export async function runCharacterOptimizer(
         subStep,
         partialSuggestions: filtered,
       });
+      return filtered;
     };
 
     /**
      * One misbehaving sub-step must never cost the run. Every sub-step is a
-     * self-contained pass whose only output is appended to `allSuggestions`,
-     * so an unexpected throw is logged and skipped rather than aborting the
-     * whole optimization and discarding the suggestions already gathered
+     * self-contained pass whose only output is its own suggestions, so an
+     * unexpected throw is logged and skipped rather than aborting the whole
+     * optimization and discarding the suggestions the other passes gathered
      * (bug 119).
      */
     const runSubStep = async (
-      kind: OptimizerSubStepKind,
-      label: string,
+      subStep: OptimizerSubStep,
       instruction: string,
-    ): Promise<void> => {
+    ): Promise<OptimizerSuggestion[]> => {
       try {
-        await runSubStepCore(kind, label, instruction);
+        return await runSubStepCore(subStep, instruction);
       } catch (subStepError) {
         logger.error(
           '[CharacterOptimizer] Sub-step failed unexpectedly; continuing',
-          { characterId, subStep: label },
+          { characterId, subStep: subStep.label },
           subStepError instanceof Error ? subStepError : undefined,
         );
-        onProgress({ type: 'substep_complete', step: 'generating', partialSuggestions: [] });
+        onProgress({ type: 'substep_complete', step: 'generating', subStep, partialSuggestions: [] });
+        return [];
       }
     };
 
-    await runSubStep(
-      'general',
-      'General fields',
-      getGeneralFieldsSuggestionsPrompt(analysis),
+    // The passes read the analysis and nothing of one another, so they run
+    // side by side, capped by the instance's character-generation setting.
+    // The analysis call above has already written the shared context to the
+    // provider's prompt cache, so the passes read it rather than racing to
+    // write it. Suggestions are gathered in the fixed pass order, whichever
+    // pass answered first.
+    const { maxParallelCalls } = await getCharacterGenerationSettings();
+    logger.debug('[CharacterOptimizer] Running suggestion passes', {
+      characterId,
+      passCount: totalSubSteps,
+      maxParallelCalls,
+    });
+    const passResults = await mapLimited(passes, maxParallelCalls, (pass, i) =>
+      runSubStep(
+        { kind: pass.kind, label: pass.label, index: i + 1, total: totalSubSteps },
+        pass.instruction,
+      ),
     );
 
-    for (const scenario of existingScenarios) {
-      await runSubStep(
-        'scenario',
-        `Scenario: ${scenario.title}`,
-        getScenarioSuggestionPrompt(analysis, scenario),
-      );
-    }
-
-    for (const prompt of existingPrompts) {
-      await runSubStep(
-        'systemPrompt',
-        `System prompt: ${prompt.name}`,
-        getSystemPromptSuggestionPrompt(analysis, prompt, characterKind),
-      );
-    }
-
-    await runSubStep(
-      'physicalDescription',
-      'Physical description',
-      getPhysicalDescriptionSuggestionPrompt(analysis, character.physicalDescription ?? null),
-    );
-
-    await runSubStep(
-      'wardrobe',
-      'Wardrobe',
-      getWardrobeSuggestionPrompt(analysis, wardrobeItems),
-    );
-
-    await runSubStep(
-      'properties',
-      'Aliases',
-      getPropertiesSuggestionPrompt(analysis, character),
-    );
-
-    await runSubStep(
-      'newSystemPrompts',
-      'Proposed new system prompts',
-      getNewSystemPromptsSuggestionPrompt(analysis, characterKind),
-    );
-
-    const suggestions = allSuggestions;
+    const suggestions = passResults.flat();
 
     onProgress({
       type: 'step_complete',

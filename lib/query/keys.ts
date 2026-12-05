@@ -227,6 +227,7 @@ export const queryKeys = {
     dataRetention: ['settings', 'data-retention'] as const,
     brahmaConsole: ['settings', 'brahma-console'] as const,
     calliope: ['settings', 'calliope'] as const,
+    characterGeneration: ['settings', 'character-generation'] as const,
   },
   connectionProfiles: {
     all: ['connection-profiles'] as const,

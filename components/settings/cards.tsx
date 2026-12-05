@@ -86,6 +86,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   prompts: lazyCard(characters, (m) => m.PromptsCard),
   'core-whisper': lazyCard(characters, (m) => m.CoreWhisperCard),
   taboo: lazyCard(characters, (m) => m.TabooCard),
+  'character-generation': lazyCard(characters, (m) => m.CharacterGenerationCard),
 
   // Images
   'story-backgrounds': lazyCard(images, (m) => m.StoryBackgroundsCard),

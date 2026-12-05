@@ -33,6 +33,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       'character-import-export',
       'ai-character-import',
       'character-optimizer',
+      'character-generation',
     ],
   },
   {

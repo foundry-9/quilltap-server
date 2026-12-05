@@ -25,6 +25,8 @@ import {
   DEFAULT_BRAHMA_MAX_AGENT_TURNS,
   CalliopeSettingsSchema,
   type CalliopeSettings,
+  CharacterGenerationSettingsSchema,
+  type CharacterGenerationSettings,
   DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
   DataRetentionSettingsSchema,
   type DataRetentionSettings,
@@ -56,6 +58,7 @@ const KEY_DATA_RETENTION = 'dataRetention';
 const KEY_BRAHMA_CONSOLE = 'brahmaConsole';
 const KEY_CALLIOPE = 'calliope';
 const KEY_TABOO = 'taboo';
+const KEY_CHARACTER_GENERATION = 'characterGeneration';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
@@ -105,6 +108,8 @@ const DEFAULT_BRAHMA_CONSOLE_SETTINGS: BrahmaConsoleSettings = {
 const DEFAULT_CALLIOPE_SETTINGS: CalliopeSettings = {
   maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
 };
+const DEFAULT_CHARACTER_GENERATION_SETTINGS: CharacterGenerationSettings =
+  CharacterGenerationSettingsSchema.parse({});
 const DEFAULT_TABOO_SETTINGS: TabooSettings = {
   phrases: [],
 };
@@ -307,6 +312,27 @@ export async function setDataRetentionSettings(
 }
 
 /**
+ * Read the character generators' settings: how many model calls Refine from
+ * Memories and Instructions and Summon From Lore make at once. Returns the
+ * documented default (4) when the setting hasn't been written yet. Read once
+ * at the start of each run.
+ */
+export async function getCharacterGenerationSettings(): Promise<CharacterGenerationSettings> {
+  return readJsonSetting(
+    KEY_CHARACTER_GENERATION,
+    CharacterGenerationSettingsSchema,
+    DEFAULT_CHARACTER_GENERATION_SETTINGS,
+  );
+}
+
+/** Persist the character generators' settings; returns exactly what was stored. */
+export async function setCharacterGenerationSettings(
+  value: CharacterGenerationSettings,
+): Promise<CharacterGenerationSettings> {
+  return writeJsonSetting(KEY_CHARACTER_GENERATION, CharacterGenerationSettingsSchema, value);
+}
+
+/**
  * Read the per-instance Brahma Console settings (the agent-turn budget that
  * caps how many tool-use rounds a Console query may take before it is forced to
  * answer). Returns the documented default (10 turns) when the setting hasn't
@@ -497,6 +523,7 @@ export async function writeInstanceSetting(key: string, value: string): Promise<
 export {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
+  CharacterGenerationSettingsSchema,
   DataRetentionSettingsSchema,
   MemoryConsolidationSettingsSchema,
   MemoryExtractionLimitsSchema,
@@ -508,6 +535,7 @@ export {
 export type {
   BrahmaConsoleSettings,
   CalliopeSettings,
+  CharacterGenerationSettings,
   DataRetentionSettings,
   MemoryConsolidationSettings,
   MemoryExtractionLimits,
