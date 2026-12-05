@@ -30,6 +30,7 @@ import {
   type ConvertResult,
   type DeconvertResult,
 } from './conversion';
+import { deleteStoreCascade, type StoreCascadeDeleteCounts } from './delete-store-cascade';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { scanMountPoint, type ScanResult } from './scanner';
 import { attachMountPoint, detachMountPoint, refreshMountPoint } from './watcher';
@@ -309,6 +310,58 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
   // basePath / pattern / enabled changes take effect in the watcher.
   settleWatcher(updated, 'update');
   return updated;
+}
+
+// ============================================================================
+// Delete
+// ============================================================================
+
+/**
+ * Delete a store and everything in it: the watcher is stopped, then
+ * {@link deleteStoreCascade} removes its index, content and links in one
+ * transaction.
+ *
+ * Refused while a conversion or a scan holds the store (either would go on
+ * writing links and content for a store that is no longer there), and for a
+ * live character vault (its character reads through it; delete the character
+ * to delete the vault).
+ */
+export async function deleteStore(id: string): Promise<{ name: string; deleted: StoreCascadeDeleteCounts }> {
+  const repos = getRepositories();
+  const existing = await loadStore(id);
+
+  if (isMidConversion(existing)) {
+    throw new StoreAdminError(
+      'A conversion is in progress for this mount point; delete it once that has finished',
+      'CONFLICT',
+    );
+  }
+  if (existing.scanStatus === 'scanning') {
+    throw new StoreAdminError(
+      'This mount point is being scanned; delete it once the scan has finished',
+      'CONFLICT',
+    );
+  }
+  const owner = await repos.characters.findByStorePointerRaw(id);
+  if (owner) {
+    logger.warn('Rejected deletion of a live character vault', { mountPointId: id, characterId: owner.id });
+    throw new StoreAdminError(
+      `This vault belongs to ${owner.name}. Delete the character to delete the vault.`,
+      'CONFLICT',
+    );
+  }
+
+  // Stop the watcher before tearing down the database records.
+  await detachMountPoint(id).catch((err) => {
+    logger.warn('Failed to detach watcher before delete', {
+      mountPointId: id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
+
+  const deleted = deleteStoreCascade(id);
+  logger.info('Mount point deleted', { mountPointId: id, name: existing.name, ...deleted });
+  return { name: existing.name, deleted };
 }
 
 // ============================================================================

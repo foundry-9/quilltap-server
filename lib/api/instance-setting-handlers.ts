@@ -9,8 +9,8 @@
  *         what was stored
  *
  * PUT merges rather than replaces, so a partial body (`{}` in particular)
- * never wipes a field back to its schema default. Validation failures answer
- * 400 without writing; anything thrown answers 500 with a per-setting
+ * never wipes a field back to its schema default. Validation failures and a
+ * body that is not JSON answer 400 without writing; anything thrown answers 500 with a per-setting
  * message. Response shapes and log/error strings are derived from `label` so
  * the three routes stay byte-for-byte what they were when each was
  * hand-written.
@@ -19,6 +19,7 @@
 import type { NextRequest } from 'next/server';
 import type { z } from 'zod';
 import { createContextHandler } from '@/lib/api/middleware';
+import { dispatchAction } from '@/lib/api/middleware/actions';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 
@@ -76,9 +77,11 @@ export function createInstanceSettingHandlers<T extends object>(
     }
   });
 
-  const PUT = createContextHandler(async (req: NextRequest) => {
+  // No actions on PUT: an unknown `?action=` is a 400, never an update.
+  const PUT = createContextHandler(async (req: NextRequest) => dispatchAction(req, {}, async () => {
+    // Read outside the try: a body that is not JSON is the middleware's 400.
+    const body = await req.json();
     try {
-      const body = await req.json();
       const current = await get();
       const parsed = schema.safeParse({ ...current, ...body });
       if (!parsed.success) {
@@ -96,7 +99,7 @@ export function createInstanceSettingHandlers<T extends object>(
       );
       return serverError(`Failed to update ${label} settings`);
     }
-  });
+  }));
 
   return { GET, PUT };
 }

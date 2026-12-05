@@ -77,6 +77,7 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 - **Whole words only** (on by default): "Al" does not match "Also" or "Malory", but still matches "Al's". Untick it to match inside longer words.
 - In a Markdown document that starts with front matter (a block of settings between `---` lines), only the values are changed, never the names of the settings. The same is true of JSON files: values change, keys do not.
 - A value that is an ID is never changed.
+- In front matter, a few settings that Quilltap reads as fixed choices or as links to other files are never changed: a Wardrobe item's `types` and `componentItems`, an Inventory item's `kind`, and any `id`. Replacing "top" does not change a garment's type from `top`.
 
 ## What Search & Replace does not change
 
@@ -100,6 +101,8 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 **A document "changed while the replace was running".** Something else saved that document during the replace, so it was left alone. Run the search again to pick it up.
 
 **"…could not be read as the JSON its name says it is".** A `.json` file holds the term but is not valid JSON. It is skipped. Fix the file in the Scriptorium, or change it by hand.
+
+**"Some records may already have been rewritten".** The replace stopped with an error part-way, or the page lost touch with it. Records changed before that point stay changed. Search again: what is left still matches, and you can replace it.
 
 **A store "was left alone: it is being converted".** Wait for the conversion to finish and run the replace again.
 

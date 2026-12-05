@@ -44,6 +44,26 @@ const IDLE_PROGRESS: RunProgress = { targetId: null, label: null, index: 0, tota
 
 const ALL_CHECKED: ReadonlySet<ReplaceTargetId> = new Set(REPLACE_TARGET_IDS)
 
+/** Every cache that can be showing text a replace may have rewritten. */
+const REWRITTEN_NAMESPACES = [
+  queryKeys.chats.all,
+  queryKeys.characters.all,
+  queryKeys.memories.all,
+  queryKeys.projects.all,
+  queryKeys.groups.all,
+  queryKeys.mountPoints.all,
+  queryKeys.documents.all,
+  queryKeys.files.all,
+  queryKeys.scenarios.all,
+  queryKeys.wardrobe.all,
+  queryKeys.inventory.all,
+  queryKeys.atlas.all,
+  queryKeys.disguises.all,
+  queryKeys.mailbox.all,
+  queryKeys.home.all,
+  queryKeys.uiSearch.all,
+] as const
+
 interface PreviewVars {
   request: GlobalReplaceRequest
   signal: AbortSignal
@@ -125,6 +145,10 @@ export function useGlobalSearchReplace() {
     }
   }, [inputKey])
 
+  // The progress reader of a running replace; closed if the page goes away.
+  const runAbortRef = useRef<AbortController | null>(null)
+  useEffect(() => () => runAbortRef.current?.abort(), [])
+
   const searching = searchingKey === inputKey
   const searchError = failedSearch && failedSearch.key === inputKey ? failedSearch.message : null
 
@@ -164,10 +188,10 @@ export function useGlobalSearchReplace() {
       if (previewAbortRef.current !== controller) return
       setFailedSearch({ key, message: apiErrorMessage(err, 'The search could not be carried out') })
     } finally {
-      if (previewAbortRef.current === controller) {
-        previewAbortRef.current = null
-        setSearchingKey(null)
-      }
+      if (previewAbortRef.current === controller) previewAbortRef.current = null
+      // Cleared by key, not by controller: an input changed mid-search drops
+      // the controller, and changing it back must not read as still searching.
+      setSearchingKey((current) => (current === key ? null : current))
     }
   }, [canSearch, inputKey, previewAsync, searchText, replaceText, caseSensitive, wholeWord])
 
@@ -217,6 +241,7 @@ export function useGlobalSearchReplace() {
 
     const progressId = crypto.randomUUID()
     const controller = new AbortController()
+    runAbortRef.current = controller
     setRunning(true)
     setRunError(null)
     setResult(null)
@@ -235,30 +260,22 @@ export function useGlobalSearchReplace() {
         progressId,
       })
       setResult(outcome)
-      // The text the preview described has changed.
-      previewAbortRef.current?.abort()
-      setPreviewed(null)
-      const namespaces = [
-        queryKeys.chats.all,
-        queryKeys.characters.all,
-        queryKeys.memories.all,
-        queryKeys.projects.all,
-        queryKeys.groups.all,
-        queryKeys.mountPoints.all,
-        queryKeys.scenarios.all,
-        queryKeys.wardrobe.all,
-        queryKeys.inventory.all,
-        queryKeys.atlas.all,
-        queryKeys.disguises.all,
-        queryKeys.mailbox.all,
-      ]
-      for (const queryKey of namespaces) {
-        void queryClient.invalidateQueries({ queryKey })
-      }
     } catch (err) {
-      setRunError(apiErrorMessage(err, 'The replacement could not be carried out'))
+      // No transaction spans the classes, so a run that failed part-way (or
+      // whose answer was lost in transit) may already have rewritten some.
+      setRunError(
+        `${apiErrorMessage(err, 'The replacement could not be carried out')} ` +
+          'Some records may already have been rewritten; search again to see what remains.',
+      )
     } finally {
       controller.abort()
+      if (runAbortRef.current === controller) runAbortRef.current = null
+      // Succeeded or not, the text the preview described may have changed.
+      previewAbortRef.current?.abort()
+      setPreviewed(null)
+      for (const queryKey of REWRITTEN_NAMESPACES) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
       setRunning(false)
       setProgress(IDLE_PROGRESS)
     }

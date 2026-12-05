@@ -304,7 +304,15 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     return badRequest('Passphrase is required to unlock');
   }
 
-  const { unlockDbKey, getDbKeyState, storeEnvPepperInDbKey, overrideDbKeyState } = await import('@/lib/startup/dbkey');
+  // A lock still draining the job child has not cleared the key yet. Unlocking
+  // inside that window would restart the child just before the key goes; wait
+  // for the lock to finish, then unlock what it locked.
+  if (lockInFlight) {
+    unlockLogger.debug('Unlock waiting for a lock in progress to finish');
+    await lockInFlight;
+  }
+
+  const { unlockDbKey, getDbKeyState, storeEnvPepperInDbKey, overrideDbKeyState, lockDbKey } = await import('@/lib/startup/dbkey');
   const { startupState } = await import('@/lib/startup/startup-state');
 
   let success: boolean;
@@ -344,8 +352,6 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     return unauthorized('Incorrect passphrase');
   }
 
-  startupState.setPepperState('resolved');
-
   // Reopen the handles that `handleLock` suspended. Returns null when nothing
   // was cached — that is the boot-locked case (`needs-passphrase` at startup),
   // where the database was never opened and the deferred `register()` below
@@ -367,8 +373,13 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     unlockLogger.error('Failed to reopen the database after unlock', {
       error: resumeErr instanceof Error ? resumeErr.message : String(resumeErr),
     });
-    return serverError('Unlocked, but the database could not be reopened. Restart Quilltap to continue.');
+    // Stay locked rather than half-unlocked: with the key cleared again, every
+    // reader of the lock state agrees, and a second attempt can retry the reopen.
+    lockDbKey();
+    return serverError('The passphrase was accepted, but the database could not be reopened. Try again, or restart Quilltap.');
   }
+
+  startupState.setPepperState('resolved');
 
   // `handleLock` held the job processor stopped; the databases are open
   // again, so let it work the queue. A no-op at a start that began locked,
@@ -530,7 +541,25 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ne
  * still running, and `suspendDatabase()` keeps the lock and its heartbeat so
  * no other Quilltap can claim the data directory while this one is locked.
  */
+/** Settles when the lock now running has finished, whatever it answered. */
+let lockInFlight: Promise<void> | null = null;
+
 async function handleLock(): Promise<NextResponse> {
+  // A second lock waits for the first, then finds nothing left to lock.
+  while (lockInFlight) await lockInFlight;
+  const run = performLock();
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  lockInFlight = settled;
+  void settled.then(() => {
+    if (lockInFlight === settled) lockInFlight = null;
+  });
+  return run;
+}
+
+async function performLock(): Promise<NextResponse> {
   unlockLogger.info('Auto-lock triggered — locking database');
 
   const { getDbKeyState, lockDbKey, getHasUserPassphrase } = await import('@/lib/startup/dbkey');

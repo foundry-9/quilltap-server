@@ -16,6 +16,8 @@ import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
+import { sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { statDocument, pathTaken } from './read';
@@ -27,10 +29,17 @@ export type RenameDocumentResult =
   | { ok: false; reason: 'source-missing' | 'source-not-a-file' | 'destination-taken' };
 
 /**
- * Whether two paths differ only in letter case — a legal rename that a
+ * Whether a rename changes only letter case — a legal rename that a
  * case-insensitive existence probe would report as a conflict with itself.
+ * A database store folds as its index does (`sameStorePath`). For a folder
+ * the disk decides whether the two spellings are one file, so a rename that
+ * may be case-only is settled by `isAnotherFileOnDisk`.
  */
-function isCaseOnlyRename(from: string, to: string): boolean {
+function isCaseOnlyStoreRename(from: string, to: string): boolean {
+  return from !== to && sameStorePath(from, to);
+}
+
+function mayBeCaseOnlyDiskRename(from: string, to: string): boolean {
   return from !== to && from.toLowerCase() === to.toLowerCase();
 }
 
@@ -58,7 +67,7 @@ export async function renameDocument(
   if (source === 'folder') return { ok: false, reason: 'source-not-a-file' };
 
   if (from.mountType === 'database' && from.mountPointId) {
-    if (!isCaseOnlyRename(from.relativePath, to.relativePath)
+    if (!isCaseOnlyStoreRename(from.relativePath, to.relativePath)
       && (await pathTaken({ ...to, mountPointId: from.mountPointId }))) {
       logger.debug('renameDocument: destination taken', {
         mountPointId: from.mountPointId,
@@ -83,7 +92,12 @@ export async function renameDocument(
     return { ok: true };
   }
 
-  if (!isCaseOnlyRename(from.absolutePath, to.absolutePath) && (await pathTaken(to))) {
+  // On a case-sensitive disk `notes.md` and `Notes.md` are two files, and the
+  // rename would replace the second.
+  const taken = mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath)
+    ? await isAnotherFileOnDisk(from.absolutePath, to.absolutePath)
+    : await pathTaken(to);
+  if (taken) {
     logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
     return { ok: false, reason: 'destination-taken' };
   }

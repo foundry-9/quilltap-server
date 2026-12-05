@@ -81,7 +81,7 @@ export interface DisguiseLocation extends ItemFolderLocation {
 }
 
 /** Build a location over a folder. A character's mount is re-resolved at write time for the tombstone check. */
-export function disguiseLocationForMount(mount: DisguiseMount, id: string | null, origin: DisguiseOrigin): DisguiseLocation {
+function disguiseLocationForMount(mount: DisguiseMount, id: string | null, origin: DisguiseOrigin): DisguiseLocation {
   const { writableMount, write, nonEmpty } = locationWriter('disguises', mount, resolveDisguiseMount);
 
   const updateMany: DisguiseLocation['updateMany'] = (patches, opts) =>
@@ -179,7 +179,7 @@ export async function resolveDisguiseLocation(
 // ============================================================================
 
 /** Hex SHA-256 of a disguise file's text, as read: the `bodySha256` of a wearing's source. */
-export function hashDisguiseFile(content: string): string {
+function hashDisguiseFile(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 

@@ -19,6 +19,7 @@ import { type CheapLLMSelection, resolveUncensoredCheapLLMSelection, selectionFr
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { logger } from '@/lib/logger';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
+import { buildNameRoster, scanNames, type RosterPerson } from '@/lib/chat/name-roster';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { StoryBackgroundGenerationPayload } from '../queue-service';
 import {
@@ -94,19 +95,30 @@ function buildBasicEnumeration(char: OutwardCharacter): string {
 function appendMissingCharacterEnumerations(
   prompt: string,
   userCharacters: OutwardCharacter[],
+  depicted: ReadonlyArray<Pick<OutwardCharacter, 'name' | 'aliases'>>,
 ): { prompt: string; added: Array<{ name: string }> } {
   const added: Array<{ name: string }> = [];
-  // Process longest names first so "Lady Catherine" wins over "Catherine"
-  const ordered = [...userCharacters].sort((a, b) => b.name.length - a.name.length);
+  // Whose name is in the prompt is the roster's question, asked once over
+  // everyone who may be meant: the depicted figures as well as the absent, so
+  // "Marie Red Cloud" in the scene is never also read as an absent "Marie".
+  const people: Array<RosterPerson & { character: OutwardCharacter | null }> = [
+    ...depicted.map((f, i) => ({ id: `depicted:${i}`, name: f.name, aliases: f.aliases, inRoom: true, character: null })),
+    ...userCharacters.map((c, i) => ({ id: `absent:${i}`, name: c.name, character: c })),
+  ];
+  const roster = buildNameRoster(people, { caseInsensitive: true });
 
   let result = prompt;
-  for (const char of ordered) {
+  const seen = new Set<string>();
+  // Read from the crafter's prompt only: an appended enumeration's own prose
+  // must not summon a further character.
+  for (const hit of scanNames(prompt, roster)) {
+    const char = hit.term.owner?.character;
+    const id = hit.term.owner?.id;
+    if (!char || !id || seen.has(id)) continue;
+    seen.add(id);
     if (!char.name || char.name.length < 2) continue;
-    const escaped = escapeRegex(char.name);
-    const nameRe = new RegExp(`\\b${escaped}\\b`, 'i');
-    if (!nameRe.test(result)) continue;
     // Already enumerated as "Name:" somewhere in the prompt — leave it alone.
-    const enumRe = new RegExp(`(?:^|[.!?]\\s+)${escaped}\\s*:\\s`, 'i');
+    const enumRe = new RegExp(`(?:^|[.!?]\\s+)${escapeRegex(char.name)}\\s*:\\s`, 'i');
     if (enumRe.test(result)) continue;
 
     const desc = buildBasicEnumeration(char);
@@ -756,6 +768,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     const enrichResult = appendMissingCharacterEnumerations(
       finalPrompt!,
       nonParticipantCharacters,
+      figures.map(f => f.outward),
     );
     if (enrichResult.added.length > 0) {
       logger.info('[StoryBackground] Appended missing character enumerations to prompt', {
@@ -879,7 +892,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         });
         return null;
       }
-      const enriched = appendMissingCharacterEnumerations(candid.result, nonParticipantCharacters);
+      const enriched = appendMissingCharacterEnumerations(candid.result, nonParticipantCharacters, figures.map(f => f.outward));
       logger.debug('[StoryBackground] Candid re-craft ready for the understudy', {
         context: 'background-jobs.story-background',
         jobId: job.id,

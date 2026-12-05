@@ -1904,6 +1904,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * literal substring (#192) matched by LIKE, which folds ASCII case, so this
    * is a prefilter: the replacement is case-sensitive, and the caller counts
    * and rewrites only the rows `planMemoryReplacement` changes.
+   *
+   * Rethrows: a failed read must not look like "no memory holds the term",
+   * which would end a replace having silently skipped every memory.
    * @param characterId Optional character ID filter
    * @param chatId Optional chat ID filter
    * @param searchText Text to search for
@@ -1940,8 +1943,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         return memories;
       },
       'Error finding memories with text',
-      { characterId, chatId },
-      []
+      { characterId, chatId }
     );
   }
 

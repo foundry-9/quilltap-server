@@ -79,7 +79,10 @@ export async function afterChange(room: WearRoom, input: {
   }
 
   // Those who learn the truth remember it.
-  const learnedOf = input.change === 'take-off' || input.change === 'change' ? input.previous : input.wearing
+  // On a change the newly-knowing seats are those let in on the NEW face
+  // (`newlyKnowing` is asked of the wearing now on); only a take-off's reveal
+  // is about the one that closed.
+  const learnedOf = input.change === 'take-off' ? input.previous : input.wearing
   if (learnedOf && input.newlyKnowing.length > 0) {
     await admitRevealMemories(room.repos, {
       userId: chat.userId,

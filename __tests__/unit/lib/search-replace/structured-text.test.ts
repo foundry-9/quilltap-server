@@ -120,6 +120,52 @@ describe('rewriteDocumentText: front matter', () => {
   });
 });
 
+describe('rewriteDocumentText: structural front matter', () => {
+  // A wardrobe item's `types` is matched against a fixed vocabulary and its
+  // `componentItems` against other items' file names; rewriting either makes
+  // the item unreadable or orphans its components.
+  const garment = [
+    '---',
+    'title: Silk top',
+    'types: [top]',
+    'componentItems:',
+    '  - red-dress',
+    'kind: item',
+    '---',
+    'A top worn over the red dress.',
+    '',
+  ].join('\n');
+
+  it('leaves types, componentItems and kind alone and rewrites the prose', () => {
+    const top = ok(rewriteDocumentText('Wardrobe/silk.md', garment, createTextMatcher('top', 'shirt')));
+    expect(top.text).toContain('types: [top]');
+    expect(top.text).toContain('title: Silk shirt');
+    expect(top.text).toContain('A shirt worn over');
+    expect(top.count).toBe(2);
+
+    const red = ok(rewriteDocumentText('Wardrobe/silk.md', garment, createTextMatcher('red', 'blue')));
+    expect(red.text).toContain('  - red-dress');
+    expect(red.text).toContain('over the blue dress');
+    expect(red.count).toBe(1);
+
+    const item = ok(rewriteDocumentText('Inventory/x.md', garment, createTextMatcher('item', 'thing')));
+    expect(item.text).toBe(garment);
+    expect(item.count).toBe(0);
+  });
+});
+
+describe('rewriteDocumentText: JSON round trip', () => {
+  it('keeps a one-line file on one line, trailing newline and all', () => {
+    const result = ok(rewriteDocumentText('a.json', '{"place":"Old Town","n":1}\n', rename));
+    expect(result.text).toBe('{"place":"New Town","n":1}\n');
+  });
+
+  it('keeps a __proto__ key', () => {
+    const result = ok(rewriteDocumentText('a.json', '{"__proto__":"Old Town","place":"Old Town"}', rename));
+    expect(result.text).toBe('{"__proto__":"New Town","place":"New Town"}');
+  });
+});
+
 describe('rewriteDocumentText: JSON', () => {
   it('rewrites string values at any depth and keeps the indentation', () => {
     const text = JSON.stringify({ title: 'Old Town lamp', nested: { notes: ['from Old Town'] }, count: 2 }, null, 4) + '\n';

@@ -4,6 +4,58 @@
 
 ### 4.16-dev
 
+#### Refactor pass over the 4.16 cycle, with the bugs found fixed
+
+Search & Replace:
+
+- **A replace no longer breaks Wardrobe and Inventory files.** In YAML front matter, the values of `id`, `types`, `kind` and `componentItems` are left alone (`STRUCTURAL_FRONT_MATTER_KEYS` in `lib/search-replace/structured-text.ts`). Replacing `top` used to rewrite a garment's `types: [top]`, after which the item no longer loaded; replacing `red` rewrote a `componentItems` slug such as `red-dress` without renaming the file it names.
+- A legacy vault's root `wardrobe.json` is no longer rewritten as a plain document.
+- A JSON file keeps a `__proto__` key through a replace, and a one-line JSON file that ends in a newline stays on one line.
+- **The Search & Replace page no longer sticks on "Searching…"** when an input is changed during a search and changed back.
+- **A failed replace drops its preview and refreshes the caches.** There is no transaction across classes, so some records may already be rewritten; the error now says so. The Home tab, file previews, the document picker and UI search results are refreshed after a replace as well.
+- The progress reader is closed when the page is closed mid-run. The progress live region announces only the step, not every count.
+- A chat's messages are all validated before any is rewritten, so a row that fails validation no longer leaves the chat half rewritten with no archive render.
+- A failed memory scan is an error instead of "nothing found" (`findMemoriesWithText` rethrows).
+- A case-insensitive term with no cased letters (CJK, digits) is its own prefilter, so it no longer reads every memory and every chat.
+- The per-chat and per-character tool caps its search and replacement text at 1000 characters, as its counts already did.
+- The two memory-rewrite loops are one: new `lib/search-replace/memory-rewrite.ts` (`rewriteMemories`). The per-chat and per-character tool now also stops after five embedding failures in a row.
+- Store path segments are folded with `foldStorePath` in the Search & Replace classifier and in the same-path checks of document rename and file copy.
+
+Document stores:
+
+- **Deleting a store is refused while it is being converted or scanned, and for a live character vault.** `DELETE /api/v1/mount-points/[id]` goes through new `deleteStore` in `store-admin.ts` and answers 409 with `{ error, code: 'CONFLICT' }`. It used to delete the store under a running conversion, and deleting a vault left its character unreadable.
+- **A case-only rename no longer replaces another file on a case-sensitive disk.** On Linux or Docker, renaming `notes.md` to `Notes.md` in a folder-backed store replaced an existing `Notes.md`. The disk now decides whether the two names are one file (`isAnotherFileOnDisk`, by inode).
+- `PATCH /api/v1/mount-points/[id]` answers 400 to an unknown `?action=`.
+
+Disguises:
+
+- A chat made with Continue Elsewhere no longer offers "Change back" to an outfit from the source chat's history.
+- On a change of disguise, the reveal memory names the new disguise, which is the one the newly told characters were let in on. It used to name the old one.
+- A disguise's own outfit that names project wardrobe items is now worn at New Chat, Add Character and Merge, as it already was on a mid-chat put-on.
+- A ledger row whose `knownTo` cannot be read is treated as nobody knowing, not everybody.
+- Held letters already delivered are removed even when a later letter fails, so they are not delivered twice.
+- The disguise `reach`, `held-mail` and single-item GET handlers answer a refusal with its code.
+
+API and startup:
+
+- **A stored API key is sent only to the provider it was saved for.** `POST /api/v1/models` (and its model-management actions) and `GET /api/v1/embedding-profiles?action=fetch-models` answer 400 when the named key belongs to another provider.
+- **Lock and unlock no longer overlap.** An unlock waits for a lock still stopping the background worker. An unlock whose database reopen fails leaves the instance locked so it can be tried again.
+- Instance-setting `PUT` routes answer 400 to a body that is not JSON (was 500) and to an unknown `?action=`.
+- A web search that gets no answer from its provider fails after 30 seconds.
+- The projects list reads the files table once, not once per project.
+- `API.md`: the disguise and disguise-ledger chat actions answer `{ data: … }`.
+
+Background jobs and reports:
+
+- A result from a stale job attempt is discarded; its writes are no longer applied alongside the live attempt's.
+- **The Almanack's job counts are corrected.** "Attempts exhausted" counts only failed or dead jobs, the failed-jobs table includes dead jobs, and "most recent error" is the newest error, not the alphabetically last.
+- **Story backgrounds read names through the name roster.** A character whose name is part of a longer name in the prompt is no longer added to the image, and a name ending in a non-ASCII letter (Renée) is now found.
+
+Interface:
+
+- The llama.cpp model manager ignores Enter while a request is running, and no longer shows a previous error when reopened.
+- Removed the unused `pronounPresetLabel` re-export.
+
 #### Chats make independent calls in parallel
 
 - **New setting: Settings → Connections → Parallel Calls in Chats.** `chatParallelCalls.maxParallelCalls` (instance setting, integer 1–16, default 4) caps how many calls a chat makes at once where the calls do not read each other's answers. 1 makes every call one after another, as before. It is separate from `characterGeneration.maxParallelCalls`. New route `GET`/`PUT /api/v1/settings/chat-parallel-calls`. Characters still take turns; no two replies are generated together.

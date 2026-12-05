@@ -2701,9 +2701,9 @@ Through `createItemImagesRoute` (`logType: 'DISGUISE_IMAGE'`).
 
 #### Wearing — `POST /api/v1/chats/[id]?action=disguise`
 
-`{ participantId, op: 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience', disguise?: { mountPointId, path }, announce?: 'swap' | 'reveal' | 'none', knownTo?: 'everyone' | participantId[], dress?: boolean, changeBack?: boolean }` → `{ row, hostMessageId, impostorOf, outfitSkipped, mailReleased }`. Waits for a running turn chain. Refusals `{ error, code }`: `RUN_IN_PROGRESS` (409, an autonomous run is running), `SEAT_NOT_PRESENT`, `CHARACTER_ARCHIVED`, `DISGUISE_NOT_FOUND` (404), `NOT_REACHABLE`, `DISGUISE_ARCHIVED`, `ALREADY_WORN` (409), `NAME_IN_ROOM` (409), `NOT_DISGUISED`, `NO_SOURCE`.
+`{ participantId, op: 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience', disguise?: { mountPointId, path }, announce?: 'swap' | 'reveal' | 'none', knownTo?: 'everyone' | participantId[], dress?: boolean, changeBack?: boolean }` → `{ data: { row, hostMessageId, impostorOf, outfitSkipped, mailReleased } }`. Waits for a running turn chain. Refusals `{ error, code }`: `RUN_IN_PROGRESS` (409, an autonomous run is running), `SEAT_NOT_PRESENT`, `CHARACTER_ARCHIVED`, `DISGUISE_NOT_FOUND` (404), `NOT_REACHABLE`, `DISGUISE_ARCHIVED`, `ALREADY_WORN` (409), `NAME_IN_ROOM` (409), `NOT_DISGUISED`, `NO_SOURCE`.
 
-`GET /api/v1/chats/[id]?action=disguise-ledger` → `{ rows, portraitUrls }`: the chat's ledger rows (operator view) and their portraits resolved.
+`GET /api/v1/chats/[id]?action=disguise-ledger` → `{ data: { rows, portraitUrls } }`: the chat's ledger rows (operator view) and their portraits resolved.
 
 Arrivals: `POST /api/v1/chats` takes `disguiseSelections`, `?action=add-participant` takes `disguiseSelection`, `?action=merge` takes `disguiseSelections` (`{ characterId, mode: 'none' | 'chosen' | 'previous_chat', disguise?, inOnIt?: 'nobody' | 'everyone' }`); `?action=casting-defaults` answers `disguiseModes` and `previousDisguises`. Compose Mail (`?action=send-mail`) takes `toDisguiseId` in place of `toCharacterId`.
 
@@ -5937,6 +5937,8 @@ Update fields on a mount point. Flipping `storeType` to `character` on a databas
 Detach the watcher and delete the mount point along with its chunks, files, database-backed documents/blobs, and project links.
 
 **Response**: `200 OK` — `{ success: true, message: "Mount point deleted successfully" }`
+
+**Refused**: `409` — `{ error, code: "CONFLICT" }` while a conversion or a scan holds the store, and for a live character vault (delete the character to delete its vault). `404` — `{ error, code: "NOT_FOUND" }`.
 
 #### `POST /api/v1/mount-points/[id]?action=scan`
 

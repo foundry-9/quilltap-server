@@ -6,10 +6,11 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { updateMemory, type MemoryEditPatch } from '@/lib/memory/admission';
+import type { MemoryEditPatch } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
 import { createTextMatcher } from './text-matcher';
 import { planMemoryRewrite } from './memory-plan';
+import { embeddingStopNote, rewriteMemories } from './memory-rewrite';
 import { replaceInChatMessages } from './replace-chat-messages';
 import type { ChatMetadata, Memory } from '@/lib/schemas/types';
 import type {
@@ -204,40 +205,26 @@ export async function executeSearchReplace(
         memoryQuery.chatId,
         request.searchText
       );
-      // Each row goes through updateMemory, which embeds the new text before it
-      // writes and writes text and vector together, then invalidates the
-      // archive, publishes `memories` and re-mirrors a digest. Rewriting the
-      // rows first and re-embedding afterwards compared the new text with
-      // itself, so nothing was ever re-embedded (bug 233).
-      for (let i = 0; i < memoriesToUpdate.length; i++) {
-        const memory = memoriesToUpdate[i];
-        onProgress?.('Updating memories', i + 1, memoriesToUpdate.length);
-
-        const patch = planMemoryReplacement(memory, request.searchText, request.replaceText);
-        if (!patch) continue;
-
-        try {
-          const outcome = await updateMemory(memory.characterId, memory.id, patch, { userId });
-          if (outcome.ok) {
+      // The shared loop: each row goes through updateMemory, and the run
+      // stops early when the embedding provider is not answering.
+      const run = await rewriteMemories(memoriesToUpdate, matcher, userId, (event, position, planned) => {
+        onProgress?.('Updating memories', position, planned);
+        switch (event.kind) {
+          case 'changed':
             memoriesUpdated++;
-            logger.debug('Replaced text in memory and re-embedded it', {
-              memoryId: memory.id,
-              characterId: memory.characterId,
-              fields: Object.keys(patch),
-            });
-          } else if (outcome.reason === 'embedding-failed') {
-            const errorMsg = `Memory ${memory.id} left unchanged: its new text could not be embedded (${outcome.message})`;
-            logger.warn(errorMsg, { memoryId: memory.id, characterId: memory.characterId });
-            errors.push(errorMsg);
-          } else {
-            logger.debug('Memory skipped during replace', { memoryId: memory.id, reason: outcome.reason });
-          }
-        } catch (error) {
-          const errorMsg = `Failed to update memory ${memory.id}: ${error instanceof Error ? error.message : String(error)}`;
-          logger.error(errorMsg);
-          errors.push(errorMsg);
+            break;
+          case 'embedding-failed':
+            errors.push(`Memory ${event.memory.id} left unchanged: its new text could not be embedded (${event.message})`);
+            break;
+          case 'error':
+            errors.push(`Failed to update memory ${event.memory.id}: ${event.message}`);
+            break;
+          case 'refused':
+          case 'gone':
+            break;
         }
-      }
+      });
+      if (run.stoppedForEmbedding) errors.push(embeddingStopNote(run));
     }
 
     const result: SearchReplaceResult = {

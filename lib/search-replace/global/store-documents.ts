@@ -40,7 +40,12 @@ import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
 import { classifyMount, type OwnerScope } from '@/lib/mount-index/reach';
 import { storeWriteRefusal } from '@/lib/mount-index/capabilities';
 import { ownVaultPathSegments } from '@/lib/characters/vault/core-guard';
-import { CHARACTER_VAULT_FILE_PATHS, CHARACTER_VAULT_LAYOUT_FOLDERS } from '@/lib/characters/vault/layout';
+import {
+  CHARACTER_VAULT_FILE_PATHS,
+  CHARACTER_VAULT_LAYOUT_FOLDERS,
+  CHARACTER_WARDROBE_JSON_PATH,
+} from '@/lib/characters/vault/layout';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 import { SUMMARIES_FOLDER } from '@/lib/file-storage/conversation-summary-vault-bridge';
@@ -88,7 +93,8 @@ const IDS = [
   'disguises',
 ] as const satisfies readonly StoreDocumentTargetId[];
 
-const fold = (name: string) => name.toLowerCase();
+// One folding rule for a store path segment, the store's own.
+const fold = foldStorePath;
 
 /** Folders that are never prose, in any owned store. */
 const SKIPPED_FOLDERS = new Set([TOOLS_FOLDER, THEME_DRAFTS_FOLDER, PHOTOS_FOLDER].map(fold));
@@ -97,7 +103,11 @@ const VAULT_MIRROR_FOLDERS = new Set([SUMMARIES_FOLDER, COMMONPLACE_FOLDER].map(
 /** A character's managed folders: the Characters class writes them. */
 const VAULT_MANAGED_FOLDERS = new Set(CHARACTER_VAULT_LAYOUT_FOLDERS.map(fold));
 /** A character's managed root-level files. */
-const VAULT_MANAGED_FILES = new Set<string>(CHARACTER_VAULT_FILE_PATHS.map(fold));
+// The legacy root `wardrobe.json` is read, never written, and holds the same
+// enum strings an item file does: left alone with the rest.
+const VAULT_MANAGED_FILES = new Set<string>(
+  [...CHARACTER_VAULT_FILE_PATHS, CHARACTER_WARDROBE_JSON_PATH].map(fold),
+);
 /** A project's or group's overlay files, at the root of its official store. */
 const OWNER_OVERLAY_FILES = new Set<string>(
   [...PROJECT_SINGLE_FILE_OVERLAY_PATHS, ...GROUP_SINGLE_FILE_OVERLAY_PATHS].map(fold),

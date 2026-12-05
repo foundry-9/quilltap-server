@@ -56,6 +56,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/mount-index/file-ops.ts',
   'lib/mount-index/folder-ops.ts',
   'lib/mount-index/persistent-target.ts',
+  'lib/mount-index/same-disk-file.ts',
   'lib/mount-index/read-file.ts',
   'lib/mount-index/scanner.ts',
   'lib/mount-index/store-file.ts',

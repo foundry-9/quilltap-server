@@ -1293,7 +1293,9 @@ export function ProfileModal({
               </div>
             )}
       </div>
-      {activeProviderConfig?.managesModels && (
+      {/* Mounted per opening, so a refused request's alert and a half-typed
+          name do not greet the next opening (perhaps against another server). */}
+      {activeProviderConfig?.managesModels && modelManagerOpen && (
         <ModelManagerModal
           isOpen={modelManagerOpen}
           onClose={() => setModelManagerOpen(false)}

@@ -9,8 +9,10 @@
  * kind:
  *
  *  - **Markdown**: the body is replaced as plain text; YAML front matter is
- *    parsed and only its string *values* are replaced, never a key. Comments
- *    and layout in the block are kept.
+ *    parsed and only its string *values* are replaced, never a key, and never
+ *    the value of a key the code reads as structure rather than prose
+ *    ({@link STRUCTURAL_FRONT_MATTER_KEYS}). Comments and layout in the block
+ *    are kept.
  *  - **JSON** and **JSON lines**: parsed, string values replaced, written back
  *    with the file's own indentation.
  *  - **Anything else**: plain text.
@@ -22,7 +24,7 @@
  * @module search-replace/structured-text
  */
 
-import YAML, { visit } from 'yaml';
+import YAML, { isScalar, visit } from 'yaml';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { MatchExcerpt, TextMatcher } from './text-matcher';
 
@@ -56,6 +58,15 @@ export type DocumentRewrite =
 
 const UUID_VALUE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Front-matter keys whose values the code matches against a fixed vocabulary
+ * or another file's name, so a replace would break the record instead of
+ * rewording it: a wardrobe item's `types` (`top`, `bottom`, …) and
+ * `componentItems` (slugs of other items), an inventory item's `kind`, any
+ * `id`. Whatever sits under one of these is left alone, at any depth.
+ */
+export const STRUCTURAL_FRONT_MATTER_KEYS: ReadonlySet<string> = new Set(['id', 'types', 'kind', 'componentItems']);
+
 /** Running totals for one document. */
 interface Tally {
   count: number;
@@ -80,7 +91,9 @@ function mapJsonStrings(node: unknown, map: (value: string) => string): unknown 
   if (typeof node === 'string') return map(node);
   if (Array.isArray(node)) return node.map((item) => mapJsonStrings(item, map));
   if (node !== null && typeof node === 'object') {
-    const out: Record<string, unknown> = {};
+    // No prototype: on a plain `{}` a `__proto__` key would set the prototype
+    // and vanish from the written file.
+    const out: Record<string, unknown> = Object.create(null);
     for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
       out[key] = mapJsonStrings(value, map);
     }
@@ -91,7 +104,8 @@ function mapJsonStrings(node: unknown, map: (value: string) => string): unknown 
 
 /** The indentation a JSON file was written with (default two spaces; none for a one-line file). */
 function jsonIndentOf(text: string): string | number | undefined {
-  if (!text.includes('\n')) return undefined;
+  // A newline that only ends the file does not make it a pretty-printed one.
+  if (!text.trimEnd().includes('\n')) return undefined;
   const indented = /^[ \t]+(?=\S)/m.exec(text);
   return indented ? indented[0] : 2;
 }
@@ -149,6 +163,10 @@ function rewriteFrontMatterBlock(block: string, matcher: TextMatcher, tally: Tal
 
   const before = tally.count;
   visit(doc, {
+    Pair(_key, pair) {
+      if (isScalar(pair.key) && STRUCTURAL_FRONT_MATTER_KEYS.has(String(pair.key.value))) return visit.SKIP;
+      return undefined;
+    },
     Scalar(key, node) {
       if (key === 'key' || typeof node.value !== 'string') return;
       const next = rewriteValue(node.value, matcher, tally);

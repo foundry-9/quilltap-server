@@ -299,11 +299,19 @@ export class ChatSearchReplaceOps {
       const counts = emptyMessageReplaceCounts();
       let updatedCount = 0;
 
-      const messagesCollection = await this.ctx.getMessagesCollection();
+      // Every rewrite is checked before any is written: a row that would not
+      // validate fails the chat whole, rather than leaving it half rewritten
+      // with no transcript announcement and no archive render.
+      const planned = [];
       for (const msg of messages) {
         const plan = planMessageReplacement(msg, matcher, classes);
         if (!plan) continue;
         ChatEventSchema.parse({ ...msg, ...plan.patch });
+        planned.push({ msg, plan });
+      }
+
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      for (const { msg, plan } of planned) {
         await messagesCollection.updateOne(
           { id: msg.id } as QueryFilter,
           { $set: plan.patch }

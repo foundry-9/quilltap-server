@@ -4,15 +4,20 @@ import type { RunProgress } from './useGlobalSearchReplace'
 
 export function ProgressPanel({ progress }: { progress: RunProgress }) {
   const percent = progress.of > 0 ? Math.min(100, Math.round((progress.done / progress.of) * 100)) : 0
-  const status = progress.label
-    ? progress.of > 0
-      ? `${progress.label} — ${progress.done.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')}`
-      : progress.label
-    : 'Starting the replacement…'
+  const step = progress.label ?? 'Starting the replacement…'
+  const counts =
+    progress.label && progress.of > 0
+      ? ` — ${progress.done.toLocaleString('en-US')} of ${progress.of.toLocaleString('en-US')}`
+      : ''
 
   return (
     <section className="qt-panel p-4 flex flex-col gap-2" aria-label="Replacement progress">
-      <p className="qt-text" aria-live="polite">{status}</p>
+      {/* Only the step is announced; the progress bar carries the counts, and
+          a live region that changed on every tick would never stop talking. */}
+      <p className="qt-text">
+        <span aria-live="polite">{step}</span>
+        <span aria-hidden="true">{counts}</span>
+      </p>
       <div
         className="qt-progress"
         role="progressbar"

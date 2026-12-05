@@ -52,7 +52,11 @@ it('nothing outside lib/atlas/match.ts builds an Atlas matcher', () => {
   // vocative scan and memory attribution, which fold case because those scans
   // always did. `[[:space:]]`, not `\s`: BSD regex has no `\s`, and the fence
   // would pass there with nothing searched.
-  const foldsCaseForPeople = ['lib/chat/turn-manager/skip-signal.ts', 'lib/memory/about-character-resolution.ts']
+  const foldsCaseForPeople = [
+    'lib/chat/turn-manager/skip-signal.ts',
+    'lib/memory/about-character-resolution.ts',
+    'lib/background-jobs/handlers/story-background.ts',
+  ]
   const builders = grep('caseInsensitive:[[:space:]]*true', SOURCE)
   expect(builders).toContain('lib/atlas/match.ts')
   expect(builders.filter((f) => f !== 'lib/atlas/match.ts' && !foldsCaseForPeople.includes(f))).toEqual([])

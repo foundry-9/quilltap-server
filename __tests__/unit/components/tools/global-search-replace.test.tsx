@@ -85,6 +85,44 @@ describe('SearchReplaceView', () => {
     expect(screen.getByRole('button', { name: 'Replace…' })).toBeDisabled()
   })
 
+  it('is not left "Searching…" when an input changes mid-search and changes back', async () => {
+    // The preview never answers until its request is aborted.
+    ;(global.fetch as jest.Mock).mockImplementation(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        }),
+    )
+    renderWithQuery(<SearchReplaceView />)
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Bob' } })
+    fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'Robert' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    await screen.findByRole('button', { name: 'Searching…' })
+
+    // Away and back again: the same inputs the abandoned search was made for.
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Bobb' } })
+    fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Bob' } })
+
+    const button = await screen.findByRole('button', { name: 'Search' }, { timeout: 4000 })
+    expect(button).toBeEnabled()
+  })
+
+  it('drops the preview when a replace fails, since some of it may have been done', async () => {
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+      if (url.includes('global-progress')) return { ok: false, status: 404, body: null }
+      if (url.includes('global-preview')) return { ok: true, status: 200, statusText: 'OK', json: async () => preview }
+      throw new TypeError('Failed to fetch')
+    })
+    renderWithQuery(<SearchReplaceView />)
+    await search()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace…' }))
+
+    await screen.findByText(/Some records may already have been rewritten/, undefined, { timeout: 4000 })
+    expect(screen.queryByText('12 messages · 31 occurrences')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Replace…' })).toBeDisabled()
+  })
+
   it('sends only the checked classes that have matches', async () => {
     const calls = installFetch()
     renderWithQuery(<SearchReplaceView />)

@@ -116,6 +116,8 @@ describe('createTextMatcher', () => {
 
     it('is null when a case-folded term has no ASCII at all', () => {
       expect(createTextMatcher('Москва', 'x', CI).prefilterText).toBeNull();
+      // No letter in it has a case, so it can only match itself.
+      expect(createTextMatcher('東京タワー', 'x', CI).prefilterText).toBe('東京タワー');
     });
   });
 });

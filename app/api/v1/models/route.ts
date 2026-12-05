@@ -67,8 +67,8 @@ export const GET = createContextHandler(async (req, context) => {
 // POST Handler
 // ============================================================================
 
-// Validation schema
-const getModelsSchema = z
+// A provider addressed directly: every POST on this route names one.
+const providerTargetSchema = z
   .object({
     provider: z.string().min(1, 'Provider is required'),
     apiKeyId: z.string().nullable().optional(),
@@ -96,7 +96,7 @@ export const POST = createContextHandler((req: NextRequest, ctx: RequestContext)
 
 async function handleFetchModels(req: NextRequest, { user, repos }: RequestContext) {
   const body = await req.json();
-  const target = await resolveProviderTarget(repos, user.id, getModelsSchema.parse(body));
+  const target = await resolveProviderTarget(repos, user.id, providerTargetSchema.parse(body));
   if (!target.ok) return errorResponse(target.message, target.status);
   const { provider, apiKey: decryptedKey, baseUrl } = target;
   logger.debug('[Models v1] Fetching models from provider', { provider, hasBaseUrl: !!baseUrl });
@@ -173,16 +173,8 @@ async function handleFetchModels(req: NextRequest, { user, repos }: RequestConte
 // Model management (a provider's own server: llama.cpp in router mode)
 // ============================================================================
 
-const modelServerSchema = z
-  .object({
-    provider: z.string().min(1, 'Provider is required'),
-    apiKeyId: z.string().nullable().optional(),
-    baseUrl: z.string().nullable().optional(),
-  })
-  .strict();
-
-const modelActionSchema = modelServerSchema
-  .extend({ model: z.string().trim().min(1, 'Model is required') })
+const modelActionSchema = providerTargetSchema
+  .extend({ model: z.string().trim().min(1, 'Model is required').max(500) })
   .strict();
 
 type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | undefined };
@@ -193,7 +185,7 @@ type ModelServerTarget = { provider: string; apiKey: string; baseUrl: string | u
  * send when it cannot go ahead.
  */
 async function resolveModelServer(
-  input: z.infer<typeof modelServerSchema>,
+  input: z.infer<typeof providerTargetSchema>,
   { user, repos }: RequestContext
 ): Promise<ModelServerTarget | NextResponse> {
   const provider = input.provider.toUpperCase();
@@ -212,7 +204,7 @@ async function resolveModelServer(
  * that cannot be reached is a 400 carrying the provider's own sentence.
  */
 async function handleServerState(req: NextRequest, ctx: RequestContext) {
-  const target = await resolveModelServer(modelServerSchema.parse(await req.json()), ctx);
+  const target = await resolveModelServer(providerTargetSchema.parse(await req.json()), ctx);
   if (target instanceof NextResponse) return target;
   try {
     const state = await describeModelServer(target.provider, target.apiKey, target.baseUrl);

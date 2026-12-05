@@ -216,7 +216,7 @@ export function createDisguiseCollectionHandlers<P extends Params>(config: Disgu
 
   const GET = createContextParamsHandler<P>(
     withActionDispatch<P>(
-      { folders: preamble.getFolders, ...(config.reach && { reach: handleReach }), ...config.extraGetActions },
+      { folders: preamble.getFolders, ...(config.reach && { reach: withErrors(handleReach) }), ...config.extraGetActions },
       handleList,
     ),
   );
@@ -278,12 +278,12 @@ export function createDisguiseItemHandlers<P extends Params & { disguiseId: stri
   }
 
   const GET = createContextParamsHandler<P>(
-    withActionDispatch<P>({ 'held-mail': handleHeldMail }, async (_req: NextRequest, ctx: RequestContext, params: P) => {
+    withActionDispatch<P>({ 'held-mail': withErrors(handleHeldMail) }, withErrors(async (_req: NextRequest, ctx: RequestContext, params: P) => {
       const found = await findRecord(ctx, params);
       if (!found.ok) return found.response;
       logger.debug(`${logTag} Read disguise`, { [logIdKey]: found.location.id, disguiseId: found.record.id, context: 'disguises' });
       return successResponse({ disguise: withOrigin(found.location, found.record) });
-    }),
+    })),
   );
 
   const PUT = createContextParamsHandler<P>(

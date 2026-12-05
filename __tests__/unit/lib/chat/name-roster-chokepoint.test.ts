@@ -46,6 +46,7 @@ it('every scan that reads people’s names in text asks the roster whose they ar
     'lib/chat/absent-mentions.ts',
     'lib/chat/turn-manager/skip-signal.ts',
     'lib/memory/about-character-resolution.ts',
+    'lib/background-jobs/handlers/story-background.ts',
   ]
   const users = grep("from '@/lib/chat/name-roster'", SOURCE)
   for (const reader of readers) expect(users).toContain(reader)

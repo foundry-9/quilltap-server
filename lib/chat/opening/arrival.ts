@@ -39,7 +39,6 @@ import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { DisguiseLedger } from '@/lib/disguises/ledger'
 import { buildWearerNote, postDisguiseNote } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
-import { loadWearablePool as loadPoolForDisguise } from '@/lib/wardrobe/pool'
 import { composeFittingFromRefs } from '@/lib/wardrobe/fitting'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -199,7 +198,7 @@ export async function seatArrivals(
       })
       continue
     }
-    const disguiseOutfit = participant ? disguiseOutfitSelection(ledger, participant.id, seat.characterId) : null
+    const disguiseOutfit = participant ? disguiseOutfitSelection(repos, ledger, participant.id, seat.characterId, projectMountPointIds) : null
     const selection = seat.outfitSelection ?? (disguiseOutfit ? await disguiseOutfit : null) ?? {
       characterId: seat.characterId,
       mode: defaultOutfitMode({
@@ -370,15 +369,18 @@ async function arriveInDisguise(
  * disguise names no outfit, or none of it resolves.
  */
 async function disguiseOutfitSelection(
+  repos: RepositoryContainer,
   ledger: DisguiseLedger,
   participantId: string,
   characterId: string,
+  projectMountPointIds: string[],
 ): Promise<OutfitSelection | null> {
   const wearing = ledger.currentWearing(participantId)
   if (!wearing || wearing.snapshot.outfit.length === 0) return null
   try {
-    const { getRepositories } = await import('@/lib/repositories/factory')
-    const pool = await loadPoolForDisguise(getRepositories(), characterId)
+    // The same pool a mid-chat put-on dresses from: the project's wardrobe
+    // is in reach, so an outfit that names its garments is not skipped here.
+    const pool = await loadWearablePool(repos, characterId, projectMountPointIds)
     const { slots, skipped } = composeFittingFromRefs(pool, wearing.snapshot.outfit)
     if (skipped.length === wearing.snapshot.outfit.length) return null
     return { characterId, mode: 'manual', slots }

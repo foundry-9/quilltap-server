@@ -130,7 +130,17 @@ describe('POST /api/v1/models (list a provider\'s models)', () => {
     mockRepos.providerModels = { upsertModelsForProvider: jest.fn() }
   })
 
+  it('refuses a stored key saved for another provider', async () => {
+    // KEY_ID is the llama.cpp key; it is not sent to an OpenAI request.
+    const res = await POST(req(null, { provider: 'openai', apiKeyId: KEY_ID }))
+    expect(res.status).toBe(400)
+    expect(getAvailableModels).not.toHaveBeenCalled()
+  })
+
   it('lists with the stored key the request names, the provider upper-cased', async () => {
+    mockRepos.connections.findApiKeyByIdAndUserId = jest.fn(async (id: string) =>
+      id === KEY_ID ? { id, provider: 'OPENAI', key_value: 'sekrit' } : null
+    )
     const res = await POST(req(null, { provider: 'openai', apiKeyId: KEY_ID }))
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ provider: 'OPENAI', models: ['m1'] })

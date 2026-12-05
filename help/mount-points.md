@@ -79,6 +79,11 @@ Click the trash can on a card and confirm. Quilltap removes the store's index, c
 
 For a database-backed store, the files are held in the database and are not on your disk, so deleting the store deletes your only copy. The confirmation text mentions files on disk, but a database-backed store has none. Convert or export the store first if you want to keep the files.
 
+Quilltap refuses to delete a store in two cases, and tells you why:
+
+- **The store is being converted or scanned.** Wait for that to finish, then delete it.
+- **The store is a character's vault.** The character reads their details from it. Delete the character and the vault goes with them. See [Character Management](character-management.md).
+
 ## Supported file types
 
 Filesystem and Obsidian stores index four kinds of file:

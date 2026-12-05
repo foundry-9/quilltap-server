@@ -144,7 +144,7 @@ export function ModelManagerModal({
 
   const handleDownload = () => {
     const name = wanted.trim()
-    if (!name) return
+    if (!name || modelAction.isPending) return
     modelAction.mutate({ action: 'download', model: name }, { onSuccess: () => setWanted('') })
   }
 

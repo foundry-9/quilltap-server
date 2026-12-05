@@ -16,8 +16,6 @@ import { ageOn, dateStampIn } from '@/lib/characters/birthday'
 import { PronounsField } from './PronounsField'
 import type { Pronouns, TextFieldBinding, ValueBinding } from './types'
 
-export { pronounPresetLabel } from './PronounsField'
-
 function AliasInput({ onAdd, disabled }: { onAdd: (alias: string) => void; disabled?: boolean }) {
   const [value, setValue] = useState('')
   const add = () => {

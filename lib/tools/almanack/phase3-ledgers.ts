@@ -1211,16 +1211,20 @@ export async function collectBackgroundJobs(userId: string): Promise<BackgroundJ
       'ledgers.jobsByType',
     ),
     mainRows<{ type: string; count: number; lastError: string | null }>(
-      `SELECT "type" AS type, COUNT(*) AS count, MAX("lastError") AS lastError
+      // A job that gave up is DEAD, and one that failed is FAILED: both are
+      // trouble. SQLite takes a bare column beside a lone MAX() from the row
+      // that holds the maximum, so `lastError` is the newest error of the
+      // type, not the alphabetically greatest.
+      `SELECT "type" AS type, COUNT(*) AS count, "lastError" AS lastError, MAX("updatedAt") AS newest
        FROM "background_jobs"
-       WHERE "userId" = ? AND "status" = 'FAILED'
+       WHERE "userId" = ? AND "status" IN ('FAILED', 'DEAD')
        GROUP BY type ORDER BY count DESC`,
       [userId],
       'ledgers.failedJobs',
     ),
     mainRow<{ n: number }>(
       `SELECT COUNT(*) AS n FROM "background_jobs"
-       WHERE "userId" = ? AND "attempts" >= "maxAttempts"`,
+       WHERE "userId" = ? AND "status" IN ('FAILED', 'DEAD') AND "attempts" >= "maxAttempts"`,
       [userId],
       'ledgers.exhaustedJobs',
     ),

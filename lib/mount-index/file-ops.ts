@@ -38,6 +38,7 @@
  */
 
 import path from 'path';
+import { isAnotherFileOnDisk } from './same-disk-file';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -139,7 +140,8 @@ export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): stri
 /**
  * True when two paths in one store differ at most in letter case. A
  * database-backed store folds ASCII only, as its index does (`sameStorePath`);
- * for a folder the disk decides, and the cautious answer is every letter.
+ * for a folder the disk decides, so every letter is folded here and a
+ * caller that may write asks the disk (`isAnotherFileOnDisk`).
  */
 function samePathIgnoringCase(mp: DocMountPoint, a: string, b: string): boolean {
   return isFilesystemMount(mp) ? a.toLowerCase() === b.toLowerCase() : sameStorePath(a, b);
@@ -341,11 +343,11 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);
 
   // Same mount and same path is a no-op; reject so the caller doesn't
-  // accidentally garbage-collect both ends in the move flow. Case-insensitive
-  // (paths are one namespace regardless of casing) and BEFORE the force-
+  // accidentally garbage-collect both ends in the move flow. Folded as the
+  // store folds (`samePathIgnoringCase`) and BEFORE the force-
   // overwrite branch — force-copying onto a case-variant of the source would
   // otherwise delete the source itself.
-  if (sourceMount.id === destMount.id && sourceRel.toLowerCase() === destRel.toLowerCase()) {
+  if (sourceMount.id === destMount.id && samePathIgnoringCase(sourceMount, sourceRel, destRel)) {
     throw new FileOpError(
       `Source and destination are the same path: ${destRel}`,
       'INVALID_PATH'
@@ -467,9 +469,15 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
 
   // A case-only rename (notes.md → Notes.md on the same mount) is legal: the
   // case-insensitive existence check would find the source itself, so skip it.
+  // For a folder the disk decides whether the two spellings are one file: on
+  // a case-sensitive disk they are two, and the move would replace the second.
   const caseOnlyRename =
     sourceMount.id === destMount.id && samePathIgnoringCase(sourceMount, sourceRel, destRel);
-  if (!caseOnlyRename && await destExists(destMount, destRel)) {
+  const taken = caseOnlyRename
+    ? isFilesystemMount(sourceMount) &&
+      (await isAnotherFileOnDisk(resolveFsAbsolute(sourceMount, sourceRel), resolveFsAbsolute(destMount, destRel)))
+    : await destExists(destMount, destRel);
+  if (taken) {
     throw new FileOpError(
       `Destination already exists: ${destRel}. Move will not overwrite.`,
       'DEST_EXISTS'

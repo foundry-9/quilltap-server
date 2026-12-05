@@ -84,6 +84,9 @@ async function copyDisguiseLedger(
           ? ('everyone' as const)
           : row.knownTo.map((id) => participantMap.get(id)).filter((id): id is string => !!id),
         hostMessageId: null,
+        // An index into the SOURCE chat's wardrobe history, which does not
+        // travel: here it would offer a "Change back" to an unrelated outfit.
+        outfitEntryBefore: null,
         source: 'continuation' as const,
       }));
     if (copied.length === 0) return;

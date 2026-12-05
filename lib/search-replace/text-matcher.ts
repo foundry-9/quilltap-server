@@ -92,6 +92,9 @@ function prefilterTextFor(searchText: string, options: TextMatchOptions): string
   // `LIKE` compares non-ASCII characters exactly, so a case-sensitive term,
   // or one with no non-ASCII letters to fold, is its own prefilter.
   if (options.caseSensitive || isAscii(searchText)) return searchText;
+  // A term with no letter that has a case (CJK, digits, punctuation) matches
+  // only itself, so it is its own prefilter too.
+  if (searchText.toLowerCase() === searchText.toUpperCase()) return searchText;
   return longestAsciiRun(searchText);
 }
 

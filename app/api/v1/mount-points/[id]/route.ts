@@ -30,7 +30,6 @@ import { logger } from '@/lib/logger';
 import { badRequest, conflict, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { readJsonBody } from '@/lib/api/request-body';
 import { reindexLinks, enqueueEmbeddingJobsScoped } from '@/lib/mount-index/reindex';
-import { detachMountPoint } from '@/lib/mount-index/watcher';
 import { copyFile, moveFile, writeFile, deleteFile, linkFile } from '@/lib/mount-index/file-ops';
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
@@ -38,10 +37,10 @@ import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities';
-import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
 import {
   convertStoreToDatabase,
   deconvertStoreToFilesystem,
+  deleteStore,
   scanStore,
   updateStore,
 } from '@/lib/mount-index/store-admin';
@@ -171,8 +170,9 @@ export const GET = createContextParamsHandler<IdParams>(
 // PATCH Handler
 // ============================================================================
 
+// No actions on PATCH: an unknown `?action=` is a 400, never an update.
 export const PATCH = createContextParamsHandler<IdParams>(
-  async (req: NextRequest, _ctx: RequestContext, { id }) => {
+  withActionDispatch<IdParams>({}, async (req: NextRequest, _ctx: RequestContext, { id }) => {
     // A validation failure is the middleware's 400, not a 500 (#166).
     const patch = updateMountPointSchema.parse(await req.json());
     try {
@@ -180,7 +180,7 @@ export const PATCH = createContextParamsHandler<IdParams>(
     } catch (error) {
       return storeAdminFailure(error, 'update mount point', { mountPointId: id });
     }
-  }
+  })
 );
 
 // ============================================================================
@@ -189,46 +189,12 @@ export const PATCH = createContextParamsHandler<IdParams>(
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<IdParams>(
-  withActionDispatch<IdParams>({}, async (req: NextRequest, { user, repos }: RequestContext, { id }) => {
+  withActionDispatch<IdParams>({}, async (_req: NextRequest, _ctx: RequestContext, { id }) => {
     try {
-
-      const existing = await repos.docMountPoints.findById(id);
-      if (!existing) {
-        return notFound('Mount point');
-      }
-
-      // Stop the watcher before tearing down the database records
-      await detachMountPoint(id).catch((err) => {
-        logger.warn('[Mount Points v1] Failed to detach watcher before delete', {
-          mountPointId: id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-
-      // Tear the store down in a single mount-index transaction: chunks, links,
-      // GC'd file/document/blob content, folders, and BOTH project and group
-      // links, then the mount-point row — a mid-cascade failure rolls the whole
-      // thing back rather than minting an orphan (Bug 9).
-      const deleted = deleteStoreCascade(id);
-
-      logger.info('[Mount Points v1] Mount point deleted', {
-        mountPointId: id,
-        name: existing.name,
-        chunksDeleted: deleted.chunks,
-        linksDeleted: deleted.links,
-        filesGC: deleted.files,
-        documentsDeleted: deleted.documents,
-        blobsDeleted: deleted.blobs,
-        foldersDeleted: deleted.folders,
-        projectLinksDeleted: deleted.projectLinks,
-        groupLinksDeleted: deleted.groupLinks,
-        userId: user.id,
-      });
-
+      await deleteStore(id);
       return successResponse({ message: 'Mount point deleted successfully' });
     } catch (error) {
-      logger.error('[Mount Points v1] Error deleting mount point', { mountPointId: id }, error instanceof Error ? error : undefined);
-      return serverError('Failed to delete mount point');
+      return storeAdminFailure(error, 'delete mount point', { mountPointId: id });
     }
   })
 );

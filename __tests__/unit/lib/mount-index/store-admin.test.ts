@@ -8,6 +8,7 @@ import {
   convertStoreToDatabase,
   createStore,
   deconvertStoreToFilesystem,
+  deleteStore,
   scanStore,
   settleInterruptedStoreWork,
   StoreAdminError,
@@ -23,7 +24,8 @@ import {
 } from '@/lib/mount-index/conversion';
 import { scanMountPoint } from '@/lib/mount-index/scanner';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
-import { refreshMountPoint } from '@/lib/mount-index/watcher';
+import { detachMountPoint, refreshMountPoint } from '@/lib/mount-index/watcher';
+import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
 import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
@@ -59,6 +61,7 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn(),
 }));
 jest.mock('@/lib/mount-index/scanner', () => ({ scanMountPoint: jest.fn() }));
+jest.mock('@/lib/mount-index/delete-store-cascade', () => ({ deleteStoreCascade: jest.fn(() => ({ links: 2 })) }));
 jest.mock('@/lib/mount-index/watcher', () => ({
   attachMountPoint: jest.fn(async () => undefined),
   detachMountPoint: jest.fn(async () => undefined),
@@ -198,6 +201,44 @@ describe('updateStore', () => {
     repos.docMountPoints.update.mockRejectedValue(new MountPointNameTakenError('taken' as never, 'x' as never));
 
     expect((await refusal(() => updateStore('mp-1', { name: 'Taken' }))).code).toBe('CONFLICT');
+  });
+});
+
+describe('deleteStore', () => {
+  it('stops the watcher, then tears the store down', async () => {
+    makeRepos(makeStore());
+    const result = await deleteStore('mp-1');
+    expect(detachMountPoint).toHaveBeenCalledWith('mp-1');
+    expect(deleteStoreCascade).toHaveBeenCalledWith('mp-1');
+    expect(result).toEqual({ name: 'Lore', deleted: { links: 2 } });
+  });
+
+  it('is NOT_FOUND for a store that is not there', async () => {
+    makeRepos(null);
+    expect((await refusal(() => deleteStore('mp-1'))).code).toBe('NOT_FOUND');
+    expect(deleteStoreCascade).not.toHaveBeenCalled();
+  });
+
+  // A conversion or scan goes on writing links and content after its awaits;
+  // deleted underneath, it would write them for a store that no longer exists.
+  it.each([
+    ['a conversion', { conversionStatus: 'converting' }],
+    ['a deconversion', { conversionStatus: 'deconverting' }],
+    ['a scan', { scanStatus: 'scanning' }],
+  ] as const)('refuses while %s holds the store', async (_what, state) => {
+    makeRepos(makeStore(state as Partial<DocMountPoint>));
+    expect((await refusal(() => deleteStore('mp-1'))).code).toBe('CONFLICT');
+    expect(detachMountPoint).not.toHaveBeenCalled();
+    expect(deleteStoreCascade).not.toHaveBeenCalled();
+  });
+
+  it('refuses a live character vault and names its owner', async () => {
+    const repos = makeRepos(makeStore({ storeType: 'character' }));
+    repos.characters.findByStorePointerRaw.mockResolvedValue({ id: 'c1', name: 'Ada' });
+    const error = await refusal(() => deleteStore('mp-1'));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toContain('Ada');
+    expect(deleteStoreCascade).not.toHaveBeenCalled();
   });
 });
 

@@ -309,8 +309,8 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   const job = state.inFlight.get(msg.jobId);
   // The attempt the child ran: the one the dispatcher claimed (and tracked),
   // unless the message names another. A result from a different attempt than
-  // the tracked one is stale; it must neither drop the live copy's tracking
-  // nor change the row (the repository compare-and-sets on the attempt).
+  // the tracked one is stale; it must neither drop the live copy's tracking,
+  // nor change the row, nor have its writes applied.
   const claimedAttempts = msg.attempts ?? job?.attempts;
   if (job && claimedAttempts !== undefined && claimedAttempts !== job.attempts) {
     log.warn('Result for a stale job attempt; keeping the live attempt tracked', {
@@ -318,9 +318,13 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
       resultAttempts: claimedAttempts,
       trackedAttempts: job.attempts,
     });
-  } else {
-    state.inFlight.delete(msg.jobId);
+    // Nothing of a stale attempt is applied: the live attempt will bring its
+    // own writes, and applying both would do the job's work twice (a second
+    // autonomous-room turn). Only the staged files it left behind are cleared.
+    cleanupStagingDirs(msg.writes, msg.jobId);
+    return;
   }
+  state.inFlight.delete(msg.jobId);
 
   const repos = getRepositories();
 

@@ -114,7 +114,10 @@ describe('handleChildJobResult', () => {
     await handleChildJobResult({ type: 'job-result', jobId: 'a', attempts: 1, ok: true, writes: [] } as never);
 
     expect(globalThis.__quilltapJobDispatcher?.inFlight.has('a')).toBe(true);
-    expect(repos.backgroundJobs.markCompleted).toHaveBeenCalledWith('a', 1);
+    // Nothing of the stale attempt is applied or recorded: the live attempt
+    // brings its own writes, and both would be the job's work done twice.
+    expect(repos.backgroundJobs.markCompleted).not.toHaveBeenCalled();
+    expect(repos.backgroundJobs.markFailed).not.toHaveBeenCalled();
   });
 });
 

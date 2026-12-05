@@ -64,7 +64,9 @@ function normalizeRow(row: RawRow): ChatDisguiseTimelineRow | null {
     entryIndex: Number(row.entryIndex),
     outfitEntryBefore: row.outfitEntryBefore === null || row.outfitEntryBefore === undefined ? null : Number(row.outfitEntryBefore),
     snapshot: snapshot && snapshot.success ? snapshot.data : null,
-    knownTo: parseJson(row.knownTo) ?? 'everyone',
+    // Every write stores JSON here, so a value that does not parse is damage:
+    // read it as nobody in on the secret, never as everybody.
+    knownTo: parseJson(row.knownTo) ?? [],
   };
   const parsed = ChatDisguiseTimelineRowSchema.safeParse(candidate);
   if (!parsed.success) {

@@ -6,7 +6,8 @@
  * a saved connection profile: `POST /api/v1/models` (listing a provider's
  * models, and model management) and `GET /api/v1/embedding-profiles?action=
  * fetch-models`. One rule for all of them: the provider name is upper-cased;
- * a named key must be one of the user's (404 otherwise); a provider that
+ * a named key must be one of the user's (404 otherwise) and saved for that
+ * provider (400 otherwise); a provider that
  * requires a base URL or an API key gets one (400 otherwise). A caller whose
  * blank base URL means "the provider's own default" says so with
  * `baseUrlOptional`.
@@ -57,6 +58,15 @@ export async function resolveProviderTarget(
     if (!keyRow) {
       logger.debug('[ProviderTarget] Named API key not found', { provider })
       return { ok: false, status: 404, message: 'API key not found' }
+    }
+    // A stored key goes only to the provider it was saved for — the rule a
+    // profile save enforces — never to whatever address the request names.
+    if (keyRow.provider.toUpperCase() !== provider) {
+      logger.warn('[ProviderTarget] Named API key belongs to another provider', {
+        provider,
+        keyProvider: keyRow.provider,
+      })
+      return { ok: false, status: 400, message: 'API key provider does not match the requested provider' }
     }
     apiKey = keyRow.key_value
   }

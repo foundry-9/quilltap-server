@@ -34,8 +34,9 @@ const searchReplaceSchema = z.object({
     z.object({ type: z.literal('chat'), chatId: z.uuid() }),
     z.object({ type: z.literal('character'), characterId: z.uuid() }),
   ]),
-  searchText: z.string().min(1, 'Search text is required'),
-  replaceText: z.string(),
+  // The counts refuse a longer term (they answer 0), so the replace must too.
+  searchText: z.string().min(1, 'Search text is required').max(GLOBAL_REPLACE_MAX_TEXT_LENGTH),
+  replaceText: z.string().max(GLOBAL_REPLACE_MAX_TEXT_LENGTH),
   includeMessages: z.boolean().prefault(true),
   includeMemories: z.boolean().prefault(true),
 });

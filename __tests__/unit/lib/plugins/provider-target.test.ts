@@ -22,7 +22,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(requiresBaseUrl).mockImplementation((provider) => provider === 'OPENAI_COMPATIBLE')
   jest.mocked(requiresApiKey).mockImplementation((provider) => provider === 'OPENAI')
-  findApiKeyByIdAndUserId.mockImplementation(async (id: string) => (id === 'k1' ? { key_value: 'sekrit' } : null))
+  findApiKeyByIdAndUserId.mockImplementation(async (id: string) => (id === 'k1' ? { provider: 'OPENAI', key_value: 'sekrit' } : null))
 })
 
 describe('resolveProviderTarget', () => {
@@ -32,6 +32,13 @@ describe('resolveProviderTarget', () => {
     })
     expect(findApiKeyByIdAndUserId).toHaveBeenCalledWith('k1', 'u1')
     expect(requiresApiKey).toHaveBeenCalledWith('OPENAI')
+  })
+
+  it('refuses a stored key that was saved for another provider', async () => {
+    // The OpenAI key must never be sent to whatever address an Ollama request names.
+    await expect(
+      resolveProviderTarget(repos, 'u1', { provider: 'OLLAMA', apiKeyId: 'k1', baseUrl: 'http://elsewhere.example' }),
+    ).resolves.toEqual({ ok: false, status: 400, message: 'API key provider does not match the requested provider' })
   })
 
   it('is a 404 for a key that is not the user\'s', async () => {

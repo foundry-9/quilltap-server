@@ -14,10 +14,14 @@ import {
   validateWebSearchInput,
 } from '../web-search-tool'
 import { logger } from '@/lib/logger'
+import { withTimeout } from '@/lib/promise-timeout'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
 import type { SearchProviderPlugin } from '@quilltap/plugin-types'
 
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
+
+/** How long one provider search may take before the tool call gives up on it. */
+const WEB_SEARCH_TIMEOUT_MS = 30_000
 
 // ============================================================================
 // LEGACY SERPER TYPES (for env var fallback — deprecated)
@@ -249,11 +253,13 @@ export async function executeWebSearchTool(
       const { provider, apiKey } = resolved
 
       // Execute search via the provider plugin
-      const providerResult = await provider.executeSearch(
-        query,
-        maxResults,
-        apiKey,
-        undefined
+      // A search plugin's request carries no deadline of its own, and a
+      // provider that accepts the connection and then says nothing would hold
+      // the tool call, and the turn waiting on it, for minutes.
+      const providerResult = await withTimeout(
+        provider.executeSearch(query, maxResults, apiKey, undefined),
+        WEB_SEARCH_TIMEOUT_MS,
+        `${provider.metadata.providerName} did not answer the search within ${WEB_SEARCH_TIMEOUT_MS / 1000} seconds`,
       )
 
       // Map provider results to our internal format

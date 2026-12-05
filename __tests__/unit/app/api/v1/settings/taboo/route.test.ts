@@ -42,7 +42,7 @@ const getSettings = getTabooSettings as jest.MockedFunction<typeof getTabooSetti
 const setSettings = setTabooSettings as jest.MockedFunction<typeof setTabooSettings>;
 
 function req(body?: unknown) {
-  return { json: async () => body } as never;
+  return { nextUrl: new URL('http://localhost/api/v1/settings/x'), json: async () => body } as never;
 }
 
 beforeEach(() => {
@@ -171,10 +171,17 @@ describe('PUT', () => {
     expect(res.status).toBe(500);
   });
 
-  it('500s on a malformed request body', async () => {
-    const res = await PUT({ json: async () => { throw new SyntaxError('bad json'); } } as never);
+  it('leaves a malformed request body to the middleware, which answers 400', async () => {
+    // The body is read outside the handler's own catch, so the parse error is
+    // not turned into a 500 here.
+    const bad = { nextUrl: new URL('http://localhost/api/v1/settings/x'), json: async () => { throw new SyntaxError('bad json'); } };
+    await expect(PUT(bad as never)).rejects.toThrow('bad json');
+    expect(setSettings).not.toHaveBeenCalled();
+  });
 
-    expect(res.status).toBe(500);
+  it('refuses an unknown ?action= without writing', async () => {
+    const res = await PUT({ nextUrl: new URL('http://localhost/api/v1/settings/x?action=typo'), json: async () => ({}) } as never);
+    expect(res.status).toBe(400);
     expect(setSettings).not.toHaveBeenCalled();
   });
 });

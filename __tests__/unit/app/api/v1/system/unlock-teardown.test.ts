@@ -284,6 +284,38 @@ describe('bug 64 — unlock route teardown wiring', () => {
         .toBeLessThan(jest.mocked(resumeProcessor).mock.invocationCallOrder[0]);
     });
 
+    it('stays locked, not half-unlocked, when the databases could not be reopened', async () => {
+      jest.mocked(resumeDatabase).mockRejectedValue(new Error('nope') as never);
+
+      const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+
+      expect(res.status).toBe(500);
+      // The key is cleared again and nothing is told the pepper is resolved.
+      expect(lockDbKey).toHaveBeenCalled();
+      expect(startupState.setPepperState).not.toHaveBeenCalledWith('resolved');
+    });
+
+    it('waits for a lock still draining the job child before it unlocks', async () => {
+      // Unlocking inside that window would restart the child just before the
+      // lock clears the key.
+      let childGone!: () => void;
+      jest.mocked(suspendProcessor).mockReturnValue(new Promise<void>(resolve => { childGone = resolve; }));
+
+      const locking = POST(postRequest('lock'));
+      await new Promise(resolve => setImmediate(resolve));
+      const unlocking = POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(unlockDbKey).not.toHaveBeenCalled();
+      expect(resumeProcessor).not.toHaveBeenCalled();
+
+      childGone();
+      expect((await locking).status).toBe(200);
+      expect((await unlocking).status).toBe(200);
+      const order = (fn: unknown) => jest.mocked(fn as jest.Mock).mock.invocationCallOrder[0];
+      expect(order(lockDbKey)).toBeLessThan(order(unlockDbKey));
+      expect(order(lockDbKey)).toBeLessThan(order(resumeProcessor));
+    });
+
     it('keeps the job processor held when the databases could not be reopened', async () => {
       jest.mocked(resumeDatabase).mockRejectedValue(new Error('nope') as never);
 

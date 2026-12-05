@@ -84,12 +84,14 @@ export function releaseHeldMail(
   wearer: Pick<CharacterRow, 'id' | 'name' | 'userId' | 'characterDocumentMountPointId'> & Partial<CharacterRow>,
 ): Promise<number> {
   return runSerialized(`held-mail:${disguiseId}`, async () => {
+    const repos = getRepositories();
+    // What reached the postbox is struck from the held list even when a later
+    // letter fails: left there, the next release would deliver it a second time.
+    const delivered: string[] = [];
     try {
-      const repos = getRepositories();
       const held = await repos.heldMail.findByDisguise(disguiseId);
       if (held.length === 0) return 0;
       const { mountPointId: vaultId } = await ensureCharacterVault(wearer as CharacterRow);
-      const delivered: string[] = [];
       for (const letter of held) {
         await deliverLetter({
           recipientVaultId: vaultId,
@@ -102,15 +104,25 @@ export function releaseHeldMail(
         });
         delivered.push(letter.id);
       }
-      await repos.heldMail.deleteByIds(delivered);
       logger.info('Released held letters to the wearer of a disguise', { disguiseId, delivered: delivered.length });
-      return delivered.length;
     } catch (error) {
-      logger.warn('Could not release held letters; they wait for the next chance', {
+      logger.warn('Could not release every held letter; the rest wait for the next chance', {
         disguiseId,
+        delivered: delivered.length,
         error: error instanceof Error ? error.message : String(error),
       });
-      return 0;
     }
+    if (delivered.length > 0) {
+      try {
+        await repos.heldMail.deleteByIds(delivered);
+      } catch (error) {
+        logger.warn('Delivered letters could not be struck from the held list', {
+          disguiseId,
+          delivered: delivered.length,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return delivered.length;
   });
 }
