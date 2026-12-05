@@ -131,6 +131,43 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
+   * How many chunks a store holds, counted in SQL. Null when the mount index
+   * cannot be read. For the stats pass, which used to hydrate every chunk
+   * (embedding included) to take the length of the list.
+   */
+  async countByMountPointId(mountPointId: string): Promise<number | null> {
+    return this.withRawDb(
+      null,
+      (db) => (db.prepare(
+        'SELECT COUNT(*) AS count FROM doc_mount_chunks WHERE mountPointId = ?'
+      ).get(mountPointId) as { count: number }).count,
+      'Error counting chunks by mount point ID',
+      { mountPointId }
+    );
+  }
+
+  /**
+   * The id and link of every chunk in a store that has no vector yet — what
+   * the embedding pass needs, without decoding the vectors of the chunks that
+   * have one. A pass runs after every write to a store, and decoding the
+   * whole store's vectors each time is most of what a burst of writes used
+   * to cost in memory.
+   */
+  async findUnembeddedByMountPointId(
+    mountPointId: string
+  ): Promise<Array<{ id: string; linkId: string }>> {
+    return this.withRawDb(
+      [],
+      (db) => db.prepare(
+        `SELECT id, linkId FROM doc_mount_chunks
+         WHERE mountPointId = ? AND (embedding IS NULL OR length(embedding) = 0)`
+      ).all(mountPointId) as Array<{ id: string; linkId: string }>,
+      'Error finding unembedded chunks by mount point ID',
+      { mountPointId }
+    );
+  }
+
+  /**
    * Count embedded chunks per mount point without hydrating the embeddings.
    * Single GROUP BY query — avoids the multi-megabyte BLOB decode that
    * findAllWithEmbeddingsByMountPointIds incurs when the caller only wants
