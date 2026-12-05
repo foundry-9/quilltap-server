@@ -1,12 +1,18 @@
 /**
- * Finding a character's name in text — the one matcher behind the referent
- * ledger (`lib/chat/context/referent-ledger.ts`) and the Salon's name chips for
- * absent characters (`lib/chat/absent-mentions.ts`), so the model and the
- * operator agree on what counts as a mention.
+ * Finding names in text — the one regex behind every name scan, so the model
+ * and the operator agree on what counts as a mention.
  *
  * Case-sensitive and letter-bounded: an alias like "Doc" or "Ember" is a common
  * word in lower case, and "Vergilian" is not Vergil. Longer tokens win, so
  * "Mrs. Sebold" is preferred over "Sebold". Pure and client-safe.
+ *
+ * This builds a matcher over one set of names and says nothing of whose they
+ * are. **A scan for people goes through the roster** (`lib/chat/name-roster.ts`),
+ * which pools everyone's names into one matcher and gives each stretch of text
+ * to one person; a matcher built per person lets "Marie" claim the first word
+ * of "Marie Red Cloud". The only other callers are the Atlas's matcher
+ * (`lib/atlas/match.ts`) and the chip markers (`lib/chat/mention-markers.ts`),
+ * which place a name the server has already read. A grep-test holds the list.
  */
 
 import { escapeRegex } from '@/lib/utils/regex'
@@ -39,18 +45,3 @@ export function buildNameMatcher(
   return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternation})(?![\\p{L}\\p{N}_])`, caseInsensitive ? 'giu' : 'gu')
 }
 
-/** The first match of `matcher` in `text`, or null. */
-export function firstNameMatch(text: string, matcher: RegExp): { index: number; text: string } | null {
-  matcher.lastIndex = 0
-  const m = matcher.exec(text)
-  return m ? { index: m.index, text: m[0] } : null
-}
-
-/** The last match of `matcher` in `text`, or null. */
-export function lastNameMatch(text: string, matcher: RegExp): { index: number; text: string } | null {
-  matcher.lastIndex = 0
-  let last: RegExpExecArray | null = null
-  let m: RegExpExecArray | null
-  while ((m = matcher.exec(text)) !== null) last = m
-  return last ? { index: last.index, text: last[0] } : null
-}

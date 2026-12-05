@@ -14,7 +14,12 @@
  * Only text that is a direct child of a paragraph, heading, list item or
  * blockquote is marked: that is the text the renderer's inline pass handles.
  * Text in code, links, emphasis or math is skipped, and the next eligible
- * occurrence takes the chip. Pure and client-safe.
+ * occurrence takes the chip.
+ *
+ * A mention may carry the `longer` names its own name sits inside ("Marie Red
+ * Cloud" for "Marie", from the roster in `lib/chat/name-roster.ts`). An
+ * occurrence inside one of them is someone else's name and is passed over, so
+ * the chip lands where the server read the name. Pure and client-safe.
  */
 
 import { buildNameMatcher } from '@/lib/chat/name-mentions'
@@ -32,15 +37,38 @@ interface HastNode {
   children?: HastNode[]
 }
 
+/** What the markers need of a mention. */
+export interface MarkableMention {
+  /** The name exactly as written. */
+  text: string
+  /** Longer names that hold `text` inside them; an occurrence within one is passed over. */
+  longer?: ReadonlyArray<string>
+}
+
+interface PendingMention {
+  index: number
+  text: string
+  matcher: RegExp
+}
+
+/**
+ * A matcher that reads the mention's name and the longer names around it,
+ * longest first: where a longer name is written, that is what it finds, and
+ * the caller keeps only a find that is the name itself.
+ */
+function mentionMatcher(mention: MarkableMention): RegExp | null {
+  return buildNameMatcher([mention.text, ...(mention.longer ?? [])])
+}
+
 /**
  * A rehype plugin: the first eligible occurrence of each `mentions[i].text`
  * becomes `OPEN i MID text CLOSE`. Each mention is marked at most once.
  */
-export function rehypeMentionMarkers(mentions: ReadonlyArray<{ text: string }>) {
+export function rehypeMentionMarkers(mentions: ReadonlyArray<MarkableMention>) {
   return (tree: HastNode) => {
     const pending = mentions
-      .map((m, index) => ({ index, matcher: buildNameMatcher([m.text]) }))
-      .filter((entry): entry is { index: number; matcher: RegExp } => !!entry.matcher)
+      .map((m, index) => ({ index, text: m.text.trim(), matcher: mentionMatcher(m) }))
+      .filter((entry): entry is PendingMention => !!entry.matcher)
     if (pending.length === 0) return
 
     const walk = (node: HastNode) => {
@@ -60,14 +88,16 @@ export function rehypeMentionMarkers(mentions: ReadonlyArray<{ text: string }>) 
 }
 
 /** Mark every pending mention found in `text`, removing each from `pending`. */
-function markText(text: string, pending: Array<{ index: number; matcher: RegExp }>): string {
+function markText(text: string, pending: PendingMention[]): string {
   let out = text
   for (let i = 0; i < pending.length; ) {
-    const { index, matcher } = pending[i]
+    const { index, text: own, matcher } = pending[i]
     matcher.lastIndex = 0
     let hit: RegExpExecArray | null
     let placed = false
     while ((hit = matcher.exec(out)) !== null) {
+      // A longer name was written here: it is not this mention.
+      if (hit[0] !== own) continue
       // Never inside a run another mention already marked.
       const before = out.slice(0, hit.index)
       if (before.lastIndexOf(MENTION_OPEN) > before.lastIndexOf(MENTION_CLOSE)) continue
@@ -105,18 +135,23 @@ export function splitMentionMarkers(text: string): MentionRun[] {
  * each mention to the first run that names it. `runs[i]` is null for a run
  * that is not prose. Returns the mentions for each run, by index.
  */
-export function assignMentionsToRuns<M extends { text: string }>(
+export function assignMentionsToRuns<M extends MarkableMention>(
   runs: ReadonlyArray<string | null>,
   mentions: ReadonlyArray<M>,
 ): Array<M[] | undefined> {
   const out: Array<M[] | undefined> = runs.map(() => undefined)
   for (const mention of mentions) {
-    const matcher = buildNameMatcher([mention.text])
+    const matcher = mentionMatcher(mention)
     if (!matcher) continue
+    const own = mention.text.trim()
     const at = runs.findIndex(run => {
       if (run === null) return false
       matcher.lastIndex = 0
-      return matcher.test(run)
+      let hit: RegExpExecArray | null
+      while ((hit = matcher.exec(run)) !== null) {
+        if (hit[0] === own) return true
+      }
+      return false
     })
     if (at >= 0) (out[at] ??= []).push(mention)
   }

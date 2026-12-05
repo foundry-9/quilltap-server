@@ -40,6 +40,7 @@ export async function handleGetAbsentMentions(chatId: string, { user, repos }: R
     candidates,
     isInRoom: presenceOf({ cast: roomCast, chatType: chat.chatType, personaName: persona.name }),
     userCharacterName: persona.name,
+    cast: roomCast,
   });
 
   // The portrait is for the operator's sidebar only; it never reaches the card.

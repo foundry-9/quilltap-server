@@ -5,13 +5,15 @@
  *    someone other than its holder, when that someone is never named in the
  *    text, was almost certainly mis-attributed by the model: the claim
  *    collapses to the holder. Hand-written rows keep their stated subject.
+ *    The source chat's other characters are read too, so a name that is
+ *    theirs ("Marie Red Cloud") is not taken for the subject's ("Marie").
  *  - **Episodic fallback anchors.** When the extractor left out `entities` or
  *    `occurredAt`, the deterministic date and proper-noun regexes recover them
  *    from the text (a date phrase resolves against the source message's time on
  *    the instance calendar). Fills gaps only; hand-written rows pass untouched.
  *
- * Reads only (characters), so it runs in whichever process admits — the job
- * child included — before the embedding is made.
+ * Reads only (characters, the source chat), so it runs in whichever process
+ * admits — the job child included — before the embedding is made.
  *
  * @module memory/admission/prepare
  */
@@ -26,6 +28,39 @@ import type { AdmissionRow } from './types'
 /** Cap on regex-derived fallback entities so noise can't flood the column. */
 const FALLBACK_ANCHOR_MAX_ENTITIES = 6
 
+/**
+ * The source chat's characters other than the holder and the proposed
+ * subject: the further people the text may name. Empty when there is no chat
+ * or it cannot be read; a character that cannot be read is left out.
+ */
+async function otherCharactersOfChat(
+  row: AdmissionRow,
+  exclude: ReadonlySet<string>,
+): Promise<Array<{ name: string; aliases: string[] }>> {
+  if (!row.chatId) return []
+  try {
+    const repos = getRepositories()
+    const chat = await repos.chats.findById(row.chatId)
+    const ids = Array.from(
+      new Set(
+        (chat?.participants ?? [])
+          .map(p => p.characterId)
+          .filter((id): id is string => !!id && !exclude.has(id)),
+      ),
+    )
+    const characters = await Promise.all(ids.map(id => repos.characters.findById(id).catch(() => null)))
+    return characters
+      .filter((c): c is NonNullable<typeof c> => !!c)
+      .map(c => ({ name: c.name, aliases: c.aliases ?? [] }))
+  } catch (error) {
+    logger.debug('[Admission] Could not read the source chat for the name-presence check', {
+      chatId: row.chatId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return []
+  }
+}
+
 /** Collapse a mis-attributed AUTO subject to the holder. Never throws. */
 export async function applyNamePresenceCheck(row: AdmissionRow, notes: string[] = []): Promise<AdmissionRow> {
   const proposed = row.aboutCharacterId
@@ -35,9 +70,10 @@ export async function applyNamePresenceCheck(row: AdmissionRow, notes: string[] 
   if (row.source && row.source !== 'AUTO') return row
   try {
     const repos = getRepositories()
-    const [aboutChar, holderChar] = await Promise.all([
+    const [aboutChar, holderChar, others] = await Promise.all([
       repos.characters.findById(proposed),
       repos.characters.findById(row.characterId),
+      otherCharactersOfChat(row, new Set([proposed, row.characterId])),
     ])
     const resolution = resolveAboutCharacterId({
       holderCharacterId: row.characterId,
@@ -46,6 +82,7 @@ export async function applyNamePresenceCheck(row: AdmissionRow, notes: string[] 
       proposedAboutCharacter: aboutChar
         ? { name: aboutChar.name, aliases: aboutChar.aliases, controlledBy: aboutChar.controlledBy }
         : null,
+      others,
       text: `${row.summary || ''}\n${row.content || ''}`,
     })
     if (resolution.flipped) {
@@ -53,6 +90,8 @@ export async function applyNamePresenceCheck(row: AdmissionRow, notes: string[] 
       logger.debug('[Admission] Name-presence check collapsed the subject to the holder', {
         holderCharacterId: row.characterId,
         proposedAboutCharacterId: proposed,
+        othersConsidered: others.length,
+        reason: resolution.reason ?? 'not-named',
       })
       return { ...row, aboutCharacterId: row.characterId }
     }

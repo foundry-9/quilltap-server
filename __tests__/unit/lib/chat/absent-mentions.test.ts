@@ -103,3 +103,60 @@ describe('findAbsentMentions', () => {
     expect(found).toEqual([])
   })
 })
+
+describe('findAbsentMentions with names that share a word', () => {
+  const marie = candidate({ id: 'marie', name: 'Marie' })
+  const redCloud = candidate({ id: 'red-cloud', name: 'Marie Red Cloud', aliases: ['Unci', 'Grandma', 'Grandma Marie'] })
+  const ethel = candidate({ id: 'ethel', name: 'Ethel', aliases: ['Grandma'] })
+  const line = (id: string, content: string) => ({ id, type: 'message', role: 'USER', content })
+  const inRoom = (...ids: string[]) => (c: MentionCandidate) => ids.includes(c.id)
+
+  it('does not chip an absent Marie on the name of a Marie Red Cloud in the room', () => {
+    const found = findAbsentMentions({
+      messages: [line('m1', 'Marie Red Cloud set the kettle on.'), line('m2', 'Ask Grandma Marie.'), line('m3', 'Then Marie came in.')],
+      candidates: [marie, redCloud],
+      isInRoom: inRoom('red-cloud'),
+    })
+    expect(found.map(f => [f.characterId, f.messageId, f.text])).toEqual([['marie', 'm3', 'Marie']])
+    expect(found[0].longer?.sort()).toEqual(['Grandma Marie', 'Marie Red Cloud'])
+  })
+
+  it('chips each of two absent near-namesakes on their own name', () => {
+    const found = findAbsentMentions({
+      messages: [line('m1', 'Marie Red Cloud looked at Marie.')],
+      candidates: [marie, redCloud],
+      isInRoom: () => false,
+    })
+    expect(found.map(f => [f.characterId, f.text])).toEqual([
+      ['red-cloud', 'Marie Red Cloud'],
+      ['marie', 'Marie'],
+    ])
+    expect(found[0].longer).toBeUndefined()
+  })
+
+  it('gives a shared alias to whoever is in the room, and to nobody when both are away', () => {
+    const messages = [line('m1', 'Grandma is tired.')]
+    expect(findAbsentMentions({ messages, candidates: [redCloud, ethel], isInRoom: inRoom('red-cloud') })).toEqual([])
+    expect(findAbsentMentions({ messages, candidates: [redCloud, ethel], isInRoom: () => false })).toEqual([])
+  })
+
+  it('chips the live character, not an archived namesake', () => {
+    const live = candidate({ id: 'live', name: 'Odette' })
+    const tombstone = candidate({ id: 'old', name: 'Odette', archivedAt: '2026-01-01T00:00:00.000Z' })
+    const found = findAbsentMentions({ messages: [line('m1', 'Odette called.')], candidates: [tombstone, live], isInRoom: () => false })
+    expect(found.map(f => f.characterId)).toEqual(['live'])
+  })
+
+  it('counts a disguised seat in the room by the name it goes by', () => {
+    const wearer = candidate({ id: 'wearer', name: 'Vesper' })
+    const seated = [{ participant: { id: 'p9' }, outward: { knownCharacterId: null } }]
+    const cast = {
+      seated: () => seated,
+      termsFor: () => ['Marie Black', 'The Widow'],
+    } as unknown as Parameters<typeof findAbsentMentions>[0]['cast']
+    const messages = [line('m1', 'Marie Black nodded.'), line('m2', 'Marie was not there.')]
+    const found = findAbsentMentions({ messages, candidates: [marie, wearer], isInRoom: () => false, cast })
+    expect(found.map(f => [f.characterId, f.messageId])).toEqual([['marie', 'm2']])
+    expect(found[0].longer).toEqual(['Marie Black'])
+  })
+})

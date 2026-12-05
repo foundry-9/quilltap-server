@@ -88,7 +88,7 @@ An empty field shows a hint and a worked example as placeholder text, so the rem
 
 **Title** is your private label for the character, such as "the protagonist" or "the rival." It is optional and is not shown to other characters.
 
-**Aliases** are other names the character answers to. Type one and press **Enter**. Aliases appear under the name in the header.
+**Aliases** are other names the character answers to. Type one and press **Enter**. Aliases appear under the name in the header. An alias may be the same as another character's name or alias, or part of it; [Characters Named but Not Present](salon-host-introductions.md) explains how Quilltap tells the two apart in a chat.
 
 **Pronouns** can be a preset (**He/Him/His**, **She/Her/Her**, **They/Them/Their**, **It/It/Its**), **Custom** (three boxes for subject, object, and possessive), or **Not set**. When set, pronouns are put into the character's prompts so the model uses them correctly.
 

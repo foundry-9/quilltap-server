@@ -4,6 +4,16 @@
 
 ### 4.16-dev
 
+#### Characters who share part of a name are no longer mistaken for each other
+
+- **A name in a chat now belongs to one character.** Names were matched one character at a time, so with a "Marie" and a "Marie Red Cloud" in the workspace, every "Marie Red Cloud" or "Grandma Marie" also counted as a mention of Marie. New `lib/chat/name-roster.ts` pools everyone's names and aliases into one matcher and gives each stretch of text to one person. The longest name wins. When two characters hold the same word, a character's name outranks another's alias, then a character in the room outranks one who is not, then a live character outranks an archived one. A word two characters are still tied for is treated as ambiguous, not guessed. No character needs renaming and there is no new field.
+- **"Who is being spoken of" (the referent ledger) uses the roster.** A longer name no longer lists the shorter-named character as well. A tied name is listed as "either A or B". When a listed name is close to the name of the responder, someone in the room or someone else listed, a line under the list says which of them the name means (for example, "“Marie” on its own means Marie, never Marie Red Cloud"). With no near-namesake in reach the section is unchanged.
+- **Name chips and Concepts Named use the roster.** An absent character no longer gets a chip on part of a longer name that belongs to someone else, in the room or not, and a disguised seat's name counts as in the room. `?action=absent-mentions` returns `longer` on a mention (the longer names its text sits inside) so the client places the chip on the right occurrence.
+- **The "directly addressed" caution uses the roster.** In a multi-character chat, a name used as address counts for a character only when the name is theirs among the seats in the room: not when it is part of another seat's longer name, and not when it is another seat's name and only their alias. `SeatNameTerms` gains `others`; `computeSkipEligibility` takes `otherSeats`.
+- **Memory attribution uses the roster.** The check that an extracted memory's subject is actually named in its text no longer counts a name that is part of the holder's or another chat participant's longer name. A memory that says only "Marie Red Cloud" is no longer kept as a memory about Marie. The check now also reads the source chat's other characters.
+- `firstNameMatch` and `lastNameMatch` are removed (no callers). A grep-test limits `buildNameMatcher` to the roster, the Atlas matcher and the chip markers. The Atlas grep-test for case-folding matchers now uses a pattern that also works with BSD regex, where it previously matched nothing.
+- Help: `salon-host-introductions.md`, `turn-skipping.md` and `character-editing.md` updated.
+
 #### The AI Wizard makes its model calls in parallel
 
 - **The AI Wizard runs its field calls side by side.** The name (when requested) and the image or document reading still run first. The remaining fields only read the shared context, so they no longer wait for each other. The physical description's six variants are six separate calls in the same pool. Applies to both `ai-wizard` and `ai-wizard-stream`.

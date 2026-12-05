@@ -8,6 +8,10 @@
  * - `foreignTerms` — the names the other present seats go by, as this seat
  *   knows them, for cutting a reply where it starts writing someone else's
  *   turn.
+ * - `others` — the other present seats one by one, each by its name and the
+ *   rest of what it answers to, for telling whose a name is when two seats'
+ *   names touch (`lib/chat/name-roster.ts`). Unlike `foreignTerms`, a term
+ *   this seat shares with another is kept.
  *
  * @module characters/outward/seat-names
  */
@@ -21,6 +25,7 @@ export interface SeatNameTerms {
   anchorName: string
   ownTerms: string[]
   foreignTerms: string[]
+  others: Array<{ name: string; aliases: string[] }>
 }
 
 /**
@@ -37,14 +42,15 @@ export function seatNameTerms(
   const anchorName = nameInForce(names, participantId) ?? own.outward.name
   const ownTerms = dedupe(cast.termsFor(participantId))
   const ownSet = new Set(ownTerms)
-  const foreignTerms = dedupe(
-    cast
-      .present()
-      .filter(s => s.participant.id !== participantId)
-      .flatMap(s => cast.termsFor(s.participant.id))
-      .filter(t => !ownSet.has(t)),
-  )
-  return { anchorName, ownTerms, foreignTerms }
+  const otherTerms = cast
+    .present()
+    .filter(s => s.participant.id !== participantId)
+    .map(s => dedupe(cast.termsFor(s.participant.id)))
+  const foreignTerms = dedupe(otherTerms.flat().filter(t => !ownSet.has(t)))
+  const others = otherTerms
+    .filter(terms => terms.length > 0)
+    .map(([name, ...aliases]) => ({ name, aliases }))
+  return { anchorName, ownTerms, foreignTerms, others }
 }
 
 function dedupe(terms: string[]): string[] {

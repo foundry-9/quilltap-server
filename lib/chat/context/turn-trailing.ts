@@ -296,6 +296,7 @@ export async function buildReferentSections(input: {
         aliases: c.aliases ?? null,
         pronouns: c.pronouns ?? null,
         inRoom,
+        archived: !!c.archivedAt,
         // Absent people bring their card — the particulars the Salon's
         // name-chip popup shows the operator.
         renderCard: inRoom

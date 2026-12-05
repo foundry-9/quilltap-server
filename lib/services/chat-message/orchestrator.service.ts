@@ -710,7 +710,8 @@ async function processMessage(
   const existingMessages = await repos.chats.getMessages(chatId)
 
   // The names this seat answers to, through the outward door: who counts as
-  // having addressed it.
+  // having addressed it. The other seats' names come too, so a name that is
+  // theirs is not read as this seat's.
   const addressTerms = isMultiCharacter ? seatTerms?.ownTerms ?? null : null
   const turnSkip = resolveTurnSkipOffer({
     chat,
@@ -718,6 +719,7 @@ async function processMessage(
     character,
     characterParticipant,
     addressTerms,
+    otherSeats: isMultiCharacter ? seatTerms?.others ?? null : null,
     isStorytellerTurn: !!storytellerTurn,
     isBid,
     // A voice the operator summoned, or the chat's first line, is not offered a pass.

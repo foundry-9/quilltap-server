@@ -124,6 +124,8 @@ export function resolveTurnSkipOffer(params: {
   summoned: boolean
   /** The names the seat answers to (`termsFor`, the outward door); defaults to the character's own. */
   addressTerms?: string[] | null
+  /** The other seats in the room by the names they answer to (`SeatNameTerms.others`). */
+  otherSeats?: ReadonlyArray<{ name: string; aliases: string[] }> | null
 }): TurnSkipOffer | undefined {
   const { chat, character, characterParticipant } = params
   if (params.isStorytellerTurn) {
@@ -139,6 +141,7 @@ export function resolveTurnSkipOffer(params: {
     respondingCharacter: params.addressTerms && params.addressTerms.length > 0
       ? { name: params.addressTerms[0], aliases: params.addressTerms.slice(1) }
       : character,
+    otherSeats: params.otherSeats ?? [],
     summoned: params.summoned,
     turnSkippingEnabled: chat.turnSkippingEnabled !== false,
   })

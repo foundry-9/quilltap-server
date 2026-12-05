@@ -47,8 +47,15 @@ it('the Atlas, the Inventory and the Disguises write only through the item-store
 })
 
 it('nothing outside lib/atlas/match.ts builds an Atlas matcher', () => {
-  const builders = grep('caseInsensitive:\\s*true', SOURCE)
-  expect(builders.filter((f) => f !== 'lib/atlas/match.ts')).toEqual([])
+  // A matcher that folds case is the Atlas's, with two exceptions that are not
+  // Atlas matchers: the people rosters (`lib/chat/name-roster.ts`) behind the
+  // vocative scan and memory attribution, which fold case because those scans
+  // always did. `[[:space:]]`, not `\s`: BSD regex has no `\s`, and the fence
+  // would pass there with nothing searched.
+  const foldsCaseForPeople = ['lib/chat/turn-manager/skip-signal.ts', 'lib/memory/about-character-resolution.ts']
+  const builders = grep('caseInsensitive:[[:space:]]*true', SOURCE)
+  expect(builders).toContain('lib/atlas/match.ts')
+  expect(builders.filter((f) => f !== 'lib/atlas/match.ts' && !foldsCaseForPeople.includes(f))).toEqual([])
   const users = grep('buildAtlasMatcher\\(', SOURCE)
   for (const file of users) expect(file.startsWith('lib/atlas/')).toBe(true)
 })

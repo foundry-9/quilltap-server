@@ -136,7 +136,8 @@ export async function handleTurnAction(
       // human — when the feature is toggled off, `feature-disabled` fires first
       // and the human is never blocked. (source: shared computeSkipEligibility.)
       if (turnSkippingApplies && skipChar) {
-        const skipTerms = (await loadSeatNameTerms(chat, participantId!))?.ownTerms ?? [];
+        const seatTerms = await loadSeatNameTerms(chat, participantId!);
+        const skipTerms = seatTerms?.ownTerms ?? [];
         const eligibility = computeSkipEligibility({
           events: messageEvents,
           participants: chat.participants,
@@ -144,6 +145,7 @@ export async function handleTurnAction(
           respondingCharacter: skipTerms.length > 0
             ? { name: skipTerms[0], aliases: skipTerms.slice(1) }
             : skipChar,
+          otherSeats: seatTerms?.others ?? [],
           summoned: false,
           turnSkippingEnabled: chat.turnSkippingEnabled !== false,
         });
