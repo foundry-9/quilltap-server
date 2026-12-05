@@ -41,6 +41,7 @@ import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
+import { createKeyedWriteChain } from '@/lib/database/repositories/keyed-write-chain';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
 
@@ -970,6 +971,13 @@ export async function deleteResolvedFile(resolved: ResolvedPath): Promise<void> 
 }
 
 /**
+ * One write at a time per file on disk, process-wide, for
+ * {@link writeFileWithMtimeCheck}: its mtime check and its write must not
+ * interleave with another writer's.
+ */
+const runFileWriteSerialized = createKeyedWriteChain('doc-edit.fileWriteChains');
+
+/**
  * Write a file with optional mtime-based concurrency check.
  * If expectedMtime is provided and the file's current mtime doesn't match,
  * the write is rejected (file was modified by another process). For
@@ -1006,63 +1014,70 @@ export async function writeFileWithMtimeCheck(
   }
 
   const absolutePath = target.absolutePath;
-  try {
-    // If expectedMtime is provided, verify the file hasn't changed
-    if (expectedMtime !== undefined) {
-      try {
-        const stats = await fs.stat(absolutePath);
-        const currentMtime = stats.mtime.getTime();
-
-        if (currentMtime !== expectedMtime) {
-          logger.warn(
-            `Concurrency conflict on ${absolutePath}: expected mtime ${expectedMtime}, got ${currentMtime}`
-          );
-          throw new Error(
-            `File was modified by another process (mtime mismatch). Please reload and try again.`
-          );
-        }
-      } catch (statError) {
-        // File doesn't exist yet, which is fine - create it
-        if (
-          !(statError instanceof Error && 'code' in statError && (statError as NodeJS.ErrnoException).code === 'ENOENT')
-        ) {
-          throw statError;
-        }
-      }
-    }
-
-    // Ensure parent directory exists — inside a store only when the store's
-    // folder is there to put it in.
-    await assertStoreFolderReachable(target);
-    const parentDir = path.dirname(absolutePath);
-    await fs.mkdir(parentDir, { recursive: true });
-
-    // Write the file. `wx` fails when anything is already at the path.
+  // The mtime check and the write run as one step per file in this process:
+  // two writers holding the same mtime (a Search & Replace and a Document Mode
+  // save) are taken in turn, and the second finds the first's mtime (#443). A
+  // writer outside Quilltap is still only caught by the check itself.
+  return await runFileWriteSerialized(absolutePath, async () => {
     try {
-      await fs.writeFile(absolutePath, content, { encoding: 'utf-8', flag: opts.createOnly ? 'wx' : 'w' });
-    } catch (writeError) {
-      if (opts.createOnly && (writeError as NodeJS.ErrnoException)?.code === 'EEXIST') {
-        logger.debug('Create-only write found the path held; nothing written', { path: target.relativePath });
-        throw new PathResolutionError(`Something is already at ${target.relativePath}; nothing was written.`, 'PATH_TAKEN');
+      // Ensure parent directory exists — inside a store only when the store's
+      // folder is there to put it in.
+      await assertStoreFolderReachable(target);
+      const parentDir = path.dirname(absolutePath);
+      await fs.mkdir(parentDir, { recursive: true });
+
+      // Verify the file hasn't changed since the writer read it, as the last
+      // step before the write.
+      if (expectedMtime !== undefined) {
+        try {
+          const stats = await fs.stat(absolutePath);
+          const currentMtime = stats.mtime.getTime();
+
+          if (currentMtime !== expectedMtime) {
+            logger.warn(
+              `Concurrency conflict on ${absolutePath}: expected mtime ${expectedMtime}, got ${currentMtime}`
+            );
+            throw new Error(
+              `File was modified by another process (mtime mismatch). Please reload and try again.`
+            );
+          }
+        } catch (statError) {
+          // File doesn't exist yet, which is fine - create it
+          if (
+            !(statError instanceof Error && 'code' in statError && (statError as NodeJS.ErrnoException).code === 'ENOENT')
+          ) {
+            throw statError;
+          }
+        }
       }
-      throw writeError;
-    }
 
-    // Get the new mtime
-    const stats = await fs.stat(absolutePath);
-    const mtime = stats.mtime.getTime();
+      // Write the file. `wx` fails when anything is already at the path.
+      try {
+        await fs.writeFile(absolutePath, content, { encoding: 'utf-8', flag: opts.createOnly ? 'wx' : 'w' });
+      } catch (writeError) {
+        if (opts.createOnly && (writeError as NodeJS.ErrnoException)?.code === 'EEXIST') {
+          logger.debug('Create-only write found the path held; nothing written', { path: target.relativePath });
+          throw new PathResolutionError(`Something is already at ${target.relativePath}; nothing was written.`, 'PATH_TAKEN');
+        }
+        throw writeError;
+      }
 
-    return { mtime };
-  } catch (error) {
-    if (error instanceof PathResolutionError && error.code === 'PATH_TAKEN') {
+      // Get the new mtime
+      const stats = await fs.stat(absolutePath);
+      const mtime = stats.mtime.getTime();
+
+      return { mtime };
+    } catch (error) {
+      if (error instanceof PathResolutionError && error.code === 'PATH_TAKEN') {
+        throw error;
+      }
+      if (error instanceof Error) {
+        logger.warn(`Failed to write file ${absolutePath}: ${error.message}`);
+        throw error;
+      }
       throw error;
     }
-    if (error instanceof Error) {
-      logger.warn(`Failed to write file ${absolutePath}: ${error.message}`);
-      throw error;
-    }
-    throw error;
-  }
+  });
 }
 
 export interface AccessibleMountPoint {

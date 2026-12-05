@@ -393,6 +393,17 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     });
   }
 
+  // Likewise the interval schedulers `performLock` held. A no-op when none
+  // were held.
+  try {
+    const { resumeIntervalSchedulers } = await import('@/lib/background-jobs');
+    resumeIntervalSchedulers();
+  } catch (wakeErr) {
+    unlockLogger.warn('Could not resume the interval schedulers after unlock', {
+      error: wakeErr instanceof Error ? wakeErr.message : String(wakeErr),
+    });
+  }
+
   if (startupState.getPhase() === 'locked' && resumedSuspendedDatabase) {
     // Unlocked after an auto-lock. Start-up has already run in this process:
     // plugins, migrations, seeding, the schedulers and the watchers are all
@@ -586,6 +597,21 @@ async function performLock(): Promise<NextResponse> {
     await suspendProcessor();
   } catch (stopErr) {
     unlockLogger.warn('Error stopping the background job processor during lock', {
+      error: stopErr instanceof Error ? stopErr.message : String(stopErr),
+    });
+  }
+
+  // The parent's own interval schedulers (the retention sweep, the danger
+  // scan, memory maintenance, the autonomous-room tick) read and write the
+  // databases too. Stop them and wait for any run in progress before the
+  // handles close, or a sweep dies mid-write and the room tick fails every
+  // minute while the instance is locked (#437). `resumeIntervalSchedulers`
+  // in `handleUnlock` starts them again.
+  try {
+    const { suspendIntervalSchedulers } = await import('@/lib/background-jobs');
+    await suspendIntervalSchedulers();
+  } catch (stopErr) {
+    unlockLogger.warn('Error holding the interval schedulers during lock', {
       error: stopErr instanceof Error ? stopErr.message : String(stopErr),
     });
   }

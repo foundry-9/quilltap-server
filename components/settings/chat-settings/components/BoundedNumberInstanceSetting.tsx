@@ -124,6 +124,8 @@ export function useInstanceNumberSetting({
       : null
 
   return {
+    /** The GET's whole answer, for a caller that reads facts sent beside the field. */
+    data: query.data,
     loading: query.isLoading,
     saving: save.isPending,
     error,
@@ -146,6 +148,11 @@ export interface BoundedNumberInstanceSettingProps extends UseInstanceNumberSett
   unit: string
   /** The small print beneath the dial. */
   footnote: ReactNode
+  /**
+   * A warning for the value in the field, or null for none: given the number
+   * as entered (NaN while it is not one) and the GET's whole answer.
+   */
+  warning?: (value: number, data: Record<string, unknown> | undefined) => ReactNode
 }
 
 export function BoundedNumberInstanceSetting({
@@ -155,9 +162,11 @@ export function BoundedNumberInstanceSetting({
   label,
   unit,
   footnote,
+  warning,
   ...options
 }: BoundedNumberInstanceSettingProps) {
-  const { loading, saving, error, value, setDraft, commit } = useInstanceNumberSetting(options)
+  const { data, loading, saving, error, value, setDraft, commit } = useInstanceNumberSetting(options)
+  const warningText = warning ? warning(Number(value), data) : null
   const { min, max, defaultValue } = options
 
   if (loading) {
@@ -195,6 +204,12 @@ export function BoundedNumberInstanceSetting({
         </div>
         <p className="qt-text-xs qt-text-secondary mt-1">{footnote}</p>
       </div>
+
+      {warningText && (
+        <div className="qt-alert-warning" role="status">
+          {warningText}
+        </div>
+      )}
 
       {error && <p className="qt-text-small qt-text-destructive">{error}</p>}
     </div>

@@ -377,6 +377,14 @@ function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> 
 const CHILD_KILL_GRACE_MS = 1_000;
 
 /**
+ * How long the shutdown drain waits for a child it had to kill to close.
+ * Shorter than {@link CHILD_KILL_GRACE_MS}: it must fit, with the abandon of
+ * the child's jobs, in what is left of the lifecycle's drain window after
+ * {@link CHILD_DRAIN_TIMEOUT_MS}.
+ */
+const CHILD_SHUTDOWN_KILL_GRACE_MS = 400;
+
+/**
  * Ask `child` to finish its in-flight jobs and wait for `closed` — 'close',
  * not 'exit': it fires once the process has exited AND its IPC channel has
  * closed, so every `job-result` the child sent has been read and its apply is
@@ -432,11 +440,24 @@ export async function drainJobChildForShutdown(): Promise<void> {
 
   const child = state.child;
   if (child && !child.killed) {
-    await drainChild(child, childClosed(child), 'shutdown');
+    const closed = childClosed(child);
+    const finished = await drainChild(child, closed, 'shutdown');
+    // A child killed for outliving the drain has a short moment to close, so
+    // a result it sent just before the kill is read and applied rather than
+    // abandoned. The wait is short: the whole drain window is
+    // SHUTDOWN_DRAIN_TIMEOUT_MS and the abandon below still needs the
+    // databases open.
+    if (!finished && !(await settlesWithin(closed, CHILD_SHUTDOWN_KILL_GRACE_MS))) {
+      log.warn('Background-job child had not closed after SIGTERM; abandoning its jobs anyway', { pid: child.pid });
+    }
   } else {
     log.debug('No background-job child to drain');
   }
 
+  // Hand back whatever the child did not finish, as a stop and a crash do.
+  // Left PROCESSING, the next start's orphan reset would mark it DEAD and it
+  // would never be retried (#436).
+  await abandonInFlightJobs('Quilltap shut down before the job finished');
   await settleParentWork();
   log.debug('Background-job child drained for shutdown');
 }

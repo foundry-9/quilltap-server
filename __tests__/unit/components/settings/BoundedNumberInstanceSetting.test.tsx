@@ -14,6 +14,7 @@ import { renderWithQuery } from '../../../helpers/renderWithQuery'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { DataRetentionSettings } from '@/components/settings/chat-settings/DataRetentionSettings'
 import { BrahmaConsoleSettings } from '@/components/settings/chat-settings/BrahmaConsoleSettings'
+import { ChatParallelCallsSettings } from '@/components/settings/chat-settings/ChatParallelCallsSettings'
 
 jest.mock('@/lib/toast', () => ({
   showSuccessToast: jest.fn(),
@@ -65,6 +66,7 @@ function putBodies(spy: jest.SpyInstance): Record<string, unknown>[] {
 
 const RETENTION_URL = '/api/v1/settings/data-retention'
 const CONSOLE_URL = '/api/v1/settings/brahma-console'
+const PARALLEL_URL = '/api/v1/settings/chat-parallel-calls'
 
 describe('BoundedNumberInstanceSetting (via DataRetentionSettings / BrahmaConsoleSettings)', () => {
   afterEach(() => {
@@ -163,5 +165,43 @@ describe('BoundedNumberInstanceSetting (via DataRetentionSettings / BrahmaConsol
 
     expect(await screen.findByText('Failed to save Brahma Console settings')).toBeInTheDocument()
     expect(showErrorToast).toHaveBeenCalledWith('Failed to save Brahma Console settings')
+  })
+
+  describe('the parallel-calls warning for a local background model (#435)', () => {
+    const localRoute = { isLocal: true, provider: 'OLLAMA', modelName: 'llama3', profileName: 'Home Ollama' }
+
+    it('warns above one call when the background model is local, and not at one', async () => {
+      stubSettingsRoute(PARALLEL_URL, { maxParallelCalls: 4, backgroundRoute: localRoute })
+      renderWithQuery(<ChatParallelCallsSettings />)
+
+      const input = (await screen.findByLabelText(/Run at most/)) as HTMLInputElement
+      expect(await screen.findByText(/Mind the queue/)).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('Home Ollama')
+
+      fireEvent.change(input, { target: { value: '1' } })
+      expect(screen.queryByText(/Mind the queue/)).not.toBeInTheDocument()
+    })
+
+    it('saves a value above one all the same', async () => {
+      const spy = stubSettingsRoute(PARALLEL_URL, { maxParallelCalls: 1, backgroundRoute: localRoute })
+      renderWithQuery(<ChatParallelCallsSettings />)
+
+      const input = (await screen.findByLabelText(/Run at most/)) as HTMLInputElement
+      fireEvent.change(input, { target: { value: '3' } })
+      fireEvent.blur(input)
+
+      await waitFor(() => expect(putBodies(spy)).toEqual([{ maxParallelCalls: 3 }]))
+    })
+
+    it('says nothing for a hosted background model', async () => {
+      stubSettingsRoute(PARALLEL_URL, {
+        maxParallelCalls: 8,
+        backgroundRoute: { ...localRoute, isLocal: false, provider: 'OPENAI' },
+      })
+      renderWithQuery(<ChatParallelCallsSettings />)
+
+      await screen.findByLabelText(/Run at most/)
+      expect(screen.queryByText(/Mind the queue/)).not.toBeInTheDocument()
+    })
   })
 })

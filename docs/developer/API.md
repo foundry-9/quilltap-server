@@ -601,17 +601,25 @@ Update the cap. Merges with the current value and validates (integer, 1–16). T
 
 Read the instance-wide chat parallel-calls settings (`instance_settings['chatParallelCalls']`). `maxParallelCalls` caps how many calls a chat makes at once where the calls do not read one another's answers: the read-only tool calls of one model response (`processToolCalls`, on every surface that runs a tool loop), the model calls of one memory extraction, and the memory passes and title after a context-summary fold. It is separate from `characterGeneration.maxParallelCalls` and never makes two characters reply at once.
 
+Both this and the `PUT` answer also carry `backgroundRoute`: the background (cheap) model a chat on the default connection profile would use, and whether it is local (Ollama, llama.cpp), or `null` when it cannot be resolved. Read-only and never stored; the Settings card warns when it is local and the cap is above 1 (#435). The cap itself is never clamped.
+
 **Response:**
 
 ```json
 {
-  "maxParallelCalls": 4
+  "maxParallelCalls": 4,
+  "backgroundRoute": {
+    "isLocal": false,
+    "provider": "DEEPSEEK",
+    "modelName": "deepseek-v4-flash",
+    "profileName": "Cheap - DEEPSEEK"
+  }
 }
 ```
 
 #### `PUT /api/v1/settings/chat-parallel-calls`
 
-Update the cap. Merges with the current value and validates (integer, 1–16). Takes effect on the next tool batch, extraction or fold; 1 makes every call one after another.
+Update the cap. Merges with the current value and validates (integer, 1–16); a `backgroundRoute` in the body is ignored. Takes effect on the next tool batch, extraction or fold; 1 makes every call one after another.
 
 **Request Body:**
 

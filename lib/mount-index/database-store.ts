@@ -335,6 +335,25 @@ export async function writeDatabaseDocument(
       logger.debug('writeDatabaseDocument: create-only write found the path held', { mountPointId, relativePath: rel });
       throw new DatabaseStoreError(`Something is already at ${rel}; nothing was written.`, 'PATH_TAKEN');
     }
+  } else if (expectedMtime !== undefined) {
+    // The check above read committed state and the awaits since leave room
+    // for another writer, so the store checks again inside the write's own
+    // transaction (#443). In the job child the write is only buffered; the
+    // parent makes the check when it applies it and leaves a changed
+    // document alone.
+    const linked = await repos.docMountFileLinks.linkDocumentContent({ ...documentInput, expectedMtime });
+    if (linked && 'mtimeConflict' in linked) {
+      logger.debug('writeDatabaseDocument: the document changed between the read and the write', {
+        mountPointId,
+        relativePath: rel,
+        expectedMtime,
+        currentMtime: linked.currentMtime,
+      });
+      throw new DatabaseStoreError(
+        `Document was modified by another process (mtime mismatch). Please reload and try again.`,
+        'CONFLICT'
+      );
+    }
   } else {
     await repos.docMountFileLinks.linkDocumentContent(documentInput);
   }

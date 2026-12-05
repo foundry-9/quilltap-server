@@ -46,6 +46,8 @@ import {
   CHARACTER_WARDROBE_JSON_PATH,
 } from '@/lib/characters/vault/layout';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { detectNativeText } from '@/lib/mount-index/path-utils';
+import { policyFor } from '@/lib/doc-edit/document-policy';
 import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 import { SUMMARIES_FOLDER } from '@/lib/file-storage/conversation-summary-vault-bridge';
@@ -324,6 +326,9 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
       const rewrite = rewriteDocumentText(candidate.relativePath, candidate.preloaded, run.matcher);
       return !rewrite.ok || rewrite.count > 0 || rewrite.frontMatterSkipped;
     });
+    // The loop below reads each document afresh, so the listing's copies of
+    // every store's text are let go here rather than held to the end (#442).
+    for (const candidate of listing.candidates) candidate.preloaded = undefined;
 
     for (let i = 0; i < toVisit.length; i++) {
       const candidate = toVisit[i];
@@ -343,10 +348,16 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
               }
               if (rewrite.count > 0) {
                 await writeDocument(current.resolved, rewrite.text, current.mtime);
-                // The write re-chunks the document and queues its embedding
-                // (a link whose policy forbids embedding is skipped there, and
-                // nothing under Disguises/ is ever embedded).
-                tally.changed(rewrite.count, { queued: candidate.classId === 'disguises' ? 0 : 1 });
+                // The write re-chunks the document and queues its embedding,
+                // unless its policy forbids embedding (frontmatter
+                // `embed: false`, or anything under Disguises/), which is only
+                // counted when it will happen (#442).
+                const embeds = policyFor(
+                  candidate.relativePath,
+                  detectNativeText(candidate.relativePath),
+                  rewrite.text,
+                ).embed;
+                tally.changed(rewrite.count, { queued: embeds && candidate.classId !== 'disguises' ? 1 : 0 });
                 log.debug('Replaced text in a store document', {
                   mountPointId: candidate.store.id,
                   relativePath: candidate.relativePath,

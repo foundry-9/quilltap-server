@@ -10,6 +10,11 @@
  * work after a context-summary fold. Separate from
  * `/api/v1/settings/character-generation`, which paces the character
  * generators' batches.
+ *
+ * Both answers also carry `backgroundRoute`: the background model a chat on
+ * the default connection profile would use, and whether it is local, so the
+ * card can warn when more than one call at a time goes to a local server
+ * (#435). Read-only; never stored.
  */
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
@@ -18,6 +23,7 @@ import {
   setChatParallelCallsSettings,
   ChatParallelCallsSettingsSchema,
 } from '@/lib/instance-settings';
+import { resolveDefaultBackgroundRoute } from '@/lib/llm/local-parallel-calls';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'chat-parallel-calls',
@@ -25,4 +31,5 @@ export const { GET, PUT } = createInstanceSettingHandlers({
   set: setChatParallelCallsSettings,
   schema: ChatParallelCallsSettingsSchema,
   logSummary: (settings) => ({ maxParallelCalls: settings.maxParallelCalls }),
+  extras: async ({ user }) => ({ backgroundRoute: await resolveDefaultBackgroundRoute(user.id) }),
 });

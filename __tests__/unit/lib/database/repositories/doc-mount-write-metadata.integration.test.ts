@@ -381,6 +381,50 @@ describe('a create-only document write', () => {
   });
 });
 
+describe('a document write that holds an expected mtime (#443)', () => {
+  // Two writers that read the document at the same mtime must not both land:
+  // the check runs inside the write's own transaction, and a changed document
+  // is answered, not thrown, so a write buffered in the job child cannot fail
+  // the batch it is applied in.
+  const READ_AT = '2026-11-01T10:00:00.000Z';
+  const input = (content: string, lastModified: string) => ({
+    mountPointId: 'mp-1', relativePath: 'drafts/chapter.md', fileName: 'chapter.md', folderId: null,
+    fileType: 'markdown' as const, content, contentSha256: shaOf(content),
+    plainTextLength: content.length, fileSizeBytes: Buffer.byteLength(content),
+    lastModified,
+  });
+
+  it('refuses the second of two writers that read the same mtime', async () => {
+    const chapter = await writeDoc('mp-1', 'drafts/chapter.md', V1, { lastModified: READ_AT });
+    const expectedMtime = new Date(READ_AT).getTime();
+
+    const first = await links.linkDocumentContent({
+      ...input(V2, '2026-11-01T10:00:05.000Z'), expectedMtime,
+    });
+    expect('mtimeConflict' in first).toBe(false);
+    const afterFirst = linkRow(chapter.id);
+
+    const second = await links.linkDocumentContent({
+      ...input('# Harbour\nA third revision, written blind.', '2026-11-01T10:00:06.000Z'), expectedMtime,
+    });
+
+    expect(second).toEqual({ mtimeConflict: true, currentMtime: new Date('2026-11-01T10:00:05.000Z').getTime() });
+    expect(linkRow(chapter.id)).toEqual(afterFirst);
+    const text = db.prepare(
+      'SELECT d.content FROM doc_mount_documents d WHERE d.fileId = ?'
+    ).get(afterFirst.fileId) as { content: string };
+    expect(text.content).toBe(V2);
+  });
+
+  it('writes a path that holds nothing', async () => {
+    const result = await links.linkDocumentContent({
+      ...input(V1, READ_AT), expectedMtime: 12345,
+    });
+
+    expect('mtimeConflict' in result).toBe(false);
+  });
+});
+
 describe('per-location timestamps may be supplied by the writer', () => {
   const MTIME = '2026-09-19T14:02:11.000Z';
   const BIRTH = '2024-01-05T09:30:00.000Z';

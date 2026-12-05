@@ -40,6 +40,7 @@ import { liveCursorStore, memoryCursorStore, type CursorStore } from './cursors'
 import { STATED_PARTICULARS_KEYWORD } from './parse'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
+import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 
 /** How many of a holder's recent tellings one extraction context reads. */
 const PRIOR_TELLINGS_POOL = 40
@@ -309,6 +310,12 @@ export async function buildExtractionContext(
   const speakerNames = await loadSpeakerNames(chat, { ledger })
 
   const route = resolveExtractionRoute({ chat, connectionProfile, chatSettings, availableProfiles })
+  // A gate this context built from the setting: say so if it sends several
+  // calls at once to a local model (#435). Never clamped — a multi-slot
+  // server can use them. A caller's own gate is that caller's to warn about.
+  if (!opts.modelCalls) {
+    warnIfParallelCallsOnLocal(route.cheapLLM, modelCalls.limit, 'memory extraction', { chatId })
+  }
   const dryRun = opts.dryRun === true
 
   // Each holder's view of the room, from the characters already hydrated.

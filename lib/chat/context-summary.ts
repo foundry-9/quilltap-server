@@ -9,6 +9,7 @@
 import { countEstablishedFacts, establishedFactKindOf, frameEstablishedFact, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
+import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 import { foldChatSummary, ChatMessage, generateTitleFromSummary, generateHelpChatTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
 import { Provider, ConnectionProfile, CheapLLMSettings, ChatEvent, ChatMetadata, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
@@ -634,6 +635,7 @@ async function runContextSummaryFold(
     // `chatParallelCalls.maxParallelCalls` at a time. An autonomous room waits
     // on all of it before its next turn, which is what this saves.
     const modelCalls = createCallGate((await getChatParallelCallsSettings()).maxParallelCalls)
+    warnIfParallelCallsOnLocal(cheapLLM, modelCalls.limit, 'summary fold', { chatId })
     const foldTranscript = allChatMessages.filter(
       (m): m is MessageEvent => m.type === 'message',
     ) as unknown as MessageEvent[]

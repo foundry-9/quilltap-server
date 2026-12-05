@@ -20,6 +20,10 @@ import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureMountPointNameUniqueIndex } from './mount-index-case-repair';
 import { cleanFormerNames, foldStoreName, planFormerNames } from '@/lib/mount-index/store-names';
+import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
+
+/** One store-stats pass per store at a time, plus one queued (#442). */
+const coalesceStatsRefresh = createKeyedCoalescer('doc-mount-points.refreshStats');
 
 /**
  * Thrown when a create or rename would give a store a name another store
@@ -372,27 +376,33 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * to keep summary stats accurate without requiring a full scan.
    */
   async refreshStats(id: string): Promise<void> {
-    await this.safeQuery(
-      async () => {
-        const { getRepositories } = await import('./index');
-        const repos = getRepositories();
+    // Coalesced per store: the pass reads every file and chunk row, and a
+    // burst of writes to one store (a Search & Replace) asks for one each
+    // (#442). A request made during a pass is served by the next one.
+    return coalesceStatsRefresh(id, async () => {
+      logger.debug('Refreshing store stats', { mountPointId: id });
+      await this.safeQuery(
+        async () => {
+          const { getRepositories } = await import('./index');
+          const repos = getRepositories();
 
-        const files = await repos.docMountFiles.findByMountPointId(id);
-        const chunks = await repos.docMountChunks.findByMountPointId(id);
+          const files = await repos.docMountFiles.findByMountPointId(id);
+          const chunks = await repos.docMountChunks.findByMountPointId(id);
 
-        const fileCount = files.length;
-        const chunkCount = chunks.length;
-        const totalSizeBytes = files.reduce((sum, f) => sum + (f.fileSizeBytes || 0), 0);
+          const fileCount = files.length;
+          const chunkCount = chunks.length;
+          const totalSizeBytes = files.reduce((sum, f) => sum + (f.fileSizeBytes || 0), 0);
 
-        await this._update(id, {
-          fileCount,
-          chunkCount,
-          totalSizeBytes,
-        } as Partial<DocMountPoint>);
-      },
-      'Error refreshing mount point stats',
-      { id }
-    );
+          await this._update(id, {
+            fileCount,
+            chunkCount,
+            totalSizeBytes,
+          } as Partial<DocMountPoint>);
+        },
+        'Error refreshing mount point stats',
+        { id }
+      );
+    });
   }
 
   /**

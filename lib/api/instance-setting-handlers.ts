@@ -18,7 +18,7 @@
 
 import type { NextRequest } from 'next/server';
 import type { z } from 'zod';
-import { createContextHandler } from '@/lib/api/middleware';
+import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
@@ -42,6 +42,13 @@ export interface InstanceSettingHandlerConfig<T extends object> {
   schema: z.ZodType<T>;
   /** Fields worth logging alongside a read or a successful update. */
   logSummary: (settings: T) => Record<string, unknown>;
+  /**
+   * Read-only facts to send beside the setting on GET and PUT (the
+   * parallel-calls card's "is the background model local?"). Never stored:
+   * the PUT body is validated against `schema`, which drops them. A failure
+   * here must not fail the request, so the hook answers `{}` rather than throw.
+   */
+  extras?: (context: RequestContext) => Promise<Record<string, unknown>>;
 }
 
 function capitalise(label: string): string {
@@ -59,14 +66,16 @@ function capitalise(label: string): string {
 export function createInstanceSettingHandlers<T extends object>(
   config: InstanceSettingHandlerConfig<T>,
 ) {
-  const { label, get, set, schema, logSummary } = config;
+  const { label, get, set, schema, logSummary, extras } = config;
+  const withExtras = async (settings: T, context: RequestContext): Promise<T | (T & Record<string, unknown>)> =>
+    extras ? { ...(await extras(context)), ...settings } : settings;
   const Label = capitalise(label);
 
-  const GET = createContextHandler(async () => {
+  const GET = createContextHandler(async (_req, context) => {
     try {
       const settings = await get();
       logger.debug(`[Settings v1] ${Label} settings fetched`, logSummary(settings));
-      return successResponse(settings);
+      return successResponse(await withExtras(settings, context));
     } catch (error) {
       logger.error(
         `[Settings v1] Error fetching ${label} settings`,
@@ -78,7 +87,7 @@ export function createInstanceSettingHandlers<T extends object>(
   });
 
   // No actions on PUT: an unknown `?action=` is a 400, never an update.
-  const PUT = createContextHandler(async (req: NextRequest) => dispatchAction(req, {}, async () => {
+  const PUT = createContextHandler(async (req: NextRequest, context) => dispatchAction(req, {}, async () => {
     // Read outside the try: a body that is not JSON is the middleware's 400.
     const body = await req.json();
     try {
@@ -90,7 +99,7 @@ export function createInstanceSettingHandlers<T extends object>(
 
       const saved = (await set(parsed.data)) ?? parsed.data;
       logger.info(`[Settings v1] ${Label} settings updated (instance-wide)`, logSummary(saved));
-      return successResponse(saved);
+      return successResponse(await withExtras(saved, context));
     } catch (error) {
       logger.error(
         `[Settings v1] Error updating ${label} settings`,

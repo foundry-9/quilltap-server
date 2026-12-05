@@ -58,6 +58,13 @@ A model that runs on your own computer, for example through Ollama, LM Studio or
 
 If the model you use for chat or for background tasks is local, set this to **1**. Raise it only if you have set up your local server to handle several requests at once and have the hardware for it.
 
+Quilltap does not lower the number for you, because a local server set up with several slots can use it. Instead it warns you:
+
+- **On this card.** When your background model is an Ollama or llama.cpp profile and the number is above 1, a warning appears under the field. You can still save the number. The card checks the background model that a chat on your default connection profile would use. A chat on a different profile may use a different background model. See [Cheap LLM Settings](chat-settings-ai-services.md#cheap-llm-settings) for how that model is chosen.
+- **In the log.** When a memory job or the work after a summary sends more than one call at a time to an Ollama or llama.cpp model, Quilltap writes a warning to the log. It writes it once per model and number until Quilltap restarts.
+
+A local server reached through an **OpenAI-compatible** profile (LM Studio, for example) gets no warning, because Quilltap cannot tell it from a hosted service. Set the number yourself.
+
 ## If something goes wrong
 
 **Memories stop forming, or background jobs fail with rate-limit or "too many requests" errors.** Your provider limits how many requests you can send at once or per minute. Lower the number. You can also lower **Simultaneous Labours** on the **Tasks Queue** card.

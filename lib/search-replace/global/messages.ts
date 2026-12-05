@@ -98,12 +98,16 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
       const chat = chats[i];
       try {
         const outcome = await replaceInChatMessages(chat.id, run.matcher, run.userId, classes);
+        // One render of the chat is queued however many classes changed in
+        // it, so it is credited once, to the first (#442).
+        let renderCredited = !outcome.renderQueued;
         for (const id of ids) {
           const counts = outcome.counts[CLASS_OF[id]];
           if (counts.messages === 0) continue;
           tallies.get(id)!.changedMany(counts.messages, counts.occurrences, {
-            queued: outcome.renderQueued ? 1 : 0,
+            queued: renderCredited ? 0 : 1,
           });
+          renderCredited = true;
         }
       } catch (error) {
         const message = `${chatLabel(chat)}: ${errorText(error)}`;

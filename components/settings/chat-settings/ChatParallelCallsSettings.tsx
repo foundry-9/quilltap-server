@@ -10,6 +10,39 @@ const PARALLEL_CALLS = ChatParallelCallsSettingsSchema.shape.maxParallelCalls.un
 const MIN_CALLS = PARALLEL_CALLS.minValue ?? 1
 const MAX_CALLS = PARALLEL_CALLS.maxValue ?? undefined
 
+/** The GET's `backgroundRoute`: the background model a chat on the default profile uses. */
+interface BackgroundRoute {
+  isLocal: boolean
+  provider: string
+  modelName: string
+  profileName: string | null
+}
+
+function readBackgroundRoute(data: Record<string, unknown> | undefined): BackgroundRoute | null {
+  const route = data?.backgroundRoute
+  return route && typeof route === 'object' && (route as BackgroundRoute).isLocal === true
+    ? (route as BackgroundRoute)
+    : null
+}
+
+/**
+ * More than one call at a time to a local background model (#435): a warning,
+ * never a refusal — a server with several slots can take them.
+ */
+function localModelWarning(value: number, data: Record<string, unknown> | undefined) {
+  const route = readBackgroundRoute(data)
+  if (!route || !(value > 1)) return null
+  const name = route.profileName ? <>&ldquo;{route.profileName}&rdquo; ({route.modelName})</> : route.modelName
+  return (
+    <p className="qt-text-small">
+      <strong>Mind the queue:</strong> your background model, {name}, runs on your own machine. If
+      its server answers one request at a time, {value} calls sent together will wait in its
+      queue and may run out of time. Set this to 1 unless you have given that server several
+      slots.
+    </p>
+  )
+}
+
 /**
  * The instance-wide cap on how many calls a chat makes at once where they do
  * not read one another's answers (`instance_settings['chatParallelCalls']`):
@@ -44,6 +77,7 @@ export function ChatParallelCallsSettings() {
       }
       label={<>Run at most</>}
       unit="calls at a time"
+      warning={localModelWarning}
       footnote={
         <>
           <strong>A word of caution:</strong> a model running on your own machine (Ollama, LM

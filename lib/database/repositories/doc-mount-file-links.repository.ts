@@ -502,13 +502,13 @@ function findLinkAtPath(
   db: SyncDb,
   mountPointId: string,
   relativePath: string,
-): { id: string; fileId: string; linkGroupId: string | null; sha256: string | null } | undefined {
+): { id: string; fileId: string; linkGroupId: string | null; sha256: string | null; lastModified: string | null } | undefined {
   return db.prepare(
-    `SELECT l.id, l.fileId, l.linkGroupId, f.sha256 AS sha256
+    `SELECT l.id, l.fileId, l.linkGroupId, f.sha256 AS sha256, l.lastModified
        FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
       WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
   ).get(mountPointId, relativePath) as
-    { id: string; fileId: string; linkGroupId: string | null; sha256: string | null } | undefined;
+    { id: string; fileId: string; linkGroupId: string | null; sha256: string | null; lastModified: string | null } | undefined;
 }
 
 /**
@@ -677,6 +677,14 @@ interface LinkDocumentInput {
   fileId?: string;
   documentId?: string;
   linkId?: string;
+  /**
+   * The mtime (ms) the writer read the document at. When the path is held by
+   * a link whose `lastModified` differs, nothing is written and the write is
+   * answered `{ mtimeConflict: true }`. Checked inside the write's own
+   * transaction, so two writers holding the same mtime cannot both land
+   * (#443). A path that holds nothing is written.
+   */
+  expectedMtime?: number;
 }
 
 /** What a document write hands back. */
@@ -693,6 +701,20 @@ interface LinkedDocument {
  * create-only write finds the path held. Never leaves the method.
  */
 class PathTakenRollback extends Error {}
+
+/**
+ * Thrown inside `linkDocumentContent`'s transaction to roll it back when the
+ * document at the path was changed since the writer read it
+ * (`expectedMtime`). Never leaves the method.
+ */
+class MtimeConflictRollback extends Error {}
+
+/** What a write that found the document changed under it is answered. */
+export interface MtimeConflict {
+  mtimeConflict: true;
+  /** The document's mtime (ms) when the write was refused. */
+  currentMtime: number;
+}
 
 interface LinkFilesystemFileInput {
   mountPointId: string;
@@ -1729,8 +1751,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * job child and applied here later cannot fail its batch.
    */
   async linkDocumentContent(input: LinkDocumentInput & { createOnly: true }): Promise<LinkedDocument | { pathTaken: true }>;
-  async linkDocumentContent(input: LinkDocumentInput): Promise<LinkedDocument>;
-  async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | { pathTaken: true }> {
+  async linkDocumentContent(input: LinkDocumentInput & { expectedMtime: number }): Promise<LinkedDocument | MtimeConflict>;
+  async linkDocumentContent(input: Omit<LinkDocumentInput, 'expectedMtime'>): Promise<LinkedDocument>;
+  async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | { pathTaken: true } | MtimeConflict> {
     const db = await this.ensureRawDb();
 
     const now = new Date().toISOString();
@@ -1792,6 +1815,13 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       if (existingLink && input.createOnly === true) {
         // Rolls back the content rows and folders made above.
         throw new PathTakenRollback();
+      }
+      if (existingLink && input.expectedMtime !== undefined) {
+        const currentMtime = existingLink.lastModified ? new Date(existingLink.lastModified).getTime() : NaN;
+        if (currentMtime !== input.expectedMtime) {
+          // Rolls back the content rows and folders made above.
+          throw new MtimeConflictRollback(String(currentMtime));
+        }
       }
 
       // Per-document policy (`policyFor`): closed under `Disguises/` whatever
@@ -1900,6 +1930,15 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           relativePath: input.relativePath,
         });
         return { pathTaken: true };
+      }
+      if (error instanceof MtimeConflictRollback) {
+        logger.debug('linkDocumentContent: the document changed since the writer read it; nothing written', {
+          mountPointId: input.mountPointId,
+          relativePath: input.relativePath,
+          expectedMtime: input.expectedMtime,
+          currentMtime: error.message,
+        });
+        return { mtimeConflict: true, currentMtime: Number(error.message) };
       }
       throw error;
     }

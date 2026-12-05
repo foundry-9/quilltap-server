@@ -16,7 +16,7 @@ import {
   drainJobChildForShutdown,
   ensureProcessorRunning,
 } from '../processor-host';
-import { stopDispatcher, handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
+import { abandonInFlightJobs, stopDispatcher, handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
 
 const mockFork = jest.fn();
 jest.mock('node:module', () => ({
@@ -154,8 +154,41 @@ describe('processor host: the shutdown drain', () => {
     await jest.advanceTimersByTimeAsync(1);
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
 
+    // A killed child that never closes is waited for only briefly.
+    await jest.advanceTimersByTimeAsync(1_000);
     finishApplying();
     await drained;
+    expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands back the jobs the child did not finish, so a restart retries them (#436)', async () => {
+    ensureProcessorRunning();
+
+    const drained = drainJobChildForShutdown();
+    expect(abandonInFlightJobs).not.toHaveBeenCalled();
+    childGoesAway(child);
+    await drained;
+
+    expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+    expect(abandonInFlightJobs).toHaveBeenCalledWith(expect.stringMatching(/shut down/i));
+  });
+
+  it('hands back a killed child\'s jobs once it has closed, keeping a result it sent first (#436)', async () => {
+    jest.useFakeTimers();
+    jest.mocked(handleChildJobResult).mockImplementation(async () => undefined);
+    ensureProcessorRunning();
+
+    const drained = drainJobChildForShutdown();
+    await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS);
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(abandonInFlightJobs).not.toHaveBeenCalled();
+
+    child.emit('message', { type: 'job-result', jobId: 'job-1', ok: true, writes: [] });
+    childGoesAway(child);
+    await drained;
+
+    expect(jest.mocked(handleChildJobResult).mock.invocationCallOrder[0])
+      .toBeLessThan(jest.mocked(abandonInFlightJobs).mock.invocationCallOrder[0]);
   });
 
   it('waits for the post-commit hooks the applied results started', async () => {
@@ -199,6 +232,7 @@ describe('processor host: the shutdown drain', () => {
   it('resolves at once when there is no child', async () => {
     await expect(drainJobChildForShutdown()).resolves.toBeUndefined();
     expect(stopDispatcher).toHaveBeenCalled();
+    expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
   });
 
   it('does not respawn the child once the drain has begun', async () => {

@@ -97,6 +97,7 @@ Things to know:
 - A locked Quilltap is still running, so it keeps its hold on the data directory (see "One instance at a time" below). A second copy of Quilltap pointed at the same folder is refused while the first one is locked.
 - Unlocking does not restart Quilltap. It reopens the databases and carries on; plugins, startup checks and scheduled work are not run a second time.
 - Background tasks stop while Quilltap is locked. A task that is running when the lock falls gets a few seconds to finish. If it does not, it goes back in the queue and is tried again after you unlock. Because of this, locking can take a few seconds.
+- Scheduled upkeep also pauses while Quilltap is locked: the data-retention sweep, the danger scan, the daily memory maintenance and the autonomous-room timer. If one of them is partway through when the lock falls, Quilltap waits for it to finish (up to about 15 seconds). They start again when you unlock.
 - Activity is checked once a minute, so the lock may land up to a minute later than the number you chose.
 
 ## Three databases

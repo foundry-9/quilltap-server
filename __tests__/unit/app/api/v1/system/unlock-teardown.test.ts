@@ -28,7 +28,13 @@ import { closeLLMLogsSQLiteClient } from '@/lib/database/backends/sqlite/llm-log
 import { convertDatabaseToEncrypted } from '@/lib/startup/db-encryption-converter';
 import { getDatabaseEncryptionState } from '@/lib/startup/db-encryption-state';
 import { setupDbKey, getDbKeyState, getHasUserPassphrase, lockDbKey, unlockDbKey } from '@/lib/startup/dbkey';
-import { ensureProcessorRunning, resumeProcessor, suspendProcessor } from '@/lib/background-jobs';
+import {
+  ensureProcessorRunning,
+  resumeIntervalSchedulers,
+  resumeProcessor,
+  suspendIntervalSchedulers,
+  suspendProcessor,
+} from '@/lib/background-jobs';
 import { startupState } from '@/lib/startup/startup-state';
 import { register } from '@/instrumentation';
 
@@ -47,6 +53,8 @@ jest.mock('@/lib/background-jobs', () => ({
   ensureProcessorRunning: jest.fn(),
   suspendProcessor: jest.fn(async () => undefined),
   resumeProcessor: jest.fn(),
+  suspendIntervalSchedulers: jest.fn(async () => undefined),
+  resumeIntervalSchedulers: jest.fn(),
 }));
 jest.mock('@/lib/database/backends/sqlite/client', () => ({
   closeSQLiteClient: jest.fn(),
@@ -118,6 +126,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
     jest.mocked(suspendDatabase).mockResolvedValue({ suspended: true, closeFailures: [] });
     jest.mocked(resumeDatabase).mockResolvedValue({} as never);
     jest.mocked(suspendProcessor).mockResolvedValue(undefined);
+    jest.mocked(suspendIntervalSchedulers).mockResolvedValue(undefined);
     jest.mocked(unlockDbKey).mockReturnValue(true as never);
     jest.mocked(startupState.getPhase).mockReturnValue('complete');
     jest.mocked(startupState.isReady).mockReturnValue(true);
@@ -247,6 +256,22 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(lockDbKey).toHaveBeenCalled();
     });
 
+    it('holds the interval schedulers, and waits for them, before the databases close (#437)', async () => {
+      let schedulersSettled!: () => void;
+      jest.mocked(suspendIntervalSchedulers).mockReturnValue(new Promise<void>(resolve => { schedulersSettled = resolve; }));
+
+      const locking = POST(postRequest('lock'));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(suspendIntervalSchedulers).toHaveBeenCalledTimes(1);
+      expect(suspendDatabase).not.toHaveBeenCalled();
+
+      schedulersSettled();
+      const res = await locking;
+
+      expect(res.status).toBe(200);
+      expect(suspendDatabase).toHaveBeenCalled();
+    });
+
     it('still locks when the job child could not be stopped cleanly', async () => {
       jest.mocked(suspendProcessor).mockRejectedValue(new Error('no'));
 
@@ -282,6 +307,15 @@ describe('bug 64 — unlock route teardown wiring', () => {
       expect(resumeProcessor).toHaveBeenCalledTimes(1);
       expect(jest.mocked(resumeDatabase).mock.invocationCallOrder[0])
         .toBeLessThan(jest.mocked(resumeProcessor).mock.invocationCallOrder[0]);
+    });
+
+    it('starts the held interval schedulers again once the databases are open (#437)', async () => {
+      const res = await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+
+      expect(res.status).toBe(200);
+      expect(resumeIntervalSchedulers).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(resumeDatabase).mock.invocationCallOrder[0])
+        .toBeLessThan(jest.mocked(resumeIntervalSchedulers).mock.invocationCallOrder[0]);
     });
 
     it('stays locked, not half-unlocked, when the databases could not be reopened', async () => {

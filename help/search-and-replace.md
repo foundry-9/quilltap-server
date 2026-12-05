@@ -63,7 +63,7 @@ Chats that are open in other tabs update by themselves.
 An embedding is a numeric fingerprint of a piece of text. Quilltap uses embeddings to find text by meaning, for example when a character recalls a memory or searches a document. When text changes, its embedding has to be made again, or those searches would still describe the old wording. Search & Replace does this for you. Each row has a badge that says how:
 
 - **Re-embeds at once** (Memories). Each memory is embedded again before it is saved. If the embedding cannot be made, that memory is left exactly as it was and is listed as an error.
-- **Re-embedding queued** (most rows). The rewritten text is saved at once, and the new embeddings are made by background jobs afterwards. For messages, Quilltap queues a fresh copy of each changed chat for its searchable archive. You can watch the jobs in the Tasks Queue card. See [Managing Tasks](system-tasks-queue.md).
+- **Re-embedding queued** (most rows). The rewritten text is saved at once, and the new embeddings are made by background jobs afterwards. For messages, Quilltap queues a fresh copy of each changed chat for its searchable archive, and a chat counts once even when both of its message rows changed. A document set to `embed: false`, or anything in a `Disguises/` folder, is rewritten but not counted as queued, because it is never embedded. You can watch the jobs in the Tasks Queue card. See [Managing Tasks](system-tasks-queue.md).
 - **No embeddings**. Nothing is embedded for this kind of record, so there is nothing to redo.
 
 Embedding uses your embedding profile. If that profile calls a paid provider, re-embedding a large number of memories and documents costs money. See [Embedding Profiles](embedding-profiles.md).
@@ -98,7 +98,7 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 
 **A memory "could not be embedded".** The embedding provider did not answer for that memory, so it was left unchanged. After five such failures in a row, Quilltap stops rewriting memories and says how many it did not attempt. Check your embedding profile, then run the same search and replace again. Records already changed no longer match, so only the rest are done.
 
-**A document "changed while the replace was running".** Something else saved that document during the replace, so it was left alone. Run the search again to pick it up.
+**A document "changed while the replace was running".** Something else saved that document during the replace, such as you in Document Mode or a character using a document tool, so it was left alone rather than overwriting that save. Run the search again to pick it up.
 
 **"…could not be read as the JSON its name says it is".** A `.json` file holds the term but is not valid JSON. It is skipped. Fix the file in the Scriptorium, or change it by hand.
 
