@@ -12,7 +12,7 @@
  * profile's free-form `parameters` blob.
  */
 
-import { applyProfileParameters } from '@quilltap/plugin-utils';
+import { applyProfileParameters, DEFAULT_REQUEST_TIMEOUT_MS } from '@quilltap/plugin-utils';
 import type { LLMParams } from './types';
 
 /**
@@ -99,12 +99,12 @@ const NUMERIC_PARAMS = new Set<string>([
 export const LLAMA_CPP_REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 /**
- * Default wait, in seconds, when the profile names none. Matches
- * `DEFAULT_REQUEST_TIMEOUT_MS` in @quilltap/plugin-utils — restated here in the
- * unit the profile field uses, and exported so the options schema in index.ts
- * advertises the same number the provider actually applies.
+ * Default wait, in seconds, when the profile names none: plugin-utils'
+ * `DEFAULT_REQUEST_TIMEOUT_MS`, in the unit the profile field uses, so the
+ * options schema in index.ts advertises the number `resolveProfileTimeoutMs`
+ * (plugin-utils) actually applies.
  */
-export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
+export const DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1000;
 
 function toFiniteNumber(value: unknown): number | undefined {
   const n = typeof value === 'number' ? value : typeof value === 'string' && value !== '' ? Number(value) : NaN;
@@ -115,20 +115,6 @@ function toFiniteNumber(value: unknown): number | undefined {
 export function isThinkingEnabled(params: LLMParams): boolean {
   const value = params.profileParameters?.enable_thinking;
   return value === true || value === 'true';
-}
-
-/**
- * Resolve the profile's `request_timeout_seconds` option into milliseconds.
- *
- * This bounds only the wait for the server to *accept* the request — time
- * spent queued behind a busy slot, or behind a router loading the model. Once
- * the stream opens, prompt processing reports its own progress and the host's
- * stall watchdog takes over. Anything absent, unparseable or non-positive
- * falls through to the default.
- */
-export function resolveProfileTimeoutMs(params: LLMParams): number {
-  const n = toFiniteNumber(params.profileParameters?.request_timeout_seconds);
-  return n !== undefined && n > 0 ? n * 1000 : DEFAULT_REQUEST_TIMEOUT_SECONDS * 1000;
 }
 
 function normalizeParam(key: string, value: unknown): unknown | undefined {

@@ -15,8 +15,8 @@
  *
  * This fence holds three things:
  *
- *  1. every module that runs a loop (`runOneShotToolLoop`, or `processToolCalls`
- *     directly) is listed here with which of the two it is — a new loop is a
+ *  1. every module that runs a loop (`runOneShotToolLoop`, `runToolLoopCore`,
+ *     or `processToolCalls` directly) is listed here with which of the two it is — a new loop is a
  *     failure until it is given one;
  *  2. a module listed as an agent run opens one and ends it in a `finally`;
  *  3. nobody makes a controller that swallows frames except the registry.
@@ -34,8 +34,8 @@ const SCAN_DIRS = ['lib', 'app']
 type Showing = 'stream' | 'agent-run' | 'pass-through'
 
 /**
- * Every module that calls `runOneShotToolLoop` or `processToolCalls`.
- * `pass-through` is the loop helper itself: it writes to whatever controller
+ * Every module that calls `runOneShotToolLoop`, `runToolLoopCore` or
+ * `processToolCalls`. `pass-through` is a loop helper itself: it writes to whatever controller
  * its caller hands it, and the caller is the one held to the rule.
  */
 const LOOPS: Record<string, Showing> = {
@@ -55,6 +55,9 @@ const LOOPS: Record<string, Showing> = {
   'lib/pascal/llm-research.ts': 'agent-run',
   // The shared loop: writes to its caller's controller, which is required.
   'lib/services/agent-loop/one-shot-loop.ts': 'pass-through',
+  // The per-turn core under the console engine and the one-shot loop: the
+  // same, with the controller required.
+  'lib/services/agent-loop/tool-loop-core.ts': 'pass-through',
 }
 
 /** Where `processToolCalls` and the registry's own sink are defined. */
@@ -91,7 +94,7 @@ describe('no silent tool loop', () => {
   it('every module that runs a tool loop is listed with how it shows its work', () => {
     const running = files
       .filter((f) => f.rel !== DEFINES_PROCESS_TOOL_CALLS)
-      .filter((f) => /\b(runOneShotToolLoop|processToolCalls)\(/.test(f.text))
+      .filter((f) => /\b(runOneShotToolLoop|runToolLoopCore|processToolCalls)\(/.test(f.text))
       // The loop helper's own definition is a call-shaped match too.
       .map((f) => f.rel)
       .sort()
@@ -123,6 +126,10 @@ describe('no silent tool loop', () => {
     expect(loop).toMatch(/\n\s*controller: StreamController\n/)
     expect(loop).not.toMatch(/controller\?: StreamController/)
     expect(loop).not.toMatch(/opts\.controller \?\?/)
+    const core = textOf('lib/services/agent-loop/tool-loop-core.ts')
+    expect(core).toMatch(/\n\s*controller: StreamController\n/)
+    expect(core).not.toMatch(/controller\?: StreamController/)
+    expect(core).not.toMatch(/opts\.controller \?\?/)
   })
 
   it('only the registry makes a controller that swallows what is written to it', () => {

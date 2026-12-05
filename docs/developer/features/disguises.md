@@ -459,7 +459,7 @@ The section may use the word "disguise". Nothing a seat *not* in on it reads may
 - **A holder who is in on it** has the cast entry "P (W in disguise)", and memories about that seat carry `aboutCharacterId` = `knownCharacterId` = W.
 - **A holder who is not** has the cast entry "P", with the disguise's pronouns. A memory about P is stored the way the extractor stores one about a named person who is not a character in the instance: the name in the text, and never W's id. Their canon file, if they keep one, is naturally `Others/P.md`. No `aboutDisguiseId` is added; text recall finds these memories, and the link can come later if that proves thin.
 - **Recall** follows the cast (above): memories about P surface by their text, not by W being in the room.
-- **A reveal becomes a memory.** On a `reveal`, and when a seat is let in privately, each seat that learns it gets one admitted memory about W — "P, met on <date>, was W in disguise" — through the parent-side path the established-fact memories use. Without it a character would know the truth for the rest of the chat and forget it by the next one.
+- **A reveal becomes a memory.** On a `reveal`, when a seat is let in privately, and when a seat arrives with "the company knows who it is" (`followUpDisguisedArrivals`, `lib/disguises/arrival.ts`, for the seats present), each seat that learns it gets one admitted memory about W — "P, met on <date>, was W in disguise" — through the parent-side path the established-fact memories use. Without it a character would know the truth for the rest of the chat and forget it by the next one.
 - Nothing is relinked retroactively: earlier memories about "P" stay as they were written.
 
 ### Faces and images

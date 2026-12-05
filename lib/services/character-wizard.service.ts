@@ -14,7 +14,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { fileStorageManager } from '@/lib/file-storage/manager';
-import { logLLMCall } from '@/lib/services/llm-logging.service';
+import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { logger } from '@/lib/logger';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
@@ -477,10 +477,11 @@ export async function generateField(
     { role: 'user' as const, content: fieldPrompt },
   ];
 
-  const startTime = Date.now();
-
   const budget = wizardCompletionBudget(maxTokens);
-  const response = await provider.sendMessage(
+  // Recorded only with a user to bill — before the completeness check, so a
+  // truncated answer is recorded and counted too.
+  const { response } = await sendLoggedLLMMessage(
+    provider,
     {
       model: modelName,
       messages,
@@ -488,10 +489,19 @@ export async function generateField(
       temperature: 0.8,
       profileParameters,
     },
-    apiKey
+    apiKey,
+    userId && profileProvider
+      ? {
+          userId,
+          type: 'CHARACTER_WIZARD',
+          characterId,
+          connectionProfileId: profileId ?? null,
+          provider: profileProvider,
+          messages,
+          label: 'character wizard field',
+        }
+      : null
   );
-
-  const durationMs = Date.now() - startTime;
 
   logger.debug('[CharacterWizard] Field call returned', {
     modelName,
@@ -502,44 +512,15 @@ export async function generateField(
     contentLength: response?.content?.length ?? 0,
   });
 
-  // Log the wizard LLM call if userId is available (fire and forget) — before
-  // the completeness check, so a truncated answer is recorded and counted too.
-  if (userId && profileProvider) {
-    logLLMCall({
-      userId,
-      type: 'CHARACTER_WIZARD',
-      characterId: characterId || undefined,
-      connectionProfileId: profileId ?? null,
-      provider: profileProvider,
-      modelName,
-      request: {
-        messages: [
-          { role: 'system', content: contextPrompt },
-          { role: 'user', content: fieldPrompt },
-        ],
-        temperature: 0.8,
-        maxTokens: budget,
-      },
-      response: {
-        content: response?.content ?? '',
-        error: undefined,
-        finishReason: response?.finishReason ?? null,
-      },
-      usage: response?.usage,
-      cacheUsage: response?.cacheUsage,
-      durationMs,
-    }).catch(err => {
-      logger.warn('Failed to log character wizard LLM call', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-  }
-
   const content = requireCompleteWizardAnswer(response, 'field');
   return content.trim();
 }
 
 const MAX_VISION_IMAGE_SIZE = 5 * 1024 * 1024;
+
+/** What the vision model is asked about the source image. */
+const IMAGE_DESCRIPTION_INSTRUCTION =
+  'Please describe this image in great detail. Focus on the physical appearance of any person or character shown. Include: face shape, eye color/shape, hair color/style/length, skin tone, body type/build, clothing, pose, and any distinctive features. Be thorough and specific.';
 
 /**
  * Generate a description of an image using a vision-capable model
@@ -595,15 +576,16 @@ async function runGenerateImageDescription(
   const messages = [
     {
       role: 'user' as const,
-      content:
-        'Please describe this image in great detail. Focus on the physical appearance of any person or character shown. Include: face shape, eye color/shape, hair color/style/length, skin tone, body type/build, clothing, pose, and any distinctive features. Be thorough and specific.',
+      content: IMAGE_DESCRIPTION_INSTRUCTION,
       attachments: [attachment],
     },
   ];
 
-  const startTime = Date.now();
-
-  const response = await provider.sendMessage(
+  // Recorded only with a user to bill — before the completeness check, so a
+  // truncated answer is recorded and counted too. The log names the image by
+  // id rather than carrying its bytes.
+  const { response } = await sendLoggedLLMMessage(
+    provider,
     {
       model: visionProfile.modelName,
       messages,
@@ -611,47 +593,25 @@ async function runGenerateImageDescription(
       temperature: 0.7,
       profileParameters: profileParams(visionProfile),
     },
-    apiKey
+    apiKey,
+    userId
+      ? {
+          userId,
+          type: 'CHARACTER_WIZARD',
+          characterId,
+          connectionProfileId: visionProfile.id,
+          provider: visionProfile.provider,
+          messages: [{ role: 'user', content: IMAGE_DESCRIPTION_INSTRUCTION, attachments: [{ id: attachment.id }] }],
+          label: 'character wizard image description',
+        }
+      : null
   );
 
-  const durationMs = Date.now() - startTime;
-
-  // Log the vision LLM call if userId is available (fire and forget) — before
-  // the completeness check, so a truncated answer is recorded and counted too.
-  if (userId) {
-    logLLMCall({
-      userId,
-      type: 'CHARACTER_WIZARD',
-      characterId: characterId || undefined,
-      connectionProfileId: visionProfile.id,
-      provider: visionProfile.provider,
-      modelName: visionProfile.modelName,
-      request: {
-        messages: [
-          {
-            role: 'user',
-            content:
-              'Please describe this image in great detail. Focus on the physical appearance of any person or character shown. Include: face shape, eye color/shape, hair color/style/length, skin tone, body type/build, clothing, pose, and any distinctive features. Be thorough and specific.',
-            attachments: [{ id: attachment.id }],
-          },
-        ],
-        temperature: 0.7,
-        maxTokens: wizardCompletionBudget(1000),
-      },
-      response: {
-        content: response?.content ?? '',
-        error: undefined,
-        finishReason: response?.finishReason ?? null,
-      },
-      usage: response?.usage,
-      cacheUsage: response?.cacheUsage,
-      durationMs,
-    }).catch(err => {
-      logger.warn('Failed to log character wizard image description LLM call', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-  }
+  logger.debug('[CharacterWizard] Image description call returned', {
+    modelName: visionProfile.modelName,
+    finishReason: response?.finishReason ?? null,
+    contentLength: response?.content?.length ?? 0,
+  });
 
   const description = requireCompleteWizardAnswer(response, 'image description');
   return description.trim();
@@ -903,191 +863,38 @@ async function generateWizardFields(
 }
 
 /**
- * Run the AI character wizard
+ * Run the AI character wizard and answer once, at the end: the streaming run
+ * with its `done` event collected. A run that fails outright (no profile, no
+ * image, a document that will not read) throws its error, as it always has; a
+ * field that fails is only that field's entry in `errors`.
  */
 export async function runCharacterWizard(
   request: WizardRequest,
   userId: string,
   repos: RepositoryContainer
 ): Promise<WizardResult> {
-  logger.info('[CharacterWizard] Starting', {
-    userId,
-    characterName: request.characterName,
-    fieldsToGenerate: request.fieldsToGenerate,
-    sourceType: request.sourceType,
+  // Set in the callback; the cast keeps the compiler from narrowing it to undefined.
+  let done = undefined as WizardProgressEvent | undefined;
+  await runCharacterWizardStreaming(request, userId, repos, (event) => {
+    if (event.type === 'done') done = event;
   });
 
-  // Get primary profile
-  const primaryProfile = await repos.connections.findById(request.primaryProfileId);
-  if (!primaryProfile || primaryProfile.userId !== userId) {
-    throw new Error('Primary profile not found');
+  if (!done) {
+    throw new Error('Generation failed');
+  }
+  if (done.error !== undefined) {
+    logger.debug('[CharacterWizard] Run failed; rethrowing for the non-streaming caller', { error: done.error });
+    throw new Error(done.error);
   }
 
-  // Get primary profile API key
-  let primaryApiKey = '';
-  if (primaryProfile.apiKeyId) {
-    const apiKey = await repos.connections.findApiKeyByIdAndUserId(primaryProfile.apiKeyId, userId);
-    if (apiKey) {
-      primaryApiKey = apiKey.key_value;
-    }
-  }
-
-  // Ensure plugin system is initialized
-  if (!isPluginSystemInitialized() || !providerRegistry.isInitialized()) {
-    const initResult = await initializePlugins();
-    if (!initResult.success) {
-      throw new Error('Plugin system initialization failed');
-    }
-  }
-
-  // Create primary provider
-  const primaryProvider = await createLLMProvider(primaryProfile.provider, primaryProfile.baseUrl || undefined);
-
-  // Handle image description if needed
-  let imageDescription: string | undefined;
-  if ((request.sourceType === 'upload' || request.sourceType === 'gallery') && request.imageId) {
-    const imageFile = await repos.files.findById(request.imageId);
-    if (!imageFile || imageFile.userId !== userId) {
-      throw new Error('Image not found');
-    }
-
-    let visionProfile = primaryProfile;
-    let visionApiKey = primaryApiKey;
-
-    if (!profileSupportsMimeType(primaryProfile, imageFile.mimeType)) {
-      if (!request.visionProfileId) {
-        throw new Error('Vision profile required for image analysis');
-      }
-
-      const secondaryProfile = await repos.connections.findById(request.visionProfileId);
-      if (!secondaryProfile || secondaryProfile.userId !== userId) {
-        throw new Error('Vision profile not found');
-      }
-
-      if (secondaryProfile.apiKeyId) {
-        const apiKey = await repos.connections.findApiKeyByIdAndUserId(secondaryProfile.apiKeyId, userId);
-        if (apiKey) {
-          visionApiKey = apiKey.key_value;
-        }
-      }
-
-      visionProfile = secondaryProfile;
-    }
-
-    imageDescription = await generateImageDescription(
-      imageFile,
-      visionProfile,
-      visionApiKey,
-      userId,
-      request.characterId
-    );
-  }
-
-  // Handle document content extraction if needed
-  let documentContent: string | undefined;
-  if (request.sourceType === 'document' && request.documentId) {
-    const documentFile = await repos.files.findById(request.documentId);
-    if (!documentFile || documentFile.userId !== userId) {
-      throw new Error('Document not found');
-    }
-
-    const extractResult = await extractFileContent(documentFile);
-    if (!extractResult.success || !extractResult.content) {
-      throw new Error(extractResult.error || 'Failed to extract document content');
-    }
-
-    documentContent = extractResult.content;
-  }
-
-  // Generate requested fields
-  const generated: Record<string, unknown> = {};
-  const errors: Record<string, string> = {};
-
-  // Track the effective character name (may be generated)
-  let effectiveCharacterName = request.characterName;
-
-  // If 'name' is in the fields to generate, generate it first
-  if (request.fieldsToGenerate.includes('name')) {
-    try {
-      // Build initial context without a name
-      const nameContextPrompt = buildContextPrompt(
-        '',
-        request.background,
-        request.existingData,
-        imageDescription,
-        documentContent
-      );
-
-      const namePrompt = FIELD_PROMPTS.name;
-      const generatedName = await generateField(
-        primaryProvider,
-        primaryApiKey,
-        primaryProfile.modelName,
-        nameContextPrompt,
-        namePrompt,
-        100,
-        userId,
-        request.characterId,
-        primaryProfile.provider,
-        profileParams(primaryProfile),
-        primaryProfile.id
-      );
-      generated.name = generatedName;
-      effectiveCharacterName = generatedName;
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Generation failed';
-      errors.name = errorMessage;
-      logger.error('[CharacterWizard] Failed to generate field: name', {
-        error: errorMessage,
-      });
-    }
-  }
-
-  // Build context prompt with the effective character name
-  const contextPrompt = buildContextPrompt(
-    effectiveCharacterName,
-    request.background,
-    request.existingData,
-    imageDescription,
-    documentContent
-  );
-
-  const characterKind = await resolveWizardCharacterKind(request, repos);
-
-  // Generate the remaining fields ('name' was handled above), side by side
-  const callField: WizardFieldCall = (fieldPrompt, maxTokens) =>
-    generateField(
-      primaryProvider,
-      primaryApiKey,
-      primaryProfile.modelName,
-      contextPrompt,
-      fieldPrompt,
-      maxTokens,
-      userId,
-      request.characterId,
-      primaryProfile.provider,
-      profileParams(primaryProfile),
-      primaryProfile.id
-    );
-  const { maxParallelCalls } = await getCharacterGenerationSettings();
-  await generateWizardFields(
-    request.fieldsToGenerate,
-    callField,
-    characterKind,
-    maxParallelCalls,
-    generated,
-    errors
-  );
-
-  logger.info('[CharacterWizard] Complete', {
-    fieldsGenerated: Object.keys(generated),
-    fieldsWithErrors: Object.keys(errors),
+  logger.debug('[CharacterWizard] Collected the streaming run\'s result', {
+    fieldsGenerated: Object.keys(done.fullContent ?? {}),
+    fieldsWithErrors: Object.keys(done.errors ?? {}),
   });
-
   return {
     success: true,
-    generated,
-    errors: Object.keys(errors).length > 0 ? errors : undefined,
+    generated: done.fullContent ?? {},
+    errors: done.errors,
   };
 }
 

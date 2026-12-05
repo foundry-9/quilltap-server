@@ -21,7 +21,7 @@ import { describeGeneratedProperties, parseGeneratedProperties } from '@/lib/cha
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
-import { logLLMCall } from '@/lib/services/llm-logging.service';
+import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { mapLimited } from '@/lib/utils/map-limited';
 import { validateQtapExport } from '@/lib/validation/qtap-schema-validator';
@@ -342,9 +342,11 @@ async function callLLM(
   ];
 
   const maxTokens = withReasoningHeadroom(options.answerTokens);
-  const startTime = Date.now();
 
-  const response = await provider.sendMessage(
+  // Recorded (only with a user to bill) before the checks below, so a
+  // truncated or empty answer is still logged and its tokens counted.
+  const { response, durationMs } = await sendLoggedLLMMessage(
+    provider,
     {
       model: modelName,
       messages,
@@ -352,10 +354,23 @@ async function callLLM(
       temperature: options.temperature,
       profileParameters: options.profileParameters,
     },
-    apiKey
+    apiKey,
+    options.userId && options.profileProvider
+      ? {
+          userId: options.userId,
+          type: 'AI_IMPORT',
+          connectionProfileId: options.profileId ?? null,
+          provider: options.profileProvider,
+          messages: [
+            { role: 'system', content: SYSTEM_MESSAGE },
+            { role: 'user', content: `[source context + instruction - ${instruction.substring(0, 80)}...]` },
+          ],
+          responseContentLimit: 500,
+          label: `AI import ${options.what}`,
+        }
+      : null
   );
 
-  const durationMs = Date.now() - startTime;
   const finishReason = response?.finishReason ?? null;
 
   logger.debug('[AIImport] Step call returned', {
@@ -367,38 +382,6 @@ async function callLLM(
     contentLength: response?.content?.length ?? 0,
     durationMs,
   });
-
-  // Log the LLM call (fire and forget) — before the checks below, so a
-  // truncated or empty answer is still recorded and its tokens counted.
-  if (options.userId && options.profileProvider) {
-    logLLMCall({
-      userId: options.userId,
-      type: 'AI_IMPORT',
-      connectionProfileId: options.profileId ?? null,
-      provider: options.profileProvider,
-      modelName,
-      request: {
-        messages: [
-          { role: 'system', content: SYSTEM_MESSAGE },
-          { role: 'user', content: `[source context + instruction - ${instruction.substring(0, 80)}...]` },
-        ],
-        temperature: options.temperature,
-        maxTokens,
-      },
-      response: {
-        content: (response?.content ?? '').substring(0, 500),
-        error: undefined,
-        finishReason,
-      },
-      usage: response?.usage,
-      cacheUsage: response?.cacheUsage,
-      durationMs,
-    }).catch(err => {
-      logger.warn('[AIImport] Failed to log LLM call', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-  }
 
   if (isTruncatedFinishReason(finishReason)) {
     throw new Error(

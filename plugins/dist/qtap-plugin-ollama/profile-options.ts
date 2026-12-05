@@ -12,7 +12,7 @@
  * Anything a profile may set is listed here, and everything else is dropped.
  */
 
-import { applyProfileParameters } from '@quilltap/plugin-utils';
+import { applyProfileParameters, DEFAULT_REQUEST_TIMEOUT_MS } from '@quilltap/plugin-utils';
 import type { LLMParams } from './types';
 
 /**
@@ -85,12 +85,12 @@ const POSITIVE_INTEGER_OPTIONS = new Set(['num_ctx']);
 export const OLLAMA_THINK_LEVELS = ['low', 'medium', 'high', 'max'] as const;
 
 /**
- * Default wait, in seconds, when the profile names none. Matches
- * `DEFAULT_REQUEST_TIMEOUT_MS` in @quilltap/plugin-utils — restated here in the
- * unit the profile field uses, and exported so the options schema in index.ts
- * advertises the same number the provider actually applies.
+ * Default wait, in seconds, when the profile names none: plugin-utils'
+ * `DEFAULT_REQUEST_TIMEOUT_MS`, in the unit the profile field uses, so the
+ * options schema in index.ts advertises the number `resolveProfileTimeoutMs`
+ * (plugin-utils) actually applies.
  */
-export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
+export const DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1000;
 
 /**
  * Resolve the profile's thinking settings into Ollama's `think` field.
@@ -111,21 +111,6 @@ export function resolveThinkSetting(params: LLMParams): boolean | string {
     return effort;
   }
   return true;
-}
-
-/**
- * Resolve the profile's `request_timeout_seconds` option into milliseconds.
- *
- * A local Ollama has no fixed answer to "how long should this take": loading a
- * 27B model off disk and reading a 20k-token prompt can outlast the shared
- * 5-minute default on a busy machine, while a small model on a quiet one should
- * fail fast. The number is therefore the user's, per connection profile.
- * Anything absent, unparseable or non-positive falls through to the default.
- */
-export function resolveProfileTimeoutMs(params: LLMParams): number {
-  const value = params.profileParameters?.request_timeout_seconds;
-  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? n * 1000 : DEFAULT_REQUEST_TIMEOUT_SECONDS * 1000;
 }
 
 function normalizeOption(key: string, value: unknown): unknown | undefined {

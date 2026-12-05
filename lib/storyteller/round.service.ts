@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { mapLimited } from '@/lib/utils/map-limited';
 import { loadRoomCharacters } from '@/lib/chat/turn-manager/room-characters';
 import { calculateTurnStateFromHistory } from '@/lib/chat/turn-manager/state';
 import { resolveCycleOrder } from '@/lib/chat/turn-manager/cycle-order';
@@ -413,7 +414,7 @@ export async function runStorytellerRound(params: {
     const byProfile = new Map<string, StorytellerPlannedTurn[]>();
     for (const turn of concurrent) byProfile.set(turn.profileKey, [...(byProfile.get(turn.profileKey) ?? []), turn]);
     await Promise.all(
-      [...byProfile.values()].map((group) => runWithCap(group, STORYTELLER_CONCURRENCY_PER_PROFILE, (turn) => runOne(turn, [])))
+      [...byProfile.values()].map((group) => mapLimited(group, STORYTELLER_CONCURRENCY_PER_PROFILE, (turn) => runOne(turn, [])))
     );
     if (isCurrentTurnStopped()) ended = 'stopped';
   }
@@ -437,16 +438,4 @@ export async function runStorytellerRound(params: {
   publishRealtime('storytellerRounds', chatId);
   logger.info('Storyteller round closed', { context: CONTEXT, chatId, roundId: round.id, ended, spoke: spoken });
   return { ended, lastOutcome };
-}
-
-/** Run `items` through `fn` with at most `cap` in flight at once. */
-async function runWithCap<T>(items: T[], cap: number, fn: (item: T) => Promise<unknown>): Promise<void> {
-  const queue = [...items];
-  const workers = Array.from({ length: Math.min(cap, queue.length) }, async () => {
-    while (queue.length > 0) {
-      const item = queue.shift()!;
-      await fn(item);
-    }
-  });
-  await Promise.all(workers);
 }

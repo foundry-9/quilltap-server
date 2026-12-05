@@ -20,6 +20,10 @@
  * room arrives as itself, with a `warn`, and the refusal is answered in
  * `refused` for the caller to tell the operator.
  *
+ * `followUpDisguisedArrivals` is what every door does with the rows recorded:
+ * the LLM wearer is told privately, the company that knows (`inOnIt:
+ * 'everyone'`) remembers the unmasking, and held mail for the disguise goes out.
+ *
  * Design of record: docs/developer/features/disguises.md ("Arrivals").
  *
  * @module disguises/arrival
@@ -30,6 +34,10 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
+import { isParticipantPresent } from '@/lib/schemas/chat.types'
+import type { Character } from '@/lib/schemas/types'
+import { buildWearerNote, postDisguiseNote } from '@/lib/services/host-notifications/disguise-announcements'
+import { releaseHeldMail } from '@/lib/post-office/held-mail'
 import {
   DISGUISE_LEDGER_BASELINE_AT,
   type ChatDisguiseTimelineRow,
@@ -38,6 +46,7 @@ import {
 import type { DisguiseSelection, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
 import { buildDisguiseLedger, disguiseLedgerRow, nextEntryIndex, type DisguiseLedger } from './ledger'
 import { loadDisguiseLedger } from './ledger-loader'
+import { admitRevealMemories } from './reveal-memories'
 import { checkRoomFor, resolveDisguiseInReach, WearRefusal } from './wear-room'
 
 const CONTEXT = 'disguises'
@@ -165,4 +174,66 @@ export async function applyDisguiseSelections(
     }
   }
   return { ledger: buildDisguiseLedger(rows), recorded, refused }
+}
+
+/**
+ * After `applyDisguiseSelections`: for each seat that arrived wearing a
+ * disguise, tell an LLM wearer privately; when the company knows who it is,
+ * let each other present character seat remember the unmasking; then release
+ * the mail held for the disguise. `characterFor` answers a seat's real
+ * character when the caller already holds it; otherwise it is read. One
+ * seat's failure is a `warn` and never stops the others; never throws.
+ */
+export async function followUpDisguisedArrivals(
+  repos: RepositoryContainer,
+  chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'projectId' | 'userId'>,
+  recorded: ReadonlyMap<string, ChatDisguiseTimelineRow>,
+  characterFor?: (participantId: string) => Character | null | undefined,
+): Promise<void> {
+  for (const [participantId, row] of recorded) {
+    if (row.kind !== 'on' || !row.snapshot) continue
+    const participant = chat.participants.find((p) => p.id === participantId)
+    if (!participant?.characterId) continue
+    try {
+      const character = characterFor?.(participantId) ?? (await repos.characters.findByIdRaw(participant.characterId))
+      if (!character) continue
+      const everyoneKnows = row.knownTo === 'everyone'
+      if (participant.controlledBy !== 'user') {
+        await postDisguiseNote(chat.id, buildWearerNote({
+          change: 'arrival',
+          wearerName: character.name,
+          disguiseName: row.snapshot.name,
+          announcement: 'arrival',
+          everyoneKnows,
+        }), [participant.id])
+      }
+      if (everyoneKnows) {
+        // Those present learn the truth as the seat arrives, as a reveal's
+        // audience does; a seat that joins later is told by the room, not here.
+        const learners = chat.participants
+          .filter((p) => p.id !== participant.id && p.type === 'CHARACTER' && !!p.characterId && isParticipantPresent(p.status))
+          .map((p) => ({ participantId: p.id, characterId: p.characterId!, controlledBy: p.controlledBy }))
+        if (learners.length > 0) {
+          await admitRevealMemories(repos, {
+            userId: chat.userId,
+            chatId: chat.id,
+            projectId: chat.projectId ?? null,
+            wearerId: character.id,
+            wearerName: character.name,
+            disguiseName: row.snapshot.name,
+            metAt: row.effectiveAt,
+            learners,
+          })
+        }
+      }
+      await releaseHeldMail(row.snapshot.disguiseId, character)
+      logger.debug('[Disguises] An arriving wearer followed up', {
+        context: CONTEXT, chatId: chat.id, participantId, everyoneKnows,
+      })
+    } catch (error) {
+      logger.warn('[Disguises] Could not follow up an arriving wearer', {
+        context: CONTEXT, chatId: chat.id, participantId, error: getErrorMessage(error),
+      })
+    }
+  }
 }

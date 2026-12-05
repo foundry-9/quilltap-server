@@ -210,4 +210,17 @@ describe('the AI Wizard — parallel field calls', () => {
     expect(Object.keys(result.generated)).toEqual(['name', ...FIELDS]);
     expect(result.errors).toBeUndefined();
   });
+
+  it('the non-streaming run reports a failed field in errors and throws a fatal one', async () => {
+    jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls: 2 });
+    failOn = FIELD_PROMPTS.description;
+    const result = await runCharacterWizard(makeRequest(['identity', 'description']), USER_ID, makeRepos());
+    expect(result.success).toBe(true);
+    expect(Object.keys(result.generated)).toEqual(['identity']);
+    expect(Object.keys(result.errors ?? {})).toEqual(['description']);
+
+    const repos = makeRepos();
+    jest.mocked(repos.connections.findById).mockResolvedValue(null);
+    await expect(runCharacterWizard(makeRequest(['identity']), USER_ID, repos)).rejects.toThrow('Primary profile not found');
+  });
 });

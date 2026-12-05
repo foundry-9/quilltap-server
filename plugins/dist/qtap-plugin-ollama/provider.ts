@@ -6,12 +6,19 @@
  */
 
 import type { TextProvider, LLMParams, LLMResponse, StreamChunk } from './types';
-import { buildRequestAbortSignal, collapseLeadingSystemMessages, createPluginLogger, getQuilltapUserAgent, resolveRequestTimeoutMs } from '@quilltap/plugin-utils';
+import {
+  buildRequestAbortSignal,
+  collapseLeadingSystemMessages,
+  createPluginLogger,
+  getQuilltapUserAgent,
+  openWithFirstByteTimeout,
+  resolveProfileTimeoutMs,
+  resolveRequestTimeoutMs,
+} from '@quilltap/plugin-utils';
 import { ThinkTagStreamParser, extractThinkBlocks } from './think-parser';
 import {
   OLLAMA_METADATA_TIMEOUT_MS,
   applyOllamaProfileParameters,
-  resolveProfileTimeoutMs,
   resolveThinkSetting,
 } from './profile-options';
 
@@ -262,23 +269,20 @@ export class OllamaProvider implements TextProvider {
       const openStream = async (): Promise<Response> => {
         const controller = new AbortController();
         streamController = controller;
-        const firstByteTimer = setTimeout(
-          () => controller.abort(),
-          resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params))
+        return openWithFirstByteTimeout(
+          resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params)),
+          (signal) =>
+            fetch(`${this.baseUrl}/api/chat`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'User-Agent': getQuilltapUserAgent(),
+              },
+              body: JSON.stringify(requestBody),
+              signal,
+            }),
+          controller
         );
-        try {
-          return await fetch(`${this.baseUrl}/api/chat`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'User-Agent': getQuilltapUserAgent(),
-            },
-            body: JSON.stringify(requestBody),
-            signal: controller.signal,
-          });
-        } finally {
-          clearTimeout(firstByteTimer);
-        }
       };
       const { response, errorText } = await fetchWithThinkRetry(openStream, requestBody, {
         context: 'OllamaProvider.streamMessage',

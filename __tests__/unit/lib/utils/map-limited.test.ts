@@ -75,4 +75,20 @@ describe('mapLimited', () => {
       }),
     ).rejects.toThrow('boom')
   })
+
+  it('starts no further items once one has rejected', async () => {
+    const started: number[] = []
+    await expect(
+      mapLimited([1, 2, 3, 4, 5, 6], 2, async (n) => {
+        started.push(n)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        if (n === 1) throw new Error('boom')
+        return n
+      }),
+    ).rejects.toThrow('boom')
+    // Give any lane that would have carried on the time to do so.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // Item 2 was already running beside item 1 and finishes; nothing after it starts.
+    expect(started).toEqual([1, 2])
+  })
 })

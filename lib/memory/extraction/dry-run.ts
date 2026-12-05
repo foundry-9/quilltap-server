@@ -17,6 +17,7 @@
 
 import { listExtractionTurns } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
+import { mapLimited } from '@/lib/utils/map-limited'
 import { toAdmissionRow } from '../candidate'
 import { createDryRunBook } from '../admission/dry-run-book'
 import { previewChatWipe } from '../retire'
@@ -118,24 +119,19 @@ export async function runExtractionDryRun(
   hooks.onStart?.(turns.length)
   let candidates = 0
 
-  let next = 0
-  const worker = async (): Promise<void> => {
-    while (!cancelled()) {
-      const i = next++
-      if (i >= turns.length) return
-      try {
-        const result = await runTurnExtraction(ctx, turns[i])
-        candidates += result.admitted.length
-        hooks.onTurn?.(i, turns.length, result)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        logger.warn('[Memory] Dry-run turn failed', { chatId: ctx.chat.id, index: i, error: message })
-        hooks.onTurnError?.(i, turns.length, turns[i].turnOpenerMessageId ?? turns[i].extractionAnchorMessageId ?? null, message)
-      }
+  // A lane that opens after the client has gone starts nothing more.
+  await mapLimited(turns, options.concurrency ?? 4, async (turn, i) => {
+    if (cancelled()) return
+    try {
+      const result = await runTurnExtraction(ctx, turn)
+      candidates += result.admitted.length
+      hooks.onTurn?.(i, turns.length, result)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      logger.warn('[Memory] Dry-run turn failed', { chatId: ctx.chat.id, index: i, error: message })
+      hooks.onTurnError?.(i, turns.length, turn.turnOpenerMessageId ?? turn.extractionAnchorMessageId ?? null, message)
     }
-  }
-  const workers = Math.max(1, Math.min(options.concurrency ?? 4, turns.length || 1))
-  await Promise.all(Array.from({ length: workers }, () => worker()))
+  })
 
   for (const pass of ['other-fold', 'episode-fold'] as const) {
     if (cancelled()) break
