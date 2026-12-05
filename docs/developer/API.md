@@ -575,7 +575,7 @@ Update the retention window. Merges with the current value and validates (intege
 
 #### `GET /api/v1/settings/character-generation`
 
-Read the instance-wide character-generation settings (`instance_settings['characterGeneration']`). `maxParallelCalls` caps how many independent model calls a Refine from Memories and Instructions run or a Summon From Lore run has in flight at once.
+Read the instance-wide character-generation settings (`instance_settings['characterGeneration']`). `maxParallelCalls` caps how many independent model calls an AI Wizard run, a Refine from Memories and Instructions run or a Summon From Lore run has in flight at once.
 
 **Response:**
 
@@ -1611,11 +1611,11 @@ file: <character.json>
 
 #### `POST /api/v1/characters?action=ai-wizard`
 
-Use AI to generate character details from a brief description.
+Use AI to generate character details from a brief description. When `name` is requested it is generated first; the other fields' model calls then run in parallel, at most `characterGeneration.maxParallelCalls` at a time (see `GET /api/v1/settings/character-generation`). `generated` lists the fields in the order they were requested.
 
 #### `POST /api/v1/characters?action=ai-wizard-stream`
 
-Same request body and generation as `ai-wizard`, but streams progress as Server-Sent Events (`Content-Type: text/event-stream`). Each event is a `data: {...}` line carrying a wizard progress event; the stream closes when generation finishes.
+Same request body and generation as `ai-wizard`, but streams progress as Server-Sent Events (`Content-Type: text/event-stream`). Each event is a `data: {...}` line carrying a wizard progress event; the stream closes when generation finishes. Because fields run in parallel, several `field_start` events can arrive before the first `field_complete` or `field_error`, and fields settle in any order.
 
 #### `POST /api/v1/characters?action=reset-builtins`
 

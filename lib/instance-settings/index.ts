@@ -312,8 +312,9 @@ export async function setDataRetentionSettings(
 }
 
 /**
- * Read the character generators' settings: how many model calls Refine from
- * Memories and Instructions and Summon From Lore make at once. Returns the
+ * Read the character generators' settings: how many model calls the AI
+ * Wizard, Refine from Memories and Instructions and Summon From Lore make at
+ * once. Returns the
  * documented default (4) when the setting hasn't been written yet. Read once
  * at the start of each run.
  */

@@ -71,7 +71,7 @@ export function useAIWizard({
   const [selectedFields, setSelectedFields] = useState<Set<GeneratableField>>(new Set())
   const [generating, setGenerating] = useState(false)
   const [generationProgress, setGenerationProgress] = useState({
-    currentField: null as GeneratableField | null,
+    inFlightFields: [] as GeneratableField[],
     completedFields: [] as GeneratableField[],
     snippets: {} as Record<string, string>,
     errors: {} as Record<string, string>,
@@ -239,7 +239,7 @@ export function useAIWizard({
     setGenerating(true)
     setError(null)
     setGenerationProgress({
-      currentField: null,
+      inFlightFields: [],
       completedFields: [],
       snippets: {},
       errors: {},
@@ -310,14 +310,14 @@ export function useAIWizard({
             case 'field_start':
               setGenerationProgress((prev) => ({
                 ...prev,
-                currentField: event.field as GeneratableField,
+                inFlightFields: [...prev.inFlightFields, event.field as GeneratableField],
               }))
               break
 
             case 'field_complete':
               setGenerationProgress((prev) => ({
                 ...prev,
-                currentField: null,
+                inFlightFields: prev.inFlightFields.filter((f) => f !== event.field),
                 completedFields: [...prev.completedFields, event.field as GeneratableField],
                 snippets: {
                   ...prev.snippets,
@@ -329,7 +329,7 @@ export function useAIWizard({
             case 'field_error':
               setGenerationProgress((prev) => ({
                 ...prev,
-                currentField: null,
+                inFlightFields: prev.inFlightFields.filter((f) => f !== event.field),
                 errors: {
                   ...prev.errors,
                   [event.field as string]: event.error || 'Generation failed',
@@ -344,7 +344,7 @@ export function useAIWizard({
               }
               setGenerationProgress((prev) => ({
                 ...prev,
-                currentField: null,
+                inFlightFields: [],
                 errors: event.errors || prev.errors,
               }))
               break
@@ -414,7 +414,7 @@ export function useAIWizard({
     setSelectedFields(new Set())
     setGenerating(false)
     setGenerationProgress({
-      currentField: null,
+      inFlightFields: [],
       completedFields: [],
       snippets: {},
       errors: {},

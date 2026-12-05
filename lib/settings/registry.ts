@@ -431,9 +431,9 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     id: 'character-generation',
     group: 'characters-prompts',
     title: 'Character Generation',
-    description: 'How many model calls Refine and Summon From Lore make at once',
+    description: 'How many model calls the AI Wizard, Refine and Summon From Lore make at once',
     persona: 'aurora',
-    keywords: ['parallel', 'concurrency', 'speed', 'refine', 'optimizer', 'summon', 'lore', 'import', 'local model'],
+    keywords: ['parallel', 'concurrency', 'speed', 'wizard', 'refine', 'optimizer', 'summon', 'lore', 'import', 'local model'],
     help: 'character-generation',
   },
 

@@ -362,10 +362,10 @@ export type DataRetentionSettings = z.infer<typeof DataRetentionSettingsSchema>;
 // ============================================================================
 
 /**
- * How many model calls the character generators make at once. Refine from
- * Memories and Instructions (the Character Optimizer) and Summon From Lore
- * (the AI import) each make a run of calls that do not read one another's
- * answers; this caps how many of them are in flight together. 1 runs them one
+ * How many model calls the character generators make at once. The AI Wizard,
+ * Refine from Memories and Instructions (the Character Optimizer) and Summon
+ * From Lore (the AI import) each make a run of calls that do not read one
+ * another's answers; this caps how many of them are in flight together. 1 runs them one
  * after another, as before 4.16.
  *
  * Stored instance-wide in `instance_settings['characterGeneration']`.

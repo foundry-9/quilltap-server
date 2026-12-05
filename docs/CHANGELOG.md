@@ -4,6 +4,15 @@
 
 ### 4.16-dev
 
+#### The AI Wizard makes its model calls in parallel
+
+- **The AI Wizard runs its field calls side by side.** The name (when requested) and the image or document reading still run first. The remaining fields only read the shared context, so they no longer wait for each other. The physical description's six variants are six separate calls in the same pool. Applies to both `ai-wizard` and `ai-wizard-stream`.
+- **Same setting as Refine and Summon From Lore.** `characterGeneration.maxParallelCalls` (Settings → Characters & Prompts → Character Generation, 1–16, default 4) caps the calls in flight; 1 restores one-at-a-time. Token use is unchanged.
+- A failed field still costs only itself. When one physical description variant fails, the field fails and its variants not yet started are skipped. `generated` / `fullContent` list fields in the order requested.
+- The Wizard's progress line names every field in progress, and more than one row shows a spinner. The stream can now send several `field_start` events before the first `field_complete`.
+- The two Wizard entry points share one field runner (`generateWizardFields`) in place of two copies of the loop. `generateWardrobeItems` and `generateProperties` take a `WizardFieldCall`; `generatePhysicalDescriptions` is gone.
+- Help: `character-creation.md`, `character-generation.md` and `settings.md` updated. The settings card names the AI Wizard.
+
 #### Refine and Summon From Lore make their model calls in parallel
 
 - **Refine from Memories and Instructions runs its suggestion passes side by side.** After the analysis, the passes (general fields, each scenario, each system prompt, physical description, wardrobe, aliases, new system prompts) only read the analysis, so they no longer wait for each other. Suggestions are still returned in the fixed pass order. The progress line now shows how many passes have finished and which are in flight, in place of "pass N of M".
