@@ -1,8 +1,8 @@
-# Release Checklist 3 — Fresh-Instance Dogfood
+# Release checklist: Fresh-Instance Startup Test
 
-If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to work in this repository.
+A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs in the coordinator's own session, not a subagent: it drives the browser pane and pauses for the human.
 
-**Goal (checklist item 3 of 15):** Prove that a **brand-new user on a brand-new instance** can install Quilltap, get through first-run setup, and use the core of the app end to end — with real providers, real API keys and real model calls. Everyone who works on Quilltap lives in a long-lived instance (Friday, V4test) whose data was migrated forward for years; first-run paths rot quietly because nobody walks them. Past runs of this check found first-startup seeding that left the sample characters empty, background jobs dead until a restart, and a setup wizard whose **Test All** tested only half of what it claimed (see the fresh-instance dogfood sections in `docs/changes/CHANGELOG_V4.13.md` and `docs/changes/CHANGELOG_V4.14.md`). This item runs before the refactor and cleanup items so that whatever it finds gets fixed, tested and swept with everything else.
+**Goal:** Prove that a **brand-new user on a brand-new instance** can install Quilltap, get through first-run setup, and use the core of the app end to end — with real providers, real API keys and real model calls. Everyone who works on Quilltap lives in a long-lived instance (Friday, V4test) whose data was migrated forward for years; first-run paths rot quietly because nobody walks them. Past runs of this check found first-startup seeding that left the sample characters empty, background jobs dead until a restart, and a setup wizard whose **Test All** tested only half of what it claimed (see the fresh-instance dogfood sections in `docs/changes/CHANGELOG_V4.13.md` and `docs/changes/CHANGELOG_V4.14.md`). This step runs after the verification gate and just before the docs step: it tests the code that will actually ship, with every audit fix in it, and whatever it changes is written up by the docs and release-notes steps that follow.
 
 This is a **browser-driven, human-in-the-loop** check. You drive the app; the human enters the secrets.
 
@@ -68,6 +68,7 @@ Take a screenshot at each milestone and keep a running log of what you did and w
 
 - Every defect gets a root cause, not a workaround: name the file and line. Fix what's clearly in scope — first-run, seeding, wizard, startup ordering, empty states — with a regression test, a `docs/CHANGELOG.md` entry (plain voice) and a `help/*.md` update for anything user-visible (`help/startup-wizard.md`, `help/setup-wizard.md` are the usual ones).
 - Anything large, design-heavy or outside first-run → report it; offer to file it as a GitHub issue (Bug form, see "Filing bugs" in CLAUDE.md), and file only on the human's yes.
+- If you changed anything but docs, tell the coordinator: it runs the verification gate again before the walk ends.
 - Fixes to `lib/*` while the dogfood instance is running will hot-reload it; that's fine — it's yours. Never make the human's own dev server reload mid-chat on your account.
 
 ## Cleanup
@@ -83,4 +84,4 @@ Take a screenshot at each milestone and keep a running log of what you did and w
 3. **Findings** — one line each: severity (blocker / serious / minor / polish), step, symptom, root cause `file:line`, and **FIXED** (with the test that holds it) or **FLAGGED** (with the issue number if one was filed).
 4. **Log hygiene** — every `error` / unexpected `warn` from boot to the end of the run, grouped, with whether it was fixed.
 
-Leave the commit to [/commit](commit.md) — see "Commits and branches" in [CLAUDE.md](../../CLAUDE.md): on `main` nothing is committed without an explicit `/commit`; on any other branch (a worktree, a cloud session) commit the fixes to that branch.
+

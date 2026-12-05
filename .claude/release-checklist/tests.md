@@ -1,8 +1,8 @@
-# Release Checklist 2 — Test Coverage & Regression Tests
+# Release checklist: Test Coverage & Regression Tests
 
-If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to work in this repository.
+A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs in a subagent, after the audit fixes have landed, so it also covers the code those fixes changed.
 
-**Goal (checklist item 2 of 15):** Expand unit-test coverage for any new functionality, and add regression tests that specifically reproduce every bug fixed since the last release (so it can never silently come back).
+**Goal:** Expand unit-test coverage for any new functionality, and add regression tests that specifically reproduce every bug fixed since the last release (so it can never silently come back).
 
 ## Scope
 
@@ -17,9 +17,11 @@ git log --oneline "${LAST_TAG}"..HEAD | grep -iE 'fix|bug|regress|revert'
 
 ## Steps
 
+The fixes made by the audit steps of this walk are uncommitted or freshly committed work in the same range — treat each one that changed behavior as a bugfix needing a regression test, unless its fix step already added one.
+
 1. For each new feature/module in the diff, confirm a matching test exists. If missing, write one. Follow the repo's jest conventions from [CLAUDE.md](../../CLAUDE.md) (GLOBAL `jest`, subject-imports-first, BARE `jest.mock` factories; real-binding suites need `@jest-environment node`).
 2. For each bugfix commit, confirm there is a test that **fails without the fix**. If none exists, write a regression test that reproduces the original bug and passes only with the fix in place.
-3. Run the suite and confirm green:
+3. Run the full suite and confirm green. This is also the proof that the audit fixes (dead-code removal above all) broke nothing:
    ```bash
    npm run test:unit
    ```

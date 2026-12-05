@@ -2,7 +2,7 @@
 
 This command builds the release commit with a tree-copy strategy (immune to stale merge bases) and then merges the tagged release back into main — and into the freshly restarted bugfix branch — so history stays connected. After a release is tagged, `git log rel/<version>..main` reflects everything done on main since that release. Range from the `rel/` anchor, **not** the bare `<version>` tag: the release commit is a squash that contains none of main's or bugfix's commits, so `git log 4.13.0..main` lists the whole history (about 3,100 commits at 4.13.0, against 71 from `rel/4.13.0`). For "since the last release" anywhere, use `scripts/last-release-tag.sh`, which picks the right base on main-line and bugfix branches alike.
 
-**Where this runs:** only in the human's local checkout, on `main` or `bugfix` itself, after they have confirmed the [release checklist](../../docs/developer/DEVELOPMENT.md#checklist-before-release) is walked. Never in a cloud session, a worktree, or on any other branch — it rewrites `release`, `main` and `bugfix`, signs a tag with the human's key and pushes all three. If you are anywhere else, stop and say so.
+**Where this runs:** only in the human's local checkout, on `main` or `bugfix` itself, after they have confirmed the [release checklist](../../docs/developer/DEVELOPMENT.md#checklist-before-release) is walked ([/release-checklist](release-checklist.md)). Before anything else, read the ledger that walk left at `.claude/release-checklist/ledgers/<release version>.md` and tell the human what it says: any step that is `pending`, `waiting`, `failed` or `skipped`, and anything under "Open after this walk". If there is no ledger for this version, say so. Either way the decision to go on is the human's — ask, and carry on only on their yes. Never in a cloud session, a worktree, or on any other branch — it rewrites `release`, `main` and `bugfix`, signs a tag with the human's key and pushes all three. If you are anywhere else, stop and say so.
 
 **Important:** Do not use sed commands with regexp group backreferences (like `\1`) in Bash tool calls — they get mangled. Instead, use the Edit tool to modify `package.json`, `README.md`, and other files directly. The instructions below describe *what* to change in each file, with examples.
 
@@ -32,7 +32,7 @@ Then include the standard installation section (copy from the most recent releas
 
 ### Major or minor releases (from `main` branch)
 
-Ask the developer: "Would you like to write the release notes yourself, or shall I draft them in the Quilltap style?" If they want you to write them, review all commits since the previous minor release (`git log rel/X.(Y-1).0..HEAD`) and write substantial release notes in the standard prose style using the procedure in [release-checklist-15-docs](release-checklist-15-docs.md#drafting-release-notes-minor-or-major-release) (normally already drafted while walking the checklist). Include the standard installation section.
+Ask the developer: "Would you like to write the release notes yourself, or shall I draft them in the Quilltap style?" If they want you to write them, review all commits since the previous minor release (`git log rel/X.(Y-1).0..HEAD`) and write substantial release notes in the standard prose style using the procedure in the [release-notes brief](../release-checklist/release-notes.md#minor-or-major-release) (normally already drafted while walking the checklist). Include the standard installation section.
 
 ## If current branch is `main`
 

@@ -4,6 +4,19 @@
 
 ### 4.16-dev
 
+#### The release checklist is one command with a coordinator
+
+- `/release-checklist` replaces the fifteen numbered `/release-checklist-N-*` commands. It is a coordinator: it hands each step to a subagent, runs the steps that need the human itself, and reports. `/release-checklist <step>` runs one step by name; `status` prints the ledger; `--whole-tree` widens the audits from "since the last release" to the whole tree.
+- The step instructions moved from `.claude/commands/` to `.claude/release-checklist/<step>.md` (now tracked through a `.gitignore` exception). The order is set only in the coordinator, so the files carry no numbers.
+- The eight code audits (file provider, API standard, dead code, debug logging, `qt-*` classes, plugins, backup/restore, CLI) run in parallel as read-only subagents. Their fixes are applied one step at a time, since subagents share one checkout.
+- New first step, **bugs**: lists the open bug issues, sorts them by whether they can be fixed now, and asks what to do with each before fixing anything.
+- New optional step before it, **bug-hunt** (`--hunt`): one read-only hunter per area of the codebase, a second agent that tries to refute each finding, and a verified list handed to the bugs step. It fixes and files nothing.
+- The refactor step is gone, and so is the standalone `/refactor` command. Its hunt for stubs and `TODO` code moved into the dead-code step.
+- The fresh-instance startup test (was "dogfood", step 3) now runs after the verification gate and just before the docs step.
+- Release notes are their own step after the docs step, split out of it.
+- One verification gate: the steps run `npx tsc` and the tests they touch; lint, the type-check and the full unit suite run together in the **verify** step (was "CI") after all code changes, and again at the end if code changed after it. The tests step moved after the audits so it covers their fixes.
+- The coordinator keeps a ledger at `.claude/release-checklist/ledgers/<version>.md` with each step's status and commit, so a walk can resume in another session. `/tag-for-release` now reads it and reports any step that is not finished before asking to go on.
+- `docs/developer/DEVELOPMENT.md` lists the steps in the new order.
 #### Shutdown, lock, Search & Replace and parallel-call fixes from the 4.16 review
 
 - **A background job cut off by a shutdown is retried instead of marked dead** (Fixes #436). `drainJobChildForShutdown` (`lib/background-jobs/host/processor-host.ts`) now calls `abandonInFlightJobs` after the child closes, as Stop Queue and a crashed child already did. A child killed for outliving the drain gets 400 ms to close so a result it sent just before is still applied. The start-up orphan reset no longer finds these rows `PROCESSING` and marks them `DEAD`.

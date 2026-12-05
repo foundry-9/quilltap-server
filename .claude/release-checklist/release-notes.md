@@ -1,38 +1,19 @@
-# Release Checklist 15 — Documentation Freshness
+# Release checklist: Release Notes
 
-If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to work in this repository.
+A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs after the **docs** step, so the CHANGELOG, help pages and README it draws on are final. A subagent drafts or revises; the coordinator then puts the result in front of the human, because the notes are theirs to approve.
 
-**Goal (checklist item 15 of 15):** Verify these Markdown/doc files are up to date for the release:
+**Goal:** `docs/releases/{version}.md` **must exist for a production release**, match the version being released exactly (the `version` in `package.json` without its `-dev.N` or `-bugfix.N` suffix), and tell users what this release means for them.
 
-- [README](../../README.md)
-- [Changelog](../../docs/CHANGELOG.md)
-- [API Documentation](../../docs/developer/API.md)
-- [Developer Documentation](../../docs/developer/DEVELOPMENT.md)
-- [Claude instructions](../../CLAUDE.md) and the [developer rules](../../docs/developer/rules/README.md) it points at
-- [About Page](../../app/about/AboutView.tsx)
-- [Release notes for this release](../../docs/releases/) — **MUST EXIST for a production release** and must match the `version` in `package.json` exactly (or the version being released).
+## Which kind of release
 
-## Steps
+```bash
+node -e "console.log(require('./package.json').version)"
+```
 
-1. Get the release version and the change surface:
-   ```bash
-   node -e "console.log(require('./package.json').version)"
-   LAST_TAG=$(scripts/last-release-tag.sh)  # rel/X.Y.Z on main-line branches, X.Y.Z on bugfix; never a dev tag
-   git log --oneline "${LAST_TAG}"..HEAD
-   ```
-2. Walk each file:
-   - **README** — features list, version badge, anything user-facing that changed. **This is not a CHANGELOG, this is an indicator of how to use the Github repo, how to install and run the software, and how to develop it, with some attempt to market Quilltap as a potential application for people who want to keep secure roleplayed LLM-based characters and do a variety of real and simulated things with them.** Include direct links to JSON schemas (see below).
-   - **CHANGELOG** — every notable change recorded. **Plain American English, no steampunk voice** (CLAUDE.md override). Don't duplicate section headers — append under the existing one.
-   - **API.md** — matches the actual `/api/v1/` routes (ties to checklist item 5).
-   - **DEVELOPMENT.md** — dev workflow still accurate. Everything necessary to make changes in this repo and propose them. Links to PRs and Issues in Github.
-   - **CLAUDE.md and `docs/developer/rules/`** — CLAUDE.md holds only what applies to every task and stays short. Any new convention or chokepoint introduced this cycle goes in its area's file under [docs/developer/rules/](../../docs/developer/rules/README.md) (and the index there); new house names go in [GLOSSARY.md](../../docs/developer/GLOSSARY.md), with a one-line row in CLAUDE.md's names table.
-   - **about/AboutView.tsx** (content; `page.tsx` is a wrapper) — version, credits, feature blurbs. Must be kept up-to-date for version numbers and libraries on which we rely.
-   - **docs/releases/{version}.md** — exists and matches `package.json` version exactly. For a minor or major release, draft it if missing, or bring an existing draft up to date, with the [release-notes procedure](#drafting-release-notes-minor-or-major-release) below; for a patch release, follow the bugfix format in [tag-for-release](tag-for-release.md).
-   - All schemas that are publicly available and accessible, either from the repository or from inside the application, and when you would use them. This includes a schema for `.qtap` files in general, Pascal's custom tools, and so forth.
-3. Also confirm the broader doc set from [update-documentation](update-documentation.md) is current — user-visible changes need `help/*.md` updates (with `url` frontmatter + matching `help_navigate(...)`), and the docs listed there stay in sync. Consider running `/update-documentation` if a lot changed.
-4. Fix anything stale.
+- `X.Y.0-dev.N` — a **minor or major** release. Follow the procedure below.
+- `X.Y.Z-bugfix.N` — a **patch** release. Follow the bugfix format in [tag-for-release](../commands/tag-for-release.md#bugfix-releases-patch-version-bump-from-bugfix-branch): a paragraph or two in the house voice on what was fixed and why, plus the installation section.
 
-## Drafting release notes (minor or major release)
+## Minor or major release
 
 When `package.json` reads `X.Y.0-dev.N`, check `docs/releases/X.Y.0.md` first.
 
@@ -87,8 +68,8 @@ Read the previous two minor releases' notes in full (`docs/releases/X.(Y-1).0.md
 
 ### Deliver
 
-Write the draft to `docs/releases/X.Y.0.md`, or edit it there if it already exists. Set `pubDate` and the signature date to the expected release date (ask if unknown), and tell the human it's a draft for their review. On `main`, don't commit it — [tag-for-release](tag-for-release.md) commits it with the release. On any other branch (a worktree, a cloud session) commit it to that branch with the rest of the checklist work, so it isn't lost; it reaches the release when the branch is merged.
+Write the draft to `docs/releases/X.Y.0.md`, or edit it there if it already exists. Set `pubDate` and the signature date to the expected release date (ask if unknown), and tell the human it's a draft for their review. On `main`, don't commit it — [tag-for-release](../commands/tag-for-release.md) commits it with the release. On any other branch (a worktree, a cloud session) the coordinator commits it to that branch with the rest of the checklist work, so it isn't lost; it reaches the release when the branch is merged.
 
 ## Report
 
-Per file: **CURRENT** or **UPDATED** (with a one-line note). Explicitly confirm the `docs/releases/{version}.md` file exists and matches `package.json`, or flag that it's missing. Leave the commit to [/commit](commit.md) — see "Commits and branches" in [CLAUDE.md](../../CLAUDE.md): on `main` nothing is committed without an explicit `/commit`; on any other branch (a worktree, a cloud session) commit the fixes to that branch.
+State whether the file was **DRAFTED** or **REVISED**, that its `version` and file name match the release version, and — for a revision — what was added, changed and removed, section by section. List every claim you were unsure of as a question for the human rather than leaving it in the notes.

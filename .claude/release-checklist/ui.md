@@ -1,8 +1,8 @@
-# Release Checklist 14 — UI, Look-and-Feel & WCAG Compliance
+# Release checklist: UI, Look-and-Feel & WCAG Compliance
 
-If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to work in this repository.
+A step brief for [/release-checklist](../commands/release-checklist.md). The coordinator's rules on scope, testing and commits apply. Runs in the coordinator's own session for the live browser pass; the static contrast table (step 1) can be handed to a subagent.
 
-**Goal (checklist item 14 of 15):** Take a fresh look at the whole UI — not just this cycle's diff — under every bundled theme in every mode it supports, and make sure it looks deliberate and meets **WCAG 2.2 Level AA**. Item 8 checks that components *use* `qt-*` classes; this item checks what those classes, and the themes behind them, actually *render*.
+**Goal:** Take a fresh look at the whole UI — not just this cycle's diff — under every bundled theme in every mode it supports, and make sure it looks deliberate and meets **WCAG 2.2 Level AA**. The **qt-classes** step checks that components *use* `qt-*` classes; this step checks what those classes, and the themes behind them, actually *render*.
 
 ## Scope
 
@@ -45,7 +45,7 @@ If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to wo
    - A component problem (missing label, focus trap, colour-only state) → fix the component; new styling goes through a `qt-*` utility, never raw Tailwind. `npm run lint` catches undefined or variant-prefixed `qt-*` classes.
    - Anything large or design-heavy (a palette rework, a new focus-ring treatment across the app) → flag it for the human rather than redesigning a theme on your own.
    - User-visible changes get a `help/*.md` update (likely `help/themes.md` or `help/appearance-settings.md`) and a CHANGELOG entry (plain voice).
-8. **Verify:** `npx tsc`, `npm run lint`, and re-screenshot every surface you changed in the affected theme(s) and mode(s). Reset the viewport with `resize_window` preset `desktop` when done.
+8. **Verify:** `npx tsc`, and re-screenshot every surface you changed in the affected theme(s) and mode(s). Reset the viewport with `resize_window` preset `desktop` when done.
 
 ## Report
 
@@ -53,4 +53,4 @@ If you have not already done so, read [CLAUDE.md](../../CLAUDE.md) for how to wo
 2. **Findings list** — one line each: severity (blocker / serious / minor / polish), WCAG success criterion (or "look-and-feel"), theme/mode if specific, surface, `file:line`, and **FIXED** or **FLAGGED**.
 3. **Look-and-feel notes** per theme — a few sentences on how each one reads overall, with screenshots of anything notable (send them with `SendUserFile`).
 4. Packages or themes whose versions you bumped.
-Leave the commit to [/commit](commit.md) — see "Commits and branches" in [CLAUDE.md](../../CLAUDE.md): on `main` nothing is committed without an explicit `/commit`; on any other branch (a worktree, a cloud session) commit the fixes to that branch.
+
