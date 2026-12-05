@@ -64,12 +64,14 @@ export async function setChatAvatar(
 }
 
 /**
- * Remove a character's per-chat face: their own avatar from here on. Nothing
- * is recorded when the chat had none to remove.
+ * Remove a character's per-chat face by hand: their own avatar from here on.
+ * Nothing is recorded when the chat had none to remove. (A disguise coming off
+ * binds the face from before it through `setChatAvatar`, source
+ * `disguise-removed`.)
  */
 export async function clearChatAvatar(
   repos: Pick<RepositoryContainer, 'characters' | 'avatarTimeline'>,
-  input: { chatId: string; characterId: string; source: 'operator-removed' | 'disguise-removed' },
+  input: { chatId: string; characterId: string; source: 'operator-removed' },
 ): Promise<ChatAvatarOutcome> {
   const { chatId, characterId, source } = input
   const character = await repos.characters.findById(characterId)
@@ -77,16 +79,14 @@ export async function clearChatAvatar(
 
   const existing = character.avatarOverrides || []
   const removed = existing.find(o => o.chatId === chatId)
-  if (removed || source === 'disguise-removed') {
+  if (removed) {
     await repos.avatarTimeline.record({
       chatId,
       characterId,
       imageId: null,
       source,
-      priorImageId: removed?.imageId ?? null,
+      priorImageId: removed.imageId ?? null,
     })
-  }
-  if (removed) {
     await repos.characters.update(characterId, { avatarOverrides: existing.filter(o => o.chatId !== chatId) })
   }
   log.debug('Chat avatar cleared', { chatId, characterId, source, removedImageId: removed?.imageId ?? null })

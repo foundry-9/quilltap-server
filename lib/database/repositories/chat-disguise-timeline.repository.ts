@@ -36,7 +36,7 @@ import {
   type ChatDisguiseTimelineRow,
   type DisguiseLedgerEntryInput,
 } from '@/lib/schemas/chat-disguise-timeline.types';
-import { DisguiseSnapshotSchema } from '@/lib/schemas/disguise.types';
+import { StoredDisguiseSnapshotSchema } from '@/lib/schemas/disguise.types';
 
 /** Module-tagged logging (a plain wrapper, so a test's logger mock needs no `child`). */
 const log = {
@@ -58,7 +58,14 @@ function parseJson(text: unknown): unknown {
 /** A stored row, or null when it no longer validates (logged; the ledger reads past it). */
 function normalizeRow(row: RawRow): ChatDisguiseTimelineRow | null {
   const snapshotRaw = parseJson(row.snapshot);
-  const snapshot = snapshotRaw ? DisguiseSnapshotSchema.safeParse(snapshotRaw) : null;
+  const snapshot = snapshotRaw ? StoredDisguiseSnapshotSchema.safeParse(snapshotRaw) : null;
+  if (snapshot && !snapshot.success) {
+    log.warn('A disguise ledger row\'s snapshot does not validate; the row reads without one', {
+      id: row.id,
+      chatId: row.chatId,
+      issues: snapshot.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+    });
+  }
   const candidate = {
     ...row,
     entryIndex: Number(row.entryIndex),
@@ -204,10 +211,14 @@ export class ChatDisguiseTimelineRepository {
   }
 
   /** Every row (backup). */
-  async findAll(): Promise<ChatDisguiseTimelineRow[]> {
-    const rows = await rawQuery<RawRow[]>(
+  async findAll(opts: { onSkipped?: (skipped: number) => void } = {}): Promise<ChatDisguiseTimelineRow[]> {
+    const raw = await rawQuery<RawRow[]>(
       `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" ORDER BY "chatId", "participantId", "entryIndex" ASC`,
     );
-    return rows.map(normalizeRow).filter((r): r is ChatDisguiseTimelineRow => r !== null);
+    const rows = raw.map(normalizeRow).filter((r): r is ChatDisguiseTimelineRow => r !== null);
+    log.debug('Read every disguise ledger row', { rows: rows.length, skipped: raw.length - rows.length });
+    // Backup: a row it cannot carry is named in the manifest, not dropped unsaid.
+    opts.onSkipped?.(raw.length - rows.length);
+    return rows;
   }
 }

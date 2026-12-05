@@ -7,7 +7,7 @@
  * by the `zip` binary to avoid OOM in memory-constrained VMs.
  */
 
-import { readOwnedCharacters, readOwnedProjects, readOwnedGroups, readAllLlmLogs, unreadableStoreWarning } from './owned-rows';
+import { readOwnedCharacters, readOwnedProjects, readOwnedGroups, readAllLlmLogs, unreadableStoreWarning, unreadableRowsWarning } from './owned-rows';
 import { cleanupDir } from './restore/archive';
 import { loadBundleCursors, withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
 import { execFile } from 'child_process';
@@ -310,12 +310,20 @@ async function collectUserData(userId: string): Promise<{ data: Omit<BackupData,
   moduleLogger.debug('Collected avatar timeline for backup', { rowCount: avatarTimeline.length });
 
   // The disguise ledger: every seat's wearings in every chat.
-  const disguiseTimeline = await globalRepos.disguiseTimeline.findAll();
-  moduleLogger.debug('Collected disguise ledger for backup', { rowCount: disguiseTimeline.length });
+  // A row that no longer validates cannot be carried; the manifest says so,
+  // since a replace-mode restore clears the table and the row is gone for good.
+  let ledgerSkipped = 0;
+  const disguiseTimeline = await globalRepos.disguiseTimeline.findAll({ onSkipped: (n) => { ledgerSkipped = n; } });
+  moduleLogger.debug('Collected disguise ledger for backup', { rowCount: disguiseTimeline.length, skipped: ledgerSkipped });
+  const ledgerWarning = unreadableRowsWarning('disguise ledger row', ledgerSkipped);
+  if (ledgerWarning) warnings.push(ledgerWarning);
 
   // Held mail: instance-wide letters waiting for a disguise to be worn.
-  const heldMail = await globalRepos.heldMail.findAll();
-  moduleLogger.debug('Collected held mail for backup', { rowCount: heldMail.length });
+  let heldMailSkipped = 0;
+  const heldMail = await globalRepos.heldMail.findAll({ onSkipped: (n) => { heldMailSkipped = n; } });
+  moduleLogger.debug('Collected held mail for backup', { rowCount: heldMail.length, skipped: heldMailSkipped });
+  const heldMailWarning = unreadableRowsWarning('held letter', heldMailSkipped);
+  if (heldMailWarning) warnings.push(heldMailWarning);
 
   // The Log: instance-wide lines in the LLM logs database (no userId), so the
   // whole table is the user's. Empty while the logs DB is degraded.

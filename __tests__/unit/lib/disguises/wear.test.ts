@@ -31,6 +31,7 @@ import { rollbackWardrobe } from '@/lib/wardrobe/history/rollback'
 import { admitRevealMemories } from '@/lib/disguises/reveal-memories'
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types'
+import { setChatAvatar } from '@/lib/chat/chat-avatar'
 
 jest.mock('@/lib/logger', () => {
   const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
@@ -350,6 +351,113 @@ describe('an arrival goes through the same resolver', () => {
     })
     expect(result.recorded.has('p-b')).toBe(false)
     expect(result.ledger.currentWearing('p-ai')?.snapshot.name).toBe('The Stranger')
+  })
+})
+
+describe('an arrival answers to the same room checks as a put-on (#438)', () => {
+  const arriving = (participantId: string, path: string) => {
+    const participant = chat.participants.find((p) => p.id === participantId)!
+    return {
+      characterId: participant.characterId,
+      participant: participant as never,
+      selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path } } as never,
+    }
+  }
+
+  it('refuses a second seat arriving in the disguise another arrival already wears', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    const result = await applyDisguiseSelections(getRepositories(), chat, [
+      arriving('p-ai', 'Disguises/The Stranger.md'),
+      arriving('p-b', 'Disguises/The Stranger.md'),
+    ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
+
+    expect(recordRow).toHaveBeenCalledTimes(1)
+    expect(result.recorded.has('p-ai')).toBe(true)
+    expect(result.recorded.has('p-b')).toBe(false)
+    expect(result.refused.get('p-b')).toMatch(/already wearing The Stranger/)
+  })
+
+  it('refuses a seat arriving under a name a seat in the room answers to', async () => {
+    file('Disguises/Bertie.md', record(STRANGER, 'Bertie'))
+    const result = await applyDisguiseSelections(getRepositories(), chat, [
+      arriving('p-ai', 'Disguises/Bertie.md'),
+    ], { source: 'participant-added', ledger: buildDisguiseLedger([]) })
+
+    expect(recordRow).not.toHaveBeenCalled()
+    expect(result.refused.get('p-ai')).toMatch(/"Bertie" already belongs/)
+    expect(result.ledger.currentWearing('p-ai')).toBeNull()
+  })
+})
+
+describe('the room checks count a seat that stepped away (#438)', () => {
+  it('refuses a name a seat that is away answers to', async () => {
+    const away = { ...chat, participants: chat.participants.map((p) => (p.id === 'p-b' ? { ...p, status: 'absent' } : p)) }
+    jest.mocked(getRepositories().chats.findById).mockResolvedValue(away as never)
+    file('Disguises/Bertie.md', record(STRANGER, 'Bertie'))
+
+    await expect(
+      putOnDisguise({ ...base, participantId: 'p-ai', disguise: { mountPointId: GENERAL, path: 'Disguises/Bertie.md' } }),
+    ).rejects.toMatchObject({ code: 'NAME_IN_ROOM' })
+    expect(recordRow).not.toHaveBeenCalled()
+  })
+
+  it('keeps who is in on a wearing to the chat\'s own seats', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    await putOnDisguise({
+      ...base,
+      participantId: 'p-ai',
+      disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' },
+      announce: 'none',
+      knownTo: ['p-b', 'p-elsewhere', 'p-ai'],
+    })
+    expect(recordRow.mock.calls[0][0]).toMatchObject({ kind: 'on', knownTo: ['p-b'] })
+  })
+})
+
+describe('taking off the last of a chain of wearings restores the wearer\'s own face (#440)', () => {
+  const A = 'd0000000-0000-4000-8000-0000000000aa'
+  const B = 'd0000000-0000-4000-8000-0000000000bb'
+  const onRow = (id: string, name: string, at: string) => {
+    const snapshot = snapshotDisguise(record(id, name), { mountPointId: GENERAL, path: `Disguises/${name}.md`, bodySha256: 'x' })
+    ledgerRows.push({
+      ...disguiseLedgerRow(
+        { chatId: CHAT, participantId: 'p-ai', characterId: 'c-ai', source: 'operator', effectiveAt: at },
+        { kind: 'on', snapshot, announcement: 'swap', knownTo: [], outfitEntryBefore: null },
+      ),
+      id: `r-${ledgerRows.length}`,
+      entryIndex: nextEntryIndex(ledgerRows, 'p-ai'),
+      createdAt: at,
+    } as ChatDisguiseTimelineRow)
+  }
+  const avatarRow = (imageId: string | null, source: string, effectiveAt: string) => ({ characterId: 'c-ai', imageId, source, effectiveAt })
+
+  it('passes over a face drawn while wearing A when B, changed into from A, comes off', async () => {
+    onRow(A, 'Disguise A', '2026-12-01T10:00:00.000Z')
+    onRow(B, 'Disguise B', '2026-12-01T11:00:00.000Z')
+    jest.mocked(getRepositories().avatarTimeline.findByChatId).mockResolvedValue([
+      avatarRow('img-own', 'baseline', '1970-01-01T00:00:00.000Z'),
+      avatarRow('img-hand', 'operator', '2026-12-01T09:00:00.000Z'),
+      avatarRow(null, 'disguise', '2026-12-01T10:00:00.000Z'),
+      avatarRow('img-drawn-as-a', 'generated', '2026-12-01T10:30:00.000Z'),
+      avatarRow(null, 'disguise', '2026-12-01T11:00:00.000Z'),
+    ] as never)
+
+    await takeOffDisguise({ ...base, participantId: 'p-ai' })
+
+    expect(setChatAvatar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ imageId: 'img-hand', source: 'disguise-removed' }))
+  })
+
+  it('keeps the chat\'s baseline face for a seat that arrived disguised at casting', async () => {
+    onRow(A, 'Disguise A', '1970-01-01T00:00:00.000Z')
+    onRow(B, 'Disguise B', '2026-12-01T11:00:00.000Z')
+    jest.mocked(getRepositories().avatarTimeline.findByChatId).mockResolvedValue([
+      avatarRow('img-own', 'baseline', '1970-01-01T00:00:00.000Z'),
+      avatarRow('img-drawn-as-a', 'cache', '2026-12-01T10:30:00.000Z'),
+    ] as never)
+
+    await takeOffDisguise({ ...base, participantId: 'p-ai' })
+
+    expect(setChatAvatar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ imageId: 'img-own', source: 'disguise-removed' }))
   })
 })
 

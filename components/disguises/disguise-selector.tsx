@@ -31,6 +31,7 @@ import {
   type ReachableDisguise,
 } from '@/lib/hooks/use-reachable-disguises'
 import { disguiseOriginLabel } from '@/lib/disguises/container'
+import { foldItemName } from '@/lib/mount-index/item-rules'
 import type { DisguiseSelection, DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
 import { DisguisePortrait, DisguisePreview, disguisePortraitUrl } from './disguise-preview'
 
@@ -84,6 +85,45 @@ export function arrivesAsBadge(
   return 'As themself'
 }
 
+/** What one row would arrive as, for {@link arrivalClashes}. */
+export interface ArrivingAs {
+  character: DisguiseSelectorCharacter
+  /** The disguise chosen, or null for a row arriving as themself (or as before). */
+  chosen: Pick<ReachableDisguise, 'id' | 'name' | 'aliases'> | null
+}
+
+/**
+ * The rows the room will refuse, as the server's room check would: a
+ * disguise another row already chose, or a disguise answering to a name
+ * another arriving seat answers to. characterId → the reason. The server is
+ * the authority (it also sees the seats already in the chat); this only warns
+ * before the operator sends. Pure.
+ */
+export function arrivalClashes(rows: readonly ArrivingAs[]): Map<string, string> {
+  const clashes = new Map<string, string>()
+  const termsOf = (row: ArrivingAs) =>
+    row.chosen ? [row.chosen.name, ...(row.chosen.aliases ?? [])] : [row.character.name]
+  rows.forEach((row, index) => {
+    if (!row.chosen) return
+    const earlier = rows.slice(0, index).find((other) => other.chosen?.id === row.chosen!.id)
+    if (earlier) {
+      clashes.set(row.character.id, `${row.chosen.name} is already chosen for ${earlier.character.name}.`)
+      return
+    }
+    const mine = new Set(termsOf(row).map(foldItemName))
+    for (const other of rows) {
+      // The same disguise twice is the rule above, said once, on the later row.
+      if (other === row || other.chosen?.id === row.chosen.id) continue
+      const taken = termsOf(other).find((t) => mine.has(foldItemName(t)))
+      if (taken) {
+        clashes.set(row.character.id, `"${taken}" already belongs to someone arriving; ${row.character.name} would arrive as themself.`)
+        return
+      }
+    }
+  })
+  return clashes
+}
+
 interface RowProps {
   character: DisguiseSelectorCharacter
   disguises: ReachableDisguise[]
@@ -91,10 +131,12 @@ interface RowProps {
   previous: { name: string; portraitUrl: string | null } | null
   choice: RowChoice
   onChange: (choice: RowChoice) => void
+  /** Why the room will refuse this row's disguise, if it will. */
+  clash?: string | null
   disabled?: boolean
 }
 
-function CharacterDisguiseRow({ character, disguises, loading, previous, choice, onChange, disabled }: Readonly<RowProps>) {
+function CharacterDisguiseRow({ character, disguises, loading, previous, choice, onChange, clash, disabled }: Readonly<RowProps>) {
   const [expanded, setExpanded] = useState(false)
   const shelves = useMemo(() => groupDisguisesByShelf(disguises), [disguises])
   const chosen = choice.mode === 'chosen' ? disguises.find((d) => choiceKey(d) === choice.key) ?? null : null
@@ -117,6 +159,11 @@ function CharacterDisguiseRow({ character, disguises, loading, previous, choice,
           <Icon name="chevron-down" className={`w-4 h-4 qt-text-secondary transition-transform ${expanded ? 'rotate-180' : ''}`} />
         </span>
       </button>
+      {clash && (
+        <p className="qt-hint qt-text-warning" role="alert" data-testid="disguise-selector-clash">
+          {clash}
+        </p>
+      )}
 
       {expanded && (
         <div className="mt-3 space-y-2" role="radiogroup" aria-label={`How ${character.name} arrives`}>
@@ -247,15 +294,27 @@ export function DisguiseSelector({
     // Hidden: no disguise within reach and none to arrive in as before.
     .filter((row) => row.previous || row.disguises.length > 0)
 
+  // The choices as they stand (changed or the server's), checked as the room will check them.
+  const choiceFor = (characterId: string, previous: unknown): RowChoice => {
+    const serverMode = defaultModes?.[characterId] ?? 'none'
+    const shownMode: DisguiseSelectionMode = serverMode === 'previous_chat' && !previous ? 'none' : serverMode
+    return changed.get(characterId) ?? { mode: shownMode, key: null, inOnIt: false }
+  }
+  const clashes = arrivalClashes(
+    characters.map((character, index) => {
+      const choice = choiceFor(character.id, previousDisguises?.[character.id] ?? null)
+      const chosen = choice.mode === 'chosen' ? (reach[index]?.data ?? []).find((d) => choiceKey(d) === choice.key) ?? null : null
+      return { character, chosen }
+    }),
+  )
+
   if (rows.length === 0) return null
 
   return (
     <div className="space-y-2" data-testid="disguise-selector">
       <span className="mb-2 qt-label block">Arrives as</span>
       {rows.map(({ character, previous, disguises, loading }) => {
-        const serverMode = defaultModes?.[character.id] ?? 'none'
-        const shownMode: DisguiseSelectionMode = serverMode === 'previous_chat' && !previous ? 'none' : serverMode
-        const choice = changed.get(character.id) ?? { mode: shownMode, key: null, inOnIt: false }
+        const choice = choiceFor(character.id, previous)
         return (
           <CharacterDisguiseRow
             key={character.id}
@@ -264,6 +323,7 @@ export function DisguiseSelector({
             loading={loading}
             previous={previous}
             choice={choice}
+            clash={clashes.get(character.id) ?? null}
             onChange={(next) =>
               setChanged((prev) => {
                 const map = new Map(prev)

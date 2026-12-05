@@ -100,7 +100,7 @@ Only the bundle files survive. The archived characters' records are replaced by 
   - **Nothing to do.** The data matches. This is the normal result when you restore onto the computer that made the backup.
   - **Re-indexing queued.** Some data did not match, for example because the backup came from a computer with a different embedding profile, or you imported it as new data. Everything is readable at once and search catches up as the Tasks Queue drains.
   - **Inspection skipped.** No embedding profile is set up yet, or the built-in one is in use. Quilltap checks again at the next start.
-- **Warnings.** The summary lists anything it could not restore or had to adjust, such as a store it had to recreate. Read the list.
+- **Warnings.** The summary lists anything it could not restore or had to adjust, such as a store it had to recreate. Lines that begin "The backup noted" were written when the backup was made. For example, a damaged disguise record or held letter that could not be saved is named there; restoring with **Replace** removes it from this instance. Read the list.
 
 ## Restoring an older backup
 

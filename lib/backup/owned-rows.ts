@@ -94,3 +94,13 @@ export function unreadableStoreWarning(kind: string, unreadable: string[]): stri
   if (unreadable.length === 0) return null;
   return `${unreadable.length} ${kind}${unreadable.length === 1 ? '' : 's'} could not be read from ${unreadable.length === 1 ? 'its' : 'their'} document store and ${unreadable.length === 1 ? 'was' : 'were'} backed up as the bare row: ${unreadable.join(', ')}`;
 }
+
+/**
+ * The manifest warning for rows a backup could not carry because they no
+ * longer validate (they are skipped, and a replace-mode restore would leave
+ * them gone), or null when there were none. Pure.
+ */
+export function unreadableRowsWarning(kind: string, skipped: number): string | null {
+  if (skipped <= 0) return null;
+  return `${skipped} ${kind}${skipped === 1 ? '' : 's'} did not validate and ${skipped === 1 ? 'is' : 'are'} not in this backup; restoring it in replace mode will remove ${skipped === 1 ? 'it' : 'them'} for good`;
+}

@@ -161,6 +161,8 @@ Yes. New Chat, **Add Character** and **Merge In…** each have an **Arrives as**
 
 A character who has no disguise within reach, and none to continue, has no row.
 
+The same rules apply as when you put a disguise on during a chat. Two characters cannot arrive in the same disguise, and a character cannot arrive under a name (or alias) that another character in the chat already uses. The row shows a warning when two arriving characters clash. If a clash gets past the dialog (for example, with a character already in the chat), the character arrives as themself; when you add a character with the Green Room showing, it says why.
+
 - **As before** is the default when you continue a chat elsewhere, merge another chat in, or add back a character who was removed while disguised. They return in the disguise they had.
 - When you **Continue Elsewhere**, travelling characters keep their disguises and what they knew.
 - When you **Merge In…**, nobody in this chat is in on a merged character's disguise unless you tick **The company knows who it is**.
@@ -192,17 +194,17 @@ The Commonplace Book (a character's long-term memory) records what each characte
 
 ## How do avatars and pictures work with disguises?
 
-When a disguise goes on, the wearer's chat portrait changes at once to the disguise's portrait. If the disguise has no portrait, a mask icon shows instead. When it comes off, the portrait that was in use before comes back. Earlier messages keep the portrait they had.
+When a disguise goes on, the wearer's chat portrait changes at once to the disguise's portrait. If the disguise has no portrait, a mask icon shows instead. When it comes off, the character's own portrait from before the disguise comes back, even if they changed from one disguise to another in between. Earlier messages keep the portrait they had.
 
 If **Auto-generate character avatars** is on for the chat, putting on, changing, refreshing or taking off a disguise also queues a new avatar, drawn from what the room now sees. Like an outfit change, it waits for the chat's next turn, several changes cost one picture, and autonomous rooms draw nothing. This uses your image provider and may cost money. The camera button on a disguised character's card redraws the disguise.
 
-Avatars drawn while a character is disguised are kept out of that character's own avatar rolls in their gallery.
+Avatars drawn while a character is disguised are kept out of that character's own avatar rolls in their gallery. They are not added to the disguise's portraits either, and deleting the disguise does not delete them, so earlier messages keep their pictures.
 
 Story backgrounds and `generate_image` draw the disguise. The wearer's depiction guidelines do not apply while they are disguised.
 
 ## If something goes wrong
 
-**"... already answers to someone in the room."** The disguise's name or one of its aliases belongs to a character who is present. Choose another disguise, or rename it. A name that belongs to a character who is *not* in the room is allowed: the preview warns that the room will take the wearer for that person.
+**"... already answers to someone in the room."** The disguise's name or one of its aliases belongs to another character in the chat, including one who has stepped away. Choose another disguise, or rename it. A name that belongs to a character who is *not* in the room is allowed: the preview warns that the room will take the wearer for that person.
 
 **"Someone else in the room is already wearing" the disguise.** Two characters in one chat cannot wear the same disguise. The same disguise can be worn in two different chats.
 

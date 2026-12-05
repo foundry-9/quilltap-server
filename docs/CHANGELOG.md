@@ -35,6 +35,10 @@ Disguises:
 - A ledger row whose `knownTo` cannot be read is treated as nobody knowing, not everybody.
 - Held letters already delivered are removed even when a later letter fails, so they are not delivered twice.
 - The disguise `reach`, `held-mail` and single-item GET handlers answer a refusal with its code.
+- **An arriving seat answers to the same room checks as a mid-chat put-on** (Fixes #438). `applyDisguiseSelections` now runs `checkRoomFor` against the rows recorded so far, so two seats can no longer arrive in one disguise, and a seat can no longer arrive under a name another seat answers to. A refused seat arrives as itself; the result carries `refused`, and a narrated Add Character or Merge says why in the Green Room. The Arrives as selector warns about clashes between arriving rows (`arrivalClashes`). `checkRoomFor` takes a `RoomCheck` (chat, seat, ledger in hand) and counts every seat that is not removed, so a seat that stepped away is no longer collided with on its return. `knownTo` participant ids are kept to the chat's own seats (`knownToInChat`).
+- **Chat avatars drawn under a disguise are no longer the disguise's portraits** (Fixes #439). The item-image list skips avatar rolls (`isItemPicture`: a row with a `generationKey`), so they no longer show in the disguise's gallery, cannot be chosen as its portrait, and are not deleted, moved or copied with it.
+- **Taking off a disguise after a change or a renamed refresh restores the wearer's own face** (Fixes #440). `faceBefore` passes over avatar rows drawn inside any of the seat's wearings, not only rows bound by a disguise; the chat baseline still counts. `clearChatAvatar` loses its uncalled `disguise-removed` branch.
+- **A backup names the disguise ledger rows and held letters it could not carry** (Fixes #445). Both repositories' `findAll` take an `onSkipped` callback, and the backup manifest gets a warning per table, shown at restore as "The backup noted: …". A stored snapshot is read with `StoredDisguiseSnapshotSchema` (unknown keys dropped), so one extra key no longer reads the seat as undisguised; writing stays strict.
 
 API and startup:
 

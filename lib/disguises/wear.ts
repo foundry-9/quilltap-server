@@ -65,7 +65,7 @@ import {
 } from './ledger'
 import { loadDisguiseLedger } from './ledger-loader'
 import { loadDisguisePool } from './pool'
-import { checkRoomFor, snapshotFromRef, userBindingWith, WearRefusal, type WearRoom } from './wear-room'
+import { checkRoomFor, knownToInChat, snapshotFromRef, userBindingWith, WearRefusal, type WearRoom } from './wear-room'
 import { announceArrivalOutfit, changeBack, currentOutfitEntry, dressThePart, faceBefore } from './wear-wardrobe'
 import { afterChange, newlyKnowing, recompileIfOperatorSeat } from './wear-effects'
 
@@ -158,9 +158,9 @@ function withRow(ledger: DisguiseLedger, row: DisguiseLedgerEntryInput): Disguis
   ])
 }
 
-function knownToFor(announce: DisguiseAnnouncement, knownTo: DisguiseKnownTo | undefined): DisguiseKnownTo {
+function knownToFor(room: WearRoom, announce: DisguiseAnnouncement, knownTo: DisguiseKnownTo | undefined): DisguiseKnownTo {
   if (announce === 'reveal') return 'everyone'
-  return knownTo ?? []
+  return knownToInChat(room.chat, room.seat.id, knownTo ?? [])
 }
 
 async function record(room: WearRoom, row: DisguiseLedgerEntryInput): Promise<ChatDisguiseTimelineRow> {
@@ -237,7 +237,7 @@ async function wearNew(room: WearRoom, input: PutOnInput, current: Wearing | nul
     kind: 'on',
     snapshot,
     announcement: announce,
-    knownTo: knownToFor(announce, input.knownTo),
+    knownTo: knownToFor(room, announce, input.knownTo),
     outfitEntryBefore,
   })
   const ledgerAfter = withRow(room.ledger, draft)
@@ -431,7 +431,7 @@ export function setDisguiseAudience(input: SetAudienceInput): Promise<WearResult
       kind: 'audience',
       disguiseId: current.disguiseId,
       disguiseName: current.snapshot.name,
-      knownTo: input.knownTo,
+      knownTo: knownToInChat(room.chat, room.seat.id, input.knownTo),
       outfitEntryBefore: current.outfitEntryBefore,
     })
     const ledgerAfter = withRow(room.ledger, draft)

@@ -11,8 +11,14 @@
  * The one default rule for every door is `defaultDisguiseMode`
  * (`lib/chat/opening/arrival.ts`).
  *
- * Never throws: a seat whose disguise cannot be resolved arrives as itself,
- * with a `warn`.
+ * Each disguise is resolved inside the wearer's reach and then put to the
+ * same room checks a mid-chat put-on makes (`checkRoomFor`, against the rows
+ * recorded so far): two seats cannot arrive in one disguise, and a seat cannot
+ * arrive under a name another seat answers to.
+ *
+ * Never throws: a seat whose disguise cannot be resolved or is refused by the
+ * room arrives as itself, with a `warn`, and the refusal is answered in
+ * `refused` for the caller to tell the operator.
  *
  * Design of record: docs/developer/features/disguises.md ("Arrivals").
  *
@@ -32,7 +38,7 @@ import {
 import type { DisguiseSelection, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
 import { buildDisguiseLedger, disguiseLedgerRow, nextEntryIndex, type DisguiseLedger } from './ledger'
 import { loadDisguiseLedger } from './ledger-loader'
-import { resolveDisguiseInReach } from './wear-room'
+import { checkRoomFor, resolveDisguiseInReach, WearRefusal } from './wear-room'
 
 const CONTEXT = 'disguises'
 
@@ -48,6 +54,8 @@ export interface ApplyDisguiseSelectionsResult {
   ledger: DisguiseLedger
   /** The rows recorded, by participant. */
   recorded: Map<string, ChatDisguiseTimelineRow>
+  /** Seats whose disguise the room refused (they arrive as themselves): participant → the reason. */
+  refused: Map<string, string>
 }
 
 /** The wearing a character's seat has on now in another chat (a merge's or a continuation's source). */
@@ -80,6 +88,7 @@ export async function applyDisguiseSelections(
   const before = opts.ledger ?? (await loadDisguiseLedger(chat.id))
   const rows: ChatDisguiseTimelineRow[] = [...before.rows]
   const recorded = new Map<string, ChatDisguiseTimelineRow>()
+  const refused = new Map<string, string>()
   const now = new Date().toISOString()
 
   for (const seat of seats) {
@@ -112,6 +121,20 @@ export async function applyDisguiseSelections(
         snapshot = resolved.snapshot
       }
 
+      if (snapshot) {
+        try {
+          // The same room a mid-chat put-on answers to, with this door's rows so far.
+          await checkRoomFor({ repos, chat, seat: participant, ledger: buildDisguiseLedger(rows) }, snapshot)
+        } catch (error) {
+          if (!(error instanceof WearRefusal)) throw error
+          logger.warn('[Disguises] The room refused an arriving seat\'s disguise; it arrives as itself', {
+            context: CONTEXT, chatId: chat.id, participantId: participant.id, code: error.code,
+          })
+          refused.set(participant.id, error.message)
+          continue
+        }
+      }
+
       const index = nextEntryIndex(rows, participant.id)
       // A fresh seat at casting is covered from before its first line; a seat
       // with a history (a continuation's) changes from now.
@@ -141,5 +164,5 @@ export async function applyDisguiseSelections(
       })
     }
   }
-  return { ledger: buildDisguiseLedger(rows), recorded }
+  return { ledger: buildDisguiseLedger(rows), recorded, refused }
 }

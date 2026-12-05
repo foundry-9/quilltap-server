@@ -342,7 +342,7 @@ async function castDisguises(
         }
         await releaseHeldMail(row.snapshot.disguiseId, character)
       }
-      logger.debug('[Casting] Disguises recorded at casting', { chatId: chat.id, worn: applied.recorded.size })
+      logger.debug('[Casting] Disguises recorded at casting', { chatId: chat.id, worn: applied.recorded.size, refused: applied.refused.size })
     } catch (error) {
       logger.warn('[Casting] Disguises could not be recorded; the seats arrive as themselves', {
         chatId: chat.id,

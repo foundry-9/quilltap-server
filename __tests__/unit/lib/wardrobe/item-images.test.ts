@@ -103,6 +103,9 @@ beforeEach(() => {
         oldest,
         file('file-doc', '2026-04-01T00:00:00.000Z', { category: 'DOCUMENT' } as Partial<FileEntry>),
         newest,
+        // A chat avatar drawn while a disguise was worn is linked to the
+        // disguise's id; it is an avatar roll, never the item's picture (#439).
+        file('file-avatar', '2026-04-02T00:00:00.000Z', { generationKey: 'avatar-cache-key' } as Partial<FileEntry>),
       ]),
       create: jest.fn(async (data: Record<string, unknown>, opts: { id: string }) => ({
         ...data,
@@ -142,6 +145,8 @@ describe('history', () => {
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
     // A non-image file linked to the item is not a picture either.
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-doc')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+    // Nor is a chat avatar linked to it.
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-avatar')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
   })
 })
 
@@ -240,6 +245,8 @@ describe('cleanupItemImages', () => {
       expect(repos.files.delete).toHaveBeenCalledWith(f.id)
     }
     expect(repos.files.delete).not.toHaveBeenCalledWith('file-doc')
+    // A chat avatar linked to the item keeps its row: old bubbles keep their face.
+    expect(repos.files.delete).not.toHaveBeenCalledWith('file-avatar')
   })
 
   it('carries on past a picture that fails to go, and does not throw', async () => {

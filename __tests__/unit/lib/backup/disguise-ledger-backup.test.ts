@@ -282,6 +282,27 @@ describe('createBackup — disguise ledger and held mail', () => {
     expect(rows.heldMail).toEqual([LETTER_FROM_CHARACTER]);
     expect(manifest.counts.disguiseTimeline).toBe(2);
     expect(manifest.counts.heldMail).toBe(1);
+    expect(manifest.warnings ?? []).toEqual([]);
+  });
+
+  it('names the rows it could not carry in the manifest\'s warnings (#445)', async () => {
+    const globalRepos = (getRepositories as jest.Mock)();
+    globalRepos.disguiseTimeline.findAll.mockImplementation(async (opts?: { onSkipped?: (n: number) => void }) => {
+      opts?.onSkipped?.(2);
+      return [ON_ROW];
+    });
+    globalRepos.heldMail.findAll.mockImplementation(async (opts?: { onSkipped?: (n: number) => void }) => {
+      opts?.onSkipped?.(1);
+      return [];
+    });
+
+    const { zipPath, manifest } = await createBackup(testUserId);
+    await fs.promises.rm(path.dirname(zipPath), { recursive: true, force: true });
+
+    expect(manifest.warnings).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^2 disguise ledger rows did not validate/),
+      expect.stringMatching(/^1 held letter did not validate/),
+    ]));
   });
 });
 

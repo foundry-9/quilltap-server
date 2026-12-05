@@ -204,6 +204,13 @@ export const DisguiseSnapshotSchema = z
   .strict();
 export type DisguiseSnapshot = z.infer<typeof DisguiseSnapshotSchema>;
 
+/**
+ * A stored snapshot, read back: the same shape, but a key it does not know is
+ * dropped rather than failing the whole snapshot (which would read the seat as
+ * undisguised). Writing stays strict ({@link DisguiseSnapshotSchema}).
+ */
+export const StoredDisguiseSnapshotSchema = DisguiseSnapshotSchema.strip();
+
 // ============================================================================
 // REQUEST BODIES
 // ============================================================================

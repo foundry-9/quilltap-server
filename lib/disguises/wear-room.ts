@@ -11,9 +11,9 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
-import { isParticipantPresent } from '@/lib/schemas/chat.types'
 import type { Character } from '@/lib/schemas/character.types'
 import type { DisguiseRef, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
+import type { DisguiseKnownTo } from '@/lib/schemas/chat-disguise-timeline.types'
 import { foldItemName } from '@/lib/mount-index/item-rules'
 import { loadOutwardCast, OPERATOR_VIEWER, ROOM_VIEWER, type UserBinding } from '@/lib/characters/outward'
 import type { DisguiseLedger } from './ledger'
@@ -127,24 +127,36 @@ export async function snapshotFromRef(
 }
 
 /**
- * The room-level checks on a disguise about to be worn by `seat`: no other
- * present seat is wearing it (`ALREADY_WORN`); its folded name and aliases
- * collide with nothing a present seat answers to, true or apparent
- * (`NAME_IN_ROOM`). Answers the names it shares with a real character who is
- * not in the room — an impostor, allowed and warned about.
+ * What the room-level checks need in hand: the chat (its seats), the seat
+ * about to wear the disguise, and the ledger as it stands (an arrival passes
+ * the rows it has recorded so far, in memory). A {@link WearRoom} is one.
  */
-export async function checkRoomFor(room: WearRoom, snapshot: DisguiseSnapshot): Promise<string[]> {
+export type RoomCheck = Pick<WearRoom, 'repos' | 'seat' | 'ledger'> & {
+  chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'userId'>
+}
+
+/**
+ * The room-level checks on a disguise about to be worn by `seat`, for a
+ * mid-chat put-on and an arrival alike: no other seat in the chat is wearing
+ * it (`ALREADY_WORN`); its folded name and aliases collide with nothing
+ * another seat answers to, true or apparent (`NAME_IN_ROOM`). Every seat not
+ * removed counts — a seat that stepped away comes back under the same name.
+ * Answers the names it shares with a real character who is not seated — an
+ * impostor, allowed and warned about.
+ */
+export async function checkRoomFor(room: RoomCheck, snapshot: DisguiseSnapshot): Promise<string[]> {
   const { chat, seat, ledger, repos } = room
+  const isSeated = (participantId: string) =>
+    chat.participants.some(p => p.id === participantId && p.status !== 'removed')
   for (const other of ledger.currentWearings()) {
     if (other.participantId === seat.id) continue
-    const otherSeat = chat.participants.find(p => p.id === other.participantId)
-    if (other.disguiseId === snapshot.disguiseId && otherSeat && isParticipantPresent(otherSeat.status)) {
+    if (other.disguiseId === snapshot.disguiseId && isSeated(other.participantId)) {
       throw new WearRefusal('ALREADY_WORN', `Someone else in the room is already wearing ${snapshot.name}.`, 409)
     }
   }
   const terms = new Set([snapshot.name, ...snapshot.aliases].map(foldItemName))
   const cast = await loadOutwardCast(chat, OPERATOR_VIEWER, { ledger })
-  for (const other of cast.present()) {
+  for (const other of cast.seated()) {
     if (other.participant.id === seat.id) continue
     // True and apparent: the operator's view gives both for a disguised seat.
     const taken = cast.termsFor(other.participant.id).find(t => terms.has(foldItemName(t)))
@@ -163,6 +175,30 @@ export async function checkRoomFor(room: WearRoom, snapshot: DisguiseSnapshot): 
     logger.debug('[Disguises] Could not check the workspace for namesakes', { context: CONTEXT, error: getErrorMessage(error) })
   }
   return impostorOf
+}
+
+/**
+ * Who is let in on a wearing, kept to the chat's own seats (not the wearer's,
+ * who always knows). A participant id that is not a seat of the chat is
+ * dropped, with a `warn`.
+ */
+export function knownToInChat(
+  chat: Pick<ChatMetadataBase, 'id' | 'participants'>,
+  wearerSeatId: string,
+  knownTo: DisguiseKnownTo,
+): DisguiseKnownTo {
+  if (knownTo === 'everyone') return knownTo
+  const seats = new Set(chat.participants.map(p => p.id))
+  const kept = [...new Set(knownTo)].filter(id => id !== wearerSeatId && seats.has(id))
+  if (kept.length !== knownTo.length) {
+    logger.warn('[Disguises] Dropped names from a disguise\'s audience that are not seats of the chat', {
+      context: CONTEXT,
+      chatId: chat.id,
+      asked: knownTo.length,
+      kept: kept.length,
+    })
+  }
+  return kept
 }
 
 /** The `{{user}}` binding as the room would know it with this ledger (every seat's character read). */

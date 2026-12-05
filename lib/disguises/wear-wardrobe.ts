@@ -87,13 +87,32 @@ export async function changeBack(room: WearRoom, entryIndex: number, announce: '
   }
 }
 
-/** The face before a wearing went on: the avatar timeline's latest row before `from`. */
+/**
+ * The face before a wearing went on: the avatar timeline's latest row before
+ * `from` that is the wearer's own face. A row bound by a disguise, or drawn
+ * while the seat wore any disguise (a generated or cached avatar inside a
+ * wearing's `[from, to)`), is the disguise's face, not theirs — so after a
+ * change A → B, or a rename that opened a new wearing, taking B off restores
+ * the face from before A.
+ */
 export async function faceBefore(room: WearRoom, from: string): Promise<string | null> {
   try {
     const rows = await room.repos.avatarTimeline.findByChatId(room.chat.id)
+    const wearings = room.ledger.wearingsOf(room.seat.id)
+    // The chat's baseline is the wearer's own starting face even when a seat
+    // arrived in disguise at casting (both are dated the epoch).
+    const inAWearing = (r: { effectiveAt: string; source: string }) =>
+      r.source !== 'baseline' && wearings.some(w => r.effectiveAt >= w.from && (w.to === null || r.effectiveAt < w.to))
     const before = rows
-      .filter(r => r.characterId === room.wearer.id && r.effectiveAt < from && r.source !== 'disguise')
+      .filter(r => r.characterId === room.wearer.id && r.effectiveAt < from && r.source !== 'disguise' && !inAWearing(r))
       .sort((a, b) => (a.effectiveAt < b.effectiveAt ? -1 : 1))
+    logger.debug('[Disguises] Chose the face from before the wearing', {
+      context: CONTEXT,
+      chatId: room.chat.id,
+      participantId: room.seat.id,
+      wearings: wearings.length,
+      candidates: before.length,
+    })
     return before.length > 0 ? before[before.length - 1].imageId : null
   } catch (error) {
     logger.warn('[Disguises] Could not read the avatar timeline; the default face comes back', { context: CONTEXT, chatId: room.chat.id, error: getErrorMessage(error) })

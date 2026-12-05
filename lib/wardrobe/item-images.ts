@@ -10,8 +10,8 @@
  * `Wardrobe/images/<itemId>/<originalFilename>` in the mount its storageKey
  * names.
  *
- * The history is `files.findByLinkedTo(itemId)` filtered to IMAGE, newest
- * first — never a frontmatter list. The frontmatter carries only the current
+ * The history is `files.findByLinkedTo(itemId)` filtered by
+ * {@link isItemPicture}, newest first — never a frontmatter list. The frontmatter carries only the current
  * pick, `imageFileId`, and this module is the only writer of it (the PUT item
  * routes validate a hand-chosen value through {@link assertItemImageChoice}).
  *
@@ -136,14 +136,32 @@ export function toWardrobeImageSummary(file: FileEntry): WardrobeItemImageSummar
   };
 }
 
+/**
+ * Whether a `files` row linked to an item is one of the item's own pictures.
+ * An avatar roll (a row with a `generationKey`, written only by the avatar
+ * cache) is never one: a chat avatar drawn while a disguise is worn is linked
+ * to the disguise's id so it stays out of the wearer's own rolls, and must not
+ * be listed, chosen, deleted or carried as the disguise's portrait. Pure.
+ */
+export function isItemPicture(file: Pick<FileEntry, 'category' | 'generationKey'>): boolean {
+  return file.category === 'IMAGE' && !file.generationKey;
+}
+
 /** The item's pictures, newest first. */
 export async function listWardrobeItemImages(
   repos: Pick<RepositoryContainer, 'files'>,
   itemId: string,
 ): Promise<FileEntry[]> {
   const files = await repos.files.findByLinkedTo(itemId);
-  return files
-    .filter((f) => f.category === 'IMAGE')
+  const own = files.filter(isItemPicture);
+  if (own.length !== files.filter((f) => f.category === 'IMAGE').length) {
+    logger.debug('[WardrobeImages] Passed over avatar rolls linked to the item', {
+      context: LOG_CONTEXT,
+      itemId,
+      passedOver: files.filter((f) => f.category === 'IMAGE').length - own.length,
+    });
+  }
+  return own
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
 }
 

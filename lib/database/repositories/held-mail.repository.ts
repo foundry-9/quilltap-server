@@ -73,9 +73,13 @@ export class HeldMailRepository {
   }
 
   /** Every held letter (backup, export). */
-  async findAll(): Promise<HeldMailRow[]> {
-    const rows = await rawQuery<unknown[]>(`SELECT * FROM "${HELD_MAIL_TABLE}" ORDER BY "disguiseId", "sentAt" ASC`);
-    return normalize(rows);
+  async findAll(opts: { onSkipped?: (skipped: number) => void } = {}): Promise<HeldMailRow[]> {
+    const raw = await rawQuery<unknown[]>(`SELECT * FROM "${HELD_MAIL_TABLE}" ORDER BY "disguiseId", "sentAt" ASC`);
+    const rows = normalize(raw);
+    log.debug('Read every held letter', { rows: rows.length, skipped: raw.length - rows.length });
+    // Backup: a letter it cannot carry is named in the manifest, not dropped unsaid.
+    opts.onSkipped?.(raw.length - rows.length);
+    return rows;
   }
 
   /** Restore and import: rows as given, ids preserved. A failing row is logged and skipped. */

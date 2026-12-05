@@ -344,6 +344,11 @@ async function arriveInDisguise(
       ledger,
     })
     ledger = applied.ledger
+    // The room said no: the seat arrives as itself, and the Green Room says why.
+    for (const [participantId, reason] of applied.refused) {
+      const name = arrivals.find((a) => a.participant?.id === participantId)?.character?.name ?? 'The newcomer'
+      options.narrator?.log(`${name} arrives as themself: ${reason}`, 'warn')
+    }
     for (const [participantId, row] of applied.recorded) {
       const participant = chat.participants.find((p) => p.id === participantId)
       const character = arrivals.find((a) => a.participant?.id === participantId)?.character

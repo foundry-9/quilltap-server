@@ -293,8 +293,9 @@ Five operations, each reached from the chat action `?action=disguise` or from `s
 3. Validate, refusing with a coded error the dialog can word:
    - the seat is present and its character is not archived;
    - the reference resolves (`lookupDisguiseRef`) inside the wearer's pool and the entry is not archived;
-   - no other present seat is wearing the same disguise (`ALREADY_WORN`); the same disguise in two different chats is fine;
-   - the disguise's folded name and aliases collide with nothing a present seat answers to, true or apparent (`NAME_IN_ROOM`).
+   - no other seat of the chat that is not removed (present or stepped away) is wearing the same disguise (`ALREADY_WORN`); the same disguise in two different chats is fine;
+   - the disguise's folded name and aliases collide with nothing such a seat answers to, true or apparent (`NAME_IN_ROOM`).
+   These room checks are `checkRoomFor` (`wear-room.ts`), which takes a chat, a seat and a ledger in hand; an arrival runs them too, against the rows its own door has recorded so far. `knownTo` participant ids are kept to the chat's own seats (`knownToInChat`).
    A name shared with a character who is *not* in the room is allowed and warned about: that is an impostor, and the room will take the wearer for that person. A seat already disguised is changed, never layered.
 4. Take the snapshot.
 5. `record` the `on` row with `effectiveAt = now`.
@@ -541,7 +542,7 @@ A disguise can be on from a seat's first moment. `seatArrival` is the one door, 
   - `?action=merge`: `disguiseSelections`.
 - **The default rule**, `defaultDisguiseMode(seat)` in `arrival.ts`, the only one, for every door: `previous_chat` when the source chat (a continuation's or a merge's) has that character in a disguise now, or when a returning seat left in one; otherwise `none`.
 - **Casting defaults** (`resolveCastingDefaults`, `?action=casting-defaults`) gain `disguiseModes` and `previousDisguises` (name and portrait per character), so each dialog shows what the chat will get and sends only what the operator changed.
-- **`seatArrivals` gains a step 0, before the outfit.** It resolves each selection, takes the snapshot and records an `on` row with `announcement: 'arrival'`. `effectiveAt` is the baseline (`1970-01-01T00:00:00.000Z`) at `chat-start`, so everything the seat writes is covered, and "now" for a join or a merge. Every later step is handed the new wearing **in memory**: the opening can run in the job child, where the write is only buffered, so a step must never read the ledger back.
+- **`seatArrivals` gains a step 0, before the outfit.** It resolves each selection, puts it to the room checks (`checkRoomFor`; a refused seat arrives as itself, the refusal answered in `refused` and told in the Green Room when one is narrating), takes the snapshot and records an `on` row with `announcement: 'arrival'`. `effectiveAt` is the baseline (`1970-01-01T00:00:00.000Z`) at `chat-start`, so everything the seat writes is covered, and "now" for a join or a merge. Every later step is handed the new wearing **in memory**: the opening can run in the job child, where the write is only buffered, so a step must never read the ledger back.
   - The disguise's outfit, if it has one, becomes the seat's outfit selection when the caller sent none.
   - Identity stacks are compiled with the wearing in hand (it changes `{{user}}` when the seat is the operator's).
   - The Host's welcome introduces the disguise. With `inOnIt: 'everyone'` it adds the reveal sentence; otherwise it is an ordinary welcome.
