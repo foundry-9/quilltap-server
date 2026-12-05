@@ -108,6 +108,16 @@ export const ProjectPropertiesSchema = z.object({
    */
   brahmaConnectionProfileId: UUIDSchema.nullable().optional(),
 
+  /**
+   * Search provider (`metadata.providerName`, e.g. `BRAVE`) the `search_web`
+   * tool runs on in this project's chats. null/undefined = inherit the global
+   * `webSearch.providerName`, then automatic. A chat's own
+   * `webSearchProviderName` wins over this; a provider that cannot run, or
+   * whose search fails, falls through. Resolved only by
+   * `resolveSearchProvider` (`lib/tools/handlers/web-search-handler.ts`).
+   */
+  webSearchProviderName: z.string().trim().min(1).max(100).nullable().optional(),
+
   // Story backgrounds
   /** Whether story backgrounds are enabled for this project (null = inherit from global, true/false = override) */
   storyBackgroundsEnabled: z.boolean().nullable().optional(),
@@ -203,6 +213,7 @@ export const PROJECT_STORE_MANAGED_FIELDS: ReadonlySet<keyof Project> = new Set<
   'defaultAlertCharactersOfLanternImages',
   'answerConfirmationOverride',
   'brahmaConnectionProfileId',
+  'webSearchProviderName',
   'storyBackgroundsEnabled',
   'staticBackgroundImageId',
   'storyBackgroundImageId',

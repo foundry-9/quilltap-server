@@ -102,6 +102,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   'agent-mode': lazyCard(games, (m) => m.AgentModeCard),
   'answer-confirmation': lazyCard(games, (m) => m.AnswerConfirmationCard),
   'brahma-console': lazyCard(games, (m) => m.BrahmaConsoleCard),
+  'web-search': lazyCard(games, (m) => m.WebSearchCard),
   'autonomous-rooms': lazyCard(games, (m) => m.AutonomousRoomsCard),
   'autonomous-room-schedules': lazyCard(games, (m) => m.AutonomousRoomSchedulesCard),
 

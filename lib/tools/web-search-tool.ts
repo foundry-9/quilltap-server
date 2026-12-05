@@ -62,6 +62,8 @@ export interface WebSearchToolOutput {
   error?: string
   totalFound: number
   query: string
+  /** The search provider (`metadata.providerName`) that answered; absent on failure and on the legacy env-var path. */
+  providerName?: string
 }
 
 /**

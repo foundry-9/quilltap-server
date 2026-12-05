@@ -1983,6 +1983,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
           onSetShowThinking={chatControls.handleSetShowThinking}
           answerConfirmationOverride={chatControls.answerConfirmationOverride}
           onSetAnswerConfirmationOverride={chatControls.handleSetAnswerConfirmationOverride}
+          webSearchProviderName={chatControls.webSearchProviderName}
+          onSetWebSearchProviderName={chatControls.handleSetWebSearchProviderName}
           // Organize section
           onRenameClick={modals.openRename}
           onStateClick={modals.openStateEditor}

@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### Choose the web search provider: globally, per project and per chat
+
+- **The `search_web` provider can be chosen at three levels** (Fixes #433). New **Web Search Provider** card under Settings → Games & Tools (`instance_settings['webSearch']`, `GET`/`PUT /api/v1/settings/web-search`), a **Web Search Provider** dropdown on a project's Model Behavior card (`webSearchProviderName` in `properties.json`) and a **Web Search** dropdown in the chat sidebar's Visibility section (`chats.webSearchProviderName`, migration `add-chat-web-search-provider-v1`). The narrower choice wins; nothing chosen keeps the old rule (the first registered provider that can run). Each picker offers only providers with an active key or none needed.
+- **A chosen provider that cannot run, or whose search fails, falls through.** `resolveSearchProvider` now returns an ordered list: the chat's choice, the project's, the global one, then every other provider that can run, in registration order. `executeWebSearchTool` tries them in turn and moves on after a thrown error, a timeout or `success: false`; when all fail, the error names each provider tried. `WebSearchToolContext` carries `chatId` and `projectId`, which the Salon's tool executor passes; surfaces without a chat use the global choice. `isWebSearchConfigured` still answers whether any provider can run.
+- **Results are formatted by the provider that ran the search.** `executeWebSearchTool` returns `providerName`, and `formatWebSearchResults(results, providerName)` uses that provider's `formatResults` (else the built-in formatter) instead of `getDefaultProvider()`.
+- The project and chat fields travel in `.qtap` exports and backups; the global setting travels in the instance-settings export.
+
 #### Duplicated logic from the 4.16 refactor review consolidated (#446)
 
 - **Concurrency limiters.** `mapLimited` (`lib/utils/map-limited.ts`) is built on `createCallGate`, and once one item rejects it starts no item that has not begun. The storyteller round's `runWithCap`, the wardrobe prompt optimizer's worker pool and the memory dry run's pool are replaced by it; the dry run still stops taking turns when the client goes away.

@@ -127,7 +127,7 @@ Search plugins also take a key. Two are bundled, and one key for either is enoug
 - **Serper Web Search**: Google results through [serper.dev](https://serper.dev/).
 - **Brave Web Search**: results from Brave's own index through the [Brave Search API](https://brave.com/search/api/). Brave asks for a payment card when you subscribe and gives a monthly credit that covers a modest number of searches; check Brave's pricing page for the current terms.
 
-If you save an active key for both, Quilltap uses one of them for every search. To choose, turn off or delete the key you do not want used.
+If you save an active key for both, choose which one the web search tool uses on the **Web Search Provider** card, in **Settings** under **Games & Tools**. A project and a single chat can each choose their own. If the chosen provider fails, Quilltap tries the other. See [Web Search Provider](web-search-provider.md).
 
 Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 

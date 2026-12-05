@@ -229,6 +229,7 @@ export const queryKeys = {
     calliope: ['settings', 'calliope'] as const,
     characterGeneration: ['settings', 'character-generation'] as const,
     chatParallelCalls: ['settings', 'chat-parallel-calls'] as const,
+    webSearch: ['settings', 'web-search'] as const,
   },
   connectionProfiles: {
     all: ['connection-profiles'] as const,

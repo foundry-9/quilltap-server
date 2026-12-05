@@ -30,6 +30,7 @@ import { useChatMentionList } from '@/hooks/useChatMentions'
 import { shouldDismissSidebarOverlay } from './sidebar-overlay-dismiss'
 import { Avatar } from '@/components/ui/Avatar'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
+import { WebSearchProviderSelect } from '@/components/web-search/WebSearchProviderSelect'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { triggerUrlDownload } from '@/lib/download-utils'
 import { CONCIERGE_STATES, getConciergeState, shouldShowDangerStyling, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
@@ -221,6 +222,9 @@ export interface ChatSidebarProps {
   // Answer confirmation — per-chat override (tri-state). null = inherit project/global.
   answerConfirmationOverride?: 'ON' | 'OFF' | null
   onSetAnswerConfirmationOverride?: (value: 'ON' | 'OFF' | null) => void
+  // search_web provider — per-chat choice (a search plugin's providerName). null = inherit project/global/automatic.
+  webSearchProviderName?: string | null
+  onSetWebSearchProviderName?: (value: string | null) => void
 
   // --- Organize section ---
   onRenameClick?: () => void
@@ -576,7 +580,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
           />
         </CollapsibleCard>
 
-        {(props.isMultiChar || props.onSetCoreWhisperEnabled || props.onSetCoreWhisperInterval || props.onSetTurnSkippingEnabled || props.onSetShowThinking || props.onSetAnswerConfirmationOverride) && (
+        {(props.isMultiChar || props.onSetCoreWhisperEnabled || props.onSetCoreWhisperInterval || props.onSetTurnSkippingEnabled || props.onSetShowThinking || props.onSetAnswerConfirmationOverride || props.onSetWebSearchProviderName) && (
           <CollapsibleCard
             title="Visibility"
             {...openController('visibility')}
@@ -597,6 +601,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
               onSetShowThinking={props.onSetShowThinking}
               answerConfirmationOverride={props.answerConfirmationOverride}
               onSetAnswerConfirmationOverride={props.onSetAnswerConfirmationOverride}
+              webSearchProviderName={props.webSearchProviderName}
+              onSetWebSearchProviderName={props.onSetWebSearchProviderName}
             />
           </CollapsibleCard>
         )}
@@ -1420,6 +1426,8 @@ interface VisibilitySectionProps {
   onSetShowThinking?: (value: boolean | null) => void
   answerConfirmationOverride?: 'ON' | 'OFF' | null
   onSetAnswerConfirmationOverride?: (value: 'ON' | 'OFF' | null) => void
+  webSearchProviderName?: string | null
+  onSetWebSearchProviderName?: (value: string | null) => void
 }
 
 /** The sidebar's on/off switch: a pill with a sliding knob. */
@@ -1518,6 +1526,8 @@ function VisibilitySection({
   onSetShowThinking,
   answerConfirmationOverride,
   onSetAnswerConfirmationOverride,
+  webSearchProviderName,
+  onSetWebSearchProviderName,
 }: VisibilitySectionProps) {
   const id = useId()
   return (
@@ -1636,6 +1646,22 @@ function VisibilitySection({
               <option value="ON">On</option>
               <option value="OFF">Off</option>
             </select>
+          </div>
+        </div>
+      )}
+
+      {onSetWebSearchProviderName && (
+        <div className="flex flex-col gap-2 pt-2 border-t qt-border-default">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor={`${id}-web-search`} className="qt-text-secondary text-xs">Web Search</label>
+            <WebSearchProviderSelect
+              id={`${id}-web-search`}
+              value={webSearchProviderName}
+              onChange={onSetWebSearchProviderName}
+              inheritLabel="Inherit"
+              className="qt-select qt-select-sm"
+              title="The provider the search_web tool uses in this chat. Inherit defers to the project, then the global setting. If it cannot run, the next one is tried. Native web search ignores this."
+            />
           </div>
         </div>
       )}

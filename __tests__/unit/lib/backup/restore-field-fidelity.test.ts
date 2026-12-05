@@ -107,9 +107,11 @@ function makeBackupData(overrides: Record<string, unknown>) {
   return { ...base, ...overrides }
 }
 
-/** Every column added to chats/chat_messages/chat_settings/memories in 4.8. */
+/** Every column added to chats/chat_messages/chat_settings/memories in 4.8, plus later chat columns. */
 const NEW_CHAT_FIELDS = {
   answerConfirmationOverride: 'ON',
+  // 4.16: the chat's own web search provider (#433)
+  webSearchProviderName: 'BRAVE',
   commonplaceRecallHistory: { turns: [['mem-1']] },
   timelineMode: 'narrative',
   turnSkippingEnabled: true,

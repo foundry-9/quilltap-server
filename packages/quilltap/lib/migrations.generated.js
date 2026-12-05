@@ -1067,5 +1067,9 @@ module.exports = [
   {
     "id": "rekey-avatar-rolls-prompt-only-v1",
     "description": "Avatar configuration cache: keys become the prompt alone (no image profile or model)"
+  },
+  {
+    "id": "add-chat-web-search-provider-v1",
+    "description": "add-chat-web-search-provider-v1"
   }
 ];
