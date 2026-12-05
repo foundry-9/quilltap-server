@@ -18,6 +18,7 @@
 - One verification gate: the steps run `npx tsc` and the tests they touch; lint, the type-check and the full unit suite run together in the **verify** step (was "CI") after all code changes (the deps and tests steps also run the suite), and again at the end if code changed after it. The tests step moved after the audits so it covers their fixes.
 - The coordinator keeps a ledger at `.claude/release-checklist/ledgers/<version>.md` with each step's status and commit, so a walk can resume in another session. `/tag-for-release` now reads it and reports any step that is not finished before asking to go on.
 - `docs/developer/DEVELOPMENT.md` lists the steps in the new order.
+
 #### Shutdown, lock, Search & Replace and parallel-call fixes from the 4.16 review
 
 - **A background job cut off by a shutdown is retried instead of marked dead** (Fixes #436). `drainJobChildForShutdown` (`lib/background-jobs/host/processor-host.ts`) now calls `abandonInFlightJobs` after the child closes, as Stop Queue and a crashed child already did. A child killed for outliving the drain gets 400 ms to close so a result it sent just before is still applied. The start-up orphan reset no longer finds these rows `PROCESSING` and marks them `DEAD`.
