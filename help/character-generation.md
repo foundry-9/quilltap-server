@@ -6,7 +6,7 @@ url: /settings?section=character-generation
 
 > **[Open this page in Quilltap](/settings?section=character-generation)**
 
-Two features build or revise a character by asking a model (an AI language model, also called an LLM) many separate questions: **Refine from Memories & Instructions** and **Summon From Lore**. Most of those questions do not depend on each other, so Quilltap can send several at the same time and finish sooner. This setting controls how many are sent at once.
+Three features build or revise a character by asking a model (an AI language model, also called an LLM) many separate questions: the **AI Wizard**, **Refine from Memories & Instructions** and **Summon From Lore**. Most of those questions do not depend on each other, so Quilltap can send several at the same time and finish sooner. This setting controls how many are sent at once.
 
 ## Where to find the setting
 
@@ -24,6 +24,8 @@ The number is a ceiling, not a target. If a run has only three calls left to mak
 
 ## Which calls run at the same time
 
+**AI Wizard.** If you ticked **Name**, the name is written first, by itself, because the other fields use it. Reading an uploaded image or document also happens first. After that, the fields you ticked run side by side. **Physical Description** is six calls, one for each length of description, and each counts toward the limit separately. See [Creating Characters](character-creation.md).
+
 **Refine from Memories & Instructions.** The analysis always runs first, by itself, because every later step uses its result. After that, the suggestion passes run side by side: the general fields, each existing scenario, each existing system prompt, the physical description, the wardrobe, aliases, and new system prompts. See [Refine from Memories & Instructions](character-optimizer.md).
 
 **Summon From Lore.** The source analysis (for long sources) and **Character Basics** always run first, one after the other, because the later parts need the character's name. After that, the remaining parts run side by side: the first message, system prompts, physical descriptions, wardrobe, pronouns and aliases, memories, and the example chat. Putting the character together and checking it always happens last. See [AI Character Import](ai-character-import.md).
@@ -40,7 +42,7 @@ If you use a local model for these features, leave the setting at the default or
 
 ## If something goes wrong
 
-**Parts of a run fail with rate-limit or "too many requests" errors.** Your provider limits how many requests you can send at once or per minute. Lower the number and run again. In **Summon From Lore** you can regenerate only the parts that failed.
+**Parts of a run fail with rate-limit or "too many requests" errors.** Your provider limits how many requests you can send at once or per minute. Lower the number and run again. In **Summon From Lore** you can regenerate only the parts that failed, and in the **AI Wizard** you can run again with only the failed fields ticked.
 
 **Raising the number made no difference.** The model is probably local and answering one request at a time, or the run had few calls to make. A character with no scenarios and one system prompt has only a handful of passes.
 
@@ -54,6 +56,7 @@ Characters with help tools enabled can navigate directly to this setting:
 
 ## Related Pages
 
+- [Creating Characters](character-creation.md) — Draft a character's fields with the AI Wizard
 - [Refine from Memories & Instructions](character-optimizer.md) — Revise a character from memories and your instructions
 - [AI Character Import](ai-character-import.md) — Create a character from source text with Summon From Lore
 - [Connection Profiles](connection-profiles.md) — The provider and model each run uses

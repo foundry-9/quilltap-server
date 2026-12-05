@@ -13,8 +13,8 @@ const MAX_CALLS = PARALLEL_CALLS.maxValue ?? undefined
 /**
  * The instance-wide cap on how many model calls the character generators make
  * at once (`instance_settings['characterGeneration']`). Read at the start of
- * each Refine from Memories and Instructions run and each Summon From Lore
- * run. Global only — there is no per-character or per-profile control.
+ * each AI Wizard run, each Refine from Memories and Instructions run and each
+ * Summon From Lore run. Global only — there is no per-character or per-profile control.
  */
 export function CharacterGenerationSettings() {
   return (
@@ -32,9 +32,10 @@ export function CharacterGenerationSettings() {
       loadingText={<>Loading character-generation settings&hellip;</>}
       intro={
         <>
-          When Aurora refines a character from memories and instructions, or summons one from
-          lore, the work is a long queue of separate errands to the model — one for each scenario,
-          each system prompt, the wardrobe, and so forth. None of them waits upon another&rsquo;s
+          When Aurora sets the AI Wizard to drafting a character, refines one from memories and
+          instructions, or summons one from lore, the work is a long queue of separate errands to
+          the model — one for each field, each scenario, each system prompt, the wardrobe, and so
+          forth. None of them waits upon another&rsquo;s
           answer, so several may be dispatched at once and the whole affair concluded a good deal
           sooner. This dial sets how many are abroad at any one moment.
         </>
