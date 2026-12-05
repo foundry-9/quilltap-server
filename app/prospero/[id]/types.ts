@@ -92,6 +92,7 @@ export interface Project {
   defaultAlertCharactersOfLanternImages?: boolean | null
   answerConfirmationOverride?: 'ON' | 'OFF' | null
   brahmaConnectionProfileId?: string | null
+  webSearchProviderName?: string | null
   color?: string | null
   icon?: string | null
   characterRoster: ProjectCharacter[]

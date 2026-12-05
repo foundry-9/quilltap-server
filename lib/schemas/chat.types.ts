@@ -1198,6 +1198,14 @@ export const ChatMetadataSchema = z.object({
    */
   answerConfirmationOverride: z.enum(['ON', 'OFF']).nullable().optional(),
 
+  /**
+   * Search provider (`metadata.providerName`, e.g. `SERPER`) the `search_web`
+   * tool runs on in this chat. NULL = inherit the project's choice, then the
+   * global one, then automatic. A provider that cannot run, or whose search
+   * fails, falls through. Resolved only by `resolveSearchProvider`.
+   */
+  webSearchProviderName: z.string().trim().min(1).max(100).nullable().optional(),
+
   /** Scene state tracker: structured summary of current scene (location, character actions, appearance, clothing) */
   sceneState: JsonSchema.nullable().optional(),
 
@@ -1636,6 +1644,14 @@ export const ChatMetadataBaseSchema = z.object({
    * `isAnswerConfirmationActive`.
    */
   answerConfirmationOverride: z.enum(['ON', 'OFF']).nullable().optional(),
+
+  /**
+   * Search provider (`metadata.providerName`, e.g. `SERPER`) the `search_web`
+   * tool runs on in this chat. NULL = inherit the project's choice, then the
+   * global one, then automatic. A provider that cannot run, or whose search
+   * fails, falls through. Resolved only by `resolveSearchProvider`.
+   */
+  webSearchProviderName: z.string().trim().min(1).max(100).nullable().optional(),
 
   /** Scene state tracker: structured summary of current scene (location, character actions, appearance, clothing) */
   sceneState: JsonSchema.nullable().optional(),

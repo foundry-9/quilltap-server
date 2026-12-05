@@ -75,6 +75,7 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
     handleSaveDefaultImageProfile,
     handleSaveDefaultRoleplayTemplate,
     handleSaveBrahmaConnectionProfile,
+    handleSaveWebSearchProvider,
     handleSaveBackgroundDisplayMode,
     handleSaveAlertCharactersOfLanternImages,
     handleAddCharacter,
@@ -227,6 +228,7 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
           onAnswerConfirmationOverrideChange={handleSaveAnswerConfirmationOverride}
           onDefaultRoleplayTemplateChange={handleSaveDefaultRoleplayTemplate}
           onBrahmaConnectionProfileChange={handleSaveBrahmaConnectionProfile}
+          onWebSearchProviderChange={handleSaveWebSearchProvider}
           expanded={cardState.modelBehavior}
           onToggle={() => toggleCard('modelBehavior')}
         />

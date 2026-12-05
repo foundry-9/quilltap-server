@@ -629,6 +629,28 @@ Update the cap. Merges with the current value and validates (integer, 1–16); a
 }
 ```
 
+#### `GET /api/v1/settings/web-search`
+
+Read the instance-wide choice of search provider for the `search_web` tool (`instance_settings['webSearch']`). `providerName` is a search plugin's `metadata.providerName` (`"SERPER"`, `"BRAVE"`) or `null` for automatic. A project's and a chat's `webSearchProviderName` win over it, the narrower first; `resolveSearchProvider` tries the chat's, the project's, this one, then every other provider that can run, passing over any without a key and falling through when a search fails (#433).
+
+Both this and the `PUT` answer also carry `providers`: every registered search provider in registration order, with `ready` true when it needs no API key or has an active one. Read-only and never stored; the three pickers offer the ready ones.
+
+**Response:**
+
+```json
+{
+  "providerName": "SERPER",
+  "providers": [
+    { "providerName": "BRAVE", "displayName": "Brave Web Search", "requiresApiKey": true, "ready": true },
+    { "providerName": "SERPER", "displayName": "Serper Web Search", "requiresApiKey": true, "ready": true }
+  ]
+}
+```
+
+#### `PUT /api/v1/settings/web-search`
+
+Set the choice. Body `{ "providerName": "BRAVE" }`, or `null` for automatic; validated by `WebSearchSettingsSchema` (a non-empty string of at most 100 characters). A name that is not installed or has no key is stored as given and passed over when a search runs.
+
 #### `GET /api/v1/settings/brahma-console`
 
 Read the instance-wide Brahma Console settings (`instance_settings['brahmaConsole']`, not a `chat_settings`
@@ -2851,7 +2873,7 @@ Get a chat with full message history. The read writes nothing: the housekeeping 
 
 Update chat metadata. `conciergeState` (`'moderated' | 'unmoderated' | 'locked'`) changes the chat's Concierge posture through `applyConciergeFlip`, which writes the state and provenance and posts the Concierge's announcement; it is a no-op when nothing would change, and silently re-attributes an Unmoderated chat to the operator when the operator confirms the Concierge's switch. The retired four-state values are a `400`.
 
-The body is `{ chat?, updateParticipant?, addParticipant?, removeParticipantId?, roleplayTemplateId?, imageProfileId?, conciergeState?, turnMode? }`, validated by the strict `chatUpdateRequestSchema`: any other top-level key is a `400`. Chat fields (`title`, `alertCharactersOfLanternImages`, `timelineMode`, the layout fields, …) go under `chat`; sent at the top level they used to be stripped silently (#176). The top-level `roleplayTemplateId` and `imageProfileId` check that the row exists (`404` otherwise). Client code writes through `patchChat` / `putChatUpdate` (`lib/chat/patch-chat.ts`), or `usePatchChat` in a component.
+The body is `{ chat?, updateParticipant?, addParticipant?, removeParticipantId?, roleplayTemplateId?, imageProfileId?, conciergeState?, turnMode? }`, validated by the strict `chatUpdateRequestSchema`: any other top-level key is a `400`. Chat fields (`title`, `alertCharactersOfLanternImages`, `timelineMode`, `webSearchProviderName` — the chat's `search_web` provider, a search plugin's `providerName`, `null` to inherit — the layout fields, …) go under `chat`; sent at the top level they used to be stripped silently (#176). The top-level `roleplayTemplateId` and `imageProfileId` check that the row exists (`404` otherwise). Client code writes through `patchChat` / `putChatUpdate` (`lib/chat/patch-chat.ts`), or `usePatchChat` in a component.
 
 #### `DELETE /api/v1/chats/[id]`
 
@@ -7868,7 +7890,8 @@ Update project properties.
 Every field is optional. Also accepted (all nullable): `characterRoster` (array of ids), `defaultAgentModeEnabled`,
 `defaultAvatarGenerationEnabled`, `defaultImageProfileId`, `defaultRoleplayTemplateId`,
 `defaultAlertCharactersOfLanternImages`, `answerConfirmationOverride` (`"ON"` / `"OFF"`),
-`brahmaConnectionProfileId` (the engine for `@Brahma` in this project's chats), and `backgroundDisplayMode`
+`brahmaConnectionProfileId` (the engine for `@Brahma` in this project's chats), `webSearchProviderName` (the
+`search_web` provider for this project's chats, a search plugin's `providerName`), and `backgroundDisplayMode`
 (`"latest_chat"` / `"theme"`, not nullable). Schema: `app/api/v1/projects/[id]/schemas.ts`.
 
 Returns the same enriched project as `GET` (roster entries are objects, not ids).

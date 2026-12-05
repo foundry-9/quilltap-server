@@ -58,7 +58,7 @@ A greyed-out tool needs one of these:
 | Tool | What it needs |
 |---|---|
 | Generate Image | An image generation profile on the character or the chat. |
-| Search Web | **Allow web search tool** on the connection profile, plus a search provider key in Settings, **Connections**, **API Keys**. |
+| Search Web | **Allow web search tool** on the connection profile, plus a search provider key in Settings, **Connections**, **Providers**. Which provider runs the search is set on the **Web Search Provider** card, the project and the chat; see [Web Search Provider](web-search-provider.md). |
 | Project Info | The chat must belong to a project. |
 | Document Editing tools | The chat's project must have a linked document store. Without a project, the tools are unavailable. |
 | Whisper | More than one active character in the chat. |

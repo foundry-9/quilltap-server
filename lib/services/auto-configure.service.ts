@@ -555,11 +555,11 @@ export async function autoConfigureProfile(
 
     if (specsSearch) {
       specsFormatted = specsSearch.success && specsSearch.results
-        ? formatWebSearchResults(specsSearch.results)
+        ? formatWebSearchResults(specsSearch.results, specsSearch.providerName)
         : 'No search results found for model specifications.'
     }
     settingsFormatted = settingsSearch.success && settingsSearch.results
-      ? formatWebSearchResults(settingsSearch.results)
+      ? formatWebSearchResults(settingsSearch.results, settingsSearch.providerName)
       : 'No search results found for recommended settings.'
   } else {
     logger.info('[Auto-Configure] Web search not configured; using catalog facts and model knowledge only', {

@@ -545,15 +545,19 @@ export async function executeToolCallWithContext(
     // Handle web search
     if (toolCall.name === 'search_web') {
       // Execute web search tool
+      // The chat and project take part in choosing the search provider
+      // (resolveSearchProvider); a surface with neither uses the global choice.
       const webSearchContext: WebSearchToolContext = {
         userId,
+        chatId,
+        projectId: context.projectId ?? null,
       };
 
       const result = await executeWebSearchTool(toolCall.arguments, webSearchContext);
 
-      // Format results for LLM consumption
+      // Format results for LLM consumption, with the formatter of the provider that ran
       const formattedResult = result.success && result.results
-        ? formatWebSearchResults(result.results)
+        ? formatWebSearchResults(result.results, result.providerName)
         : result.error || 'No search results found';
 
       return {

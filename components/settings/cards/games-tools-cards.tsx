@@ -15,6 +15,7 @@ import { WithChatSettings } from './with-chat-settings'
 
 export { GeneralStateSettings as GeneralStateCard } from '@/components/settings/chat-settings/GeneralStateSettings'
 export { BrahmaConsoleSettings as BrahmaConsoleCard } from '@/components/settings/chat-settings/BrahmaConsoleSettings'
+export { WebSearchSettings as WebSearchCard } from '@/components/settings/chat-settings/WebSearchSettings'
 export { AutonomousRoomsCard as AutonomousRoomSchedulesCard } from '@/components/tools/autonomous-rooms-card'
 
 export function AutomationCard() {

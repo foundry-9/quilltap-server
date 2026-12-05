@@ -758,6 +758,10 @@
           "enum": ["ON", "OFF", null],
           "description": "Per-chat answer-confirmation override. NULL = inherit (project override, then the global setting); 'ON'/'OFF' = force the Salon consistency check on/off for this chat."
         },
+        "webSearchProviderName": {
+          "type": ["string", "null"],
+          "description": "Search provider (its providerName, e.g. SERPER or BRAVE) the search_web tool runs on in this chat. NULL = inherit the project's choice, then the instance-wide one, then automatic. A provider that cannot run on the receiving instance falls through."
+        },
 
         "chatType": {
           "enum": ["salon", "help", "autonomous", "brahma", "calliope"],
@@ -1812,6 +1816,7 @@
         "defaultImageProfileId": { "type": ["string", "null"] },
         "defaultRoleplayTemplateId": { "type": ["string", "null"] },
         "brahmaConnectionProfileId": { "type": ["string", "null"], "description": "Connection profile the inline Brahma (@Brahma: / @Brahma? in this project's Salon chats) answers with. NULL = inherit the global Brahma Console setting, then the default profile. Remapped through the connection-profile id map on import; a stale id falls through." },
+        "webSearchProviderName": { "type": ["string", "null"], "description": "Search provider (its providerName, e.g. SERPER or BRAVE) the search_web tool runs on in this project's chats. NULL = inherit the instance-wide choice, then automatic. A chat's own choice wins over this; a provider that cannot run falls through." },
         "defaultAlertCharactersOfLanternImages": { "type": ["boolean", "null"] },
         "state": { "type": "object" },
         "storyBackgroundsEnabled": { "type": ["boolean", "null"] },

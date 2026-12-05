@@ -419,6 +419,7 @@ import { dropChatSettingsSidebarWidthMigration } from './drop-chat-settings-side
 import { addAutonomousRunSpendMigration } from './add-autonomous-run-spend-v1';
 // Chat settings: the timezone column the instance default time zone never had
 import { addChatSettingsTimezoneMigration } from './add-chat-settings-timezone-v1';
+import { addChatWebSearchProviderMigration } from './add-chat-web-search-provider-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -1058,6 +1059,7 @@ export const migrations: Migration[] = [
   addChatDisguiseTimelineCharacterIndexMigration,
   // Avatar configuration cache: re-key every roll on its prompt alone
   rekeyAvatarRollsPromptOnlyMigration,
+  addChatWebSearchProviderMigration,
 ];
 
 export {
@@ -1551,5 +1553,6 @@ export {
   addHeldMailTableMigration,
   addChatDisguiseTimelineCharacterIndexMigration,
   rekeyAvatarRollsPromptOnlyMigration,
+  addChatWebSearchProviderMigration,
 };
 

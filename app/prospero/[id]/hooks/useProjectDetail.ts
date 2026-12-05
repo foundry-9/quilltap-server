@@ -46,6 +46,7 @@ interface UseProjectDetailReturn {
   handleSaveAvatarGeneration: (enabled: boolean | null) => Promise<void>
   handleSaveDefaultImageProfile: (profileId: string | null) => Promise<void>
   handleSaveBrahmaConnectionProfile: (profileId: string | null) => Promise<void>
+  handleSaveWebSearchProvider: (providerName: string | null) => Promise<void>
   handleSaveDefaultRoleplayTemplate: (templateId: string | null) => Promise<void>
   handleSaveBackgroundDisplayMode: (mode: BackgroundDisplayMode) => Promise<void>
   handleSaveAlertCharactersOfLanternImages: (enabled: boolean | null) => Promise<void>
@@ -171,6 +172,14 @@ export function useProjectDetail(projectId: string): UseProjectDetailReturn {
     )
   }, [save])
 
+  const handleSaveWebSearchProvider = useCallback(async (providerName: string | null) => {
+    await save(
+      { webSearchProviderName: providerName },
+      providerName ? 'Web search provider set for project' : 'Web search provider set to inherit from global',
+      'Failed to update the web search provider',
+    )
+  }, [save])
+
   const handleSaveAvatarGeneration = useCallback(async (enabled: boolean | null) => {
     await save(
       { defaultAvatarGenerationEnabled: enabled },
@@ -265,6 +274,7 @@ export function useProjectDetail(projectId: string): UseProjectDetailReturn {
     handleSaveAvatarGeneration,
     handleSaveDefaultImageProfile,
     handleSaveBrahmaConnectionProfile,
+    handleSaveWebSearchProvider,
     handleSaveDefaultRoleplayTemplate,
     handleSaveBackgroundDisplayMode,
     handleSaveAlertCharactersOfLanternImages,

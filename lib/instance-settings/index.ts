@@ -44,6 +44,8 @@ import {
   type MemoryMaintenanceSettings,
   TabooSettingsSchema,
   type TabooSettings,
+  WebSearchSettingsSchema,
+  type WebSearchSettings,
 } from '@/lib/schemas/settings.types';
 
 const KEY_MAX_CONCURRENT_JOBS = 'maxConcurrentJobs';
@@ -62,6 +64,7 @@ const KEY_CALLIOPE = 'calliope';
 const KEY_TABOO = 'taboo';
 const KEY_CHARACTER_GENERATION = 'characterGeneration';
 const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
+const KEY_WEB_SEARCH = 'webSearch';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
@@ -115,6 +118,7 @@ const DEFAULT_CHARACTER_GENERATION_SETTINGS: CharacterGenerationSettings =
   CharacterGenerationSettingsSchema.parse({});
 const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS: ChatParallelCallsSettings =
   ChatParallelCallsSettingsSchema.parse({});
+const DEFAULT_WEB_SEARCH_SETTINGS: WebSearchSettings = { providerName: null };
 const DEFAULT_TABOO_SETTINGS: TabooSettings = {
   phrases: [],
 };
@@ -361,6 +365,21 @@ export async function setChatParallelCallsSettings(
 }
 
 /**
+ * Read the instance-wide web search settings: which search provider the
+ * `search_web` tool runs on when neither the chat nor its project names one.
+ * `providerName: null` (the default) is automatic. Read by
+ * `resolveSearchProvider` only.
+ */
+export async function getWebSearchSettings(): Promise<WebSearchSettings> {
+  return readJsonSetting(KEY_WEB_SEARCH, WebSearchSettingsSchema, DEFAULT_WEB_SEARCH_SETTINGS);
+}
+
+/** Persist the web search settings; returns exactly what was stored. */
+export async function setWebSearchSettings(value: WebSearchSettings): Promise<WebSearchSettings> {
+  return writeJsonSetting(KEY_WEB_SEARCH, WebSearchSettingsSchema, value);
+}
+
+/**
  * Read the per-instance Brahma Console settings (the agent-turn budget that
  * caps how many tool-use rounds a Console query may take before it is forced to
  * answer). Returns the documented default (10 turns) when the setting hasn't
@@ -560,6 +579,7 @@ export {
   MemoryMaintenanceSettingsSchema,
   MemoryRecallSettingsSchema,
   TabooSettingsSchema,
+  WebSearchSettingsSchema,
 };
 export type {
   BrahmaConsoleSettings,
@@ -573,4 +593,5 @@ export type {
   MemoryMaintenanceSettings,
   MemoryRecallSettings,
   TabooSettings,
+  WebSearchSettings,
 };
