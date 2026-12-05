@@ -9,7 +9,7 @@
  */
 
 import { refreshDisguise, putOnDisguise, changeDisguise, takeOffDisguise, WearRefusal } from '@/lib/disguises/wear'
-import { applyDisguiseSelections } from '@/lib/disguises/arrival'
+import { applyDisguiseSelections, followUpDisguisedArrivals } from '@/lib/disguises/arrival'
 import { buildDisguiseLedger, disguiseLedgerRow, knownToOf, nextEntryIndex } from '@/lib/disguises/ledger'
 import { snapshotDisguise } from '@/lib/disguises/snapshot'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -351,6 +351,39 @@ describe('an arrival goes through the same resolver', () => {
     })
     expect(result.recorded.has('p-b')).toBe(false)
     expect(result.ledger.currentWearing('p-ai')?.snapshot.name).toBe('The Stranger')
+  })
+  it('follows each arriving wearer up: the private note, the company\'s memories, then held mail', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    const repos = getRepositories()
+    const result = await applyDisguiseSelections(repos, chat, [
+      arriving('p-ai', 'Disguises/The Stranger.md'),
+    ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
+    await followUpDisguisedArrivals(repos, chat, result.recorded)
+
+    expect(postDisguiseNote).toHaveBeenCalledWith(CHAT, undefined, ['p-ai'])
+    expect(admitRevealMemories).toHaveBeenCalledWith(repos, expect.objectContaining({
+      wearerId: 'c-ai',
+      wearerName: 'Agatha',
+      disguiseName: 'The Stranger',
+      metAt: '1970-01-01T00:00:00.000Z',
+      learners: [
+        { participantId: 'p-b', characterId: 'c-b', controlledBy: 'llm' },
+        { participantId: 'p-op', characterId: 'c-op', controlledBy: 'user' },
+      ],
+    }))
+    expect(releaseHeldMail).toHaveBeenCalledWith(STRANGER, expect.objectContaining({ id: 'c-ai' }))
+  })
+
+  it('admits no memories when the company is not told', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    const repos = getRepositories()
+    const quiet = { ...arriving('p-ai', 'Disguises/The Stranger.md'), selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } } as never }
+    const result = await applyDisguiseSelections(repos, chat, [quiet], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
+    await followUpDisguisedArrivals(repos, chat, result.recorded)
+
+    expect(postDisguiseNote).toHaveBeenCalledTimes(1)
+    expect(admitRevealMemories).not.toHaveBeenCalled()
+    expect(releaseHeldMail).toHaveBeenCalledTimes(1)
   })
 })
 

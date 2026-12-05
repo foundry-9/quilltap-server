@@ -178,6 +178,29 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
 }
+async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
+  const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
+  try {
+    return await open(controller.signal);
+  } finally {
+    clearTimeout(firstByteTimer);
+  }
+}
+function resolveProfileTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const value = params.profileParameters?.request_timeout_seconds;
+  const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n * 1e3 : defaultMs;
+}
+function assertFiniteEmbedding(embedding, providerName) {
+  if (!Array.isArray(embedding) || embedding.length === 0) {
+    throw new Error(`No embedding returned from ${providerName}`);
+  }
+  for (let i = 0; i < embedding.length; i++) {
+    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
+      throw new Error(`${providerName} returned a non-finite (NaN/Inf) embedding`);
+    }
+  }
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -236,7 +259,7 @@ var NUMERIC_PARAMS = /* @__PURE__ */ new Set([
   "id_slot"
 ]);
 var LLAMA_CPP_REASONING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"];
-var DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
+var DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1e3;
 function toFiniteNumber(value) {
   const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
   return Number.isFinite(n) ? n : void 0;
@@ -244,10 +267,6 @@ function toFiniteNumber(value) {
 function isThinkingEnabled(params) {
   const value = params.profileParameters?.enable_thinking;
   return value === true || value === "true";
-}
-function resolveProfileTimeoutMs(params) {
-  const n = toFiniteNumber(params.profileParameters?.request_timeout_seconds);
-  return n !== void 0 && n > 0 ? n * 1e3 : DEFAULT_REQUEST_TIMEOUT_SECONDS * 1e3;
 }
 function normalizeParam(key, value) {
   if (key === "chat_template_kwargs") {
@@ -600,21 +619,11 @@ var LlamaCppProvider = class {
     });
     try {
       const controller = new AbortController();
-      const firstByteTimer = setTimeout(
-        () => controller.abort(),
-        resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params))
+      const response = await openWithFirstByteTimeout(
+        resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params)),
+        (signal) => llamaCppRequest(this.baseUrl, "/v1/chat/completions", { method: "POST", apiKey, body, signal }),
+        controller
       );
-      let response;
-      try {
-        response = await llamaCppRequest(this.baseUrl, "/v1/chat/completions", {
-          method: "POST",
-          apiKey,
-          body,
-          signal: controller.signal
-        });
-      } finally {
-        clearTimeout(firstByteTimer);
-      }
       const reader = response.body?.getReader();
       if (!reader) {
         throw new Error("llama.cpp API error: the server sent no response body");
@@ -843,16 +852,6 @@ function parseInputTooLarge(message) {
   const limit = Number(match[2]);
   return tokens > 0 && limit > 0 ? { tokens, limit } : null;
 }
-function assertFiniteEmbedding(embedding) {
-  if (!Array.isArray(embedding) || embedding.length === 0) {
-    throw new Error("No embedding returned from llama.cpp");
-  }
-  for (let i = 0; i < embedding.length; i++) {
-    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
-      throw new Error("llama.cpp returned a non-finite (NaN/Inf) embedding");
-    }
-  }
-}
 var LlamaCppEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
@@ -923,7 +922,7 @@ var LlamaCppEmbeddingProvider = class {
       }
       const data = await response.json();
       const embedding = Array.isArray(data.data) ? data.data[0]?.embedding : void 0;
-      assertFiniteEmbedding(embedding);
+      assertFiniteEmbedding(embedding, "llama.cpp");
       const promptTokens = typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : void 0;
       logger4.debug("llama.cpp embedding generated", {
         context: "LlamaCppEmbeddingProvider.generateEmbedding",

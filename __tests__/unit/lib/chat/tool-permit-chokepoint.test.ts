@@ -40,6 +40,7 @@ const PASS_THROUGH = new Set([
   'lib/services/chat-message/native-tool-loop.service.ts',
   'lib/services/chat-message/text-tool-loop.service.ts',
   'lib/services/agent-loop/one-shot-loop.ts',
+  'lib/services/agent-loop/tool-loop-core.ts',
 ])
 
 function walk(dir: string, out: string[]): void {
@@ -89,6 +90,7 @@ describe('tool permit chokepoint', () => {
       const runsTools =
         /\bprocessToolCalls\(/.test(body) ||
         /\brunOneShotToolLoop\(/.test(body) ||
+        /\brunToolLoopCore\(/.test(body) ||
         /\bexecuteToolCallWithContext\(/.test(body) ||
         /\bbuildTurnToolContext\(/.test(body)
       const buildsContext = /:\s*ToolExecutionContext\s*=\s*\{/.test(body) || /\bcreateToolContext\(/.test(body)

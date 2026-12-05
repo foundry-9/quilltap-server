@@ -27,6 +27,9 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import path from 'path';
 import { createHash } from 'crypto';
 
+// The real binding, by absolute path: a bare `require` of either driver name
+// is mapped to the in-memory fake in `__mocks__/better-sqlite3.ts`, which
+// stores nothing. The CLI package's copy is preferred where it is installed.
 function loadDriver(): any {
   try {
     return require(path.join(
@@ -34,11 +37,7 @@ function loadDriver(): any {
       'packages', 'quilltap', 'node_modules', 'better-sqlite3-multiple-ciphers'
     ));
   } catch {
-    try {
-      return require('better-sqlite3-multiple-ciphers');
-    } catch {
-      return require(path.join(__dirname, '..', '..', '..', '..', '..', 'node_modules', 'better-sqlite3'));
-    }
+    return require(path.join(__dirname, '..', '..', '..', '..', '..', 'node_modules', 'better-sqlite3'));
   }
 }
 const Database = loadDriver();

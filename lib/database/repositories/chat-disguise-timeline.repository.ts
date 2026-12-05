@@ -22,7 +22,6 @@
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
 import { runAtomicallyOnMainDb } from './main-db';
-import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
   CHAT_DISGUISE_TIMELINE_COLUMNS,
@@ -31,6 +30,7 @@ import {
 } from '../backends/sqlite/chat-disguise-timeline-ddl';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { upsertLedgerRows } from './ledger-upsert';
+import { keepValidRows, ledgerLog, readEveryLedgerRow } from './ledger-rows';
 import {
   ChatDisguiseTimelineRowSchema,
   type ChatDisguiseTimelineRow,
@@ -38,11 +38,7 @@ import {
 } from '@/lib/schemas/chat-disguise-timeline.types';
 import { StoredDisguiseSnapshotSchema } from '@/lib/schemas/disguise.types';
 
-/** Module-tagged logging (a plain wrapper, so a test's logger mock needs no `child`). */
-const log = {
-  debug: (message: string, meta: Record<string, unknown> = {}) => logger.debug(message, { module: 'disguise-timeline', ...meta }),
-  warn: (message: string, meta: Record<string, unknown> = {}) => logger.warn(message, { module: 'disguise-timeline', ...meta }),
-};
+const log = ledgerLog('disguise-timeline');
 
 type RawRow = Record<(typeof CHAT_DISGUISE_TIMELINE_COLUMNS)[number], unknown>;
 
@@ -177,7 +173,7 @@ export class ChatDisguiseTimelineRepository {
       `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? ${ORDER}`,
       [chatId],
     );
-    return rows.map(normalizeRow).filter((r): r is ChatDisguiseTimelineRow => r !== null);
+    return keepValidRows(rows, normalizeRow);
   }
 
   /** Every row that names a disguise (the post: who has worn it, and where). */
@@ -186,7 +182,7 @@ export class ChatDisguiseTimelineRepository {
       `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "disguiseId" = ? ORDER BY "effectiveAt" ASC, "createdAt" ASC`,
       [disguiseId],
     );
-    return rows.map(normalizeRow).filter((r): r is ChatDisguiseTimelineRow => r !== null);
+    return keepValidRows(rows, normalizeRow);
   }
 
   /** Every row in chats where these seats sit (the post: disguises a sender has met). */
@@ -198,7 +194,7 @@ export class ChatDisguiseTimelineRepository {
         ORDER BY "effectiveAt" ASC, "createdAt" ASC`,
       list.params,
     );
-    return rows.map(normalizeRow).filter((r): r is ChatDisguiseTimelineRow => r !== null);
+    return keepValidRows(rows, normalizeRow);
   }
 
   /** The disguises a character has worn anywhere (the avatar rolls leave their pictures out). */
@@ -215,10 +211,6 @@ export class ChatDisguiseTimelineRepository {
     const raw = await rawQuery<RawRow[]>(
       `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" ORDER BY "chatId", "participantId", "entryIndex" ASC`,
     );
-    const rows = raw.map(normalizeRow).filter((r): r is ChatDisguiseTimelineRow => r !== null);
-    log.debug('Read every disguise ledger row', { rows: rows.length, skipped: raw.length - rows.length });
-    // Backup: a row it cannot carry is named in the manifest, not dropped unsaid.
-    opts.onSkipped?.(raw.length - rows.length);
-    return rows;
+    return readEveryLedgerRow(raw, normalizeRow, log, 'Read every disguise ledger row', opts);
   }
 }

@@ -52390,6 +52390,14 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
 }
+async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
+  const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
+  try {
+    return await open(controller.signal);
+  } finally {
+    clearTimeout(firstByteTimer);
+  }
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -52734,22 +52742,15 @@ var OpenRouterProvider = class {
       hasImages: attachmentResults.sent.length > 0
     });
     try {
-      const controller = new AbortController();
-      const firstByteTimer = setTimeout(
-        () => controller.abort(),
-        resolveRequestTimeoutMs(params)
-      );
-      let response;
-      try {
-        response = await fetch(CHAT_COMPLETIONS_URL, {
+      const response = await openWithFirstByteTimeout(
+        resolveRequestTimeoutMs(params),
+        (signal) => fetch(CHAT_COMPLETIONS_URL, {
           method: "POST",
           headers: this.chatCompletionsHeaders(apiKey),
           body: JSON.stringify(body),
-          signal: controller.signal
-        });
-      } finally {
-        clearTimeout(firstByteTimer);
-      }
+          signal
+        })
+      );
       if (!response.ok) {
         const errorText = await response.text();
         logger.error("OpenRouter API error", {
