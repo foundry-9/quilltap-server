@@ -3,7 +3,12 @@
  * one run in progress and one queued behind it. A request made while a run is
  * in progress joins the queued run (which starts after the current one, so it
  * sees whatever the request was made for); a request made while a run is
- * already queued joins that one. N requests in a burst cost two runs, not N.
+ * already queued joins that one. N requests made at once cost two runs, not
+ * N. A steady stream of requests is another matter: each one that arrives
+ * after the queued run has started queues the next, so the passes run back
+ * to back for as long as the stream lasts — up to one per request. This
+ * bounds how many run at once, not how many run, so the pass itself must
+ * stay cheap (count in SQL; never build a row per record of the store).
  *
  * Only for a pass whose result depends on the state it reads when it starts
  * and not on who asked (a store-wide embedding sweep, a stats refresh). The

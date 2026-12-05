@@ -577,14 +577,19 @@ export async function removeMountFile(
  */
 export async function updateMountPointTotals(mountPointId: string): Promise<void> {
   const repos = getRepositories();
-  const files = await repos.docMountFiles.findByMountPointId(mountPointId);
-  const totalChunks = files.reduce((sum, f) => sum + (f.chunkCount || 0), 0);
-  const totalSize = files.reduce((sum, f) => sum + (f.fileSizeBytes || 0), 0);
+  // Counted in SQL: the folder watcher calls this after every change it sees,
+  // and building a row per file each time is the cost a burst of changes
+  // must not pay.
+  const totals = await repos.docMountFiles.countByMountPointId(mountPointId);
+  if (!totals) {
+    logger.debug('Store totals left as they were: the mount index could not be counted', { mountPointId });
+    return;
+  }
   await repos.docMountPoints.updateLastScanned(
     mountPointId,
-    files.length,
-    totalChunks,
-    totalSize
+    totals.files,
+    totals.linkChunks,
+    totals.bytes
   );
 }
 
