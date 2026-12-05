@@ -42,7 +42,7 @@ import {
   type InventoryRecordPatch,
 } from '@/lib/inventory/vault-writes';
 import { groupMountsFor, groupOriginMap, resolveOwnerStore } from '@/lib/mount-index/reach';
-import { cleanPatch, locationWriter } from '@/lib/mount-index/item-store';
+import { cleanPatch, locationWriter, type ItemWriteGuard } from '@/lib/mount-index/item-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import {
   INVENTORY_FOLDER,
@@ -70,7 +70,8 @@ export interface InventoryLocation extends ItemFolderLocation {
   readItems(includeArchived?: boolean): Promise<InventoryRecord[]>;
   /** One record from the folder (archived included), or null. */
   findItem(id: string): Promise<InventoryRecord | null>;
-  create(record: InventoryRecord): Promise<InventoryRecord>;
+  /** `guard` runs inside the folder's write chain against the current records; it throws to refuse. */
+  create(record: InventoryRecord, opts?: { guard?: ItemWriteGuard<InventoryRecord> }): Promise<InventoryRecord>;
   update(id: string, patch: Partial<InventoryRecord>, remove?: readonly string[]): Promise<InventoryRecord | null>;
   /** Patch several records with one read and one projection. */
   updateMany(patches: InventoryRecordPatch[], opts?: { requireAll?: boolean }): Promise<InventoryRecord[]>;
@@ -115,7 +116,7 @@ export function inventoryLocationForMount(
     async findItem(itemId) {
       return (await readMountInventory(mount)).find((record) => record.id === itemId) ?? null;
     },
-    create: (record) => write((target) => createInventoryInMount(target, record)),
+    create: (record, opts) => write((target) => createInventoryInMount(target, record, opts)),
     async update(itemId, patch, remove) {
       const [updated] = await updateMany([{ id: itemId, patch, remove }]);
       return updated ?? null;

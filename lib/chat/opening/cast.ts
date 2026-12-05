@@ -16,12 +16,10 @@
  * @module chat/opening/cast
  */
 
-import { applyDisguiseSelections } from '@/lib/disguises/arrival'
+import { applyDisguiseSelections, followUpDisguisedArrivals } from '@/lib/disguises/arrival'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { DisguiseLedger } from '@/lib/disguises/ledger'
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
-import { buildWearerNote, postDisguiseNote } from '@/lib/services/host-notifications/disguise-announcements'
-import { releaseHeldMail } from '@/lib/post-office/held-mail'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -303,8 +301,8 @@ export async function castChat(
 /**
  * Record each seat's chosen disguise (and, for a continuation, the travelling
  * seats' are copied by `applyChatContinuation`; an explicit choice here wins
- * for a seat that has one), tell each LLM wearer privately and release held
- * mail; then retitle the chat by the names the room knows. Never throws.
+ * for a seat that has one) and follow each wearer up
+ * (`followUpDisguisedArrivals`); then retitle the chat by the names the room knows. Never throws.
  */
 async function castDisguises(
   repos: RepositoryContainer,
@@ -326,22 +324,7 @@ async function castDisguises(
         .filter((s): s is { characterId: string; participant: NonNullable<typeof s.participant>; selection: typeof s.selection } => !!s.participant)
       const applied = await applyDisguiseSelections(repos, chat, seats, { source: 'chat-start' })
       ledger = applied.ledger
-      for (const [participantId, row] of applied.recorded) {
-        const participant = chat.participants.find((p) => p.id === participantId)
-        if (!participant?.characterId || !row.snapshot) continue
-        const character = await repos.characters.findByIdRaw(participant.characterId)
-        if (!character) continue
-        if (participant.controlledBy !== 'user') {
-          await postDisguiseNote(chat.id, buildWearerNote({
-            change: 'arrival',
-            wearerName: character.name,
-            disguiseName: row.snapshot.name,
-            announcement: 'arrival',
-            everyoneKnows: row.knownTo === 'everyone',
-          }), [participant.id])
-        }
-        await releaseHeldMail(row.snapshot.disguiseId, character)
-      }
+      await followUpDisguisedArrivals(repos, chat, applied.recorded)
       logger.debug('[Casting] Disguises recorded at casting', { chatId: chat.id, worn: applied.recorded.size, refused: applied.refused.size })
     } catch (error) {
       logger.warn('[Casting] Disguises could not be recorded; the seats arrive as themselves', {

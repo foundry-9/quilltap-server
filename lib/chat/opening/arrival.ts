@@ -34,11 +34,9 @@
 
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { DisguiseSelection, DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
-import { applyDisguiseSelections, sourceWearingFor } from '@/lib/disguises/arrival'
+import { applyDisguiseSelections, followUpDisguisedArrivals, sourceWearingFor } from '@/lib/disguises/arrival'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { DisguiseLedger } from '@/lib/disguises/ledger'
-import { buildWearerNote, postDisguiseNote } from '@/lib/services/host-notifications/disguise-announcements'
-import { releaseHeldMail } from '@/lib/post-office/held-mail'
 import { composeFittingFromRefs } from '@/lib/wardrobe/fitting'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -314,8 +312,8 @@ export async function seatArrivals(
 
 /**
  * Step 0: record each arriving seat's disguise (a join or a merge; a chat's
- * casting has already), tell each disguised LLM wearer privately, release
- * held mail, and answer the ledger in memory. Never throws.
+ * casting has already), follow each wearer up (`followUpDisguisedArrivals`),
+ * and answer the ledger in memory. Never throws.
  */
 async function arriveInDisguise(
   repos: RepositoryContainer,
@@ -349,21 +347,8 @@ async function arriveInDisguise(
       const name = arrivals.find((a) => a.participant?.id === participantId)?.character?.name ?? 'The newcomer'
       options.narrator?.log(`${name} arrives as themself: ${reason}`, 'warn')
     }
-    for (const [participantId, row] of applied.recorded) {
-      const participant = chat.participants.find((p) => p.id === participantId)
-      const character = arrivals.find((a) => a.participant?.id === participantId)?.character
-      if (!participant || !character || row.kind !== 'on' || !row.snapshot) continue
-      if (participant.controlledBy !== 'user') {
-        await postDisguiseNote(chat.id, buildWearerNote({
-          change: 'arrival',
-          wearerName: character.name,
-          disguiseName: row.snapshot.name,
-          announcement: 'arrival',
-          everyoneKnows: row.knownTo === 'everyone',
-        }), [participant.id])
-      }
-      await releaseHeldMail(row.snapshot.disguiseId, character)
-    }
+    await followUpDisguisedArrivals(repos, chat, applied.recorded, (participantId) =>
+      arrivals.find((a) => a.participant?.id === participantId)?.character)
   }
   return ledger
 }

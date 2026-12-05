@@ -14,24 +14,19 @@
  */
 
 import type { NextResponse } from 'next/server';
-import { badRequest, errorResponse } from '@/lib/api/responses';
+import { badRequest } from '@/lib/api/responses';
 import { InventoryRefusal } from '@/lib/inventory/errors';
 import { InventorySvgError } from '@/lib/inventory/svg';
 import { ForeignInventoryImageError } from '@/lib/inventory/item-images';
-import { itemErrorResponse, withItemErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
+import { itemErrorResponse, itemRefusalErrors, withItemErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
 
 /** The Inventory's own refusals, beside the folder and tombstone ones every kind shares. */
-export const INVENTORY_ITEM_ERRORS: ItemErrorKind = {
+export const INVENTORY_ITEM_ERRORS: ItemErrorKind = itemRefusalErrors({
   noun: 'inventory',
-  refusals: (error) => {
-    if (error instanceof InventoryRefusal) {
-      return errorResponse(error.message, error.status, { code: error.code, ...error.details });
-    }
-    if (error instanceof InventorySvgError) return badRequest(error.message, { code: 'INVALID_SVG' });
-    if (error instanceof ForeignInventoryImageError) return badRequest("imageFileId must name one of this object's own pictures");
-    return null;
-  },
-};
+  refusal: InventoryRefusal,
+  foreignImage: { error: ForeignInventoryImageError, message: "imageFileId must name one of this object's own pictures" },
+  extra: (error) => (error instanceof InventorySvgError ? badRequest(error.message, { code: 'INVALID_SVG' }) : null),
+});
 
 /** The response for an Inventory refusal, or rethrow anything else. */
 export function inventoryErrorResponse(error: unknown): NextResponse {

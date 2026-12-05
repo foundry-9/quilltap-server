@@ -4,34 +4,31 @@
  * `{ entryId, from: { scope, id }, to: { scope, id } }`. Pictures are carried; a move keeps the id. A live
  * entry of the same name at the destination refuses it (`NAME_TAKEN`, 409).
  *
- * The rules live in `transferAtlasEntry` (`lib/atlas/transfers.ts`).
+ * A binding of `createItemTransferRoute` (`lib/mount-index/item-transfer-route.ts`);
+ * the rules live in `transferAtlasEntry` (`lib/atlas/transfers.ts`).
  *
  * @module lib/atlas/routes/transfer
  */
 
-import type { NextRequest } from 'next/server';
-import type { RequestContext } from '@/lib/api/middleware';
-import { badRequest, notFound, successResponse } from '@/lib/api/responses';
-import { logger } from '@/lib/logger';
 import { atlasTransferSchema } from '@/lib/schemas/atlas.types';
+import { createItemTransferRoute } from '@/lib/mount-index/item-transfer-route';
 import { resolveAtlasLocation } from '@/lib/atlas/location';
 import { transferAtlasEntry } from '@/lib/atlas/transfers';
-import { withAtlasErrors } from '@/lib/atlas/routes/responses';
+import { ATLAS_ITEM_ERRORS } from '@/lib/atlas/routes/responses';
 
 /** `mode` comes from the action (`move-to-tier` / `copy-to-tier`). */
-export function handleAtlasTransfer(mode: 'move' | 'copy') {
-  return withAtlasErrors(async (req: NextRequest, { user, repos }: RequestContext) => {
-    const raw = (await req.json()) as Record<string, unknown>;
-    const body = atlasTransferSchema.parse({ ...raw, action: mode });
-    const source = await resolveAtlasLocation(body.from.scope, body.from.id, repos, user.id);
-    const record = source ? await source.findEntry(body.entryId) : null;
-    if (!source || !record) return notFound('Atlas entry');
-
-    const destination = await resolveAtlasLocation(body.to.scope, body.to.id, repos, user.id, { ensure: true });
-    if (!destination) return badRequest('Invalid destination');
-
-    const { entry } = await transferAtlasEntry(repos, { action: body.action, source, destination, record, userId: user.id });
-    logger.debug('[Atlas transfer] Done', { action: body.action, entryId: body.entryId, to: body.to.scope });
-    return successResponse({ entry });
-  });
-}
+export const handleAtlasTransfer = createItemTransferRoute({
+  schema: atlasTransferSchema,
+  idKey: 'entryId',
+  logTag: '[Atlas transfer]',
+  context: 'atlas',
+  notFoundLabel: 'Atlas entry',
+  resultKey: 'entry',
+  errors: ATLAS_ITEM_ERRORS,
+  resolveLocation: resolveAtlasLocation,
+  find: (location, id) => location.findEntry(id),
+  transfer: async (repos, params) => {
+    const { stored, entry } = await transferAtlasEntry(repos, params);
+    return { stored, landed: entry };
+  },
+});

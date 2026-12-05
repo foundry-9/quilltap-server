@@ -31,7 +31,6 @@
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
 import { runAtomicallyOnMainDb } from './main-db';
-import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
   CHAT_AVATAR_TIMELINE_COLUMNS,
@@ -39,6 +38,7 @@ import {
   CHAT_AVATAR_TIMELINE_TABLE,
 } from '../backends/sqlite/chat-avatar-timeline-ddl';
 import { upsertLedgerRows } from './ledger-upsert';
+import { ledgerLog } from './ledger-rows';
 import {
   AVATAR_TIMELINE_BASELINE_AT,
   AvatarTimelineSourceSchema,
@@ -46,7 +46,7 @@ import {
   type ChatAvatarTimelineRow,
 } from '@/lib/schemas/chat-avatar-timeline.types';
 
-const log = logger.child({ module: 'avatar-timeline' });
+const log = ledgerLog('avatar-timeline');
 
 interface RawRow {
   id: string;

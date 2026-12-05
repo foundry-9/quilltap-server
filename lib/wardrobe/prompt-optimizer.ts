@@ -22,6 +22,7 @@ import type { CheapLLMSelection } from '@/lib/llm/cheap-llm';
 import { parseLLMJsonObject } from '@/lib/llm/llm-json';
 import { logger } from '@/lib/logger';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
+import { mapLimited } from '@/lib/utils/map-limited';
 import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types';
 import {
   clampWardrobeImagePrompt,
@@ -213,41 +214,33 @@ export async function optimizeWardrobeImagePrompts(
 
   const recommendations: PromptRecommendation[][] = new Array(batches.length);
   const failedItemIds: string[] = [];
-  let next = 0;
-
-  const worker = async () => {
-    while (next < batches.length) {
-      const index = next++;
-      const batch = batches[index];
-      const result = await executeCheapLLMTask(
-        input.selection,
-        buildOptimizerMessages(batch),
-        input.userId,
-        (content) => parseOptimizerResponse(content, batch),
-        WARDROBE_PROMPT_OPTIMIZER_TASK,
-        undefined,
-        undefined,
-        undefined,
-        OPTIMIZER_MAX_TOKENS,
-        input.characterId,
-        { latency: 'interactive' },
-      );
-      if (result.success && result.result) {
-        recommendations[index] = result.result;
-      } else {
-        recommendations[index] = [];
-        failedItemIds.push(...batch.map((item) => item.id));
-        moduleLogger.warn('[PromptOptimizer] Batch failed', {
-          characterId: input.characterId,
-          batch: index,
-          size: batch.length,
-          error: result.error,
-        });
-      }
+  await mapLimited(batches, OPTIMIZER_CONCURRENCY, async (batch, index) => {
+    const result = await executeCheapLLMTask(
+      input.selection,
+      buildOptimizerMessages(batch),
+      input.userId,
+      (content) => parseOptimizerResponse(content, batch),
+      WARDROBE_PROMPT_OPTIMIZER_TASK,
+      undefined,
+      undefined,
+      undefined,
+      OPTIMIZER_MAX_TOKENS,
+      input.characterId,
+      { latency: 'interactive' },
+    );
+    if (result.success && result.result) {
+      recommendations[index] = result.result;
+    } else {
+      recommendations[index] = [];
+      failedItemIds.push(...batch.map((item) => item.id));
+      moduleLogger.warn('[PromptOptimizer] Batch failed', {
+        characterId: input.characterId,
+        batch: index,
+        size: batch.length,
+        error: result.error,
+      });
     }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(OPTIMIZER_CONCURRENCY, batches.length) }, worker));
+  });
 
   const flat = recommendations.flat();
   moduleLogger.info('[PromptOptimizer] Review complete', {

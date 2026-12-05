@@ -2,6 +2,16 @@
 
 All notable changes to @quilltap/plugin-utils will be documented in this file.
 
+## [3.1.0] - 2026-12-05
+
+### Added
+
+- `openWithFirstByteTimeout(budgetMs, open, controller?)`: bounds how long a `fetch`-based request may take to start answering, clearing the timer once `open` settles so a streamed body reads unbounded.
+- `resolveProfileTimeoutMs(params, defaultMs?)`: a connection profile's `request_timeout_seconds` option in milliseconds, falling back to `DEFAULT_REQUEST_TIMEOUT_MS`.
+- `assertFiniteEmbedding(embedding, providerName)`: refuses an embedding answer that is missing, empty or holds a NaN or an Infinity.
+
+These replace copies kept in the llama.cpp, Ollama and OpenRouter plugins. All three are exported from the package root and from `@quilltap/plugin-utils/providers`.
+
 ## [3.0.2] - 2026-12-03
 
 ### Changed

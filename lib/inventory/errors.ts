@@ -8,6 +8,8 @@
  * @module lib/inventory/errors
  */
 
+import { ItemRefusal } from '@/lib/mount-index/item-refusals';
+
 export type InventoryRefusalCode =
   | 'ARCHETYPE_IN_USE'
   | 'ARCHIVED_DEPENDENTS'
@@ -24,15 +26,15 @@ export type InventoryRefusalCode =
   | 'TITLE_SHADOW'
   | 'TITLE_CHECK_UNAVAILABLE';
 
-/** The base of every Inventory refusal. */
-export class InventoryRefusal extends Error {
+/** The base of every Inventory refusal: the item families' shared base (`lib/mount-index/item-refusals.ts`). */
+export class InventoryRefusal extends ItemRefusal<InventoryRefusalCode> {
   constructor(
-    readonly code: InventoryRefusalCode,
+    code: InventoryRefusalCode,
     message: string,
-    readonly status: 400 | 409 = 409,
-    readonly details: Record<string, unknown> = {},
+    status: 400 | 409 = 409,
+    details: Record<string, unknown> = {},
   ) {
-    super(message);
+    super(code, message, status, details);
     this.name = 'InventoryRefusal';
   }
 }

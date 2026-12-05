@@ -28,7 +28,6 @@
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
 import { runAtomicallyOnMainDb } from './main-db';
-import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 import {
@@ -37,6 +36,7 @@ import {
   CHAT_WARDROBE_HISTORY_TABLE,
 } from '../backends/sqlite/chat-wardrobe-history-ddl';
 import { upsertLedgerRows } from './ledger-upsert';
+import { ledgerLog } from './ledger-rows';
 import {
   WardrobeHistorySourceSchema,
   type ChatWardrobeHistoryRow,
@@ -50,7 +50,7 @@ import {
   type EquippedSlots,
 } from '@/lib/schemas/wardrobe.types';
 
-const log = logger.child({ module: 'wardrobe-history' });
+const log = ledgerLog('wardrobe-history');
 
 /** How this repository names itself to the main-database guard. */
 const MAIN_DB_CALLER = 'Wardrobe history';

@@ -190,7 +190,7 @@ The Commonplace Book (a character's long-term memory) records what each characte
 - **A character who is not in on it** remembers the disguise by its name, as they would remember any stranger. Those memories are never linked to the real character.
 - **A character who is in on it** remembers the disguise as the wearer in disguise, and memories about that seat belong to the real character.
 - **The wearer** forms their own memories as usual. When they wore a disguise during the conversation, their memory extraction is told which disguise they appeared as.
-- **Learning the truth** with **Before their very eyes**, or by being let in, saves one memory for each character who learns it. Earlier memories about the disguise are not changed.
+- **Learning the truth** with **Before their very eyes**, by being let in, or by being present when a character arrives in disguise with **The company knows who it is** ticked, saves one memory for each character who learns it. Earlier memories about the disguise are not changed.
 
 ## How do avatars and pictures work with disguises?
 

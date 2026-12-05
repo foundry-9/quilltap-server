@@ -17,7 +17,7 @@ import { profileParams } from '@/lib/llm/cheap-llm';
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
-import { logLLMCall } from '@/lib/services/llm-logging.service';
+import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { logger } from '@/lib/logger';
 import { sortBySalience } from '@/lib/memory/scoring';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
@@ -43,7 +43,7 @@ import { memoryIndex } from '@/lib/memory/index-store';
 import { isEmbeddingAvailable } from '@/lib/embedding/embedding-service';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
-import type { Character, CharacterScenario, CharacterSystemPrompt, Memory } from '@/lib/schemas/types';
+import type { Character, CharacterScenario, CharacterSystemPrompt, ConnectionProfile, Memory } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 
 // ============================================================================
@@ -737,23 +737,12 @@ Respond with a JSON array of suggestion objects (may be empty).`;
 
 type LLMProvider = Awaited<ReturnType<typeof createLLMProvider>>;
 
-/** What one optimizer call produced, with the figures the LLM log records. */
-interface OptimizerLLMResult {
-  content: string;
-  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
-  cacheUsage?: { cacheCreationInputTokens?: number; cacheReadInputTokens?: number };
-  rawProviderUsage?: Record<string, unknown> | null;
-}
-
-/**
- * The provider-shape `usage` object from a raw response, when it has one —
- * kept beside the normalized figures so the log shows what the provider
- * actually billed (cache writes and reads included).
- */
-function rawUsageOf(raw: unknown): Record<string, unknown> | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const usage = (raw as { usage?: unknown }).usage;
-  return usage && typeof usage === 'object' ? (usage as Record<string, unknown>) : null;
+/** Who an optimizer call is recorded against in the LLM log. */
+interface OptimizerCallLog {
+  userId: string;
+  profile: Pick<ConnectionProfile, 'id' | 'provider'>;
+  /** The pass's name in the logged request: `analysis` or the sub-step label. */
+  instructionLabel: string;
 }
 
 /**
@@ -766,6 +755,9 @@ function rawUsageOf(raw: unknown): Record<string, unknown> | null {
  * Anthropic plugin puts its breakpoint on the message before the final one,
  * and prefix-caching providers match it as a stable prefix. In one message,
  * the instruction at its end made every pass a cache miss.
+ *
+ * The call is recorded in the LLM log (bodies elided, answer capped) as soon
+ * as it returns, with the provider's raw usage beside the normalized figures.
  */
 async function callOptimizerLLM(
   provider: LLMProvider,
@@ -778,18 +770,18 @@ async function callOptimizerLLM(
     temperature: number;
     maxTokens: number;
   },
+  log: OptimizerCallLog,
   characterId?: string,
   profileParameters?: Record<string, unknown>
-): Promise<OptimizerLLMResult> {
+): Promise<string> {
   const messages = [
     { role: 'system' as const, content: SYSTEM_MESSAGE },
     { role: 'user' as const, content: `${characterContext}\n\n---\n\n${sourceContext}` },
     { role: 'user' as const, content: instruction },
   ];
 
-  const startTime = Date.now();
-
-  const response = await provider.sendMessage(
+  const { response, durationMs } = await sendLoggedLLMMessage(
+    provider,
     {
       model: modelName,
       messages,
@@ -798,10 +790,18 @@ async function callOptimizerLLM(
       cacheKey: buildCharacterCacheKey(characterId),
       profileParameters,
     },
-    apiKey
+    apiKey,
+    {
+      userId: log.userId,
+      type: 'CHARACTER_OPTIMIZER',
+      characterId,
+      connectionProfileId: log.profile.id,
+      provider: log.profile.provider,
+      messages: optimizerLogMessages(log.instructionLabel),
+      responseContentLimit: 500,
+      label: `character optimizer ${log.instructionLabel}`,
+    }
   );
-
-  const durationMs = Date.now() - startTime;
 
   if (!response?.content) {
     throw new Error('No response from model');
@@ -809,18 +809,14 @@ async function callOptimizerLLM(
 
   logger.debug('[CharacterOptimizer] LLM call complete', {
     characterId,
+    pass: log.instructionLabel,
     durationMs,
     promptTokens: response.usage?.promptTokens,
     cacheCreationInputTokens: response.cacheUsage?.cacheCreationInputTokens,
     cacheReadInputTokens: response.cacheUsage?.cacheReadInputTokens,
   });
 
-  return {
-    content: response.content.trim(),
-    usage: response.usage,
-    cacheUsage: response.cacheUsage,
-    rawProviderUsage: rawUsageOf(response.raw),
-  };
+  return response.content.trim();
 }
 
 /** The placeholder request the log records for an optimizer call (bodies omitted). */
@@ -1032,8 +1028,7 @@ export async function runCharacterOptimizer(
     );
 
     // Call LLM for analysis
-    const analysisStartedAt = Date.now();
-    const analysisResult = await callOptimizerLLM(
+    const analysisRaw = await callOptimizerLLM(
       provider,
       apiKey,
       profile.modelName,
@@ -1041,11 +1036,10 @@ export async function runCharacterOptimizer(
       sourceContext,
       getAnalysisPrompt(characterKind, sources),
       { temperature: 0.5, maxTokens: 8000 },
+      { userId, profile, instructionLabel: 'analysis' },
       characterId,
       profileParams(profile)
     );
-    const analysisDurationMs = Date.now() - analysisStartedAt;
-    const analysisRaw = analysisResult.content;
 
     let analysis: OptimizerAnalysis;
     try {
@@ -1059,33 +1053,6 @@ export async function runCharacterOptimizer(
       });
       throw parseError;
     }
-
-    // Log the LLM call
-    await logLLMCall({
-      userId,
-      type: 'CHARACTER_OPTIMIZER',
-      characterId,
-      provider: profile.provider,
-      modelName: profile.modelName,
-      connectionProfileId: profile.id,
-      request: {
-        messages: optimizerLogMessages('analysis'),
-        temperature: 0.5,
-        maxTokens: 8000,
-      },
-      response: {
-        content: analysisRaw.substring(0, 500),
-        error: undefined,
-      },
-      usage: analysisResult.usage,
-      cacheUsage: analysisResult.cacheUsage,
-      rawProviderUsage: analysisResult.rawProviderUsage,
-      durationMs: analysisDurationMs,
-    }).catch(err => {
-      logger.warn('[CharacterOptimizer] Failed to log analysis LLM call', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
 
     onProgress({
       type: 'step_complete',
@@ -1153,11 +1120,8 @@ export async function runCharacterOptimizer(
       onProgress({ type: 'substep_start', step: 'generating', subStep });
 
       let raw: string;
-      let subStepResult: OptimizerLLMResult;
-      let subStepDurationMs = 0;
-      const subStepStartedAt = Date.now();
       try {
-        subStepResult = await callOptimizerLLM(
+        raw = await callOptimizerLLM(
           provider,
           apiKey,
           profile.modelName,
@@ -1165,11 +1129,10 @@ export async function runCharacterOptimizer(
           sourceContext,
           instruction,
           { temperature: 0.7, maxTokens: 6000 },
+          { userId, profile, instructionLabel: label },
           characterId,
           profileParams(profile),
         );
-        subStepDurationMs = Date.now() - subStepStartedAt;
-        raw = subStepResult.content;
       } catch (callError) {
         logger.warn('[CharacterOptimizer] Sub-step LLM call failed; continuing', {
           characterId,
@@ -1228,33 +1191,6 @@ export async function runCharacterOptimizer(
               : undefined,
         }))
         .filter((s) => !(s.field === 'wardrobeItems' && !s.subId && !s.wardrobeItem));
-
-      await logLLMCall({
-        userId,
-        type: 'CHARACTER_OPTIMIZER',
-        characterId,
-        provider: profile.provider,
-        modelName: profile.modelName,
-        connectionProfileId: profile.id,
-        request: {
-          messages: optimizerLogMessages(label),
-          temperature: 0.7,
-          maxTokens: 6000,
-        },
-        response: {
-          content: raw.substring(0, 500),
-          error: undefined,
-        },
-        usage: subStepResult.usage,
-        cacheUsage: subStepResult.cacheUsage,
-        rawProviderUsage: subStepResult.rawProviderUsage,
-        durationMs: subStepDurationMs,
-      }).catch((err) => {
-        logger.warn('[CharacterOptimizer] Failed to log sub-step LLM call', {
-          subStep: label,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
 
       onProgress({
         type: 'substep_complete',
