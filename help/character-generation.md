@@ -59,5 +59,6 @@ Characters with help tools enabled can navigate directly to this setting:
 - [Creating Characters](character-creation.md) — Draft a character's fields with the AI Wizard
 - [Refine from Memories & Instructions](character-optimizer.md) — Revise a character from memories and your instructions
 - [AI Character Import](ai-character-import.md) — Create a character from source text with Summon From Lore
+- [Parallel Calls in Chats](chat-parallel-calls.md) — The separate limit for tool calls and memory calls during a chat
 - [Connection Profiles](connection-profiles.md) — The provider and model each run uses
 - [Settings](settings.md) — Every settings group and card

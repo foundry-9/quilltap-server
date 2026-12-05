@@ -13,6 +13,7 @@ import type { CastMember, ExtractionContext } from '@/lib/memory/extraction/cont
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { memoryCursorStore } from '@/lib/memory/extraction/cursors'
 import { createRateLimiter } from '@/lib/memory/extraction/rate-limit'
+import { createCallGate } from '@/lib/utils/call-gate'
 import type { MemoryExtractionLimits, MemoryExtractionModeSettings } from '@/lib/schemas/settings.types'
 
 export interface TestSeat {
@@ -45,6 +46,8 @@ export interface TestContextOptions {
   projectDescription?: string | null
   chatContextSummary?: string | null
   cursors?: Partial<Record<'other-fold' | 'episode-fold', string>>
+  /** How many model calls the context's gate lets through at once (default 1: one at a time). */
+  modelCallsAtOnce?: number
 }
 
 export const DEFAULT_MODE: MemoryExtractionModeSettings = {
@@ -141,6 +144,7 @@ export function makeExtractionContext(opts: TestContextOptions = {}): Extraction
       connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'model' } as ExtractionContext['route']['connectionProfile'],
     },
     rateLimit: createRateLimiter(limits, async (characterId: string) => opts.recentAdmissions?.[characterId] ?? 0),
+    modelCalls: createCallGate(opts.modelCallsAtOnce ?? 1),
     cursors: memoryCursorStore(chatId, opts.cursors ?? {}),
     dryRun: opts.dryRun === true,
     backfill: opts.backfill === true,

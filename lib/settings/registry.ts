@@ -211,6 +211,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     keywords: ['cheap', 'background', 'summary', 'title', 'small model', 'inexpensive'],
     help: 'chat-settings-ai-services',
   },
+  {
+    id: 'chat-parallel-calls',
+    group: 'connections',
+    title: 'Parallel Calls in Chats',
+    description: 'How many tool calls and memory calls a chat makes at once',
+    persona: 'forge',
+    keywords: ['parallel', 'concurrency', 'speed', 'tool calls', 'memory extraction', 'rate limit', 'local model'],
+    help: 'chat-parallel-calls',
+  },
 
   // --- Composer & Display ----------------------------------------------------
   {

@@ -228,6 +228,7 @@ export const queryKeys = {
     brahmaConsole: ['settings', 'brahma-console'] as const,
     calliope: ['settings', 'calliope'] as const,
     characterGeneration: ['settings', 'character-generation'] as const,
+    chatParallelCalls: ['settings', 'chat-parallel-calls'] as const,
   },
   connectionProfiles: {
     all: ['connection-profiles'] as const,

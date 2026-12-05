@@ -49,6 +49,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       'chat-settings',
       'chat-settings-composer',
       'chat-settings-ai-services',
+      'chat-parallel-calls',
       'math-notation',
       'answer-confirmation',
       'templates-in-chats',

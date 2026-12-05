@@ -52,6 +52,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   'setup-wizard': lazyCard(connections, (m) => m.SetupWizardCard),
   providers: lazyCard(providers, (m) => m.ProvidersCard),
   'cheap-llm': lazyCard(connections, (m) => m.CheapLLMCard),
+  'chat-parallel-calls': lazyCard(connections, (m) => m.ChatParallelCallsCard),
   // Hosted by Providers; mapped so a flattened search result can render them on their own.
   'api-keys': lazyCard(connections, (m) => m.ApiKeysCard),
   'connection-profiles': lazyCard(connections, (m) => m.ConnectionProfilesCard),

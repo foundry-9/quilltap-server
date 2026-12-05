@@ -27,6 +27,8 @@ import {
   type CalliopeSettings,
   CharacterGenerationSettingsSchema,
   type CharacterGenerationSettings,
+  ChatParallelCallsSettingsSchema,
+  type ChatParallelCallsSettings,
   DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
   DataRetentionSettingsSchema,
   type DataRetentionSettings,
@@ -59,6 +61,7 @@ const KEY_BRAHMA_CONSOLE = 'brahmaConsole';
 const KEY_CALLIOPE = 'calliope';
 const KEY_TABOO = 'taboo';
 const KEY_CHARACTER_GENERATION = 'characterGeneration';
+const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
@@ -110,6 +113,8 @@ const DEFAULT_CALLIOPE_SETTINGS: CalliopeSettings = {
 };
 const DEFAULT_CHARACTER_GENERATION_SETTINGS: CharacterGenerationSettings =
   CharacterGenerationSettingsSchema.parse({});
+const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS: ChatParallelCallsSettings =
+  ChatParallelCallsSettingsSchema.parse({});
 const DEFAULT_TABOO_SETTINGS: TabooSettings = {
   phrases: [],
 };
@@ -334,6 +339,28 @@ export async function setCharacterGenerationSettings(
 }
 
 /**
+ * Read the chat parallel-call settings: how many calls a chat makes at once
+ * where they do not read one another's answers (a response's read-only tool
+ * calls, memory extraction's model calls, the work after a summary fold).
+ * Returns the documented default (4) when the setting hasn't been written yet.
+ * Read once per unit of work — a tool batch, an extraction, a fold.
+ */
+export async function getChatParallelCallsSettings(): Promise<ChatParallelCallsSettings> {
+  return readJsonSetting(
+    KEY_CHAT_PARALLEL_CALLS,
+    ChatParallelCallsSettingsSchema,
+    DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS,
+  );
+}
+
+/** Persist the chat parallel-call settings; returns exactly what was stored. */
+export async function setChatParallelCallsSettings(
+  value: ChatParallelCallsSettings,
+): Promise<ChatParallelCallsSettings> {
+  return writeJsonSetting(KEY_CHAT_PARALLEL_CALLS, ChatParallelCallsSettingsSchema, value);
+}
+
+/**
  * Read the per-instance Brahma Console settings (the agent-turn budget that
  * caps how many tool-use rounds a Console query may take before it is forced to
  * answer). Returns the documented default (10 turns) when the setting hasn't
@@ -525,6 +552,7 @@ export {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
   CharacterGenerationSettingsSchema,
+  ChatParallelCallsSettingsSchema,
   DataRetentionSettingsSchema,
   MemoryConsolidationSettingsSchema,
   MemoryExtractionLimitsSchema,
@@ -537,6 +565,7 @@ export type {
   BrahmaConsoleSettings,
   CalliopeSettings,
   CharacterGenerationSettings,
+  ChatParallelCallsSettings,
   DataRetentionSettings,
   MemoryConsolidationSettings,
   MemoryExtractionLimits,

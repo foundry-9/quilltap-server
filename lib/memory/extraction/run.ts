@@ -9,13 +9,24 @@
  * the candidate list and the decisions are exactly what live extraction would
  * produce from the same model output (invariant 10).
  *
+ * A pass runs in two phases. Its model calls go out together, through the
+ * context's gate (`ctx.modelCalls`, capped by `chatParallelCalls`), since no
+ * call reads another's answer. Everything that decides or writes — the rate
+ * limit, the floors, admission, `afterBatch` — then happens one call at a time
+ * in the pass's own order, exactly as when the calls were made in turn. So
+ * given the same model output the memories are the same; the one difference is
+ * a call whose holders reach the hourly cap while it is in flight, which is
+ * made and then not used, where it used not to be made. With a gate of one
+ * nothing is sent ahead: each call is made when its turn to be admitted comes,
+ * which is the old behaviour to the letter.
+ *
  * @module memory/extraction/run
  */
 
 import type { LLMMessage } from '@/lib/llm/base'
 import { logger } from '@/lib/logger'
 import { executeCheapLLMTask } from '../cheap-llm-tasks/core-execution'
-import type { MemoryDraft } from '../cheap-llm-tasks/types'
+import type { CheapLLMTaskResult, MemoryDraft } from '../cheap-llm-tasks/types'
 import { admitCandidate, admissionInserted, describeAdmission, type AdmissionOutcome } from '../admission'
 import { anchorTimeMsFrom, candidateFromDraft, type CandidatePass, type MemoryCandidate } from '../candidate'
 import { resolveEpisodicAnchors } from '../time/anchors'
@@ -107,6 +118,41 @@ export interface RunPassOptions {
    * forms nothing from that turn.
    */
   deferOnRateLimit?: boolean
+  /**
+   * Hold this pass's admissions until this settles. The pass's model calls
+   * still go out at once; only what it decides and writes waits. A fold uses
+   * it to keep the episode pass's memories ahead of the OTHER pass's while
+   * both passes' calls are in flight together.
+   */
+  admitAfter?: Promise<unknown>
+}
+
+/** What became of one call that was made. */
+type CallOutcome =
+  | { kind: 'answered'; answer: CheapLLMTaskResult<DraftBatch[]> }
+  /** The call threw (never a model failure, which is an unsuccessful answer). */
+  | { kind: 'threw'; error: unknown }
+
+/** A pass's calls and which of them go out: the first half of phase one. */
+export interface PlannedPass {
+  pass: ExtractionPass
+  window: TranscriptWindow
+  opts: RunPassOptions
+  calls: PassCall[]
+  /** `make[i]`: call `i` goes out. */
+  make: boolean[]
+  /** The call that deferred the whole pass, when `deferOnRateLimit` found one. */
+  deferredBy: PassCall | null
+}
+
+/** A pass whose calls are on their way (or wait their turn) and nothing yet admitted. */
+export interface CalledPass extends PlannedPass {
+  /**
+   * `sent[i]`: call `i`'s answer on its way, or null when the call was not
+   * sent ahead — its holders were all capped, or the gate is one lane wide and
+   * every call waits for its turn in {@link admitPass}. Never rejects.
+   */
+  sent: Array<Promise<CallOutcome> | null>
 }
 
 export function emptyPassResult(pass: ExtractionPassName): PassResult {
@@ -150,53 +196,56 @@ function describeLimit(member: CastMember, rl: RateLimitDecision): string | null
   return null
 }
 
+/** The call, if any, whose holders are all at the hourly cap (a `deferOnRateLimit` pass reads nothing then). */
+async function cappedCall(calls: readonly PassCall[], ctx: ExtractionContext): Promise<PassCall | null> {
+  for (const call of calls) {
+    if (call.holders.length === 0) continue
+    const decisions = await Promise.all(call.holders.map(h => ctx.rateLimit.decide(h.characterId)))
+    if (decisions.every(d => d.mode === 'skip')) return call
+  }
+  return null
+}
+
+/** Mark a pass deferred by the rate limit: the window is left unread. */
+function deferPass(result: PassResult, ctx: ExtractionContext, pass: ExtractionPass, call: PassCall): PassResult {
+  result.rateDeferred = true
+  result.debugLogs.push(`[Memory] ${call.label} deferred — every holder is at the hourly cap; the window is left unread`)
+  logger.info('[Memory] Pass deferred by the rate limit; window left unread', {
+    chatId: ctx.chat.id,
+    pass: pass.name,
+    call: call.label,
+  })
+  return result
+}
+
 /**
- * Run one pass over one window: extract → cap → floor → admit (or decide only,
- * in a dry run). Never throws for a model failure; a timeout is counted in
- * `timedOut` so the caller can fail its job for a retry.
+ * Phase one, first half: the pass's calls over the window, and which of them
+ * go out. A call none of whose holders may use — every one at the hourly cap —
+ * is not made.
  */
-export async function runPass(
+export async function planPass(
   pass: ExtractionPass,
   ctx: ExtractionContext,
   window: TranscriptWindow,
   opts: RunPassOptions = {},
-): Promise<PassResult> {
-  const result = emptyPassResult(pass.name)
+): Promise<PlannedPass> {
   const calls = await pass.calls(ctx, window)
-
+  const planned: PlannedPass = { pass, window, opts, calls, make: [], deferredBy: null }
   if (opts.deferOnRateLimit) {
-    for (const call of calls) {
-      if (call.holders.length === 0) continue
-      const decisions = await Promise.all(call.holders.map(h => ctx.rateLimit.decide(h.characterId)))
-      if (decisions.every(d => d.mode === 'skip')) {
-        result.rateDeferred = true
-        result.debugLogs.push(`[Memory] ${call.label} deferred — every holder is at the hourly cap; the window is left unread`)
-        logger.info('[Memory] Pass deferred by the rate limit; window left unread', {
-          chatId: ctx.chat.id,
-          pass: pass.name,
-          call: call.label,
-        })
-        return result
-      }
-    }
+    planned.deferredBy = await cappedCall(calls, ctx)
+    if (planned.deferredBy) return planned
   }
-
   for (const call of calls) {
-    // The rate limit gates each holder; a call none of its holders may use is not made.
-    const limits = new Map<string, RateLimitDecision>()
-    for (const holder of call.holders) {
-      const rl = await ctx.rateLimit.decide(holder.characterId)
-      limits.set(holder.characterId, rl)
-      const line = describeLimit(holder, rl)
-      if (line) result.debugLogs.push(line)
-    }
-    if (call.holders.length > 0 && call.holders.every(h => limits.get(h.characterId)?.mode === 'skip')) {
-      logger.debug('[Memory] Call skipped: every holder is rate-limited', { chatId: ctx.chat.id, pass: pass.name, call: call.label })
-      continue
-    }
+    const decisions = await Promise.all(call.holders.map(h => ctx.rateLimit.decide(h.characterId)))
+    planned.make.push(!(call.holders.length > 0 && decisions.every(d => d.mode === 'skip')))
+  }
+  return planned
+}
 
-    result.calls++
-    const answer = await executeCheapLLMTask(
+/** Make one call through the context's gate. Never rejects: a throw is carried as an outcome. */
+function issueCall(pass: ExtractionPass, ctx: ExtractionContext, call: PassCall): Promise<CallOutcome> {
+  return ctx.modelCalls
+    .run(() => executeCheapLLMTask(
       ctx.route.cheapLLM,
       call.messages,
       ctx.userId,
@@ -207,12 +256,97 @@ export async function runPass(
       ctx.route.uncensoredFallback ?? undefined,
       ctx.route.maxTokens,
       call.logCharacterId,
+    ))
+    .then(
+      (answer): CallOutcome => ({ kind: 'answered', answer }),
+      (error): CallOutcome => ({ kind: 'threw', error }),
     )
-    if (answer.usage) {
-      result.usage.promptTokens += answer.usage.promptTokens
-      result.usage.completionTokens += answer.usage.completionTokens
-      result.usage.totalTokens += answer.usage.totalTokens
+}
+
+/**
+ * Phase one, second half: hand the planned calls to the context's gate. The
+ * calls enter the gate in the pass's order before this returns, so two passes
+ * sent one after the other queue in that order. With a gate of one lane
+ * nothing is sent here; {@link admitPass} makes each call in its turn.
+ */
+export function sendPass(planned: PlannedPass, ctx: ExtractionContext): CalledPass {
+  const ahead = ctx.modelCalls.limit > 1 && !planned.deferredBy
+  const sent = planned.calls.map((call, i) => (ahead && planned.make[i] ? issueCall(planned.pass, ctx, call) : null))
+  const made = sent.filter(Boolean).length
+  if (made > 1) {
+    logger.debug('[Memory] Pass calls sent together', {
+      chatId: ctx.chat.id,
+      pass: planned.pass.name,
+      calls: made,
+      atOnce: ctx.modelCalls.limit,
+    })
+  }
+  return { ...planned, sent }
+}
+
+/**
+ * Phase two: decide and write, one call at a time in the pass's order — the
+ * rate limit (read afresh for each call, so it counts every insert that landed
+ * before it), the floors, admission and `afterBatch`. A call that was not sent
+ * ahead is made here, when its turn comes, unless its holders are all capped.
+ */
+export async function admitPass(called: CalledPass, ctx: ExtractionContext): Promise<PassResult> {
+  const { pass, window, opts, calls, sent } = called
+  const result = emptyPassResult(pass.name)
+  if (called.deferredBy) return deferPass(result, ctx, pass, called.deferredBy)
+
+  // Asked again now that everything ahead of this pass has landed: a pass that
+  // would have been deferred had it started here is deferred all the same, and
+  // its window is left unread for the next fold.
+  if (opts.deferOnRateLimit) {
+    const capped = await cappedCall(calls, ctx)
+    if (capped) {
+      for (const pending of sent) {
+        const outcome = pending ? await pending : null
+        if (outcome?.kind !== 'answered') continue
+        result.calls++
+        addUsage(result, outcome.answer)
+      }
+      return deferPass(result, ctx, pass, capped)
     }
+  }
+
+  for (let i = 0; i < calls.length; i++) {
+    const call = calls[i]
+
+    // The rate limit gates each holder; a call none of its holders may use is not used.
+    const limits = new Map<string, RateLimitDecision>()
+    for (const holder of call.holders) {
+      const rl = await ctx.rateLimit.decide(holder.characterId)
+      limits.set(holder.characterId, rl)
+      const line = describeLimit(holder, rl)
+      if (line) result.debugLogs.push(line)
+    }
+    const everyHolderCapped = call.holders.length > 0 && call.holders.every(h => limits.get(h.characterId)?.mode === 'skip')
+
+    const sentAhead = sent[i]
+    if (!sentAhead && everyHolderCapped) {
+      logger.debug('[Memory] Call skipped: every holder is rate-limited', { chatId: ctx.chat.id, pass: pass.name, call: call.label })
+      continue
+    }
+    const outcome = await (sentAhead ?? issueCall(pass, ctx, call))
+    if (outcome.kind === 'answered') {
+      result.calls++
+      addUsage(result, outcome.answer)
+    }
+    if (everyHolderCapped) {
+      // Sent ahead, and the cap was reached by memories that landed meanwhile.
+      result.debugLogs.push(`[Memory] ${call.label} — every holder reached the hourly cap while the call was in flight; its answer is not used`)
+      logger.debug('[Memory] Call answered after every holder reached the rate limit; answer not used', {
+        chatId: ctx.chat.id,
+        pass: pass.name,
+        call: call.label,
+      })
+      continue
+    }
+    if (outcome.kind === 'threw') throw outcome.error
+
+    const { answer } = outcome
     if (!answer.success) {
       if (answer.timedOut) result.timedOut++
       else result.failed++
@@ -246,6 +380,30 @@ export async function runPass(
     reinforced: result.reinforcedIds.length,
   })
   return result
+}
+
+function addUsage(result: PassResult, answer: CheapLLMTaskResult<DraftBatch[]>): void {
+  if (!answer.usage) return
+  result.usage.promptTokens += answer.usage.promptTokens
+  result.usage.completionTokens += answer.usage.completionTokens
+  result.usage.totalTokens += answer.usage.totalTokens
+}
+
+/**
+ * Run one pass over one window: extract → cap → floor → admit (or decide only,
+ * in a dry run). Never throws for a model failure; a timeout is counted in
+ * `timedOut` so the caller can fail its job for a retry.
+ */
+export async function runPass(
+  pass: ExtractionPass,
+  ctx: ExtractionContext,
+  window: TranscriptWindow,
+  opts: RunPassOptions = {},
+): Promise<PassResult> {
+  const called = sendPass(await planPass(pass, ctx, window, opts), ctx)
+  // Whatever that work came to, this pass's turn to admit has arrived.
+  if (opts.admitAfter) await opts.admitAfter.catch(() => undefined)
+  return admitPass(called, ctx)
 }
 
 async function admitBatch(

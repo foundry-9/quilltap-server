@@ -16,7 +16,7 @@ import type { Character, MessageEvent } from '@/lib/schemas/types'
 import { buildTurnTranscript, type TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
 import type { ExtractionContext } from './context'
-import { emptyPassResult, mergePassResult, runPass, type PassResult } from './run'
+import { admitPass, emptyPassResult, mergePassResult, planPass, sendPass, type CalledPass, type PassResult } from './run'
 import { selfTurnPass } from './passes/self-turn'
 import { otherTurnPass } from './passes/other-turn'
 import { turnWindow } from './window'
@@ -57,7 +57,12 @@ export async function turnTranscriptFor(ctx: ExtractionContext, locator: TurnLoc
   })
 }
 
-/** Run the turn passes over a built transcript: SELF for every slice, then OTHER (by mode). */
+/**
+ * Run the turn passes over a built transcript: SELF for every slice, then
+ * OTHER (by mode). The two passes' model calls go out together (SELF's first
+ * into the gate); SELF's memories are admitted before OTHER's, as when the
+ * passes ran one after the other.
+ */
 export async function runTurnPasses(
   ctx: ExtractionContext,
   transcript: TurnTranscript,
@@ -73,11 +78,26 @@ export async function runTurnPasses(
     return result
   }
   const window = turnWindow(transcript)
-  mergePassResult(result, await runPass(selfTurnPass(opts.candidatePass ?? 'self-turn'), ctx, window))
-  if (ctx.settings.mode.otherPass === 'fold') {
-    result.debugLogs.push('[Memory] OTHER pass runs at fold grain only (otherPass=fold); skipping per-turn OTHER')
+  const runOther = ctx.settings.mode.otherPass !== 'fold'
+  const selfSent = sendPass(await planPass(selfTurnPass(opts.candidatePass ?? 'self-turn'), ctx, window), ctx)
+  // OTHER is planned and sent while SELF's calls are in flight. Should the
+  // planning fail, SELF's memories are still admitted first, as they were when
+  // OTHER was not looked at until SELF had finished.
+  let otherSent: CalledPass | null = null
+  let otherPlanFailure: { error: unknown } | null = null
+  if (runOther) {
+    try {
+      otherSent = sendPass(await planPass(otherTurnPass(), ctx, window), ctx)
+    } catch (error) {
+      otherPlanFailure = { error }
+    }
+  }
+  mergePassResult(result, await admitPass(selfSent, ctx))
+  if (otherPlanFailure) throw otherPlanFailure.error
+  if (otherSent) {
+    mergePassResult(result, await admitPass(otherSent, ctx))
   } else {
-    mergePassResult(result, await runPass(otherTurnPass(), ctx, window))
+    result.debugLogs.push('[Memory] OTHER pass runs at fold grain only (otherPass=fold); skipping per-turn OTHER')
   }
   logger.debug('[Memory] Turn extraction complete', {
     chatId: ctx.chat.id,

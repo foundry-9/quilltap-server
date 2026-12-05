@@ -10,7 +10,7 @@ import { countEstablishedFacts, establishedFactKindOf, frameEstablishedFact, isE
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { foldChatSummary, ChatMessage, generateTitleFromSummary, generateHelpChatTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
-import { Provider, ConnectionProfile, CheapLLMSettings, ChatEvent, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
+import { Provider, ConnectionProfile, CheapLLMSettings, ChatEvent, ChatMetadata, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
 import { shouldUseUncensoredRoute } from '@/lib/services/dangerous-content/chat-override'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
@@ -26,6 +26,8 @@ import { loadSpeakerNames, speakerLabel, type SpeakerNames } from '@/lib/chat/sp
 import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
+import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 
 /**
  * Rolling-window summarization cadence.
@@ -603,34 +605,8 @@ async function runContextSummaryFold(
       logger.error('[Context Summary] Failed to refresh relevant conversations:', { chatId }, e instanceof Error ? e : new Error(String(e)))
     }
 
-    // Both fold memory passes — the episode pass and the fold-grain OTHER
-    // pass — run on one extraction context: the chat, its cast, the project,
-    // the Concierge-resolved cheap LLM and its uncensored fallback (bug 213),
-    // all read once. Each reads from its own cursor through the end of the
-    // folded window, so a hard rebuild's turns-1..N window only reads what that
-    // pass has not (bug 207). The transcript this fold already read places the
-    // cursors. Best-effort: a failed memory pass never fails the fold.
-    const foldTranscript = allChatMessages.filter(
-      (m): m is MessageEvent => m.type === 'message',
-    ) as unknown as MessageEvent[]
-    const foldWindowMessages = turnsToFold.flatMap(t => t.messages)
-    try {
-      const extraction = await buildExtractionContext(chatId, userId, {
-        chat,
-        messages: foldTranscript,
-        connectionProfile,
-        chatContextSummary: newSummary,
-      })
-      // Episodic spine: 0–2 dated episode records over the folded window,
-      // linked to the window's per-turn fragments.
-      await runFoldPass(extraction, 'episode-fold', { windowMessages: foldWindowMessages })
-      // What each present character took away about the others across the
-      // folded window, each thread stated once ('fold' and 'hybrid' modes).
-      await runFoldPass(extraction, 'other-fold', { windowMessages: foldWindowMessages })
-    } catch (e) {
-      logger.error('[Context Summary] Fold memory passes failed:', { chatId }, e instanceof Error ? e : new Error(String(e)))
-    }
-
+    // The summary's own cost event goes down first: it needs nothing below,
+    // and the work below finishes in no fixed order.
     if (result.usage && (result.usage.promptTokens > 0 || result.usage.completionTokens > 0)) {
       try {
         const costResult = await estimateMessageCost(
@@ -652,56 +628,47 @@ async function runContextSummaryFold(
       }
     }
 
+    // What follows the summary — the two fold memory passes and the title —
+    // reads the summary just written and nothing of each other's, so their
+    // model calls are made together through one gate, at most
+    // `chatParallelCalls.maxParallelCalls` at a time. An autonomous room waits
+    // on all of it before its next turn, which is what this saves.
+    const modelCalls = createCallGate((await getChatParallelCallsSettings()).maxParallelCalls)
+    const foldTranscript = allChatMessages.filter(
+      (m): m is MessageEvent => m.type === 'message',
+    ) as unknown as MessageEvent[]
+    logger.debug('[Context Summary] Running the fold\'s memory passes and title together', {
+      chatId,
+      atOnce: modelCalls.limit,
+      titleSkipped: chat.isManuallyRenamed === true,
+    })
+    const tail: Array<Promise<void>> = [
+      runFoldMemoryPasses({
+        chatId,
+        userId,
+        chat,
+        foldTranscript,
+        foldWindowMessages: turnsToFold.flatMap(t => t.messages),
+        connectionProfile,
+        newSummary,
+        modelCalls,
+      }),
+    ]
     // A hand-renamed chat keeps its title, so don't pay for one (bug 164).
     // applyAutoTitle re-checks after the call in case the user renames mid-flight.
     if (chat.isManuallyRenamed) {
       logger.debug('[Context Summary] Chat renamed by hand; skipping fold title', { chatId })
-      return result
+    } else {
+      tail.push(generateFoldTitle({
+        chatId,
+        userId,
+        helpLike: isHelpLikeChatType(chat.chatType),
+        newSummary,
+        cheapLLM,
+        modelCalls,
+      }))
     }
-
-    try {
-      const titleResult = isHelpLikeChatType(chat.chatType)
-        ? await generateHelpChatTitleFromSummary(newSummary, cheapLLM, userId, chatId)
-        : await generateTitleFromSummary(newSummary, cheapLLM, userId, chatId)
-      if (titleResult.success && titleResult.result) {
-        // A changed title is the Lantern's scene-change cue, same as the
-        // checkpoint title check (bug 163).
-        const chatSettings = await repos.chatSettings.findByUserId(userId)
-        const outcome = await applyAutoTitle({
-          userId,
-          chatId,
-          title: titleResult.result,
-          chatSettings,
-          source: 'summary-fold',
-        })
-        logger.info(`[Context Summary] Generated title for chat ${chatId}: ${titleResult.result}`, { outcome })
-
-        if (titleResult.usage && (titleResult.usage.promptTokens > 0 || titleResult.usage.completionTokens > 0)) {
-          try {
-            const titleCostResult = await estimateMessageCost(
-              cheapLLM.provider,
-              cheapLLM.modelName,
-              titleResult.usage.promptTokens,
-              titleResult.usage.completionTokens,
-              userId
-            )
-            await createTitleGenerationEvent(
-              chatId,
-              titleResult.usage,
-              cheapLLM.provider,
-              cheapLLM.modelName,
-              titleCostResult.cost
-            )
-          } catch (e) {
-            logger.error('[Context Summary] Failed to create title generation system event:', {}, e instanceof Error ? e : new Error(String(e)))
-          }
-        }
-      } else {
-        logger.warn(`[Context Summary] Failed to generate title for chat ${chatId}: ${titleResult.error}`)
-      }
-    } catch (titleError) {
-      logger.error(`[Context Summary] Error generating title for chat ${chatId}:`, {}, titleError instanceof Error ? titleError : new Error(String(titleError)))
-    }
+    await Promise.all(tail)
 
     return result
   } catch (error) {
@@ -713,6 +680,109 @@ async function runContextSummaryFold(
   }
 }
 
+
+/**
+ * The two fold memory passes — the episode pass and the fold-grain OTHER pass
+ * — on one extraction context: the chat, its cast, the project, the
+ * Concierge-resolved cheap LLM and its uncensored fallback (bug 213), all read
+ * once. Each reads from its own cursor through the end of the folded window,
+ * so a hard rebuild's turns-1..N window only reads what that pass has not
+ * (bug 207). The transcript the fold already read places the cursors.
+ *
+ * The passes start together, so their model calls overlap (through the
+ * context's gate); the OTHER pass admits nothing until the episode pass has
+ * finished, so the episode records land first, as when the passes ran one
+ * after the other. Best-effort: a failed memory pass never fails the fold.
+ */
+async function runFoldMemoryPasses(input: {
+  chatId: string
+  userId: string
+  chat: ChatMetadata
+  foldTranscript: MessageEvent[]
+  foldWindowMessages: MessageEvent[]
+  connectionProfile: ConnectionProfile
+  newSummary: string
+  modelCalls: CallGate
+}): Promise<void> {
+  const { chatId, foldWindowMessages } = input
+  try {
+    const extraction = await buildExtractionContext(chatId, input.userId, {
+      chat: input.chat,
+      messages: input.foldTranscript,
+      connectionProfile: input.connectionProfile,
+      chatContextSummary: input.newSummary,
+      modelCalls: input.modelCalls,
+    })
+    // Episodic spine: 0–2 dated episode records over the folded window,
+    // linked to the window's per-turn fragments.
+    const episode = runFoldPass(extraction, 'episode-fold', { windowMessages: foldWindowMessages })
+    // What each present character took away about the others across the
+    // folded window, each thread stated once ('fold' and 'hybrid' modes).
+    const other = runFoldPass(extraction, 'other-fold', { windowMessages: foldWindowMessages, admitAfter: episode })
+    await Promise.all([episode, other])
+  } catch (e) {
+    logger.error('[Context Summary] Fold memory passes failed:', { chatId }, e instanceof Error ? e : new Error(String(e)))
+  }
+}
+
+/**
+ * The title a fresh summary suggests, applied through `applyAutoTitle` (a
+ * changed title is the Lantern's scene-change cue, same as the checkpoint
+ * title check — bug 163). Its one model call goes through the fold's gate.
+ * Best-effort: never throws.
+ */
+async function generateFoldTitle(input: {
+  chatId: string
+  userId: string
+  helpLike: boolean
+  newSummary: string
+  cheapLLM: Parameters<typeof generateTitleFromSummary>[1]
+  modelCalls: CallGate
+}): Promise<void> {
+  const { chatId, userId, newSummary, cheapLLM } = input
+  const repos = getRepositories()
+  try {
+    const titleResult = await input.modelCalls.run(() => input.helpLike
+      ? generateHelpChatTitleFromSummary(newSummary, cheapLLM, userId, chatId)
+      : generateTitleFromSummary(newSummary, cheapLLM, userId, chatId))
+    if (titleResult.success && titleResult.result) {
+      const chatSettings = await repos.chatSettings.findByUserId(userId)
+      const outcome = await applyAutoTitle({
+        userId,
+        chatId,
+        title: titleResult.result,
+        chatSettings,
+        source: 'summary-fold',
+      })
+      logger.info(`[Context Summary] Generated title for chat ${chatId}: ${titleResult.result}`, { outcome })
+
+      if (titleResult.usage && (titleResult.usage.promptTokens > 0 || titleResult.usage.completionTokens > 0)) {
+        try {
+          const titleCostResult = await estimateMessageCost(
+            cheapLLM.provider,
+            cheapLLM.modelName,
+            titleResult.usage.promptTokens,
+            titleResult.usage.completionTokens,
+            userId
+          )
+          await createTitleGenerationEvent(
+            chatId,
+            titleResult.usage,
+            cheapLLM.provider,
+            cheapLLM.modelName,
+            titleCostResult.cost
+          )
+        } catch (e) {
+          logger.error('[Context Summary] Failed to create title generation system event:', {}, e instanceof Error ? e : new Error(String(e)))
+        }
+      }
+    } else {
+      logger.warn(`[Context Summary] Failed to generate title for chat ${chatId}: ${titleResult.error}`)
+    }
+  } catch (titleError) {
+    logger.error(`[Context Summary] Error generating title for chat ${chatId}:`, {}, titleError instanceof Error ? titleError : new Error(String(titleError)))
+  }
+}
 
 /**
  * Edit/delete invalidation hook. When a conversation message is edited or

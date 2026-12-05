@@ -597,6 +597,30 @@ Update the cap. Merges with the current value and validates (integer, 1–16). T
 }
 ```
 
+#### `GET /api/v1/settings/chat-parallel-calls`
+
+Read the instance-wide chat parallel-calls settings (`instance_settings['chatParallelCalls']`). `maxParallelCalls` caps how many calls a chat makes at once where the calls do not read one another's answers: the read-only tool calls of one model response (`processToolCalls`, on every surface that runs a tool loop), the model calls of one memory extraction, and the memory passes and title after a context-summary fold. It is separate from `characterGeneration.maxParallelCalls` and never makes two characters reply at once.
+
+**Response:**
+
+```json
+{
+  "maxParallelCalls": 4
+}
+```
+
+#### `PUT /api/v1/settings/chat-parallel-calls`
+
+Update the cap. Merges with the current value and validates (integer, 1–16). Takes effect on the next tool batch, extraction or fold; 1 makes every call one after another.
+
+**Request Body:**
+
+```json
+{
+  "maxParallelCalls": 2
+}
+```
+
 #### `GET /api/v1/settings/brahma-console`
 
 Read the instance-wide Brahma Console settings (`instance_settings['brahmaConsole']`, not a `chat_settings`

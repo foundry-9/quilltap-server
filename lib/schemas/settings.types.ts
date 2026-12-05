@@ -379,6 +379,32 @@ export const CharacterGenerationSettingsSchema = z.object({
 export type CharacterGenerationSettings = z.infer<typeof CharacterGenerationSettingsSchema>;
 
 // ============================================================================
+// CHAT PARALLEL CALLS (calls made at once during a chat)
+// ============================================================================
+
+/**
+ * How many calls a chat makes at once where the calls do not read one
+ * another's answers: the read-only tool calls of one model response (the
+ * Salon, an autonomous room, the consoles and every one-shot tool loop), the
+ * model calls of per-turn memory extraction, and the memory passes and title
+ * that follow a context-summary fold. Characters still take turns; this never
+ * runs two replies together. 1 makes every call one after another, as before
+ * this setting existed (4.16).
+ *
+ * Separate from `characterGeneration.maxParallelCalls`, which paces one long
+ * batch the operator is waiting on; this one paces work inside a live chat.
+ *
+ * Stored instance-wide in `instance_settings['chatParallelCalls']`.
+ * Accessors: `getChatParallelCallsSettings` / `setChatParallelCallsSettings`
+ * in `lib/instance-settings`.
+ */
+export const ChatParallelCallsSettingsSchema = z.object({
+  maxParallelCalls: z.number().int().min(1).max(16).default(4),
+});
+
+export type ChatParallelCallsSettings = z.infer<typeof ChatParallelCallsSettingsSchema>;
+
+// ============================================================================
 // BRAHMA CONSOLE (agentic tool-use loop budget)
 // ============================================================================
 

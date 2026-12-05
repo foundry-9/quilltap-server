@@ -38,6 +38,8 @@ import { createRateLimiter, type RateLimiter } from './rate-limit'
 import type { DryRunBook } from '../admission/dry-run-book'
 import { liveCursorStore, memoryCursorStore, type CursorStore } from './cursors'
 import { STATED_PARTICULARS_KEYWORD } from './parse'
+import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 
 /** How many of a holder's recent tellings one extraction context reads. */
 const PRIOR_TELLINGS_POOL = 40
@@ -106,6 +108,13 @@ export interface ExtractionContext {
   orienting: OrientingContext
   route: ExtractionRoute
   rateLimit: RateLimiter
+  /**
+   * The gate every model call of this unit of work goes through: at most
+   * `chatParallelCalls.maxParallelCalls` in flight, across all its passes. A
+   * rebuild of history (`backfill`) gets a gate of one — the queue already
+   * runs several of those turns at once.
+   */
+  modelCalls: CallGate
   cursors: CursorStore
   dryRun: boolean
   /** A rebuild of history; see {@link BuildExtractionContextOptions.backfill}. */
@@ -141,6 +150,12 @@ export interface BuildExtractionContextOptions {
    * towards it.
    */
   backfill?: boolean
+  /**
+   * The gate to make this unit of work's model calls through, when the caller
+   * already holds one (a summary fold shares its gate with the title call).
+   * Defaults to one built from `chatParallelCalls`.
+   */
+  modelCalls?: CallGate
 }
 
 export class ExtractionContextError extends Error {
@@ -243,12 +258,15 @@ export async function buildExtractionContext(
     throw new ExtractionContextError('no-connection-profile', `No connection profile for extraction on chat ${chatId}`)
   }
 
-  const [chatSettings, availableProfiles, settings, timeZone] = await Promise.all([
+  const [chatSettings, availableProfiles, settings, timeZone, parallelCalls] = await Promise.all([
     repos.chatSettings.findByUserId(userId),
     repos.connections.findByUserId(userId),
     resolveMemorySettings(userId),
     refreshMemoryTimeZone(),
+    opts.modelCalls ? null : getChatParallelCallsSettings(),
   ])
+  const modelCalls = opts.modelCalls
+    ?? createCallGate(opts.backfill ? 1 : parallelCalls?.maxParallelCalls ?? 1)
 
   // The cast: every CHARACTER seat, hydrated once.
   const cast = new Map<string, CastMember>()
@@ -464,6 +482,7 @@ export async function buildExtractionContext(
     rateLimit: createRateLimiter(
       opts.backfill ? { ...settings.extraction.limits, enabled: false } : settings.extraction.limits,
     ),
+    modelCalls,
     cursors: opts.cursors ?? (dryRun ? memoryCursorStore(chatId) : liveCursorStore(chatId)),
     dryRun,
     backfill: opts.backfill === true,
@@ -488,6 +507,7 @@ export async function buildExtractionContext(
     timeZone,
     otherPass: settings.extraction.mode.otherPass,
     rateLimited: settings.extraction.limits.enabled,
+    modelCallsAtOnce: modelCalls.limit,
   })
   return ctx
 }
