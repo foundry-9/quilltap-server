@@ -156,11 +156,11 @@ To hide borrowed items, untick **Show shared** beneath the slot filters. It star
 
 From an item's **⋮** menu, choose **Move to another wardrobe…** or **Copy to another wardrobe…**. A picker lists General, Projects, Groups and Users (character vaults).
 
-- **Copy** makes a new item with a new ID. Its wear count starts at zero.
-- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it.
+- **Copy** makes a new item with a new ID. Its wear count starts at zero. A copy of an archived item is not archived.
+- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it, and so does archived status.
 - The item keeps its folder path. If the folder does not exist at the destination, it is created.
 
-When the item is an outfit, the picker also asks what to do with its component items: move them too, copy them too (moving an outfit only), or leave them. This applies to nested components as well. Only components stored in the same wardrobe as the outfit travel; borrowed ones stay where they are. The outfit's component list is rewired to the pieces that arrived with it.
+When the item is an outfit, the picker also asks what to do with its component items: move them too, copy them too (moving an outfit only), or leave them. This applies to nested components as well. Only components stored in the same wardrobe as the outfit travel; borrowed ones stay where they are. The outfit's component list is rewired to the pieces that arrived with it. The outfit and its components arrive together or not at all: if the destination refuses one of them, any that had already arrived are removed again and the originals stay where they were.
 
 ## Folders
 

@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### The Wardrobe's transfer runs on the item transfer kernel
+
+- `transferWardrobeItem` (`lib/wardrobe/transfers.ts`) is now a binding of `createItemTransfer`, like the Atlas, Disguises and Inventory transfers. It keeps its own source probing and route. The kernel gains `companions` (items that travel with the one transferred, landing first, each moved or copied) and `remapReferences`, which carry an outfit's components; `plannedOverrides` may be a function of the destination.
+- The wardrobe's destination id check now runs inside the destination folder's write chain (`createInMount` takes a `guard`), so two concurrent moves of one item cannot both land. A refusal part-way through an outfit's transfer removes the pieces that had already landed and drops the pictures the copies had carried; before, they were left at the destination.
+- A copy of an archived wardrobe item lands unarchived, as an Atlas, Disguise or Inventory copy does. A move keeps archived status.
+- `WardrobeLocation.delete` and `deleteInMount` take a list of ids and return the ids removed, as the other families' locations do; a moved outfit and its components leave the source in one write.
+
 #### Choose the web search provider: globally, per project and per chat
 
 - **The `search_web` provider can be chosen at three levels** (Fixes #433). New **Web Search Provider** card under Settings → Games & Tools (`instance_settings['webSearch']`, `GET`/`PUT /api/v1/settings/web-search`), a **Web Search Provider** dropdown on a project's Model Behavior card (`webSearchProviderName` in `properties.json`) and a **Web Search** dropdown in the chat sidebar's Visibility section (`chats.webSearchProviderName`, migration `add-chat-web-search-provider-v1`). The narrower choice wins; nothing chosen keeps the old rule (the first registered provider that can run). Each picker offers only providers with an active key or none needed.

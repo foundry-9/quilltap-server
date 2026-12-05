@@ -21,7 +21,7 @@ import { badRequest, notFound, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { withItemErrors, type ItemErrorKind } from '@/lib/mount-index/item-folder-routes';
-import type { ItemTransfer, ItemTransferAction } from '@/lib/mount-index/item-transfer';
+import type { ItemTransferAction, ItemTransferParams } from '@/lib/mount-index/item-transfer';
 
 /** One tier reference in a transfer body. */
 interface TierRef<S extends string> {
@@ -51,7 +51,8 @@ export interface ItemTransferRouteConfig<S extends string, K extends string, R, 
     opts?: { ensure?: boolean },
   ): Promise<L | null>;
   find(location: L, id: string): Promise<R | null>;
-  transfer: ItemTransfer<R, L, Out>;
+  /** The family's bound transfer (`createItemTransfer`); the route answers with what landed. */
+  transfer(repos: RepositoryContainer, params: ItemTransferParams<R, L>): Promise<{ landed: Out }>;
 }
 
 /** Bind the transfer route for one family; call the result with the action's mode. */

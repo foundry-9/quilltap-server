@@ -543,7 +543,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
 
     let success: boolean;
     try {
-      success = await location.delete(params.itemId);
+      success = (await location.delete([params.itemId])).length > 0;
     } catch (error) {
       return errorResponse(error);
     }

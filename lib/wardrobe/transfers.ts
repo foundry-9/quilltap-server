@@ -2,11 +2,17 @@
  * Wardrobe transfers — moving or copying one wardrobe item between tiers (a
  * character's vault, a group's or project's store, Quilltap General). The
  * one path the operator's transfer route (`POST /api/v1/wardrobe?action=move-to-tier|copy-to-tier`)
- * takes; the Inventory's twin is `lib/inventory/transfers.ts`.
+ * takes.
  *
- * For a composite (outfit), `components` brings its same-container
- * components along — all or nothing — with the outfit's `componentItemIds`
- * rewritten to the components' destination ids when copies mint fresh ones.
+ * A binding of the item transfer kernel (`createItemTransfer`,
+ * `lib/mount-index/item-transfer.ts`), as the Atlas, the Disguises and the
+ * Inventory are. What is the wardrobe's own: finding the source (a character
+ * view probes the tiers the character wears from), and an outfit's
+ * components, which ride the kernel as companions. `components` brings an
+ * outfit's same-container components along — all or nothing — with the
+ * outfit's `componentItemIds` rewritten to the components' destination ids
+ * when copies mint fresh ones. The wardrobe has no name rule, so the
+ * destination's check inside its write chain is the id alone.
  *
  * The wear ledger (`wardrobe_wear_stats`) is keyed by item id and is never
  * written here: a move keeps the id, so the tally follows the garment for
@@ -15,41 +21,36 @@
  * id and is a new garment whose ledger starts empty.
  *
  * Every transferred item keeps its folder: it lands at the same path under the
- * destination's `Wardrobe/`, and the folder is created there as needed.
+ * destination's `Wardrobe/`, and the folder is created there as needed. A
+ * copy is never archived, whatever its original was.
  *
  * Pictures (`Wardrobe/images/<itemId>/` in the source mount) travel with every
- * transferred item: a move re-links them into the destination mount at the
- * same path and re-points their `files` rows, dropping the source links once
- * the source item is gone; a copy links them under the copy's new id with
- * fresh `files` rows, and the copy's `imageFileId` points at its own copy.
+ * transferred item through the kernel's carry steps: a move re-links them
+ * into the destination mount and re-points their `files` rows once the source
+ * item is gone; a copy links them under the copy's new id with fresh `files`
+ * rows, and the copy's `imageFileId` points at its own copy.
  *
  * Server-only.
  *
  * @module lib/wardrobe/transfers
  */
 
-import { randomUUID } from 'crypto'
 import { z } from 'zod'
 import { logger } from '@/lib/logger'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import { normalizeWardrobeFolderPathOrRoot } from '@/lib/wardrobe/folders'
 import { collectContainerComponents } from '@/lib/wardrobe/expand-composites'
-import { createItem } from '@/lib/wardrobe/item-mutations'
+import { createItemTransfer } from '@/lib/mount-index/item-transfer'
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool'
 import {
   WardrobeScopeSchema,
   groupLocationsForCharacter,
   locationForMount,
-  locationKey,
   resolveWardrobeLocation,
   type WardrobeLocation,
 } from '@/lib/wardrobe/location'
-import {
-  carryItemImages,
-  commitMovedImages,
-  type PendingImageMove,
-} from '@/lib/wardrobe/item-images'
+import { carryItemImages, cleanupItemImages, commitMovedImages } from '@/lib/wardrobe/item-images'
 
 /** What travels with a composite: its same-container components, or nothing. */
 type ComponentMode = 'move' | 'copy' | 'none'
@@ -62,7 +63,7 @@ export class WardrobeTransferSourceNotFoundError extends Error {
   }
 }
 
-/** The transfer is refused before anything is written (a 400). */
+/** The transfer is refused: before anything is written, or inside the destination's write chain (a 400). */
 export class WardrobeTransferRefusedError extends Error {
   constructor(message: string) {
     super(message)
@@ -211,27 +212,34 @@ async function projectLocations(
   )
 }
 
-/**
- * Write a transferred item at the destination, keeping its identity, history,
- * provenance and archived state (`planned` already carries the id it lands as).
- */
-function createAtDestination(destination: WardrobeLocation, planned: WardrobeItem): Promise<WardrobeItem> {
-  return createItem(destination, planned, {
-    preserve: {
-      id: planned.id,
-      createdAt: planned.createdAt,
-      updatedAt: planned.updatedAt,
-      archivedAt: planned.archivedAt ?? null,
-      imageFileId: planned.imageFileId ?? null,
-      migratedFromClothingRecordId: planned.migratedFromClothingRecordId ?? null,
-    },
-  })
-}
+/** The wardrobe's binding of the transfer kernel. */
+const transfer = createItemTransfer<WardrobeItem, WardrobeLocation, WardrobeItem>({
+  tag: '[WardrobeTransfers]',
+  context: 'wardrobe',
+  noun: { label: 'Wardrobe item', short: 'item', idKey: 'itemId' },
+  readAll: (location) => location.readItems(true),
+  normalizeFolder: normalizeWardrobeFolderPathOrRoot,
+  errors: {
+    sameLocation: () => new WardrobeTransferRefusedError('Source and destination are the same'),
+    idTaken: () => new WardrobeTransferRefusedError('An item with that id already exists at the destination'),
+  },
+  plannedOverrides: (destination) => ({ characterId: destination.characterId }),
+  remapReferences: (planned, idMap) => ({
+    ...planned,
+    componentItemIds: planned.componentItemIds.map((id) => idMap.get(id) ?? id),
+  }),
+  images: {
+    carry: (repos, args) => carryItemImages(repos, args),
+    commitMoved: (repos, itemId, pending) => commitMovedImages(repos, itemId, pending),
+    cleanup: (repos, itemId, logTag, meta) => cleanupItemImages(repos, itemId, logTag, meta),
+  },
+  landed: (_repos, _destination, stored) => stored,
+});
 
 /**
  * Move or copy one wardrobe item (and, for an outfit, its same-container
  * components as `components` says) to another tier. Every refusal is decided
- * before anything is written.
+ * before anything is written, and again inside the destination's write chain.
  */
 export async function transferWardrobeItem(
   repos: RepositoryContainer,
@@ -261,152 +269,42 @@ export async function transferWardrobeItem(
   )
   if (!destination) throw new WardrobeTransferRefusedError('Invalid destination')
 
-  if (locationKey(source.location) === locationKey(destination)) {
-    throw new WardrobeTransferRefusedError('Source and destination are the same')
-  }
-
-  const action = body.action
-  const componentMode: ComponentMode = body.components ?? 'none'
-  const now = new Date().toISOString()
-  const destinationCharacterId = destination.characterId
-
   // The components travelling along: the transitive closure of the outfit's
   // components that live in the same source container. All-or-nothing.
+  const componentMode: ComponentMode = body.components ?? 'none'
   const travellingComponents =
-    componentMode === 'none'
-      ? []
-      : collectContainerComponents([source.item], source.containerItems)
+    componentMode === 'none' ? [] : collectContainerComponents([source.item], source.containerItems)
+  logger.debug('[WardrobeTransfers] Source found', {
+    itemId: source.item.id,
+    sourceScope: source.location.scope,
+    componentMode,
+    components: travellingComponents.length,
+    context: 'wardrobe',
+  })
 
-  // Plan every write up front so id remapping is consistent across the
-  // whole set. Moves keep ids; copies mint fresh ones — and every
-  // `componentItemIds` reference to a travelling component is rewritten to
-  // that component's destination id, so the outfit still points at the very
-  // pieces that made the journey with it.
-  const idMap = new Map<string, string>()
-  for (const component of travellingComponents) {
-    idMap.set(component.id, componentMode === 'copy' ? randomUUID() : component.id)
-  }
-  const remapComponentIds = (ids: readonly string[]): string[] =>
-    ids.map((id) => idMap.get(id) ?? id)
-
-  const plannedComponents: WardrobeItem[] = travellingComponents.map((component) => ({
-    ...component,
-    id: idMap.get(component.id) as string,
-    characterId: destinationCharacterId,
-    componentItemIds: remapComponentIds(component.componentItemIds),
-    folder: normalizeWardrobeFolderPathOrRoot(component.folder),
-    createdAt: componentMode === 'copy' ? now : component.createdAt,
-    updatedAt: componentMode === 'copy' ? now : component.updatedAt,
-  }))
-
-  const nextItem: WardrobeItem = {
-    ...source.item,
-    id: action === 'copy' ? randomUUID() : source.item.id,
-    characterId: destinationCharacterId,
-    componentItemIds: remapComponentIds(source.item.componentItemIds),
-    folder: normalizeWardrobeFolderPathOrRoot(source.item.folder),
-    createdAt: action === 'copy' ? now : source.item.createdAt,
-    updatedAt: action === 'copy' ? now : source.item.updatedAt,
-  }
-
-  // Refuse the whole transfer before writing anything if any planned id is
-  // already taken at the destination — all-or-nothing means no half-landed
-  // outfits.
-  const destinationItems = await destination.readItems(true)
-  const destinationIds = new Set(destinationItems.map((item) => item.id))
-  for (const planned of [nextItem, ...plannedComponents]) {
-    if (destinationIds.has(planned.id)) {
-      throw new WardrobeTransferRefusedError(
-        `An item with the ID of "${planned.title}" already exists at the destination`,
-      )
-    }
-  }
-
-  // A move writes to the source too (its item and its picture links go), so
-  // its writable mount is resolved before anything is written: an archived
-  // source character refuses here (the tombstone), not half-way through.
-  if (action === 'move' || componentMode === 'move') {
-    await source.location.writableMountPointId()
-  }
-
-  // Pictures are linked at the destination before the items land, so a
-  // landed item's `imageFileId` never dangles. A copy's pointer is rewritten
-  // to its own copied file; a move's rows are re-pointed only after the
-  // source item is gone (commitMovedImages), so a failure before then leaves
-  // the source whole.
-  const destinationMountPointId = await destination.writableMountPointId()
-  const travellers: Array<{ original: WardrobeItem; planned: WardrobeItem; mode: 'move' | 'copy' }> = [
-    ...travellingComponents.map((component, i) => ({
-      original: component,
-      planned: plannedComponents[i],
-      mode: (componentMode === 'copy' ? 'copy' : 'move') as 'move' | 'copy',
-    })),
-    { original: source.item, planned: nextItem, mode: action },
-  ]
-  const pendingImageMoves: Array<{ itemId: string; pending: PendingImageMove }> = []
-  for (const traveller of travellers) {
-    const { fileIdMap, pendingMove } = await carryItemImages(repos, {
-      mode: traveller.mode,
-      sourceItemId: traveller.original.id,
-      destinationItemId: traveller.planned.id,
-      destinationMountPointId,
-      userId: userId,
-    })
-    const currentImage = traveller.original.imageFileId
-    traveller.planned.imageFileId = currentImage ? fileIdMap.get(currentImage) ?? null : null
-    if (traveller.mode === 'move') {
-      pendingImageMoves.push({ itemId: traveller.original.id, pending: pendingMove })
-    }
-  }
-
-  // Components land first so the outfit's references resolve the moment it
-  // arrives; the write layer tolerates missing components, but there is no
-  // reason to create that window.
-  for (const planned of plannedComponents) {
-    await createAtDestination(destination, planned)
-  }
-  const stored = await createAtDestination(destination, nextItem)
-
-  if (action === 'move') {
-    // `components: 'copy'` leaves the originals at the source (they were
-    // duplicated, not relocated); only `'move'` removes them.
-    if (componentMode === 'move') {
-      for (const component of travellingComponents) {
-        const removed = await source.location.delete(component.id)
-        if (!removed) {
-          throw new Error('Failed to remove a component from source after move')
-        }
-      }
-    }
-    const removed = await source.location.delete(source.item.id)
-    if (!removed) {
-      throw new Error('Failed to remove item from source after move')
-    }
-  }
-
-  // The moved items' source-side picture links go once their items have.
-  for (const { itemId, pending } of pendingImageMoves) {
-    await commitMovedImages(repos, itemId, pending)
-  }
+  const { stored, companions } = await transfer(repos, {
+    action: body.action,
+    source: source.location,
+    destination,
+    record: source.item,
+    userId,
+    ...(componentMode !== 'none' && { companions: { records: travellingComponents, mode: componentMode } }),
+  })
 
   // Post-write verification: read the outfit BACK from the destination and
   // check that its component references survived the storage round-trip
   // exactly as planned — the vault serializes references as title slugs, so
-  // a subtle resolution bug shows up here, not in the pre-projection value
-  // `createAtDestination` returned. Anything planned-but-absent from the
-  // read-back list is reported.
-  const afterItems = await destination.readItems(true)
-  const afterOutfit = afterItems.find((item) => item.id === stored.id)
+  // a subtle resolution bug shows up here, not in the value the write
+  // returned. Anything planned-but-absent from the read-back list is reported.
+  const afterOutfit = await destination.findItem(stored.id)
   const readBackIds = new Set(afterOutfit?.componentItemIds ?? [])
-  const unresolvedComponentIds = nextItem.componentItemIds.filter(
-    (id) => !readBackIds.has(id),
-  )
+  const unresolvedComponentIds = stored.componentItemIds.filter((id) => !readBackIds.has(id))
   if (!afterOutfit || unresolvedComponentIds.length > 0) {
     logger.error('[WardrobeTransfers] Transferred outfit did not read back with its planned component references', {
-      userId: userId,
+      userId,
       outfitId: stored.id,
       outfitFoundAtDestination: Boolean(afterOutfit),
-      plannedComponentIds: nextItem.componentItemIds,
+      plannedComponentIds: stored.componentItemIds,
       readBackComponentIds: afterOutfit?.componentItemIds ?? [],
       unresolvedComponentIds,
       destinationScope: destination.scope,
@@ -414,26 +312,10 @@ export async function transferWardrobeItem(
     })
   }
 
-  logger.info('[WardrobeTransfers] Wardrobe item transferred', {
-    userId: userId,
-    action,
-    componentMode,
-    itemId: source.item.id,
-    resultItemId: stored.id,
-    folder: stored.folder ?? '',
-    componentsTransferred: plannedComponents.length,
-    sourceScope: source.location.scope,
-    destinationScope: destination.scope,
-    sourceCharacterId: source.location.characterId,
-    destinationCharacterId: destination.characterId,
-    sourceMountPointId: source.location.mountPointId,
-    destinationMountPointId: destination.mountPointId,
-  })
-
   return {
     wardrobeItem: stored,
-    action,
-    componentsTransferred: plannedComponents.length,
+    action: body.action,
+    componentsTransferred: companions.length,
     unresolvedComponentIds,
   }
 }
