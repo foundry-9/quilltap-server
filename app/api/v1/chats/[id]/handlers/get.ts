@@ -401,6 +401,7 @@ async function handleGetChat(
       alertCharactersOfLanternImages: chatMetadata.alertCharactersOfLanternImages ?? null,
       showThinking: chatMetadata.showThinking ?? null,
       answerConfirmationOverride: chatMetadata.answerConfirmationOverride ?? null,
+      webSearchProviderName: chatMetadata.webSearchProviderName ?? null,
       agentModeEnabled: chatMetadata.agentModeEnabled ?? false,
       resolvedAgentModeEnabled: resolvedAgentMode.enabled,
       agentModeSource: resolvedAgentMode.enabledSource,

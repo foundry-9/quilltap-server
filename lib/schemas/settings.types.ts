@@ -405,6 +405,32 @@ export const ChatParallelCallsSettingsSchema = z.object({
 export type ChatParallelCallsSettings = z.infer<typeof ChatParallelCallsSettingsSchema>;
 
 // ============================================================================
+// WEB SEARCH (which search provider the `search_web` tool runs on)
+// ============================================================================
+
+/**
+ * A search provider plugin's `metadata.providerName` (`SERPER`, `BRAVE`, …) —
+ * the same name its API keys are stored under. Used by the instance-wide
+ * choice below, a project's `webSearchProviderName` and a chat's.
+ */
+export const WebSearchProviderNameSchema = z.string().trim().min(1).max(100);
+
+/**
+ * The instance-wide choice of search provider for the `search_web` tool,
+ * stored in `instance_settings['webSearch']` (no migration). null/undefined =
+ * automatic: the first registered provider that can run. A project's and a
+ * chat's `webSearchProviderName` override it, the narrower winning; a choice
+ * that cannot run, or whose search fails, falls through to the next. Resolved
+ * only by `resolveSearchProvider` (`lib/tools/handlers/web-search-handler.ts`).
+ * Covers the `search_web` tool only, never a profile's native web search.
+ */
+export const WebSearchSettingsSchema = z.object({
+  providerName: WebSearchProviderNameSchema.nullable().optional(),
+});
+
+export type WebSearchSettings = z.infer<typeof WebSearchSettingsSchema>;
+
+// ============================================================================
 // BRAHMA CONSOLE (agentic tool-use loop budget)
 // ============================================================================
 

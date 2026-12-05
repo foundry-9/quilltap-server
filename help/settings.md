@@ -78,7 +78,7 @@ Cards: **Story Backgrounds**, **Wardrobe Images**, **Default Aesthetics** and **
 
 ### Games & Tools
 
-Cards: **Automation** (dice and detection), **Custom Tools**, **Agent Mode**, **Answer Confirmation**, **Brahma Console**, **Autonomous Rooms** and **Scheduled Autonomous Rooms**. Under **Advanced**: **General State**. See [Custom Tools](custom-tools.md), [Agent Mode](agent-mode.md), [Brahma Console](brahma-console.md) and [Autonomous Rooms](autonomous-rooms.md).
+Cards: **Automation** (dice and detection), **Custom Tools**, **Agent Mode**, **Answer Confirmation**, **Brahma Console**, **Web Search Provider**, **Autonomous Rooms** and **Scheduled Autonomous Rooms**. Under **Advanced**: **General State**. See [Custom Tools](custom-tools.md), [Agent Mode](agent-mode.md), [Brahma Console](brahma-console.md), [Web Search Provider](web-search-provider.md) and [Autonomous Rooms](autonomous-rooms.md).
 
 ### Moderation
 

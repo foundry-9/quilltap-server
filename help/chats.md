@@ -158,7 +158,7 @@ Each chat has its own settings, held in the Chat Sidebar:
 
 - **Participants drawer.** A connection profile, a system prompt override and subprompts for each character.
 - **Chat drawer.** The Concierge posture, agent mode, Roleplay Template, **Scenario**, **Project**, **Image Provider**, the announcement settings for generated images, **The Story's Clock**, **Auto-generate character avatars**, **Tools…**, **Run Tool…** and **Regenerate Background**. See [Agent Mode](agent-mode.md), [Using Tools](tools-usage.md) and [Run Tool](run-tool.md).
-- **Visibility drawer.** **All Whispers** and **Shared Vaults** in chats with several characters, and per-chat controls such as **Turn Skipping**, **Aurora's Core Whisper**, **Thinking** and **Answer Confirmation**. See [Answer Confirmation](answer-confirmation.md).
+- **Visibility drawer.** **All Whispers** and **Shared Vaults** in chats with several characters, and per-chat controls such as **Turn Skipping**, **Aurora's Core Whisper**, **Thinking**, **Answer Confirmation** and **Web Search** (which search provider the Search Web tool uses in this chat). See [Answer Confirmation](answer-confirmation.md) and [Web Search Provider](web-search-provider.md).
 - **Organize drawer.** Copy ID, **Rename**, **State…** (see [Chat State](chat-state.md)), **Continue Elsewhere**, **Merge In…**, **Rebuild Summary…**, **Export**, **Export Markdown** and **Gallery** (every image in the chat). In an autonomous room it also has **Edit Enclave**. Most are described below.
 - **Edit Content drawer.** **Replace**, **Bulk Replace**, **Re-extract Memories** and **Delete Memories**.
 

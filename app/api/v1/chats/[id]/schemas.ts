@@ -34,6 +34,7 @@ export const updateChatSchema = z.object({
   showThinking: z.boolean().nullish(), // Per-chat thinking visibility (tri-state). DISPLAY ONLY.
   timelineMode: z.enum(['realtime', 'narrative']).nullish(), // Which clock the chat's story keeps (episodic memory). null = realtime default.
   answerConfirmationOverride: z.enum(['ON', 'OFF']).nullish(), // Per-chat answer-confirmation override (tri-state; null = inherit project/global)
+  webSearchProviderName: z.string().trim().min(1).max(100).nullish(), // Per-chat search_web provider (a search plugin's providerName; null = inherit project/global/automatic)
   // Layout state for the salon split panes
   documentMode: z.enum(['normal', 'split', 'focus']).optional(),
   dividerPosition: z.number().min(20).max(80).optional(),

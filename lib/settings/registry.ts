@@ -541,6 +541,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
     help: 'brahma-console',
   },
   {
+    id: 'web-search',
+    group: 'games-tools',
+    title: 'Web Search Provider',
+    description: 'Which search provider the search_web tool uses',
+    persona: 'prospero',
+    keywords: ['web search', 'search_web', 'serper', 'brave', 'search provider', 'internet'],
+    help: 'web-search-provider',
+  },
+  {
     id: 'autonomous-rooms',
     group: 'games-tools',
     title: 'Autonomous Rooms',

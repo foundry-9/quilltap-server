@@ -6,17 +6,25 @@
  * configured: offering `search_web` then only buys a failure on every call.
  */
 
-import { executeWebSearchTool, isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
+import {
+  executeWebSearchTool,
+  formatWebSearchResults,
+  isWebSearchConfigured,
+} from '@/lib/tools/handlers/web-search-handler'
 
 jest.mock('@/lib/plugins/search-provider-registry', () => ({
-  searchProviderRegistry: { getAllProviders: jest.fn() },
+  searchProviderRegistry: { getAllProviders: jest.fn(), getProvider: jest.fn() },
 }))
 jest.mock('@/lib/repositories/user-scoped', () => ({
   getUserRepositories: jest.fn(),
 }))
+jest.mock('@/lib/instance-settings', () => ({
+  getWebSearchSettings: jest.fn(async () => ({ providerName: null })),
+}))
 
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
+import { getWebSearchSettings } from '@/lib/instance-settings'
 
 const provider = (requiresApiKey: boolean, providerName = 'SERPER') =>
   ({
@@ -25,8 +33,13 @@ const provider = (requiresApiKey: boolean, providerName = 'SERPER') =>
     executeSearch: jest.fn(async (query: string) => ({ success: true, results: [], totalFound: 0, query })),
   }) as never
 
-const registered = (...providers: never[]) =>
+const registered = (...providers: never[]) => {
   jest.mocked(searchProviderRegistry.getAllProviders).mockReturnValue(providers)
+  jest.mocked(searchProviderRegistry.getProvider).mockImplementation(
+    (name: string) =>
+      (providers as Array<{ metadata: { providerName: string } }>).find((p) => p.metadata.providerName === name) as never ?? null,
+  )
+}
 
 const withKeys = (keys: Array<{ provider: string; isActive: boolean; key_value: string }>) =>
   jest.mocked(getUserRepositories).mockReturnValue({
@@ -37,6 +50,7 @@ const originalEnv = process.env
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(getWebSearchSettings).mockResolvedValue({ providerName: null })
   process.env = { ...originalEnv }
   delete process.env.SERPER_API_KEY
 })
@@ -151,5 +165,234 @@ describe('executeWebSearchTool provider choice', () => {
     const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1' })
 
     expect(result.error).toBe('No API key configured for SERPER Search. Please add your API key in Settings > API Keys.')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Choosing the provider: chat, then project, then global, then automatic (#433)
+// ---------------------------------------------------------------------------
+
+type MockProvider = { metadata: { providerName: string; displayName: string }; executeSearch: jest.Mock; formatResults?: jest.Mock }
+
+const search = (p: unknown) => (p as MockProvider).executeSearch
+
+/** Keys for every named provider, plus the chat and project rows the resolver reads. */
+const withScope = (opts: {
+  keys: string[]
+  chat?: { webSearchProviderName?: string | null; projectId?: string | null } | null
+  project?: { webSearchProviderName?: string | null } | null
+}) => {
+  const chats = { findById: jest.fn(async () => opts.chat ?? null) }
+  const projects = { findById: jest.fn(async () => opts.project ?? null) }
+  jest.mocked(getUserRepositories).mockReturnValue({
+    connections: {
+      getAllApiKeys: jest.fn(async () => opts.keys.map((provider) => ({ provider, isActive: true, key_value: `${provider}-key` }))),
+    },
+    chats,
+    projects,
+  } as never)
+  return { chats, projects }
+}
+
+const globalChoice = (providerName: string | null) =>
+  jest.mocked(getWebSearchSettings).mockResolvedValue({ providerName })
+
+describe('executeWebSearchTool provider selection', () => {
+  it('uses the global choice over the first registered provider', async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    registered(brave, serper)
+    withScope({ keys: ['BRAVE', 'SERPER'] })
+    globalChoice('SERPER')
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1' })
+
+    expect(result.success).toBe(true)
+    expect(result.providerName).toBe('SERPER')
+    expect(search(serper)).toHaveBeenCalledWith('quills', 5, 'SERPER-key', undefined)
+    expect(search(brave)).not.toHaveBeenCalled()
+  })
+
+  it('lets the project choice beat the global one', async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    registered(brave, serper)
+    const { projects } = withScope({ keys: ['BRAVE', 'SERPER'], project: { webSearchProviderName: 'BRAVE' } })
+    globalChoice('SERPER')
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1', projectId: 'project-1' })
+
+    expect(result.providerName).toBe('BRAVE')
+    expect(projects.findById).toHaveBeenCalledWith('project-1')
+    expect(search(serper)).not.toHaveBeenCalled()
+  })
+
+  it('lets the chat choice beat the project and global ones', async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    const tavily = provider(false, 'TAVILY')
+    registered(brave, serper, tavily)
+    withScope({
+      keys: ['BRAVE', 'SERPER'],
+      chat: { webSearchProviderName: 'TAVILY', projectId: 'project-1' },
+      project: { webSearchProviderName: 'BRAVE' },
+    })
+    globalChoice('SERPER')
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1', chatId: 'chat-1', projectId: 'project-1' })
+
+    expect(result.providerName).toBe('TAVILY')
+    expect(search(tavily)).toHaveBeenCalledWith('quills', 5, '', undefined)
+    expect(search(brave)).not.toHaveBeenCalled()
+    expect(search(serper)).not.toHaveBeenCalled()
+  })
+
+  it("reads the chat's own project when no project is passed", async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    registered(brave, serper)
+    const { projects } = withScope({
+      keys: ['BRAVE', 'SERPER'],
+      chat: { webSearchProviderName: null, projectId: 'project-9' },
+      project: { webSearchProviderName: 'SERPER' },
+    })
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1', chatId: 'chat-1' })
+
+    expect(projects.findById).toHaveBeenCalledWith('project-9')
+    expect(result.providerName).toBe('SERPER')
+  })
+
+  it('passes over a chosen provider with no key, to the next level', async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    registered(brave, serper)
+    withScope({ keys: ['SERPER'], chat: { webSearchProviderName: 'BRAVE' } })
+    globalChoice('SERPER')
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1', chatId: 'chat-1' })
+
+    expect(result.providerName).toBe('SERPER')
+    expect(search(brave)).not.toHaveBeenCalled()
+  })
+
+  it('passes over a chosen provider that is no longer installed', async () => {
+    const brave = provider(true, 'BRAVE')
+    registered(brave)
+    withScope({ keys: ['BRAVE'] })
+    globalChoice('SERPER')
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1' })
+
+    expect(result.success).toBe(true)
+    expect(result.providerName).toBe('BRAVE')
+  })
+
+  it('falls through to the next provider when the chosen one reports a failure', async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    registered(brave, serper)
+    withScope({ keys: ['BRAVE', 'SERPER'] })
+    globalChoice('SERPER')
+    search(serper).mockResolvedValueOnce({ success: false, error: 'Invalid API key', results: [], totalFound: 0, query: 'quills' })
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1' })
+
+    expect(result.success).toBe(true)
+    expect(result.providerName).toBe('BRAVE')
+    expect(search(serper)).toHaveBeenCalled()
+    expect(search(brave)).toHaveBeenCalled()
+  })
+
+  it('falls through when the chosen provider throws', async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    registered(brave, serper)
+    withScope({ keys: ['BRAVE', 'SERPER'], project: { webSearchProviderName: 'BRAVE' } })
+    search(brave).mockRejectedValueOnce(new Error('connection reset'))
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1', projectId: 'project-1' })
+
+    expect(result.success).toBe(true)
+    expect(result.providerName).toBe('SERPER')
+  })
+
+  it('names every provider tried when all of them fail', async () => {
+    const brave = provider(true, 'BRAVE')
+    const serper = provider(true, 'SERPER')
+    registered(brave, serper)
+    withScope({ keys: ['BRAVE', 'SERPER'] })
+    search(brave).mockRejectedValueOnce(new Error('connection reset'))
+    search(serper).mockResolvedValueOnce({ success: false, error: 'rate limited', results: [], totalFound: 0, query: 'quills' })
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1' })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('BRAVE Search (connection reset)')
+    expect(result.error).toContain('SERPER Search (rate limited)')
+  })
+
+  it('keeps the provider\'s own error when only one provider could run', async () => {
+    const serper = provider(true, 'SERPER')
+    registered(serper)
+    withScope({ keys: ['SERPER'] })
+    search(serper).mockResolvedValueOnce({ success: false, error: 'rate limited', results: [], totalFound: 0, query: 'quills' })
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1' })
+
+    expect(result.error).toBe('rate limited')
+  })
+
+  it('ignores a selection that cannot be read and searches on the automatic rule', async () => {
+    const brave = provider(true, 'BRAVE')
+    registered(brave)
+    const { chats } = withScope({ keys: ['BRAVE'] })
+    chats.findById.mockRejectedValueOnce(new Error('database closed'))
+    jest.mocked(getWebSearchSettings).mockRejectedValueOnce(new Error('database closed'))
+
+    const result = await executeWebSearchTool({ query: 'quills' }, { userId: 'user-1', chatId: 'chat-1' })
+
+    expect(result.success).toBe(true)
+    expect(result.providerName).toBe('BRAVE')
+  })
+})
+
+describe('isWebSearchConfigured with a selection', () => {
+  it('is true when the chosen provider has no key but another can run', async () => {
+    registered(provider(true, 'BRAVE'), provider(true, 'SERPER'))
+    withScope({ keys: ['BRAVE'] })
+    globalChoice('SERPER')
+    await expect(isWebSearchConfigured('user-1')).resolves.toBe(true)
+  })
+
+  it('is false when the chosen provider and every other lack a key', async () => {
+    registered(provider(true, 'BRAVE'), provider(true, 'SERPER'))
+    withScope({ keys: [] })
+    globalChoice('SERPER')
+    await expect(isWebSearchConfigured('user-1')).resolves.toBe(false)
+  })
+})
+
+describe('formatWebSearchResults', () => {
+  const results = [{ title: 'Quill', url: 'https://example.com', snippet: 'A pen.' }]
+
+  it('formats with the provider that ran the search', () => {
+    const brave = provider(true, 'BRAVE') as unknown as MockProvider
+    const serper = provider(true, 'SERPER') as unknown as MockProvider
+    brave.formatResults = jest.fn(() => 'brave formatted')
+    serper.formatResults = jest.fn(() => 'serper formatted')
+    registered(brave as never, serper as never)
+
+    expect(formatWebSearchResults(results, 'SERPER')).toBe('serper formatted')
+    expect(brave.formatResults).not.toHaveBeenCalled()
+  })
+
+  it('uses the built-in formatter when no provider is named', () => {
+    const brave = provider(true, 'BRAVE') as unknown as MockProvider
+    brave.formatResults = jest.fn(() => 'brave formatted')
+    registered(brave as never)
+
+    expect(formatWebSearchResults(results)).toContain('Found 1 search results')
+    expect(brave.formatResults).not.toHaveBeenCalled()
   })
 })
