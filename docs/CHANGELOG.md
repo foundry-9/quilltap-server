@@ -4,6 +4,12 @@
 
 ### 4.16-dev
 
+#### Fixes from testing the web search, wardrobe and Search & Replace changes
+
+- **A web search provider choice must name an installed search plugin.** `PUT /api/v1/settings/web-search`, a project's `webSearchProviderName` and a chat's answer 400 for a name no installed plugin has; before, any string was stored. An installed provider without a key is still accepted, and `null` always is. One check for all three: `isInstalledSearchProvider` (`lib/tools/web-search-provider-name.ts`), run in the chat and project `PUT` handlers and, as `InstalledSearchProviderNameSchema`, in the settings route. Restores and imports are not checked.
+- When two moves of one wardrobe item race, the loser's refusal now reads "That item is already at the destination" instead of "Source and destination are the same".
+- A store-stats refresh queued by a store's last writes no longer logs "Entity not found for update" when it runs after the store was deleted; `docMountPoints.refreshStats` skips a store that no longer exists.
+
 #### The Wardrobe's transfer runs on the item transfer kernel
 
 - `transferWardrobeItem` (`lib/wardrobe/transfers.ts`) is now a binding of `createItemTransfer`, like the Atlas, Disguises and Inventory transfers. It keeps its own source probing and route. The kernel gains `companions` (items that travel with the one transferred, landing first, each moved or copied) and `remapReferences`, which carry an outfit's components; `plannedOverrides` may be a function of the destination.

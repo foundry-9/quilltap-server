@@ -9,7 +9,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
 import { updateProjectSchema } from '../schemas';
 import type { RequestContext } from '@/lib/api/middleware';
 
@@ -103,6 +104,9 @@ export async function handlePutDefault(
 
   const body = await req.json();
   const validatedData = updateProjectSchema.parse(body);
+  if (validatedData.webSearchProviderName && !isInstalledSearchProvider(validatedData.webSearchProviderName)) {
+    return badRequest(UNKNOWN_SEARCH_PROVIDER_MESSAGE);
+  }
 
   const project = await repos.projects.update(projectId, validatedData);
   if (!project) {

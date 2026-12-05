@@ -220,7 +220,9 @@ const transfer = createItemTransfer<WardrobeItem, WardrobeLocation, WardrobeItem
   readAll: (location) => location.readItems(true),
   normalizeFolder: normalizeWardrobeFolderPathOrRoot,
   errors: {
-    sameLocation: () => new WardrobeTransferRefusedError('Source and destination are the same'),
+    // The source is found by probing, so when two moves of one item race the
+    // loser finds it already at the destination: say so, not "same place".
+    sameLocation: () => new WardrobeTransferRefusedError('That item is already at the destination'),
     idTaken: () => new WardrobeTransferRefusedError('An item with that id already exists at the destination'),
   },
   plannedOverrides: (destination) => ({ characterId: destination.characterId }),

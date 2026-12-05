@@ -22,12 +22,22 @@ import {
   WebSearchSettingsSchema,
 } from '@/lib/instance-settings';
 import { listWebSearchProviders } from '@/lib/tools/handlers/web-search-handler';
+import { InstalledSearchProviderNameSchema } from '@/lib/tools/web-search-provider-name';
+
+/**
+ * The stored shape, with the name checked against the installed providers on
+ * write (400 for a name no plugin answers to). `null` (automatic) is always
+ * accepted, so a choice whose plugin was since removed can be cleared.
+ */
+const WebSearchSettingsWriteSchema = WebSearchSettingsSchema.extend({
+  providerName: InstalledSearchProviderNameSchema.nullable().optional(),
+});
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'web-search',
   get: getWebSearchSettings,
   set: setWebSearchSettings,
-  schema: WebSearchSettingsSchema,
+  schema: WebSearchSettingsWriteSchema,
   logSummary: (settings) => ({ providerName: settings.providerName ?? null }),
   extras: async ({ user }) => ({ providers: await listWebSearchProviders(user.id) }),
 });

@@ -386,6 +386,12 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
       logger.debug('Refreshing store stats', { mountPointId: id });
       await this.safeQuery(
         async () => {
+          // A pass queued by the store's last writes can start after the
+          // store was deleted; there is nothing left to update.
+          if (!(await this.exists(id))) {
+            logger.debug('Store stats not refreshed: the store was deleted', { mountPointId: id });
+            return;
+          }
           const { getRepositories } = await import('./index');
           const repos = getRepositories();
 
