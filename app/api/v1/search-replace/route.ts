@@ -9,6 +9,8 @@
  * POST /api/v1/search-replace?action=global-preview  - Count what a replace would change, class by class
  * POST /api/v1/search-replace?action=global-execute  - Rewrite the classes named in the body
  * GET  /api/v1/search-replace?action=global-progress - Live progress of a running replace (SSE)
+ * GET  /api/v1/search-replace?action=global-status   - What replace is running, and how the last one ended
+ * POST /api/v1/search-replace?action=global-stop     - Ask the running replace to stop before its next record
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,6 +22,7 @@ import {
   previewGlobalReplace,
   ReplaceInProgressError,
 } from '@/lib/search-replace/global/engine';
+import { getGlobalReplaceStatus, requestGlobalReplaceStop } from '@/lib/search-replace/run-lock';
 import { REPLACE_TARGET_IDS } from '@/lib/search-replace/targets';
 import { GLOBAL_REPLACE_MAX_TEXT_LENGTH, type GlobalReplaceProgressEvent } from '@/lib/search-replace/types';
 import { operationProgressSseResponse } from '@/lib/progress/operation-progress-sse';
@@ -64,11 +67,17 @@ async function handleExecute(
 
   const validatedRequest = parseResult.data;
 
-  // Execute search/replace
-  const result = await executeSearchReplace(
-    validatedRequest,
-    ctx.user.id
-  );
+  // Execute search/replace. Refused while the Library's replace runs (#441).
+  let result;
+  try {
+    result = await executeSearchReplace(validatedRequest, ctx.user.id);
+  } catch (error) {
+    if (error instanceof ReplaceInProgressError) {
+      logger.info('Refused a scoped search and replace: the global one is running');
+      return conflict(error.message);
+    }
+    throw error;
+  }
 
   logger.info('Search-replace execution complete', result);
 
@@ -186,8 +195,37 @@ async function handleGlobalProgress(request: NextRequest): Promise<NextResponse>
 }
 
 /**
+ * Handle GET ?action=global-status
+ * What replace is running (so a reloaded page can re-attach to its progress
+ * by `progressId`), and how the last one ended (#441).
+ */
+async function handleGlobalStatus(): Promise<NextResponse> {
+  const status = getGlobalReplaceStatus();
+  logger.debug('GET /api/v1/search-replace?action=global-status', {
+    running: status.running !== null,
+    stopRequested: status.running?.stopRequested ?? false,
+    last: status.last?.outcome ?? null,
+    scopedRuns: status.scopedRuns,
+  });
+  return NextResponse.json(status);
+}
+
+/**
+ * Handle POST ?action=global-stop
+ * Ask the running replace to stop before its next record. What it has
+ * already rewritten stays rewritten. 409 when nothing is running.
+ */
+async function handleGlobalStop(): Promise<NextResponse> {
+  if (!requestGlobalReplaceStop()) {
+    logger.info('Asked to stop a search and replace, but none is running');
+    return conflict('No search and replace is running.');
+  }
+  return NextResponse.json({ stopRequested: true });
+}
+
+/**
  * POST /api/v1/search-replace
- * Requires action parameter: execute, preview, global-execute or global-preview
+ * Requires action parameter: execute, preview, global-execute, global-preview or global-stop
  */
 export const POST = createContextHandler(
   withCollectionActionDispatch(
@@ -196,21 +234,23 @@ export const POST = createContextHandler(
       preview: handlePreview,
       'global-execute': handleGlobalExecute,
       'global-preview': handleGlobalPreview,
+      'global-stop': handleGlobalStop,
     },
     // No default handler - action is required
-    async () => badRequest('Action parameter required: execute, preview, global-execute or global-preview')
+    async () => badRequest('Action parameter required: execute, preview, global-execute, global-preview or global-stop')
   )
 );
 
 /**
  * GET /api/v1/search-replace
- * Requires action parameter: global-progress
+ * Requires action parameter: global-progress or global-status
  */
 export const GET = createContextHandler(
   withCollectionActionDispatch(
     {
       'global-progress': handleGlobalProgress,
+      'global-status': handleGlobalStatus,
     },
-    async () => badRequest('Action parameter required: global-progress')
+    async () => badRequest('Action parameter required: global-progress or global-status')
   )
 );

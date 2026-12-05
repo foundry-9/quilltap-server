@@ -54,6 +54,16 @@ The line under the list says what a replace would do with the rows that are tick
 
 A progress bar shows which kind of record is being rewritten and how far along it is. The inputs and checkboxes are locked until the replace finishes. Only one replace can run at a time.
 
+### Stop a replace
+
+Click **Stop** under the progress bar. The replace finishes the record it is working on and then stops. Records it already rewrote stay rewritten, and the rest are left as they were. The Ledger then says the replace was stopped. A kind of record it never reached shows "Not started", and one it stopped part-way through shows "Stopped part-way". To finish the job later, search again: only the records that still match are found.
+
+### If you close or reload the page
+
+The replace runs on the server, not in the browser tab, so closing or reloading the page does not stop it. When you open Search & Replace again while it is still running, the page shows it: the **Find** and **Replace with** boxes show its terms, the progress bar picks up where it is, and **Stop** works. When it finishes, The Ledger appears as usual. This also works from another browser tab.
+
+While a replace from this page is running, the **Replace** tool in a chat's sidebar and a character's **Rename / Replace** are refused with a message saying so, because both would change the same chats and memories. The same is true the other way round: this page cannot start a replace while one of those is running.
+
 When it finishes, the **The Ledger** card lists each kind of record with how many records changed, how many were re-embedded or queued for re-embedding, and any errors. Click **Show errors** to read them. A record that fails is skipped and the rest continue, so a replace can finish with some records unchanged. Click **Start again** to clear the page.
 
 Chats that are open in other tabs update by themselves.
@@ -94,7 +104,9 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 
 **Replace… is greyed out.** Run a search first. The button is also unavailable when the ticked rows hold no matches, and after you change **Find**, **Replace with** or a checkbox, until you search again.
 
-**"A search and replace is already running."** Another replace has not finished. Wait for it, then search again.
+**"A search and replace is already running."** Another replace has not finished. Reload the page to see it and stop it if you want, or wait for it to finish, then search again.
+
+**"A search and replace in one chat or character is still running."** The **Replace** tool in a chat's sidebar or a character's **Rename / Replace** is working. Wait for it to finish, then search again.
 
 **A memory "could not be embedded".** The embedding provider did not answer for that memory, so it was left unchanged. After five such failures in a row, Quilltap stops rewriting memories and says how many it did not attempt. Check your embedding profile, then run the same search and replace again. Records already changed no longer match, so only the rest are done.
 
@@ -102,7 +114,7 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 
 **"…could not be read as the JSON its name says it is".** A `.json` file holds the term but is not valid JSON. It is skipped. Fix the file in the Scriptorium, or change it by hand.
 
-**"Some records may already have been rewritten".** The replace stopped with an error part-way, or the page lost touch with it. Records changed before that point stay changed. Search again: what is left still matches, and you can replace it.
+**"Some records may already have been rewritten".** The replace stopped with an error part-way, or the page lost touch with it and could not read how it ended. Records changed before that point stay changed. Search again: what is left still matches, and you can replace it.
 
 **A store "was left alone: it is being converted".** Wait for the conversion to finish and run the replace again.
 

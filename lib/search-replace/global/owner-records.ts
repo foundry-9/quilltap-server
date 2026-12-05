@@ -119,8 +119,10 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
     const outcomes: TargetOutcome[] = [];
     for (const kind of wantedKinds(wanted)) {
       const tally = new OutcomeTally(kind.id);
-      const records = await kind.list();
+      // A stop leaves the kinds not yet reached at zero; the engine notes it.
+      const records = run.stopRequested() ? [] : await kind.list();
       for (let i = 0; i < records.length; i++) {
+        if (run.stopRequested()) break;
         const record = records[i];
         const label = `${kind.noun} "${record.name}"`;
         const rewrite = planOwnerRewrite(record, run.matcher, label, 0);

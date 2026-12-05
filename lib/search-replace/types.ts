@@ -76,6 +76,12 @@ export interface GlobalReplaceResult {
   totalOccurrences: number;
   totalErrors: number;
   durationMs: number;
+  /**
+   * True when the run was stopped on request before it finished (#441). What
+   * was rewritten before the stop stays rewritten; a class not reached has a
+   * note saying so.
+   */
+  stopped: boolean;
 }
 
 /**

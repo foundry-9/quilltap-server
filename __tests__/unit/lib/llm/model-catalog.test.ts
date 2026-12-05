@@ -287,6 +287,19 @@ describe('readProviderModelCatalog', () => {
     expect(mockCatalog).toHaveBeenCalledTimes(1)
   })
 
+  it('reads again when the cached catalog is older than the caller allows (#444)', async () => {
+    mockHasCatalog.mockReturnValue(true)
+    const now = jest.spyOn(Date, 'now').mockReturnValue(2_000_000)
+    mockCatalog.mockResolvedValueOnce([{ id: 'old' }] as never).mockResolvedValueOnce([{ id: 'new' }] as never)
+    await expect(readProviderModelCatalog(QUERY)).resolves.toEqual([{ id: 'old' }])
+
+    now.mockReturnValue(2_000_000 + 60_000)
+    await expect(readProviderModelCatalog(QUERY)).resolves.toEqual([{ id: 'old' }])
+    await expect(readProviderModelCatalog(QUERY, { maxAgeMs: 30_000 })).resolves.toEqual([{ id: 'new' }])
+    expect(mockCatalog).toHaveBeenCalledTimes(2)
+    now.mockRestore()
+  })
+
   it('does not cache a failure', async () => {
     mockHasCatalog.mockReturnValue(true)
     mockCatalog.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce([{ id: 'm1' }] as never)

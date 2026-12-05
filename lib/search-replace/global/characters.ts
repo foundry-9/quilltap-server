@@ -65,6 +65,7 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
     const characters = await liveCharacters(run.userId);
 
     for (let i = 0; i < characters.length; i++) {
+      if (run.stopRequested()) break;
       const character = characters[i];
       const plan = planCharacterRewrite(character, [run.matcher]);
       if (!characterRewriteIsEmpty(plan)) {

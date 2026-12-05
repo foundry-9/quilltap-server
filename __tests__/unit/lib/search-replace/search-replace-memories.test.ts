@@ -8,6 +8,8 @@
 import { executeSearchReplace, getSearchReplacePreview, planMemoryReplacement } from '@/lib/search-replace/search-replace-service';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
+import { rewriteMemories } from '@/lib/search-replace/memory-rewrite';
+import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -135,6 +137,26 @@ describe('executeSearchReplace — embedding provider down', () => {
 
     expect(mockEdit).toHaveBeenCalledTimes(12);
     expect(result.memoriesUpdated).toBe(4);
+  });
+});
+
+describe('rewriteMemories — a stop (#441)', () => {
+  it('leaves the memories after the stop as they are', async () => {
+    jest.clearAllMocks();
+    const many = Array.from({ length: 6 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
+    mockEdit.mockResolvedValue({ ok: true, memory: {} });
+    let stop = false;
+
+    const run = await rewriteMemories(
+      many as never,
+      createTextMatcher('Laura', 'Lauren'),
+      'u1',
+      (_event, position) => { if (position === 2) stop = true; },
+      () => stop,
+    );
+
+    expect(mockEdit).toHaveBeenCalledTimes(2);
+    expect(run).toEqual({ planned: 6, attempted: 2, stoppedForEmbedding: false });
   });
 });
 

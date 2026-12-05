@@ -870,6 +870,18 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
+  // The folder watcher refreshes the stats when it sees the unlink, but a
+  // store with no watcher running never would. Coalesced per store, so the
+  // watcher's own refresh costs nothing extra. Not in the job child, whose
+  // writes are buffered to the parent: a count read there would not see them.
+  if (link && process.env.QUILLTAP_JOB_CHILD !== '1') {
+    repos.docMountPoints.refreshStats(mp.id).catch((err) => {
+      logger.warn('Failed to refresh store stats after a delete', {
+        mountPointId: mp.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
 }
 
 /**

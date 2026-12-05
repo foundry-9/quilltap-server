@@ -328,3 +328,22 @@ describe('a caption on a move between kinds of store', () => {
     expect(await exists(path.join(workDir, 'survey.pdf'))).toBe(false);
   });
 });
+
+// A folder store's delete drops the index row and refreshes the store's
+// counts itself: the folder watcher used to be the only thing that refreshed
+// them, so a store with no watcher running kept the old file count.
+describe('a delete in a folder store', () => {
+  it('removes the file and its index row, and refreshes the store stats', async () => {
+    await writeDoc(DB_A, 'notes.md', '# Words');
+    await moveFile({ sourceMountPointId: DB_A, sourcePath: 'notes.md', destMountPointId: FS_A, destPath: 'notes.md' });
+    expect(linkAt(FS_A, 'notes.md')).toBeDefined();
+    const refreshStats = jest.mocked(getRepositories().docMountPoints.refreshStats);
+    refreshStats.mockClear();
+
+    await expect(deleteFile({ mountPointId: FS_A, relativePath: 'notes.md' })).resolves.toMatchObject({ deleted: true });
+
+    expect(linkAt(FS_A, 'notes.md')).toBeUndefined();
+    expect(await exists(path.join(workDir, 'notes.md'))).toBe(false);
+    expect(refreshStats).toHaveBeenCalledWith(FS_A);
+  });
+});

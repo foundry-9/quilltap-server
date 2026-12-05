@@ -102,7 +102,7 @@ export const memoriesHandler: ReplaceTargetHandler<'memories'> = {
           break;
       }
       report('memories', position, planned);
-    });
+    }, run.stopRequested);
     if (outcome.stoppedForEmbedding) tally.note(embeddingStopNote(outcome));
     return [tally.done()];
   },

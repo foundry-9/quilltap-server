@@ -72,6 +72,7 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
     const chats = await listReplaceableChats(run.userId);
 
     for (let i = 0; i < chats.length; i++) {
+      if (run.stopRequested()) break;
       const chat = chats[i];
 
       // The title first: the summary's copy in each vault is filed under it.

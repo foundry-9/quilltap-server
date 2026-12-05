@@ -166,7 +166,7 @@ Use it to fix a repeated misspelling or change a name across the chat. When memo
 
 The match is exact and case-sensitive. It covers messages from you and your characters and the system messages in the chat. Records of tool calls are not changed. After messages change, Quilltap rebuilds the chat's searchable archive in the background so that searches by meaning use the new wording.
 
-To change a term in every chat, and in memories, characters and documents too, use the Library's tool instead. See [Search & Replace](search-and-replace.md).
+To change a term in every chat, and in memories, characters and documents too, use the Library's tool instead. See [Search & Replace](search-and-replace.md). While the Library's tool is running a replace, this one is refused with the message "The Library's Search & Replace is running." Wait for it to finish, then try again.
 
 ### Bulk Replace (bulk re-attribution)
 

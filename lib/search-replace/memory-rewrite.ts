@@ -51,13 +51,15 @@ export interface MemoryRewriteRun {
 /**
  * Rewrite every memory in `memories` that holds the matcher's term, one at a
  * time. `onEvent` hears each memory's outcome, with its 1-based position
- * among the memories that will be rewritten.
+ * among the memories that will be rewritten. `stopRequested` is checked
+ * before each memory; once true, the rest are left as they are (#441).
  */
 export async function rewriteMemories(
   memories: readonly Memory[],
   matcher: TextMatcher,
   userId: string,
   onEvent: (event: MemoryRewriteEvent, position: number, planned: number) => void,
+  stopRequested: () => boolean = () => false,
 ): Promise<MemoryRewriteRun> {
   const planned = memories
     .map((memory) => ({ memory, plan: planMemoryRewrite(memory, matcher) }))
@@ -65,6 +67,10 @@ export async function rewriteMemories(
 
   let embeddingFailuresInARow = 0;
   for (let i = 0; i < planned.length; i++) {
+    if (stopRequested()) {
+      log.info('Stopped replacing in memories on request', { attempted: i, remaining: planned.length - i });
+      return { planned: planned.length, attempted: i, stoppedForEmbedding: false };
+    }
     const { memory, plan } = planned[i];
     let event: MemoryRewriteEvent;
     try {

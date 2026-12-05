@@ -12,6 +12,7 @@ import { createTextMatcher } from './text-matcher';
 import { planMemoryRewrite } from './memory-plan';
 import { embeddingStopNote, rewriteMemories } from './memory-rewrite';
 import { replaceInChatMessages } from './replace-chat-messages';
+import { withScopedReplace } from './run-lock';
 import type { ChatMetadata, Memory } from '@/lib/schemas/types';
 import type {
   SearchReplaceScope,
@@ -151,9 +152,20 @@ export async function getSearchReplacePreview(
 }
 
 /**
- * Execute search and replace operation
+ * Execute search and replace operation. Runs under the shared run lock, so
+ * it never overlaps the Library's instance-wide replace (#441).
+ *
+ * @throws ReplaceInProgressError while the Library's replace is running
  */
 export async function executeSearchReplace(
+  request: SearchReplaceRequest,
+  userId: string,
+  onProgress?: (phase: string, current: number, total: number) => void
+): Promise<SearchReplaceResult> {
+  return withScopedReplace(() => runScopedReplace(request, userId, onProgress));
+}
+
+async function runScopedReplace(
   request: SearchReplaceRequest,
   userId: string,
   onProgress?: (phase: string, current: number, total: number) => void

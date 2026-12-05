@@ -134,7 +134,7 @@ Some providers no longer accept Temperature or Top P (Anthropic's current models
 
 Other numeric provider options behave the same way: an empty box means the model's own default applies, and the default is shown in grey inside the box.
 
-Quilltap never sends a Max Tokens higher than the model allows. It learns each model's real ceiling from the provider once per session. Your figure stays as you wrote it, but the request is capped. When the provider reports the model's context window, the request is also capped to the room left after your prompt, so a Max Tokens close to the whole window still works.
+Quilltap never sends a Max Tokens higher than the model allows. It learns each model's real ceiling from the provider and checks it again from time to time: every two minutes for an Ollama or llama.cpp server, every hour for other providers, and whenever plugins are reloaded. So if you restart a local server with a larger context window (for example llama-server's `-c`), replies use the larger window within a couple of minutes, without restarting Quilltap. Your figure stays as you wrote it, but the request is capped. When the provider reports the model's context window, the request is also capped to the room left after your prompt, so a Max Tokens close to the whole window still works.
 
 Max Tokens and Top P are sent on every kind of reply, including the first reply to a message and regenerated ones. If a profile has a Max Tokens far above what you want to spend, lower it.
 

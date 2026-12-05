@@ -15,8 +15,12 @@
  *      in the plugin manifest, for providers with one number for every model.
  *
  * The lower of the two wins. Each (provider, base URL, key, model) is resolved
- * once per process and kept for the session; a catalog that could not be read
- * is retried after {@link FAILED_LOOKUP_RETRY_MS}, never on every call.
+ * once and kept for {@link LEARNED_LIMITS_TTL_MS} — only
+ * {@link LOCAL_LEARNED_LIMITS_TTL_MS} for a local server, whose window changes
+ * when it is restarted with a different `-c` (#444); a catalog that could not
+ * be read is retried after {@link FAILED_LOOKUP_RETRY_MS}, never on every
+ * call. The catalog read is bounded by {@link CATALOG_LOOKUP_TIMEOUT_MS}, and
+ * a plugin reload forgets everything learned ({@link clearOutputCeilingCache}).
  *
  * **Room in the context window.** Some routes (NanoGPT's among them) answer 400
  * when the input plus `max_tokens` would pass the model's context window, and
@@ -39,9 +43,16 @@ import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { getPluginsByCapability } from '@/lib/plugins/registry'
 import { countToolSchemaTokens, estimateTokens } from '@/lib/tokens/token-counter'
+import { isLocalProvider } from './local-providers'
 
 /** How long a failed catalog read is remembered before trying again. */
 export const FAILED_LOOKUP_RETRY_MS = 10 * 60 * 1000
+/** How long learned limits are kept for a hosted provider (the catalog's own cache). */
+export const LEARNED_LIMITS_TTL_MS = 60 * 60 * 1000
+/** How long learned limits are kept for a local server, which may be restarted with another window. */
+export const LOCAL_LEARNED_LIMITS_TTL_MS = 2 * 60 * 1000
+/** The longest the first call of a session waits on the live catalog before going on without it. */
+export const CATALOG_LOOKUP_TIMEOUT_MS = 5000
 
 /** Smallest margin left between the estimated input and the window. */
 export const CONTEXT_MARGIN_MIN_TOKENS = 1024
@@ -60,6 +71,8 @@ interface CeilingEntry {
   contextWindow: number | null
   /** Set when the catalog could not be read; the entry is retried after this. */
   retryAfter?: number
+  /** When a successful lookup goes stale and is made again. */
+  expiresAt?: number
 }
 
 const ceilingCache = processSingleton(
@@ -110,12 +123,19 @@ async function lookUp(
   baseUrl: string | undefined,
 ): Promise<CeilingEntry> {
   const declared = providerOutputCeiling(provider)
+  const ttl = isLocalProvider(provider) ? LOCAL_LEARNED_LIMITS_TTL_MS : LEARNED_LIMITS_TTL_MS
   try {
     const { lookupLiveModelEntry } = await import('./model-catalog')
-    const entry = await lookupLiveModelEntry({ provider, modelName: model, apiKey, baseUrl })
+    const entry = await lookupLiveModelEntry(
+      { provider, modelName: model, apiKey, baseUrl },
+      // A local server's cached catalog may describe the window it had before
+      // a restart: read one no older than the entry it feeds.
+      { timeoutMs: CATALOG_LOOKUP_TIMEOUT_MS, maxAgeMs: ttl },
+    )
     return {
       ceiling: lowest(declared, entry?.maxOutputTokens),
       contextWindow: lowest(entry?.contextWindow),
+      expiresAt: Date.now() + ttl,
     }
   } catch (error) {
     logger.debug('[OutputCeiling] Live catalog unavailable; using the declared ceiling for now', {
@@ -127,7 +147,7 @@ async function lookUp(
   }
 }
 
-/** The learned limits for a route, resolved once per session. */
+/** The learned limits for a route, looked up again once they go stale. */
 async function resolveLimits(
   provider: string,
   model: string,
@@ -138,12 +158,21 @@ async function resolveLimits(
   const cached = ceilingCache.get(key)
   // An entry without `contextWindow` was cached by an older build of this
   // module in the same process (dev hot reload); look it up again.
+  const now = Date.now()
   if (
     cached
     && cached.contextWindow !== undefined
-    && (cached.retryAfter === undefined || Date.now() < cached.retryAfter)
+    && (cached.retryAfter === undefined || now < cached.retryAfter)
+    && (cached.expiresAt === undefined || now < cached.expiresAt)
   ) {
     return cached
+  }
+  if (cached) {
+    logger.debug('[OutputCeiling] Learned limits are stale; looking them up again', {
+      provider,
+      model,
+      failedBefore: cached.retryAfter !== undefined,
+    })
   }
 
   const pending = inFlight.get(key)
@@ -191,8 +220,8 @@ export function roomForOutput(contextWindow: number, params: LLMParams): number 
 
 /**
  * The most output tokens this provider will accept for this model, as far as
- * the provider has told us, or null when it has not said. Resolved once per
- * session per (provider, base URL, key, model).
+ * the provider has told us, or null when it has not said. Resolved per
+ * (provider, base URL, key, model) and kept for a while (see the module doc).
  */
 export async function resolveOutputCeiling(
   provider: string,

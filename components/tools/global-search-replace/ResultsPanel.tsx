@@ -73,6 +73,7 @@ export function ResultsPanel({ result, onStartAgain }: Props) {
           {result.totalRecordsChanged.toLocaleString('en-US')} {result.totalRecordsChanged === 1 ? 'record' : 'records'}
           {result.totalErrors > 0 ? `, with ${result.totalErrors.toLocaleString('en-US')} ${result.totalErrors === 1 ? 'error' : 'errors'}` : ''}
           , in {seconds} seconds.
+          {result.stopped ? ' The replacement was stopped before it finished; the rest was left as it was.' : ''}
       </p>
       <div className="qt-card-body flex flex-col gap-3">
         <ul>

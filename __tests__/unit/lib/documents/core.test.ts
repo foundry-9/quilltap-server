@@ -22,7 +22,7 @@ jest.mock('@/lib/doc-edit', () => ({
 }))
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn() }))
 jest.mock('@/lib/mount-index/link-groups', () => ({ reindexLinkGroupSiblings: jest.fn() }))
-jest.mock('@/lib/mount-index/file-ops', () => ({ updateLinkLocation: jest.fn() }))
+jest.mock('@/lib/mount-index/file-ops', () => ({ updateLinkLocation: jest.fn(), deleteFile: jest.fn() }))
 jest.mock('@/lib/mount-index/database-store', () => {
   class DatabaseStoreError extends Error {
     constructor(message: string, public code: string) {
@@ -71,7 +71,7 @@ import {
 } from '@/lib/doc-edit'
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
 import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups'
-import { updateLinkLocation } from '@/lib/mount-index/file-ops'
+import { deleteFile, updateLinkLocation } from '@/lib/mount-index/file-ops'
 import {
   readDatabaseBlobForDocument,
   databaseDocumentExists,
@@ -506,15 +506,27 @@ describe('deleteDocument', () => {
     await expect(deleteDocument(db('Notes'))).resolves.toBe('not-a-file')
   })
 
-  it('filesystem: unlinks a file, refuses a directory, reports nothing', async () => {
+  // A store file goes through the store's own delete, which drops its index
+  // row too: the folder watcher, when one is running, was the only thing that
+  // did, and a store without one kept a row for a file that was gone.
+  it('filesystem store: deletes through the store\'s own door, refuses a directory, reports nothing', async () => {
+    jest.mocked(deleteFile).mockResolvedValueOnce({ deleted: true, mountPointId: 'mp-fs', path: 'a.md' })
     jest.mocked(statResolvedFile).mockResolvedValueOnce(FILE)
     await expect(deleteDocument(disk('a.md'))).resolves.toBe('deleted')
-    expect(deleteResolvedFile).toHaveBeenCalledTimes(1)
+    expect(deleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-fs', relativePath: 'a.md' })
+    expect(deleteResolvedFile).not.toHaveBeenCalled()
 
     jest.mocked(statResolvedFile).mockResolvedValueOnce(DIR)
     await expect(deleteDocument(disk('Notes'))).resolves.toBe('not-a-file')
     await expect(deleteDocument(disk('gone.md'))).resolves.toBe('not-found')
+    expect(deleteFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('a path outside any store is unlinked', async () => {
+    jest.mocked(statResolvedFile).mockResolvedValueOnce(FILE)
+    await expect(deleteDocument(disk('a.md', { scope: 'general', mountPointId: undefined }))).resolves.toBe('deleted')
     expect(deleteResolvedFile).toHaveBeenCalledTimes(1)
+    expect(deleteFile).not.toHaveBeenCalled()
   })
 })
 

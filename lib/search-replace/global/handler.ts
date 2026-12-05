@@ -10,6 +10,8 @@
  *
  * `scan` writes nothing. `apply` rewrites through the class's own write door
  * and never throws for one bad record: it records the failure and goes on.
+ * It checks `run.stopRequested()` before each record and, once it is true,
+ * returns its tallies as they stand.
  *
  * @module search-replace/global/handler
  */
@@ -27,6 +29,11 @@ export const ERRORS_PER_TARGET = 20;
 export interface ReplaceRun {
   matcher: TextMatcher;
   userId: string;
+  /**
+   * True once a stop has been asked for (#441). `apply` checks it before each
+   * record and returns what it has done so far; `scan` never stops.
+   */
+  stopRequested(): boolean;
 }
 
 /** Records handled so far for a class, out of how many. */

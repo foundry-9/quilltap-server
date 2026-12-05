@@ -36,6 +36,7 @@
  * @module mount-index/watcher
  */
 
+import { processSingleton } from '@/lib/utils/process-singleton';
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -148,10 +149,16 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
   }, EMBEDDING_DEBOUNCE_MS);
 }
 
-// Subscribe once at module load — the emitter lives for the process lifetime.
-onDocumentWritten(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
-onDocumentDeleted(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
-onDocumentMoved(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+// Subscribe once per process, whichever bundle loads this module first: the
+// emitter is process-wide, so a second bundle subscribing again would run
+// every follow-up twice.
+processSingleton('mount-index.watcher.dbStoreEventBridge', () => {
+  onDocumentWritten(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+  onDocumentDeleted(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+  onDocumentMoved(event => scheduleDatabaseStoreFollowUp(event.mountPointId));
+  logger.debug('Subscribed the database-backed store follow-up to document events');
+  return true;
+});
 
 // ============================================================================
 // HELPERS

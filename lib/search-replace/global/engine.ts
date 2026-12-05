@@ -16,8 +16,10 @@
  * Parent-process only: the doors report what they changed, and several
  * publish realtime hints. Runs in the request that asked for it, with
  * progress on the operation-progress bus (`lib/progress/`), and one run at a
- * time: two replaces over the same text would each read what the other is
- * half-way through rewriting.
+ * time, never beside the per-chat / per-character wizard: two replaces over
+ * the same text would each read what the other is half-way through
+ * rewriting. Which run holds the lock, how to stop it and how the last one
+ * ended are `lib/search-replace/run-lock.ts` (#441).
  *
  * A replace cannot be undone. There is no transaction across the classes: a
  * record that fails is reported and the rest go on.
@@ -27,7 +29,6 @@
 
 import { logger } from '@/lib/logger';
 import { createOperationProgressEmitter } from '@/lib/progress/operation-progress';
-import { processSingleton } from '@/lib/utils/process-singleton';
 import { createTextMatcher } from '../text-matcher';
 import { findReplaceTarget, REPLACE_TARGET_IDS, type ReplaceTargetId } from '../targets';
 import type {
@@ -40,27 +41,20 @@ import type {
 } from '../types';
 import { errorText, type ProgressReporter, type ReplaceRun, type ReplaceTargetHandler } from './handler';
 import { REPLACE_HANDLERS } from './registry';
+import { beginGlobalReplace, endGlobalReplace } from '../run-lock';
 
 const log = logger.child({ module: 'search-replace:global' });
 
 /** At most one progress frame per class this often; the last record always reports. */
 const PROGRESS_INTERVAL_MS = 200;
 
-/** A replace was asked for while another is still running. */
-export class ReplaceInProgressError extends Error {
-  constructor() {
-    super('A search and replace is already running. Wait for it to finish, then search again.');
-    this.name = 'ReplaceInProgressError';
-  }
-}
+// Re-exported: the route and older callers import the error from here.
+export { ReplaceInProgressError, isGlobalReplaceRunning } from '../run-lock';
 
-/** One flag for the whole process, whichever bundle asks (bug 235). */
-const runState = processSingleton('quilltap.search-replace.global-run', () => ({ running: false }));
-
-/** Whether a global replace is running in this process. */
-export function isGlobalReplaceRunning(): boolean {
-  return runState.running;
-}
+/** The note a class carries when a stop ended the run before it was reached. */
+export const NOT_STARTED_NOTE = 'Not started: the replace was stopped before it reached this class.';
+/** The note a class carries when a stop ended it part-way. */
+export const STOPPED_PART_WAY_NOTE = 'Stopped part-way on request; the records after the stop were left as they were.';
 
 interface Step {
   handler: ReplaceTargetHandler;
@@ -79,13 +73,31 @@ function stepsFor(targets: readonly ReplaceTargetId[]): Step[] {
   return steps;
 }
 
-function runOf(request: GlobalReplaceRequest, userId: string): ReplaceRun {
+function runOf(
+  request: GlobalReplaceRequest,
+  userId: string,
+  stopRequested: () => boolean = () => false,
+): ReplaceRun {
   return {
     matcher: createTextMatcher(request.searchText, request.replaceText, {
       caseSensitive: request.caseSensitive,
       wholeWord: request.wholeWord,
     }),
     userId,
+    stopRequested,
+  };
+}
+
+function emptyOutcome(id: ReplaceTargetId, notes: string[] = [], errors: string[] = []): TargetOutcome {
+  return {
+    id,
+    recordsChanged: 0,
+    occurrences: 0,
+    reembedded: 0,
+    reembedQueued: 0,
+    errors,
+    errorCount: errors.length,
+    notes,
   };
 }
 
@@ -153,18 +165,26 @@ export async function previewGlobalReplace(
 /**
  * Rewrite the term in every wanted class.
  *
- * @throws ReplaceInProgressError when a replace is already running
+ * @throws ReplaceInProgressError when a replace is already running, here or
+ *   in the per-chat / per-character wizard
  */
 export async function executeGlobalReplace(
   request: GlobalReplaceRequest,
   userId: string,
 ): Promise<GlobalReplaceResult> {
-  if (runState.running) throw new ReplaceInProgressError();
-  runState.running = true;
+  const lock = beginGlobalReplace({
+    progressId: request.progressId ?? null,
+    startedAt: new Date().toISOString(),
+    searchText: request.searchText,
+    replaceText: request.replaceText,
+    caseSensitive: request.caseSensitive,
+    wholeWord: request.wholeWord,
+    targets: [...request.targets],
+  });
 
   const startedAt = Date.now();
   const progress = createOperationProgressEmitter(request.progressId);
-  const run = runOf(request, userId);
+  const run = runOf(request, userId, () => lock.stopRequested);
   const steps = stepsFor(request.targets);
   const outcomes: TargetOutcome[] = [];
 
@@ -179,6 +199,10 @@ export async function executeGlobalReplace(
   try {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i];
+      if (lock.stopRequested) {
+        for (const id of step.ids) outcomes.push(emptyOutcome(id, [NOT_STARTED_NOTE]));
+        continue;
+      }
       progress.publish<GlobalReplaceProgressEvent>({
         kind: 'target',
         targetId: step.ids[0],
@@ -198,23 +222,18 @@ export async function executeGlobalReplace(
 
       try {
         const stepOutcomes = await step.handler.apply(run, step.wanted, report);
-        outcomes.push(...stepOutcomes);
+        // A stop that landed during this class ended it part-way.
+        const stoppedHere = lock.stopRequested;
+        outcomes.push(...(stoppedHere
+          ? stepOutcomes.map((outcome) => ({ ...outcome, notes: [...outcome.notes, STOPPED_PART_WAY_NOTE] }))
+          : stepOutcomes));
         log.debug('Search and replace finished a class', { outcomes: stepOutcomes });
       } catch (error) {
         // A handler reports a bad record itself; reaching here means the class
         // could not be started at all (its records could not be listed).
         log.error('A class could not be rewritten', { targets: step.ids, error: errorText(error) });
         for (const id of step.ids) {
-          outcomes.push({
-            id,
-            recordsChanged: 0,
-            occurrences: 0,
-            reembedded: 0,
-            reembedQueued: 0,
-            errors: [`This class could not be rewritten (${errorText(error)}).`],
-            errorCount: 1,
-            notes: [],
-          });
+          outcomes.push(emptyOutcome(id, [], [`This class could not be rewritten (${errorText(error)}).`]));
         }
       }
     }
@@ -226,8 +245,9 @@ export async function executeGlobalReplace(
       totalOccurrences: targets.reduce((sum, target) => sum + target.occurrences, 0),
       totalErrors: targets.reduce((sum, target) => sum + target.errorCount, 0),
       durationMs: Date.now() - startedAt,
+      stopped: lock.stopRequested,
     };
-    log.info('Search and replace complete', {
+    log.info(result.stopped ? 'Search and replace stopped on request' : 'Search and replace complete', {
       totalRecordsChanged: result.totalRecordsChanged,
       totalOccurrences: result.totalOccurrences,
       totalErrors: result.totalErrors,
@@ -241,11 +261,11 @@ export async function executeGlobalReplace(
       })),
     });
     progress.finish();
+    endGlobalReplace(lock, { outcome: result.stopped ? 'stopped' : 'completed', result, error: null });
     return result;
   } catch (error) {
     progress.fail(errorText(error));
+    endGlobalReplace(lock, { outcome: 'failed', result: null, error: errorText(error) });
     throw error;
-  } finally {
-    runState.running = false;
   }
 }

@@ -128,6 +128,12 @@ export interface ReadModelCatalogOptions {
    * (a plugin's `getModelCatalog` takes no signal); it finishes into the cache.
    */
   timeoutMs?: number
+  /**
+   * Serve a cached catalog only when it is younger than this (default: the
+   * hour-long cache). A local server's catalog states the window it was
+   * started with, which changes when the server is restarted (#444).
+   */
+  maxAgeMs?: number
 }
 
 /**
@@ -144,7 +150,8 @@ export async function readProviderModelCatalog(
 
   const key = cacheKey(query.provider, query.apiKey, query.baseUrl)
   const cached = catalogCache.get(key)
-  if (cached && Date.now() - cached.fetchedAt < CATALOG_TTL_MS) {
+  const maxAge = Math.min(options.maxAgeMs ?? CATALOG_TTL_MS, CATALOG_TTL_MS)
+  if (cached && Date.now() - cached.fetchedAt < maxAge) {
     logger.debug('[ModelCatalog] Live catalog served from cache', {
       provider: query.provider,
       models: cached.models.length,
@@ -180,8 +187,11 @@ export async function readProviderModelCatalog(
  * has no catalog or the model is not in it. Shares the catalog cache above.
  * Throws when the catalog cannot be read.
  */
-export async function lookupLiveModelEntry(query: ModelFactsQuery): Promise<ModelInfo | null> {
-  const live = await readProviderModelCatalog(query)
+export async function lookupLiveModelEntry(
+  query: ModelFactsQuery,
+  options: ReadModelCatalogOptions = {}
+): Promise<ModelInfo | null> {
+  const live = await readProviderModelCatalog(query, options)
   if (!live) return null
   return findModelEntry(live, query.modelName) ?? null
 }

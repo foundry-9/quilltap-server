@@ -13,6 +13,12 @@ import {
 } from '@/lib/search-replace/global/engine';
 import { REPLACE_HANDLERS } from '@/lib/search-replace/global/registry';
 import {
+  getGlobalReplaceStatus,
+  requestGlobalReplaceStop,
+  resetReplaceRunLockForTests,
+  withScopedReplace,
+} from '@/lib/search-replace/run-lock';
+import {
   __resetOperationProgressForTests,
   subscribeOperationProgress,
 } from '@/lib/progress/operation-progress';
@@ -58,6 +64,7 @@ const request = (targets: ReplaceTargetId[], extra: Partial<GlobalReplaceRequest
 beforeEach(() => {
   jest.clearAllMocks();
   __resetOperationProgressForTests();
+  resetReplaceRunLockForTests();
 });
 
 describe('previewGlobalReplace', () => {
@@ -173,5 +180,70 @@ describe('executeGlobalReplace', () => {
       index: 2,
       total: 2,
     });
+  });
+});
+
+// #441: a running replace can be seen, stopped and re-attached to, and never
+// runs beside the per-chat / per-character wizard.
+describe('the run lock, status and stop', () => {
+  it('reports the running replace, and how it ended', async () => {
+    const progressId = '00000000-0000-4000-8000-0000000000aa';
+    let release: (value: TargetOutcome[]) => void = () => {};
+    messages.apply.mockReturnValue(new Promise<TargetOutcome[]>((resolve) => { release = resolve; }));
+
+    const run = executeGlobalReplace(request(['messages'], { progressId }), 'user-1');
+    expect(getGlobalReplaceStatus().running).toMatchObject({
+      progressId,
+      searchText: 'Old Town',
+      replaceText: 'New Town',
+      targets: ['messages'],
+      stopRequested: false,
+    });
+
+    release([outcome('messages')]);
+    const result = await run;
+    const status = getGlobalReplaceStatus();
+    expect(status.running).toBeNull();
+    expect(status.last).toMatchObject({ progressId, outcome: 'completed', result, error: null });
+    expect(result.stopped).toBe(false);
+  });
+
+  it('stops between classes and notes the classes it never reached', async () => {
+    messages.apply.mockImplementation(async (run) => {
+      expect(run.stopRequested()).toBe(false);
+      expect(requestGlobalReplaceStop()).toBe(true);
+      expect(run.stopRequested()).toBe(true);
+      return [outcome('messages')];
+    });
+
+    const result = await executeGlobalReplace(request(['messages', 'memories']), 'user-1');
+
+    expect(memories.apply).not.toHaveBeenCalled();
+    expect(result.stopped).toBe(true);
+    expect(result.targets[0].notes.join(' ')).toMatch(/Stopped part-way/);
+    expect(result.targets[1]).toMatchObject({ id: 'memories', recordsChanged: 0 });
+    expect(result.targets[1].notes.join(' ')).toMatch(/Not started/);
+    expect(getGlobalReplaceStatus().last).toMatchObject({ outcome: 'stopped' });
+  });
+
+  it('answers false to a stop when nothing is running', () => {
+    expect(requestGlobalReplaceStop()).toBe(false);
+  });
+
+  it('refuses a global replace while a wizard run is going, and the wizard while a global one is', async () => {
+    let releaseScoped: () => void = () => {};
+    const scoped = withScopedReplace(() => new Promise<void>((resolve) => { releaseScoped = resolve; }));
+    expect(getGlobalReplaceStatus().scopedRuns).toBe(1);
+    await expect(executeGlobalReplace(request(['messages']), 'user-1')).rejects.toBeInstanceOf(ReplaceInProgressError);
+    releaseScoped();
+    await scoped;
+
+    let release: (value: TargetOutcome[]) => void = () => {};
+    messages.apply.mockReturnValue(new Promise<TargetOutcome[]>((resolve) => { release = resolve; }));
+    const run = executeGlobalReplace(request(['messages']), 'user-1');
+    await expect(withScopedReplace(async () => 'never')).rejects.toBeInstanceOf(ReplaceInProgressError);
+    release([outcome('messages')]);
+    await run;
+    await expect(withScopedReplace(async () => 'ran')).resolves.toBe('ran');
   });
 });

@@ -28,7 +28,7 @@ jest.mock('@/lib/chat/context-summary', () => ({ rewriteContextSummary: jest.fn(
 jest.mock('@/lib/memory/admission', () => ({ updateMemory: jest.fn() }));
 
 const NOW = '2026-12-04T10:00:00.000Z';
-const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1' };
+const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1', stopRequested: () => false };
 const wanted = (...ids: ReplaceTargetId[]) => new Set<ReplaceTargetId>(ids);
 const noReport = jest.fn();
 
@@ -108,7 +108,7 @@ describe('messages', () => {
   });
 
   it('reads every chat when the term gives a scan nothing to narrow by', async () => {
-    const cyrillic = { matcher: createTextMatcher('Москва', 'x', { caseSensitive: false, wholeWord: false }), userId: 'user-1' };
+    const cyrillic = { matcher: createTextMatcher('Москва', 'x', { caseSensitive: false, wholeWord: false }), userId: 'user-1', stopRequested: () => false };
     await messagesHandler.scan(cyrillic, wanted('messages'));
     expect(repos.chats.findChatIdsWithMessageText).not.toHaveBeenCalled();
     expect(repos.chats.getMessages.mock.calls.map((call) => call[0])).toEqual(['a', 'b']);

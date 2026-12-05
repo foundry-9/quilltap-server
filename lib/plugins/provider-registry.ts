@@ -19,12 +19,13 @@ import type { TextProviderPlugin, TextProvider, ImageProvider, ProviderMetadata,
 // Backward-compatible alias used throughout this file
 type LLMProviderPlugin = TextProviderPlugin;
 import { getErrorMessage } from '@/lib/error-utils';
+import { logger } from '@/lib/logger';
 import { rewriteLocalhostUrl } from '@/lib/host-rewrite';
 import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { extractPluginExport } from './dynamic-loader';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
 import { evaluateThinkingTurn } from '@/lib/llm/thinking-turn';
-import { withOutputCeiling } from '@/lib/llm/output-ceiling';
+import { clearOutputCeilingCache, withOutputCeiling } from '@/lib/llm/output-ceiling';
 
 // ============================================================================
 // TYPES
@@ -589,7 +590,13 @@ export function getImageGenerationModels(name: string): ImageGenerationModelInfo
  * Initialize the provider registry
  */
 export async function initializeProviderRegistry(providers: LLMProviderPlugin[]): Promise<void> {
-  return providerRegistry.initialize(providers);
+  await providerRegistry.initialize(providers);
+  // A (re)loaded plugin may report different limits or catalogs: forget what
+  // the old ones said (#444). Dynamic import: the catalog module reads this one.
+  clearOutputCeilingCache();
+  const { clearModelCatalogCache } = await import('@/lib/llm/model-catalog');
+  clearModelCatalogCache();
+  logger.debug('[Provider Registry] Cleared learned output ceilings and model catalogs after (re)initialization');
 }
 
 /**

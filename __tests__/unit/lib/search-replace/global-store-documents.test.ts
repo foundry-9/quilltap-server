@@ -36,7 +36,7 @@ jest.mock('@/lib/mount-index/character-vault', () => ({ CHARACTER_WARDROBE_FOLDE
 jest.mock('@/lib/mount-index/scenarios-common', () => ({ SCENARIOS_FOLDER: 'Scenarios' }));
 jest.mock('@/lib/themes/drafts/location', () => ({ THEME_DRAFTS_FOLDER: 'Themes' }));
 
-const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1' };
+const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1', stopRequested: () => false };
 const wanted = (...ids: ReplaceTargetId[]) => new Set<ReplaceTargetId>(ids);
 const noReport = jest.fn();
 

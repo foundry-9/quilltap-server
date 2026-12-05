@@ -35,7 +35,14 @@ export function SearchReplaceView() {
         <TermsCard {...state} />
         <ClassesCard {...state} />
         <ActionBar {...state} />
-        {state.running && <ProgressPanel progress={state.progress} />}
+        {state.running && (
+          <ProgressPanel
+            progress={state.progress}
+            stopping={state.stopping}
+            reattached={state.reattached}
+            onStop={() => void state.stop()}
+          />
+        )}
         {state.runError && (
           <div className="qt-alert qt-alert-error" role="alert">{state.runError}</div>
         )}

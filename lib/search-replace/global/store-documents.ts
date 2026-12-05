@@ -331,6 +331,7 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
     for (const candidate of listing.candidates) candidate.preloaded = undefined;
 
     for (let i = 0; i < toVisit.length; i++) {
+      if (run.stopRequested()) break;
       const candidate = toVisit[i];
       const tally = tallies.get(candidate.classId);
       if (tally) {

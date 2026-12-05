@@ -8,6 +8,11 @@
  * replace will touch, so they never make it stale. A replace runs as a
  * blocking POST with live progress read from a side channel.
  *
+ * The run belongs to the server, not the tab (#441): on load the page asks
+ * what is running (`global-status`) and, if a replace is, re-attaches to its
+ * progress and waits for its result; either way it can ask the run to stop
+ * (`global-stop`) before its next record.
+ *
  * @module components/tools/global-search-replace/useGlobalSearchReplace
  */
 
@@ -28,7 +33,16 @@ import type {
   GlobalReplaceResult,
   TargetPreview,
 } from '@/lib/search-replace/types'
+import type { GlobalReplaceStatus } from '@/lib/search-replace/run-lock'
 import { readReplaceProgress } from './progress-stream'
+
+/** How often a re-attached page asks whether the run it is watching has ended. */
+export const REATTACH_POLL_MS = 2000
+
+const STATUS_URL = '/api/v1/search-replace?action=global-status'
+
+/** The run finished while the page could not hear it: how the ledger reads. */
+const PARTIAL_RUN_WARNING = 'Some records may already have been rewritten; search again to see what remains.'
 
 export interface RunProgress {
   targetId: ReplaceTargetId | null
@@ -106,6 +120,10 @@ export function useGlobalSearchReplace() {
   const [failedSearch, setFailedSearch] = useState<{ key: string; message: string } | null>(null)
 
   const [running, setRunning] = useState(false)
+  // A stop has been asked for and the run has not yet ended.
+  const [stopping, setStopping] = useState(false)
+  // Watching a run this page did not start (it was running when the page loaded).
+  const [reattached, setReattached] = useState(false)
   const [progress, setProgress] = useState<RunProgress>(IDLE_PROGRESS)
   const [result, setResult] = useState<GlobalReplaceResult | null>(null)
   const [runError, setRunError] = useState<string | null>(null)
@@ -222,6 +240,97 @@ export function useGlobalSearchReplace() {
     }
   }, [])
 
+  /** Everything a run ending does to the page, whoever started the run. */
+  const settleRun = useCallback(() => {
+    previewAbortRef.current?.abort()
+    setPreviewed(null)
+    for (const queryKey of REWRITTEN_NAMESPACES) {
+      void queryClient.invalidateQueries({ queryKey })
+    }
+    setRunning(false)
+    setStopping(false)
+    setReattached(false)
+    setProgress(IDLE_PROGRESS)
+  }, [queryClient])
+
+  // A replace already running when the page loaded (another tab, or this one
+  // before a reload): show it, follow its progress, and read its result when
+  // it ends. Checked once, on mount.
+  useEffect(() => {
+    const controller = new AbortController()
+    let pollTimer: ReturnType<typeof setTimeout> | null = null
+
+    const readStatus = () => apiFetch<GlobalReplaceStatus>(STATUS_URL, { signal: controller.signal })
+
+    const follow = async () => {
+      let status: GlobalReplaceStatus
+      try {
+        status = await readStatus()
+      } catch {
+        return
+      }
+      const run = status.running
+      if (!run || controller.signal.aborted) return
+      console.debug('[GlobalSearchReplace] Re-attaching to a running replace', { progressId: run.progressId })
+
+      setSearchText(run.searchText)
+      setReplaceText(run.replaceText)
+      setCaseSensitive(run.caseSensitive)
+      setWholeWord(run.wholeWord)
+      setResult(null)
+      setRunError(null)
+      setRunning(true)
+      setReattached(true)
+      setStopping(run.stopRequested)
+      setProgress({ ...IDLE_PROGRESS, total: run.targets.length })
+      if (run.progressId) {
+        // The bus buffers per id, so the reader replays what it missed.
+        void readReplaceProgress(run.progressId, controller.signal, applyProgress)
+      }
+
+      const poll = async () => {
+        if (controller.signal.aborted) return
+        try {
+          const next = await readStatus()
+          if (next.running && next.running.progressId === run.progressId) {
+            setStopping(next.running.stopRequested)
+            pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
+            return
+          }
+          const last = next.last
+          if (last && last.progressId === run.progressId && last.result) {
+            setResult(last.result)
+          } else if (last && last.progressId === run.progressId && last.error) {
+            setRunError(`The replacement failed: ${last.error} ${PARTIAL_RUN_WARNING}`)
+          } else {
+            setRunError(`The replacement ended, but its result could not be read. ${PARTIAL_RUN_WARNING}`)
+          }
+          settleRun()
+        } catch {
+          if (!controller.signal.aborted) pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
+        }
+      }
+      pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
+    }
+
+    void follow()
+    return () => {
+      controller.abort()
+      if (pollTimer) clearTimeout(pollTimer)
+    }
+  }, [applyProgress, settleRun])
+
+  const stop = useCallback(async () => {
+    if (!running || stopping) return
+    setStopping(true)
+    try {
+      await apiFetch<{ stopRequested: boolean }>('/api/v1/search-replace?action=global-stop', { method: 'POST' })
+    } catch (err) {
+      // 409: it ended on its own between the click and the request.
+      console.debug('[GlobalSearchReplace] Stop request not taken', { error: apiErrorMessage(err, 'unknown') })
+    }
+  }, [running, stopping])
+
   const replace = useCallback(async () => {
     if (!canReplace || !preview) return
     const targets = preview.targets
@@ -263,21 +372,12 @@ export function useGlobalSearchReplace() {
     } catch (err) {
       // No transaction spans the classes, so a run that failed part-way (or
       // whose answer was lost in transit) may already have rewritten some.
-      setRunError(
-        `${apiErrorMessage(err, 'The replacement could not be carried out')} ` +
-          'Some records may already have been rewritten; search again to see what remains.',
-      )
+      setRunError(`${apiErrorMessage(err, 'The replacement could not be carried out')} ${PARTIAL_RUN_WARNING}`)
     } finally {
       controller.abort()
       if (runAbortRef.current === controller) runAbortRef.current = null
       // Succeeded or not, the text the preview described may have changed.
-      previewAbortRef.current?.abort()
-      setPreviewed(null)
-      for (const queryKey of REWRITTEN_NAMESPACES) {
-        void queryClient.invalidateQueries({ queryKey })
-      }
-      setRunning(false)
-      setProgress(IDLE_PROGRESS)
+      settleRun()
     }
   }, [
     canReplace,
@@ -286,7 +386,7 @@ export function useGlobalSearchReplace() {
     summary,
     applyProgress,
     executeAsync,
-    queryClient,
+    settleRun,
     searchText,
     replaceText,
     caseSensitive,
@@ -322,6 +422,9 @@ export function useGlobalSearchReplace() {
     searching,
     searchError,
     running,
+    stopping,
+    reattached,
+    stop,
     progress,
     result,
     runError,

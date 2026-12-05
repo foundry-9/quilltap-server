@@ -12,8 +12,12 @@ import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 /**
  * Delete the document at a path. A database store deletes the link (and
- * garbage-collects what it pointed at — an uploaded blob included); a
- * filesystem path is unlinked. `not-a-file` means a folder sits there.
+ * garbage-collects what it pointed at — an uploaded blob included). A file in
+ * a filesystem store goes through the store's own delete (`deleteFile`), which
+ * drops its index row as well as the file: the folder watcher used to be the
+ * only thing that did, so a store with no watcher running kept a row for a
+ * file that was gone. A path outside any store is unlinked. `not-a-file`
+ * means a folder sits there.
  * Refused, before anything is looked up, when the store is being converted or
  * is disabled ({@link guardDocumentWrite}).
  */
@@ -36,6 +40,18 @@ export async function deleteDocument(
   const existing = await statDocument(resolved);
   if (existing === null) return 'not-found';
   if (existing === 'folder') return 'not-a-file';
+  if (resolved.mountPointId) {
+    // Loaded here, not at the top: file-ops brings the converters with it,
+    // which nothing else in the document core needs at load time.
+    const { deleteFile } = await import('@/lib/mount-index/file-ops');
+    const result = await deleteFile({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
+    logger.debug('deleteDocument: deleted a filesystem store file and its index row', {
+      mountPointId: resolved.mountPointId,
+      relativePath: resolved.relativePath,
+      deleted: result.deleted,
+    });
+    return result.deleted ? 'deleted' : 'not-found';
+  }
   await deleteResolvedFile(resolved);
   logger.debug('deleteDocument: deleted file', { relativePath: resolved.relativePath });
   return 'deleted';

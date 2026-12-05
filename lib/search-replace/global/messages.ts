@@ -95,6 +95,7 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
     const chats = await candidateChats(run);
 
     for (let i = 0; i < chats.length; i++) {
+      if (run.stopRequested()) break;
       const chat = chats[i];
       try {
         const outcome = await replaceInChatMessages(chat.id, run.matcher, run.userId, classes);
