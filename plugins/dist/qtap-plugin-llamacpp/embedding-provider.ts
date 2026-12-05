@@ -9,7 +9,7 @@
  * Shapes and limits here were measured against build b12774.
  */
 
-import { createPluginLogger } from '@quilltap/plugin-utils';
+import { assertFiniteEmbedding, createPluginLogger } from '@quilltap/plugin-utils';
 import type { EmbeddingOptions, EmbeddingProvider, EmbeddingResult } from './types';
 import {
   describeHttpError,
@@ -52,22 +52,6 @@ export function parseInputTooLarge(message: string | undefined): { tokens: numbe
   const tokens = Number(match[1]);
   const limit = Number(match[2]);
   return tokens > 0 && limit > 0 ? { tokens, limit } : null;
-}
-
-/**
- * Validate an embedding vector. A NaN component poisons cosine similarity
- * (every comparison becomes NaN) and breaks JSON serialization downstream, so
- * reject it here with a clear error rather than persist a corrupt vector.
- */
-function assertFiniteEmbedding(embedding: unknown): asserts embedding is number[] {
-  if (!Array.isArray(embedding) || embedding.length === 0) {
-    throw new Error('No embedding returned from llama.cpp');
-  }
-  for (let i = 0; i < embedding.length; i++) {
-    if (typeof embedding[i] !== 'number' || !Number.isFinite(embedding[i])) {
-      throw new Error('llama.cpp returned a non-finite (NaN/Inf) embedding');
-    }
-  }
 }
 
 export class LlamaCppEmbeddingProvider implements EmbeddingProvider {
@@ -154,7 +138,7 @@ export class LlamaCppEmbeddingProvider implements EmbeddingProvider {
 
       const data = await response.json();
       const embedding = Array.isArray(data.data) ? data.data[0]?.embedding : undefined;
-      assertFiniteEmbedding(embedding);
+      assertFiniteEmbedding(embedding, 'llama.cpp');
 
       const promptTokens = typeof data.usage?.prompt_tokens === 'number' ? data.usage.prompt_tokens : undefined;
       logger.debug('llama.cpp embedding generated', {

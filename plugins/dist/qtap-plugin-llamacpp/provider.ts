@@ -13,12 +13,13 @@ import {
   buildRequestAbortSignal,
   collapseLeadingSystemMessages,
   createPluginLogger,
+  openWithFirstByteTimeout,
+  resolveProfileTimeoutMs,
   resolveRequestTimeoutMs,
 } from '@quilltap/plugin-utils';
 import {
   applyLlamaCppProfileParameters,
   isThinkingEnabled,
-  resolveProfileTimeoutMs,
 } from './profile-options';
 import {
   checkConnection,
@@ -310,21 +311,11 @@ export class LlamaCppProvider implements TextProvider {
       // loading the model both happen before the headers, which is why the
       // budget is the profile's to set.
       const controller = new AbortController();
-      const firstByteTimer = setTimeout(
-        () => controller.abort(),
-        resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params))
+      const response = await openWithFirstByteTimeout(
+        resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params)),
+        (signal) => llamaCppRequest(this.baseUrl, '/v1/chat/completions', { method: 'POST', apiKey, body, signal }),
+        controller
       );
-      let response: Response;
-      try {
-        response = await llamaCppRequest(this.baseUrl, '/v1/chat/completions', {
-          method: 'POST',
-          apiKey,
-          body,
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(firstByteTimer);
-      }
 
       const reader = response.body?.getReader();
       if (!reader) {

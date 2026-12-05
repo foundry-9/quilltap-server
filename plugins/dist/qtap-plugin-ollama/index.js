@@ -178,6 +178,29 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
 }
+async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
+  const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
+  try {
+    return await open(controller.signal);
+  } finally {
+    clearTimeout(firstByteTimer);
+  }
+}
+function resolveProfileTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const value = params.profileParameters?.request_timeout_seconds;
+  const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n * 1e3 : defaultMs;
+}
+function assertFiniteEmbedding(embedding, providerName) {
+  if (!Array.isArray(embedding) || embedding.length === 0) {
+    throw new Error(`No embedding returned from ${providerName}`);
+  }
+  for (let i = 0; i < embedding.length; i++) {
+    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
+      throw new Error(`${providerName} returned a non-finite (NaN/Inf) embedding`);
+    }
+  }
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -313,7 +336,7 @@ var NUMERIC_OPTIONS = /* @__PURE__ */ new Set([
 ]);
 var POSITIVE_INTEGER_OPTIONS = /* @__PURE__ */ new Set(["num_ctx"]);
 var OLLAMA_THINK_LEVELS = ["low", "medium", "high", "max"];
-var DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
+var DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1e3;
 function resolveThinkSetting(params) {
   const value = params.profileParameters?.enable_thinking;
   if (value !== true && value !== "true") return false;
@@ -322,11 +345,6 @@ function resolveThinkSetting(params) {
     return effort;
   }
   return true;
-}
-function resolveProfileTimeoutMs(params) {
-  const value = params.profileParameters?.request_timeout_seconds;
-  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? n * 1e3 : DEFAULT_REQUEST_TIMEOUT_SECONDS * 1e3;
 }
 function normalizeOption(key, value) {
   if (NUMERIC_OPTIONS.has(key)) {
@@ -536,23 +554,19 @@ var OllamaProvider = class {
       const openStream = async () => {
         const controller = new AbortController();
         streamController = controller;
-        const firstByteTimer = setTimeout(
-          () => controller.abort(),
-          resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params))
-        );
-        try {
-          return await fetch(`${this.baseUrl}/api/chat`, {
+        return openWithFirstByteTimeout(
+          resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params)),
+          (signal) => fetch(`${this.baseUrl}/api/chat`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               "User-Agent": getQuilltapUserAgent()
             },
             body: JSON.stringify(requestBody),
-            signal: controller.signal
-          });
-        } finally {
-          clearTimeout(firstByteTimer);
-        }
+            signal
+          }),
+          controller
+        );
       };
       const { response, errorText } = await fetchWithThinkRetry(openStream, requestBody, {
         context: "OllamaProvider.streamMessage",
@@ -839,16 +853,6 @@ var NUM_CTX_CEILING = 16384;
 var NUM_CTX_FALLBACK = 8192;
 var numCtxCache = /* @__PURE__ */ new Map();
 var numCtxInflight = /* @__PURE__ */ new Map();
-function assertFiniteEmbedding(embedding) {
-  if (!Array.isArray(embedding) || embedding.length === 0) {
-    throw new Error("No embedding returned from Ollama");
-  }
-  for (let i = 0; i < embedding.length; i++) {
-    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
-      throw new Error("Ollama returned a non-finite (NaN/Inf) embedding");
-    }
-  }
-}
 var OllamaEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = baseUrl || "http://localhost:11434";
@@ -909,7 +913,7 @@ var OllamaEmbeddingProvider = class {
     }
     const data = await response.json();
     const embedding = Array.isArray(data.embeddings) ? data.embeddings[0] : void 0;
-    assertFiniteEmbedding(embedding);
+    assertFiniteEmbedding(embedding, "Ollama");
     return {
       embedding,
       model,
@@ -947,7 +951,7 @@ var OllamaEmbeddingProvider = class {
     }
     const data = await response.json();
     const embedding = data.embedding;
-    assertFiniteEmbedding(embedding);
+    assertFiniteEmbedding(embedding, "Ollama");
     return {
       embedding,
       model,
