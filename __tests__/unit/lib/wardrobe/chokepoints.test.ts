@@ -23,7 +23,7 @@ const mockWrites = {
   readMountItems: jest.fn(async () => [ITEM]),
   createInMount: jest.fn(async (_m: unknown, item: unknown) => item),
   updateManyInMount: jest.fn(async () => [ITEM]),
-  deleteInMount: jest.fn(async () => true),
+  deleteInMount: jest.fn(async (_mount: unknown, ids: string[]) => ids),
   listFoldersInMount: jest.fn(async () => []),
   listFolderPathsInMount: jest.fn(async () => ['Coats']),
   createFolderInMount: jest.fn(async () => ({ path: 'Coats' })),
@@ -65,7 +65,7 @@ describe('a wardrobe location write', () => {
     expect(published()).toBe(2)
     await loc.updateMany([{ id: ITEM.id, patch: { folder: 'Coats' } }])
     expect(published()).toBe(3)
-    await loc.delete(ITEM.id)
+    await loc.delete([ITEM.id])
     expect(published()).toBe(4)
   })
 
@@ -80,9 +80,9 @@ describe('a wardrobe location write', () => {
   it('publishes nothing for a write that matched nothing', async () => {
     const loc = await general()
     mockWrites.updateManyInMount.mockResolvedValueOnce([])
-    mockWrites.deleteInMount.mockResolvedValueOnce(false)
+    mockWrites.deleteInMount.mockResolvedValueOnce([])
     expect(await loc.update('stale', { title: 'gone' })).toBeNull()
-    expect(await loc.delete('stale')).toBe(false)
+    expect(await loc.delete(['stale'])).toEqual([])
     expect(published()).toBe(0)
   })
 

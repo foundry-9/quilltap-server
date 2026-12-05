@@ -316,7 +316,7 @@ beforeEach(() => {
     }
     return out as never;
   });
-  mockDelete.mockResolvedValue(true);
+  mockDelete.mockResolvedValue(['item-1']);
   mockReadInstructions.mockResolvedValue(null as never);
   mockWriteInstructions.mockResolvedValue(undefined as never);
   mockAssertImageChoice.mockResolvedValue(undefined as never);
@@ -625,6 +625,7 @@ describe('collection POST — create', () => {
     expect(mockCreate).toHaveBeenCalledWith(
       { mountPointId: 'mount-1', scope: 'project', characterId: null },
       expect.objectContaining({ title: 'Greatcoat' }),
+      undefined,
     );
   });
 
@@ -1125,7 +1126,7 @@ describe('item DELETE', () => {
     });
     mockDelete.mockImplementation(async () => {
       order.push('delete');
-      return true;
+      return ['item-1'];
     });
 
     const res = await del();
@@ -1142,7 +1143,7 @@ describe('item DELETE', () => {
     });
     mockDelete.mockImplementation(async () => {
       order.push('delete');
-      return true;
+      return ['item-1'];
     });
 
     await del();
@@ -1159,7 +1160,7 @@ describe('item DELETE', () => {
     expect(removeEquippedItemFromAllChats).toHaveBeenCalledWith('item-1');
     expect(mockDelete).toHaveBeenCalledWith(
       { mountPointId: 'mount-1', scope: 'project', characterId: null },
-      'item-1',
+      ['item-1'],
     );
     expect(res.status).toBe(200);
   });
@@ -1174,7 +1175,7 @@ describe('item DELETE', () => {
   });
 
   it('404s when there was nothing to delete', async () => {
-    mockDelete.mockResolvedValue(false);
+    mockDelete.mockResolvedValue([]);
 
     const res = await del();
 
@@ -1258,7 +1259,7 @@ describe('item pictures', () => {
     const order: string[] = [];
     mockDelete.mockImplementation(async () => {
       order.push('delete');
-      return true;
+      return ['item-1'];
     });
     mockCleanupItemImages.mockImplementationOnce(async () => {
       order.push('pictures');
@@ -1280,7 +1281,7 @@ describe('item pictures', () => {
   });
 
   it('DELETE leaves the pictures alone when there was nothing to delete', async () => {
-    mockDelete.mockResolvedValue(false);
+    mockDelete.mockResolvedValue([]);
     await item().DELETE(req('https://x.test/', undefined, 'DELETE'), ctx(), { id: 'proj-1', itemId: 'item-1' });
     expect(mockCleanupItemImages).not.toHaveBeenCalled();
   });

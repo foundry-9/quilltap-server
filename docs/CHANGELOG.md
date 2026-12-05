@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### The Wardrobe's transfer runs on the item transfer kernel
+
+- `transferWardrobeItem` (`lib/wardrobe/transfers.ts`) is now a binding of `createItemTransfer`, like the Atlas, Disguises and Inventory transfers. It keeps its own source probing and route. The kernel gains `companions` (items that travel with the one transferred, landing first, each moved or copied) and `remapReferences`, which carry an outfit's components; `plannedOverrides` may be a function of the destination.
+- The wardrobe's destination id check now runs inside the destination folder's write chain (`createInMount` takes a `guard`), so two concurrent moves of one item cannot both land. A refusal part-way through an outfit's transfer removes the pieces that had already landed and drops the pictures the copies had carried; before, they were left at the destination.
+- A copy of an archived wardrobe item lands unarchived, as an Atlas, Disguise or Inventory copy does. A move keeps archived status.
+- `WardrobeLocation.delete` and `deleteInMount` take a list of ids and return the ids removed, as the other families' locations do; a moved outfit and its components leave the source in one write.
+
 #### Duplicated logic from the 4.16 refactor review consolidated (#446)
 
 - **Concurrency limiters.** `mapLimited` (`lib/utils/map-limited.ts`) is built on `createCallGate`, and once one item rejects it starts no item that has not begun. The storyteller round's `runWithCap`, the wardrobe prompt optimizer's worker pool and the memory dry run's pool are replaced by it; the dry run still stops taking turns when the client goes away.

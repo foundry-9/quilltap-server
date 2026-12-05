@@ -54,6 +54,7 @@ import {
   type VaultFolderMount,
   type VaultFolderMountScope,
 } from '@/lib/mount-index/item-folder-ops';
+import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
 
 /** The four wardrobe tiers. */
 export type WardrobeMountScope = VaultFolderMountScope;
@@ -197,11 +198,20 @@ function safeFolder(folder: string | null | undefined): string {
   return normalised;
 }
 
-/** Create an item in the folder. */
-export async function createInMount(mount: WardrobeMount, item: WardrobeItem): Promise<WardrobeItem> {
+/**
+ * Create an item in the folder. A `guard` sees the folder's items as they are
+ * inside its write chain and throws to refuse the write (a transfer's
+ * destination rules, `ItemWriteGuard`).
+ */
+export async function createInMount(
+  mount: WardrobeMount,
+  item: WardrobeItem,
+  opts: { guard?: ItemWriteGuard<WardrobeItem> } = {},
+): Promise<WardrobeItem> {
   return runSerialized(mount.mountPointId, async () => {
     const scan = await scanMountItems(mount);
     const current = scan.items;
+    opts.guard?.(current);
     assertNoCycles(item, await buildCyclePeers(mount, current));
     const stored: WardrobeItem = { ...item, folder: safeFolder(item.folder), characterId: mount.characterId };
     await projectScanned(mount, scan, [...current, stored]);
@@ -382,21 +392,22 @@ export function deleteFolderInMount(
   return deleteFolderIn(WARDROBE_TREE, mount, folder);
 }
 
-/** Delete an item from the folder; false when the id isn't there. */
-export async function deleteInMount(mount: WardrobeMount, id: string): Promise<boolean> {
+/** Delete items from the folder in one write; the ids that were there and are gone. */
+export async function deleteInMount(mount: WardrobeMount, ids: readonly string[]): Promise<string[]> {
   return runSerialized(mount.mountPointId, async () => {
     const scan = await scanMountItems(mount);
     const current = scan.items;
-    const next = current.filter((i) => i.id !== id);
-    if (next.length === current.length) return false;
-    await projectScanned(mount, scan, next);
-    logger.debug('Wardrobe item deleted from folder', {
+    const wanted = new Set(ids);
+    const removed = current.filter((i) => wanted.has(i.id)).map((i) => i.id);
+    if (removed.length === 0) return [];
+    await projectScanned(mount, scan, current.filter((i) => !wanted.has(i.id)));
+    logger.debug('Wardrobe items deleted from folder', {
       mountPointId: mount.mountPointId,
       scope: mount.scope,
-      wardrobeItemId: id,
+      wardrobeItemIds: removed,
       context: 'wardrobe',
     });
-    return true;
+    return removed;
   });
 }
 

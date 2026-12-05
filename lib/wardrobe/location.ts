@@ -50,6 +50,7 @@ import {
   type WardrobeMount,
 } from '@/lib/wardrobe/vault-writes';
 import type { ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
+import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
 import { groupMountsFor, groupOriginMap, resolveOwnerStore } from '@/lib/mount-index/reach';
 import { SHARED_WARDROBE_FOLDER } from '@/lib/mount-index/shared-wardrobe';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
@@ -76,7 +77,8 @@ export interface WardrobeLocation extends ItemFolderLocation {
   readItems(includeArchived?: boolean): Promise<WardrobeItem[]>;
   /** One item from the folder (archived included), or null. */
   findItem(id: string): Promise<WardrobeItem | null>;
-  create(item: WardrobeItem): Promise<WardrobeItem>;
+  /** Write a new item; a `guard` refuses it inside the folder's write chain (`ItemWriteGuard`). */
+  create(item: WardrobeItem, opts?: { guard?: ItemWriteGuard<WardrobeItem> }): Promise<WardrobeItem>;
   update(id: string, patch: Partial<WardrobeItem>): Promise<WardrobeItem | null>;
   /**
    * Patch several items with one read and one projection; the updated items
@@ -87,7 +89,8 @@ export interface WardrobeLocation extends ItemFolderLocation {
     patches: Array<{ id: string; patch: Partial<WardrobeItem> }>,
     opts?: { requireAll?: boolean },
   ): Promise<WardrobeItem[]>;
-  delete(id: string): Promise<boolean>;
+  /** Delete items in one write; the ids that were there and are gone. */
+  delete(ids: readonly string[]): Promise<string[]>;
   listFolders(): Promise<WardrobeFolder[]>;
 }
 
@@ -162,13 +165,13 @@ export function locationForMount(
     async findItem(itemId) {
       return (await readMountItems(mount)).find((item) => item.id === itemId) ?? null;
     },
-    create: (item) => write('create', (target) => createInMount(target, item)),
+    create: (item, opts) => write('create', (target) => createInMount(target, item, opts)),
     async update(itemId, patch) {
       const [updated] = await updateMany([{ id: itemId, patch }]);
       return updated ?? null;
     },
     updateMany,
-    delete: (itemId) => write('delete', (target) => deleteInMount(target, itemId), (deleted) => deleted),
+    delete: (ids) => write('delete', (target) => deleteInMount(target, ids), (removed) => removed.length > 0),
     async listFolders() {
       return listFoldersInMount(mount);
     },
