@@ -4,6 +4,10 @@
 
 ### 4.16-dev
 
+#### Docs: 4.16.0 release notes brought up to date again
+
+- `docs/releases/4.16.0.md` now covers the work since its last update: the web search provider choice (global, project, chat), parallel calls in chats and in character generation, the name roster, Search & Replace stop and re-attach, and the fixes from the 4.16 review (#435 to #445). The bug count is now forty-eight, the migration count nine, and **Upgrading** gains the parallel-call defaults for local models and the new and changed API routes. `pubDate` and the signature are December 5, 2026.
+
 #### Fixes from testing the web search, wardrobe and Search & Replace changes
 
 - **A web search provider choice must name an installed search plugin.** `PUT /api/v1/settings/web-search`, a project's `webSearchProviderName` and a chat's answer 400 for a name no installed plugin has; before, any string was stored. An installed provider without a key is still accepted, and `null` always is. One check for all three: `isInstalledSearchProvider` (`lib/tools/web-search-provider-name.ts`), run in the chat and project `PUT` handlers and, as `InstalledSearchProviderNameSchema`, in the settings route. Restores and imports are not checked.
