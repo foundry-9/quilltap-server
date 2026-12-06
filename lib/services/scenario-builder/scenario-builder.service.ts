@@ -34,8 +34,7 @@ import {
   encodeAgentResultEvent,
   runOneShotToolLoop,
 } from '@/lib/services/agent-loop/one-shot-loop'
-import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
-import { resolveWebCapabilities, type WebCapabilities } from '@/lib/tools/web-capabilities'
+import { resolveProfileWebReach } from '@/lib/tools/web-capabilities'
 import { resolveScenarioBuilderMountPool } from '@/lib/scenario-builder/mount-pool'
 import {
   buildScenarioBuilderSystemPrompt,
@@ -73,19 +72,27 @@ export interface RunScenarioBuilderOptions {
   input: ScenarioBuilderInput
 }
 
-/** What the builder could reach on the web: `resolveWebCapabilities` (`lib/tools/web-capabilities.ts`). */
-export type ScenarioBuilderCapabilities = WebCapabilities
+/** How web search reaches a run: the `search_web` tool, the provider's own search, both or neither. */
+export interface ScenarioWebReach {
+  /** `search_web`: real mode, a profile that allows it, a search provider that has its key. */
+  searchTool: boolean
+  /** The provider's native web search: real mode, on a profile that uses it. */
+  nativeSearch: boolean
+}
 
-/** The Scenario Builder's name for {@link resolveWebCapabilities}. */
-export const resolveScenarioBuilderCapabilities = resolveWebCapabilities
-
-/** Web search reaches this run only in real mode, on a profile that allows it, with a provider that has its key. */
-export async function isScenarioWebAvailable(
+/** Web search reaches a run only in real mode; the profile's reach is `resolveProfileWebReach`. */
+export async function resolveScenarioWebReach(
   mode: ScenarioBuilderMode,
   profile: ConnectionProfile,
+  repos: RunScenarioBuilderOptions['repos'],
   userId: string,
-): Promise<boolean> {
-  return mode === 'real' && !!profile.allowWebSearch && (await isWebSearchConfigured(userId))
+): Promise<ScenarioWebReach> {
+  if (mode !== 'real') {
+    logger.debug('Scenario Builder in-world run: no web', { mode })
+    return { searchTool: false, nativeSearch: false }
+  }
+  const { searchTool, nativeSearch } = await resolveProfileWebReach(repos, userId, profile)
+  return { searchTool, nativeSearch }
 }
 
 /**
@@ -105,7 +112,8 @@ export async function runScenarioBuilder(
   // Tools need a chat id only for scoping; nothing reads or writes a chat row
   // with a synthetic one (the read-only slate posts no Librarian notices).
   const chatId = input.chat?.id ?? randomUUID()
-  const webAvailable = await isScenarioWebAvailable(input.mode, connectionProfile, userId)
+  const webReach = await resolveScenarioWebReach(input.mode, connectionProfile, repos, userId)
+  const webAvailable = webReach.searchTool || webReach.nativeSearch
 
   try {
     const mountPool = await resolveScenarioBuilderMountPool({
@@ -125,6 +133,7 @@ export async function runScenarioBuilder(
       provider: connectionProfile.provider,
       model: connectionProfile.modelName,
       webAvailable,
+      webReach,
       pool: {
         participants: mountPool.participantMountPointIds.length,
         groups: mountPool.groupMountPointIds.length,
@@ -149,7 +158,8 @@ export async function runScenarioBuilder(
       includeWorkspaceTools: false,
       excludeMemorySearch: true, // narrowed further by documentsOnlySearch
       documentsOnlySearch: true,
-      webSearch: webAvailable,
+      webSearch: webReach.searchTool,
+      nativeWebSearch: webReach.nativeSearch,
       pluginToolAllowlist: input.mode === 'real' ? ['curl'] : [],
     })
 
@@ -160,7 +170,7 @@ export async function runScenarioBuilder(
       maxAgentTurns: SCENARIO_BUILDER_MAX_AGENT_TURNS,
       textBlockOptions: researchOnlyTextBlockToolOptions({
         search: true,
-        webSearch: webAvailable,
+        webSearch: webReach.searchTool,
         researchKit: 'documents',
       }),
     })
@@ -168,6 +178,7 @@ export async function runScenarioBuilder(
     const systemPrompt = buildScenarioBuilderSystemPrompt({
       mode: input.mode,
       webAvailable,
+      nativeWebSearchOnly: webReach.nativeSearch && !webReach.searchTool,
       toolInstructions,
       now: new Date(),
     })

@@ -183,3 +183,35 @@ describe('collectEmbeddingPipeline — failed census (Bug 19)', () => {
     expect(result.failed).toBe(2);
   });
 });
+
+// --- Stored vector widths ----------------------------------------------------
+
+describe('collectEmbeddingPipeline — stored vector widths', () => {
+  beforeEach(() => {
+    db.exec(`CREATE TABLE "embedding_status" (
+      "id" TEXT PRIMARY KEY, "userId" TEXT, "entityType" TEXT, "status" TEXT
+    )`);
+    db.exec(`CREATE TABLE "conversation_chunks" ("id" TEXT PRIMARY KEY, "embedding" BLOB)`);
+    db.exec(`CREATE TABLE "help_docs" ("id" TEXT PRIMARY KEY, "embedding" BLOB)`);
+    db.exec(`CREATE TABLE "memories" ("id" TEXT PRIMARY KEY, "embedding" BLOB)`);
+  });
+
+  it('reads a raw float32 vector that happens to begin with the magic byte as float32', async () => {
+    const { float32ToBlob } = jest.requireActual('@/lib/embedding/float32-conversion');
+    const insert = db.prepare(`INSERT INTO "memories" ("id", "embedding") VALUES (?, ?)`);
+
+    // A quantized 16-wide vector, as every write since 4.8 stores it.
+    insert.run('quantized', float32ToBlob(new Float32Array(16).fill(0.25)));
+    // A legacy raw float32 buffer of the same width.
+    insert.run('legacy', Buffer.from(new Float32Array(16).fill(0.25).buffer));
+    // The same, but its first byte is 0xEB by chance — about one legacy vector
+    // in 256. Testing the magic byte alone read this as a 53-wide int8 blob.
+    const unlucky = Buffer.from(new Float32Array(16).fill(0.25).buffer);
+    unlucky[0] = 0xeb;
+    insert.run('unlucky', unlucky);
+
+    const result = await collectEmbeddingPipeline(USER);
+
+    expect(result.storedDimensions).toEqual([{ table: 'memories', dimensions: 16, vectors: 3 }]);
+  });
+});

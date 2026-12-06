@@ -9,6 +9,8 @@
  *  - choosing an entry closes the menu and runs it;
  *  - an entry with children is a submenu drilled into in place: choosing it
  *    (or →) shows *Back* and the children, ← or *Back* returns;
+ *  - an entry with `checked` is a `menuitemcheckbox` carrying `aria-checked`,
+ *    traversed by the arrow keys with the ordinary entries;
  *  - a folder row's menu (`ItemFolderRow`) closes on Escape too.
  */
 
@@ -21,6 +23,68 @@ const open = () => fireEvent.click(screen.getByRole('button', { name: 'More acti
 const items = () => screen.getAllByRole('menuitem')
 
 describe('ItemActionMenu', () => {
+  describe('ticked entries', () => {
+    const toggle = jest.fn()
+    const entries = [
+      { key: 'edit', label: 'Edit', onSelect: jest.fn() },
+      { key: 'on', label: 'She/Her/Her', checked: true, onSelect: () => toggle('on') },
+      { key: 'off', label: 'He/Him/His', checked: false, onSelect: () => toggle('off') },
+      { key: 'locked', label: 'Everyone', checked: true, disabled: true, onSelect: () => toggle('locked') },
+      { key: 'delete', label: 'Delete', onSelect: jest.fn() },
+    ]
+
+    beforeEach(() => toggle.mockClear())
+
+    it('renders a checked entry as a menuitemcheckbox with aria-checked and a tick', () => {
+      render(<ItemActionMenu entries={entries} />)
+      open()
+      const on = screen.getByRole('menuitemcheckbox', { name: 'She/Her/Her' })
+      const off = screen.getByRole('menuitemcheckbox', { name: 'He/Him/His' })
+      expect(on).toHaveAttribute('aria-checked', 'true')
+      expect(off).toHaveAttribute('aria-checked', 'false')
+      expect(on.querySelector('[data-menu-tick]')).toHaveTextContent('✓')
+      expect(off.querySelector('[data-menu-tick]')).toBeEmptyDOMElement()
+    })
+
+    it('leaves entries without `checked` exactly as they were', () => {
+      render(<ItemActionMenu entries={entries} />)
+      open()
+      expect(items().map((b) => b.textContent)).toEqual(['Edit', 'Delete'])
+      for (const plain of items()) {
+        expect(plain).not.toHaveAttribute('aria-checked')
+        expect(plain.querySelector('[data-menu-tick]')).toBeNull()
+      }
+    })
+
+    it('arrow keys traverse a list mixing both roles, skipping a disabled toggle', () => {
+      render(<ItemActionMenu entries={entries} />)
+      open()
+      const menu = screen.getByRole('menu')
+      expect(document.activeElement).toHaveTextContent('Edit')
+      fireEvent.keyDown(menu, { key: 'ArrowDown' })
+      expect(document.activeElement).toHaveTextContent('She/Her/Her')
+      fireEvent.keyDown(menu, { key: 'ArrowDown' })
+      expect(document.activeElement).toHaveTextContent('He/Him/His')
+      fireEvent.keyDown(menu, { key: 'ArrowDown' })
+      expect(document.activeElement).toHaveTextContent('Delete')
+      fireEvent.keyDown(menu, { key: 'ArrowDown' })
+      expect(document.activeElement).toHaveTextContent('Edit')
+      fireEvent.keyDown(menu, { key: 'End' })
+      expect(document.activeElement).toHaveTextContent('Delete')
+      fireEvent.keyDown(menu, { key: 'ArrowUp' })
+      expect(document.activeElement).toHaveTextContent('He/Him/His')
+    })
+
+    it('choosing a toggle runs it and closes the menu, focus back on the button', () => {
+      render(<ItemActionMenu entries={entries} />)
+      open()
+      fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'He/Him/His' }))
+      expect(toggle).toHaveBeenCalledWith('off')
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions' }))
+    })
+  })
+
   describe('submenus', () => {
     const give = jest.fn()
     const entries = [

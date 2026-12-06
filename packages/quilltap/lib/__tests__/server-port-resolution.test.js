@@ -10,6 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawn } = require('child_process');
 
 const { resolveServerPort } = require('../lock-helpers');
 const tools = {
@@ -56,11 +57,19 @@ describe.each(Object.keys(tools))('%s flag parsing', (name) => {
 describe('resolveServerPort', () => {
   let root;
   let lockPath;
+  // The live server a lock names: a Node process that is not this one. A lock
+  // carrying the asker's own PID is no live holder (lock-helpers' assessLock).
+  let server;
+
+  beforeAll(() => {
+    server = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], { stdio: 'ignore' });
+  });
+  afterAll(() => server.kill());
 
   function writeLock(overrides = {}) {
     const now = new Date().toISOString();
     fs.writeFileSync(lockPath, JSON.stringify({
-      pid: process.pid,
+      pid: server.pid,
       hostname: os.hostname(),
       startedAt: now,
       lastHeartbeat: now,

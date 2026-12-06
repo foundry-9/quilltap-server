@@ -6,7 +6,7 @@
  *
  * Handles CRUD operations for Chat metadata and messages using two collections:
  * - 'chats': stores ChatMetadata documents
- * - 'chat_messages': stores messages as individual rows (SQLite) or embedded arrays (legacy data)
+ * - 'chat_messages': stores messages as individual rows
  *
  * Chats use a participant-based model where each chat has an array of
  * ChatParticipant objects. All participants are CHARACTER type (user-controlled
@@ -34,21 +34,17 @@ import {
 } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, QueryFilter, DatabaseCollection } from '../interfaces';
-import { getDatabaseAsync, getBackendType, ensureCollection } from '../manager';
+import { getDatabaseAsync, ensureCollection } from '../manager';
 import type { EquippedSlots, EquippedOutfitState } from '@/lib/schemas/wardrobe.types';
 import { WARDROBE_SLOT_TYPES, normalizeEquippedSlots } from '@/lib/schemas/wardrobe.types';
-import type {
-  ChatOpsContext,
-  ChatMessageRow,
-  ChatMessagesCollectionDoc,
-  LegacyChatMessagesDoc,
-} from './chats-ops-context';
-import { ChatParticipantsOps } from './chats-participants.ops';
+import type { ChatOpsContext, ChatMessageRow } from './chats-ops-context';
+import { ChatParticipantsOps, type SetParticipantStatusOptions } from './chats-participants.ops';
 import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
-import { ChatSearchReplaceOps, type GlobalMessageSearchHit } from './chats-search.ops';
+import { ChatSearchReplaceOps, type GlobalMessageSearchHit, type MessageReplaceOptions } from './chats-search.ops';
+import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 
 /**
  * The chat's Concierge state columns — patch-only on this table (see
@@ -107,7 +103,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       update: this.update.bind(this),
       getCollection: this.getCollection.bind(this),
       getMessagesCollection: this.getMessagesCollection.bind(this),
-      isSQLiteBackend: this.isSQLiteBackend.bind(this),
       generateId: this.generateId.bind(this),
       getCurrentTimestamp: this.getCurrentTimestamp.bind(this),
     };
@@ -124,13 +119,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // ============================================================================
 
   /**
-   * Check if using SQLite backend (normalized messages) vs legacy embedded array format
-   */
-  private isSQLiteBackend(): boolean {
-    return getBackendType() === 'sqlite';
-  }
-
-  /**
    * Ensure the messages collection is initialized with proper schema (for SQLite JSON column detection)
    */
   private async ensureMessagesCollectionInitialized(): Promise<void> {
@@ -140,9 +128,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
 
     try {
       // Ensure collection is initialized with proper schema for JSON column detection
-      if (this.isSQLiteBackend()) {
-        await ensureCollection(this.messagesCollectionName, ChatMessageRowSchema);
-      }
+      await ensureCollection(this.messagesCollectionName, ChatMessageRowSchema);
       this.messagesCollectionInitialized = true;
     } catch (error) {
       logger.error('Failed to ensure chat_messages collection', {
@@ -155,16 +141,14 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /**
    * Get the messages collection
    */
-  private async getMessagesCollection<
-    TDoc extends ChatMessagesCollectionDoc = ChatMessageRow,
-  >(): Promise<DatabaseCollection<TDoc>> {
+  private async getMessagesCollection(): Promise<DatabaseCollection<ChatMessageRow>> {
     return this.safeQuery(
       async () => {
         // Ensure collection is initialized with proper schema for JSON column detection
         await this.ensureMessagesCollectionInitialized();
 
         const db = await getDatabaseAsync();
-        return db.getCollection<TDoc>(this.messagesCollectionName);
+        return db.getCollection<ChatMessageRow>(this.messagesCollectionName);
       },
       'Failed to get chat messages collection',
       { messagesCollection: this.messagesCollectionName }
@@ -174,27 +158,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // ============================================================================
   // CRUD OPERATIONS
   // ============================================================================
-
-  /**
-   * Find a chat by ID (metadata only)
-   */
-  async findById(id: string): Promise<ChatMetadata | null> {
-    return this._findById(id);
-  }
-
-  /**
-   * Find all chats
-   */
-  async findAll(): Promise<ChatMetadata[]> {
-    return this._findAll();
-  }
-
-  /**
-   * Find chats by user ID
-   */
-  async findByUserId(userId: string): Promise<ChatMetadata[]> {
-    return this.findByFilter({ userId });
-  }
 
   /**
    * Find chats that include a specific character as a participant
@@ -256,10 +219,12 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   }
 
   /**
-   * Find chats by user ID and chat type
+   * The chats filed under a project (indexed on `projectId`).
    */
-  async findByType(userId: string, chatType: 'salon' | 'help' | 'brahma' | 'calliope'): Promise<ChatMetadata[]> {
-    return this.findByFilter({ userId, chatType } as TypedQueryFilter<ChatMetadata>);
+  async findByProjectId(projectId: string): Promise<ChatMetadata[]> {
+    const chats = await this.findByFilter({ projectId } as TypedQueryFilter<ChatMetadata>);
+    logger.debug('Chats found for project', { projectId, count: chats.length });
+    return chats;
   }
 
   /**
@@ -290,29 +255,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         } as Omit<ChatMetadata, 'id' | 'createdAt' | 'updatedAt'>;
 
         const chat = await this._create(chatData, options);
-
-        // Legacy data compatibility: Create empty messages document for backward compat (not needed for SQLite - messages are individual rows)
-        if (!this.isSQLiteBackend()) {
-          try {
-            const messagesCollection = await this.getMessagesCollection<LegacyChatMessagesDoc>();
-            const now = this.getCurrentTimestamp();
-
-            const messagesDoc: LegacyChatMessagesDoc = {
-              chatId: chat.id,
-              messages: [],
-              createdAt: now,
-              updatedAt: now,
-            };
-
-            await messagesCollection.insertOne(messagesDoc);
-          } catch (error) {
-            logger.warn('Failed to create chat messages collection', {
-              chatId: chat.id,
-              error: error instanceof Error ? error.message : String(error),
-            });
-            // Don't fail the chat creation if messages collection creation fails
-          }
-        }
 
         logger.info('Chat created successfully', {
           chatId: chat.id,
@@ -409,13 +351,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // Delete messages
         try {
           const messagesCollection = await this.getMessagesCollection();
-          if (this.isSQLiteBackend()) {
-            // SQLite: Delete all message rows for this chat
-            await messagesCollection.deleteMany({ chatId: id } as QueryFilter);
-          } else {
-            // Legacy data compatibility: Delete the single messages document
-            await messagesCollection.deleteOne({ chatId: id } as QueryFilter);
-          }
+          await messagesCollection.deleteMany({ chatId: id } as QueryFilter);
         } catch (error) {
           logger.warn('Failed to delete chat messages', {
             chatId: id,
@@ -475,10 +411,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.tokensOps.addEstimatedCost(chatId, cost, priceSource);
   }
 
-  async resetTokenAggregates(chatId: string): Promise<ChatMetadata | null> {
-    return this.tokensOps.resetTokenAggregates(chatId);
-  }
-
   // ============================================================================
   // PARTICIPANT OPERATIONS (delegated to ChatParticipantsOps)
   // ============================================================================
@@ -505,25 +437,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   async setParticipantStatus(
     chatId: string,
     participantId: string,
-    newStatus: ParticipantStatus
+    newStatus: ParticipantStatus,
+    options?: SetParticipantStatusOptions
   ): Promise<{ chat: ChatMetadata | null; oldStatus: ParticipantStatus }> {
-    return this.participantsOps.setParticipantStatus(chatId, participantId, newStatus);
-  }
-
-  getCharacterParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return this.participantsOps.getCharacterParticipants(chat);
-  }
-
-  getActiveParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return this.participantsOps.getActiveParticipants(chat);
-  }
-
-  getLLMControlledParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return this.participantsOps.getLLMControlledParticipants(chat);
-  }
-
-  getUserControlledParticipants(chat: ChatMetadata): ChatParticipantBase[] {
-    return this.participantsOps.getUserControlledParticipants(chat);
+    return this.participantsOps.setParticipantStatus(chatId, participantId, newStatus, options);
   }
 
   // ============================================================================
@@ -538,16 +455,8 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.impersonationOps.removeImpersonation(chatId, participantId);
   }
 
-  async getImpersonatedParticipantIds(chatId: string): Promise<string[]> {
-    return this.impersonationOps.getImpersonatedParticipantIds(chatId);
-  }
-
   async setActiveTypingParticipant(chatId: string, participantId: string | null): Promise<ChatMetadata | null> {
     return this.impersonationOps.setActiveTypingParticipant(chatId, participantId);
-  }
-
-  async updateAllLLMPauseTurnCount(chatId: string, count: number): Promise<ChatMetadata | null> {
-    return this.impersonationOps.updateAllLLMPauseTurnCount(chatId, count);
   }
 
   // ============================================================================
@@ -562,10 +471,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.addMessage(chatId, message);
   }
 
-  async addMessages(chatId: string, messages: ChatEvent[]): Promise<ChatEvent[]> {
-    return this.messagesOps.addMessages(chatId, messages);
-  }
-
   async updateMessage(chatId: string, messageId: string, updates: Partial<ChatEvent>): Promise<ChatEvent | null> {
     return this.messagesOps.updateMessage(chatId, messageId, updates);
   }
@@ -578,12 +483,13 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.getMessageCount(chatId);
   }
 
-  async getLastPlayedMessageAt(chatId: string): Promise<string | null> {
-    return this.messagesOps.getLastPlayedMessageAt(chatId);
+  /** Message-row counts for many chats in one grouped query; absent means 0. */
+  async countMessagesByChatIds(chatIds: readonly string[]): Promise<Map<string, number>> {
+    return this.messagesOps.countByChatIds(chatIds);
   }
 
-  async clearMessages(chatId: string): Promise<boolean> {
-    return this.messagesOps.clearMessages(chatId);
+  async getLastPlayedMessageAt(chatId: string): Promise<string | null> {
+    return this.messagesOps.getLastPlayedMessageAt(chatId);
   }
 
   async deleteMessagesByIds(chatId: string, messageIds: string[]): Promise<number> {
@@ -908,23 +814,26 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // SEARCH AND REPLACE OPERATIONS (delegated to ChatSearchReplaceOps)
   // ============================================================================
 
-  async countMessagesWithText(chatId: string, searchText: string): Promise<number> {
-    return this.searchOps.countMessagesWithText(chatId, searchText);
+  async countMessagesWithText(
+    chatId: string,
+    searchText: string,
+    options?: MessageReplaceOptions
+  ): Promise<number> {
+    return this.searchOps.countMessagesWithText(chatId, searchText, options);
   }
 
-  async findMessagesWithText(
-    chatId: string,
-    searchText: string
-  ): Promise<Array<{ messageId: string; content: string; chatId: string }>> {
-    return this.searchOps.findMessagesWithText(chatId, searchText);
+  /** The chats holding `likeText` in a message (a case-folding scan); see `ChatSearchReplaceOps`. */
+  async findChatIdsWithMessageText(likeText: string): Promise<string[]> {
+    return this.searchOps.findChatIdsWithMessageText(likeText);
   }
 
   async replaceInMessages(
     chatId: string,
     searchText: string,
-    replaceText: string
-  ): Promise<number> {
-    return this.searchOps.replaceInMessages(chatId, searchText, replaceText);
+    replaceText: string,
+    options?: MessageReplaceOptions
+  ): Promise<MessageReplaceCounts> {
+    return this.searchOps.replaceInMessages(chatId, searchText, replaceText, options);
   }
 
   async searchMessagesGlobal(
@@ -1016,6 +925,26 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   }
 
   /**
+   * Every (chat, character) whose carried set lists `itemId`, whoever carries
+   * it: an object in a shared tier (General, a project, a group) can be
+   * carried by many characters. A read; the caller rewrites each under its
+   * chat's carried-set lock (`dropCarriedByEveryone`, `lib/inventory/equip.ts`).
+   */
+  async findInventoryCarriers(itemId: string): Promise<Array<{ chatId: string; characterId: string }>> {
+    const carriers = await this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const rows = await collection.find({ [EQUIPPED_INVENTORY_FIELD]: { $like: `%${itemId}%` } } as QueryFilter);
+      return (rows as Array<{ id: string; equippedInventory?: unknown }>).flatMap((row) =>
+        Object.entries(normalizeEquippedInventory(row.equippedInventory))
+          .filter(([, ids]) => ids.includes(itemId))
+          .map(([characterId]) => ({ chatId: row.id, characterId })),
+      );
+    }, 'Failed to find carriers of an inventory id', { itemId, context: 'inventory' }, [] as Array<{ chatId: string; characterId: string }>);
+    logger.debug('Carriers of an inventory id', { itemId, carriers: carriers.length, context: 'inventory' });
+    return carriers;
+  }
+
+  /**
    * Drop one object id from one character's carried set in one chat — a
    * read-modify-write of the whole map, so the caller holds that chat's
    * carried-set lock, as every `setEquippedInventory` caller does. Other
@@ -1040,6 +969,57 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       return result.matchedCount > 0;
     }, 'Failed to remove an id from equipped inventory', { chatId, characterId, itemId, context: 'inventory' }, false);
     logger.debug('Equipped inventory id removed', { chatId, characterId, itemId, written, context: 'inventory' });
+    return written;
+  }
+
+  // ============================================================================
+  // CHARACTER AVATARS
+  // ============================================================================
+
+  /**
+   * Bind one character's avatar in a chat: read the row's `characterAvatars`
+   * map and replace that one key, leaving every other character's entry as
+   * stored. Two avatar jobs for one chat each write only their own key, so
+   * the later commit cannot drop the other's binding (which a whole-map
+   * `update` from each job's snapshot did). Returns whether a row was written.
+   *
+   * In the forked job child this is a buffered write (`set*` prefix),
+   * replayed in the parent against the live row.
+   */
+  async setCharacterAvatar(
+    chatId: string,
+    characterId: string,
+    entry: { imageId: string; generatedAt: string; afterMessageCount: number },
+  ): Promise<boolean> {
+    const written = await this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const row = await collection.findOne({ id: chatId } as QueryFilter);
+      if (!row) return false;
+      let current: unknown = (row as { characterAvatars?: unknown }).characterAvatars;
+      if (typeof current === 'string') {
+        try {
+          current = JSON.parse(current);
+        } catch {
+          current = null;
+        }
+      }
+      const state: Record<string, unknown> = current && typeof current === 'object' && !Array.isArray(current)
+        ? { ...(current as Record<string, unknown>) }
+        : {};
+      state[characterId] = entry;
+      const result = await collection.updateOne(
+        { id: chatId } as QueryFilter,
+        { $set: { characterAvatars: state } } as never,
+      );
+      return result.matchedCount > 0;
+    }, 'Failed to bind a character avatar', { chatId, characterId, context: 'character-avatar' }, false);
+    logger.debug('Character avatar bound in chat', {
+      chatId,
+      characterId,
+      imageId: entry.imageId,
+      written,
+      context: 'character-avatar',
+    });
     return written;
   }
 
@@ -1125,10 +1105,19 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   async removeEquippedItemFromAllChats(itemId: string): Promise<number> {
     return this.safeQuery(
       async () => {
-        const allChats = await this._findAll();
+        // Only chats whose stored outfit JSON mentions the id can hold it;
+        // the slot walk below is the exact test.
+        const candidates = await this.findByFilter(
+          { equippedOutfit: { $like: `%${itemId}%` } } as TypedQueryFilter<ChatMetadata>,
+        );
+        logger.debug('Chats whose equipped outfit may hold a wardrobe item', {
+          itemId,
+          candidates: candidates.length,
+          context: 'wardrobe',
+        });
         let modifiedCount = 0;
 
-        for (const chat of allChats) {
+        for (const chat of candidates) {
           if (!chat.equippedOutfit) {
             continue;
           }

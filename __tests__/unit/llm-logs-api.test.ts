@@ -55,8 +55,7 @@ beforeEach(() => {
   setupAuthMocks(mockGetServerSession as jest.Mock, mockRepos)
 
   mockRepos.llmLogs.findByMessageId.mockResolvedValue([baseLog])
-  mockRepos.llmLogs.findByChatId.mockResolvedValue([baseLog])
-  mockRepos.llmLogs.findByCharacterId.mockResolvedValue([baseLog])
+  mockRepos.llmLogs.findPage.mockResolvedValue([baseLog])
   mockRepos.llmLogs.findStandalone.mockResolvedValue([baseLog])
   mockRepos.llmLogs.findByType.mockResolvedValue([baseLog])
   mockRepos.llmLogs.findRecent.mockResolvedValue([baseLog])
@@ -81,7 +80,9 @@ describe('GET /api/v1/llm-logs', () => {
     const data = await res.json()
 
     expect(res.status).toBe(200)
-    expect(mockRepos.llmLogs.findByCharacterId).toHaveBeenCalledWith('char-1')
+    expect(mockRepos.llmLogs.findPage).toHaveBeenCalledWith(
+      'user-123', { kind: 'character', characterId: 'char-1' }, 50, 0,
+    )
     expect(data.count).toBe(1)
   })
 
@@ -144,13 +145,28 @@ describe('GET /api/v1/llm-logs', () => {
     expect(mockRepos.llmLogs.findRecent).toHaveBeenCalledWith('user-123', 100, 0)
   })
 
-  it('pages the per-entity listings in memory', async () => {
-    mockRepos.llmLogs.findByChatId.mockResolvedValue([
+  // A chat's or character's logs page and count in SQL too, rather than
+  // loading the whole set and slicing one page out of it.
+  it('pages and counts a chat listing in SQL', async () => {
+    mockRepos.llmLogs.findPage.mockResolvedValue([{ ...baseLog, id: 'log-2' }])
+    mockRepos.llmLogs.countByScope.mockResolvedValue(3)
+    const res = await listLLMLogs(createMockRequest('http://localhost/api/v1/llm-logs?chatId=chat-1&limit=1&offset=1'))
+    const data = await res.json()
+    expect(mockRepos.llmLogs.findPage).toHaveBeenCalledWith(
+      'user-123', { kind: 'chat', chatId: 'chat-1' }, 1, 1,
+    )
+    expect(mockRepos.llmLogs.countByScope).toHaveBeenCalledWith('user-123', { kind: 'chat', chatId: 'chat-1' })
+    expect(data.total).toBe(3)
+    expect(data.logs.map((l: { id: string }) => l.id)).toEqual(['log-2'])
+  })
+
+  it('pages a message listing in memory', async () => {
+    mockRepos.llmLogs.findByMessageId.mockResolvedValue([
       { ...baseLog, id: 'log-1' },
       { ...baseLog, id: 'log-2' },
       { ...baseLog, id: 'log-3' },
     ])
-    const res = await listLLMLogs(createMockRequest('http://localhost/api/v1/llm-logs?chatId=chat-1&limit=1&offset=1'))
+    const res = await listLLMLogs(createMockRequest('http://localhost/api/v1/llm-logs?messageId=msg-1&limit=1&offset=1'))
     const data = await res.json()
     expect(data.total).toBe(3)
     expect(data.logs.map((l: { id: string }) => l.id)).toEqual(['log-2'])

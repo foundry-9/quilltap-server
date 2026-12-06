@@ -18,7 +18,6 @@ import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool
 import { isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import {
   buildSystemPrompt,
-  buildOtherParticipantsInfo,
   type OtherParticipantInfo,
 } from '@/lib/chat/context/system-prompt-builder';
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions';
@@ -79,7 +78,8 @@ import {
 import { chatActivityAt } from '@/lib/chat/chat-activity';
 import { CHARACTER_VAULT_FILE_PATHS } from '@/lib/characters/vault/layout';
 import { CORE_VAULT_FILE_SUMMARIES } from '@/lib/services/character-field-semantics';
-import { composePublicIdentity } from '@/lib/characters/public-identity';
+import { composeOutwardIdentity } from '@/lib/characters/public-identity';
+import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
 
 async function buildVaultCharacterSection(
   character: Character,
@@ -494,12 +494,36 @@ interface ResolvedRespondingContext {
   userCharacter: { name: string; description: string } | null;
 }
 
+/** Every seat's character, read in one batch. Seats whose character cannot be read are left out. */
+async function readSeatCharacters(chat: {
+  id: string;
+  participants: ChatParticipantBase[];
+}): Promise<Map<string, Character>> {
+  const ids = [
+    ...new Set(
+      chat.participants
+        .filter((p) => p.type === 'CHARACTER' && p.characterId)
+        .map((p) => p.characterId as string)
+    ),
+  ];
+  const out = new Map<string, Character>();
+  if (ids.length === 0) return out;
+  try {
+    for (const c of await getRepositories().characters.findByIds(ids)) out.set(c.id, c);
+  } catch (err) {
+    logger.debug('self_inventory: could not read the seats\' characters', {
+      context: 'self-inventory-handler',
+      chatId: chat.id,
+      error: getErrorMessage(err),
+    });
+  }
+  return out;
+}
+
 async function resolveRespondingContext(
-  chat: { participants: ChatParticipantBase[] },
+  chat: { id: string; participants: ChatParticipantBase[] },
   context: SelfInventoryToolContext
 ): Promise<ResolvedRespondingContext | null> {
-  const repos = getRepositories();
-
   const respondingParticipant =
     chat.participants.find((p) => p.id === context.callingParticipantId) ??
     chat.participants.find(
@@ -516,22 +540,31 @@ async function resolveRespondingContext(
     return null;
   }
 
+  // The room as the calling seat knows it (the outward door), from one read
+  // of every seat's character.
+  const real = await readSeatCharacters(chat);
+  const cast = await loadOutwardCast(chat, seatViewer(respondingParticipant.id), { characters: real, charactersOnly: true });
+  logger.debug('self_inventory: loaded the caller\'s cast', {
+    context: 'self-inventory-handler',
+    chatId: chat.id,
+    respondingParticipantId: respondingParticipant.id,
+    seats: cast.seated().length,
+  });
+
   // User persona: a CHARACTER participant that is controlled by the user.
   let userCharacter: { name: string; description: string } | null = null;
   const userParticipant = chat.participants.find(
     (p) => p.type === 'CHARACTER' && p.controlledBy === 'user'
   );
   if (userParticipant?.characterId) {
-    const uc = await repos.characters.findById(userParticipant.characterId);
-    if (uc) {
-      userCharacter = {
-        name: uc.name,
-        description: uc.description ?? '',
-      };
+    const binding = cast.userBinding({ participantId: userParticipant.id });
+    if (binding) {
+      userCharacter = { name: binding.name, description: binding.description };
     }
   }
 
-  // Other participants for multi-character chats.
+  // Other participants for multi-character chats: the other LLM seats still
+  // in the room, as the caller knows them.
   let otherParticipants: OtherParticipantInfo[] | undefined;
   const otherCharacterParticipants = chat.participants.filter(
     (p) =>
@@ -540,22 +573,23 @@ async function resolveRespondingContext(
       p.controlledBy !== 'user'
   );
   if (otherCharacterParticipants.length > 0) {
-    const characterMap = new Map<string, Character>();
+    const others: OtherParticipantInfo[] = [];
     for (const p of otherCharacterParticipants) {
-      if (!p.characterId) continue;
-      const c = await repos.characters.findById(p.characterId);
-      if (c) {
-        characterMap.set(p.characterId, c);
-      }
+      if (p.status === 'removed') continue;
+      const seat = cast.seat(p.id);
+      if (!seat) continue;
+      const o = seat.outward;
+      others.push({
+        name: o.name,
+        aliases: o.aliases.length > 0 ? o.aliases : undefined,
+        pronouns: o.pronouns || undefined,
+        // The title only for a seat the caller can place (the door decides).
+        description: o.title || o.description || undefined,
+        type: 'CHARACTER',
+        status: p.status as OtherParticipantInfo['status'],
+      });
     }
-    otherParticipants = buildOtherParticipantsInfo(
-      respondingParticipant.id,
-      chat.participants,
-      characterMap
-    );
-    if (otherParticipants.length === 0) {
-      otherParticipants = undefined;
-    }
+    otherParticipants = others.length > 0 ? others : undefined;
   }
 
   return { respondingParticipant, otherParticipants, userCharacter };
@@ -642,8 +676,13 @@ export async function buildLastTurnSection(
   context: SelfInventoryToolContext
 ): Promise<SelfInventoryLastTurnSection> {
   const repos = getRepositories();
-  const logs = await repos.llmLogs.findByChatId(context.chatId);
-  const lastLog = logs[0];
+  // The newest log row for this chat is the last turn; ask for that row only.
+  const [lastLog] = await repos.llmLogs.findPage(
+    context.userId,
+    { kind: 'chat', chatId: context.chatId },
+    1,
+  );
+  logger.debug('Self-inventory last turn read', { chatId: context.chatId, found: !!lastLog });
 
   if (lastLog) {
     const provider = lastLog.provider;
@@ -1026,13 +1065,27 @@ async function buildContextGroups(characterId: string): Promise<SelfInventoryCon
 
 async function buildContextCharacters(
   self: Character,
-  chat: { participants: ChatParticipantBase[] } | null
+  chat: { id: string; participants: ChatParticipantBase[] } | null,
+  callingParticipantId?: string | null
 ): Promise<SelfInventoryContextCharacters> {
   if (!chat) return { available: false, message: 'Chat not found.' };
 
-  const repos = getRepositories();
   const out: SelfInventoryContextCharacter[] = [];
   const seen = new Set<string>();
+
+  // The others present with the caller, as the caller's seat knows them.
+  const callerSeat =
+    chat.participants.find((p) => p.id === callingParticipantId) ??
+    chat.participants.find((p) => p.type === 'CHARACTER' && p.characterId === self.id);
+  const cast = await loadOutwardCast(chat, callerSeat ? seatViewer(callerSeat.id) : ROOM_VIEWER, {
+    characters: [self],
+  });
+  logger.debug('self_inventory: context.characters from the caller\'s cast', {
+    context: 'self-inventory-handler',
+    chatId: chat.id,
+    viewer: cast.viewer.kind,
+    present: cast.present().length,
+  });
 
   for (const p of chat.participants) {
     if (p.type !== 'CHARACTER') continue;
@@ -1042,25 +1095,22 @@ async function buildContextCharacters(
     if (seen.has(p.characterId)) continue;
     seen.add(p.characterId);
 
-    let c: Character | null = null;
-    try {
-      c = await repos.characters.findById(p.characterId);
-    } catch (err) {
+    const seat = cast.seat(p.id);
+    if (!seat) {
       logger.debug('self_inventory: context.characters skipping unavailable character', {
         context: 'self-inventory-handler',
         characterId: p.characterId,
-        error: getErrorMessage(err),
       });
       continue;
     }
-    if (!c) continue;
+    const o = seat.outward;
 
     out.push({
-      id: c.id,
-      name: c.name,
-      aliases: c.aliases ?? [],
+      id: o.knownCharacterId ?? p.id,
+      name: o.name,
+      aliases: o.aliases,
       // The public identity: age, public progressions and pronouns, then identity.md.
-      identity: composePublicIdentity(c, c.identity) || null,
+      identity: composeOutwardIdentity(o, o.identity) || null,
       isUserPersona: p.controlledBy === 'user',
     });
   }
@@ -1147,7 +1197,7 @@ export async function buildContextSection(
   }
 
   if (parts.characters) {
-    out.characters = await buildContextCharacters(character, chat).catch((err) => ({
+    out.characters = await buildContextCharacters(character, chat, context.callingParticipantId).catch((err) => ({
       available: false as const,
       message: getErrorMessage(err),
     }));

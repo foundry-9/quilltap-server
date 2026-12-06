@@ -1,0 +1,189 @@
+/**
+ * `quilltap docs write --base64` and `docs delete` against the item route
+ * (#396, #397).
+ *
+ * The server is a stubbed `fetch`; the mount-index database is a stub that
+ * knows one store. What is pinned:
+ *   - DEST_EXISTS from the server exits 2 (as the non-base64 path does);
+ *   - `--force` is sent as `force: true`;
+ *   - a bitmap the server transcoded (stored path differs, sha is of the
+ *     stored bytes) is a success, not a "Checksum mismatch";
+ *   - a sha mismatch at the path we asked for is still an error;
+ *   - the multipart write (no `--base64`) judges a transcode the same way;
+ *   - `delete` on a path the server answers 404 for is a no-op, not a failure.
+ *
+ * @jest-environment node
+ */
+
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+
+const MOUNT_ID = '11111111-2222-3333-4444-555555555555';
+
+jest.mock('../db-helpers', () => ({
+  resolveDataDirAndPassphrase: () => ({ dataDir: '/nowhere', passphrase: '' }),
+  printDefaultInstanceHint: () => {},
+  loadDbKey: async () => 'pepper',
+  openMountIndexDb: () => ({
+    prepare: (sql) => ({
+      get: () => (/sqlite_master/.test(sql) ? { ok: 1 } : { id: '11111111-2222-3333-4444-555555555555', name: 'Lore', mountType: 'database' }),
+      all: () => [],
+    }),
+    close: () => {},
+  }),
+  findMountByFormerName: () => null,
+}));
+
+const { docsCommand } = require('../docs-commands');
+
+let tmpDir;
+let stdout;
+let stderr;
+let exitCodes;
+
+function fetchStub(status, body) {
+  const calls = [];
+  global.fetch = jest.fn(async (url, init) => {
+    calls.push({ url, init });
+    return { ok: status >= 200 && status < 300, status, json: async () => body };
+  });
+  return calls;
+}
+
+async function run(args) {
+  try {
+    await docsCommand(args);
+    return null;
+  } catch (e) {
+    return e;
+  }
+}
+
+beforeEach(() => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-write-'));
+  stdout = [];
+  stderr = [];
+  exitCodes = [];
+  jest.spyOn(console, 'log').mockImplementation((...a) => { stdout.push(a.join(' ')); });
+  jest.spyOn(console, 'error').mockImplementation((...a) => { stderr.push(a.join(' ')); });
+  jest.spyOn(process.stdout, 'write').mockImplementation((s) => { stdout.push(String(s)); return true; });
+  jest.spyOn(process, 'exit').mockImplementation((code) => { exitCodes.push(code); throw new Error(`exit:${code}`); });
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  delete global.fetch;
+});
+
+describe('docs write --base64', () => {
+  it('exits 2 when the server refuses an existing destination', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    fetchStub(409, { error: 'Destination already exists: today.md. Use force to overwrite.', code: 'DEST_EXISTS' });
+    const err = await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
+    // process.exit is the real thing's last word; the stub throws, so only the
+    // first code is the command's own.
+    expect(exitCodes[0]).toBe(2);
+    expect(stderr.join('\n')).toContain('Destination already exists');
+  });
+
+  it('sends force: true with --force', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    const sha = crypto.createHash('sha256').update('new').digest('hex');
+    const calls = fetchStub(200, { relativePath: 'today.md', sha256: sha, sizeBytes: 3 });
+    await run(['write', '--base64', '--force', MOUNT_ID, 'today.md', src]);
+    expect(JSON.parse(calls[0].init.body)).toMatchObject({ encoding: 'base64', force: true });
+  });
+
+  it('sends force: false without it', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    const sha = crypto.createHash('sha256').update('new').digest('hex');
+    const calls = fetchStub(200, { relativePath: 'today.md', sha256: sha, sizeBytes: 3 });
+    await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
+    expect(JSON.parse(calls[0].init.body).force).toBe(false);
+  });
+
+  it('treats a transcoded bitmap (stored path and sha differ) as a success', async () => {
+    const src = path.join(tmpDir, 'pic.png');
+    fs.writeFileSync(src, 'png-bytes');
+    fetchStub(200, { relativePath: 'art/pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
+    const err = await run(['write', '--base64', MOUNT_ID, 'art/pic.png', src]);
+    expect(err).toBeNull();
+    expect(stderr.join('\n')).not.toContain('Checksum mismatch');
+    expect(stdout.join('\n')).toContain('art/pic.webp');
+  });
+
+  it('flags a transcode in --json output', async () => {
+    const src = path.join(tmpDir, 'pic.png');
+    fs.writeFileSync(src, 'png-bytes');
+    fetchStub(200, { relativePath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
+    await run(['write', '--base64', '--json', MOUNT_ID, 'pic.png', src]);
+    const out = JSON.parse(stdout.join(''));
+    expect(out.transcoded).toBe(true);
+    expect(out.relativePath).toBe('pic.webp');
+  });
+
+  it('still fails a sha mismatch at the path it asked for', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    fetchStub(200, { relativePath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
+    const err = await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
+    expect(exitCodes[0]).toBe(1);
+    expect(stderr.join('\n')).toContain('Checksum mismatch');
+  });
+});
+
+// The multipart (non --base64) write applies the same judgement, reading the
+// stored path from `destPath`.
+describe('docs write (multipart)', () => {
+  it('treats a transcoded bitmap as a success, not a checksum mismatch', async () => {
+    const src = path.join(tmpDir, 'pic.png');
+    fs.writeFileSync(src, 'png-bytes');
+    fetchStub(200, { destPath: 'art/pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
+    const err = await run(['write', MOUNT_ID, 'art/pic.png', src]);
+    expect(err).toBeNull();
+    expect(exitCodes).toEqual([]);
+    expect(stderr.join('\n')).not.toContain('Checksum mismatch');
+    expect(stdout.join('\n')).toContain('art/pic.webp');
+  });
+
+  it('flags a transcode in --json output', async () => {
+    const src = path.join(tmpDir, 'pic.png');
+    fs.writeFileSync(src, 'png-bytes');
+    fetchStub(200, { destPath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
+    await run(['write', '--json', MOUNT_ID, 'pic.png', src]);
+    const out = JSON.parse(stdout.join(''));
+    expect(out.transcoded).toBe(true);
+  });
+
+  it('still fails a sha mismatch at the path it asked for', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    fetchStub(200, { destPath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
+    await run(['write', MOUNT_ID, 'today.md', src]);
+    expect(exitCodes[0]).toBe(1);
+    expect(stderr.join('\n')).toContain('Checksum mismatch');
+  });
+});
+
+describe('docs delete', () => {
+  it('treats the server\'s 404 as the no-op it has always been', async () => {
+    fetchStub(404, { error: 'File not found' });
+    const err = await run(['delete', MOUNT_ID, 'gone.md']);
+    expect(err).toBeNull();
+    expect(stdout.join('\n')).toContain('did not exist');
+  });
+
+  it('still fails on other errors', async () => {
+    fetchStub(500, { error: 'boom' });
+    const err = await run(['delete', MOUNT_ID, 'a.md']);
+    expect(exitCodes[0]).toBe(1);
+  });
+});

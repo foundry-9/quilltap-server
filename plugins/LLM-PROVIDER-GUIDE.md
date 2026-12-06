@@ -679,6 +679,25 @@ export class MyProvider implements LLMProvider {
 }
 ```
 
+### Adding Model Management
+
+If your provider is a local server that keeps its own collection of models and can download, load, unload and delete them over its API, set `modelManagement` (a `ProviderModelManager` from `@quilltap/plugin-types` 2.16.0 or later) on the plugin. Quilltap then offers a **Manage Models** window in the connection-profile editor for your provider.
+
+```typescript
+export const plugin: TextProviderPlugin = {
+  // …
+  modelManagement: {
+    describe: async (apiKey, baseUrl) => ({ manageable: true, models: await listModels(apiKey, baseUrl) }),
+    load: async (apiKey, baseUrl, model) => { /* ask the server; resolve when accepted */ },
+    unload: async (apiKey, baseUrl, model) => { /* also pauses a download */ },
+    download: async (apiKey, baseUrl, model) => { /* validate the name; do not wait for the download */ },
+    remove: async (apiKey, baseUrl, model) => { /* delete from the server */ },
+  },
+};
+```
+
+The statuses, the polling contract and the rules for errors are in [PROVIDER_PLUGIN_DEVELOPMENT.md](../docs/developer/PROVIDER_PLUGIN_DEVELOPMENT.md) under "Model Management (Optional)". `qtap-plugin-llamacpp` is the reference implementation.
+
 ## Logging Best Practices
 
 Always use the Quilltap logger for debugging:
@@ -751,6 +770,7 @@ Study these existing plugins for patterns:
 | Plugin | Complexity | Features |
 |--------|------------|----------|
 | `qtap-plugin-ollama` | Simple | Local provider, requires base URL |
+| `qtap-plugin-llamacpp` | Full | Local provider, hand-rolled SSE, thinking, images, embeddings, model management (`modelManagement`) |
 | `qtap-plugin-openai-compatible` | Simple | Generic OpenAI-compatible APIs |
 | `qtap-plugin-openai` | Full | Chat, images, attachments, tools |
 | `qtap-plugin-anthropic` | Full | Chat, PDFs, vision, tools |

@@ -73,6 +73,8 @@ beforeEach(() => {
 
 function makeFakeRepos() {
   return {
+    // A read: the writers' guard asks for the store row before a write (#424).
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })) },
     docMountFileLinks: {
       // reads — pass through to the readonly connection
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),

@@ -59,17 +59,17 @@ The dialog shows three stages with a progress bar and a timer:
 2. **Analysing.** The model looks for behavior patterns in the memories that the profile does not yet capture. If you gave instructions, it also lists each change they call for.
 3. **Composing suggested refinements.** The model writes the actual proposed text.
 
-During the third stage the optimizer works through the character one subject at a time, and the dialog names each pass, for example "Scenario: Tea Room" with "pass 4 of 9". The passes are:
+During the third stage the optimizer makes one pass for each subject. Several passes run at the same time (four by default), and the dialog shows how many have finished and which are under way, for example "3 of 9 passes finished" followed by the names of the passes in progress. The passes are:
 
 1. The general fields (identity, description, manifesto, personality, example dialogues, talkativeness).
-2. Each existing scenario, one at a time.
-3. Each existing system prompt, one at a time.
+2. Each existing scenario, in a pass of its own.
+3. Each existing system prompt, in a pass of its own.
 4. The physical description.
 5. The wardrobe.
 6. Aliases.
 7. Any entirely new system prompts.
 
-Working one subject at a time takes longer and uses more model calls, but each scenario and prompt is judged on its own terms. If one pass fails, the others still finish.
+Giving each subject its own pass uses more model calls, but each scenario and prompt is judged on its own terms. If one pass fails, the others still finish. The passes do not depend on each other, so the order they finish in does not matter; the suggestions are always presented in the order listed above. To change how many passes run at once, see [Character Generation](character-generation.md).
 
 A line under the progress bar shows how many memories were used, for example "142 memoirs matched; top 30 selected for analysis". When the analysis finishes, a summary lists the patterns it found (under **Observed Behavioural Tendencies**), or, for a run from instructions alone, the changes your instructions call for (under **Changes Called For**). A suggestion only appears if the model rates it as a noticeable change.
 
@@ -166,7 +166,9 @@ The optimizer also will not remove a system prompt's guidance on listening and t
 
 **The optimizer found no suggestions.** The model judged that the profile already matches the memories, or that no change was significant. Try more memories, a different filter, or write instructions.
 
-**The run is slow.** It makes one model call for each pass, and a character with many scenarios and prompts has many passes. A slower model takes longer. The dialog cannot be closed while a run is in progress.
+**The run is slow.** It makes one model call for each pass, and a character with many scenarios and prompts has many passes. A slower model takes longer. With a hosted provider, raising the number of passes that run at once can shorten the wait; with a model on your own computer it usually does not. See [Character Generation](character-generation.md).
+
+**Several passes fail with rate-limit errors.** Your provider is refusing that many requests at once. Lower the number in [Character Generation](character-generation.md) and run again. The dialog cannot be closed while a run is in progress.
 
 **A suggestion has the wrong tone.** Use **Edit & Accept** and fix the wording.
 
@@ -184,4 +186,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Editing Characters](character-editing.md) — Edit fields by hand
 - [Character System Prompts](character-system-prompts.md) — Write and manage system prompts
 - [Connection Profiles](connection-profiles.md) — Set up AI providers
+- [Character Generation](character-generation.md) — How many passes run at the same time
 - [Shared Character Vaults](shared-character-vaults.md) — What a character's vault holds

@@ -1,17 +1,9 @@
 /**
  * Bridge path helpers
  *
- * Shared filename + path utilities used by the four mount-point write bridges
- * (`project-store-bridge`, `character-vault-bridge`, `lantern-store-bridge`,
- * `user-uploads-bridge`). Lifted out so the four bridges don't carry the
- * exact same regex + sanitizer + collision resolver.
- *
- * No abstract base is provided. The bridges' write paths diverge in real ways
- * — character has a main/history split with overwrite-in-place, project does
- * an upsert against an existing mirror row, the other two are simple
- * subfolder/append — so a templated base would push those differences into
- * hook methods without reducing real code. The helpers here are the parts
- * that actually were byte-identical.
+ * Filename and path rules shared by the mount-point write bridges and the
+ * ingest pipeline beneath them: what a safe leaf name is, and which path is
+ * free. The write itself is `store-blob.ts`.
  *
  * @module file-storage/bridge-path-helpers
  */
@@ -52,9 +44,12 @@ export async function resolveUniqueRelativePath(
   desired: string,
   isReserved: (candidate: string) => boolean = () => false,
 ): Promise<string> {
+  // A path is taken when ANY file is linked there, whatever its content: a
+  // text document holds its path as surely as a blob does, and a blob written
+  // onto it would replace it.
   const repos = getRepositories();
   const taken = async (candidate: string): Promise<boolean> =>
-    isReserved(candidate) || !!(await repos.docMountBlobs.findByMountPointAndPath(mountPointId, candidate));
+    isReserved(candidate) || !!(await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, candidate));
   if (!(await taken(desired))) return desired;
 
   const dir = path.posix.dirname(desired);

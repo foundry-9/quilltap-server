@@ -1,8 +1,9 @@
 /**
  * Local Filesystem File Storage Backend
  *
- * Implements file storage on the local filesystem.
- * Supports streaming uploads/downloads, file copying, listing, and metadata retrieval.
+ * Reads and writes files under the instance's `files/` directory by storage
+ * key. The only storage backend there is; `FileStorageManager` is its one
+ * caller.
  *
  * Files are stored at the configured basePath.
  * Path safety is enforced to prevent directory traversal attacks.
@@ -12,16 +13,10 @@
  * @module file-storage/backends/local
  */
 
-import { readFile, writeFile, mkdir, access, copyFile, readdir, unlink, stat, rmdir } from 'fs/promises';
-import { Readable } from 'stream';
+import { readFile, writeFile, mkdir, access, readdir, unlink } from 'fs/promises';
 import { dirname, join, normalize } from 'path';
 import { homedir } from 'os';
 import { createLogger } from '../../../logging/create-logger';
-import type {
-  FileStorageBackend,
-  FileBackendMetadata,
-  FileMetadata,
-} from '../../interfaces';
 import { withFsRetry } from './retry';
 import { FileContentMissingError } from '../../errors';
 import { PathOutsideBaseError, resolveInsideSync } from '../../../paths/resolve-inside';
@@ -49,11 +44,10 @@ interface LocalBackendConfig {
  *
  * Stores files on the local filesystem with the following features:
  * - Path safety validation to prevent directory traversal
- * - Streaming upload and download support
- * - File copying, deletion, and existence checks
+ * - Upload, download, deletion, and existence checks
  * - Recursive directory listing with prefix matching
  */
-export class LocalFileStorageBackend implements FileStorageBackend {
+export class LocalFileStorageBackend {
   private basePath: string;
 
   /**
@@ -76,31 +70,6 @@ export class LocalFileStorageBackend implements FileStorageBackend {
     }
 
     this.basePath = normalize(resolvedPath);
-  }
-
-  // ========================================================================
-  // METADATA
-  // ========================================================================
-
-  /**
-   * Get metadata about this storage backend
-   */
-  getMetadata(): FileBackendMetadata {
-    return {
-      providerId: 'local',
-      displayName: 'Local Filesystem',
-      description: 'Store files on the local filesystem',
-      capabilities: {
-        presignedUrls: false,
-        publicUrls: false,
-        streamingUpload: true,
-        streamingDownload: true,
-        copy: true,
-        list: true,
-        metadata: true,
-        folders: true,
-      },
-    };
   }
 
   // ========================================================================
@@ -200,17 +169,10 @@ export class LocalFileStorageBackend implements FileStorageBackend {
    * Creates parent directories if needed and writes the file content.
    *
    * @param key - Storage key/path for the file
-   * @param body - File content as Buffer or Readable stream
-   * @param contentType - MIME type of the file (stored in DB, not on disk)
-   * @param metadata - Optional custom metadata (stored in DB, not on disk)
+   * @param body - File content
    * @throws {Error} If upload fails
    */
-  async upload(
-    key: string,
-    body: Buffer | Readable,
-    contentType: string,
-    metadata?: Record<string, string>
-  ): Promise<void> {
+  async upload(key: string, body: Buffer): Promise<void> {
     const filePath = this.buildSafePath(key);
 
     try {
@@ -221,22 +183,9 @@ export class LocalFileStorageBackend implements FileStorageBackend {
         { operation: 'upload:mkdir', key },
       );
 
-      // Convert Readable to Buffer if necessary
-      let fileContent: Buffer;
-      if (Buffer.isBuffer(body)) {
-        fileContent = body;
-      } else {
-        // Read from stream
-        const chunks: Uint8Array[] = [];
-        for await (const chunk of body) {
-          chunks.push(chunk as Uint8Array);
-        }
-        fileContent = Buffer.concat(chunks as any[]);
-      }
-
       // Write file (no sidecar — metadata lives in DB)
       await withFsRetry(
-        () => writeFile(filePath, fileContent as any),
+        () => writeFile(filePath, body),
         { operation: 'upload:writeFile', key },
       );
     } catch (error) {
@@ -385,108 +334,6 @@ export class LocalFileStorageBackend implements FileStorageBackend {
   }
 
   /**
-   * Get a proxy URL for accessing the file
-   *
-   * Returns a URL path that the application can use to proxy access to the file.
-   *
-   * @param key - Storage key/path of the file
-   * @returns URL for proxied access
-   */
-  getProxyUrl(key: string): string {
-    const encodedKey = encodeURIComponent(key);
-    const proxyUrl = `/api/v1/files/proxy/${encodedKey}`;
-    return proxyUrl;
-  }
-
-  // ========================================================================
-  // OPTIONAL OPERATIONS
-  // ========================================================================
-
-  /**
-   * Copy a file server-side
-   *
-   * Copies a file from source to destination (no sidecar).
-   *
-   * @param sourceKey - Storage key of the source file
-   * @param destinationKey - Storage key for the destination file
-   * @throws {Error} If copy fails
-   */
-  async copy(sourceKey: string, destinationKey: string): Promise<void> {
-    const sourcePath = this.buildSafePath(sourceKey);
-    const destinationPath = this.buildSafePath(destinationKey);
-
-    try {
-      // Ensure destination directory exists
-      const directory = dirname(destinationPath);
-      await withFsRetry(
-        () => mkdir(directory, { recursive: true }),
-        { operation: 'copy:mkdir', key: destinationKey },
-      );
-
-      // Copy the file
-      await withFsRetry(
-        () => copyFile(sourcePath, destinationPath),
-        { operation: 'copy', key: sourceKey },
-      );
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown copy error';
-
-      logger.error('Copy failed', {
-        sourceKey,
-        destinationKey,
-        error: errorMsg,
-      });
-
-      throw new Error(
-        `Failed to copy file from '${sourceKey}' to '${destinationKey}': ${errorMsg}`
-      );
-    }
-  }
-
-  /**
-   * Get metadata about a stored file
-   *
-   * Returns stat-based metadata (size, mtime). Content type comes from DB.
-   *
-   * @param key - Storage key of the file
-   * @returns File metadata or null if not found
-   * @throws {Error} If metadata retrieval fails
-   */
-  async getFileMetadata(key: string): Promise<FileMetadata | null> {
-    const filePath = this.buildSafePath(key);
-
-    try {
-      // Get file stats
-      const stats = await withFsRetry(
-        () => stat(filePath),
-        { operation: 'getFileMetadata', key },
-      );
-
-      const metadata: FileMetadata = {
-        size: stats.size,
-        contentType: 'application/octet-stream', // Content type is in DB, not on disk
-        lastModified: stats.mtime,
-      };
-      return metadata;
-    } catch (error) {
-      if (error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return null;
-      }
-
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown metadata retrieval error';
-
-      logger.error('Failed to retrieve file metadata', {
-        key,
-        error: errorMsg,
-      });
-
-      throw new Error(`Failed to get metadata for file '${key}': ${errorMsg}`);
-    }
-  }
-
-  /**
    * List files with a given prefix
    *
    * Recursively lists all files whose keys start with the specified prefix.
@@ -562,125 +409,6 @@ export class LocalFileStorageBackend implements FileStorageBackend {
       });
 
       throw new Error(`Failed to list files with prefix '${prefix}': ${errorMsg}`);
-    }
-  }
-
-  // ========================================================================
-  // FOLDER OPERATIONS
-  // ========================================================================
-
-  /**
-   * Create a folder/directory in storage
-   *
-   * Creates an empty directory at the specified path. Creates parent
-   * directories recursively if they don't exist.
-   *
-   * @param folderPath - Path for the folder to create
-   * @throws {Error} If folder creation fails
-   */
-  async createFolder(folderPath: string): Promise<void> {
-    const fullPath = this.buildSafePath(folderPath);
-
-    try {
-      await withFsRetry(
-        () => mkdir(fullPath, { recursive: true }),
-        { operation: 'createFolder', key: folderPath },
-      );
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown folder creation error';
-
-      logger.error('Failed to create folder', {
-        folderPath,
-        error: errorMsg,
-      });
-
-      throw new Error(`Failed to create folder '${folderPath}': ${errorMsg}`);
-    }
-  }
-
-  /**
-   * Delete a folder/directory from storage
-   *
-   * Removes the directory at the specified path. The directory must be empty.
-   * Succeeds silently if the directory does not exist (idempotent).
-   *
-   * @param folderPath - Path of the folder to delete
-   * @throws {Error} If folder is not empty or deletion fails
-   */
-  async deleteFolder(folderPath: string): Promise<void> {
-    const fullPath = this.buildSafePath(folderPath);
-
-    try {
-      await withFsRetry(
-        () => rmdir(fullPath),
-        { operation: 'deleteFolder', key: folderPath },
-      );
-    } catch (error) {
-      // Directory doesn't exist, which is fine for idempotent delete
-      if (
-        error instanceof Error &&
-        (error as NodeJS.ErrnoException).code === 'ENOENT'
-      ) {
-        return;
-      }
-
-      // Directory not empty
-      if (
-        error instanceof Error &&
-        (error as NodeJS.ErrnoException).code === 'ENOTEMPTY'
-      ) {
-        logger.warn('Cannot delete non-empty folder', {
-          folderPath,
-        });
-        throw new Error(`Cannot delete folder '${folderPath}': directory is not empty`);
-      }
-
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown folder deletion error';
-
-      logger.error('Failed to delete folder', {
-        folderPath,
-        error: errorMsg,
-      });
-
-      throw new Error(`Failed to delete folder '${folderPath}': ${errorMsg}`);
-    }
-  }
-
-  /**
-   * Check if a folder/directory exists in storage
-   *
-   * @param folderPath - Path to check
-   * @returns True if folder exists, false otherwise
-   * @throws {Error} If the check fails
-   */
-  async folderExists(folderPath: string): Promise<boolean> {
-    const fullPath = this.buildSafePath(folderPath);
-
-    try {
-      const stats = await withFsRetry(
-        () => stat(fullPath),
-        { operation: 'folderExists', key: folderPath },
-      );
-      const exists = stats.isDirectory();
-      return exists;
-    } catch (error) {
-      if (error instanceof Error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return false;
-      }
-
-      const errorMsg =
-        error instanceof Error ? error.message : 'Unknown folder existence check error';
-
-      logger.error('Folder existence check failed', {
-        folderPath,
-        error: errorMsg,
-      });
-
-      throw new Error(
-        `Failed to check if folder '${folderPath}' exists: ${errorMsg}`
-      );
     }
   }
 }

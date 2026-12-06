@@ -9,6 +9,9 @@
  * (Prospero project page → Model Behavior). The empty value means "inherit" —
  * the caller names what is inherited via `inheritLabel`. A saved id that no
  * longer names a profile is shown as such (the server falls through past it).
+ * Brahma never runs on a profile with tool use switched off, so only
+ * tool-enabled profiles are offered; a saved one that has since had tools
+ * switched off is shown as passed over, which is what the server does.
  *
  * Callers supply the accessible name: a `<label htmlFor={id}>` or
  * `ariaLabelledBy`.
@@ -37,7 +40,8 @@ export function InlineBrahmaProfileSelect({
 }: InlineBrahmaProfileSelectProps) {
   const { profiles, loading } = useConnectionProfiles()
   const selected = value ?? ''
-  const selectedMissing = !loading && selected !== '' && !profiles.some((p) => p.id === selected)
+  const selectedProfile = profiles.find((p) => p.id === selected)
+  const selectedMissing = !loading && selected !== '' && !selectedProfile
 
   return (
     <select
@@ -52,12 +56,14 @@ export function InlineBrahmaProfileSelect({
       {selectedMissing && (
         <option value={selected}>(a profile that has since left the building)</option>
       )}
-      {profiles.map((p) => (
+      {selectedProfile && !selectedProfile.allowToolUse && (
+        <option value={selected}>{selectedProfile.name} — tool use switched off, so passed over</option>
+      )}
+      {profiles.filter((p) => p.allowToolUse).map((p) => (
         <option key={p.id} value={p.id}>
           {p.name} ({p.provider}
           {p.modelName ? ` • ${p.modelName}` : ''})
           {p.isDefault ? ' — your default' : ''}
-          {!p.allowToolUse ? ' — no tools' : ''}
         </option>
       ))}
     </select>

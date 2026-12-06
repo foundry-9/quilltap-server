@@ -118,7 +118,7 @@ For server administrators who need direct database access or want additional bac
 
 ## Data Structure
 
-Since Quilltap uses SQLite, all data is contained in a single database file. The database includes tables for:
+Quilltap keeps its data in three encrypted SQLite databases in the instance's `data/` folder: the main database (`quilltap.db`), the document-store index (`quilltap-mount-index.db`) and the LLM request logs (`quilltap-llm-logs.db`). All three are opened with the key in `quilltap.dbkey`. The main database includes tables for:
 
 - `users` - User accounts and authentication data
 - `characters` - Character definitions and metadata (includes `controlledBy` for LLM/user control)
@@ -129,7 +129,7 @@ Since Quilltap uses SQLite, all data is contained in a single database file. The
 - `connectionProfiles` - LLM connection configurations
 - `embeddingProfiles` - Embedding provider configurations
 - `imageProfiles` - Image generation configurations
-- `llm_logs` - LLM request/response logs for debugging and monitoring
+- `llm_logs` (in `quilltap-llm-logs.db`) - LLM request/response logs for debugging and monitoring
 
 ### File Storage
 
@@ -141,8 +141,7 @@ Files are stored on the local filesystem:
 **Important:**
 
 - `data/quilltap.dbkey` — the one `.dbkey` file, holding the encrypted database key (pepper). All three databases open with it; without it, none of them can be opened. Note the `data/` subdirectory: the key file sits alongside the `.db` files, not in the base directory. See [Database Encryption](DATABASE_ENCRYPTION.md) for details.
-- SQLite database file path configuration
-- File storage directory path
+- The instance's base directory (`QUILLTAP_DATA_DIR`, or the platform default): the databases live in its `data/` folder and the files in its `files/` folder
 
 ## Regular Backups
 
@@ -154,17 +153,18 @@ For production environments, set up automated daily backups using cron:
 #!/bin/bash
 # Create backup script: backup-quilltap.sh
 BACKUP_DIR="/backups/quilltap"
-SQLITE_PATH="/app/quilltap/data/quilltap.db"
-FILES_PATH="/app/quilltap/files"
+INSTANCE_DIR="/app/quilltap"          # the instance's base directory
+FILES_PATH="$INSTANCE_DIR/files"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
 mkdir -p "$BACKUP_DIR"
 
-# Backup SQLite database
-cp "$SQLITE_PATH" "$BACKUP_DIR/quilltap_$TIMESTAMP.db"
-tar -czf "$BACKUP_DIR/quilltap_$TIMESTAMP.db.tar.gz" \
-  -C "$BACKUP_DIR" "quilltap_$TIMESTAMP.db"
-rm "$BACKUP_DIR/quilltap_$TIMESTAMP.db"
+# Online snapshot of the three databases, plus the key that opens them
+SNAPSHOT="$BACKUP_DIR/quilltap_$TIMESTAMP"
+npx quilltap db backup --data-dir "$INSTANCE_DIR" --out "$SNAPSHOT"
+cp "$INSTANCE_DIR/data/quilltap.dbkey" "$SNAPSHOT/"
+tar -czf "$SNAPSHOT.db.tar.gz" -C "$BACKUP_DIR" "quilltap_$TIMESTAMP"
+rm -rf "$SNAPSHOT"
 
 # Backup files (if using local storage)
 tar -czf "$BACKUP_DIR/files_$TIMESTAMP.tar.gz" "$FILES_PATH"
@@ -186,15 +186,13 @@ crontab -e
 **SQLite Database Backup:**
 
 ```bash
-# Simple copy of database file
-cp /path/to/quilltap.db /backup/quilltap-$(date +%Y%m%d).db
+# While the application is running (recommended): an online snapshot of all
+# three databases, encrypted with the instance's key. A plain `cp` of a
+# database the server has open can catch it mid-write.
+npx quilltap db backup --data-dir /path/to/quilltap --out /backup/quilltap-$(date +%Y%m%d)
 
-# Or create a compressed archive
-tar -czf quilltap-$(date +%Y%m%d).db.tar.gz /path/to/quilltap.db
-
-# While the application is running (recommended):
-# SQLite can be safely backed up while in use due to WAL mode
-cp /path/to/quilltap.db /backup/quilltap-$(date +%Y%m%d).db
+# With the server stopped, a plain copy of the data directory is also safe
+tar -czf quilltap-data-$(date +%Y%m%d).tar.gz -C /path/to/quilltap data
 ```
 
 **Local Files Backup:**
@@ -577,7 +575,7 @@ ls -lh "$BACKUP_DIR"
 ```bash
 # Log all backup operations
 echo "$(date): Backup started" >> $BACKUP_DIR/backup.log
-cp "$SQLITE_PATH" "$BACKUP_FILE" >> $BACKUP_DIR/backup.log 2>&1
+npx quilltap db backup --data-dir "$INSTANCE_DIR" --out "$BACKUP_FILE" >> $BACKUP_DIR/backup.log 2>&1
 echo "$(date): Backup completed. Size: $(du -h $BACKUP_FILE)" >> $BACKUP_DIR/backup.log
 ```
 

@@ -17,6 +17,13 @@
  *   Deterministic: a name/alias scan, no LLM call. The responder ("you") and
  *   the author of the latest line ("I") are left out — they are not who a
  *   third-person pronoun in that line points at.
+ *
+ *   Names are read through one roster of everyone (`lib/chat/name-roster.ts`),
+ *   so each name in a line is one person's: "Marie Red Cloud" is never also
+ *   "Marie". A name two people are tied for is listed as either of them, and
+ *   where a listed name is close to that of someone else in reach — the
+ *   responder, anyone in the room, anyone else listed — a line under the list
+ *   says which of them the name means.
  * - **The echo** ({@link buildClosingEcho}) repeats the line being answered at
  *   the very end of the trailing sections, after recall has had its say, so the
  *   last thing the model reads is what it is replying to.
@@ -34,7 +41,14 @@
  */
 
 import { logger } from '@/lib/logger'
-import { buildNameMatcher, lastNameMatch } from '@/lib/chat/name-mentions'
+import {
+  buildNameRoster,
+  longerTerms,
+  scanNames,
+  shorterTerms,
+  type NameRoster,
+  type RosterTerm,
+} from '@/lib/chat/name-roster'
 
 const CONTEXT = 'chat.context.referent-ledger'
 
@@ -67,6 +81,8 @@ export interface ReferentLedgerPerson {
   pronouns?: { subject: string; object: string; possessive: string } | null
   /** Seated (not removed) in this chat. */
   inRoom: boolean
+  /** An archived character: loses a name to a live namesake. */
+  archived?: boolean
   /**
    * The person's particulars (the Host's off-scene card), rendered only if
    * they are listed. Given for people not in the room.
@@ -84,7 +100,10 @@ export interface BuildReferentLedgerInput {
 }
 
 interface Mention {
-  person: ReferentLedgerPerson
+  /** The roster's reading of the name: its owner, or everyone tied for it. */
+  term: RosterTerm<ReferentLedgerPerson>
+  /** The name as written in the line. */
+  written: string
   lineIndex: number
   offset: number
   length: number
@@ -137,6 +156,84 @@ function whereNamed(lineIndex: number, lines: ReadonlyArray<ReferentLedgerLine>)
   return `${by}, ${count} line${back === 1 ? '' : 's'} back`
 }
 
+/** "she/her; in the room" — what the ledger says of one person. */
+function particulars(person: ReferentLedgerPerson): string {
+  const pronouns = person.pronouns
+    ? `${person.pronouns.subject}/${person.pronouns.object}`
+    : 'pronouns not recorded'
+  return `${pronouns}; ${person.inRoom ? 'in the room' : 'not in the room'}`
+}
+
+/** "A or B", "A, B or C". */
+function eitherOf(parts: string[]): string {
+  if (parts.length <= 1) return parts.join('')
+  return `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}`
+}
+
+/**
+ * Lines for listed names that are close to someone else's: a name that sits
+ * inside another person's longer name ("Marie" beside "Marie Red Cloud"), or
+ * one a second person also answers to. Only people in reach are spoken of —
+ * the responder, anyone in the room, anyone else on the list — so a namesake
+ * the scene has nothing to do with is never brought up. One line per pair.
+ */
+function namesakeNotes(
+  ordered: ReadonlyArray<Mention>,
+  roster: NameRoster<ReferentLedgerPerson>,
+  responderId: string,
+): string[] {
+  const listed = new Set(ordered.flatMap(m => m.term.contenders.map(p => p.id)))
+  const inReach = (p: ReferentLedgerPerson) => p.inRoom || p.id === responderId || listed.has(p.id)
+  const sameName = (a: ReferentLedgerPerson, b: ReferentLedgerPerson) =>
+    a.name.trim().toLowerCase() === b.name.trim().toLowerCase()
+  const told = new Set<string>()
+  const firstTime = (a: ReferentLedgerPerson, b: ReferentLedgerPerson): boolean => {
+    const key = [a.id, b.id].sort().join('|')
+    if (told.has(key)) return false
+    told.add(key)
+    return true
+  }
+  const notes: string[] = []
+
+  /** `short` on its own is `owner`; `other` goes by a longer name that holds it. */
+  const apart = (owner: ReferentLedgerPerson, short: string, other: ReferentLedgerPerson) => {
+    if (owner.id === other.id || !inReach(owner) || !inReach(other) || sameName(owner, other)) return
+    if (!firstTime(owner, other)) return
+    if (other.id === responderId) {
+      notes.push(`- ${owner.name} is not you. “${short}” on its own means ${owner.name}, never you.`)
+    } else if (owner.id === responderId) {
+      notes.push(`- ${other.name} is not you. “${short}” on its own means you, never ${other.name}.`)
+    } else {
+      notes.push(
+        `- ${owner.name} and ${other.name} are two different people. “${short}” on its own means ${owner.name}, never ${other.name}.`,
+      )
+    }
+  }
+
+  for (const mention of ordered) {
+    const owner = mention.term.owner
+    if (!owner) continue
+    // The listed name is the short end of someone else's longer name.
+    for (const longer of longerTerms(roster, mention.written)) {
+      for (const other of [...longer.contenders, ...longer.outranked]) apart(owner, mention.written, other)
+    }
+    // The listed name holds someone else's shorter name inside it.
+    for (const shorter of shorterTerms(roster, mention.written)) {
+      if (shorter.owner) apart(shorter.owner, shorter.text, owner)
+    }
+    // Someone else answers to this very name, and it was not given to them.
+    for (const other of mention.term.outranked) {
+      if (!inReach(other) || sameName(owner, other) || !firstTime(owner, other)) continue
+      notes.push(
+        other.id === responderId
+          ? `- You and ${owner.name} both answer to “${mention.written}”. On its own it means ${owner.name}, not you.`
+          : `- ${owner.name} and ${other.name} both answer to “${mention.written}”. On its own it means ${owner.name}.`,
+      )
+    }
+  }
+  return notes
+}
+
 /**
  * The ledger section, or `''` when nobody but the responder and the latest
  * line's author is named in the window.
@@ -146,19 +243,24 @@ export function buildReferentLedger(input: BuildReferentLedgerInput): string {
   if (lines.length === 0) return ''
 
   const latestSpeaker = lines[lines.length - 1].speaker.trim().toLowerCase()
-  const candidates = input.people.filter(
-    p => p.id !== input.responderId && p.name.trim().toLowerCase() !== latestSpeaker,
-  )
+  const isLeftOut = (p: ReferentLedgerPerson) =>
+    p.id === input.responderId || p.name.trim().toLowerCase() === latestSpeaker
 
+  // One roster over everyone, the responder and the latest speaker included:
+  // a name that is theirs is not somebody else's as well.
+  const roster = buildNameRoster(input.people)
+
+  // The latest mention of each person, or of each set of people tied for a name.
   const latest = new Map<string, Mention>()
-  for (const person of candidates) {
-    const matcher = buildNameMatcher([person.name, ...(person.aliases ?? [])])
-    if (!matcher) continue
-    for (let i = lines.length - 1; i >= 0 && !latest.has(person.id); i--) {
-      const last = lastNameMatch(lines[i].content, matcher)
-      if (last) {
-        latest.set(person.id, { person, lineIndex: i, offset: last.index, length: last.text.length })
-      }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const hits = scanNames(lines[i].content, roster)
+    for (let h = hits.length - 1; h >= 0; h--) {
+      const { term, text, index } = hits[h]
+      if (term.contenders.every(isLeftOut)) continue
+      const key = term.owner
+        ? term.owner.id
+        : `either:${term.contenders.map(p => p.id).sort().join('|')}`
+      if (!latest.has(key)) latest.set(key, { term, written: text, lineIndex: i, offset: index, length: text.length })
     }
   }
 
@@ -168,26 +270,40 @@ export function buildReferentLedger(input: BuildReferentLedgerInput): string {
     .sort((a, b) => b.lineIndex - a.lineIndex || b.offset - a.offset)
     .slice(0, REFERENT_LEDGER_MAX_PEOPLE)
 
-  const entries = ordered.map(({ person, lineIndex, offset, length }) => {
-    const pronouns = person.pronouns
-      ? `${person.pronouns.subject}/${person.pronouns.object}`
-      : 'pronouns not recorded'
-    const room = person.inRoom ? 'in the room' : 'not in the room'
+  const entries = ordered.map(({ term, written, lineIndex, offset, length }) => {
+    const where = `last named ${whereNamed(lineIndex, lines)}`
     const quote = sentenceAround(lines[lineIndex].content, offset, length)
-    return `- **${person.name}** (${pronouns}; ${room}) — last named ${whereNamed(lineIndex, lines)}: “${quote}”`
+    if (term.owner) {
+      return `- **${term.owner.name}** (${particulars(term.owner)}) — ${where}: “${quote}”`
+    }
+    // Nobody owns the name: say who it could be rather than pick one.
+    const who = term.contenders.map(p =>
+      p.id === input.responderId ? 'you' : `${p.name} (${particulars(p)})`,
+    )
+    return `- **${written}** — either ${eitherOf(who)}; the name alone does not say which — ${where}: “${quote}”`
   })
 
+  const notes = namesakeNotes(ordered, roster, input.responderId)
+
+  const carded = new Set<string>()
   const cards = ordered
-    .filter(m => !m.person.inRoom && m.person.renderCard)
-    .map(m => m.person.renderCard!())
+    .flatMap(m => m.term.contenders)
+    .filter(p => {
+      if (p.inRoom || !p.renderCard || carded.has(p.id)) return false
+      carded.add(p.id)
+      return true
+    })
+    .map(p => p.renderCard!())
     // A card with nothing under its heading tells the model nothing.
     .filter(card => card.trim().includes('\n'))
 
   logger.debug('[ReferentLedger] Ledger built', {
     context: CONTEXT,
     windowLines: lines.length,
-    candidates: candidates.length,
-    listed: ordered.map(m => m.person.name),
+    people: input.people.length,
+    listed: ordered.map(m => (m.term.owner ? m.term.owner.name : `either:${m.term.contenders.map(p => p.name).join('|')}`)),
+    tied: ordered.filter(m => !m.term.owner).length,
+    namesakeNotes: notes.length,
     cards: cards.length,
   })
 
@@ -198,6 +314,9 @@ export function buildReferentLedger(input: BuildReferentLedgerInput): string {
     '',
     ...entries,
   ]
+  if (notes.length > 0) {
+    section.push('', 'Names here that are close to one another:', '', ...notes)
+  }
   if (cards.length > 0) {
     section.push(
       '',

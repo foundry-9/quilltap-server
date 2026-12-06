@@ -51,7 +51,6 @@ function makeOps(messages: Array<Record<string, unknown>>) {
     update: jest.fn(async () => null),
     getCollection: jest.fn(async () => chatCollection as never),
     getMessagesCollection: jest.fn(async () => messagesCollection as never),
-    isSQLiteBackend: () => true,
     generateId: () => '00000000-0000-4000-8000-000000000abc',
     getCurrentTimestamp: () => NOW,
   }
@@ -69,7 +68,8 @@ describe('replaceInMessages announces the transcript change', () => {
 
     const replaced = await ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour')
 
-    expect(replaced).toBe(1)
+    expect(replaced.spoken).toEqual({ messages: 1, occurrences: 1 })
+    expect(replaced.staff).toEqual({ messages: 0, occurrences: 0 })
     expect(chatRowWrites).toEqual([{ $inc: { transcriptVersion: 1 } }])
     expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
   })
@@ -79,8 +79,63 @@ describe('replaceInMessages announces the transcript change', () => {
 
     const replaced = await ops.replaceInMessages(CHAT_ID, 'conservatory', 'arbour')
 
-    expect(replaced).toBe(0)
+    expect(replaced.spoken.messages + replaced.staff.messages).toBe(0)
     expect(chatRowWrites).toEqual([])
     expect(publishRealtime).not.toHaveBeenCalled()
+  })
+})
+
+describe('which rows a replace rewrites', () => {
+  const STAFF_ID = '00000000-0000-4000-8000-000000000002'
+  const TOOL_ID = '00000000-0000-4000-8000-000000000003'
+
+  function rows() {
+    return [
+      msg('the orchard was quiet'),
+      { ...msg('The orchard is open!', STAFF_ID), systemSender: 'host', opaqueContent: 'Location open: orchard' },
+      { ...msg('{"tool":"doc_read","result":"orchard"}', TOOL_ID), role: 'TOOL' },
+    ]
+  }
+
+  async function writesOf(ops: ChatSearchReplaceOps, run: () => Promise<unknown>) {
+    await run()
+    const collection = await (ops as unknown as { ctx: ChatOpsContext }).ctx.getMessagesCollection()
+    return (collection.updateOne as jest.Mock).mock.calls.map(([filter, update]) => [filter.id, update.$set])
+  }
+
+  it('rewrites a staff line with its persona-free twin, and never a tool record', async () => {
+    const ops = makeOps(rows())
+
+    const writes = await writesOf(ops, () => ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour'))
+
+    expect(writes).toEqual([
+      ['00000000-0000-4000-8000-000000000001', { content: 'the arbour was quiet' }],
+      [STAFF_ID, { content: 'The arbour is open!', opaqueContent: 'Location open: arbour' }],
+    ])
+  })
+
+  it('reports each class apart and honours the classes it is given', async () => {
+    const ops = makeOps(rows())
+
+    const counts = await ops.replaceInMessages(CHAT_ID, 'orchard', 'arbour', { classes: ['staff'] })
+
+    expect(counts.spoken).toEqual({ messages: 0, occurrences: 0 })
+    expect(counts.staff).toEqual({ messages: 1, occurrences: 2 })
+  })
+
+  it('matches by the options it is given', async () => {
+    const ops = makeOps([msg('Orchard, orchards, orchard')])
+
+    const counts = await ops.replaceInMessages(CHAT_ID, 'ORCHARD', 'arbour', {
+      match: { caseSensitive: false, wholeWord: true },
+    })
+
+    expect(counts.spoken).toEqual({ messages: 1, occurrences: 2 })
+  })
+
+  it('counts with the same rule it writes by', async () => {
+    const ops = makeOps(rows())
+    expect(await ops.countMessagesWithText(CHAT_ID, 'orchard')).toBe(2)
+    expect(await ops.countMessagesWithText(CHAT_ID, 'orchard', { classes: ['spoken'] })).toBe(1)
   })
 })

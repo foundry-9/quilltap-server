@@ -35,6 +35,7 @@ export function withInventoryDefaults(record: InventoryRecord): InventoryItem {
   const { fileStem, ...rest } = record;
   return {
     kind: 'item',
+    showInAvatar: false,
     equippedByDefault: false,
     maxEquipped: 1,
     canCopy: false,

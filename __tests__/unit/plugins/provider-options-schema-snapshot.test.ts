@@ -27,6 +27,7 @@ const { plugin: zaiPlugin } = require('../../../plugins/dist/qtap-plugin-z-ai/in
 const { plugin: ollamaPlugin } = require('../../../plugins/dist/qtap-plugin-ollama/index.js')
 const { plugin: nanogptPlugin } = require('../../../plugins/dist/qtap-plugin-nanogpt/index.js')
 const { plugin: openaiCompatiblePlugin } = require('../../../plugins/dist/qtap-plugin-openai-compatible/index.js')
+const { plugin: llamacppPlugin } = require('../../../plugins/dist/qtap-plugin-llamacpp/index.js')
 
 describe('Provider options schemas', () => {
   it('Anthropic exposes an options schema', () => {
@@ -61,5 +62,9 @@ describe('Provider options schemas', () => {
   // endpoint setting a local runtime accepts was unreachable from the editor.
   it('OpenAI-compatible exposes an options schema', () => {
     expect(openaiCompatiblePlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
+  })
+
+  it('llama.cpp exposes an options schema', () => {
+    expect(llamacppPlugin.getProviderOptionsSchema?.()).toMatchSnapshot()
   })
 })

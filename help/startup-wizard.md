@@ -17,6 +17,8 @@ The first time you open Quilltap it takes you through these steps in order:
 3. **The AI Stack Setup Wizard.** You choose an AI provider, enter its API key, and pick a model. You can also set up memory search and image generation here. Only chat is required.
 4. **Your first chat.** You pick a character and start talking.
 
+If you already have an API key, or a key file exported from another Quilltap, you can replace steps 2 and 3 with **Quick Setup**, a single page. See "Quick Setup: The Short Way" below.
+
 Allow about ten minutes if you already have an API key, longer if you still need to create an account with a provider.
 
 ## Words You Will Meet
@@ -70,7 +72,30 @@ The **Set Up Your Profile** screen asks two questions.
    - **The Resident** is a regular who is here to talk with the characters. Curious and sociable.
    - **The Author** is a creative mind who shapes worlds. Imaginative and expressive, with a storyteller's eye.
 
+Above the form, **Take the Express Route** opens Quick Setup, which replaces this screen and the wizard that follows with one page. The next section describes it.
+
 Click **Continue**. Quilltap creates a character that you control, and it becomes the default conversation partner of the characters that are already installed. You can change your name, avatar and description at any time from Aurora (the characters area).
+
+## Quick Setup: The Short Way
+
+Quick Setup is a one-page alternative to the profile screen and the six-step wizard. Use it when you already have an API key, or a key file exported from another Quilltap, and want to reach the home page fast. To open it, click **Take the Express Route** near the top of the **Set Up Your Profile** screen. The page is titled **The Express Route**.
+
+1. **What should we call you?** Enter your name. Quick Setup gives you the role **The Resident**. You can change your name and description later from Aurora (the characters area).
+2. **Your Credentials.** Give Quilltap at least one key from a provider that can chat. There are two ways, and you can use both.
+   - **Import a Quilltap key file.** Choose the file under **Key file**, type the passphrase it was exported with, and click **Import Keys**. A key that is already stored under the same provider and label is left alone. To make a key file, see [API Keys Settings](api-keys-settings.md).
+   - **Or enter your keys.** Paste a key into the field next to its provider, then click **Check Keys**. Quilltap sends a small test request for each key you typed and saves a key only if the provider accepts it. A check mark appears beside each provider that has a key. Keys saved this way are labeled with the provider name followed by "(Quick Setup)".
+3. **Your Conversationalist.** Choose the model your characters talk through. The list appears once a chat-capable provider has a key. If more than one does, a **Provider** list appears first. If you are unsure, pick a mid-priced model, because the largest models cost the most.
+4. **The Memory Engine.** This sets how characters search their memories. Quilltap picks the first embedding model from a provider you gave a key for. If none of your providers offers embeddings, it picks **Built-in (TF-IDF)**, which is free and matches by shared words rather than meaning. You can change the choice.
+5. Click **Finish and Enter Quilltap**. The button stays greyed out until you have a name, a model, and no typed key left unchecked.
+
+Quilltap then creates your profile, a default connection profile named like "Anthropic - model-name", and, if you chose a provider's embedding model, a default embedding profile. It sets the background model (the cheap LLM) to **Provider Cheapest**, which uses your chat provider's cheapest suitable model. It starts the background jobs that prepare memory search and the built-in help, and opens the home page. Those jobs keep running for a few minutes. With a provider's embedding model they make small paid calls.
+
+Quick Setup leaves out some things. Do them later in **Settings**, or use the full wizard:
+
+- **Providers that need an address.** Ollama, llama.cpp and OpenAI-Compatible servers are not listed. Click **the full tour** on the Quick Setup page to go back to the regular steps.
+- **Image generation.** No image profile is created. See [Image Generation Profiles](image-generation-profiles.md).
+- **A hand-picked background model.** See [Chat Settings: AI Services](chat-settings-ai-services.md).
+- **Test All.** Quick Setup checks each key but does not send a test message to the model. If your first chat fails, see "If Something Goes Wrong" below.
 
 ## Step 3: Connect an AI Provider
 
@@ -152,6 +177,10 @@ To make a character of your own, open **Characters** on the left rail and create
 ### The wizard says my key was not accepted
 
 Check that you copied the whole key with no extra spaces, that you chose the matching provider, and that your provider account has credits or a payment method. If you use an OpenAI-compatible server, check the address you entered. The provider only says it "did not accept" the key, so these checks are the way to narrow it down.
+
+### Quick Setup shows no models
+
+The model list appears only after a provider that can chat has a key. If you typed a key, click **Check Keys**. If the list fails to load, click **Retry**. An empty list usually means the key is not allowed to list models.
 
 ### The first screen shows Retry
 

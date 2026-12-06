@@ -81,9 +81,12 @@ const REPORT = {
 };
 
 function req(body: unknown) {
+  // The route reads the body as text, so an absent body can be told from a
+  // malformed one.
   return {
     url: 'http://localhost/api/v1/mount-points/store-1?action=sync',
     json: async () => body,
+    text: async () => (body === undefined ? '' : JSON.stringify(body)),
   } as never;
 }
 

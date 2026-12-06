@@ -89,7 +89,6 @@ describe('help-doc-sync', () => {
 
     mockHelpDocs = {
       findAll: jest.fn().mockResolvedValue([]),
-      findByPath: jest.fn().mockResolvedValue(null),
       // Both shaped like the job child's buffered writes: `create` hands back
       // an id of its own rather than the one it was asked to use, and `update`
       // returns nothing. The sync must key chunks to ids it already knows.

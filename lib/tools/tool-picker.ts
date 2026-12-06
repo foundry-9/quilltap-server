@@ -19,16 +19,13 @@
 
 import { readConversationToolDefinition } from './read-conversation-tool';
 import { upsertAnnotationToolDefinition } from './upsert-annotation-tool';
-import { deleteAnnotationToolDefinition } from './delete-annotation-tool';
 import { terminalListToolDefinition } from './terminal-list-tool';
 import { terminalReadToolDefinition } from './terminal-read-tool';
 import { docOpenDocumentToolDefinition } from './doc-open-document-tool';
-import { docCloseDocumentToolDefinition } from './doc-close-document-tool';
 import { docFocusToolDefinition } from './doc-focus-tool';
 import { askCarinaToolDefinition } from './ask-carina-tool';
-import { attachImageToolDefinition } from './attach-image-tool';
+import { showImageToolDefinition } from './show-image-tool';
 import { describeImageToolDefinition } from './describe-image-tool';
-import { discardMailToolDefinition } from './discard-mail-tool';
 import { docCopyFileToolDefinition } from './doc-copy-file-tool';
 import { docCreateFolderToolDefinition } from './doc-create-folder-tool';
 import { docDeleteFileToolDefinition } from './doc-delete-file-tool';
@@ -54,7 +51,6 @@ import { inventoryCreateToolDefinition } from './inventory-create-tool';
 import { inventoryEquipToolDefinition } from './inventory-equip-tool';
 import { inventoryGiveToolDefinition } from './inventory-give-tool';
 import { inventoryListToolDefinition } from './inventory-list-tool';
-import { inventoryPickUpToolDefinition } from './inventory-pick-up-tool';
 import { inventoryReadToolDefinition } from './inventory-read-tool';
 import { readMemoryToolDefinition } from './read-memory-tool';
 import { editMemoryToolDefinition } from './edit-memory-tool';
@@ -147,13 +143,6 @@ export const BUILT_IN_TOOL_PICKER: Readonly<Record<string, ToolPickerEntry>> = {
     description: 'Read a letter from your own mailbox by its file name',
     category: 'utility',
     definition: readMailToolDefinition,
-  },
-  discard_mail: {
-    listed: true,
-    name: 'Discard Mail',
-    description: 'Throw away a letter from your own mailbox by its file name',
-    category: 'utility',
-    definition: discardMailToolDefinition,
   },
   generate_image: {
     listed: true,
@@ -391,14 +380,6 @@ export const BUILT_IN_TOOL_PICKER: Readonly<Record<string, ToolPickerEntry>> = {
     definition: inventoryUnequipToolDefinition,
     requires: ['canManageInventory'],
   },
-  inventory_pick_up: {
-    listed: true,
-    name: 'Pick Up Object',
-    description: "Make an instance of a reachable archetype in the character's vault, optionally equipped",
-    category: 'inventory',
-    definition: inventoryPickUpToolDefinition,
-    requires: ['canManageInventory'],
-  },
   inventory_create: {
     listed: true,
     name: 'Create Object',
@@ -565,12 +546,12 @@ export const BUILT_IN_TOOL_PICKER: Readonly<Record<string, ToolPickerEntry>> = {
     category: 'photos',
     definition: listImagesToolDefinition,
   },
-  attach_image: {
+  show_image: {
     listed: true,
-    name: 'Attach Kept Image',
-    description: 'Re-attach a previously kept image to the current chat message',
+    name: 'Show Kept Image',
+    description: 'Show a kept image to everyone in the chat, attached to the current message',
     category: 'photos',
-    definition: attachImageToolDefinition,
+    definition: showImageToolDefinition,
   },
   describe_image: {
     listed: true,
@@ -593,13 +574,6 @@ export const BUILT_IN_TOOL_PICKER: Readonly<Record<string, ToolPickerEntry>> = {
     category: 'search',
     definition: upsertAnnotationToolDefinition,
   },
-  delete_annotation: {
-    listed: true,
-    name: 'Remove Annotation',
-    description: "Remove one of the character's own notes from the conversation",
-    category: 'search',
-    definition: deleteAnnotationToolDefinition,
-  },
   terminal_list: {
     listed: true,
     name: 'List Terminals',
@@ -620,14 +594,6 @@ export const BUILT_IN_TOOL_PICKER: Readonly<Record<string, ToolPickerEntry>> = {
     description: 'Open a document from a linked store in a Document Mode pane beside the chat',
     category: 'documents',
     definition: docOpenDocumentToolDefinition,
-    requires: ['documentStores'],
-  },
-  doc_close_document: {
-    listed: true,
-    name: 'Close Document',
-    description: 'Close an open Document Mode pane',
-    category: 'documents',
-    definition: docCloseDocumentToolDefinition,
     requires: ['documentStores'],
   },
   doc_focus: {

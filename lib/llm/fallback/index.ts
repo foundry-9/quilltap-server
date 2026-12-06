@@ -7,7 +7,7 @@
  * @module llm/fallback
  */
 
-export { classifyFallbackTrigger, buildFallbackChain, recordAttempt, summarizeFallbackAttempts } from './engine'
+export { classifyFallbackTrigger, isTransientStreamDecodeError, buildFallbackChain, recordAttempt, summarizeFallbackAttempts } from './engine'
 export type { FallbackRepos } from './engine'
 export { pickTierCandidate, tierMatches } from './tier-picker'
 export type {

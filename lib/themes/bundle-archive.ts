@@ -16,6 +16,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { childProcessEnv } from '@/lib/process/child-env';
 import yauzl from 'yauzl';
 import { logger } from '@/lib/logger';
 import { resolveInside, resolveInsideSync } from '@/lib/paths/resolve-inside';
@@ -489,7 +490,7 @@ export async function packThemeDirectory(dir: string, outputPath: string): Promi
     const output = path.resolve(outputPath);
     await fs.mkdir(path.dirname(output), { recursive: true });
     await fs.rm(output, { force: true });
-    execFileSync('zip', ['-r', '-q', output, '.'], { cwd: tempDir, stdio: 'pipe' });
+    execFileSync('zip', ['-r', '-q', output, '.'], { cwd: tempDir, stdio: 'pipe', env: childProcessEnv() });
     archiveLogger.debug('Theme directory packed', { dir, outputPath: output, fileCount: files.size });
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });

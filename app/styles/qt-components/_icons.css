@@ -131,6 +131,7 @@
 [data-icon="deus-ex-machina"] { --_qt-icon-mask: url("/images/icons/deus-ex-machina.svg"); --_qt-icon-bg: none; }
 [data-icon="inventory"] { --_qt-icon-mask: url("/images/icons/inventory.svg"); --_qt-icon-bg: none; }
 [data-icon="atlas"] { --_qt-icon-mask: url("/images/icons/atlas.svg"); --_qt-icon-bg: none; }
+[data-icon="mask"] { --_qt-icon-mask: url("/images/icons/mask.svg"); --_qt-icon-bg: none; }
 [data-icon="sparkles"] { --_qt-icon-mask: url("/images/icons/sparkles.svg"); --_qt-icon-bg: none; }
 [data-icon="wand"] { --_qt-icon-mask: url("/images/icons/wand.svg"); --_qt-icon-bg: none; }
 [data-icon="thinking"] { --_qt-icon-mask: url("/images/icons/thinking.svg"); --_qt-icon-bg: none; }

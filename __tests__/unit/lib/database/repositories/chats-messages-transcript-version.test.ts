@@ -1,8 +1,8 @@
 /**
  * The message funnel is where a transcript change is announced.
  *
- * `addMessage` / `addMessages` / `updateMessage` / `deleteMessagesByIds` /
- * `clearMessages` are the single write path for every message in the system —
+ * `addMessage` / `updateMessage` / `deleteMessagesByIds` are the single write
+ * path for every message in the system —
  * a composer send, an Aurora wardrobe note, a Lantern backdrop announcement, a
  * Commonplace whisper and its later sweep. Each one must do two things
  * together: bump the chat's `transcriptVersion`, and publish
@@ -89,7 +89,6 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
     }),
     getCollection: jest.fn(async () => chatCollection as never),
     getMessagesCollection: jest.fn(async () => messagesCollection as never),
-    isSQLiteBackend: () => true,
     generateId: () => MESSAGE_ID,
     getCurrentTimestamp: () => NOW,
   }
@@ -126,18 +125,6 @@ describe('the funnel bumps and announces together', () => {
     await ops.addMessage(CHAT_ID, msg())
     expect(bumps()).toEqual([{ transcriptVersion: 1 }])
     expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
-  })
-
-  it('addMessages', async () => {
-    const ops = makeOps()
-    await ops.addMessages(CHAT_ID, [
-      msg(),
-      msg({ id: '00000000-0000-4000-8000-000000000002' }),
-    ])
-    // One bump for the batch, not one per row: the tab asks "has this changed?",
-    // not "by how much".
-    expect(bumps()).toEqual([{ transcriptVersion: 1 }])
-    expect(publishRealtime).toHaveBeenCalledTimes(1)
   })
 
   it('updateMessage — an edited row is a transcript change', async () => {
@@ -194,13 +181,6 @@ describe('the funnel bumps and announces together', () => {
     expect(removed).toBe(1)
     expect(bumps()).toEqual([{ transcriptVersion: 1 }])
     expect(publishRealtime).toHaveBeenCalledTimes(1)
-    expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
-  })
-
-  it('clearMessages', async () => {
-    const ops = makeOps()
-    await ops.clearMessages(CHAT_ID)
-    expect(bumps()).toEqual([{ transcriptVersion: 1 }])
     expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
   })
 

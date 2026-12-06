@@ -383,6 +383,107 @@ it('mints a fresh id under the duplicate strategy when the archive id already ex
   expect(idMaps.mountPoints.get('store-X')).toBe('freshly-minted-id');
 });
 
+describe('paths a bundle carries', () => {
+  beforeEach(() => {
+    globalRepos.docMountPoints.findAll.mockResolvedValue([]);
+  });
+
+  it('skips a document, a blob and a folder whose path climbs out of the store, and says so', async () => {
+    const warnings: string[] = [];
+    const counts = await importDocumentStores(
+      [store()],
+      [folderRec({ id: 'folder-bad', name: 'etc', path: '../etc' }), folderRec()],
+      [docRec({ relativePath: '../../outside.md', fileName: 'outside.md' }), docRec()],
+      [blobRec({ relativePath: 'photos/../../loose.webp' }), blobRec()],
+      [],
+      opts('skip'),
+      {} as never,
+      makeIdMaps(),
+      warnings
+    );
+
+    expect(globalRepos.docMountFolders.create).toHaveBeenCalledTimes(1);
+    expect(globalRepos.docMountFolders.create.mock.calls[0][0]).toMatchObject({ path: 'Mail' });
+    expect(globalRepos.docMountFileLinks.linkDocumentContent).toHaveBeenCalledTimes(1);
+    expect(globalRepos.docMountFileLinks.linkDocumentContent.mock.calls[0][0]).toMatchObject({
+      relativePath: 'Mail/letter.md',
+    });
+    expect(globalRepos.docMountBlobs.create).toHaveBeenCalledTimes(1);
+    expect(globalRepos.docMountBlobs.create.mock.calls[0][0]).toMatchObject({
+      relativePath: 'photos/portrait.webp',
+    });
+
+    expect(counts.folders).toBe(1);
+    expect(counts.documents).toBe(1);
+    expect(counts.blobs).toBe(1);
+    expect(warnings).toHaveLength(3);
+    expect(warnings.join('\n')).toContain('../etc');
+  });
+
+  it('skips a record that carries no path at all', async () => {
+    const warnings: string[] = [];
+    const counts = await importDocumentStores(
+      [store()],
+      [folderRec({ path: undefined })],
+      [docRec({ relativePath: null })],
+      [blobRec({ relativePath: 42 })],
+      [],
+      opts('skip'),
+      {} as never,
+      makeIdMaps(),
+      warnings
+    );
+
+    expect(globalRepos.docMountFolders.create).not.toHaveBeenCalled();
+    expect(globalRepos.docMountFileLinks.linkDocumentContent).not.toHaveBeenCalled();
+    expect(globalRepos.docMountBlobs.create).not.toHaveBeenCalled();
+    expect(counts).toMatchObject({ folders: 0, documents: 0, blobs: 0 });
+    expect(warnings).toHaveLength(3);
+  });
+
+  it('files every record under the store-relative form of its path', async () => {
+    await runFull(
+      {
+        folders: [folderRec({ path: '/Mail/' })],
+        documents: [docRec({ relativePath: '.\\Mail\\\\letter.md' })],
+        blobs: [blobRec({ relativePath: '/photos//portrait.webp' })],
+      },
+      opts('skip'),
+      makeIdMaps()
+    );
+
+    expect(globalRepos.docMountFolders.create.mock.calls[0][0]).toMatchObject({ path: 'Mail', name: 'Mail' });
+    const docInput = globalRepos.docMountFileLinks.linkDocumentContent.mock.calls[0][0] as any;
+    expect(docInput.relativePath).toBe('Mail/letter.md');
+    // The folder is resolved from the normalised path, so the document lands in it.
+    expect(docInput.folderId).toBe('fresh-folder-1');
+    expect((globalRepos.docMountBlobs.create.mock.calls[0][0] as any).relativePath).toBe('photos/portrait.webp');
+  });
+
+  it('takes the name from the path when the bundle\'s name is missing or is itself a path', async () => {
+    await runFull(
+      {
+        folders: [
+          folderRec({ name: '../../elsewhere' }),
+          folderRec({ id: 'folder-inbox', name: undefined, path: 'Mail/Inbox' }),
+        ],
+        documents: [
+          docRec({ fileName: '..\\..\\elsewhere.md' }),
+          docRec({ relativePath: 'Mail/note.md', fileName: '', fileId: null, linkId: null }),
+          docRec({ relativePath: 'Mail/kept.md', fileName: 'A display name.md', fileId: null, linkId: null }),
+        ],
+      },
+      opts('skip'),
+      makeIdMaps()
+    );
+
+    const folderNames = globalRepos.docMountFolders.create.mock.calls.map((c) => (c[0] as any).name);
+    expect(folderNames).toEqual(['Mail', 'Inbox']);
+    const fileNames = globalRepos.docMountFileLinks.linkDocumentContent.mock.calls.map((c) => (c[0] as any).fileName);
+    expect(fileNames).toEqual(['letter.md', 'note.md', 'A display name.md']);
+  });
+});
+
 describe('host-path stores', () => {
   it('imports a filesystem store disabled, keeping its basePath for the operator to review', async () => {
     globalRepos.docMountPoints.findAll.mockResolvedValue([]);

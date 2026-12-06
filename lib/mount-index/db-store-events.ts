@@ -18,10 +18,17 @@
  * (or from/to paths for moves). Subscribers are expected to be cheap and
  * idempotent — the watcher debounces its own embedding-scheduler calls, so
  * firing the same event twice in rapid succession is safe.
+ *
+ * The emitter is a {@link processSingleton}: Next evaluates this module once
+ * per bundle, and a plain module-level emitter gave each route its own copy,
+ * so a delete made through an API route reached no listener (the watcher
+ * subscribes from the startup bundle) and the store's stats were never
+ * refreshed (bug 235's shape).
  */
 
 import { EventEmitter } from 'events';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import { publishMountChange } from './realtime';
 
 const logger = createServiceLogger('MountIndex:DbStoreEvents');
@@ -60,10 +67,13 @@ class TypedEmitter extends EventEmitter {
   }
 }
 
-const emitter = new TypedEmitter();
-// The watcher subscribes permanently, plus potentially other listeners — lift
-// the default cap so Node doesn't warn.
-emitter.setMaxListeners(50);
+const emitter = processSingleton('mount-index.dbStoreEvents.emitter', () => {
+  const created = new TypedEmitter();
+  // The watcher subscribes permanently, plus potentially other listeners —
+  // lift the default cap so Node doesn't warn.
+  created.setMaxListeners(50);
+  return created;
+});
 
 // Every change also tells open browsers that the store changed (the realtime
 // hint carries no data; they re-read).

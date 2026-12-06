@@ -19,12 +19,13 @@ import type { TextProviderPlugin, TextProvider, ImageProvider, ProviderMetadata,
 // Backward-compatible alias used throughout this file
 type LLMProviderPlugin = TextProviderPlugin;
 import { getErrorMessage } from '@/lib/error-utils';
+import { logger } from '@/lib/logger';
 import { rewriteLocalhostUrl } from '@/lib/host-rewrite';
 import type { PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { extractPluginExport } from './dynamic-loader';
 import { AbstractProviderRegistry, type ProviderRegistryBaseState } from './abstract-provider-registry';
 import { evaluateThinkingTurn } from '@/lib/llm/thinking-turn';
-import { withOutputCeiling } from '@/lib/llm/output-ceiling';
+import { clearOutputCeilingCache, withOutputCeiling } from '@/lib/llm/output-ceiling';
 
 // ============================================================================
 // TYPES
@@ -58,6 +59,16 @@ const DEFAULT_CAPABILITIES = {
 // REGISTRY SINGLETON
 // ============================================================================
 
+/**
+ * The address a plugin is handed for a profile's base URL: rewritten for
+ * Docker (`rewriteLocalhostUrl`) when there is one. Every call the host makes
+ * into a provider plugin with a base URL goes through this — the registry's
+ * own factories and catalog read, and `lib/llm/model-management.ts`.
+ */
+export function resolveProviderBaseUrl(baseUrl?: string): string | undefined {
+  return baseUrl ? rewriteLocalhostUrl(baseUrl) : baseUrl;
+}
+
 class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   protected readonly registryName = 'provider-registry';
   protected readonly globalStateKey = '__quilltapProviderRegistryState';
@@ -87,7 +98,7 @@ class ProviderRegistry extends AbstractProviderRegistry<LLMProviderPlugin> {
   }
 
   private resolveBaseUrl(baseUrl?: string): string | undefined {
-    return baseUrl ? rewriteLocalhostUrl(baseUrl) : baseUrl;
+    return resolveProviderBaseUrl(baseUrl);
   }
 
   // =========================================================================
@@ -579,7 +590,13 @@ export function getImageGenerationModels(name: string): ImageGenerationModelInfo
  * Initialize the provider registry
  */
 export async function initializeProviderRegistry(providers: LLMProviderPlugin[]): Promise<void> {
-  return providerRegistry.initialize(providers);
+  await providerRegistry.initialize(providers);
+  // A (re)loaded plugin may report different limits or catalogs: forget what
+  // the old ones said (#444). Dynamic import: the catalog module reads this one.
+  clearOutputCeilingCache();
+  const { clearModelCatalogCache } = await import('@/lib/llm/model-catalog');
+  clearModelCatalogCache();
+  logger.debug('[Provider Registry] Cleared learned output ceilings and model catalogs after (re)initialization');
 }
 
 /**

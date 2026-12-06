@@ -12,6 +12,7 @@ import {
 } from '@/lib/chat/turn-manager'
 import type { MessageEvent } from '@/lib/schemas/types'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
+import { nameOfSeatNow, type SpeakerNamesChat } from '@/lib/chat/speaker-names'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ProcessMessageResult } from './types'
 import {
@@ -264,7 +265,7 @@ export async function shouldChainNext(
     // pauses the chain just like a genuine user seat, so the operator types
     // the character's line instead of the model generating it.
     const characterName = nextParticipant.characterId
-      ? charactersMap.get(nextParticipant.characterId)?.name
+      ? await seatNameInForce(freshChat, nextParticipantId, charactersMap.get(nextParticipant.characterId)?.name)
       : undefined
     return {
       chain: false,
@@ -276,7 +277,7 @@ export async function shouldChainNext(
 
   // Find character name for logging/events
   const characterName = (nextParticipant.characterId
-    ? charactersMap.get(nextParticipant.characterId)?.name
+    ? await seatNameInForce(freshChat, nextParticipantId, charactersMap.get(nextParticipant.characterId)?.name)
     : undefined) ?? 'Unknown'
 
   logger.info('[TurnOrchestrator] Chain decision: continue', {
@@ -294,6 +295,25 @@ export async function shouldChainNext(
     reason: 'continue',
     selectionReason: selectionReason === 'queue' ? 'queue' : 'algorithm',
   }
+}
+
+/**
+ * The next speaker's name for the turn-start frame and the user-turn pause:
+ * the seat's name in force (the outward door), else the character row's.
+ * Read only for a seat holding a character, at a decision that names one.
+ */
+async function seatNameInForce(
+  chat: SpeakerNamesChat,
+  participantId: string,
+  fallback: string | undefined,
+): Promise<string | undefined> {
+  const name = (await nameOfSeatNow(chat, participantId)) ?? fallback
+  logger.debug('[TurnOrchestrator] Next speaker named by the seat in force', {
+    chatId: chat.id,
+    participantId,
+    fromBook: name !== fallback,
+  })
+  return name
 }
 
 /**

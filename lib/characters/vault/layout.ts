@@ -18,6 +18,7 @@
  * @module characters/vault/layout
  */
 
+import YAML from 'yaml';
 import { logger } from '@/lib/logger';
 import type {
   Character,
@@ -41,8 +42,8 @@ import {
 import {
   markdownToNullable,
   normalizeDefaultPrompt,
-  parsePromptFile,
-  parseScenarioFile,
+  parsePromptFilesByPath,
+  parseScenarioFilesByPath,
   parseScenarioFilesSorted,
   parseVaultMetadata,
   parseVaultPhysicalPrompts,
@@ -124,11 +125,23 @@ export class CharacterVaultUnavailableError extends Error {
 // RENDERERS (the write half of each codec)
 // ============================================================================
 
-function escapeYaml(value: string): string {
-  if (/[:#"'\n]/.test(value)) {
-    return JSON.stringify(value);
+/**
+ * One frontmatter scalar, written so it reads back as exactly this string.
+ * Left plain only when the YAML reader gives the same string back; anything
+ * it would read differently — a number (`1984`), a boolean (`true`), `null`
+ * or `~`, a flow collection (`[NSFW] Romance`), an alias or anchor
+ * (`*Default*`, `&x Bob`), a comment, surrounding spaces — is written as a
+ * double-quoted string (JSON's quoting is valid YAML).
+ */
+function frontmatterScalar(value: string): string {
+  if (value.length > 0 && !/[\n\r"']/.test(value)) {
+    try {
+      if (YAML.parse(`v: ${value}`)?.v === value) return value;
+    } catch {
+      // Not plain YAML: quote it.
+    }
   }
-  return value;
+  return JSON.stringify(value);
 }
 
 /**
@@ -160,7 +173,7 @@ export function renderPhysicalPromptsJson(primary: Partial<PhysicalDescription> 
  * one takes its path-derived id, and the next write stamps that id in.
  */
 export function buildSystemPromptFile(p: CharacterSystemPrompt): string {
-  const lines = [`id: ${p.id}`, `name: ${escapeYaml(p.name)}`];
+  const lines = [`id: ${p.id}`, `name: ${frontmatterScalar(p.name)}`];
   if (p.isDefault) lines.push('isDefault: true');
   return `---\n${lines.join('\n')}\n---\n\n${p.content}`;
 }
@@ -175,7 +188,7 @@ export function buildSystemPromptFile(p: CharacterSystemPrompt): string {
 export function buildScenarioFile(s: CharacterScenario): string {
   const frontmatter: string[] = [`id: ${s.id}`];
   if (s.description && s.description.trim().length > 0) {
-    frontmatter.push(`description: ${escapeYaml(s.description.trim())}`);
+    frontmatter.push(`description: ${frontmatterScalar(s.description.trim())}`);
   }
   if (s.archived) {
     frontmatter.push('archived: true');
@@ -241,8 +254,12 @@ export interface VaultFolderEntry<T extends { id: string } = { id: string }> {
   readonly field: 'systemPrompts' | 'scenarios';
   readonly fields: readonly CharacterManagedField[];
   readonly keystone: false;
-  /** One document's item, or null when it is not one (a draft, a note). */
-  parseItem(doc: DocMountDocument, ctx: VaultContext): T | null;
+  /**
+   * Every document that is an item, in path order, with its item: duplicate
+   * ids separated (the first path keeps the id; `separateDuplicateItemIds`).
+   * Not yet normalized.
+   */
+  parseItemsByPath(docs: DocMountDocument[], ctx: VaultContext): Array<{ relativePath: string; item: T }>;
   /** Folder-wide rules applied over the parsed items (exactly one default prompt). */
   normalize(items: T[]): T[];
   /** Every item the folder's documents parse to, in display order. */
@@ -473,15 +490,11 @@ const PROMPTS_ENTRY: VaultFolderEntry<CharacterSystemPrompt> = {
   field: 'systemPrompts',
   fields: ['systemPrompts'],
   keystone: false,
-  parseItem: (doc, ctx) => parsePromptFile(doc, ctx.characterId),
+  parseItemsByPath: (docs, ctx) => parsePromptFilesByPath(docs, ctx.characterId),
   normalize: normalizeDefaultPrompt,
   parseFolder: (docs, ctx) => ({
     systemPrompts: normalizeDefaultPrompt(
-      docs
-        .slice()
-        .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
-        .map((doc) => parsePromptFile(doc, ctx.characterId))
-        .filter((p): p is CharacterSystemPrompt => p !== null),
+      parsePromptFilesByPath(docs, ctx.characterId).map(({ item }) => item),
     ),
   }),
   items: (c) => c.systemPrompts ?? [],
@@ -498,7 +511,7 @@ const SCENARIOS_ENTRY: VaultFolderEntry<CharacterScenario> = {
   keystone: false,
   // Archived scenarios are KEPT in the array — filtering is the API's and the
   // UI's business, never the read's.
-  parseItem: (doc, ctx) => parseScenarioFile(doc, ctx.characterId),
+  parseItemsByPath: (docs, ctx) => parseScenarioFilesByPath(docs, ctx.characterId),
   normalize: (items) => items,
   parseFolder: (docs, ctx) => ({ scenarios: parseScenarioFilesSorted(docs, ctx.characterId) }),
   items: (c) => c.scenarios ?? [],

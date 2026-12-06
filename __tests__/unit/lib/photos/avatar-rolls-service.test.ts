@@ -106,6 +106,9 @@ function makeRepos(overrides: Record<string, any> = {}) {
     docMountPoints: {
       refreshStats: jest.fn().mockResolvedValue(undefined),
     },
+    disguiseTimeline: {
+      findDisguiseIdsWornBy: jest.fn().mockResolvedValue([]),
+    },
     ...overrides,
   }
 }
@@ -132,6 +135,20 @@ describe('listAvatarRolls', () => {
 
     expect(result.total).toBe(2)
     expect(result.entries.map(e => e.fileId)).toEqual(['new', 'old'])
+  })
+
+  it('leaves out pictures drawn while the character wore a disguise', async () => {
+    const repos = makeRepos()
+    repos.disguiseTimeline.findDisguiseIdsWornBy.mockResolvedValue(['disguise-1'])
+    repos.files.findByTag.mockResolvedValue([
+      makeRoll({ id: 'own-face', linkedTo: ['chat-1', CHARACTER_ID] }),
+      makeRoll({ id: 'disguised-face', linkedTo: ['chat-1', CHARACTER_ID, 'disguise-1'] }),
+    ])
+
+    const result = await listAvatarRolls({ characterId: CHARACTER_ID, repos: repos as any })
+
+    expect(repos.disguiseTimeline.findDisguiseIdsWornBy).toHaveBeenCalledWith(CHARACTER_ID)
+    expect(result.entries.map(e => e.fileId)).toEqual(['own-face'])
   })
 
   it('reports the album link when the bytes are already kept, and the roll link otherwise', async () => {

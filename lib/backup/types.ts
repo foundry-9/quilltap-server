@@ -38,6 +38,8 @@ import type { TextReplacementRule } from '@/lib/schemas/text-replacement.types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
 import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.types';
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
+import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import type { LogEntry } from '@/lib/schemas/log-entry.types';
 import type {
   DocMountPoint,
@@ -259,6 +261,10 @@ export interface BackupManifest {
     wardrobeHistory?: number;
     /** Number of avatar-timeline rows (`chat_avatar_timeline`) */
     avatarTimeline?: number;
+    /** Number of disguise-ledger rows (`chat_disguise_timeline`) */
+    disguiseTimeline?: number;
+    /** Number of held letters (`held_mail`) */
+    heldMail?: number;
     /** Number of Log lines (`log_entries`, in the LLM logs database) */
     logEntries?: number;
   };
@@ -452,6 +458,19 @@ export interface BackupData {
    * optional, so an older archive simply has none.
    */
   avatarTimeline?: ChatAvatarTimelineRow[];
+
+  /**
+   * The disguise ledger (`chat_disguise_timeline`): every disguise each seat
+   * put on, took off, refreshed or let others in on. Restored after the chats
+   * it cascades from; optional, so an older archive simply has none.
+   */
+  disguiseTimeline?: ChatDisguiseTimelineRow[];
+
+  /**
+   * Held mail (`held_mail`): letters addressed to a disguise nobody is
+   * wearing. Instance-wide; optional, so an older archive simply has none.
+   */
+  heldMail?: HeldMailRow[];
 
   /**
    * The Log (`log_entries`, in the LLM logs database): lines written by
@@ -664,6 +683,12 @@ export interface RestoreSummary {
 
   /** Number of avatar-timeline rows restored */
   avatarTimeline?: number;
+
+  /** Number of disguise-ledger rows restored */
+  disguiseTimeline?: number;
+
+  /** Number of held letters restored */
+  heldMail?: number;
 
   /** Number of Log lines restored */
   logEntries?: number;

@@ -9,6 +9,7 @@
  * @module tools/handlers/doc-edit/shared
  */
 
+import { hiddenPeerCharacterIds } from '@/lib/disguises/vault-privacy';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import {
   PathResolutionError,
@@ -18,6 +19,8 @@ import {
 // handler tests that mock the barrel — never drag in native conversion deps.
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { getRepositories } from '@/lib/repositories/factory';
+import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   classifyVaultManagedFile,
   isOwnVaultCorePath,
@@ -52,15 +55,16 @@ export const logger = createServiceLogger('DocEdit:Handler');
  * own name, never the `mount_point` the caller typed. A caller's `self` means
  * the caller's vault; written into a Librarian announcement or a
  * `chat_documents` row, every other reader would follow it into their own
- * vault instead (bug 256). Falls back to the request only outside
- * document-store scope, where the scope itself is the address.
+ * vault instead (bug 256). Outside document-store scope the scope itself is
+ * the address and no store is named: a `mount_point` passed beside `project`
+ * or `general` is not where the file is (#403).
  */
 export function publishedMountPoint(
   resolved: Pick<ResolvedPath, 'scope' | 'mountPointName'> | null | undefined,
   requested: string | undefined,
 ): string | undefined {
-  if (resolved?.scope === 'document_store' && resolved.mountPointName) return resolved.mountPointName;
-  return requested;
+  if (resolved?.scope !== 'document_store') return undefined;
+  return resolved.mountPointName || requested;
 }
 
 /**
@@ -78,12 +82,36 @@ export async function resolveActorOrigin(
     const repos = getRepositories();
     const character = await repos.characters.findById(context.characterId);
     if (character?.name) {
-      return { kind: 'by-character', characterName: character.name };
+      return { kind: 'by-character', characterName: await seatNameInForce(context, character.name) };
     }
   } catch {
     // Fall through to user attribution on lookup failure.
   }
   return { kind: 'by-user' };
+}
+
+/**
+ * The acting character's name as the room knows it: the name in force of
+ * their seat in the chat (the outward door), or the character's own name when
+ * they hold no seat or the chat cannot be read.
+ */
+async function seatNameInForce(context: DocEditToolContext, fallback: string): Promise<string> {
+  if (!context.chatId || !context.characterId) return fallback;
+  try {
+    const chat = await getRepositories().chats.findById(context.chatId);
+    if (!chat) return fallback;
+    const seatId = seatIdForCharacter(chat.participants, context.characterId);
+    const name = await nameOfSeatNow(chat, seatId);
+    logger.debug('Librarian actor named by the seat in force', {
+      chatId: context.chatId,
+      characterId: context.characterId,
+      participantId: seatId,
+      fromSeat: name !== undefined,
+    });
+    return name ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
@@ -173,11 +201,14 @@ export async function collectPeerCharacterIdsForReads(
   if (!chat || !chat.allowCrossCharacterVaultReads) return [];
 
   const acting = context.characterId;
+  // A disguised wearer's vault would name them: hidden from anyone not in on it.
+  const hidden = await hiddenPeerCharacterIds(chat, acting);
   const peers = new Set<string>();
   for (const p of chat.participants) {
     if (!p.characterId) continue;
     if (p.characterId === acting) continue;
     if (!isParticipantPresent(p.status)) continue;
+    if (hidden.has(p.characterId)) continue;
     peers.add(p.characterId);
   }
   return Array.from(peers);
@@ -392,6 +423,12 @@ export async function assertNotOwnerOverlayFile(
  * the file (it would round-trip into the field). Advisory: it blocks nothing.
  * The text is `managedFieldGuidance` — the same summaries `self_inventory`
  * lists under `vault.coreFiles`.
+ *
+ * Every doc-tool write appends this note, so it is also where a write to her
+ * own core file or system prompt reaches her running conversations: the
+ * compiled identity stacks of her seats are rebuilt
+ * ({@link refreshOwnIdentityStacks}), which is what makes "live from your
+ * next turn" true.
  */
 export async function managedFieldNoteFor(
   resolved: WriteTarget,
@@ -411,17 +448,93 @@ export async function managedFieldNoteFor(
     kind: file.kind,
     action,
   });
+  // A scenario is not part of the identity stack (a chat takes its text when
+  // the scenario is chosen); everything else she owns here is.
+  const inIdentityStack = file.kind !== 'scenario';
+  const live = inIdentityStack && canRefreshIdentityStacks();
+  if (action === 'write' && inIdentityStack) {
+    await refreshOwnIdentityStacks(context.characterId, resolved.relativePath);
+  }
   const what =
     file.kind === 'prompt'
       ? 'one of your own system prompts'
       : file.kind === 'scenario'
         ? 'one of your own scenarios'
         : 'one of the files that define you';
+  const whenLive = file.kind === 'scenario'
+    ? 'a chat takes it up when the scenario is chosen'
+    : live
+      ? 'it is live from your next turn'
+      : 'conversations already under way may keep the earlier version until their prompt is next rebuilt';
   const close =
     action === 'write'
-      ? 'The change is live from your next turn. If what you just wrote does not fit this, correct it now.'
-      : 'If you change it, keep to this; a change is live from your next turn.';
+      ? `The change is saved; ${whenLive}. If what you just wrote does not fit this, correct it now.`
+      : `If you change it, keep to this; ${whenLive}.`;
   return `\n\n[About this file] ${resolved.relativePath} is ${what}, and Quilltap reads it back as part of you. What belongs in it: ${guidance} ${close}`;
+}
+
+/**
+ * Whether a doc-tool write can rebuild the writer's identity stacks here. Not
+ * in the job child (an autonomous room's turn): its writes are buffered for
+ * the parent, so a rebuild there would read the file as it was.
+ */
+function canRefreshIdentityStacks(): boolean {
+  return process.env.QUILLTAP_JOB_CHILD !== '1';
+}
+
+/**
+ * Rebuild the compiled identity stack of every seat the character holds, after
+ * she wrote one of her own core files or system prompts with a doc tool. The
+ * compiler does not notice a character edit by itself, so without this the
+ * chats she is in would go on reading the stack compiled before the write.
+ * Fails soft, like every fan-out.
+ */
+async function refreshOwnIdentityStacks(characterId: string, relativePath: string): Promise<void> {
+  if (!canRefreshIdentityStacks()) {
+    logger.debug('Own managed file written in the job child; identity stacks left for the next rebuild', {
+      characterId,
+      relativePath,
+    });
+    return;
+  }
+  try {
+    const { recompileCharacterSeats } = await import('@/lib/services/system-prompt-compiler/character-fanout');
+    const result = await recompileCharacterSeats(characterId, { reason: `own managed file written: ${relativePath}` });
+    logger.debug('Rebuilt identity stacks after an own managed-file write', {
+      characterId,
+      relativePath,
+      ...result,
+    });
+  } catch (error) {
+    logger.warn('Could not rebuild identity stacks after an own managed-file write', {
+      characterId,
+      relativePath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * The index row whose policy governs a resolved path: the one at the path as
+ * given, and failing that the one at the path as the disk spells it
+ * (`ResolvedPath.diskRelativePath`). The second look is what stops a file in a
+ * folder-backed store from being opened under a spelling its policy row is
+ * not filed under.
+ */
+async function policyLinkFor(resolved: ResolvedPath) {
+  if (!resolved.mountPointId) return null;
+  const links = getRepositories().docMountFileLinks;
+  const link = await links.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  if (link || !resolved.diskRelativePath) return link;
+  const onDisk = await links.findByMountPointAndPath(resolved.mountPointId, resolved.diskRelativePath);
+  if (onDisk) {
+    logger.debug('Policy looked up under the disk spelling of a path', {
+      mountPointId: resolved.mountPointId,
+      typed: resolved.relativePath,
+      onDisk: resolved.diskRelativePath,
+    });
+  }
+  return onDisk;
 }
 
 /**
@@ -437,11 +550,7 @@ export async function assertCharacterMayRead(
   if (context.operatorOverride === true) return;
   assertOwnVaultFileOpen(resolved, context);
   if (!resolved.mountPointId) return;
-  const repos = getRepositories();
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(
-    resolved.mountPointId,
-    resolved.relativePath
-  );
+  const link = await policyLinkFor(resolved);
   if (link && link.allowCharacterRead === false) {
     logger.info('Blocked character read of character_read:false document', {
       mountPointId: resolved.mountPointId,
@@ -473,11 +582,7 @@ export async function assertCharacterMayWrite(
   await assertPeerVaultCoreClosedToWrites(resolved, context);
   await assertNotOwnerOverlayFile(resolved, context);
   if (!resolved.mountPointId) return;
-  const repos = getRepositories();
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(
-    resolved.mountPointId,
-    resolved.relativePath
-  );
+  const link = await policyLinkFor(resolved);
   if (!link) return; // creating a new file — no policy row to honour yet
   if (link.allowCharacterRead === false) {
     logger.info('Blocked character write of character_read:false document (reported as not-found)', {
@@ -541,9 +646,14 @@ export async function assertFolderHasNoWriteProtectedDescendants(
   // "Notes" doesn't match "Notes-archive/x.md".
   const folder = resolved.relativePath.replace(/\\/g, '/').replace(/\/+$/, '');
   const prefix = folder === '' ? '' : `${folder.toLowerCase()}/`;
+  // The folder as the disk spells it, when that is another spelling: the
+  // index files its documents under that one.
+  const diskFolder = resolved.diskRelativePath?.replace(/\/+$/, '');
+  const diskPrefix = diskFolder ? `${diskFolder.toLowerCase()}/` : null;
   for (const link of links) {
     const rel = link.relativePath.toLowerCase();
-    const inFolder = prefix === '' ? true : rel.startsWith(prefix);
+    const inFolder =
+      prefix === '' ? true : rel.startsWith(prefix) || (diskPrefix !== null && rel.startsWith(diskPrefix));
     if (!inFolder) continue;
     if (link.allowCharacterWrite === false || link.allowCharacterRead === false) {
       logger.info('Blocked folder operation over a protected document', {
@@ -633,11 +743,9 @@ export async function buildWriteResolutionContext(
 }
 
 /**
- * Look up the project's "project-official" mount point — the canonical
- * `scope: 'project'` store. Returns null when the project has no
- * officialMountPointId, the mount is missing, or it's disabled. Callers can
- * then fall back to the legacy `<filesDir>/<projectId>/` walk for projects
- * that haven't been migrated yet.
+ * A scope's store as a listing needs it: the project's official store (from
+ * `resolveProjectStore`, `lib/mount-index/reach.ts` — the store row fits) or
+ * the Quilltap General store ({@link resolveGeneralStoreMount}).
  */
 export interface OfficialProjectMount {
   id: string;
@@ -646,25 +754,30 @@ export interface OfficialProjectMount {
   mountType: 'filesystem' | 'obsidian' | 'database';
 }
 
-export async function resolveOfficialProjectMount(
-  projectId: string | undefined
-): Promise<OfficialProjectMount | null> {
-  if (!projectId) return null;
+/**
+ * The Quilltap General store, which `scope: 'general'` means (#402), as a
+ * listing needs it. Null when the instance has none recorded, or it is
+ * missing or disabled; unlike the project scope there is no directory on disk
+ * to fall back to.
+ */
+export async function resolveGeneralStoreMount(): Promise<OfficialProjectMount | null> {
   try {
-    const repos = getRepositories();
-    const project = await repos.projects.findById(projectId);
-    if (!project?.officialMountPointId) return null;
-    const mp = await repos.docMountPoints.findById(project.officialMountPointId);
-    if (!mp || !mp.enabled) return null;
-    return {
-      id: mp.id,
-      name: mp.name,
-      basePath: mp.basePath,
-      mountType: mp.mountType,
-    };
+    const generalMountPointId = await getGeneralMountPointId();
+    if (!generalMountPointId) {
+      logger.debug('No Quilltap General store is recorded; the general scope lists nothing');
+      return null;
+    }
+    const mp = await getRepositories().docMountPoints.findById(generalMountPointId);
+    if (!mp || !mp.enabled) {
+      logger.debug('The Quilltap General store is missing or disabled; the general scope lists nothing', {
+        generalMountPointId,
+        found: !!mp,
+      });
+      return null;
+    }
+    return { id: mp.id, name: mp.name, basePath: mp.basePath, mountType: mp.mountType };
   } catch (err) {
-    logger.warn('Failed to resolve official project mount; treating project as un-migrated', {
-      projectId,
+    logger.warn('Failed to resolve the Quilltap General store', {
       error: err instanceof Error ? err.message : String(err),
     });
     return null;

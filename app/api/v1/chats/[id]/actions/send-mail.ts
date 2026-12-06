@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, created } from '@/lib/api/responses';
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
+import { disguiseRecipient, postalIdentityFor, type MailRecipient } from '@/lib/post-office/address';
 import { sendMailActionSchema } from '../schemas';
 import { findOperatorPlayedParticipant } from '../participant-auth';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -48,19 +49,31 @@ export async function handleSendMail(
   if (sender.archivedAt) {
     return badRequest('That character is archived; rehydrate it to continue.');
   }
-  const recipient = await repos.characters.findByIdRaw(validated.toCharacterId);
-  if (!recipient) {
-    return notFound('Recipient character');
-  }
-  if (recipient.archivedAt) {
-    return badRequest('That recipient is archived; rehydrate them to continue.');
+  const inReplyTo = validated.inReplyToPath ?? null;
+  let recipient: MailRecipient;
+  if (validated.toDisguiseId) {
+    // A disguise worn in this chat, delivered to whoever wears it now.
+    const disguise = await disguiseRecipient(validated.toDisguiseId, { chatId, wornInChat: true });
+    if (!disguise) return notFound('Disguise');
+    recipient = disguise;
+  } else {
+    const character = await repos.characters.findByIdRaw(validated.toCharacterId!);
+    if (!character) {
+      return notFound('Recipient character');
+    }
+    if (character.archivedAt) {
+      return badRequest('That recipient is archived; rehydrate them to continue.');
+    }
+    recipient = { kind: 'character', character };
   }
 
   const result = await composeAndDeliverLetter({
     sender,
+    // Signed by the disguise the operator's seat wears here, or answers as.
+    signer: await postalIdentityFor(chatId, sender, inReplyTo),
     recipient,
     message: validated.bodyMarkdown,
-    inReplyTo: validated.inReplyToPath ?? null,
+    inReplyTo,
   });
 
   if (!result.ok) {
@@ -72,9 +85,10 @@ export async function handleSendMail(
   logger.info('[Chats v1] Compose Mail delivered', {
     chatId,
     fromCharacterId: sender.id,
-    toCharacterId: recipient.id,
-    path: result.path,
+    toCharacterId: recipient.kind === 'character' ? recipient.character.id : null,
+    toDisguiseId: recipient.kind === 'disguise' ? recipient.disguiseId : null,
+    held: result.held,
   });
 
-  return created({ success: true, path: result.path });
+  return created({ success: true, path: result.path, held: result.held });
 }

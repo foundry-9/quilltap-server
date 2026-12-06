@@ -90,7 +90,7 @@ function newJob(repo: BackgroundJobsRepository, overrides: Record<string, unknow
 describe('finished jobs are reaped (#194)', () => {
   it('every path to DEAD stamps completedAt, so the reaper takes the row', async () => {
     const repo = new BackgroundJobsRepository();
-    const exhausted = await newJob(repo, { attempts: 3 });
+    const exhausted = await newJob(repo, { attempts: 3, status: 'PROCESSING' });
     const cancelled = await newJob(repo);
 
     await repo.markFailed(exhausted.id, 'boom');
@@ -113,7 +113,7 @@ describe('finished jobs are reaped (#194)', () => {
     const pending = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e1' } });
     const processing = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e2' } });
     await repo.update(processing.id, { status: 'PROCESSING' });
-    const finished = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e3' } });
+    const finished = await newJob(repo, { type: 'EMBEDDING_GENERATE', payload: { entityId: 'e3' }, status: 'PROCESSING' });
     await repo.markCompleted(finished.id);
     const otherType = await newJob(repo);
 
@@ -130,7 +130,7 @@ describe('finished jobs are reaped (#194)', () => {
 
   it('a retry is not finished: FAILED with attempts left keeps completedAt null', async () => {
     const repo = new BackgroundJobsRepository();
-    const job = await newJob(repo, { attempts: 1 });
+    const job = await newJob(repo, { attempts: 1, status: 'PROCESSING' });
     await repo.markFailed(job.id, 'transient');
     const after = await repo.findById(job.id);
     expect(after?.status).toBe('FAILED');
@@ -186,8 +186,8 @@ describe('memory text search is literal (#192)', () => {
     // A `.` used to be a one-character wildcard and match "Mrs".
     expect((await repo.searchByContent(CHARACTER, 'Mr.')).map(m => m.id)).toEqual([darcy.id]);
     expect((await repo.searchByContent(CHARACTER, '100%')).map(m => m.id)).toEqual([percent.id]);
-    expect(await repo.countMemoriesWithText(CHARACTER, null, 'odds_on')).toBe(1);
-    expect(await repo.countMemoriesWithText(CHARACTER, null, 'odds-on')).toBe(0);
+    expect((await repo.findMemoriesWithText(CHARACTER, null, 'odds_on')).map(m => m.id)).toEqual([percent.id]);
+    expect(await repo.findMemoriesWithText(CHARACTER, null, 'odds-on')).toEqual([]);
     expect((await repo.findMemoriesWithText(CHARACTER, null, 'darcy')).map(m => m.id).sort())
       .toEqual([darcy.id, plain.id].sort());
   });
@@ -199,6 +199,18 @@ describe('a sort on a field that is not a column', () => {
     await expect(
       repo.findByCharacterIdPaginated(CHARACTER, { limit: 10, offset: 0, sortBy: 'notAColumn' })
     ).rejects.toThrow(QueryTranslationError);
+  });
+});
+
+// J4: Search & Replace's memory reads must not answer [] for a failed read.
+describe('the memory reads Search & Replace uses are strict', () => {
+  it('findMemoriesWithText and findAllOrThrow throw when the collection cannot be read', async () => {
+    const repo = new MemoriesRepository();
+    jest
+      .spyOn(repo as unknown as { getCollection: () => Promise<unknown> }, 'getCollection')
+      .mockRejectedValue(new Error('database is locked'));
+    await expect(repo.findMemoriesWithText(null, null, 'darcy')).rejects.toThrow('database is locked');
+    await expect(repo.findAllOrThrow()).rejects.toThrow('database is locked');
   });
 });
 

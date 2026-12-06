@@ -384,6 +384,25 @@ describe('SettingsView', () => {
     })
   })
 
+  describe('collapsing a card that was opened by a deep link (#462)', () => {
+    it.each(['autonomous-rooms', 'autonomous-room-schedules'])(
+      'lets ?section=%s collapse and re-open',
+      async (id) => {
+        await renderAt(`section=${id}`)
+        expect(header(id)).toHaveAttribute('aria-expanded', 'true')
+
+        fireEvent.click(header(id))
+        expect(header(id)).toHaveAttribute('aria-expanded', 'false')
+        expect(screen.queryByTestId(`body-${id}`)).toBeNull()
+
+        fireEvent.click(header(id))
+        expect(header(id)).toHaveAttribute('aria-expanded', 'true')
+        fireEvent.click(header(id))
+        expect(header(id)).toHaveAttribute('aria-expanded', 'false')
+      },
+    )
+  })
+
   it('dresses the autonomous-room cards in the Salon’s badge', async () => {
     await renderAt('group=games-tools')
     for (const id of ['autonomous-rooms', 'autonomous-room-schedules']) {

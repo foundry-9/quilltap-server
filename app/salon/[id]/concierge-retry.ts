@@ -46,5 +46,6 @@ export function isLanternBackgroundRefusal(message: Pick<Message, 'systemSender'
 export interface ConciergeRetryHandlers {
   onRetryTurn: (messageId: string) => void
   onRetryPicture: (toolMessageId: string) => void
-  onRetryBackground: () => void
+  /** `refusalMessageId` is the Lantern's refusal bubble; its trail's painters are not asked again. */
+  onRetryBackground: (refusalMessageId: string) => void
 }

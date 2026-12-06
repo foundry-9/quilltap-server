@@ -419,6 +419,8 @@ import { dropChatSettingsSidebarWidthMigration } from './drop-chat-settings-side
 import { addAutonomousRunSpendMigration } from './add-autonomous-run-spend-v1';
 // Chat settings: the timezone column the instance default time zone never had
 import { addChatSettingsTimezoneMigration } from './add-chat-settings-timezone-v1';
+import { addChatWebSearchProviderMigration } from './add-chat-web-search-provider-v1';
+import { resetDefaultMultiCharacterPrefillMigration } from './reset-default-multi-character-prefill-v1';
 // Message route trail: routeTrail column on chat_messages (every model tried, in order)
 import { addRouteTrailMessageColumnMigration } from './add-route-trail-message-column-v1';
 // Fixed rotation: cycleOrderParticipantIds column on chats (the cycle's drawn speaking order)
@@ -497,6 +499,20 @@ import { addCalliopeThemeDraftFieldMigration } from './add-calliope-theme-draft-
 import { addFileGenerationModerationColumnMigration } from './add-file-generation-moderation-column-v1';
 // Dynamic backgrounds: chat_settings.dynamicBackgrounds (the page-background collage)
 import { addDynamicBackgroundsSettingsFieldMigration } from './add-dynamic-backgrounds-settings-field-v1';
+// Provider models: one row per (provider, modelType, modelId, baseUrl), unique-indexed (#414)
+import { collapseDuplicateProviderModelsMigration } from './collapse-duplicate-provider-models-v1';
+// Chat documents: one row per document per chat, the store compared through COALESCE (#414)
+import { collapseDuplicateChatDocumentsMigration } from './collapse-duplicate-chat-documents-v1';
+// Files: the document-store link a mount-blob row's write created (#401)
+import { addFilesMountLinkIdMigration } from './add-files-mount-link-id-v1';
+// Document stores: the loose _general/ files moved into the Quilltap General store (#402)
+import { moveGeneralDocFilesToStoreMigration } from './move-general-doc-files-to-store-v1';
+import { addChatDisguiseTimelineTableMigration } from './add-chat-disguise-timeline-table-v1';
+import { addHeldMailTableMigration } from './add-held-mail-table-v1';
+// Disguises: a characterId index on chat_disguise_timeline (per-character reads and deletes)
+import { addChatDisguiseTimelineCharacterIndexMigration } from './add-chat-disguise-timeline-character-index-v1';
+// Avatar configuration cache: keys become the prompt alone (no image profile or model)
+import { rekeyAvatarRollsPromptOnlyMigration } from './rekey-avatar-rolls-prompt-only-v1';
 
 /**
  * All available migrations.
@@ -1028,6 +1044,25 @@ export const migrations: Migration[] = [
   addAutonomousRunSpendMigration,
   // Chat settings: the timezone column the instance default time zone never had
   addChatSettingsTimezoneMigration,
+  // Provider models: duplicates collapsed, then a unique index on the model key (#414)
+  collapseDuplicateProviderModelsMigration,
+  // Chat documents: duplicates collapsed, then the store compared through COALESCE (#414)
+  collapseDuplicateChatDocumentsMigration,
+  // Files: the document-store link a mount-blob row's write created (#401)
+  addFilesMountLinkIdMigration,
+  // Document stores: the loose _general/ files moved into the Quilltap General store (#402)
+  moveGeneralDocFilesToStoreMigration,
+  // Disguises: chat_disguise_timeline (the ledger of who wore which face, when)
+  addChatDisguiseTimelineTableMigration,
+  // Disguises: held_mail (letters waiting for a disguise nobody is wearing)
+  addHeldMailTableMigration,
+  // Disguises: a characterId index on chat_disguise_timeline
+  addChatDisguiseTimelineCharacterIndexMigration,
+  // Avatar configuration cache: re-key every roll on its prompt alone
+  rekeyAvatarRollsPromptOnlyMigration,
+  addChatWebSearchProviderMigration,
+  // Connection profiles: clear the [Name] prefill the old on-by-default rule stored (#455)
+  resetDefaultMultiCharacterPrefillMigration,
 ];
 
 export {
@@ -1513,5 +1548,15 @@ export {
   dropChatSettingsSidebarWidthMigration,
   addAutonomousRunSpendMigration,
   addChatSettingsTimezoneMigration,
+  collapseDuplicateProviderModelsMigration,
+  collapseDuplicateChatDocumentsMigration,
+  addFilesMountLinkIdMigration,
+  moveGeneralDocFilesToStoreMigration,
+  addChatDisguiseTimelineTableMigration,
+  addHeldMailTableMigration,
+  addChatDisguiseTimelineCharacterIndexMigration,
+  rekeyAvatarRollsPromptOnlyMigration,
+  addChatWebSearchProviderMigration,
+  resetDefaultMultiCharacterPrefillMigration,
 };
 

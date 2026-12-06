@@ -36,6 +36,7 @@ import { handleListFiles } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import {
   actingCharacterIsOpaqueToVaults,
   collectPeerCharacterIdsForReads,
+  resolveGeneralStoreMount,
   type DocEditToolContext,
 } from '@/lib/tools/handlers/doc-edit/shared';
 import { getAccessibleMountPoints, resolveSelfVaultMountPointId, SELF_VAULT_TOKEN } from '@/lib/doc-edit/path-resolver';
@@ -167,8 +168,6 @@ function resolveSource(ctx: FormContext, source: ToolFieldSource): Promise<ToolF
       return customToolChoices(ctx);
     case 'conversations':
       return conversationChoices(ctx, source.current === true);
-    case 'annotations':
-      return annotationChoices(ctx);
     case 'helpUrls':
       return Promise.resolve(helpUrlChoices());
     case 'static':
@@ -340,7 +339,8 @@ const INVENTORY_SETS: Record<
   },
   equippable: {
     refOptions: { includeArchetypes: true },
-    keep: (item, _own, equipped) => !item.archivedAt && !item.isArchetype && (item.kind === 'kit' || (isEquippable(item) && !equipped)),
+    // An archetype is taken up as a new instance of the character's own.
+    keep: (item, _own, equipped) => !item.archivedAt && (item.isArchetype || item.kind === 'kit' || (isEquippable(item) && !equipped)),
     empty: 'Nothing within reach is waiting to be taken up.',
   },
   carried: {
@@ -352,11 +352,6 @@ const INVENTORY_SETS: Record<
       return kitState(item, carried, (id) => inv.serverPool.resolveId(id)) !== 'none';
     },
     empty: 'This character is carrying nothing here.',
-  },
-  archetypes: {
-    refOptions: { includeArchetypes: true },
-    keep: (item) => item.isArchetype && !item.archivedAt,
-    empty: 'No archetype is within reach to pick up an instance of.',
   },
 };
 
@@ -575,7 +570,14 @@ async function fileChoices(
   const store = argString(ctx, source.storeField);
   const scope = argString(ctx, source.scopeField);
   let inStore: DocFileInfo[];
-  if (scope === 'project' || scope === 'general') {
+  if (scope === 'general') {
+    // `general` is the Quilltap General store (#402); the unfiltered listing
+    // shows its files under the store's own name.
+    const general = await resolveGeneralStoreMount();
+    const name = general?.name.toLowerCase();
+    logger.debug('Run Tool: listing the general scope from Quilltap General', { found: !!general });
+    inStore = name ? files.filter((file) => file.mount_point?.toLowerCase() === name) : [];
+  } else if (scope === 'project') {
     inStore = files.filter((file) => file.scope === scope && !file.mount_point);
   } else if (store) {
     const { mounts, selfId } = await loadStores(ctx);
@@ -770,22 +772,6 @@ async function conversationChoices(ctx: FormContext, current: boolean): Promise<
     })),
   ];
   return open(options, { truncated: chats.length > CONVERSATION_LIMIT + 1 });
-}
-
-async function annotationChoices(ctx: FormContext): Promise<ToolFieldChoices> {
-  if (!ctx.characterId) return open([], { emptyNote: NO_CHARACTER });
-  const [character, annotations] = await Promise.all([
-    ctx.repos.characters.findByIdRaw(ctx.characterId),
-    ctx.repos.conversationAnnotations.findByChatId(ctx.chatId),
-  ]);
-  // Annotations are kept under the character's name.
-  const mine = annotations
-    .filter((a) => a.characterName === character?.name)
-    .sort((a, b) => a.messageIndex - b.messageIndex);
-  return open(
-    mine.map((a) => ({ value: a.messageIndex, label: `Message ${a.messageIndex}`, detail: snippet(a.content) })),
-    { emptyNote: 'This character has annotated nothing in this chat.' },
-  );
 }
 
 function helpUrlChoices(): ToolFieldChoices {

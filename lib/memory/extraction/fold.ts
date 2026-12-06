@@ -40,6 +40,14 @@ export interface RunFoldInput {
   coverThroughMessageId?: string | null
   /** Slices read this run (default {@link FOLD_MAX_SLICES_PER_JOB}; a dry run reads them all). */
   maxSlices?: number
+  /**
+   * Another pass's run that must finish admitting before this one admits
+   * anything (`RunPassOptions.admitAfter`). The summary fold starts the
+   * episode pass and the OTHER pass together and hands the OTHER pass the
+   * episode pass's promise, so both passes' model calls overlap and the
+   * episode records still land first.
+   */
+  admitAfter?: Promise<unknown>
 }
 
 export interface FoldResult extends PassResult {
@@ -153,7 +161,7 @@ export async function runFoldPass(
         pass,
         ctx,
         stretchWindow(slice.messages, ctx.speakerNames, slice.coverThroughMessageId),
-        { deferOnRateLimit: true },
+        { deferOnRateLimit: true, ...(input.admitAfter ? { admitAfter: input.admitAfter } : {}) },
       )
       mergePassResult(result, sliceResult)
       if (sliceResult.rateDeferred) {

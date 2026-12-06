@@ -61,7 +61,7 @@ beforeEach(() => {
     b: { files: [], folders: [] },
   }
   mockRepos.docMountPoints.findById.mockImplementation(async (id: string) =>
-    stores[id] ? { id, mountType: 'database', name: id } : null,
+    stores[id] ? { id, mountType: 'database', name: id, enabled: true, conversionStatus: 'idle' } : null,
   )
   mockRepos.docMountFileLinks.findByMountPointId.mockImplementation(async (id: string) =>
     stores[id].files.map((relativePath) => ({ relativePath })),

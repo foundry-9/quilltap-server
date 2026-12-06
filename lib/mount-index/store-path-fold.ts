@@ -28,3 +28,15 @@ export function foldStorePath(p: string): string {
 export function sameStorePath(a: string, b: string): boolean {
   return a === b || foldStorePath(a) === foldStorePath(b);
 }
+
+/**
+ * True when `p` lies somewhere inside the folder `folder` — not the folder
+ * itself — by the same fold. A row's path can be cased differently from the
+ * folder row above it (`lore/notes.md` under `Lore`), and to the store both
+ * are in the one folder, so "is this inside that" is asked here and never by a
+ * bare `startsWith`. The fold keeps lengths, so the remainder of `p` after the
+ * folder is `p.slice(folder.length + 1)`.
+ */
+export function isInsideStoreFolder(p: string, folder: string): boolean {
+  return foldStorePath(p).startsWith(`${foldStorePath(folder)}/`);
+}

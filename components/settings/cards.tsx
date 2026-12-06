@@ -52,6 +52,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   'setup-wizard': lazyCard(connections, (m) => m.SetupWizardCard),
   providers: lazyCard(providers, (m) => m.ProvidersCard),
   'cheap-llm': lazyCard(connections, (m) => m.CheapLLMCard),
+  'chat-parallel-calls': lazyCard(connections, (m) => m.ChatParallelCallsCard),
   // Hosted by Providers; mapped so a flattened search result can render them on their own.
   'api-keys': lazyCard(connections, (m) => m.ApiKeysCard),
   'connection-profiles': lazyCard(connections, (m) => m.ConnectionProfilesCard),
@@ -86,6 +87,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   prompts: lazyCard(characters, (m) => m.PromptsCard),
   'core-whisper': lazyCard(characters, (m) => m.CoreWhisperCard),
   taboo: lazyCard(characters, (m) => m.TabooCard),
+  'character-generation': lazyCard(characters, (m) => m.CharacterGenerationCard),
 
   // Images
   'story-backgrounds': lazyCard(images, (m) => m.StoryBackgroundsCard),
@@ -100,6 +102,7 @@ export const SETTINGS_CARD_COMPONENTS: Readonly<Record<string, ComponentType<Set
   'agent-mode': lazyCard(games, (m) => m.AgentModeCard),
   'answer-confirmation': lazyCard(games, (m) => m.AnswerConfirmationCard),
   'brahma-console': lazyCard(games, (m) => m.BrahmaConsoleCard),
+  'web-search': lazyCard(games, (m) => m.WebSearchCard),
   'autonomous-rooms': lazyCard(games, (m) => m.AutonomousRoomsCard),
   'autonomous-room-schedules': lazyCard(games, (m) => m.AutonomousRoomSchedulesCard),
 

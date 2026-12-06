@@ -19,6 +19,7 @@ import { searchDocumentChunks, type DocumentSearchResult } from '@/lib/mount-ind
 import { buildDocStoreUriResolver } from '@/lib/doc-edit/uri-producers'
 import { LITERAL_BOOST_GLOBAL } from '@/lib/embedding/literal-boost'
 import { bucketMounts } from '@/lib/mount-index/reach'
+import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores'
 import {
   resolveTieredMountPool,
   flattenTierPool,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log'
 import {
   SearchScriptoriumToolInput,
   SearchScriptoriumToolOutput,
@@ -55,7 +57,7 @@ export interface SearchScriptoriumToolContext {
   projectId?: string
   /**
    * Operator surface (Brahma Console): character-less, memory-free. When set,
-   * memory search is forced off, documents/knowledge reach every enabled store,
+   * memory search is forced off, documents/knowledge reach every searchable store (`resolveSearchableStores`),
    * and conversations are searched operator-wide (all the user's chats).
    */
   operatorSurface?: boolean
@@ -184,8 +186,9 @@ export async function executeSearchScriptoriumTool(
       globalMountPointId: null,
     }
     let ownsCharacter = false
-    // Operator surface: every enabled store is in scope (no character/project
-    // tiers to resolve). Mirrors the doc path resolver's operator override.
+    // Operator surface: the whole library is in scope (no character/project
+    // tiers to resolve) — the stores `resolveSearchableStores` returns, so an
+    // archived character's vault stays hidden here as in every other search.
     let operatorStoreIds: string[] = []
 
     if (searchDocuments || searchKnowledge) {
@@ -200,8 +203,9 @@ export async function executeSearchScriptoriumTool(
           hasGlobal: !!pool.globalMountPointId,
         })
       } else if (operatorWide) {
-        const enabled = await repos.docMountPoints.findEnabled()
-        operatorStoreIds = enabled.map((mp) => mp.id)
+        const { stores } = await resolveSearchableStores()
+        operatorStoreIds = stores.map((mp) => mp.id)
+        logger.debug('Search using the searchable stores (operator surface)', { stores: operatorStoreIds.length })
       } else {
         // The project tier is roster-gated (lib/projects/roster-access.ts).
         pool = await resolveTieredMountPool(
@@ -219,7 +223,7 @@ export async function executeSearchScriptoriumTool(
     }
 
     // Pool for the `documents` source. On the operator surface this is every
-    // enabled store; otherwise every store the LLM can see, narrowed by `scope`
+    // searchable store; otherwise every store the LLM can see, narrowed by `scope`
     // (`all` is the union; `project` is project-linked stores; `character` is
     // the character's own vault only).
     const buildDocumentsPool = (): string[] =>
@@ -385,10 +389,9 @@ export async function executeSearchScriptoriumTool(
           })
         }
       } catch (error) {
-        logger.warn('Conversation search failed, continuing with other sources', {
+        await logEmbeddingSearchDegraded('Conversation search failed, continuing with other sources', {
           context: 'search-scriptorium-handler',
-          error: error instanceof Error ? error.message : String(error),
-        })
+        }, { error })
       }
     }
 
@@ -420,10 +423,9 @@ export async function executeSearchScriptoriumTool(
             }
           )
         } catch (error) {
-          logger.warn('Document search failed, continuing with other sources', {
+          await logEmbeddingSearchDegraded('Document search failed, continuing with other sources', {
             context: 'search-scriptorium-handler',
-            error: error instanceof Error ? error.message : String(error),
-          })
+          }, { error })
         }
       }
     }
@@ -483,11 +485,10 @@ export async function executeSearchScriptoriumTool(
                   })
                 }
               } catch (error) {
-                logger.warn('Knowledge tier search failed, continuing with other tiers', {
+                await logEmbeddingSearchDegraded('Knowledge tier search failed, continuing with other tiers', {
                   context: 'search-scriptorium-handler',
                   tier,
-                  error: error instanceof Error ? error.message : String(error),
-                })
+                }, { error })
               }
             })
           )

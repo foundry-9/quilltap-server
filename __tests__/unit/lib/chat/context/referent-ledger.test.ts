@@ -118,6 +118,130 @@ describe('buildReferentLedger', () => {
   })
 })
 
+describe('buildReferentLedger with names that share a word', () => {
+  const marie: ReferentLedgerPerson = { id: 'marie', name: 'Marie', pronouns: she, inRoom: true }
+  const redCloud: ReferentLedgerPerson = {
+    id: 'red-cloud',
+    name: 'Marie Red Cloud',
+    aliases: ['Unci', 'Grandma', 'Grandma Marie'],
+    pronouns: she,
+    inRoom: true,
+  }
+  const cast: ReferentLedgerPerson[] = [...people, marie, redCloud]
+  const said = (content: string) => [{ speaker: 'Charlie', isResponder: false, content }]
+
+  it('reads the longer name whole: Marie Red Cloud is not also Marie', () => {
+    for (const content of ['Marie Red Cloud set the kettle on.', 'Ask Grandma Marie about it.']) {
+      const ledger = buildReferentLedger({ responderId: 'friday', people: cast, lines: said(content) })
+      expect(ledger).toContain('- **Marie Red Cloud** (she/her; in the room)')
+      expect(ledger).not.toContain('- **Marie** (')
+    }
+  })
+
+  it('reads a bare Marie as Marie, and each of them once in a line that names both', () => {
+    const bare = buildReferentLedger({ responderId: 'friday', people: cast, lines: said('Marie laughed.') })
+    expect(bare).toContain('- **Marie** (she/her; in the room)')
+    expect(bare).not.toContain('- **Marie Red Cloud** (')
+
+    const both = buildReferentLedger({ responderId: 'friday', people: cast, lines: said('Unci and Marie were both there.') })
+    expect(both.match(/^- \*\*/gm)).toHaveLength(2)
+    expect(both.indexOf('- **Marie** (')).toBeLessThan(both.indexOf('- **Marie Red Cloud** ('))
+  })
+
+  it('says which of two near-namesakes in reach a name means, once per pair', () => {
+    const ledger = buildReferentLedger({
+      responderId: 'friday',
+      people: cast,
+      lines: said('Marie Red Cloud looked at Marie.'),
+    })
+    expect(ledger).toContain('Names here that are close to one another:')
+    const note = '- Marie and Marie Red Cloud are two different people. “Marie” on its own means Marie, never Marie Red Cloud.'
+    expect(ledger.split(note)).toHaveLength(2)
+  })
+
+  it('tells the responder when the name is not theirs', () => {
+    const asRedCloud = buildReferentLedger({ responderId: 'red-cloud', people: cast, lines: said('Marie, what do you think?') })
+    expect(asRedCloud).toContain('- **Marie** (she/her; in the room)')
+    expect(asRedCloud).toContain('- Marie is not you. “Marie” on its own means Marie, never you.')
+
+    const asMarie = buildReferentLedger({ responderId: 'marie', people: cast, lines: said('Marie Red Cloud knows the old songs.') })
+    expect(asMarie).toContain('- **Marie Red Cloud** (she/her; in the room)')
+    expect(asMarie).toContain('- Marie Red Cloud is not you. “Marie” on its own means you, never Marie Red Cloud.')
+  })
+
+  it('keeps the responder’s own longer name from being read as someone else', () => {
+    const ledger = buildReferentLedger({
+      responderId: 'red-cloud',
+      people: cast,
+      lines: said('Marie Red Cloud, would you tell it?'),
+    })
+    expect(ledger).toBe('')
+  })
+
+  it('does not bring up a namesake the scene has nothing to do with', () => {
+    const elsewhere = cast.map(p => (p.id === 'marie' ? { ...p, inRoom: false } : p))
+    const ledger = buildReferentLedger({ responderId: 'friday', people: elsewhere, lines: said('Marie Red Cloud set the kettle on.') })
+    expect(ledger).toContain('- **Marie Red Cloud** (')
+    expect(ledger).not.toContain('close to one another')
+    expect(ledger).not.toContain('Marie is')
+  })
+
+  it('gives a shared name to the one named it, even when the other answers to it', () => {
+    const nicknamed = cast.map(p => (p.id === 'red-cloud' ? { ...p, aliases: ['Marie', 'Unci'] } : p))
+    const ledger = buildReferentLedger({ responderId: 'friday', people: nicknamed, lines: said('Marie laughed.') })
+    expect(ledger).toContain('- **Marie** (she/her; in the room)')
+    expect(ledger).not.toContain('- **Marie Red Cloud** (')
+    // One line for the pair, however many ways their names touch.
+    expect(ledger.match(/^- Marie and Marie Red Cloud/gm)).toHaveLength(1)
+  })
+
+  it('says when someone else in reach answers to the very same name', () => {
+    const doc: ReferentLedgerPerson = { id: 'doc', name: 'Doc', pronouns: he, inRoom: true }
+    const withDoc = [...people.map(p => (p.id === 'greg' ? { ...p, inRoom: true } : p)), doc]
+    const ledger = buildReferentLedger({ responderId: 'friday', people: withDoc, lines: said('Ask Doc.') })
+    expect(ledger).toContain('- **Doc** (he/him; in the room)')
+    expect(ledger).not.toContain('- **Greg** (')
+    expect(ledger).toContain('- Doc and Greg both answer to “Doc”. On its own it means Doc.')
+
+    const asGreg = buildReferentLedger({ responderId: 'greg', people: withDoc, lines: said('Ask Doc.') })
+    expect(asGreg).toContain('- You and Doc both answer to “Doc”. On its own it means Doc, not you.')
+
+    const gregAway = [...people, doc]
+    expect(buildReferentLedger({ responderId: 'friday', people: gregAway, lines: said('Ask Doc.') })).not.toContain('both answer')
+  })
+
+  it('lists a name two people are tied for as either of them, with both cards', () => {
+    const ethel: ReferentLedgerPerson = {
+      id: 'ethel',
+      name: 'Ethel',
+      aliases: ['Grandma'],
+      pronouns: she,
+      inRoom: false,
+      renderCard: () => '### Ethel\nCard for Ethel.',
+    }
+    const away = cast.map(p => (p.id === 'red-cloud' ? { ...p, inRoom: false, renderCard: () => '### Marie Red Cloud\nCard.' } : p))
+    const ledger = buildReferentLedger({ responderId: 'friday', people: [...away, ethel], lines: said('Grandma is tired.') })
+    expect(ledger).toContain(
+      '- **Grandma** — either Marie Red Cloud (she/her; not in the room) or Ethel (she/her; not in the room); the name alone does not say which — last named by Charlie, in the line you are answering',
+    )
+    expect(ledger).toContain('### Ethel\nCard for Ethel.')
+    expect(ledger).toContain('### Marie Red Cloud\nCard.')
+  })
+
+  it('gives a tied name to whoever is in the room', () => {
+    const ethel: ReferentLedgerPerson = { id: 'ethel', name: 'Ethel', aliases: ['Grandma'], pronouns: she, inRoom: false }
+    const ledger = buildReferentLedger({ responderId: 'friday', people: [...cast, ethel], lines: said('Grandma is tired.') })
+    expect(ledger).toContain('- **Marie Red Cloud** (she/her; in the room)')
+    expect(ledger).not.toContain('Ethel')
+  })
+
+  it('names the responder as "you" among those tied for a name', () => {
+    const ethel: ReferentLedgerPerson = { id: 'ethel', name: 'Ethel', aliases: ['Grandma'], pronouns: she, inRoom: true }
+    const ledger = buildReferentLedger({ responderId: 'ethel', people: [...cast, ethel], lines: said('Grandma is tired.') })
+    expect(ledger).toContain('- **Grandma** — either Marie Red Cloud (she/her; in the room) or you; the name alone does not say which')
+  })
+})
+
 describe('buildReferentLedger cards', () => {
   const withCards: ReferentLedgerPerson[] = people.map(p => ({
     ...p,

@@ -22,8 +22,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query/keys'
 import { useAtlasDialog } from '@/components/providers/atlas-dialog-provider'
 import { useOnTabActivated } from '@/components/workspace/workspace-tab-context'
-import { GENERAL_ATLAS_CONTAINER, containerOfAtlasOrigin, type AtlasContainer } from '@/lib/atlas/container'
-import type { AtlasDialogContext } from '@/components/providers/item-dialog-provider'
+import { containerOfAtlasOrigin, type AtlasContainer } from '@/lib/atlas/container'
+import { itemContainerForContext } from '@/components/providers/item-dialog-provider'
 import { ItemControlDialogShell, useItemControlState } from '@/components/item-browser/ItemControlDialogShell'
 import { AtlasBrowser } from './AtlasBrowser'
 import { AtlasEntryEditor } from './atlas-entry-editor'
@@ -33,18 +33,6 @@ import { ItemImageViewer } from '@/components/item-browser/ItemImageViewer'
 import { useAtlasListData } from './hooks/useAtlasListData'
 import { useAtlasEntryActions } from './hooks/useAtlasEntryActions'
 
-/**
- * The tier an opener names: a character, a group, a project — and with
- * nothing named (or a chat outside any project), Quilltap General, where most
- * of a world's things are kept.
- */
-export function atlasContainerForContext(ctx: AtlasDialogContext | null | undefined): AtlasContainer {
-  if (ctx?.characterId) return { scope: 'character', id: ctx.characterId }
-  if (ctx?.groupId) return { scope: 'group', id: ctx.groupId }
-  if (ctx?.projectId) return { scope: 'project', id: ctx.projectId }
-  return GENERAL_ATLAS_CONTAINER
-}
-
 /** The layout-level dialog: renders the body only while open. */
 export function AtlasControlDialog() {
   const dialog = useAtlasDialog()
@@ -53,7 +41,7 @@ export function AtlasControlDialog() {
   return (
     <AtlasControlDialogInner
       key={`${ctx?.characterId ?? ''}|${ctx?.chatId ?? ''}|${ctx?.projectId ?? ''}|${ctx?.groupId ?? ''}`}
-      initialContainer={atlasContainerForContext(ctx)}
+      initialContainer={itemContainerForContext(ctx)}
       onClose={dialog.close}
     />
   )
@@ -64,7 +52,7 @@ export function AtlasView({ characterId, projectId }: { characterId?: string; pr
   return (
     <AtlasControlDialogInner
       asTab
-      initialContainer={atlasContainerForContext({ characterId, projectId })}
+      initialContainer={itemContainerForContext({ characterId, projectId })}
       onClose={() => {}}
     />
   )

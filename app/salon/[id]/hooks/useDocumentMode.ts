@@ -366,8 +366,8 @@ export function useDocumentMode({ chatId, chat, onLibrarianMessage }: UseDocumen
   }, [])
 
   /**
-   * Take down panes the server has closed (a character's doc_close_document,
-   * or the last document closed server-side), writing each one's unsaved
+   * Take down panes the server has closed (a document closed from another
+   * window, or the last document closed server-side), writing each one's unsaved
    * text first (#261). The save targets the file, which a close leaves in
    * place. A pane whose save the store refuses stays open with its text, as
    * an operator's close would, and its id is returned.

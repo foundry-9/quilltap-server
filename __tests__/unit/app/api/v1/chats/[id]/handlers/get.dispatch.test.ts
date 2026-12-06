@@ -86,6 +86,7 @@ const GET_ACTIONS = [
   'export-markdown',
   'get-avatars',
   'avatar-timeline',
+  'disguise-ledger',
   'get-state',
   'outfit',
   'outfit-summary',

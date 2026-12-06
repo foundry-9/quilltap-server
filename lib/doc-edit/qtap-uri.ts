@@ -286,24 +286,6 @@ export function formatQtapUri(parts: QtapUriParts): string {
   return out;
 }
 
-/**
- * Convenience: build the `{ scope, mount_point, path }` triple the path
- * resolver expects from a parsed URI. (`mount_point` omitted for
- * project/general scopes.)
- */
-export function qtapUriToResolverInput(parts: QtapUriParts): {
-  scope: DocEditScope;
-  mount_point?: string;
-  path: string;
-} {
-  const out: { scope: DocEditScope; mount_point?: string; path: string } = {
-    scope: parts.scope,
-    path: parts.path,
-  };
-  if (parts.mountPoint !== undefined) out.mount_point = parts.mountPoint;
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // Producer-side helpers — so every emitter makes the name-vs-ID decision the
 // same way. A producer holds a resolved document (name, id, scope, path) and
@@ -324,7 +306,7 @@ export function qtapUriToResolverInput(parts: QtapUriParts): {
  * `chat_documents` row, a workspace tab, a search result's click target —
  * holds the id instead, never this readable form.
  */
-export function docStoreAuthority(args: {
+function docStoreAuthority(args: {
   mountPointName: string;
   mountPointId: string;
   nameIsAmbiguous?: boolean;

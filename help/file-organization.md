@@ -42,7 +42,14 @@ You can also make a folder from inside a **Move to…** or **Copy to…** dialog
 - Moving or copying a folder carries everything inside it.
 - A copy never replaces an existing file, and neither does a move. If the destination already has a file of that name, the action fails. Rename one of the files and try again.
 
-A moved file keeps its description and its place in the search index. If you have it open in a chat, the chat follows it to the new location.
+A moved file keeps its description and its place in the search index, so nothing is re-embedded. If you have it open in a chat and you rename it or move it within the same store, the chat follows it to the new location.
+
+Two cases are different:
+
+- **A move between a store that reads a folder and a database-backed store** copies the file across and then removes the original. The file is stored afresh in the new store, so it is indexed again there and its description is not carried over. Quilltap removes the original only after the copy is safely in place.
+- **An image moved or copied from a store that reads a folder into a database-backed store** is stored the way an uploaded image is: PNG, JPEG, GIF, TIFF, HEIC and AVIF pictures become WebP, and the file name ends in `.webp`.
+
+A copy is always a separate file. Editing the copy never changes the original. To have one file at two addresses, use a hard link (below).
 
 ## Work on Several Files at Once
 

@@ -13,6 +13,8 @@
  * `requireLLMLogsDb` behave.
  */
 
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { z } from 'zod';
 import type { Database as DatabaseType } from 'better-sqlite3';
@@ -304,6 +306,97 @@ describe('AbstractDedicatedDbRepository', () => {
         'Error exploding',
         expect.objectContaining({ collection: 'widgets', why: 'test', error: 'query exploded' }),
       );
+    });
+  });
+
+  // The job child's mount-index and LLM-logs handles are read-only. Its first
+  // touch of a repository used to run the DDL and both hooks there — an ALTER
+  // TABLE, a user_version bump, a folder backfill — writing behind the
+  // parent's applier (#404). The parent runs them on its own first access.
+  describe('on a handle that must not be written (#404)', () => {
+    const LEFT_TO_PARENT = 'Dedicated-database DDL and first-access hooks left to the parent: this handle must not be written';
+    let dir: string;
+    let file: string;
+    let savedJobChild: string | undefined;
+
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-dedicated-ro-'));
+      file = path.join(dir, 'sibling.db');
+      savedJobChild = process.env.QUILLTAP_JOB_CHILD;
+      delete process.env.QUILLTAP_JOB_CHILD;
+    });
+
+    afterEach(() => {
+      if (savedJobChild === undefined) delete process.env.QUILLTAP_JOB_CHILD;
+      else process.env.QUILLTAP_JOB_CHILD = savedJobChild;
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** The table as the parent left it, with one row, and none of the hook's extras. */
+    function seedAsParent(): void {
+      const rw = new Database(file);
+      rw.exec('CREATE TABLE "widgets" ("id" TEXT PRIMARY KEY, "name" TEXT, "enabled" INTEGER, "tags" TEXT, "createdAt" TEXT, "updatedAt" TEXT)');
+      rw.prepare('INSERT INTO "widgets" VALUES (?, ?, ?, ?, ?, ?)')
+        .run('w1', 'cog', 1, '["brass"]', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+      rw.close();
+    }
+
+    it('runs neither the DDL nor either hook on a read-only connection, and still reads', async () => {
+      seedAsParent();
+      const ro = new Database(file, { readonly: true });
+      try {
+        const repo = new WidgetsRepository(() => ro);
+
+        const rows = await repo.findAll();
+
+        expect(rows).toEqual([expect.objectContaining({ id: 'w1', name: 'cog', enabled: true, tags: ['brass'] })]);
+        expect(repo.ensuredWith).toEqual([]);
+        expect(repo.readyWith).toEqual([]);
+        expect(ro.prepare(`SELECT name FROM sqlite_master WHERE type='index' AND name = 'idx_widgets_name'`).get())
+          .toBeUndefined();
+        expect(logger.debug).toHaveBeenCalledWith(LEFT_TO_PARENT, {
+          collection: 'widgets',
+          dbTarget: 'mountIndex',
+          readonlyConnection: true,
+        });
+        expect(logger.error).not.toHaveBeenCalled();
+
+        // Once per instance, like the ensure it stands in for.
+        jest.mocked(logger.debug).mockClear();
+        await expect(repo.countRaw(-1)).resolves.toBe(1);
+        expect(logger.debug).not.toHaveBeenCalledWith(LEFT_TO_PARENT, expect.anything());
+      } finally {
+        ro.close();
+      }
+    });
+
+    it('verifies the structure on a read-only connection without writing', async () => {
+      seedAsParent();
+      const ro = new Database(file, { readonly: true });
+      try {
+        const repo = new WidgetsRepository(() => ro);
+
+        await expect(repo.verifyStructure()).resolves.toBeNull();
+        expect(repo.ensuredWith).toEqual([]);
+      } finally {
+        ro.close();
+      }
+    });
+
+    it('runs neither in the job child, whatever the handle', async () => {
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      const repo = new WidgetsRepository(() => db);
+
+      await expect(repo.countRaw(-1)).resolves.toBe(-1);
+
+      expect(tableExists('widgets')).toBe(false);
+      expect(repo.ensuredWith).toEqual([]);
+      expect(repo.readyWith).toEqual([]);
+      expect(logger.debug).toHaveBeenCalledWith(LEFT_TO_PARENT, {
+        collection: 'widgets',
+        dbTarget: 'mountIndex',
+        readonlyConnection: false,
+      });
     });
   });
 });

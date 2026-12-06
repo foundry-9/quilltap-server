@@ -70,14 +70,10 @@ describe('seedLegacyConnectionProfileFields', () => {
       expect(seeded.multiCharacterPrefill).toBeNull()
     })
 
-    it('leaves an Anthropic profile resolving to the provider default (prefill off)', () => {
-      const seeded = seedLegacyConnectionProfileFields({ provider: 'ANTHROPIC' })
-      expect(profileUsesNamePrefill(seeded)).toBe(false)
-    })
-
-    it('leaves a non-hostile provider resolving to the provider default (prefill on)', () => {
-      const seeded = seedLegacyConnectionProfileFields({ provider: 'OPENAI' })
-      expect(profileUsesNamePrefill(seeded)).toBe(true)
+    it('leaves an unset profile resolving to the default (prefill off), whatever the provider', () => {
+      // Not the table's DEFAULT 1, which nobody picked.
+      expect(profileUsesNamePrefill(seedLegacyConnectionProfileFields({ provider: 'ANTHROPIC' }))).toBe(false)
+      expect(profileUsesNamePrefill(seedLegacyConnectionProfileFields({ provider: 'OPENAI' }))).toBe(false)
     })
 
     it.each([true, false])('never overrides a stored %s', (stored) => {

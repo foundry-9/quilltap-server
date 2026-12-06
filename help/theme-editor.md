@@ -250,7 +250,7 @@ You can also attach a picture (a painting, a photograph, a swatch) and tell her 
 
 Her conversations belong to the draft. The menu at the top of her panel lists this draft's conversations and opens on the most recent. **+** starts a new one. The bin deletes the current one, with its attached pictures, after asking. Deleting a draft deletes its conversations. What you kept stays in the draft whatever happens to the conversation. Her conversations are left out of global search.
 
-The model she is using is shown at the top of her panel. Choose another there for this conversation only.
+The model she is using is shown at the top of her panel. Choose another there for this conversation only. The list holds only connection profiles with **Allow tool use** ticked, because she reads your draft and makes proposals by calling tools.
 
 ## Ask Calliope about something
 
@@ -264,7 +264,7 @@ Several places in the Atelier start a question to her with the request already w
 
 Open **Settings**, choose **Appearance**, and find the **Calliope** card ([open it](/settings?section=calliope)). It has two settings:
 
-- **Calliope's engine**: the connection profile (a saved model and provider setup) a new conversation starts on. The default is your default profile, shown as **Use my default profile**. She works by calling tools, so pick a profile whose model supports tools. A reasoning model needs a generous **max tokens** setting on its profile. If her reply runs past the allowance she says it came back empty and asks you to ask again for less, or to raise the limit.
+- **Calliope's engine**: the connection profile (a saved model and provider setup) a new conversation starts on. The default is your default profile, shown as **Use my default profile**. She works by calling tools, so only profiles with **Allow tool use** ticked are listed, and she does not run on any other. If your default profile has tool use off, a new conversation starts on the first profile that allows it. Pick a profile whose model supports tools. A reasoning model needs a generous **max tokens** setting on its profile. If her reply runs past the allowance she says it came back empty and asks you to ask again for less, or to raise the limit.
 - **Let Calliope take up to … turns**: how many steps (reading, looking up, measuring, proposing) she may take on one request before she must stop and report. The default is 25. A whole new look takes more steps than one change. Quilltap also stops her if she asks the same question twice over, whatever this number is.
 
 ## Installing
@@ -297,6 +297,8 @@ Next to **Install** are two ways to save a theme as a `.qtap-theme` file. Neithe
 **The Atelier says the draft changed.** It was edited in another tab or in Document Mode. The Atelier loaded the newer version. Check your change is still there.
 
 **A font does not appear.** A font does nothing until a font-family token uses it. Put the family at the front of a token such as one of the **Font stacks**.
+
+**Calliope says the connection profile has tool use switched off.** The conversation's profile had **Allow tool use** unticked after the conversation began, or no profile allows tools. Pick another model at the top of her panel, or tick the box on that profile (see [Connection Profiles](connection-profiles.md)).
 
 **Calliope's reply came back empty.** Her model ran out of output allowance. Ask for less, or raise **max tokens** on her profile.
 

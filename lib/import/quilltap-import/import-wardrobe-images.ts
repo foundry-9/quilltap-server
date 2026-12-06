@@ -23,7 +23,7 @@
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { buildMountBlobStorageKey } from '@/lib/file-storage/project-store-bridge';
+import { buildMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
 import type { ExportedCharacter } from '@/lib/export/types';
 import type { IdMappingState } from './types';

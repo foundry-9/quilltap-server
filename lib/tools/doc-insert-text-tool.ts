@@ -46,7 +46,7 @@ export const docInsertTextToolInputSchema = z.object({
     .enum(['document_store', 'project', 'general'])
     .default('document_store')
     .describe(
-      'The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.'
+      'The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.'
     )
     .optional(),
   mount_point: z

@@ -12,13 +12,20 @@ jest.mock('node:dns', () => ({
 
 jest.mock('html-to-text', () => ({ convert: (t: string) => t }), { virtual: true });
 
+// Requests go out through the pinned transport; `global.fetch` below stands in
+// for the network behind it.
+jest.mock('@/plugins/dist/qtap-plugin-curl/pinned-fetch', () => ({
+  pinnedFetch: jest.fn((url: string, init: unknown) => (global.fetch as unknown as (u: string, i: unknown) => unknown)(url, init)),
+}));
+
 import { executeCurlRequest } from '@/plugins/dist/qtap-plugin-curl/curl-handler';
+import { pinnedFetch } from '@/plugins/dist/qtap-plugin-curl/pinned-fetch';
 
 const redirectTo = (loc: string) => new Response(null, { status: 302, headers: { location: loc } });
 
 describe('curl plugin: redirects', () => {
   const realFetch = global.fetch;
-  afterEach(() => { global.fetch = realFetch; });
+  afterEach(() => { global.fetch = realFetch; jest.mocked(pinnedFetch).mockClear(); });
 
   it('refuses a redirect into a private literal', async () => {
     const calls: string[] = [];
@@ -53,6 +60,21 @@ describe('curl plugin: redirects', () => {
     expect(out.success).toBe(true);
     expect(out.body).toBe('done');
     expect(out.finalUrl).toBe('https://api.example.com/final');
+  });
+
+  it('connects each hop only to the addresses its validation checked', async () => {
+    let n = 0;
+    global.fetch = jest.fn(async () =>
+      n++ === 0 ? redirectTo('https://cdn.example.com/b') : new Response('done', { status: 200 }),
+    ) as unknown as typeof fetch;
+    const out = await executeCurlRequest({ url: 'https://api.example.com/a' }, { allowedUrlPatterns: '*.example.com' });
+    expect(out.success).toBe(true);
+    const calls = jest.mocked(pinnedFetch).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toBe('https://api.example.com/a');
+    expect(calls[0][2]).toEqual([{ address: '93.184.216.34', family: 4 }]);
+    expect(calls[1][0]).toBe('https://cdn.example.com/b');
+    expect(calls[1][2]).toEqual([{ address: '93.184.216.34', family: 4 }]);
   });
 
   it('stops at the hop limit', async () => {

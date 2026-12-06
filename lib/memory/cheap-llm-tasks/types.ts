@@ -59,6 +59,13 @@ export interface ChatMessage {
    * `User` / `Character`.
    */
   participantId?: string | null
+  /**
+   * When the source row was written. A line carries the name it was spoken
+   * under: `renderLabelledTranscript` names the seat by the name in force at
+   * this time (a disguise since taken off still labels the lines spoken in
+   * it). Absent, the seat's name now.
+   */
+  createdAt?: string | null
   /** A transcript label the caller already resolved; wins over `participantId`. */
   speaker?: string
 }
@@ -181,7 +188,7 @@ export interface DeriveSceneContextInput {
   recentMessages: ChatMessage[]
   /** Names of characters in the chat */
   characterNames: string[]
-  /** participantId → name for labelling `recentMessages` (`resolveSpeakerNames`); absent, lines read `User` / `Character`. */
+  /** participantId → name for labelling `recentMessages` (`loadSpeakerNames`); absent, lines read `User` / `Character`. */
   speakerNames?: SpeakerNames
 }
 
@@ -211,7 +218,7 @@ export interface SceneStateInput {
   messageCount: number
   /** Chat-level scenario/system prompt that establishes the opening scene */
   chatScenario?: string
-  /** participantId → name for labelling `recentMessages` (`resolveSpeakerNames`); absent, lines read `User` / `Character`. */
+  /** participantId → name for labelling `recentMessages` (`loadSpeakerNames`); absent, lines read `User` / `Character`. */
   speakerNames?: SpeakerNames
 }
 

@@ -33,8 +33,7 @@ export async function handleListChats(
     // Parse pagination params
     const { limit, offset } = readPagination(req, { defaultLimit: 20, maxLimit: 200 });
 
-    const allChats = await repos.chats.findAll();
-    const projectChats = allChats.filter(c => c.projectId === projectId);
+    const projectChats = await repos.chats.findByProjectId(projectId);
 
     // Newest conversational activity first — see `lib/chat/chat-activity.ts`.
     projectChats.sort(byChatActivityDesc);

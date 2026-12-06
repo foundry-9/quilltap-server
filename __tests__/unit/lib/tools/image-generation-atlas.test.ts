@@ -68,6 +68,15 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeRefusalAnnouncement: jest.fn(async () => null),
 }))
 
+jest.mock('@/lib/image-gen/prompt-expansion', () => {
+  const actual = jest.requireActual('@/lib/image-gen/prompt-expansion')
+  return { ...actual, parsePlaceholders: jest.fn(actual.parsePlaceholders) }
+})
+jest.mock('@/lib/characters/outward', () => {
+  const actual = jest.requireActual('@/lib/characters/outward')
+  return { ...actual, loadOutwardCast: jest.fn(actual.loadOutwardCast) }
+})
+
 jest.mock('@/lib/atlas/image-reference', () => ({
   ...jest.requireActual('@/lib/atlas/image-reference'),
   loadImageAtlasView: jest.fn(),
@@ -78,6 +87,8 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { craftImagePrompt } from '@/lib/memory/cheap-llm-tasks'
 import { loadImageAtlasView } from '@/lib/atlas/image-reference'
+import { parsePlaceholders } from '@/lib/image-gen/prompt-expansion'
+import { loadOutwardCast } from '@/lib/characters/outward'
 
 const USER = 'user-1'
 const HOUSE = {
@@ -141,4 +152,26 @@ it('turns {{Convertible}} into the name and, with the crafter failing, appends t
   ;(craftImagePrompt as jest.Mock).mockResolvedValue({ success: false, error: 'down' })
   await executeImageGenerationTool({ prompt: '{{car}} at dusk' }, { userId: USER, profileId: HOUSE.id })
   expect(sentPrompt(painter)).toBe("Convertible at dusk Convertible: A 1930's roadster, silver.")
+})
+
+it('leaves {{Disguise}} a person when a seat\'s disguise shares a term with an Atlas entry', async () => {
+  // A seat wearing a disguise called "Lighthouse": the room calls that person
+  // Lighthouse, so the placeholder is theirs, not the Atlas entry's.
+  const painter = wire()
+  const repos = (getRepositories as jest.Mock)()
+  repos.chats.findById.mockResolvedValue({
+    id: 'chat-1', projectId: null, participants: [{ id: 'seat-1', type: 'CHARACTER', characterId: 'c', status: 'active' }],
+  })
+  ;(loadOutwardCast as jest.Mock).mockResolvedValue({
+    seated: () => [{ participant: { id: 'seat-1' } }],
+    termsFor: () => ['Lighthouse'],
+  })
+  ;(craftImagePrompt as jest.Mock).mockResolvedValue({ success: false, error: 'down' })
+
+  await executeImageGenerationTool({ prompt: '{{Lighthouse}} at dusk' }, { userId: USER, profileId: HOUSE.id, chatId: 'chat-1' })
+
+  expect(painter.generateImage).toHaveBeenCalled()
+  const parsed = (parsePlaceholders as jest.Mock).mock.calls.map(c => c[0])
+  expect(parsed).not.toContain('Lighthouse at dusk')
+  expect(sentPrompt(painter)).not.toContain('A white tower')
 })

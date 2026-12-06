@@ -104,6 +104,7 @@ describe('rollbackWardrobe', () => {
       repos,
       expect.objectContaining({ ...CONTEXT, historyIntent: { kind: 'cursor', index: 0 } }),
       expect.any(String),
+      { announce: 'change' },
     )
   })
 

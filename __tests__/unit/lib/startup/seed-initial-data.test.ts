@@ -70,6 +70,9 @@ function buildRepos({ characterCount = 0, profileCount = 0 }: RepoStubOptions = 
     roleplayTemplates: {
       seedBuiltInTemplates: jest.fn(async () => undefined),
     },
+    promptTemplates: {
+      seedSamplePrompts: jest.fn(async () => undefined),
+    },
     characters: {
       countOrThrow: jest.fn(() => resolve(characterCount)),
       // Present so a regression back to the find-based probe is still callable
@@ -163,5 +166,34 @@ describe('seedInitialData — first-startup probe', () => {
       'Skipping embedding-profile seeding — could not determine whether any profiles exist',
       expect.objectContaining({ error: expect.stringContaining('database is locked') }),
     );
+  });
+});
+
+describe('seedInitialData — built-in prompt templates', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('reconciles the built-in prompts once per startup, even on an instance that is not empty (#415)', async () => {
+    const repos = buildRepos({ characterCount: 3 });
+    getRepositories.mockReturnValue(repos);
+
+    await runSeed();
+
+    expect(repos.promptTemplates.seedSamplePrompts).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries on when the prompt reconcile fails', async () => {
+    const repos = buildRepos();
+    repos.promptTemplates.seedSamplePrompts.mockRejectedValueOnce(new Error('registry not ready'));
+    getRepositories.mockReturnValue(repos);
+
+    await runSeed();
+
+    expect(logger.error).toHaveBeenCalledWith(
+      'Failed to seed built-in prompt templates',
+      expect.objectContaining({ error: 'registry not ready' }),
+    );
+    expect(repos.characters.countOrThrow).toHaveBeenCalled();
   });
 });

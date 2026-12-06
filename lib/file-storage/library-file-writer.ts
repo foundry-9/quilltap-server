@@ -41,6 +41,8 @@ export interface WriteLibraryFileBytesResult {
   storedMimeType: string;
   sizeBytes: number;
   sha256: string;
+  /** The link the write created; a `files` row records it as `mountLinkId`. */
+  linkId: string;
 }
 
 /**
@@ -76,5 +78,6 @@ export async function writeLibraryFileBytes(
     storedMimeType: written.storedMimeType,
     sizeBytes: written.sizeBytes,
     sha256: written.sha256,
+    linkId: written.linkId,
   };
 }

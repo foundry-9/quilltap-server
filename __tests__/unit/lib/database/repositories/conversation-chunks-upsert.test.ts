@@ -149,3 +149,31 @@ describe('ConversationChunksRepository.upsert — embedding preservation', () =>
     });
   });
 });
+
+describe('ConversationChunksRepository.findWithEmbeddingsForChats', () => {
+  it('filters on the chats and a stored embedding in the query, not after a whole-table read', async () => {
+    const repo = new ConversationChunksRepository();
+    const findAll = jest.spyOn(repo as any, '_findAll');
+    const findByFilter = jest.spyOn(repo as any, 'findByFilter').mockResolvedValue([
+      existingChunk({ id: 'a', chatId: 'chat-1' }),
+      existingChunk({ id: 'b', chatId: 'chat-2', embedding: new Float32Array([]) }),
+    ]);
+
+    const chunks = await repo.findWithEmbeddingsForChats(['chat-1', 'chat-2']);
+
+    expect(findByFilter).toHaveBeenCalledWith({
+      chatId: { $in: ['chat-1', 'chat-2'] },
+      embedding: { $exists: true },
+    });
+    expect(findAll).not.toHaveBeenCalled();
+    // An empty vector is not searchable.
+    expect(chunks.map((c) => c.id)).toEqual(['a']);
+  });
+
+  it('reads nothing for no chats', async () => {
+    const repo = new ConversationChunksRepository();
+    const findByFilter = jest.spyOn(repo as any, 'findByFilter');
+    expect(await repo.findWithEmbeddingsForChats([])).toEqual([]);
+    expect(findByFilter).not.toHaveBeenCalled();
+  });
+});

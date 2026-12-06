@@ -98,9 +98,8 @@ export async function searchConversationChunks(
     return []
   }
 
-  // Load all chunks that have embeddings, then filter to character's chats
-  const allChunks = (await repos.conversationChunks.findAllWithEmbeddings())
-    .filter(chunk => characterChatIds.has(chunk.chatId))
+  // Load the embedded chunks of the in-scope chats only
+  const allChunks = await repos.conversationChunks.findWithEmbeddingsForChats([...characterChatIds])
 
   if (allChunks.length === 0) {
     return []

@@ -34,7 +34,7 @@ import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/l
 import {
   craftStoryBackgroundPrompt,
   deriveSceneContext,
-  extractVisibleConversation,
+  extractRoomConversation,
 } from '@/lib/memory/cheap-llm-tasks'
 import {
   resolveUncensoredImageUnderstudy,
@@ -94,7 +94,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   CONCEALMENT_MARKER: 'Undressed in this scene; depict with cinematic concealment.',
   craftStoryBackgroundPrompt: jest.fn(),
   deriveSceneContext: jest.fn(),
-  extractVisibleConversation: jest.fn(),
+  extractRoomConversation: jest.fn(),
 }))
 jest.mock('@/lib/image-gen/appearance-resolution', () => ({
   resolveCharacterAppearances: jest.fn(),
@@ -144,7 +144,7 @@ const mockShouldUseUncensoredRoute = jest.mocked(shouldUseUncensoredRoute)
 const mockGetCheapLLM = jest.mocked(getCheapLLMProvider)
 const mockResolveUncensoredCheap = jest.mocked(resolveUncensoredCheapLLMSelection)
 const mockCraftPrompt = jest.mocked(craftStoryBackgroundPrompt)
-const mockExtractConversation = jest.mocked(extractVisibleConversation)
+const mockExtractConversation = jest.mocked(extractRoomConversation)
 const mockDeriveScene = jest.mocked(deriveSceneContext)
 const mockResolveReroute = jest.mocked(resolveUncensoredImageUnderstudy)
 const mockResolveTextUnderstudy = jest.mocked(resolveUncensoredTextUnderstudy)
@@ -714,6 +714,19 @@ describe('story-background handler — moderation reroute', () => {
     expect(lanternCall.routeTrail).toEqual([expect.objectContaining({ via: 'concierge', outcome: 'answered', profileId: UNCENSORED.id })])
   })
 
+  it('"Try uncensored" never hands the backdrop back to a painter the refusal\'s trail names', async () => {
+    // An Unmoderated chat sent straight to desk D, which refused: the retry
+    // carries D's id and the run-time lookup must exclude it.
+    markDangerous(true)
+    mockResolveReroute.mockResolvedValue({ profile: UNCENSORED, apiKey: 'sk-uncensored' } as never)
+
+    await handleStoryBackgroundGeneration(makeJob([], { forceUncensored: true, excludeImageProfileIds: ['desk-d'] }))
+
+    expect(mockResolveReroute).toHaveBeenCalledWith(expect.objectContaining({
+      exclude: expect.arrayContaining(['profile-1', 'desk-d']),
+    }))
+  })
+
   it('"Try uncensored" abandons quietly when there is no understudy at run time', async () => {
     mockResolveDanger.mockReturnValue(policyFor('moderated'))
     mockResolveReroute.mockResolvedValue(null as never)
@@ -793,5 +806,41 @@ describe('story-background handler — Atlas things (atlas spec §5.8)', () => {
     })
     const generated = imageProviderMock().generateImage.mock.calls[0][0] as { prompt: string }
     expect(generated.prompt).not.toContain('roadster')
+  })
+
+  it('never offers a thing whose term a seat\'s disguise answers to, even for a seat not in the picture', async () => {
+    // Olga sits in the room (not depicted) wearing a disguise called
+    // "Convertible": the scenario's "convertible" is her, not the roadster.
+    jest.mocked(loadImageAtlasView).mockResolvedValueOnce({ entries: [convertible], shadowedCount: 0 } as never)
+    const repos = mockGetRepositories() as never as {
+      chats: { findById: jest.Mock }
+      characters: { findByUserId: jest.Mock }
+      disguiseTimeline?: { findByChatId: jest.Mock }
+    }
+    repos.chats.findById.mockResolvedValue({
+      id: CHAT_ID, projectId: 'project-1', title: 'Indoors', sceneState: null, messageCount: 0, contextSummary: null,
+      scenarioText: 'They arrive in the convertible.',
+      participants: [{ id: 'seat-o', type: 'CHARACTER', characterId: 'char-o', status: 'active', displayOrder: 0 }],
+    })
+    repos.characters.findByUserId.mockResolvedValue([{ id: 'char-o', name: 'Olga', aliases: [] }])
+    repos.disguiseTimeline = {
+      findByChatId: jest.fn().mockResolvedValue([{
+        id: '33333333-3333-4333-8333-333333333333', chatId: CHAT_ID, participantId: 'seat-o', characterId: 'char-o',
+        entryIndex: 0, effectiveAt: '1970-01-01T00:00:00.000Z', kind: 'on',
+        disguiseId: '22222222-2222-4222-8222-222222222222', disguiseName: 'Convertible',
+        snapshot: {
+          disguiseId: '22222222-2222-4222-8222-222222222222', name: 'Convertible', aliases: [],
+          pronouns: { subject: 'she', object: 'her', possessive: 'her' }, age: null, identity: null, description: null,
+          physicalDescription: 'A woman in a driving coat.', physicalPrompts: {}, humanoid: true, wearerNotes: null,
+          outfit: [], portraitImageId: null, source: null, takenAt: '2026-12-02T10:00:00.000Z',
+        },
+        announcement: 'arrival', knownTo: [], outfitEntryBefore: null, sourceMountPointId: null, sourcePath: null,
+        hostMessageId: null, source: 'chat-start', createdAt: '2026-12-02T10:00:00.000Z',
+      }]),
+    }
+
+    await handleStoryBackgroundGeneration(makeJob([], { sceneContext: 'the drawing room by the fire' }))
+
+    expect(mockCraftPrompt.mock.calls[0][0]).not.toHaveProperty('knownThings')
   })
 })

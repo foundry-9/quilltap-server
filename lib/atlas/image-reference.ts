@@ -22,6 +22,15 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { buildAtlasMatcher, findNamedEntries, foldAtlasTerm, personTerms } from '@/lib/atlas/match';
 import { loadAtlasViewFor, loadCastAtlasView, type AtlasPool, type AtlasViewChat } from '@/lib/atlas/pool';
+import type { OutwardCast } from '@/lib/characters/outward';
+
+/**
+ * Every term a person answers to: the given people's names and aliases and,
+ * with a cast, each seat's outward names (a disguise's included). Re-exported
+ * so an image path that must tell a person from a thing (a `{{Name}}`
+ * placeholder) reads it through this module.
+ */
+export { personTerms };
 
 /** One thing a crafter is told about. */
 export interface KnownThing {
@@ -70,6 +79,8 @@ export function resolveAtlasImageReferences(input: {
   view: AtlasPool;
   texts: ReadonlyArray<string | null | undefined>;
   people?: ReadonlyArray<{ name?: string | null; aliases?: readonly string[] | null }>;
+  /** The chat's cast, when there is a chat: every seat's outward names are people's too. */
+  cast?: Pick<OutwardCast, 'seated' | 'termsFor'> | null;
   max?: number;
   /** For the log line. */
   path?: string;
@@ -77,7 +88,7 @@ export function resolveAtlasImageReferences(input: {
   const max = input.max ?? KNOWN_THINGS_MAX;
   const withLook = input.view.entries.filter((entry) => entry.graphicPrompt?.trim());
   if (withLook.length === 0) return [];
-  const matcher = buildAtlasMatcher(withLook, { excludeTerms: personTerms(input.people ?? []) });
+  const matcher = buildAtlasMatcher(withLook, { excludeTerms: personTerms(input.people ?? [], { cast: input.cast }) });
   const things = findNamedEntries(input.texts, matcher)
     .slice(0, max)
     .map(({ entry }) => ({ name: entry.name, aliases: [...entry.aliases], look: (entry.graphicPrompt as string).trim() }));

@@ -16,6 +16,21 @@ import type { Character, ChatParticipantBase, MessageEvent } from '@/lib/schemas
 import type { Pronouns } from '@/lib/schemas/character.types'
 import { frameEstablishedFact } from '@/lib/chat/established-fact'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
+
+/**
+ * One message's share of a slice, with its audience: who said it and, for a
+ * whisper, who it was said to. Read by {@link transcriptVisibleTo} so a
+ * whisper reaches only the memories of those who heard it.
+ */
+export interface TurnSlicePart {
+  messageId: string
+  text: string
+  participantId: string | null
+  /** A whisper's recipients; null or empty is the whole room. */
+  targetParticipantIds: string[] | null
+  createdAt: string | null
+}
 
 export interface TurnCharacterSlice {
   characterId: string
@@ -39,6 +54,11 @@ export interface TurnCharacterSlice {
    * SELF and OTHER memories from the turns the human plays it.
    */
   isUserControlled?: boolean
+  /**
+   * The messages the slice joins, with their audiences. Absent on a slice
+   * built by hand (tests, Carina), which is read as said to the whole room.
+   */
+  parts?: TurnSlicePart[]
 }
 
 export interface TurnTranscript {
@@ -46,6 +66,11 @@ export interface TurnTranscript {
   turnOpenerMessageId: string | null
   /** Verbatim user-message text, or null when the turn has no user opener. */
   userMessage: string | null
+  /**
+   * Who the opener was said to, when it was a whisper: a holder outside it
+   * does not read `userMessage` (see {@link transcriptVisibleTo}).
+   */
+  userMessageAudience?: { participantId: string | null; targetParticipantIds: string[] | null }
   /** Resolved user-controlled character (if any). */
   userCharacterId?: string
   userCharacterName?: string
@@ -194,17 +219,40 @@ interface TurnLine {
   character: Character
 }
 
+function partOf(m: MessageEvent, text: string): TurnSlicePart {
+  return {
+    messageId: m.id,
+    text,
+    participantId: m.participantId ?? null,
+    targetParticipantIds: m.targetParticipantIds ?? null,
+    createdAt: m.createdAt ?? null,
+  }
+}
+
+/** A slice's parts; a hand-built slice is one part said to the whole room. */
+function partsOf(slice: TurnCharacterSlice): TurnSlicePart[] {
+  return slice.parts ?? [{
+    messageId: slice.contributingMessageIds[slice.contributingMessageIds.length - 1] ?? '',
+    text: slice.text,
+    participantId: null,
+    targetParticipantIds: null,
+    createdAt: slice.lastMessageCreatedAt ?? null,
+  }]
+}
+
 /** Group lines into per-speaker slices, ordered by first contribution. */
 function groupIntoSlices(lines: readonly TurnLine[]): TurnCharacterSlice[] {
   const slices = new Map<string, TurnCharacterSlice>()
   for (const { message: m, character } of lines) {
     const existing = slices.get(character.id)
+    const part = partOf(m, m.content)
     if (existing) {
       existing.text = existing.text.length
         ? `${existing.text}\n\n${m.content}`
         : m.content
       existing.contributingMessageIds.push(m.id)
       existing.lastMessageCreatedAt = m.createdAt ?? existing.lastMessageCreatedAt
+      existing.parts = [...(existing.parts ?? []), part]
     } else {
       slices.set(character.id, {
         characterId: character.id,
@@ -213,6 +261,7 @@ function groupIntoSlices(lines: readonly TurnLine[]): TurnCharacterSlice[] {
         text: m.content,
         contributingMessageIds: [m.id],
         lastMessageCreatedAt: m.createdAt ?? null,
+        parts: [part],
       })
     }
   }
@@ -237,9 +286,14 @@ export function withPriorAsMaterial(transcript: TurnTranscript): TurnTranscript 
         text: `${existing.text}\n\n${slice.text}`,
         contributingMessageIds: [...existing.contributingMessageIds, ...slice.contributingMessageIds],
         lastMessageCreatedAt: slice.lastMessageCreatedAt ?? existing.lastMessageCreatedAt,
+        ...(existing.parts || slice.parts ? { parts: [...partsOf(existing), ...partsOf(slice)] } : {}),
       })
     } else {
-      merged.set(key, { ...slice, contributingMessageIds: [...slice.contributingMessageIds] })
+      merged.set(key, {
+        ...slice,
+        contributingMessageIds: [...slice.contributingMessageIds],
+        ...(slice.parts ? { parts: [...slice.parts] } : {}),
+      })
     }
   }
   const { priorSlices: _prior, ...rest } = transcript
@@ -269,6 +323,7 @@ export function buildTurnTranscript(
   const lines: TurnLine[] = []
   let userMessage: string | null = null
   let userSlice: TurnCharacterSlice | null = null
+  let userMessageAudience: TurnTranscript['userMessageAudience'] = undefined
   let latestAssistantMessageId: string | null = null
   let turnTimestamp: string | null = null
 
@@ -283,6 +338,9 @@ export function buildTurnTranscript(
         userMessage = m.isEstablishedFact ? frameEstablishedFact(m.content, { kind: 'seat', voice: 'plain' }) : m.content
         scanning = true
         turnTimestamp = m.createdAt ?? turnTimestamp
+        if (Array.isArray(m.targetParticipantIds) && m.targetParticipantIds.length > 0) {
+          userMessageAudience = { participantId: m.participantId ?? null, targetParticipantIds: m.targetParticipantIds }
+        }
         // Promote a user-controlled opener to a first-class slice so its driver
         // forms memories. The opener's participantId authoritatively identifies
         // which user character spoke this turn (more reliable than the singular
@@ -305,6 +363,7 @@ export function buildTurnTranscript(
               contributingMessageIds: [m.id],
               lastMessageCreatedAt: m.createdAt ?? null,
               isUserControlled: true,
+              parts: [partOf(m, userMessage ?? m.content)],
             }
           }
         }
@@ -351,6 +410,7 @@ export function buildTurnTranscript(
   return {
     turnOpenerMessageId: options.turnOpenerMessageId,
     userMessage,
+    ...(userMessageAudience ? { userMessageAudience } : {}),
     userCharacterId: options.userCharacterId,
     userCharacterName: options.userCharacterName,
     userCharacterPronouns: options.userCharacterPronouns,
@@ -358,5 +418,53 @@ export function buildTurnTranscript(
     ...(priorSlices.length > 0 ? { priorSlices } : {}),
     latestAssistantMessageId,
     turnTimestamp,
+  }
+}
+
+/**
+ * The turn as one seat heard it: every whisper that seat neither sent nor
+ * received is taken out (`filterWhisperMessages`, the one visibility rule),
+ * a slice left with nothing is dropped, and a whispered opener it was not
+ * party to reads as no opener. A holder with no seat hears only the room.
+ * A transcript with no whispers in it is returned as it is.
+ */
+export function transcriptVisibleTo(transcript: TurnTranscript, seatId: string | null): TurnTranscript {
+  const viewer = seatId ?? ''
+  const narrow = (slices: TurnCharacterSlice[]): TurnCharacterSlice[] => {
+    const out: TurnCharacterSlice[] = []
+    for (const slice of slices) {
+      const parts = partsOf(slice)
+      const heard = filterWhisperMessages(parts, viewer)
+      if (heard.length === parts.length) {
+        out.push(slice)
+        continue
+      }
+      if (heard.length === 0) continue
+      out.push({
+        ...slice,
+        text: heard.map(p => p.text).join('\n\n'),
+        contributingMessageIds: heard.map(p => p.messageId),
+        lastMessageCreatedAt: heard[heard.length - 1].createdAt ?? slice.lastMessageCreatedAt ?? null,
+        parts: heard,
+      })
+    }
+    return out
+  }
+  const openerHeard = !transcript.userMessageAudience
+    || filterWhisperMessages([transcript.userMessageAudience], viewer).length > 0
+  const characterSlices = narrow(transcript.characterSlices)
+  const priorSlices = transcript.priorSlices ? narrow(transcript.priorSlices) : undefined
+  const unchanged = openerHeard
+    && characterSlices.length === transcript.characterSlices.length
+    && characterSlices.every((s, i) => s === transcript.characterSlices[i])
+    && (priorSlices?.length ?? 0) === (transcript.priorSlices?.length ?? 0)
+    && (priorSlices ?? []).every((s, i) => s === transcript.priorSlices![i])
+  if (unchanged) return transcript
+  const { priorSlices: _prior, ...rest } = transcript
+  return {
+    ...rest,
+    userMessage: openerHeard ? transcript.userMessage : null,
+    characterSlices,
+    ...(priorSlices && priorSlices.length > 0 ? { priorSlices } : {}),
   }
 }

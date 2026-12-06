@@ -25,6 +25,8 @@ import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readConciergeSettings } from '@/lib/services/dangerous-content/resolver.service';
+import { describeWebSearchBackends } from '@/lib/tools/handlers/web-search-handler';
+import { getAllSearchProviders, hasSearchProvider } from '@/lib/plugins/search-provider-registry';
 import type { LoadedPlugin } from '@/lib/plugins/manifest-loader';
 import { mainCount, mainRows, num } from './db';
 import type {
@@ -40,6 +42,7 @@ import type {
   ProviderModelCacheRow,
   ThemeListItem,
   ThemeReportInfo,
+  WebSearchInfo,
 } from './types';
 
 const moduleLogger = logger.child({ module: 'almanack:machinery' });
@@ -140,6 +143,11 @@ export function collectApiKeyTypes(): string[] {
       apiKeyTypes.push(config.apiKeyLabel || `${provider.metadata.displayName} API Key`);
     }
   }
+  for (const provider of getAllSearchProviders()) {
+    if (provider.config.requiresApiKey) {
+      apiKeyTypes.push(provider.config.apiKeyLabel || `${provider.metadata.displayName} API Key`);
+    }
+  }
   return apiKeyTypes.sort((a, b) => a.localeCompare(b));
 }
 
@@ -211,7 +219,15 @@ export async function collectModels(userId: string): Promise<ModelInfo[]> {
     try {
       const provider = providerRegistry.getProvider(providerName);
       if (!provider) {
-        moduleLogger.warn('Provider not found in registry', { providerName });
+        // A search plugin's key (Brave, Serper) sits in the same key store and
+        // is no LLM provider; only a key nothing claims is worth a warning.
+        if (hasSearchProvider(providerName)) {
+          moduleLogger.debug('API key belongs to a search provider; no models to list', {
+            providerName,
+          });
+        } else {
+          moduleLogger.warn('Provider not found in registry', { providerName });
+        }
         continue;
       }
 
@@ -256,6 +272,25 @@ export async function collectModels(userId: string): Promise<ModelInfo[]> {
         error: getErrorMessage(error),
       });
     }
+  }
+
+  // Providers that need no key (Ollama, llama.cpp) never appear in the loop
+  // above. List the ones a connection profile uses, from the cache alone — a
+  // local server may well be switched off, and a report should not wait on it.
+  const keylessProviders = new Set(
+    connectionProfiles.map(p => p.provider).filter(name => !keysByProvider.has(name)),
+  );
+  for (const providerName of keylessProviders) {
+    if (!providerRegistry.getProvider(providerName)) continue;
+    const cachedModels = await globalRepos.providerModels.findByProvider(providerName, 'chat');
+    if (cachedModels.length === 0) continue;
+    modelsByProvider.push({
+      provider: providerName,
+      models: cachedModels
+        .map(m => m.modelId)
+        .sort((a, b) => a.localeCompare(b))
+        .slice(0, 50),
+    });
   }
 
   return modelsByProvider.sort((a, b) => a.provider.localeCompare(b.provider));
@@ -430,6 +465,22 @@ export function collectEmbeddingProviders(): Promise<EmbeddingProviderInfo[]> {
   return collectProvidersWithModels('embeddings', 'embedding', provider =>
     provider.getEmbeddingModels?.(),
   );
+}
+
+/** No search backend installed. */
+export function emptyWebSearch(): WebSearchInfo {
+  return { providers: [], active: null, legacySerperEnv: false };
+}
+
+/** The installed web-search backends and the one a search would run on. */
+export async function collectWebSearch(userId: string): Promise<WebSearchInfo> {
+  moduleLogger.debug('Collecting web search backends', { userId });
+  const described = await describeWebSearchBackends(userId);
+  return {
+    providers: [...described.providers].sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    active: described.active,
+    legacySerperEnv: described.legacySerperEnv,
+  };
 }
 
 /** No MCP servers configured, with the reconnect dials at their defaults. */

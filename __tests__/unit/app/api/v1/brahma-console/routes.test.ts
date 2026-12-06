@@ -58,6 +58,11 @@ jest.mock('@/lib/doc-edit/uri-producers', () => ({
 
 jest.mock('@/lib/services/brahma-console/orchestrator.service', () => ({
   handleBrahmaConsoleMessage: jest.fn(async () => new ReadableStream({ start(c) { c.close() } })),
+  BRAHMA_CONSOLE_PERSONA: {
+    label: 'Brahma Console',
+    requiresTools: true,
+    defaultConnectionProfile: jest.fn(async (r: any, userId: string) => r.connections.findDefault(userId)),
+  },
 }))
 
 import { NextRequest } from 'next/server'
@@ -167,6 +172,21 @@ describe('POST /api/v1/brahma-console (create)', () => {
     expect(repos.chats.create.mock.calls[0][0].consoleMode).toBeUndefined()
   })
 
+  it('refuses to open on a profile with tool use switched off', async () => {
+    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    const res = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', { connectionProfileId: PROFILE }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/tool use switched off/)
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
+  it('refuses to open when the only profile to fall back on allows no tools', async () => {
+    repos.connections.findDefault.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    const res = await collectionPOST(jsonReq('/api/v1/brahma-console', 'POST', {}))
+    expect(res.status).toBe(400)
+    expect(repos.chats.create).not.toHaveBeenCalled()
+  })
+
   it('answers an unknown action with 400, never a create', async () => {
     const res = await collectionPOST(jsonReq('/api/v1/brahma-console?action=bogus', 'POST', {}))
     expect(res.status).toBe(400)
@@ -203,6 +223,21 @@ describe('upload / discard-upload', () => {
     const res = await collectionPOST(jsonReq('/api/v1/brahma-console?action=discard-upload', 'POST', { fileId: FILE }))
     await expect(res.json()).resolves.toEqual({ outcome: 'missing' })
     expect(discardConsoleAttachment).not.toHaveBeenCalled()
+  })
+})
+
+describe('PATCH ?action=set-model', () => {
+  it('switches to a profile that allows tools', async () => {
+    const res = await itemPATCH(jsonReq(`/api/v1/brahma-console/${CHAT}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params(CHAT))
+    expect(res.status).toBe(200)
+    expect(repos.chats.update).toHaveBeenCalledWith(CHAT, { consoleConnectionProfileId: PROFILE })
+  })
+
+  it('refuses a profile with tool use switched off', async () => {
+    repos.connections.findById.mockResolvedValueOnce({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    const res = await itemPATCH(jsonReq(`/api/v1/brahma-console/${CHAT}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params(CHAT))
+    expect(res.status).toBe(400)
+    expect(repos.chats.update).not.toHaveBeenCalled()
   })
 })
 
@@ -251,6 +286,18 @@ describe('POST ?action=save-output', () => {
     const res = await save({ folderPath: '../../elsewhere' })
     expect(res.status).toBe(400)
     expect(ensureDocument).not.toHaveBeenCalled()
+  })
+
+  it('answers 423, not the "file exists" 409, when the store is being converted (#424)', async () => {
+    // The card reads a 409 as "a file is already there" and offers to
+    // overwrite it; a store that cannot take the write is a different answer.
+    const { FileOpError } = jest.requireActual('@/lib/mount-index/file-op-error') as typeof import('@/lib/mount-index/file-op-error')
+    const refusal = 'Cannot write to the document store "House Style": it is being written back to a folder. Try again once the conversion has finished.'
+    jest.mocked(ensureDocument).mockRejectedValue(new FileOpError(refusal, 'CONFLICT'))
+    const res = await save({})
+    expect(res.status).toBe(423)
+    await expect(res.json()).resolves.toMatchObject({ error: refusal })
+    expect(writeDocument).not.toHaveBeenCalled()
   })
 })
 

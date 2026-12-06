@@ -16,11 +16,10 @@ import {
   DocMountFileLinkWithContent,
   DocMountFileSchema,
 } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
-import { LINK_FILE_COLUMNS, LINK_FILE_FROM, mapLinkFileRow, pathEquals } from './doc-mount-link-projection';
+import { LINK_FILE_COLUMNS, LINK_FILE_FROM, mapLinkFileRow, pathEquals, resolveLinkSources } from './doc-mount-link-projection';
 
 export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMountFile> {
   constructor() {
@@ -37,25 +36,6 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
     // migration deliberately keeps them rather than collapsing). Writers
     // check findBySha256 before creating so a matching row is reused.
     db.exec(`CREATE INDEX IF NOT EXISTS idx_doc_mount_files_sha256 ON doc_mount_files (sha256)`);
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<DocMountFile, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountFile> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<DocMountFile>): Promise<DocMountFile | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================
@@ -96,6 +76,39 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
   }
 
   /**
+   * A store's totals, counted in SQL: how many files (links) it holds, their
+   * summed size, and the sum of the links' recorded `chunkCount`. The same
+   * join as {@link findByMountPointId}, without building a row per file.
+   *
+   * The stats passes ask this after every write to a store. Hydrating every
+   * row to take `.length` of the result is what made a Search & Replace over
+   * a large database store run the parent out of memory: a burst of writes
+   * starts one pass after another, and each pass built every link row again.
+   *
+   * Null when the mount index cannot be read, so a caller writes no zeros
+   * over the stats it already has.
+   */
+  async countByMountPointId(
+    mountPointId: string
+  ): Promise<{ files: number; bytes: number; linkChunks: number } | null> {
+    return this.withRawDb(
+      null,
+      (db) => {
+        const row = db.prepare(
+          `SELECT COUNT(*) AS files,
+                  COALESCE(SUM(f.fileSizeBytes), 0) AS bytes,
+                  COALESCE(SUM(l.chunkCount), 0) AS linkChunks
+           ${LINK_FILE_FROM}
+           WHERE l.mountPointId = ?`
+        ).get(mountPointId) as { files: number; bytes: number; linkChunks: number };
+        return { files: row.files, bytes: row.bytes, linkChunks: row.linkChunks };
+      },
+      'Error counting files by mount point ID',
+      { mountPointId }
+    );
+  }
+
+  /**
    * Joined link + content row for a (mountPointId, relativePath) pair.
    */
   async findByMountPointAndPath(
@@ -128,5 +141,5 @@ function queryLinks(
   params: unknown[]
 ): DocMountFileLinkWithContent[] {
   const sql = `SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} ${whereClause}`;
-  return (db.prepare(sql).all(...params) as Array<Record<string, unknown>>).map(mapLinkFileRow);
+  return resolveLinkSources(db, (db.prepare(sql).all(...params) as Array<Record<string, unknown>>).map(mapLinkFileRow));
 }

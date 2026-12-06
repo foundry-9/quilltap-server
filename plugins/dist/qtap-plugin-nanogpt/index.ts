@@ -14,8 +14,9 @@
  *   Recraft, and 200+ others), with LoRA adapters on the families that take
  *   them and per-model options drawn from NanoGPT's own catalog
  * - Text embeddings via the OpenAI-compatible embeddings route
+ * - NanoGPT's own web search, when the profile has native web search on
  *
- * One NanoGPT API key covers all three capabilities.
+ * One NanoGPT API key covers every capability.
  */
 
 import { fetchNanoGPTModelCatalog } from './model-catalog';
@@ -100,7 +101,7 @@ const capabilities = {
   chat: true,
   imageGeneration: true,
   embeddings: true,
-  webSearch: false,
+  webSearch: true,
   toolUse: true,
 } as const;
 
@@ -156,6 +157,90 @@ const optionsSchema: ProviderOptionsSchema = {
             { value: 'medium', label: 'Medium' },
             { value: 'high', label: 'High' },
             { value: 'xhigh', label: 'XHigh' },
+            { value: 'max', label: 'Max' },
+          ],
+        },
+      ],
+    },
+    {
+      title: 'Sampling',
+      helpText:
+        'Finer dials than temperature for the open-weight models NanoGPT routes, most of which read them; the grander commercial houses politely ignore what they have no use for. Leave any of them blank and the model keeps its own counsel.',
+      fields: [
+        {
+          key: 'repetition_penalty',
+          label: 'Repetition Penalty',
+          type: 'number',
+          helpText:
+            'Discourages words already on the page. 1 is off; a little above 1 (say 1.05 to 1.15) curbs a model that has taken to repeating itself. Below 1 invites loops and misspellings.',
+        },
+        {
+          key: 'frequency_penalty',
+          label: 'Frequency Penalty',
+          type: 'number',
+          helpText: 'From -2 to 2; 0 is off. Penalises a word more each time it recurs.',
+        },
+        {
+          key: 'presence_penalty',
+          label: 'Presence Penalty',
+          type: 'number',
+          helpText: 'From -2 to 2; 0 is off. Penalises any word that has appeared at all, nudging the model toward fresh subjects.',
+        },
+        {
+          key: 'top_k',
+          label: 'Top K',
+          type: 'number',
+          helpText: 'Considers only the K likeliest next words at each step. Smaller is steadier; larger is more adventurous.',
+        },
+        {
+          key: 'min_p',
+          label: 'Min P',
+          type: 'number',
+          helpText:
+            'From 0 to 1. Discards any next word less likely than this fraction of the favourite — a tidy way to keep a warm temperature from wandering into nonsense.',
+        },
+        {
+          key: 'seed',
+          label: 'Seed',
+          type: 'number',
+          helpText:
+            'A whole number that asks for the same roll of the dice each time. Honoured where the route supports it, and never a guarantee: a different upstream house deals a different hand.',
+        },
+      ],
+    },
+    {
+      title: 'Web Search',
+      helpText:
+        'These apply when "Use provider native web search" is ticked above: NanoGPT then looks things up before the model answers, and bills each search on top of the tokens — a fraction of a cent for most engines, several cents for a deep one.',
+      fields: [
+        {
+          key: 'webSearchProvider',
+          label: 'Search Engine',
+          type: 'enum',
+          default: '',
+          helpText:
+            'NanoGPT\'s own choice is the model\'s native search where it has one (recent GPT models) and Linkup otherwise. Native asks for the model\'s own search outright, and fails on a model that has none.',
+          enumValues: [
+            { value: '', label: '(NanoGPT default)' },
+            { value: 'native', label: 'Native (the model\'s own)' },
+            { value: 'linkup', label: 'Linkup' },
+            { value: 'tavily', label: 'Tavily' },
+            { value: 'brave', label: 'Brave' },
+            { value: 'exa', label: 'Exa' },
+            { value: 'kagi', label: 'Kagi' },
+            { value: 'perplexity', label: 'Perplexity' },
+          ],
+        },
+        {
+          key: 'webSearchDepth',
+          label: 'Search Depth',
+          type: 'enum',
+          default: '',
+          helpText:
+            'Deep reads further and costs more — about ten times as much on Linkup. Only Linkup, Tavily and Brave have a deep search; the other engines take no notice.',
+          enumValues: [
+            { value: '', label: 'Standard' },
+            { value: 'deep', label: 'Deep' },
           ],
         },
       ],
@@ -235,7 +320,7 @@ export const plugin: TextProviderPlugin = {
    */
   thinkingTurnRule: {
     optionKey: 'reasoning_effort',
-    enabledValues: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+    enabledValues: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     disabledValues: ['none'],
   },
 
@@ -273,9 +358,9 @@ export const plugin: TextProviderPlugin = {
     }
   },
 
-  getModelCatalog: async (apiKey: string, _baseUrl?: string) => {
+  getModelCatalog: async (apiKey: string, baseUrl?: string) => {
     logger.debug('Fetching NanoGPT model catalog', { context: 'plugin.getModelCatalog' });
-    const catalog = await fetchNanoGPTModelCatalog(apiKey);
+    const catalog = await fetchNanoGPTModelCatalog(apiKey, baseUrl);
     logger.debug('NanoGPT model catalog ready', {
       context: 'plugin.getModelCatalog',
       count: catalog.length,
@@ -384,5 +469,8 @@ export const plugin: TextProviderPlugin = {
     return stripAllXMLToolMarkers(text);
   },
 };
+
+// Re-export the moderation provider for plugin system discovery
+export { moderationPlugin } from './moderation-provider';
 
 export default plugin;

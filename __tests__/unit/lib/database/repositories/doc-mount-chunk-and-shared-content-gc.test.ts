@@ -23,7 +23,10 @@ import { createHash, randomUUID } from 'crypto';
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
 import { logger } from '@/lib/logger';
-import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import {
+  DocMountFileLinksRepository,
+  removeMountLinksTx,
+} from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
@@ -124,7 +127,7 @@ describe('#189 — chunks leave with their document', () => {
     addChunk(live.id, MP_A);
     addChunk(randomUUID(), MP_A); // its link was deleted before the fix
 
-    const swept = reapOrphanedStoreChildren(db);
+    const swept = reapOrphanedStoreChildren(db, removeMountLinksTx);
 
     expect(swept.chunks).toBe(1);
     expect(count('doc_mount_chunks')).toBe(1);

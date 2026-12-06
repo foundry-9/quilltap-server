@@ -49,7 +49,13 @@ import { atlasKnowledgeOfBody } from '@/lib/atlas/vault-readers';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { estimateTokens } from '@/lib/tokens/token-counter';
 import { isHostScenarioPost } from '@/lib/services/host-notifications/scenario-kinds';
-import type { Provider } from '@/lib/schemas/types';
+import type { ChatParticipantBase, Provider } from '@/lib/schemas/types';
+import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardSubject } from '@/lib/characters/outward';
+
+/** A workspace person full enough to stand on a seat in the cast. */
+function isOutwardSubject(p: { id?: string; name: string }): p is OutwardSubject {
+  return typeof p.id === 'string' && p.id.length > 0;
+}
 
 /** The most named entries one turn describes. */
 export const ATLAS_LORE_MAX_NAMED = 8;
@@ -265,7 +271,7 @@ export function isFirstTurnUnderScenario(input: {
 }
 
 export interface BuildNamedAtlasLoreInput {
-  chat: { id: string; projectId?: string | null; scenarioText?: string | null };
+  chat: { id: string; projectId?: string | null; scenarioText?: string | null; participants?: ChatParticipantBase[] | null };
   characterId: string;
   respondingParticipantId?: string | null;
   /** The recent window, oldest first (`recentSpokenLines`). */
@@ -274,7 +280,7 @@ export interface BuildNamedAtlasLoreInput {
   loadEvents: () => Promise<ReadonlyArray<AtlasHistoryEvent>>;
   regenerationOfMessageIds?: readonly string[] | null;
   /** The workspace's characters (shared with the referent ledger). */
-  workspaceCharacters: Promise<ReadonlyArray<{ name: string; aliases?: readonly string[] | null }>>;
+  workspaceCharacters: Promise<ReadonlyArray<{ id?: string; name: string; aliases?: readonly string[] | null }>>;
   /** What the named entries may spend: the turn's knowledge budget. */
   budgetTokens: number;
   provider: Provider;
@@ -313,7 +319,21 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
       if (scenarioInScan) texts.push(chat.scenarioText);
     }
 
-    const matcher = buildAtlasMatcher(pool.entries, { excludeTerms: personTerms(people) });
+    // The room as the responding seat knows it: every seat's outward names are
+    // people's, whoever is behind them.
+    const cast = chat.participants?.length
+      ? await loadOutwardCast(
+          { id: chat.id, participants: chat.participants },
+          input.respondingParticipantId ? seatViewer(input.respondingParticipantId) : ROOM_VIEWER,
+          { characters: people.filter(isOutwardSubject), charactersOnly: true },
+        )
+      : null;
+    logger.debug('[AtlasLore] Person terms from the workspace and the cast', {
+      chatId: chat.id,
+      people: people.length,
+      seats: cast?.seated().length ?? 0,
+    });
+    const matcher = buildAtlasMatcher(pool.entries, { excludeTerms: personTerms(people, { cast }) });
     const named = findNamedEntries(texts, matcher);
     const packed = packNamedAtlasEntries(
       named.map((hit) => hit.entry),

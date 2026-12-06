@@ -54,6 +54,30 @@ describe('groupToolMessagesIntoAssistants', () => {
     expect(result[0].attachedToolMessages).toBeUndefined()
   })
 
+  it('keeps an auto-detected operator roll standalone, directly above the USER message that asked for it (#458)', () => {
+    // operator-post.service saves auto-detected rolls BEFORE the operator's
+    // USER row, so the roll sits right after the previous character's turn.
+    const assistant = msg({ role: 'ASSISTANT', content: 'Your move.', participantId: 'p1' })
+    const roll = msg({ role: 'TOOL', content: toolContent({ initiatedBy: 'auto-detect' }) })
+    const user = msg({ role: 'USER', content: 'I roll a d20' })
+
+    const result = groupToolMessagesIntoAssistants([assistant, roll, user])
+
+    expect(result.map(m => m.id)).toEqual([assistant.id, roll.id, user.id])
+    expect(result[0].attachedToolMessages).toBeUndefined()
+    expect(result[0]).toBe(assistant)
+  })
+
+  it('still nests rolls auto-detected in a character response (auto-detect-response)', () => {
+    const assistant = msg({ role: 'ASSISTANT', content: 'I roll a d6', participantId: 'p1' })
+    const roll = msg({ role: 'TOOL', content: toolContent({ initiatedBy: 'auto-detect-response' }) })
+
+    const result = groupToolMessagesIntoAssistants([assistant, roll])
+
+    expect(result.map(m => m.id)).toEqual([assistant.id])
+    expect(result[0].attachedToolMessages!.map(m => m.id)).toEqual([roll.id])
+  })
+
   it('keeps Prospero/system-authored tool runs standalone', () => {
     const assistant = msg({ role: 'ASSISTANT', content: 'hi', participantId: 'p1' })
     const sysTool = msg({ role: 'TOOL', content: toolContent(), systemSender: 'prospero' })
@@ -147,6 +171,18 @@ describe('resolveToolRowAttributionMessage', () => {
     const resolved = resolveToolRowAttributionMessage(userTool, 1, messages)
 
     // Resolved as a USER row (operator's face) — it does NOT borrow pB.
+    expect(resolved.role).toBe('USER')
+    expect(resolved.participantId).toBeNull()
+  })
+
+  it('heads an auto-detected operator roll with the operator, not the previous character (#458)', () => {
+    const other = msg({ role: 'ASSISTANT', content: 'char B just spoke', participantId: 'pB' })
+    const roll = msg({ role: 'TOOL', content: toolContent({ initiatedBy: 'auto-detect' }) })
+    const user = msg({ role: 'USER', content: 'roll a d20' })
+    const messages = [other, roll, user]
+
+    const resolved = resolveToolRowAttributionMessage(roll, 1, messages)
+
     expect(resolved.role).toBe('USER')
     expect(resolved.participantId).toBeNull()
   })

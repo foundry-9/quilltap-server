@@ -9,6 +9,14 @@
 
 import { buildCharacterAvatarPrompt } from '../avatar-prompt';
 import type { Character } from '@/lib/schemas/character.types';
+import { outwardOf } from '@/lib/characters/outward/outward-of'
+import { ROOM_VIEWER } from '@/lib/characters/outward/types'
+
+// The figure as a seat's room view draws it: the character as themself.
+const asFigure = (c: Character | Record<string, unknown>) => {
+  const character = c as Character
+  return { characterId: character.id, outward: outwardOf(character, ROOM_VIEWER) }
+}
 
 const repos = {} as never;
 
@@ -25,7 +33,7 @@ describe('buildCharacterAvatarPrompt — gender anchor', () => {
   it('renders "a single woman" for she/her pronouns', async () => {
     const { prompt } = await buildCharacterAvatarPrompt(
       repos,
-      char({ pronouns: { subject: 'she', object: 'her', possessive: 'her' } }),
+      asFigure(char({ pronouns: { subject: 'she', object: 'her', possessive: 'her' } })),
     );
     expect(prompt).toContain('Solo portrait of a single woman: Friday.');
     expect(prompt).not.toContain('single person');
@@ -34,7 +42,7 @@ describe('buildCharacterAvatarPrompt — gender anchor', () => {
   it('renders "a single man" for he/him pronouns', async () => {
     const { prompt } = await buildCharacterAvatarPrompt(
       repos,
-      char({ name: 'Charlie', pronouns: { subject: 'he', object: 'him', possessive: 'his' } }),
+      asFigure(char({ name: 'Charlie', pronouns: { subject: 'he', object: 'him', possessive: 'his' } })),
     );
     expect(prompt).toContain('Solo portrait of a single man: Charlie.');
   });
@@ -42,11 +50,11 @@ describe('buildCharacterAvatarPrompt — gender anchor', () => {
   it('falls back to "a single person" for they/neopronouns/unset', async () => {
     const they = await buildCharacterAvatarPrompt(
       repos,
-      char({ pronouns: { subject: 'they', object: 'them', possessive: 'their' } }),
+      asFigure(char({ pronouns: { subject: 'they', object: 'them', possessive: 'their' } })),
     );
     expect(they.prompt).toContain('Solo portrait of a single person: Friday.');
 
-    const unset = await buildCharacterAvatarPrompt(repos, char({ pronouns: null }));
+    const unset = await buildCharacterAvatarPrompt(repos, asFigure(char({ pronouns: null })));
     expect(unset.prompt).toContain('Solo portrait of a single person: Friday.');
   });
 });

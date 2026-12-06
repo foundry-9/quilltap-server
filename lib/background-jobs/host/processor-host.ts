@@ -11,7 +11,11 @@
  *   - route IPC messages between the dispatcher (claim loop, write applier)
  *     and the child
  *   - re-emit child log records through the parent's main-thread logger
- *   - send graceful shutdown on SIGTERM / SIGINT and clean up on exit
+ *   - drain the child when the process stops: it is one of the shutdown
+ *     drains the process lifecycle (`lib/process-lifecycle.ts`) waits for
+ *     before the databases close
+ *   - drain it the same way for a deliberate stop (the Tasks Queue's Stop
+ *     Queue), which is neither a crash nor a reason to respawn
  *
  * This module is HMR-safe: the live `ChildProcess` and the dispatcher state
  * are stashed on `globalThis`, mirroring the dev-only repository singleton
@@ -31,10 +35,20 @@ import {
   ParentToChildMessage,
   isChildToParentMessage,
 } from '../ipc-types';
-import { startDispatcher, stopDispatcher, dispatcherWake, getDispatcherSnapshot, handleChildJobResult } from './job-dispatcher';
+import {
+  startDispatcher,
+  stopDispatcher,
+  dispatcherWake,
+  getDispatcherSnapshot,
+  handleChildJobResult,
+  abandonInFlightJobs,
+  getInFlightJobIds,
+  settlePostCommitWork,
+} from './job-dispatcher';
 import { dispatchHostRpc } from './host-rpc-dispatcher';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
 import { applyChildAgentRun, resetChildAgentRuns } from '@/lib/agent-runs/registry';
+import { registerShutdownDrain } from '@/lib/process-lifecycle';
 
 const log = logger.child({ module: 'jobs:processor-host' });
 
@@ -56,8 +70,27 @@ interface HostState {
   shuttingDown: boolean;
   childCrashed: boolean;
   restartTimestamps: number[];
-  signalHandlersInstalled: boolean;
-  invalidationListeners: Set<(target: 'vectorStore' | 'mountPoint', key: string) => void>;
+  shutdownDrainRegistered: boolean;
+  /**
+   * Parent-side work a child message started and the databases must outlive:
+   * applying a finished job's writes, answering a host-RPC. The shutdown
+   * drain waits for it before the teardown closes the connections.
+   */
+  pendingParentWork: Set<Promise<unknown>>;
+  /**
+   * The processor was stopped on purpose (`stopProcessor`) and has not been
+   * started again: nothing respawns the child, and its exit is not a crash.
+   */
+  stopped?: boolean;
+  /** The child a deliberate stop is draining; its exit is expected. */
+  stoppedChild?: ChildProcess | null;
+  /** The deliberate stop in progress, if any. */
+  stopping?: Promise<void> | null;
+  /**
+   * The processor is held stopped for a lock (`suspendProcessor`): unlike a
+   * plain stop, no start reaches it until `resumeProcessor`.
+   */
+  suspended?: boolean;
 }
 
 declare global {
@@ -72,11 +105,26 @@ function getState(): HostState {
       shuttingDown: false,
       childCrashed: false,
       restartTimestamps: [],
-      signalHandlersInstalled: false,
-      invalidationListeners: new Set(),
+      shutdownDrainRegistered: false,
+      pendingParentWork: new Set(),
+      stopped: false,
+      stoppedChild: null,
+      stopping: null,
     };
   }
+  // A state object made by an earlier build of this module (dev hot reload)
+  // lacks the newer field.
+  globalThis.__quilltapJobHost.pendingParentWork ??= new Set();
   return globalThis.__quilltapJobHost;
+}
+
+/** Keep `work` in `pendingParentWork` until it settles. */
+function trackParentWork(work: Promise<unknown>): void {
+  const pending = getState().pendingParentWork;
+  pending.add(work);
+  work.finally(() => pending.delete(work)).catch(() => {
+    // The work's own handler logs its failure; this chain only untracks it.
+  });
 }
 
 // ============================================================================
@@ -182,9 +230,29 @@ function spawnChild(): ChildProcess {
     resetChildActivity();
     // Likewise the tool loops it was reporting: their logs end with it.
     resetChildAgentRuns();
-    const wasShuttingDown = state.shuttingDown;
-    state.child = null;
-    if (wasShuttingDown) return;
+    if (state.child === child) state.child = null;
+    if (state.shuttingDown) return;
+    if (state.stoppedChild === child) {
+      // A deliberate stop: `stopProcessor` drains and abandons; no respawn.
+      state.stoppedChild = null;
+      log.debug('Background-job child stopped on request; not respawning');
+      return;
+    }
+
+    // Not an orderly exit: the jobs it was running die with it. Stop claiming
+    // (a claim now could only fail against no child; the respawn restarts the
+    // dispatcher) and hand those jobs back once the IPC channel has closed, so
+    // a result the child sent just before it died is applied, not abandoned.
+    stopDispatcher();
+    const lostJobIds = getInFlightJobIds();
+    child.once('close', () => {
+      trackParentWork(
+        abandonInFlightJobs(
+          `Background-job child exited (code ${code ?? 'none'}, signal ${signal ?? 'none'}) before the job finished`,
+          lostJobIds,
+        ),
+      );
+    });
 
     if (code !== 0) {
       recordRestart();
@@ -196,7 +264,7 @@ function spawnChild(): ChildProcess {
         return;
       }
       setTimeout(() => {
-        if (!state.shuttingDown && !state.child) {
+        if (!state.shuttingDown && !state.stopped && !state.child) {
           if (!pepperAvailable()) {
             log.debug('Not respawning background-job child: encryption key not resolved yet');
             return;
@@ -211,7 +279,7 @@ function spawnChild(): ChildProcess {
     }
   });
 
-  installSignalHandlers();
+  registerChildShutdownDrain();
   return child;
 }
 
@@ -223,19 +291,17 @@ function handleChildMessage(raw: unknown): void {
   const msg = raw as ChildToParentMessage;
   switch (msg.type) {
     case 'job-result':
-      handleChildJobResult(msg).catch(err => {
-        log.error('Failed to apply child job result', {
-          jobId: msg.jobId,
-          error: getErrorMessage(err),
-        });
-      });
+      trackParentWork(
+        handleChildJobResult(msg).catch(err => {
+          log.error('Failed to apply child job result', {
+            jobId: msg.jobId,
+            error: getErrorMessage(err),
+          });
+        }),
+      );
       break;
     case 'log':
       replayLogRecord(msg.record);
-      break;
-    case 'status':
-      // Status is consumed by getProcessorStatus via dispatcher snapshot
-      // for now; reserved for future per-handler accounting.
       break;
     case 'shutdown-ack':
       log.info('Child acknowledged shutdown');
@@ -252,15 +318,17 @@ function handleChildMessage(raw: unknown): void {
       applyChildAgentRun(msg);
       break;
     case 'host-rpc':
-      dispatchHostRpc(msg)
-        .then(response => sendToChild(response))
-        .catch(err => {
-          log.error('host-rpc dispatch threw before reply', {
-            method: msg.method,
-            requestId: msg.requestId,
-            error: getErrorMessage(err),
-          });
-        });
+      trackParentWork(
+        dispatchHostRpc(msg)
+          .then(response => sendToChild(response))
+          .catch(err => {
+            log.error('host-rpc dispatch threw before reply', {
+              method: msg.method,
+              requestId: msg.requestId,
+              error: getErrorMessage(err),
+            });
+          }),
+      );
       break;
   }
 }
@@ -283,31 +351,122 @@ function replayLogRecord(record: { level: string; message: string; timestamp: st
 }
 
 // ============================================================================
-// Signal handlers (parent shutdown)
+// Shutdown drain (parent shutdown)
 // ============================================================================
 
-function installSignalHandlers(): void {
+/**
+ * How long the child may take to finish its in-flight jobs before it is
+ * killed. Under the process lifecycle's whole drain window
+ * (`SHUTDOWN_DRAIN_TIMEOUT_MS`, five seconds), so a job that finishes just in
+ * time still has its writes applied before the databases close.
+ */
+export const CHILD_DRAIN_TIMEOUT_MS = 4_000;
+
+/** Resolve true when `promise` settles within `ms`, false when time runs out first. */
+function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise<boolean>(resolve => {
+    const timer = setTimeout(() => resolve(false), ms);
+    promise.then(
+      () => { clearTimeout(timer); resolve(true); },
+      () => { clearTimeout(timer); resolve(true); },
+    );
+  });
+}
+
+/** How long a stop waits for a child it had to kill to close. */
+const CHILD_KILL_GRACE_MS = 1_000;
+
+/**
+ * How long the shutdown drain waits for a child it had to kill to close.
+ * Shorter than {@link CHILD_KILL_GRACE_MS}: it must fit, with the abandon of
+ * the child's jobs, in what is left of the lifecycle's drain window after
+ * {@link CHILD_DRAIN_TIMEOUT_MS}.
+ */
+const CHILD_SHUTDOWN_KILL_GRACE_MS = 400;
+
+/**
+ * Ask `child` to finish its in-flight jobs and wait for `closed` — 'close',
+ * not 'exit': it fires once the process has exited AND its IPC channel has
+ * closed, so every `job-result` the child sent has been read and its apply is
+ * in `pendingParentWork` by then. Kills it with SIGTERM after
+ * {@link CHILD_DRAIN_TIMEOUT_MS}. Resolves true when it finished in time.
+ */
+async function drainChild(child: ChildProcess, closed: Promise<void>, purpose: 'shutdown' | 'stop'): Promise<boolean> {
+  log.info('Asking the background-job child to finish its jobs', {
+    purpose,
+    inFlight: getDispatcherSnapshot().inFlight,
+    timeoutMs: CHILD_DRAIN_TIMEOUT_MS,
+  });
+  sendToChild({ type: 'shutdown' });
+  if (await settlesWithin(closed, CHILD_DRAIN_TIMEOUT_MS)) return true;
+  log.warn('Background-job child did not finish in time; killing it', {
+    purpose,
+    timeoutMs: CHILD_DRAIN_TIMEOUT_MS,
+  });
+  child.kill('SIGTERM');
+  return false;
+}
+
+/** A promise for `child`'s 'close' event. Make it before asking the child to go. */
+function childClosed(child: ChildProcess): Promise<void> {
+  return new Promise<void>(resolve => child.once('close', () => resolve()));
+}
+
+/**
+ * Wait for the parent-side work child messages started (applying results,
+ * answering host-RPCs) and the post-commit hooks that work started.
+ */
+async function settleParentWork(): Promise<void> {
+  const pending = getState().pendingParentWork;
+  while (pending.size > 0) {
+    log.debug('Waiting for the parent to finish applying job results', { pending: pending.size });
+    await Promise.allSettled([...pending]);
+  }
+  await settlePostCommitWork();
+}
+
+/**
+ * Stop the job child for process shutdown: stop claiming, ask the child to
+ * finish its in-flight jobs, wait for it to exit (killing it after
+ * {@link CHILD_DRAIN_TIMEOUT_MS}), then wait for the parent to finish
+ * applying what the child sent back and for the post-commit hooks those
+ * applies started. Resolves only once nothing here will touch a database
+ * again, which is what lets the teardown close them.
+ */
+export async function drainJobChildForShutdown(): Promise<void> {
   const state = getState();
-  if (state.signalHandlersInstalled) return;
-  state.signalHandlersInstalled = true;
+  state.shuttingDown = true;
+  stopDispatcher();
 
-  const onExit = () => {
-    state.shuttingDown = true;
-    sendToChild({ type: 'shutdown' });
-    stopDispatcher();
-    if (state.child && !state.child.killed) {
-      // Give the child a moment to drain in-flight jobs, then kill.
-      setTimeout(() => {
-        if (state.child && !state.child.killed) {
-          state.child.kill('SIGTERM');
-        }
-      }, 5_000).unref();
+  const child = state.child;
+  if (child && !child.killed) {
+    const closed = childClosed(child);
+    const finished = await drainChild(child, closed, 'shutdown');
+    // A child killed for outliving the drain has a short moment to close, so
+    // a result it sent just before the kill is read and applied rather than
+    // abandoned. The wait is short: the whole drain window is
+    // SHUTDOWN_DRAIN_TIMEOUT_MS and the abandon below still needs the
+    // databases open.
+    if (!finished && !(await settlesWithin(closed, CHILD_SHUTDOWN_KILL_GRACE_MS))) {
+      log.warn('Background-job child had not closed after SIGTERM; abandoning its jobs anyway', { pid: child.pid });
     }
-  };
+  } else {
+    log.debug('No background-job child to drain');
+  }
 
-  process.once('SIGTERM', onExit);
-  process.once('SIGINT', onExit);
-  process.once('beforeExit', onExit);
+  // Hand back whatever the child did not finish, as a stop and a crash do.
+  // Left PROCESSING, the next start's orphan reset would mark it DEAD and it
+  // would never be retried (#436).
+  await abandonInFlightJobs('Quilltap shut down before the job finished');
+  await settleParentWork();
+  log.debug('Background-job child drained for shutdown');
+}
+
+function registerChildShutdownDrain(): void {
+  const state = getState();
+  if (state.shutdownDrainRegistered) return;
+  state.shutdownDrainRegistered = true;
+  registerShutdownDrain('background-job child', drainJobChildForShutdown);
 }
 
 // ============================================================================
@@ -329,6 +488,23 @@ export function ensureProcessorRunning(): void {
   // re-enters the crash loop because the give-up path only suppresses the
   // setTimeout respawn — not the lazy spawn from this entrypoint.
   if (state.childCrashed) return;
+  // Held for a lock: a start now would fork a child that opens the databases
+  // the lock is closing. `resumeProcessor` starts it.
+  if (state.suspended) {
+    log.debug('Not starting the processor: it is suspended until the instance is unlocked');
+    return;
+  }
+  // A stop still draining: start again once it has finished.
+  if (state.stopping) {
+    log.debug('Processor start requested while a stop is draining; starting once it finishes');
+    const startAgain = () => ensureProcessorRunning();
+    void state.stopping.then(startAgain, startAgain);
+    return;
+  }
+  if (state.stopped) {
+    log.debug('Starting the processor again after a deliberate stop');
+    state.stopped = false;
+  }
   if (!state.child) {
     if (!pepperAvailable()) {
       log.debug('Deferring background-job child until the encryption key is resolved');
@@ -340,20 +516,95 @@ export function ensureProcessorRunning(): void {
   dispatcherWake();
 }
 
-export function stopProcessor(): void {
+/**
+ * Stop the processor on request (the Tasks Queue's Stop Queue): stop
+ * claiming, let the child finish its in-flight jobs the way the shutdown drain
+ * does, and hand back through the ordinary failure path whatever it did not
+ * finish. The stop lasts until the processor is started again
+ * (`ensureProcessorRunning`); its exit neither respawns the child nor counts
+ * against the crash budget. Resolves once the child is gone.
+ */
+export function stopProcessor(): Promise<void> {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') return Promise.resolve();
+
+  const state = getState();
+  if (state.stopping) return state.stopping;
+  state.stopped = true;
+  stopDispatcher();
+
+  const child = state.child;
+  if (!child || child.killed) {
+    log.debug('Processor stopped; no background-job child was running');
+    return Promise.resolve();
+  }
+
+  state.stoppedChild = child;
+  const closed = childClosed(child);
+  const stopping = (async () => {
+    let gone = await drainChild(child, closed, 'stop');
+    if (!gone) gone = await settlesWithin(closed, CHILD_KILL_GRACE_MS);
+    if (!gone) {
+      // SIGTERM is the child's to answer and SIGKILL is not. A stop that left
+      // the child alive would leave its database handles open behind a caller
+      // that was told the child had gone.
+      log.warn('Background-job child outlived SIGTERM; killing it outright', { pid: child.pid });
+      child.kill('SIGKILL');
+      gone = await settlesWithin(closed, CHILD_KILL_GRACE_MS);
+    }
+    if (!gone) {
+      log.error('Background-job child is still running after SIGKILL', { pid: child.pid });
+    }
+    await abandonInFlightJobs('The Tasks Queue was stopped before the job finished');
+    log.info('Processor stopped on request', { childGone: gone });
+  })().finally(() => {
+    state.stopping = null;
+  });
+  state.stopping = stopping;
+  trackParentWork(stopping);
+  return stopping;
+}
+
+/**
+ * Stop the processor because the instance is being locked, and hold it
+ * stopped. The job child has its own keyed handles on all three databases and
+ * a copy of the key in its environment, so a lock that left it running would
+ * lock only this process.
+ *
+ * Call it BEFORE the databases are suspended: it stops the child the way
+ * `stopProcessor` does, then waits for this process to finish applying what
+ * the child's jobs wrote and for the post-commit hooks those applies started,
+ * all of which need the databases open. Resolves once nothing here will touch
+ * a database again.
+ *
+ * Unlike a plain stop, no start gets through until {@link resumeProcessor}.
+ * An enqueue or a poll that wakes the processor in the moment between the
+ * child's exit and the key leaving memory would otherwise fork a new child
+ * with the key.
+ */
+export async function suspendProcessor(): Promise<void> {
   if (process.env.QUILLTAP_JOB_CHILD === '1') return;
 
   const state = getState();
-  state.shuttingDown = true;
-  sendToChild({ type: 'shutdown' });
-  stopDispatcher();
-  if (state.child && !state.child.killed) {
-    state.child.kill('SIGTERM');
-  }
-  state.child = null;
-  // Reset the shuttingDown flag so subsequent ensureProcessorRunning calls
-  // can spawn fresh — operators may stop and restart.
-  state.shuttingDown = false;
+  state.suspended = true;
+  log.info('Suspending the background-job processor for a lock');
+  await stopProcessor();
+  await settleParentWork();
+  log.info('Background-job processor suspended', { childGone: !state.child });
+}
+
+/**
+ * End a {@link suspendProcessor} and start the processor again. A no-op when
+ * the processor was never suspended (a start that began locked: start-up
+ * itself starts the processor once the key arrives).
+ */
+export function resumeProcessor(): void {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
+
+  const state = getState();
+  if (!state.suspended) return;
+  state.suspended = false;
+  log.info('Resuming the background-job processor after an unlock');
+  ensureProcessorRunning();
 }
 
 export function isProcessorRunning(): boolean {

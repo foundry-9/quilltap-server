@@ -1,7 +1,14 @@
 /**
  * @fileoverview Tool definition for opening a document in the split-panel Document Mode editor.
- * This is a UI tool — it opens a document alongside the chat for collaborative editing.
- * Scriptorium Phase 3.5.
+ * This is a UI tool — it puts a document up beside the chat where everyone in
+ * it, the operator included, can see and edit it. Scriptorium Phase 3.5.
+ *
+ * Three calls: an existing file by `path` / `uri` (a read); a new document at
+ * a path the caller names, with `create: true` (a write, guarded as
+ * `doc_write_file` is); a blank document the system names and places, with no
+ * path at all (a write). `create` is an explicit flag, never inferred from a
+ * missing file: the call's effect must be known from its input alone, and a
+ * mistyped path must not quietly make an empty document.
  */
 
 import { computedToolEffect, type ToolEffectSpec } from './effect-types';
@@ -19,20 +26,24 @@ export const docOpenDocumentToolInputSchema = z.object({
     .optional(),
   path: z
     .string()
-    .describe('Relative path to the file to open. Omit to create a new blank document.')
+    .describe('Relative path to the file to open, or (with `create: true`) the path a new document should have. Omit both `path` and `uri` for a new blank document that is named and placed for you.')
+    .optional(),
+  create: z
+    .boolean()
+    .describe('Set true to start a new, empty document at `path` when no file is there yet. A file already at that path is opened as it is. Leave it out to open an existing file.')
     .optional(),
   title: z
     .string()
-    .describe('Display title for new blank documents. Ignored if path is provided.')
+    .describe('Display title for the pane. Defaults to the file name, or "Untitled document" for a new blank one.')
     .optional(),
   scope: z
     .enum(['document_store', 'project', 'general'])
-    .default('project')
-    .describe('The file source scope. Only used when path is provided.')
+    .default('document_store')
+    .describe('The file source scope, as for doc_read_file. "document_store" opens from the store named by mount_point, "project" from the project\'s files, "general" from the Quilltap General store. Only used when path is provided.')
     .optional(),
   mount_point: z
     .string()
-    .describe('Mount point name. Required when scope is "document_store". The reserved value "self" addresses your own character vault.')
+    .describe('Mount point name. Required when scope is "document_store", the default. The reserved value "self" addresses your own character vault.')
     .optional(),
   mode: z
     .enum(['split', 'focus'])
@@ -51,7 +62,7 @@ export const docOpenDocumentToolDefinition = {
   function: {
     name: 'doc_open_document',
     description:
-      'Open a document in the split-panel Document Mode editor alongside the chat. Creates a new blank document if no path is provided, or opens an existing file. The user will see the document in an editor pane next to the chat.',
+      'Put a document up beside the conversation, where everyone in the chat, the user included, can see it and edit it. Use it when you want to show someone a document or work on it together; doc_read_file only reads a document to you, and nobody else sees it. Give `path` (or `uri`) to open an existing file. To start a new document, either pass `create: true` with the path it should have, or give no path at all for a blank one that is named and placed for you.',
     parameters: zodToOpenAISchema(docOpenDocumentToolInputSchema),
   },
 };
@@ -100,14 +111,14 @@ export function docOpenDocumentTargetPath(input: Pick<DocOpenDocumentInput, 'uri
 
 /**
  * What this tool does to the world: opening an existing file — a call that
- * names a non-empty path — is a read; anything else may create a new blank
- * document, which is a write.
+ * names a non-empty path and does not ask to `create` — is a read; anything
+ * else may make a new document, which is a write.
  */
 export const docOpenDocumentToolEffect: ToolEffectSpec = computedToolEffect({
   schema: docOpenDocumentToolInputSchema,
-  resolve: (input) => (docOpenDocumentTargetPath(input) !== null ? 'read' : 'write'),
+  resolve: (input) => (docOpenDocumentTargetPath(input) !== null && input.create !== true ? 'read' : 'write'),
   maxEffect: 'write',
   notes: {
-    read: 'This turn allows only opening an existing file (pass `path` or `uri`); creating a blank document will be refused.',
+    read: 'This turn allows only opening an existing file (pass `path` or `uri`, without `create`); making a new document will be refused.',
   },
 });

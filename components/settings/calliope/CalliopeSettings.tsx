@@ -57,8 +57,8 @@ function CalliopeEngineSetting() {
       <p className="qt-text-small qt-text-muted">
         The muse attends the theme editor on whichever engine is named here, unless a conversation
         has been switched to another in her panel. She reads and proposes through her own tools, so
-        choose a profile that permits tool use; should it be dismissed from service, she falls back
-        on your default.
+        only profiles that permit tool use are offered; should hers be dismissed from service, or
+        forbidden its tools, she falls back on your default.
       </p>
       <ProfileSelect
         id="calliope-engine"

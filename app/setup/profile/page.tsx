@@ -1,40 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-
-interface Archetype {
-  id: string;
-  label: string;
-  description: string;
-  personality: string;
-}
-
-const ARCHETYPES: Archetype[] = [
-  {
-    id: 'proprietor',
-    label: 'The Proprietor',
-    description: 'The owner and operator of this workspace, focused on getting things done efficiently.',
-    personality: 'Direct, professional, and detail-oriented. Prefers clear communication and practical solutions.',
-  },
-  {
-    id: 'resident',
-    label: 'The Resident',
-    description: 'A regular presence in this space, here to connect and converse with the characters who live here.',
-    personality: 'Curious, engaged, and sociable. Enjoys getting to know people and building relationships.',
-  },
-  {
-    id: 'author',
-    label: 'The Author',
-    description: 'A creative mind who shapes worlds and breathes life into characters.',
-    personality: 'Imaginative, thoughtful, and expressive. Approaches characters with a storyteller\'s eye.',
-  },
-];
+import { ARCHETYPES, DEFAULT_ARCHETYPE_ID, createUserProfile } from '@/components/setup-wizard/user-profile';
 
 export default function ProfileSetupPage() {
-  const router = useRouter();
   const [name, setName] = useState('');
-  const [selectedArchetype, setSelectedArchetype] = useState<string>('resident');
+  const [selectedArchetype, setSelectedArchetype] = useState<string>(DEFAULT_ARCHETYPE_ID);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -54,61 +25,15 @@ export default function ProfileSetupPage() {
     setLoading(true);
 
     try {
-      // Create the user-controlled character
-      const createRes = await fetch('/api/v1/characters', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          description: archetype.description,
-          personality: archetype.personality,
-          controlledBy: 'user',
-        }),
-      });
-
-      if (!createRes.ok) {
-        const data = await createRes.json();
-        setError(data.error || 'Failed to create your profile.');
-        return;
-      }
-
-      const { character } = await createRes.json();
-      const userCharacterId = character.id;
-
-      // The account's display name is what the home page greets; without this
-      // a brand-new instance says "Welcome back, Local User". Non-critical:
-      // the character above is what matters, and the name can be fixed later.
-      await fetch('/api/v1/user/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim() }),
-      }).catch(() => undefined);
-
-      // Set this user character as the default partner for all existing LLM-controlled characters
-      const charsRes = await fetch('/api/v1/characters?controlledBy=llm');
-      if (charsRes.ok) {
-        const charsData = await charsRes.json();
-        const llmCharacters = charsData.characters || [];
-
-        // Fire these in parallel — failures are non-critical
-        await Promise.allSettled(
-          llmCharacters.map((c: { id: string }) =>
-            fetch(`/api/v1/characters/${c.id}?action=set-default-partner`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ partnerId: userCharacterId }),
-            })
-          )
-        );
-      }
+      await createUserProfile(name.trim(), archetype);
 
       // Continue to provider setup wizard. Full page load, not router.push:
       // the character records just created must be visible to a freshly
       // initialized session provider rather than a stale client cache.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full page load wanted so a fresh session provider sees the characters just created, not a stale client cache
       window.location.href = '/setup/providers';
-    } catch {
-      setError('Something went wrong. Please try again.');
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Something went wrong. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -123,6 +48,14 @@ export default function ProfileSetupPage() {
             Tell us a bit about yourself so your characters know who they&apos;re talking to.
           </p>
         </div>
+
+        <p className="qt-alert qt-alert-info text-sm">
+          Train to catch?{' '}
+          <a href="/setup/quick" className="underline font-medium">
+            Take the Express Route
+          </a>
+          : a name, a key and a model on a single page, and the house sees to the rest.
+        </p>
 
         {/* Name input */}
         <div>

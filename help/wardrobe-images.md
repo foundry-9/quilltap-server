@@ -60,7 +60,7 @@ With the checkbox **off**, nothing is drawn. A character that asks is told that 
 
 ## How characters see the pictures
 
-`wardrobe_list` and `wardrobe_read` show an **image file id** next to any item that has a picture. A character can give that id to `describe_image` to learn what the picture shows. This is usually immediate, because the prompt that drew it is on file. A character can also give the id to `keep_image` to file it in their own album, from which `attach_image` can show it to the room.
+`wardrobe_list` and `wardrobe_read` show an **image file id** next to any item that has a picture. A character can give that id to `describe_image` to learn what the picture shows. This is usually immediate, because the prompt that drew it is on file. A character can also give the id to `keep_image` to file it in their own album, from which `show_image` can show it to the room.
 
 ## If something goes wrong
 

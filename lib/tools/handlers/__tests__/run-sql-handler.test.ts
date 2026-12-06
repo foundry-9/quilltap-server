@@ -100,6 +100,13 @@ beforeEach(() => {
   mainDb.exec(`
     CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);
     CREATE TABLE memories (id TEXT, importance REAL, embedding BLOB);
+    CREATE TABLE api_keys (id TEXT PRIMARY KEY, provider TEXT, key_value TEXT NOT NULL);
+    CREATE INDEX idx_api_keys_provider ON api_keys (provider);
+    CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, passwordHash TEXT);
+    CREATE TABLE plugin_configs (id TEXT PRIMARY KEY, pluginName TEXT, config TEXT);
+    INSERT INTO api_keys VALUES ('k1', 'OPENAI', 'sk-test-value');
+    INSERT INTO users VALUES ('u1', 'operator', 'hash');
+    INSERT INTO plugin_configs VALUES ('p1', 'qtap-plugin-mcp', '{"servers":[]}');
   `);
   const insertNote = mainDb.prepare('INSERT INTO notes (body) VALUES (?)');
   for (let i = 0; i < 5; i++) insertNote.run(`note-${i}`);
@@ -203,6 +210,43 @@ describe('executeRunSqlTool — read-only guard', () => {
   it('documents the guard basis: a real prepared write reports readonly === false', () => {
     expect(mainDb.prepare("INSERT INTO notes (body) VALUES ('z')").readonly).toBe(false);
     expect(mainDb.prepare('SELECT * FROM notes').readonly).toBe(true);
+  });
+});
+
+describe('executeRunSqlTool — withheld tables', () => {
+  const reads: Array<[string, string]> = [
+    ['a plain read', 'SELECT key_value FROM api_keys'],
+    ['an upper-case, quoted, schema-qualified name', 'SELECT * FROM main."API_KEYS"'],
+    ['a bracketed name', 'SELECT * FROM [api_keys]'],
+    ['a string-literal table name', "SELECT * FROM 'api_keys'"],
+    ['a subquery', 'SELECT (SELECT key_value FROM api_keys LIMIT 1) AS v'],
+    ['a CTE', 'WITH k AS (SELECT * FROM api_keys) SELECT * FROM k'],
+    ['a join', 'SELECT n.body, a.key_value FROM notes n JOIN api_keys a'],
+    ['an index-only read', "SELECT provider FROM api_keys WHERE provider = 'OPENAI'"],
+    ['a count', 'SELECT COUNT(*) FROM api_keys'],
+    ['the users table', 'SELECT passwordHash FROM users'],
+    ['the plugin_configs table', 'SELECT config FROM plugin_configs'],
+  ];
+  for (const [label, sql] of reads) {
+    it(`refuses ${label}`, async () => {
+      const result = await executeRunSqlTool({ sql }, CTX);
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error).toMatch(/does not expose/);
+    });
+  }
+
+  it('still reads the other tables, and the schema of a withheld one', async () => {
+    expect((await executeRunSqlTool({ sql: 'SELECT body FROM notes' }, CTX)).success).toBe(true);
+    const columns = await executeRunSqlTool({ sql: "SELECT name FROM pragma_table_info('api_keys')" }, CTX);
+    expect(columns.success).toBe(true);
+    const master = await executeRunSqlTool({ sql: "SELECT name FROM sqlite_master WHERE type = 'table'" }, CTX);
+    expect(master.success).toBe(true);
+  });
+
+  it('leaves the other databases alone', async () => {
+    llmLogsDb.exec("CREATE TABLE api_keys (id TEXT); INSERT INTO api_keys VALUES ('x')");
+    const result = await executeRunSqlTool({ sql: 'SELECT id FROM api_keys', database: 'llm-logs' }, CTX);
+    expect(result.success).toBe(true);
   });
 });
 

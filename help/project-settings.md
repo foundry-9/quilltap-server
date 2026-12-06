@@ -78,7 +78,11 @@ A roleplay template sets the formatting rules for a chat, such as how actions an
 
 ### Inline Brahma Engine
 
-Typing `@Brahma:` or `@Brahma?` in a chat asks the Brahma Console, a plain model chat with no character, for a one-off answer. **Inline Brahma Engine** picks the connection profile (a saved model and provider choice) that answers. The order is the project's engine, then the global engine (open **Settings**, go to the **Games & Tools** group and find the **Brahma Console** card), then your default connection profile. A deleted profile is skipped. See Brahma Console.
+Typing `@Brahma:` or `@Brahma?` in a chat asks the Brahma Console, a plain model chat with no character, for a one-off answer. **Inline Brahma Engine** picks the connection profile (a saved model and provider choice) that answers. The order is the project's engine, then the global engine (open **Settings**, go to the **Games & Tools** group and find the **Brahma Console** card), then your default connection profile. A deleted profile is skipped, and so is one with **Allow tool use** unticked, because Brahma does not work without tools. See Brahma Console.
+
+### Web Search Provider
+
+When a character uses the **Search Web** tool, a search provider plugin such as Serper or Brave runs the search. **Web Search Provider** picks which one the project's chats use. The list shows only providers that have an active API key, or need none. The order is the chat's own choice, then the project's, then the global choice (open **Settings**, go to the **Games & Tools** group and find the **Web Search Provider** card), then any other provider that can run. If the chosen provider has no key or its search fails, the next one is tried. A connection profile's native web search does not use this setting. See [Web Search Provider](web-search-provider.md).
 
 ### Default Tool Settings
 
@@ -122,7 +126,7 @@ These defaults are copied into a chat when it is created. Existing chats keep wh
 
 ### The Inline Brahma Engine dropdown is empty
 
-The list is made of your connection profiles. Create one first. See Connection Profiles.
+The list is made of your connection profiles that have **Allow tool use** ticked. Create one, or tick the box on one you have. See Connection Profiles.
 
 ## In-Chat Navigation
 
@@ -141,4 +145,5 @@ Characters with help tools enabled can navigate directly to this page:
 - [Agent Mode](agent-mode.md) — Letting a model use tools several times per turn
 - [Answer Confirmation](answer-confirmation.md) — Checking looked-up answers
 - [Brahma Console](brahma-console.md) — The character-less model chat
+- [Web Search Provider](web-search-provider.md) — Which search plugin the Search Web tool uses
 - [Groups](groups.md) — Standing instructions for groups of characters

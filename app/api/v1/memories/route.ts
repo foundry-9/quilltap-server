@@ -49,7 +49,7 @@ import {
   type MaintenanceReport,
 } from '@/lib/memory/maintenance';
 import { runAnchorGateProbe } from '@/lib/memory/anchor-gate-probe';
-import { filterImportance, TOOL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
+import { TOOL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { MemoryCandidateSchema, MEMORY_ENTITY_CAP } from '@/lib/memory/candidate';
 import {
   MemoryMaintenanceCapSchema,
@@ -329,90 +329,26 @@ async function listMemoriesByCharacter(
   const sortBy = sortByParsed.data;
   const sortOrder = sortOrderParsed.data;
 
-  // Pagination params (default: no limit = return all for backward compat)
+  // Pagination params. Without `limit` every matching row comes back; the
+  // filter and sort are the repository's either way.
   const limitParam = searchParams.get('limit');
   const offsetParam = searchParams.get('offset');
 
   const minImportance = minImportanceParam ? parseFloat(minImportanceParam) : undefined;
 
-  // If pagination params provided, use paginated query
-  if (limitParam) {
-    const limit = Math.max(1, Math.min(200, parseInt(limitParam, 10) || 50));
-    const offset = Math.max(0, parseInt(offsetParam || '0', 10) || 0);
+  const limit = limitParam ? Math.max(1, Math.min(200, parseInt(limitParam, 10) || 50)) : undefined;
+  const offset = limit === undefined ? 0 : Math.max(0, parseInt(offsetParam || '0', 10) || 0);
 
-    const { memories, totalCount } = await repos.memories.findByCharacterIdPaginated(characterId, {
-      limit,
-      offset,
-      sortBy,
-      sortOrder,
-      search,
-      source: source && (source === 'AUTO' || source === 'MANUAL' || source === 'CONSOLIDATED') ? source : undefined,
-      minImportance: minImportance !== undefined && !isNaN(minImportance) ? minImportance : undefined,
-      tier,
-      keystone: keystoneOnly || undefined,
-    });
-
-    // Enrich with tag names
-    const allTags = await repos.tags.findAll();
-    const tagMap = new Map(allTags.map((t: any) => [t.id, t]));
-
-    const memoriesWithTags = memories.map((memory: any) => ({
-      ...memory,
-      tagDetails: memory.tags.map((tagId: string) => tagMap.get(tagId)).filter(Boolean),
-    }));
-
-    return NextResponse.json({
-      memories: memoriesWithTags,
-      count: memoriesWithTags.length,
-      totalCount,
-    });
-  }
-
-  // Legacy unpaginated path (for other callers)
-  let memories = await repos.memories.findByCharacterId(characterId);
-
-  // Apply filters
-  if (search) {
-    const searchLower = search.toLowerCase();
-    memories = memories.filter((memory: any) =>
-      memory.content.toLowerCase().includes(searchLower) ||
-      memory.summary.toLowerCase().includes(searchLower) ||
-      memory.keywords.some((k: string) => k.toLowerCase().includes(searchLower))
-    );
-  }
-
-  if (minImportance !== undefined && !isNaN(minImportance)) {
-    memories = memories.filter((m: any) => filterImportance(m) >= minImportance);
-  }
-
-  if (source && (source === 'AUTO' || source === 'MANUAL' || source === 'CONSOLIDATED')) {
-    memories = memories.filter((m: any) => m.source === source);
-  }
-
-  if (tier) {
-    memories = memories.filter((m: any) => (m.tier ?? 'hot') === tier);
-  }
-
-  if (keystoneOnly) {
-    memories = memories.filter((m: any) => m.keystone === true);
-  }
-
-  // Sort
-  memories.sort((a: any, b: any) => {
-    let comparison = 0;
-    switch (sortBy) {
-      case 'importance':
-        comparison = a.importance - b.importance;
-        break;
-      case 'updatedAt':
-        comparison = new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
-        break;
-      case 'createdAt':
-      default:
-        comparison = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        break;
-    }
-    return sortOrder === 'desc' ? -comparison : comparison;
+  const { memories, totalCount } = await repos.memories.findByCharacterIdPaginated(characterId, {
+    limit,
+    offset,
+    sortBy,
+    sortOrder,
+    search,
+    source: source && (source === 'AUTO' || source === 'MANUAL' || source === 'CONSOLIDATED') ? source : undefined,
+    minImportance: minImportance !== undefined && !isNaN(minImportance) ? minImportance : undefined,
+    tier,
+    keystone: keystoneOnly || undefined,
   });
 
   // Enrich with tag names
@@ -427,7 +363,7 @@ async function listMemoriesByCharacter(
   return NextResponse.json({
     memories: memoriesWithTags,
     count: memoriesWithTags.length,
-    totalCount: memoriesWithTags.length,
+    totalCount,
   });
 }
 
@@ -1108,17 +1044,16 @@ async function handleBackfillProgress(
   // Count memories still missing embeddings (across this user's characters)
   const remaining = await repos.memories.countWithoutEmbedding();
 
-  // Count in-flight EMBEDDING_GENERATE jobs for this user
-  const [pending, processing] = await Promise.all([
-    repos.backgroundJobs.findByUserId(user.id, 'PENDING'),
-    repos.backgroundJobs.findByUserId(user.id, 'PROCESSING'),
-  ]);
-  const isEmbeddingMemory = (job: { type: string; payload: unknown }) => {
-    if (job.type !== 'EMBEDDING_GENERATE') return false;
-    const payload = job.payload as { entityType?: string } | undefined;
-    return payload?.entityType === 'MEMORY';
-  };
-  const inFlight = pending.filter(isEmbeddingMemory).length + processing.filter(isEmbeddingMemory).length;
+  // Count in-flight memory EMBEDDING_GENERATE jobs for this user: a count,
+  // not a read, so a batch of any size is counted whole.
+  const counts = await repos.backgroundJobs.countByTypes(
+    user.id,
+    ['EMBEDDING_GENERATE'],
+    ['PENDING', 'PROCESSING'],
+    { payloadField: 'entityType', payloadValue: 'MEMORY' },
+  );
+  const inFlight = counts.EMBEDDING_GENERATE ?? 0;
+  logger.debug('[Memories API] Backfill progress', { userId: user.id, remaining, inFlight });
 
   return NextResponse.json({
     success: true,
@@ -1414,20 +1349,20 @@ async function handleRegenerateAllStatus(
   _req: NextRequest,
   { user, repos }: { user: { id: string }; repos: any },
 ) {
-  const [pending, processing] = await Promise.all([
-    repos.backgroundJobs.findByUserId(user.id, 'PENDING'),
-    repos.backgroundJobs.findByUserId(user.id, 'PROCESSING'),
-  ]);
-  const all = [...pending, ...processing];
-  const inFlightFanOut = all.filter(
-    (j: { type: string }) => j.type === 'MEMORY_REGENERATE_ALL',
-  ).length;
-  const inFlightWipes = all.filter(
-    (j: { type: string }) => j.type === 'MEMORY_REGENERATE_CHAT',
-  ).length;
-  const inFlightExtractions = all.filter(
-    (j: { type: string }) => j.type === 'MEMORY_EXTRACTION',
-  ).length;
+  const counts = await repos.backgroundJobs.countByTypes(
+    user.id,
+    ['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'],
+    ['PENDING', 'PROCESSING'],
+  );
+  const inFlightFanOut = counts.MEMORY_REGENERATE_ALL ?? 0;
+  const inFlightWipes = counts.MEMORY_REGENERATE_CHAT ?? 0;
+  const inFlightExtractions = counts.MEMORY_EXTRACTION ?? 0;
+  logger.debug('[Memories API] Regenerate-all status', {
+    userId: user.id,
+    inFlightFanOut,
+    inFlightWipes,
+    inFlightExtractions,
+  });
   return NextResponse.json({
     success: true,
     inFlightFanOut,

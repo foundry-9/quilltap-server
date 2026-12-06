@@ -26,6 +26,7 @@
 import { createLLMProvider } from '@/lib/llm'
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils'
 import { profileCanReceiveAttachment, providerCanTransportImages } from '@/lib/llm/image-transport'
+import { requiresApiKey } from '@/lib/plugins/provider-validation'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { shrinkImageForLlmTransport } from '@/lib/files/llm-image-budget'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
@@ -331,7 +332,7 @@ export async function sendVisionRequest(input: VisionRequestInput): Promise<Visi
     const apiKey = await input.repos.connections.findApiKeyByIdAndUserId(profile.apiKeyId, userId)
     if (apiKey) apiKeyValue = apiKey.key_value
   }
-  if (input.requireApiKey && !apiKeyValue && profile.provider !== 'OLLAMA') {
+  if (input.requireApiKey && !apiKeyValue && requiresApiKey(profile.provider)) {
     return { ok: false, refusal: 'missing-api-key', detail: `API key not found for provider ${profile.provider}` }
   }
 

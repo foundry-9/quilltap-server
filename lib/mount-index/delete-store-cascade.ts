@@ -41,6 +41,36 @@ export interface StoreCascadeDeleteCounts {
   mountPoint: number;
 }
 
+/**
+ * {@link deleteStoreCascade} was asked to refuse a store that a conversion or
+ * a scan holds, and one does. Thrown inside the transaction, so nothing was
+ * removed.
+ */
+export class StoreBusyError extends Error {
+  constructor(
+    public readonly mountPointId: string,
+    public readonly busyWith: 'conversion' | 'scan',
+  ) {
+    super(
+      busyWith === 'conversion'
+        ? 'A conversion is in progress for this mount point; delete it once that has finished'
+        : 'This mount point is being scanned; delete it once the scan has finished',
+    );
+    this.name = 'StoreBusyError';
+  }
+}
+
+export interface DeleteStoreCascadeOptions {
+  /**
+   * Refuse ({@link StoreBusyError}) when a conversion or a scan holds the
+   * store, checked inside the transaction that deletes it, so a claim taken
+   * after the caller's own checks (`beginConversion` / `beginScan`) cannot
+   * be torn down from under it. `deleteStore` asks for this; the import
+   * reconciler, deleting a scaffold it has just made, does not.
+   */
+  refuseWhileBusy?: boolean;
+}
+
 /** Rows removed by {@link emptyStore}. */
 export type StoreEmptiedCounts = RemovedLinksCounts;
 
@@ -79,9 +109,13 @@ export function emptyStore(mountPointId: string): StoreEmptiedCounts {
  * so the cascade is safe on any instance.
  *
  * @param mountPointId the store to tear down
+ * @param options `refuseWhileBusy` to refuse a store a conversion or scan holds
  * @returns the per-table counts removed
  */
-export function deleteStoreCascade(mountPointId: string): StoreCascadeDeleteCounts {
+export function deleteStoreCascade(
+  mountPointId: string,
+  options: DeleteStoreCascadeOptions = {},
+): StoreCascadeDeleteCounts {
   const db = requireDb();
 
   const counts: StoreCascadeDeleteCounts = {
@@ -99,6 +133,20 @@ export function deleteStoreCascade(mountPointId: string): StoreCascadeDeleteCoun
   const has = (name: string) => tableExists(db, name);
 
   const tx = db.transaction(() => {
+    // The busy check and the delete are one synchronous transaction: no claim
+    // can land between them.
+    if (options.refuseWhileBusy && has('doc_mount_points')) {
+      const row = db
+        .prepare(`SELECT conversionStatus, scanStatus FROM doc_mount_points WHERE id = ?`)
+        .get(mountPointId) as { conversionStatus: string | null; scanStatus: string | null } | undefined;
+      if (row?.conversionStatus === 'converting' || row?.conversionStatus === 'deconverting') {
+        throw new StoreBusyError(mountPointId, 'conversion');
+      }
+      if (row?.scanStatus === 'scanning') {
+        throw new StoreBusyError(mountPointId, 'scan');
+      }
+    }
+
     // Chunks, links and the content rows no other store still links — the
     // same door `emptyStore` uses (#191).
     const cleared = removeMountLinksTx(db, mountPointId);

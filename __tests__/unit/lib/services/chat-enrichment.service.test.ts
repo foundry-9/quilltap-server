@@ -68,6 +68,8 @@ function createMockRepositories(): RepositoryContainer {
     },
     chats: {
       getMessageCount: jest.fn(),
+      getMessages: jest.fn().mockResolvedValue([]),
+      countMessagesByChatIds: jest.fn().mockResolvedValue(new Map()),
       findById: jest.fn(),
     },
     projects: {
@@ -553,6 +555,24 @@ describe('chat-enrichment.service', () => {
       expect(result[2].id).toBe('chat-1') // Oldest
     })
 
+    it('resolves an avatar picked from Avatar Rolls (a files row) on the chat cards (#468)', async () => {
+      const chat = createMockChat({
+        id: 'chat-1',
+        participants: [createMockChatParticipant({ type: 'CHARACTER', characterId: 'char-1' })],
+        tags: [],
+      })
+      const character = createMockCharacter({ id: 'char-1', defaultImageId: 'roll-file-1' })
+      ;(mockRepos.characters as any).findByIds = jest.fn().mockResolvedValue([character])
+      ;(mockRepos.files as any).findByIds = jest.fn().mockResolvedValue([{ id: 'roll-file-1' }])
+      ;(mockRepos.projects as any).findByIds = jest.fn().mockResolvedValue([])
+      mockRepos.tags.findByIds.mockResolvedValue([])
+
+      const result = await enrichChatsForList([chat], mockRepos)
+
+      expect((mockRepos.files as any).findByIds).toHaveBeenCalledWith(['roll-file-1'])
+      expect(result[0].participants[0].character?.avatarUrl).toBe('/api/v1/files/roll-file-1')
+    })
+
     it('should ignore updatedAt — a background image or summary must not reorder the list', async () => {
       // chat-quiet was touched a year later than anything else (a story
       // background finishing its render, a summary folded, a cost tally), but
@@ -607,6 +627,24 @@ describe('chat-enrichment.service', () => {
       const result = await enrichChatsForList([never, newer], mockRepos)
 
       expect(result.map((c) => c.id)).toEqual(['chat-newer', 'chat-never'])
+    })
+
+    it('counts every chat\'s messages in one grouped query, never by reading them', async () => {
+      const busy = createMockChat({ id: 'chat-busy', participants: [], tags: [] })
+      const empty = createMockChat({ id: 'chat-empty', participants: [], tags: [] })
+      mockRepos.tags.findByIds.mockResolvedValue([])
+      mockRepos.chats.countMessagesByChatIds.mockResolvedValue(new Map([['chat-busy', 17]]))
+
+      const result = await enrichChatsForList([busy, empty], mockRepos)
+
+      expect(mockRepos.chats.countMessagesByChatIds).toHaveBeenCalledTimes(1)
+      expect(mockRepos.chats.countMessagesByChatIds).toHaveBeenCalledWith(
+        expect.arrayContaining(['chat-busy', 'chat-empty']),
+      )
+      expect(mockRepos.chats.getMessages).not.toHaveBeenCalled()
+      expect(mockRepos.chats.getMessageCount).not.toHaveBeenCalled()
+      const counts = Object.fromEntries(result.map((c) => [c.id, c._count.messages]))
+      expect(counts).toEqual({ 'chat-busy': 17, 'chat-empty': 0 })
     })
   })
 

@@ -172,6 +172,10 @@ exports[`Provider options schemas NanoGPT exposes an options schema 1`] = `
               "label": "XHigh",
               "value": "xhigh",
             },
+            {
+              "label": "Max",
+              "value": "max",
+            },
           ],
           "helpText": "Any value other than None switches reasoning on; None switches it off; (model default) leaves the decision to the model — a \`:thinking\` id thinks, the rest generally do not. Not every model exposes its reasoning text even when it reasons.",
           "key": "reasoning_effort",
@@ -181,6 +185,112 @@ exports[`Provider options schemas NanoGPT exposes an options schema 1`] = `
       ],
       "helpText": "NanoGPT routes each request to the named model's own establishment, so reasoning behaviour is ultimately the model's: \`:thinking\`-suffixed ids reason by default, and Reasoning Effort below asks any reasoning-capable model to think harder or not at all. Deliberations stream into the Salon's thinking fold (display only; never re-fed to the model). Reasoning tokens bill as output tokens — a generous effort on a verbose model is a generous invoice.",
       "title": "NanoGPT Options",
+    },
+    {
+      "fields": [
+        {
+          "helpText": "Discourages words already on the page. 1 is off; a little above 1 (say 1.05 to 1.15) curbs a model that has taken to repeating itself. Below 1 invites loops and misspellings.",
+          "key": "repetition_penalty",
+          "label": "Repetition Penalty",
+          "type": "number",
+        },
+        {
+          "helpText": "From -2 to 2; 0 is off. Penalises a word more each time it recurs.",
+          "key": "frequency_penalty",
+          "label": "Frequency Penalty",
+          "type": "number",
+        },
+        {
+          "helpText": "From -2 to 2; 0 is off. Penalises any word that has appeared at all, nudging the model toward fresh subjects.",
+          "key": "presence_penalty",
+          "label": "Presence Penalty",
+          "type": "number",
+        },
+        {
+          "helpText": "Considers only the K likeliest next words at each step. Smaller is steadier; larger is more adventurous.",
+          "key": "top_k",
+          "label": "Top K",
+          "type": "number",
+        },
+        {
+          "helpText": "From 0 to 1. Discards any next word less likely than this fraction of the favourite — a tidy way to keep a warm temperature from wandering into nonsense.",
+          "key": "min_p",
+          "label": "Min P",
+          "type": "number",
+        },
+        {
+          "helpText": "A whole number that asks for the same roll of the dice each time. Honoured where the route supports it, and never a guarantee: a different upstream house deals a different hand.",
+          "key": "seed",
+          "label": "Seed",
+          "type": "number",
+        },
+      ],
+      "helpText": "Finer dials than temperature for the open-weight models NanoGPT routes, most of which read them; the grander commercial houses politely ignore what they have no use for. Leave any of them blank and the model keeps its own counsel.",
+      "title": "Sampling",
+    },
+    {
+      "fields": [
+        {
+          "default": "",
+          "enumValues": [
+            {
+              "label": "(NanoGPT default)",
+              "value": "",
+            },
+            {
+              "label": "Native (the model's own)",
+              "value": "native",
+            },
+            {
+              "label": "Linkup",
+              "value": "linkup",
+            },
+            {
+              "label": "Tavily",
+              "value": "tavily",
+            },
+            {
+              "label": "Brave",
+              "value": "brave",
+            },
+            {
+              "label": "Exa",
+              "value": "exa",
+            },
+            {
+              "label": "Kagi",
+              "value": "kagi",
+            },
+            {
+              "label": "Perplexity",
+              "value": "perplexity",
+            },
+          ],
+          "helpText": "NanoGPT's own choice is the model's native search where it has one (recent GPT models) and Linkup otherwise. Native asks for the model's own search outright, and fails on a model that has none.",
+          "key": "webSearchProvider",
+          "label": "Search Engine",
+          "type": "enum",
+        },
+        {
+          "default": "",
+          "enumValues": [
+            {
+              "label": "Standard",
+              "value": "",
+            },
+            {
+              "label": "Deep",
+              "value": "deep",
+            },
+          ],
+          "helpText": "Deep reads further and costs more — about ten times as much on Linkup. Only Linkup, Tavily and Brave have a deep search; the other engines take no notice.",
+          "key": "webSearchDepth",
+          "label": "Search Depth",
+          "type": "enum",
+        },
+      ],
+      "helpText": "These apply when "Use provider native web search" is ticked above: NanoGPT then looks things up before the model answers, and bills each search on top of the tokens — a fraction of a cent for most engines, several cents for a deep one.",
+      "title": "Web Search",
     },
     {
       "fields": [
@@ -649,6 +759,189 @@ exports[`Provider options schemas Z.AI exposes an options schema 1`] = `
       ],
       "helpText": "Thinking mode enables the GLM reasoning models' extended chain-of-thought, shown in the Salon (display only; never re-fed to the model). Only the hybrid-reasoning GLM models (glm-4.5/4.6 family, glm-5.x) produce it; with thinking off, nothing appears.",
       "title": "Z.AI Options",
+    },
+  ],
+}
+`;
+
+exports[`Provider options schemas llama.cpp exposes an options schema 1`] = `
+{
+  "groups": [
+    {
+      "fields": [
+        {
+          "default": false,
+          "helpText": "Let thinking-capable models (Qwen3, DeepSeek-R1, gpt-oss and kin) reason before answering. Reasoning streams into the thinking display rather than the reply. When off (the default), the model is told to answer directly — quicker, and safer for short background work, since reasoning is spent out of the same token allowance as the answer.",
+          "key": "enable_thinking",
+          "label": "Enable Thinking",
+          "type": "boolean",
+        },
+        {
+          "default": "",
+          "enumValues": [
+            {
+              "description": "Send nothing; the model decides",
+              "label": "Model default",
+              "value": "",
+            },
+            {
+              "description": "Shortest reasoning, quickest replies",
+              "label": "Minimal",
+              "value": "minimal",
+            },
+            {
+              "label": "Low",
+              "value": "low",
+            },
+            {
+              "label": "Medium",
+              "value": "medium",
+            },
+            {
+              "label": "High",
+              "value": "high",
+            },
+            {
+              "label": "Extra high",
+              "value": "xhigh",
+            },
+            {
+              "description": "Longest reasoning, slowest replies",
+              "label": "Maximum",
+              "value": "max",
+            },
+          ],
+          "helpText": "How long the model may reason before answering. Only models whose chat template understands reasoning levels act on it; the rest ignore it. For those, use the Thinking Budget instead.",
+          "key": "reasoning_effort",
+          "label": "Reasoning Effort",
+          "showIf": {
+            "equals": true,
+            "field": "enable_thinking",
+          },
+          "type": "enum",
+        },
+        {
+          "helpText": "The most tokens the model may spend reasoning before the server closes the thought and makes it answer. Works on any thinking model. On a local machine every reasoning token is wall-clock time, so this is the surest speed control you have. Leave blank for no limit.",
+          "key": "thinking_budget_tokens",
+          "label": "Thinking Budget (tokens)",
+          "showIf": {
+            "equals": true,
+            "field": "enable_thinking",
+          },
+          "type": "number",
+        },
+        {
+          "default": 300,
+          "helpText": "How long to wait for the server to take up a request before giving up (default 300). This covers waiting behind another request and, on a router, loading the model off disk. Reading a long prompt does not count against it — the server reports its progress while it reads — and a long answer is never cut off. Leave blank for the default.",
+          "key": "request_timeout_seconds",
+          "label": "Request Timeout (seconds)",
+          "type": "number",
+        },
+      ],
+      "title": "llama.cpp Options",
+    },
+    {
+      "fields": [
+        {
+          "helpText": "Keep only the K most likely next tokens.",
+          "key": "top_k",
+          "label": "Top K",
+          "type": "number",
+        },
+        {
+          "helpText": "Drop tokens less likely than this fraction of the best one.",
+          "key": "min_p",
+          "label": "Min P",
+          "type": "number",
+        },
+        {
+          "helpText": "Penalty applied to tokens already used. Above 1 discourages repetition; 1 disables it.",
+          "key": "repeat_penalty",
+          "label": "Repeat Penalty",
+          "type": "number",
+        },
+        {
+          "helpText": "Discourages tokens that have appeared at all.",
+          "key": "presence_penalty",
+          "label": "Presence Penalty",
+          "type": "number",
+        },
+        {
+          "helpText": "Discourages tokens in proportion to how often they have already appeared.",
+          "key": "frequency_penalty",
+          "label": "Frequency Penalty",
+          "type": "number",
+        },
+        {
+          "helpText": "Fixes the sampler so the same prompt gives the same answer.",
+          "key": "seed",
+          "label": "Seed",
+          "type": "number",
+        },
+      ],
+      "helpText": "Sent only when filled in; blank leaves the server’s own setting in charge. Model publishers usually name the values they want — Qwen3 asks for Top K 20 and Min P 0.",
+      "title": "Sampling",
+    },
+    {
+      "fields": [
+        {
+          "helpText": "Strength of the DRY sampler, which penalises repeating whole phrases rather than single tokens — the usual cure for a roleplay model stuck in a loop. 0 is off; 0.8 is a common start.",
+          "key": "dry_multiplier",
+          "label": "DRY Multiplier",
+          "type": "number",
+        },
+        {
+          "helpText": "Chance, per token, that the XTC sampler removes the most likely choices to push the model toward less predictable prose. 0 is off; 0.5 is a common start.",
+          "key": "xtc_probability",
+          "label": "XTC Probability",
+          "type": "number",
+        },
+        {
+          "helpText": "How likely a token must be before XTC may remove it. The server default is 0.1.",
+          "key": "xtc_threshold",
+          "label": "XTC Threshold",
+          "type": "number",
+        },
+        {
+          "helpText": "Locally typical sampling. 1 is off.",
+          "key": "typical_p",
+          "label": "Typical P",
+          "type": "number",
+        },
+        {
+          "helpText": "Keep only tokens within N standard deviations of the best one. -1 is off.",
+          "key": "top_n_sigma",
+          "label": "Top N Sigma",
+          "type": "number",
+        },
+        {
+          "default": "",
+          "enumValues": [
+            {
+              "label": "Server default",
+              "value": "",
+            },
+            {
+              "label": "Off",
+              "value": "0",
+            },
+            {
+              "label": "Mirostat",
+              "value": "1",
+            },
+            {
+              "label": "Mirostat 2.0",
+              "value": "2",
+            },
+          ],
+          "helpText": "Steers the text toward a target level of surprise instead of a fixed cut-off. While it is on, Top K, Typical P and Top P are ignored.",
+          "key": "mirostat",
+          "label": "Mirostat",
+          "type": "enum",
+        },
+      ],
+      "helpText": "The samplers llama.cpp offers beyond the usual set. All are off until you fill them in, and most stories never need them.",
+      "title": "Advanced Sampling",
     },
   ],
 }

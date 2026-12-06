@@ -32,6 +32,9 @@ export const jobConcurrencyBodySchema = z.object({
 // Helpers
 // ============================================================================
 
+/** Jobs listed per status: the first this many the claimer would take. */
+const TASKS_QUEUE_STATUS_WINDOW = 100;
+
 function estimateTokensForJob(job: BackgroundJob): number {
   const baseTokens = 500;
 
@@ -127,10 +130,14 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
     const repo = repos.backgroundJobs;
     const stats = await repo.getStats(user.id);
 
-    const pendingJobs = await repo.findByUserId(user.id, 'PENDING');
-    const processingJobs = await repo.findByUserId(user.id, 'PROCESSING');
-    const failedJobs = await repo.findByUserId(user.id, 'FAILED');
-    const pausedJobs = await repo.findByUserId(user.id, 'PAUSED');
+    // Each status is read in claim order, so the window holds the jobs that
+    // run next rather than the newest; the totals come from counts below.
+    const window = { limit: TASKS_QUEUE_STATUS_WINDOW, order: 'claim' } as const;
+    const pendingJobs = await repo.findByUserId(user.id, 'PENDING', window);
+    const processingJobs = await repo.findByUserId(user.id, 'PROCESSING', window);
+    const failedJobs = await repo.findByUserId(user.id, 'FAILED', window);
+    const pausedJobs = await repo.findByUserId(user.id, 'PAUSED', window);
+    const retryableFailed = await repo.countRetryableFailed(user.id);
 
     const jobMap = new Map<string, BackgroundJob>();
     for (const job of [
@@ -208,14 +215,10 @@ export async function handleTasksQueue(_req: NextRequest, context: RequestContex
         completed: stats.completed,
         dead: stats.dead,
         paused: stats.paused,
-        // From the counts, not the job list: each status list is capped at
-        // 100 rows, so a backlog (the first-run embedding reindex) would
-        // otherwise read as 104 active while 177 are pending.
-        activeTotal:
-          stats.pending +
-          stats.processing +
-          stats.paused +
-          failedJobs.filter((j: BackgroundJob) => j.attempts < j.maxAttempts).length,
+        // From the counts, not the job list: each status list is a window of
+        // TASKS_QUEUE_STATUS_WINDOW rows, so a backlog (the first-run
+        // embedding reindex) would otherwise read short.
+        activeTotal: stats.pending + stats.processing + stats.paused + retryableFailed,
       },
       jobs: jobDetails,
       totalEstimatedTokens,
@@ -251,7 +254,9 @@ export function handleTasksQueueControl(mode: 'start' | 'stop') {
     if (action === 'start') {
       startProcessor();
     } else {
-      stopProcessor();
+      // Resolves once the child has drained its in-flight jobs (or been
+      // killed after the drain window) and the rest have been handed back.
+      await stopProcessor();
     }
 
     const processorStatus = getProcessorStatus();

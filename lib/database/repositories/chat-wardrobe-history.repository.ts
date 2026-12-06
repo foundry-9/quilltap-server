@@ -27,14 +27,16 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { getRawDatabase } from '../backends/sqlite/client';
-import { logger } from '@/lib/logger';
+import { runAtomicallyOnMainDb } from './main-db';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 import {
+  CHAT_WARDROBE_HISTORY_COLUMNS,
   CHAT_WARDROBE_HISTORY_INSERT_SQL,
   CHAT_WARDROBE_HISTORY_TABLE,
 } from '../backends/sqlite/chat-wardrobe-history-ddl';
+import { upsertLedgerRows } from './ledger-upsert';
+import { ledgerLog } from './ledger-rows';
 import {
   WardrobeHistorySourceSchema,
   type ChatWardrobeHistoryRow,
@@ -48,7 +50,10 @@ import {
   type EquippedSlots,
 } from '@/lib/schemas/wardrobe.types';
 
-const log = logger.child({ module: 'wardrobe-history' });
+const log = ledgerLog('wardrobe-history');
+
+/** How this repository names itself to the main-database guard. */
+const MAIN_DB_CALLER = 'Wardrobe history';
 
 /** The slice of the chats repository `settle` reads the live slots through. */
 export interface LiveOutfitReader {
@@ -210,7 +215,7 @@ export class ChatWardrobeHistoryRepository {
 
     // Read, compare and write in one synchronous transaction, so two settles
     // for the same character cannot both claim max + 1.
-    const outcome = this.runAtomically((db): SettleOutcome => {
+    const outcome = runAtomicallyOnMainDb(MAIN_DB_CALLER, (db): SettleOutcome => {
       const rows = (db
         .prepare(`SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? ORDER BY "entryIndex" ASC`)
         .all(chatId, characterId) as RawRow[]).map(normalizeRow);
@@ -287,7 +292,7 @@ export class ChatWardrobeHistoryRepository {
   }
 
   private settleCursor(chatId: string, characterId: string, index: number): SettleOutcome {
-    const outcome = this.runAtomically((db): SettleOutcome => {
+    const outcome = runAtomicallyOnMainDb(MAIN_DB_CALLER, (db): SettleOutcome => {
       const target = db
         .prepare(`SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? AND "entryIndex" = ?`)
         .get(chatId, characterId, index) as RawRow | undefined;
@@ -306,58 +311,31 @@ export class ChatWardrobeHistoryRepository {
     return outcome;
   }
 
-  /**
-   * Run `work` in one synchronous better-sqlite3 transaction on the main
-   * connection. Nests as a savepoint inside the job applier's own transaction.
-   */
-  private runAtomically<R>(work: (db: NonNullable<ReturnType<typeof getRawDatabase>>) => R): R {
-    const db = getRawDatabase();
-    if (!db) {
-      throw new Error('Wardrobe history: the main database is not initialized');
-    }
-    return db.transaction(() => work(db))();
-  }
-
   // ============================================================================
   // Writes (restore / import / cleanup)
   // ============================================================================
 
   /**
-   * Restore and import: write rows as given, ids and indices preserved. A row
-   * that would break an invariant (a second current row, a duplicate index)
-   * is logged and skipped rather than failing the whole restore.
+   * Restore and import: write rows as given, ids and indices preserved, the
+   * slots normalised and re-hashed. A row that would break an invariant (a
+   * second current row, a duplicate index) is logged and skipped rather than
+   * failing the whole restore.
    */
   async upsertRows(rows: ChatWardrobeHistoryRow[]): Promise<number> {
-    let written = 0;
-    for (const row of rows) {
-      try {
+    return upsertLedgerRows({
+      insertSql: CHAT_WARDROBE_HISTORY_INSERT_SQL,
+      columns: CHAT_WARDROBE_HISTORY_COLUMNS,
+      // A row's (chat, character) pair is its identity in the timeline.
+      keepOnConflict: ['chatId', 'characterId'],
+      params: (row) => {
         const slots = normalizeEquippedSlots(row.slots);
-        await rawQuery(
-          `${CHAT_WARDROBE_HISTORY_INSERT_SQL}
-           ON CONFLICT ("id") DO UPDATE SET
-             "entryIndex" = excluded."entryIndex",
-             "slots" = excluded."slots",
-             "slotsHash" = excluded."slotsHash",
-             "source" = excluded."source",
-             "actorCharacterId" = excluded."actorCharacterId",
-             "actorToolName" = excluded."actorToolName",
-             "isCurrent" = excluded."isCurrent",
-             "createdAt" = excluded."createdAt"`,
-          insertParams({ ...row, slots, slotsHash: hashEquippedSlots(slots) }),
-        );
-        written += 1;
-      } catch (error) {
-        log.warn('Skipped a wardrobe history row that would break the timeline', {
-          id: row.id,
-          chatId: row.chatId,
-          characterId: row.characterId,
-          entryIndex: row.entryIndex,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-    log.debug('Upserted wardrobe history rows', { requested: rows.length, written });
-    return written;
+        return insertParams({ ...row, slots, slotsHash: hashEquippedSlots(slots) });
+      },
+      module: 'wardrobe-history',
+      skippedMessage: 'Skipped a wardrobe history row that would break the timeline',
+      upsertedMessage: 'Upserted wardrobe history rows',
+      describe: (row) => ({ chatId: row.chatId, characterId: row.characterId, entryIndex: row.entryIndex }),
+    }, rows);
   }
 
   /** Character deleted: their timelines have no reader. */
@@ -377,15 +355,6 @@ export class ChatWardrobeHistoryRepository {
       [chatId, characterId],
     );
     return rows.map(normalizeRow);
-  }
-
-  /** The entry the character is wearing now, or null when there is no history. */
-  async findCurrent(chatId: string, characterId: string): Promise<ChatWardrobeHistoryRow | null> {
-    const rows = await rawQuery<RawRow[]>(
-      `SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? AND "isCurrent" = 1 LIMIT 1`,
-      [chatId, characterId],
-    );
-    return rows.length > 0 ? normalizeRow(rows[0]) : null;
   }
 
   /**

@@ -21,11 +21,13 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { mapLimited } from '@/lib/utils/map-limited';
 import { loadRoomCharacters } from '@/lib/chat/turn-manager/room-characters';
 import { calculateTurnStateFromHistory } from '@/lib/chat/turn-manager/state';
 import { resolveCycleOrder } from '@/lib/chat/turn-manager/cycle-order';
 import { findUserParticipant } from '@/lib/chat/turn-manager/utils';
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control';
+import { loadSpeakerNames, nameInForce, type SpeakerNames } from '@/lib/chat/speaker-names';
 import {
   TIER_EFFECT_CEILING,
   type StorytellerBid,
@@ -68,11 +70,12 @@ function nowIso(): string {
 
 export { cardFromOutcome };
 
-function pendingCard(seat: StorytellerSeat, status: 'pending' | 'kept-quiet'): StorytellerBid {
+function pendingCard(seat: StorytellerSeat, status: 'pending' | 'kept-quiet', names: SpeakerNames): StorytellerBid {
   return {
     participantId: seat.participant.id,
     characterId: seat.participant.characterId!,
-    characterName: seat.character?.name ?? 'Unknown',
+    // The seat's name in force (the outward door); the row's own when the book has none.
+    characterName: (seat.character ? nameInForce(names, seat.participant.id) : undefined) ?? seat.character?.name ?? 'Unknown',
     status,
     statedTier: null,
     tier: null,
@@ -159,12 +162,21 @@ export async function openStorytellerRound(params: {
   const characters = await loadRoomCharacters(repos, chat.participants);
   const seats = biddableSeats(chat.participants, characters, chat.impersonatingParticipantIds);
   const { invited, keptQuiet } = chooseInvitees(seats, { filter: chat.storytellerInviteFilter === true });
+  const names = await loadSpeakerNames(chat);
+  logger.debug('Storyteller bids name each seat by the name in force', {
+    context: CONTEXT,
+    chatId,
+    seats: seats.length,
+  });
 
   const round = await repos.storytellerRounds.create({
     chatId,
     triggerMessageId,
     status: 'open',
-    bids: [...invited.map((seat) => pendingCard(seat, 'pending')), ...keptQuiet.map((seat) => pendingCard(seat, 'kept-quiet'))],
+    bids: [
+      ...invited.map((seat) => pendingCard(seat, 'pending', names)),
+      ...keptQuiet.map((seat) => pendingCard(seat, 'kept-quiet', names)),
+    ],
     selection: null,
     closedReason: null,
     closedAt: null,
@@ -402,7 +414,7 @@ export async function runStorytellerRound(params: {
     const byProfile = new Map<string, StorytellerPlannedTurn[]>();
     for (const turn of concurrent) byProfile.set(turn.profileKey, [...(byProfile.get(turn.profileKey) ?? []), turn]);
     await Promise.all(
-      [...byProfile.values()].map((group) => runWithCap(group, STORYTELLER_CONCURRENCY_PER_PROFILE, (turn) => runOne(turn, [])))
+      [...byProfile.values()].map((group) => mapLimited(group, STORYTELLER_CONCURRENCY_PER_PROFILE, (turn) => runOne(turn, [])))
     );
     if (isCurrentTurnStopped()) ended = 'stopped';
   }
@@ -426,16 +438,4 @@ export async function runStorytellerRound(params: {
   publishRealtime('storytellerRounds', chatId);
   logger.info('Storyteller round closed', { context: CONTEXT, chatId, roundId: round.id, ended, spoke: spoken });
   return { ended, lastOutcome };
-}
-
-/** Run `items` through `fn` with at most `cap` in flight at once. */
-async function runWithCap<T>(items: T[], cap: number, fn: (item: T) => Promise<unknown>): Promise<void> {
-  const queue = [...items];
-  const workers = Array.from({ length: Math.min(cap, queue.length) }, async () => {
-    while (queue.length > 0) {
-      const item = queue.shift()!;
-      await fn(item);
-    }
-  });
-  await Promise.all(workers);
 }

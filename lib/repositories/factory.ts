@@ -13,7 +13,6 @@ import {
   getRepositories as getDatabaseRepos,
   RepositoryContainer as DatabaseRepositoryContainer,
 } from '@/lib/database/repositories';
-import { getDatabaseConfig } from '@/lib/database/config';
 import {
   getUserRepositories,
   clearUserRepositoryCache,
@@ -135,16 +134,6 @@ export async function getRepositoriesSafe(): Promise<RepositoryContainer> {
   await ensureMigrationsComplete();
 
   return getRepositories();
-}
-
-/**
- * Reset repository caches
- * Useful for testing or resetting state
- */
-export function resetRepositories(): void {
-  cachedRepositories = null;
-  clearUserRepositoryCache();
-  logger.info('Repository caches cleared');
 }
 
 // Re-export user-scoped repository functions

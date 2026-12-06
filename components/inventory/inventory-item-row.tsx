@@ -77,7 +77,7 @@ export function InventoryItemRow({ item, manageable, actions, equip, give, selec
 
   return (
     <div
-      className={`qt-card py-2 px-3 flex items-center gap-2 ${item.archivedAt ? 'opacity-60' : ''}`}
+      className={`qt-card qt-item-row${item.archivedAt ? ' qt-item-row-archived' : ''}`}
       data-testid="inventory-item-row"
     >
       {selection && manageable && (

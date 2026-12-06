@@ -4,6 +4,8 @@
  * Shared helper functions for chat route handlers
  */
 
+import { outwardOf, ROOM_VIEWER } from '@/lib/characters/outward';
+import { nameOfSeatNow, type SpeakerNamesChat } from '@/lib/chat/speaker-names';
 import { z } from 'zod';
 import { enrichWithDefaultImage, enrichWithApiKey } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -46,6 +48,23 @@ export async function resolveParticipantCharacterName(
     if (character) return character.name;
   }
   return 'Unknown';
+}
+
+/**
+ * The name a seat goes by now, for a Staff writer's line — the outward door's
+ * `nameInForce` — falling back to the character row's own name when the seat
+ * cannot be named.
+ */
+export async function resolveSeatNameInForce(
+  chat: SpeakerNamesChat,
+  participantId: string,
+  fallback: string,
+): Promise<string> {
+  const inForce = await nameOfSeatNow(chat, participantId);
+  logger.debug('[Chats v1] Seat name in force resolved for a Staff line', {
+    chatId: chat.id, participantId, fromBook: inForce !== undefined,
+  });
+  return inForce ?? fallback;
 }
 
 /**
@@ -176,7 +195,7 @@ export async function handleParticipantUpdate(
       const newProfile = await repos.connections.findById(participantData.connectionProfileId);
       await postProsperoConnectionProfileChangeAnnouncement({
         chatId,
-        characterName: character.name,
+        characterName: await resolveSeatNameInForce(chat, participantId, character.name),
         oldProfileLabel: oldProfile?.name ?? null,
         newProfileLabel: newProfile?.name ?? null,
       });
@@ -224,16 +243,17 @@ export async function handleParticipantUpdate(
     if (oldStatus !== newStatus && participant?.characterId) {
       const character = await repos.characters.findById(participant.characterId);
       if (character) {
-        await recordStatusChangeEvent(chatId, character.name, oldStatus, newStatus, repos);
+        const seatName = await resolveSeatNameInForce(chat, participantId, character.name);
+        await recordStatusChangeEvent(chatId, seatName, oldStatus, newStatus, repos);
         if (newStatus === 'removed') {
-          await postHostRemoveAnnouncement({ chatId, characterName: character.name, participantId });
+          await postHostRemoveAnnouncement({ chatId, characterName: seatName, participantId });
         } else if (
           (oldStatus === 'active' || oldStatus === 'silent' || oldStatus === 'absent') &&
           (newStatus === 'active' || newStatus === 'silent' || newStatus === 'absent')
         ) {
           await postHostStatusChangeAnnouncement({
             chatId,
-            characterName: character.name,
+            characterName: seatName,
             participantId,
             oldStatus: oldStatus as ParticipantStatus,
             newStatus,
@@ -245,14 +265,14 @@ export async function handleParticipantUpdate(
           if (newStatus === 'silent' && oldStatus !== 'silent') {
             await postHostSilentModeAnnouncement({
               chatId,
-              characterName: character.name,
+              characterName: seatName,
               targetParticipantId: participantId,
               transition: 'enter',
             });
           } else if (oldStatus === 'silent' && newStatus !== 'silent') {
             await postHostSilentModeAnnouncement({
               chatId,
-              characterName: character.name,
+              characterName: seatName,
               targetParticipantId: participantId,
               transition: 'exit',
             });
@@ -273,10 +293,11 @@ export async function handleParticipantUpdate(
       const oldStatus = oldIsActive ? 'active' : 'absent';
       const character = await repos.characters.findById(participant.characterId);
       if (character) {
-        await recordStatusChangeEvent(chatId, character.name, oldStatus, newStatus, repos);
+        const seatName = await resolveSeatNameInForce(chat, participantId, character.name);
+        await recordStatusChangeEvent(chatId, seatName, oldStatus, newStatus, repos);
         await postHostStatusChangeAnnouncement({
           chatId,
-          characterName: character.name,
+          characterName: seatName,
           participantId,
           oldStatus: oldStatus as ParticipantStatus,
           newStatus: newStatus as ParticipantStatus,
@@ -558,7 +579,7 @@ export async function processChatUpdates(
         if (newParticipant) {
           await postHostAddAnnouncement({
             chatId,
-            character: addedCharacter,
+            character: outwardOf(addedCharacter, ROOM_VIEWER),
             participantId: newParticipant.id,
             initialStatus: newParticipant.status,
           });
@@ -581,7 +602,7 @@ export async function processChatUpdates(
         if (joinScenario && !hasHistoryAccess && newParticipant) {
           await postHostJoinScenarioAnnouncement({
             chatId,
-            characterName: addedCharacter.name,
+            characterName: await resolveSeatNameInForce(updatedChat, newParticipant.id, addedCharacter.name),
             targetParticipantId: newParticipant.id,
             joinScenario,
           });
@@ -620,7 +641,9 @@ export async function processChatUpdates(
     let removedCharacterName: string | null = null;
     if (removedParticipant?.characterId) {
       const character = await repos.characters.findById(removedParticipant.characterId);
-      if (character) removedCharacterName = character.name;
+      if (character) {
+        removedCharacterName = await resolveSeatNameInForce(updatedChat, removedParticipant.id, character.name);
+      }
     }
 
     const result = await handleRemoveParticipant(chatId, validatedData.removeParticipantId, repos);

@@ -59,6 +59,7 @@ Rest the pointer on any button to see its name. The button for the page you are 
 | **The Scriptorium** | Manage your document stores |
 | **My Photos** | Open your saved photo gallery |
 | **Open Document…** | Pick a document and open it in Document Mode, without a chat |
+| **Search & Replace** | Change a word or phrase everywhere at once: chats, memories, characters and documents |
 
 ### Studio
 

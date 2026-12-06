@@ -45,6 +45,7 @@ import {
   carryItemImages,
   cleanupItemImages,
   commitMovedImages,
+  discardMovedImages,
   ForeignWardrobeImageError,
   listWardrobeItemImages,
   removeImageFile,
@@ -78,7 +79,7 @@ export interface ItemImageHome<R extends { id: string; imageFileId?: string | nu
 
 /** What a family binds. */
 export interface ItemImagesConfig<R extends { id: string; imageFileId?: string | null }, I extends { id: string; imageFileId?: string | null }, L extends ItemImageLocation<R>> {
-  kind: 'atlas' | 'inventory';
+  kind: 'atlas' | 'inventory' | 'disguises';
   /** `<Family>/images`, under the item's tier mount. */
   imagesFolder: string;
   /** Log tags, e.g. `'[AtlasImages]'` and `'[AtlasEntryImage]'`. */
@@ -90,7 +91,7 @@ export interface ItemImagesConfig<R extends { id: string; imageFileId?: string |
   /** The stored picture's description. */
   describe(item: I): string;
   /** The `llm_logs` type a generation's attempts are logged under. */
-  logType: Extract<Parameters<typeof makeLoggedImageAttempt>[0]['logType'], 'ATLAS_ENTRY_IMAGE' | 'INVENTORY_ITEM_IMAGE'>;
+  logType: Extract<Parameters<typeof makeLoggedImageAttempt>[0]['logType'], 'ATLAS_ENTRY_IMAGE' | 'INVENTORY_ITEM_IMAGE' | 'DISGUISE_IMAGE'>;
   /** The generation prompt for an item (before art direction). */
   buildPrompt(item: I): string;
   /** The 400 message when there is no image profile. */
@@ -377,5 +378,7 @@ export function createItemImages<
     /** Finish a move's pictures once the item has landed. */
     commitMoved: (repos: Pick<RepositoryContainer, 'files'>, itemId: string, pending: PendingImageMove) =>
       commitMovedImages(repos, itemId, pending, imagesFolder),
+    /** Drop a move's carried destination links when the move does not finish. */
+    discardMoved: (itemId: string, pending: PendingImageMove) => discardMovedImages(itemId, pending, imagesFolder),
   };
 }

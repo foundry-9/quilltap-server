@@ -25,6 +25,10 @@ import {
   DEFAULT_BRAHMA_MAX_AGENT_TURNS,
   CalliopeSettingsSchema,
   type CalliopeSettings,
+  CharacterGenerationSettingsSchema,
+  type CharacterGenerationSettings,
+  ChatParallelCallsSettingsSchema,
+  type ChatParallelCallsSettings,
   DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
   DataRetentionSettingsSchema,
   type DataRetentionSettings,
@@ -40,6 +44,8 @@ import {
   type MemoryMaintenanceSettings,
   TabooSettingsSchema,
   type TabooSettings,
+  WebSearchSettingsSchema,
+  type WebSearchSettings,
 } from '@/lib/schemas/settings.types';
 
 const KEY_MAX_CONCURRENT_JOBS = 'maxConcurrentJobs';
@@ -56,6 +62,9 @@ const KEY_DATA_RETENTION = 'dataRetention';
 const KEY_BRAHMA_CONSOLE = 'brahmaConsole';
 const KEY_CALLIOPE = 'calliope';
 const KEY_TABOO = 'taboo';
+const KEY_CHARACTER_GENERATION = 'characterGeneration';
+const KEY_CHAT_PARALLEL_CALLS = 'chatParallelCalls';
+const KEY_WEB_SEARCH = 'webSearch';
 
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
@@ -105,6 +114,11 @@ const DEFAULT_BRAHMA_CONSOLE_SETTINGS: BrahmaConsoleSettings = {
 const DEFAULT_CALLIOPE_SETTINGS: CalliopeSettings = {
   maxAgentTurns: DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
 };
+const DEFAULT_CHARACTER_GENERATION_SETTINGS: CharacterGenerationSettings =
+  CharacterGenerationSettingsSchema.parse({});
+const DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS: ChatParallelCallsSettings =
+  ChatParallelCallsSettingsSchema.parse({});
+const DEFAULT_WEB_SEARCH_SETTINGS: WebSearchSettings = { providerName: null };
 const DEFAULT_TABOO_SETTINGS: TabooSettings = {
   phrases: [],
 };
@@ -307,6 +321,65 @@ export async function setDataRetentionSettings(
 }
 
 /**
+ * Read the character generators' settings: how many model calls the AI
+ * Wizard, Refine from Memories and Instructions and Summon From Lore make at
+ * once. Returns the
+ * documented default (4) when the setting hasn't been written yet. Read once
+ * at the start of each run.
+ */
+export async function getCharacterGenerationSettings(): Promise<CharacterGenerationSettings> {
+  return readJsonSetting(
+    KEY_CHARACTER_GENERATION,
+    CharacterGenerationSettingsSchema,
+    DEFAULT_CHARACTER_GENERATION_SETTINGS,
+  );
+}
+
+/** Persist the character generators' settings; returns exactly what was stored. */
+export async function setCharacterGenerationSettings(
+  value: CharacterGenerationSettings,
+): Promise<CharacterGenerationSettings> {
+  return writeJsonSetting(KEY_CHARACTER_GENERATION, CharacterGenerationSettingsSchema, value);
+}
+
+/**
+ * Read the chat parallel-call settings: how many calls a chat makes at once
+ * where they do not read one another's answers (a response's read-only tool
+ * calls, memory extraction's model calls, the work after a summary fold).
+ * Returns the documented default (4) when the setting hasn't been written yet.
+ * Read once per unit of work — a tool batch, an extraction, a fold.
+ */
+export async function getChatParallelCallsSettings(): Promise<ChatParallelCallsSettings> {
+  return readJsonSetting(
+    KEY_CHAT_PARALLEL_CALLS,
+    ChatParallelCallsSettingsSchema,
+    DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS,
+  );
+}
+
+/** Persist the chat parallel-call settings; returns exactly what was stored. */
+export async function setChatParallelCallsSettings(
+  value: ChatParallelCallsSettings,
+): Promise<ChatParallelCallsSettings> {
+  return writeJsonSetting(KEY_CHAT_PARALLEL_CALLS, ChatParallelCallsSettingsSchema, value);
+}
+
+/**
+ * Read the instance-wide web search settings: which search provider the
+ * `search_web` tool runs on when neither the chat nor its project names one.
+ * `providerName: null` (the default) is automatic. Read by
+ * `resolveSearchProvider` only.
+ */
+export async function getWebSearchSettings(): Promise<WebSearchSettings> {
+  return readJsonSetting(KEY_WEB_SEARCH, WebSearchSettingsSchema, DEFAULT_WEB_SEARCH_SETTINGS);
+}
+
+/** Persist the web search settings; returns exactly what was stored. */
+export async function setWebSearchSettings(value: WebSearchSettings): Promise<WebSearchSettings> {
+  return writeJsonSetting(KEY_WEB_SEARCH, WebSearchSettingsSchema, value);
+}
+
+/**
  * Read the per-instance Brahma Console settings (the agent-turn budget that
  * caps how many tool-use rounds a Console query may take before it is forced to
  * answer). Returns the documented default (10 turns) when the setting hasn't
@@ -497,6 +570,8 @@ export async function writeInstanceSetting(key: string, value: string): Promise<
 export {
   BrahmaConsoleSettingsSchema,
   CalliopeSettingsSchema,
+  CharacterGenerationSettingsSchema,
+  ChatParallelCallsSettingsSchema,
   DataRetentionSettingsSchema,
   MemoryConsolidationSettingsSchema,
   MemoryExtractionLimitsSchema,
@@ -504,10 +579,13 @@ export {
   MemoryMaintenanceSettingsSchema,
   MemoryRecallSettingsSchema,
   TabooSettingsSchema,
+  WebSearchSettingsSchema,
 };
 export type {
   BrahmaConsoleSettings,
   CalliopeSettings,
+  CharacterGenerationSettings,
+  ChatParallelCallsSettings,
   DataRetentionSettings,
   MemoryConsolidationSettings,
   MemoryExtractionLimits,
@@ -515,4 +593,5 @@ export type {
   MemoryMaintenanceSettings,
   MemoryRecallSettings,
   TabooSettings,
+  WebSearchSettings,
 };

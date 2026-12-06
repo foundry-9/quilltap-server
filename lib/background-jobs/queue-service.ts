@@ -261,6 +261,13 @@ export interface StoryBackgroundGenerationPayload {
    * `{ kind: 'background' }`. Never changes the chat's state.
    */
   forceUncensored?: boolean;
+  /**
+   * With `forceUncensored`: image profiles the refused backdrop's trail names
+   * (the painter that refused, any understudy tried after it), excluded from
+   * the run-time understudy lookup beside `imageProfileId`, so the retry never
+   * goes back to the painter that just refused.
+   */
+  excludeImageProfileIds?: string[];
 }
 
 /**
@@ -1053,11 +1060,43 @@ export interface EmbeddingGenerateEnqueueResult {
 }
 
 /**
- * Enqueue an embedding generate job. A queued job for the same entity
- * absorbs the request; a running one does not (`'pending'`): it may have read
- * the entity's text before the change that prompted this request. Its write
- * is conditional on that text still being current, so the two cannot leave a
- * stale vector behind. The lane follows the entity type (job-lanes.ts).
+ * Which jobs absorb a request to embed an entity, by the entity's type. Both
+ * embedding enqueues follow it, and the record is total, so a new entity type
+ * has to state its rule.
+ *
+ * - `'pending'` where the entity's text is rewritten in place (a memory, a
+ *   conversation chunk, a help doc): a running job may have read the text
+ *   before the change that prompted the request. Its write is conditional on
+ *   that text still being current, so the two cannot leave a stale vector
+ *   behind.
+ * - `'active'` for a document-store chunk, whose text is fixed for the life
+ *   of its id: an indexer replaces a link's chunks with new rows
+ *   (`docMountChunks.replaceForLink`) and nothing rewrites one in place
+ *   (`mount-chunk-text-chokepoint.test.ts`). A running job for the id is
+ *   embedding the very text the request names, so a second job would only
+ *   call the provider again for the same vector. Every pass over a store
+ *   asks for every chunk still without a vector, and a job is claimed within
+ *   a millisecond of being queued, so with `'pending'` two writes to one
+ *   store a few milliseconds apart embedded each new chunk twice.
+ *
+ * A job embeds with the profile in its own payload. That is no reason to
+ * queue a second one: a change of provider, model or default profile is
+ * followed by a full reindex, which removes every embedding job, and a
+ * reindex (the start-up width reconcile's included) inserts its jobs without
+ * this rule.
+ */
+const EMBEDDING_GENERATE_ABSORBS: Record<EmbeddingGeneratePayload['entityType'], DedupeAbsorbs> = {
+  MEMORY: 'pending',
+  CONVERSATION_CHUNK: 'pending',
+  HELP_DOC: 'pending',
+  MOUNT_CHUNK: 'active',
+};
+
+/**
+ * Enqueue an embedding generate job, unless a job for the same entity already
+ * stands for it ({@link EMBEDDING_GENERATE_ABSORBS}): a queued one always, a
+ * running one for a document-store chunk only. The lane follows the entity
+ * type (job-lanes.ts).
  */
 export async function enqueueEmbeddingGenerate(
   userId: string,
@@ -1066,7 +1105,7 @@ export async function enqueueEmbeddingGenerate(
 ): Promise<EmbeddingGenerateEnqueueResult> {
   return enqueueDeduped(userId, 'EMBEDDING_GENERATE', payload, {
     key: p => p.entityId,
-    absorbs: 'pending',
+    absorbs: EMBEDDING_GENERATE_ABSORBS[payload.entityType],
     scope: 'entityId',
     label: 'EmbeddingGenerate',
   }, options);
@@ -1074,10 +1113,11 @@ export async function enqueueEmbeddingGenerate(
 
 /**
  * Enqueue `EMBEDDING_GENERATE` jobs for many entities at once: one read of the
- * queued embedding jobs, one batch insert. An entity that already has a
- * PENDING job is skipped, as `enqueueEmbeddingGenerate` skips it
- * one at a time. Returns the ids of the jobs created (skipped entities add
- * none), so its length is the number actually queued.
+ * embedding jobs in the queue, one batch insert. An entity whose job already
+ * stands for the request is skipped, by the rule `enqueueEmbeddingGenerate`
+ * applies one at a time ({@link EMBEDDING_GENERATE_ABSORBS}). Returns the ids
+ * of the jobs created (skipped entities add none), so its length is the
+ * number actually queued.
  */
 export async function enqueueEmbeddingGenerateMany(
   userId: string,
@@ -1086,15 +1126,31 @@ export async function enqueueEmbeddingGenerateMany(
 ): Promise<string[]> {
   if (payloads.length === 0) return [];
   const repos = getRepositories();
-  // PENDING only, as enqueueEmbeddingGenerate: a running job may have read
-  // the old text (its write is conditional, so it cannot clobber the new one).
-  const queued = await repos.backgroundJobs.findAbsorbers('EMBEDDING_GENERATE', ['PENDING']);
-  const busy = new Set(
-    queued.map((job) => (job.payload as { entityId?: unknown } | null)?.entityId).filter((id): id is string => typeof id === 'string')
-  );
+  // Running jobs are read only when some entity in the batch lets one absorb
+  // its request. A failed read enqueues the whole batch, as enqueueDeduped
+  // does: a duplicate job is wasteful, a lost one is not recoverable.
+  const runningCounts = payloads.some((p) => EMBEDDING_GENERATE_ABSORBS[p.entityType] === 'active');
+  const statuses: BackgroundJobStatus[] = runningCounts ? ['PENDING', 'PROCESSING'] : ['PENDING'];
+  let inQueue: BackgroundJob[] = [];
+  try {
+    inQueue = await repos.backgroundJobs.findAbsorbers('EMBEDDING_GENERATE', statuses);
+  } catch (error) {
+    logger.warn('Embedding batch: could not read queued jobs; enqueueing every entity', {
+      requested: payloads.length,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  const queued = new Set<string>();
+  const running = new Set<string>();
+  for (const job of inQueue) {
+    const entityId = (job.payload as { entityId?: unknown } | null)?.entityId;
+    if (typeof entityId !== 'string') continue;
+    (job.status === 'PROCESSING' ? running : queued).add(entityId);
+  }
   const seen = new Set<string>();
   const fresh = payloads.filter((p) => {
-    if (busy.has(p.entityId) || seen.has(p.entityId)) return false;
+    if (queued.has(p.entityId) || seen.has(p.entityId)) return false;
+    if (EMBEDDING_GENERATE_ABSORBS[p.entityType] === 'active' && running.has(p.entityId)) return false;
     seen.add(p.entityId);
     return true;
   });

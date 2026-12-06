@@ -29,10 +29,14 @@ const find = findFoldCatchupCandidates as jest.Mock
 const enqueue = enqueueMemoryExtraction as jest.Mock
 const cand = (n: number, userId = `u${n}`) => ({ userId, chatId: `chat${n}`, anchorMessageId: `m${n}`, connectionProfileId: `p${n}` })
 
-function jobsInFlight(pending: unknown[], processing: unknown[] = []) {
-  const findByUserId = jest.fn(async (_u: string, status: string) => (status === 'PENDING' ? pending : processing))
-  ;(getRepositories as jest.Mock).mockReturnValue({ backgroundJobs: { findByUserId } })
-  return findByUserId
+/** The queue as `findAbsorbers` reads it: the requested type only, PENDING and PROCESSING. */
+function jobsInFlight(pending: Array<{ type: string }>, processing: Array<{ type: string }> = []) {
+  const findAbsorbers = jest.fn(async (type: string, statuses: string[]) => [
+    ...(statuses.includes('PENDING') ? pending : []),
+    ...(statuses.includes('PROCESSING') ? processing : []),
+  ].filter(job => job.type === type))
+  ;(getRepositories as jest.Mock).mockReturnValue({ backgroundJobs: { findAbsorbers } })
+  return findAbsorbers
 }
 
 beforeEach(() => {
@@ -44,10 +48,10 @@ beforeEach(() => {
 describe.each(['other-fold', 'episode-fold'] as const)('enqueueFoldCatchups(%s)', pass => {
   it('enqueues nothing, and reads no jobs, when there are no candidates', async () => {
     find.mockResolvedValue({ candidates: [], deferred: 0 })
-    const findByUserId = jobsInFlight([])
+    const findAbsorbers = jobsInFlight([])
     expect(await enqueueFoldCatchups(pass)).toEqual({ enqueued: 0, deferred: 0 })
     expect(enqueue).not.toHaveBeenCalled()
-    expect(findByUserId).not.toHaveBeenCalled()
+    expect(findAbsorbers).not.toHaveBeenCalled()
   })
 
   it('enqueues one catch-up extraction per candidate with the right payload', async () => {
@@ -93,13 +97,20 @@ describe.each(['other-fold', 'episode-fold'] as const)('enqueueFoldCatchups(%s)'
   it('falls back to the enqueue dedupe when the job list cannot be read', async () => {
     find.mockResolvedValue({ candidates: [cand(1)], deferred: 0 })
     ;(getRepositories as jest.Mock).mockReturnValue({
-      backgroundJobs: { findByUserId: jest.fn(async () => { throw new Error('locked') }) },
+      backgroundJobs: { findAbsorbers: jest.fn(async () => { throw new Error('locked') }) },
     })
     expect(await enqueueFoldCatchups(pass)).toEqual({ enqueued: 1, deferred: 0 })
   })
 })
 
 describe('enqueueFoldCatchups — one chain per chat and pass (bug 232)', () => {
+  it('reads every active extraction of the user, uncapped and type-scoped', async () => {
+    find.mockResolvedValue({ candidates: [cand(1, 'u1')], deferred: 0 })
+    const findAbsorbers = jobsInFlight([])
+    await enqueueFoldCatchups('episode-fold')
+    expect(findAbsorbers).toHaveBeenCalledWith('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING'], { userId: 'u1' })
+  })
+
   it('skips a chat whose chain of the same pass is still queued or running', async () => {
     find.mockResolvedValue({ candidates: [cand(1, 'u1'), cand(2, 'u1'), cand(3, 'u1'), cand(4, 'u1')], deferred: 0 })
     jobsInFlight(

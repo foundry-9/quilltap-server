@@ -22,6 +22,7 @@
  */
 
 import { CHARACTER_PROMPTS_FOLDER, CHARACTER_SCENARIOS_FOLDER } from './paths';
+import { DISGUISES_FOLDER } from '@/lib/disguises/folders';
 
 /**
  * Root folders of a character vault that an opaque character may neither read
@@ -29,7 +30,10 @@ import { CHARACTER_PROMPTS_FOLDER, CHARACTER_SCENARIOS_FOLDER } from './paths';
  * first path segment. The wardrobe, inventory and mail have their own tools
  * (`wardrobe_*`, `inventory_*`, the Post Office), which this guard does not
  * touch; `images/` holds the avatar and the photo gallery, reached through
- * `keep_image` / `list_images`.
+ * `keep_image` / `list_images`. `Disguises/` is here so the peer-write and
+ * folder-descendant guards see it, though it is closed to every character
+ * whatever this guard says (the path resolver answers not-found); it is never
+ * named in the refusal, which would confirm the folder exists.
  */
 export const CHARACTER_VAULT_CORE_FOLDERS: readonly string[] = [
   CHARACTER_PROMPTS_FOLDER,
@@ -39,7 +43,11 @@ export const CHARACTER_VAULT_CORE_FOLDERS: readonly string[] = [
   'Atlas',
   'Mail',
   'images',
+  DISGUISES_FOLDER,
 ];
+
+/** The core folders the opaque character's refusal names: all but `Disguises`. */
+const REFUSAL_NAMED_FOLDERS: readonly string[] = CHARACTER_VAULT_CORE_FOLDERS.filter((f) => f !== DISGUISES_FOLDER);
 
 const CORE_FOLDER_KEYS = new Set(CHARACTER_VAULT_CORE_FOLDERS.map((f) => f.toLowerCase()));
 
@@ -98,7 +106,7 @@ export function ownVaultCoreRefusal(relativePath: string): string {
   const shown = relativePath === '' ? '(the vault root)' : relativePath;
   return (
     `"${shown}" is part of the core of your own vault, which is closed to you: its root-level files ` +
-    `and the ${CHARACTER_VAULT_CORE_FOLDERS.join(', ')} folders. ` +
+    `and the ${REFUSAL_NAMED_FOLDERS.join(', ')} folders. ` +
     `Work in a folder of your own (Scenarios, Knowledge, Tools, or one you create) instead.`
   );
 }

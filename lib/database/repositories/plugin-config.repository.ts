@@ -7,8 +7,7 @@
  */
 
 import { PluginConfig, PluginConfigSchema } from '@/lib/schemas/types';
-import { UserOwnedBaseRepository, CreateOptions } from './base.repository';
-import { TypedQueryFilter } from '../interfaces';
+import { UserOwnedBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 
 /**
@@ -39,87 +38,9 @@ export class PluginConfigRepository extends UserOwnedBaseRepository<PluginConfig
   }
 
   /**
-   * Find all plugin configs for a user
-   * @param userId The user ID
-   * @returns Promise<PluginConfig[]> Array of plugin configs for the user
-   */
-  async findByUserId(userId: string): Promise<PluginConfig[]> {
-    const configs = await this.findByFilter({ userId });
-    return configs;
-  }
-
-  /**
-   * Create new plugin config
-   * @param data The plugin config data (without id, createdAt, updatedAt)
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   * @returns Promise<PluginConfig> The created plugin config with generated id and timestamps
-   */
-  async create(
-    data: Omit<PluginConfig, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<PluginConfig> {
-    return this.safeQuery(
-      async () => {
-        const config = await this._create(data, options);
-
-        logger.info('Plugin config created successfully', {
-          pluginConfigId: config.id,
-          userId: data.userId,
-          pluginName: data.pluginName,
-        });
-
-        return config;
-      },
-      'Error creating plugin config',
-      { userId: data.userId, pluginName: data.pluginName }
-    );
-  }
-
-  /**
-   * Update plugin config
-   * @param id The plugin config ID
-   * @param data Partial plugin config data to update
-   * @returns Promise<PluginConfig | null> The updated config if found, null otherwise
-   */
-  async update(id: string, data: Partial<PluginConfig>): Promise<PluginConfig | null> {
-    return this.safeQuery(
-      async () => {
-        const config = await this._update(id, data);
-
-        if (config) {
-          logger.info('Plugin config updated successfully', { pluginConfigId: id });
-        }
-
-        return config;
-      },
-      'Error updating plugin config',
-      { pluginConfigId: id }
-    );
-  }
-
-  /**
-   * Delete plugin config
-   * @param id The plugin config ID
-   * @returns Promise<boolean> True if config was deleted, false if not found
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (result) {
-          logger.info('Plugin config deleted successfully', { pluginConfigId: id });
-        }
-
-        return result;
-      },
-      'Error deleting plugin config',
-      { pluginConfigId: id }
-    );
-  }
-
-  /**
-   * Update config for a user/plugin combination (creates if not exists)
+   * Update config for a user/plugin combination (creates if not exists).
+   * One row per (userId, pluginName): the read is strict and a lost race on
+   * the unique constraint resolves to the winning row (#414).
    * @param userId The user ID
    * @param pluginName The plugin name
    * @param config The configuration values to set
@@ -134,28 +55,21 @@ export class PluginConfigRepository extends UserOwnedBaseRepository<PluginConfig
     config: Record<string, unknown>,
     enabled?: boolean
   ): Promise<PluginConfig> {
-    const existing = await this.findByUserAndPlugin(userId, pluginName);
-
-    if (existing) {
-      // Merge the new config with existing config
-      const mergedConfig = {
-        ...existing.config,
-        ...config,
-      };
-      const updated = await this.update(existing.id, {
-        config: mergedConfig,
+    const { row, created } = await this.upsertByKey({
+      key: { userId, pluginName },
+      create: () => ({
+        userId,
+        pluginName,
+        config,
         ...(enabled !== undefined && { enabled }),
-      });
-      if (!updated) {
-        throw new Error(`Failed to update plugin config for ${pluginName}`);
-      }
-      return updated;
-    }
-    return this.create({
-      userId,
-      pluginName,
-      config,
-      ...(enabled !== undefined && { enabled }),
+      }),
+      // Merge the new config over the stored one.
+      update: (existing) => ({
+        config: { ...existing.config, ...config },
+        ...(enabled !== undefined && { enabled }),
+      }),
     });
+    logger.debug('Plugin config saved', { userId, pluginName, configId: row.id, created });
+    return row;
   }
 }

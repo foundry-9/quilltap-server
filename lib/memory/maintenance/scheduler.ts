@@ -12,7 +12,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
-import { processSingleton } from '@/lib/utils/process-singleton'
+import { createIntervalScheduler } from '@/lib/background-jobs/interval-scheduler'
 import { resolveMemorySettings } from '../settings'
 
 const log = logger.child({ module: 'memory:maintenance:scheduler' })
@@ -26,45 +26,29 @@ export const STARTUP_GRACE_MS = 5 * 60 * 1000
 /** Skip the startup tick when a scheduled run completed this recently (dev restarts). */
 export const RECENT_RUN_WINDOW_MS = 20 * 60 * 60 * 1000
 
-const state = processSingleton('memory.maintenanceScheduler', () => ({
-  interval: null as ReturnType<typeof setInterval> | null,
-  startup: null as ReturnType<typeof setTimeout> | null,
-  running: false,
-}))
+/**
+ * The daily tick on the parents' one scheduler shape: no overlapping runs, a
+ * shutdown drain, and held for a lock with the other schedulers (#437).
+ */
+const scheduler = createIntervalScheduler({
+  key: 'memory.maintenanceScheduler',
+  run: runScheduledMemoryMaintenance,
+  startup: { delayMs: STARTUP_GRACE_MS, run: () => runStartupTick() },
+})
 
 /** Start the daily sweep. Idempotent. */
 export function scheduleMemoryMaintenance(intervalMs: number = MAINTENANCE_INTERVAL_MS): void {
-  if (state.running) return
-  state.running = true
-  state.interval = setInterval(() => {
-    runScheduledMemoryMaintenance().catch((error) => {
-      log.error('Scheduled maintenance tick failed', { error: error instanceof Error ? error.message : String(error) })
-    })
-  }, intervalMs)
-  state.interval.unref?.()
-  log.info('Maintenance scheduler started', { intervalMs, startupGraceMs: STARTUP_GRACE_MS })
-
-  state.startup = setTimeout(() => {
-    state.startup = null
-    runStartupTick().catch((error) => {
-      log.error('Startup maintenance tick failed', { error: error instanceof Error ? error.message : String(error) })
-    })
-  }, STARTUP_GRACE_MS)
-  state.startup.unref?.()
+  log.debug('Starting the memory maintenance scheduler', { intervalMs, startupGraceMs: STARTUP_GRACE_MS })
+  scheduler.start(intervalMs)
 }
 
 /** Stop the daily sweep, the startup tick included if it has not fired yet. */
 export function stopMemoryMaintenanceScheduler(): void {
-  if (state.interval) clearInterval(state.interval)
-  if (state.startup) clearTimeout(state.startup)
-  state.interval = null
-  state.startup = null
-  state.running = false
-  log.info('Maintenance scheduler stopped')
+  scheduler.stop()
 }
 
 export function isMemoryMaintenanceSchedulerRunning(): boolean {
-  return state.running
+  return scheduler.isRunning()
 }
 
 /** The startup tick, skipped when a scheduled run completed within the window. */

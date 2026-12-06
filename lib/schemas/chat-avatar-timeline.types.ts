@@ -24,6 +24,8 @@ export const AvatarTimelineSourceSchema = z.enum([
   'cache',             // the avatar job reused an image for the same configuration
   'operator',          // set by hand (?action=set-avatar)
   'operator-removed',  // a hand-set avatar removed (?action=remove-avatar): the character's own avatar from here on
+  'disguise',          // a disguise went on: its portrait, or (imageId null) the mask placeholder until a redraw lands
+  'disguise-removed',  // a disguise came off: whatever was in force immediately before it went on
 ]);
 
 export type AvatarTimelineSource = z.infer<typeof AvatarTimelineSourceSchema>;

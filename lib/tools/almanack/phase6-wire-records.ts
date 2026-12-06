@@ -64,6 +64,7 @@ async function collectProfileLifetime(userId: string): Promise<ProfileLifetimeRo
 export function emptyWireRecords(): WireRecordsInfo {
   return {
     totalEntries: 0,
+    logEntries: 0,
     tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     loggingEnabled: true,
     retentionDays: 30,
@@ -98,6 +99,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
 
   const [
     totalEntries,
+    logEntries,
     tokenUsage,
     byType,
     lifetime,
@@ -111,6 +113,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     imageProfileNames,
   ] = await Promise.all([
     repos.countByUserId(),
+    globalRepos.logEntries.countEntries(),
     repos.getTotalTokenUsage(),
     repos.getStatsByType(),
     collectProfileLifetime(userId),
@@ -191,6 +194,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
 
   return {
     totalEntries,
+    logEntries,
     tokenUsage,
     loggingEnabled,
     retentionDays,

@@ -10,8 +10,8 @@
  * `Wardrobe/images/<itemId>/<originalFilename>` in the mount its storageKey
  * names.
  *
- * The history is `files.findByLinkedTo(itemId)` filtered to IMAGE, newest
- * first — never a frontmatter list. The frontmatter carries only the current
+ * The history is `files.findByLinkedTo(itemId)` filtered by
+ * {@link isItemPicture}, newest first — never a frontmatter list. The frontmatter carries only the current
  * pick, `imageFileId`, and this module is the only writer of it (the PUT item
  * routes validate a hand-chosen value through {@link assertItemImageChoice}).
  *
@@ -27,11 +27,8 @@ import {
   writeWardrobeItemImage,
   type WardrobeImageKind,
 } from '@/lib/file-storage/wardrobe-image-bridge';
-import {
-  buildMountBlobStorageKey,
-  parseMountBlobStorageKey,
-  readMountBlob,
-} from '@/lib/file-storage/project-store-bridge';
+import { buildMountBlobStorageKey, parseMountBlobStorageKey } from '@/lib/file-storage/mount-blob-key';
+import { readMountBlob } from '@/lib/file-storage/store-blob';
 import { createGeneratedFileRow } from '@/lib/files/generated-file-row';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { FileEntry, FileSource } from '@/lib/schemas/file.types';
@@ -139,14 +136,32 @@ export function toWardrobeImageSummary(file: FileEntry): WardrobeItemImageSummar
   };
 }
 
+/**
+ * Whether a `files` row linked to an item is one of the item's own pictures.
+ * An avatar roll (a row with a `generationKey`, written only by the avatar
+ * cache) is never one: a chat avatar drawn while a disguise is worn is linked
+ * to the disguise's id so it stays out of the wearer's own rolls, and must not
+ * be listed, chosen, deleted or carried as the disguise's portrait. Pure.
+ */
+export function isItemPicture(file: Pick<FileEntry, 'category' | 'generationKey'>): boolean {
+  return file.category === 'IMAGE' && !file.generationKey;
+}
+
 /** The item's pictures, newest first. */
 export async function listWardrobeItemImages(
   repos: Pick<RepositoryContainer, 'files'>,
   itemId: string,
 ): Promise<FileEntry[]> {
   const files = await repos.files.findByLinkedTo(itemId);
-  return files
-    .filter((f) => f.category === 'IMAGE')
+  const own = files.filter(isItemPicture);
+  if (own.length !== files.filter((f) => f.category === 'IMAGE').length) {
+    logger.debug('[WardrobeImages] Passed over avatar rolls linked to the item', {
+      context: LOG_CONTEXT,
+      itemId,
+      passedOver: files.filter((f) => f.category === 'IMAGE').length - own.length,
+    });
+  }
+  return own
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
 }
 
@@ -486,6 +501,8 @@ export async function carryItemImages(
       pendingMove.repoints.push({
         fileId: file.id,
         storageKey,
+        linkId: written.linkId,
+        destinationLink: { mountPointId: args.destinationMountPointId, leafName: written.leafName },
         sourceLink: parsed.mountPointId !== args.destinationMountPointId
           ? { mountPointId: parsed.mountPointId, leafName: file.originalFilename }
           : null,
@@ -500,6 +517,8 @@ export async function carryItemImages(
           linkedTo: [args.destinationItemId],
           tags: [args.destinationItemId],
           storageKey,
+          // The copy's own link, not the source row's (#401).
+          mountLinkId: written.linkId,
         },
         { id: randomUUID() },
       );
@@ -525,6 +544,10 @@ export interface PendingImageMove {
   repoints: Array<{
     fileId: string;
     storageKey: string;
+    /** The destination link the row will own (`files.mountLinkId`). */
+    linkId: string;
+    /** Where that link is, so a move that does not finish can drop it ({@link discardMovedImages}). */
+    destinationLink: { mountPointId: string; leafName: string };
     /** The link to drop once the row points at the destination; null when there is none. */
     sourceLink: { mountPointId: string; leafName: string } | null;
   }>;
@@ -543,9 +566,9 @@ export async function commitMovedImages(
   imagesFolder?: string,
 ): Promise<void> {
   const toDrop: Array<{ mountPointId: string; leafName: string }> = [];
-  for (const { fileId, storageKey, sourceLink } of pending.repoints) {
+  for (const { fileId, storageKey, linkId, sourceLink } of pending.repoints) {
     try {
-      await repos.files.update(fileId, { storageKey });
+      await repos.files.update(fileId, { storageKey, mountLinkId: linkId });
       if (sourceLink) toDrop.push(sourceLink);
     } catch (error) {
       logger.warn('[WardrobeImages] Failed to repoint a moved wardrobe picture; keeping its source link', {
@@ -557,6 +580,44 @@ export async function commitMovedImages(
     }
   }
   await dropSourceImageLinks(itemId, toDrop, imagesFolder);
+}
+
+/**
+ * Undo a move's carry when the move does not finish (refused at the
+ * destination, beaten to the source by another move, or stopped part-way
+ * through the carry): drop the links the carry wrote at the destination. The
+ * `files` rows were never repointed and the source links never dropped, so
+ * the pictures still read from the source. A link the carry did not add (the
+ * destination is the source's own mount, so the "destination link" is the
+ * source link itself) is left alone.
+ */
+export async function discardMovedImages(
+  itemId: string,
+  pending: PendingImageMove,
+  imagesFolder?: string,
+): Promise<void> {
+  let dropped = 0;
+  for (const { fileId, destinationLink, sourceLink } of pending.repoints) {
+    if (!sourceLink) continue;
+    try {
+      if (await deleteImageLink(destinationLink.mountPointId, itemId, destinationLink.leafName, imagesFolder)) dropped++;
+    } catch (error) {
+      logger.warn('[WardrobeImages] Failed to drop a carried picture link after an unfinished move', {
+        context: LOG_CONTEXT,
+        itemId,
+        fileId,
+        mountPointId: destinationLink.mountPointId,
+        leafName: destinationLink.leafName,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  logger.debug('[WardrobeImages] Discarded an unfinished move\'s carried picture links', {
+    context: LOG_CONTEXT,
+    itemId,
+    carried: pending.repoints.length,
+    dropped,
+  });
 }
 
 /** After a move: drop the source mount's links (`deleteWithGC`; the blob survives via the new link). */

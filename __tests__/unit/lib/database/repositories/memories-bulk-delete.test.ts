@@ -4,11 +4,10 @@
  * (`retireMemories` is its only caller; the name says the row delete alone
  * leaves links and vectors behind.)
  *
- * The method must chunk its `$in` filter: the query translator expands each
- * ID into one bind variable, and a full-wipe cascade (e.g. restoring over an
- * instance with tens of thousands of memories) can exceed
- * SQLITE_MAX_VARIABLE_NUMBER in a single statement. These tests pin the
- * chunked call shapes.
+ * One character-scoped `deleteMany` however many ids: the query translator
+ * binds a long `$in` as a single JSON parameter (`sqlInList`, #205), so a
+ * full-wipe cascade no longer needs chunking under SQLITE_MAX_VARIABLE_NUMBER
+ * (the real-SQLite proof is in-list-and-batch-paging-real-sqlite.test.ts).
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
@@ -74,7 +73,7 @@ describe('MemoriesRepository.bulkDeleteUnsafe', () => {
     })
   })
 
-  it('chunks the $in filter under the SQLite variable limit for large batches', async () => {
+  it('issues one statement for a large batch, not a chunk loop', async () => {
     const deleteManySpy = jest
       .spyOn(repo as any, 'deleteMany')
       .mockImplementation(async (filter: any) => filter.id.$in.length)
@@ -83,13 +82,7 @@ describe('MemoriesRepository.bulkDeleteUnsafe', () => {
     const deleted = await repo.bulkDeleteUnsafe('char-1', ids)
 
     expect(deleted).toBe(2000)
-    expect(deleteManySpy).toHaveBeenCalledTimes(3)
-    const calls = deleteManySpy.mock.calls.map(([filter]: any[]) => filter)
-    expect(calls.map(f => f.id.$in.length)).toEqual([900, 900, 200])
-    for (const filter of calls) {
-      expect(filter.characterId).toBe('char-1')
-    }
-    // The chunks reassemble to exactly the requested IDs, in order.
-    expect(calls.flatMap(f => f.id.$in)).toEqual(ids)
+    expect(deleteManySpy).toHaveBeenCalledTimes(1)
+    expect(deleteManySpy).toHaveBeenCalledWith({ characterId: 'char-1', id: { $in: ids } })
   })
 })

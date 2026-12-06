@@ -1,8 +1,8 @@
 /**
  * Chat Messages Operations
  *
- * Handles message CRUD for chats: get, add, add-many, update,
- * count, and clear. Also exports the ChatMessageRowSchema
+ * Handles message CRUD for chats: get, add, update, delete and
+ * count. Also exports the ChatMessageRowSchema
  * used for SQLite collection initialization.
  */
 
@@ -17,7 +17,9 @@ import {
 import { UUIDSchema, TimestampSchema, JsonSchema, RoleEnum } from '@/lib/schemas/common.types';
 import { QueryFilter, SortSpec } from '../interfaces';
 import { logger } from '@/lib/logger';
-import type { ChatOpsContext, LegacyChatMessagesDoc } from './chats-ops-context';
+import type { ChatOpsContext } from './chats-ops-context';
+import { rawQuery } from '../manager';
+import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery } from './safe-query';
 import {
   computeSpokenThisCycleAfterMessage,
@@ -337,26 +339,12 @@ export class ChatMessagesOps {
   async getMessages(chatId: string): Promise<ChatEvent[]> {
     return safeQuery(async () => {
       // Rows as stored, before validation: a corrupted one may lack anything.
-      let rawMessages: ReadonlyArray<{ id?: unknown; type?: unknown } | null | undefined>;
-
-      if (this.ctx.isSQLiteBackend()) {
-        // SQLite: Query individual message rows, sorted by createdAt
-        const messagesCollection = await this.ctx.getMessagesCollection();
-        rawMessages = await messagesCollection.find(
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      const rawMessages: ReadonlyArray<{ id?: unknown; type?: unknown } | null | undefined> =
+        await messagesCollection.find(
           { chatId } as QueryFilter,
           { sort: { createdAt: 1 } as SortSpec }
         );
-      } else {
-        // Legacy data compatibility: Extract from embedded array
-        const messagesCollection = await this.ctx.getMessagesCollection<LegacyChatMessagesDoc>();
-        const messagesDoc = await messagesCollection.findOne({ chatId } as QueryFilter);
-
-        if (!messagesDoc) {
-          return [];
-        }
-
-        rawMessages = messagesDoc.messages || [];
-      }
 
       // Validate each message individually - skip corrupted messages rather than
       // failing the entire chat load
@@ -384,16 +372,9 @@ export class ChatMessagesOps {
    * message id — without loading, scanning, or validating any other chat. Used
    * by the per-message API endpoints so locating a message is O(1) instead of
    * loading and Zod-validating every message in every chat in the account.
-   *
-   * SQLite backend only (the real runtime). On the legacy embedded-array
-   * backend messages aren't individually queryable, so this returns null and
-   * callers fall through to "not found".
    */
   async findChatIdForMessage(messageId: string): Promise<string | null> {
     return safeQuery(async () => {
-      if (!this.ctx.isSQLiteBackend()) {
-        return null;
-      }
       const messagesCollection = await this.ctx.getMessagesCollection();
       const row = await messagesCollection.findOne({ id: messageId } as QueryFilter);
       return row ? ((row as { chatId?: string }).chatId ?? null) : null;
@@ -408,21 +389,8 @@ export class ChatMessagesOps {
       const validated = ChatEventSchema.parse(message);
       const now = this.ctx.getCurrentTimestamp();
 
-      if (this.ctx.isSQLiteBackend()) {
-        // SQLite: Insert as individual row with chatId
-        const messagesCollection = await this.ctx.getMessagesCollection();
-        await messagesCollection.insertOne({ ...validated, chatId });
-      } else {
-        // Legacy data compatibility: Push to embedded array
-        const messagesCollection = await this.ctx.getMessagesCollection<LegacyChatMessagesDoc>();
-        await messagesCollection.updateOne(
-          { chatId } as QueryFilter,
-          {
-            $push: { messages: validated },
-            $set: { updatedAt: now },
-          },
-        );
-      }
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      await messagesCollection.insertOne({ ...validated, chatId });
 
       // Update chat metadata. `lastMessageAt` moves only when a *character*
       // posted — see `isCharacterAuthoredMessage`. A Staff announcement is a
@@ -466,144 +434,62 @@ export class ChatMessagesOps {
   }
 
   /**
-   * Add multiple messages to a chat
-   */
-  async addMessages(chatId: string, messages: ChatEvent[]): Promise<ChatEvent[]> {
-    return safeQuery(async () => {
-      const validated = messages.map(msg => ChatEventSchema.parse(msg));
-      const now = this.ctx.getCurrentTimestamp();
-
-      if (this.ctx.isSQLiteBackend()) {
-        // SQLite: Insert each message as individual row with chatId
-        const messagesCollection = await this.ctx.getMessagesCollection();
-        for (const msg of validated) {
-          await messagesCollection.insertOne({ ...msg, chatId });
-        }
-      } else {
-        // Legacy data compatibility: Push all to embedded array
-        const messagesCollection = await this.ctx.getMessagesCollection<LegacyChatMessagesDoc>();
-        await messagesCollection.updateOne(
-          { chatId } as QueryFilter,
-          {
-            $push: { messages: { $each: validated } },
-            $set: { updatedAt: now },
-          }
-        );
-      }
-
-      // Update chat metadata. As in `addMessage`: `lastMessageAt` moves only if
-      // the batch actually carried character-authored content, while
-      // `updatedAt` moves for any message row.
-      const chat = await this.ctx.findById(chatId);
-      const updateData: Record<string, unknown> = {};
-      if (chat) {
-        const allMessages = await this.getMessages(chatId);
-        const hasActualMessages = validated.some(m => m.type === 'message');
-        updateData.messageCount = this.countVisibleMessages(allMessages);
-        if (validated.some(isCharacterAuthoredMessage)) {
-          updateData.lastMessageAt = now;
-        }
-        if (hasActualMessages) {
-          updateData.updatedAt = now;
-        }
-        // Fold each message through the cycle helper in order so a batch that
-        // wraps the cycle mid-stream still lands on the right final state.
-        let currentSpoken = chat.spokenThisCycleParticipantIds;
-        let spokenChanged = false;
-        let currentOrder = chat.cycleOrderParticipantIds;
-        let orderChanged = false;
-        for (const msg of validated) {
-          const next = computeSpokenThisCycleAfterMessage(msg, chat.participants, currentSpoken);
-          if (next !== null) {
-            currentSpoken = next;
-            spokenChanged = true;
-          }
-          const nextOrder = computeCycleOrderAfterMessage(msg, currentOrder);
-          if (nextOrder !== null) {
-            currentOrder = nextOrder;
-            orderChanged = true;
-          }
-        }
-        if (spokenChanged) {
-          updateData.spokenThisCycleParticipantIds = currentSpoken;
-        }
-        if (orderChanged) {
-          updateData.cycleOrderParticipantIds = currentOrder;
-        }
-      }
-      await this.commitTranscriptChange(chatId, chat, updateData);
-      return validated;
-    }, 'Failed to add messages to chat', { chatId });
-  }
-
-  /**
    * Update a specific message in a chat
    */
   async updateMessage(chatId: string, messageId: string, updates: Partial<ChatEvent>): Promise<ChatEvent | null> {
     return safeQuery(async () => {
-      const now = this.ctx.getCurrentTimestamp();
-
-      if (this.ctx.isSQLiteBackend()) {
-        // SQLite: Find and update the specific message row
-        const messagesCollection = await this.ctx.getMessagesCollection();
-        const existingMessage = await messagesCollection.findOne({ id: messageId, chatId } as QueryFilter);
-        if (!existingMessage) {
-          return null;
-        }
-
-        const updatedMessage = { ...existingMessage, ...updates };
-        const validated = ChatEventSchema.parse(updatedMessage);
-
-        await messagesCollection.updateOne(
-          { id: messageId } as QueryFilter,
-          { $set: validated }
-        );
-        // An edited row is a transcript change: swipes, regenerate, a typo fix
-        // and a danger reclassification all land here, and an open tab must be
-        // told to look again.
-        await this.announceTranscriptChange(chatId);
-        return validated;
-      } else {
-        // Legacy data compatibility: Update in embedded array
-        const messages = await this.getMessages(chatId);
-        const messageIndex = messages.findIndex(m => m.id === messageId);
-
-        if (messageIndex === -1) {
-          return null;
-        }
-
-        // Merge updates with existing message
-        const updatedMessage = { ...messages[messageIndex], ...updates };
-        const validated = ChatEventSchema.parse(updatedMessage);
-
-        // Replace message in array
-        messages[messageIndex] = validated;
-
-        // Update entire messages array
-        const messagesCollection = await this.ctx.getMessagesCollection<LegacyChatMessagesDoc>();
-        await messagesCollection.updateOne(
-          { chatId } as QueryFilter,
-          {
-            $set: {
-              messages: messages,
-              updatedAt: now,
-            },
-          }
-        );
-        await this.announceTranscriptChange(chatId);
-        return validated;
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      const existingMessage = await messagesCollection.findOne({ id: messageId, chatId } as QueryFilter);
+      if (!existingMessage) {
+        return null;
       }
+
+      const updatedMessage = { ...existingMessage, ...updates };
+      const validated = ChatEventSchema.parse(updatedMessage);
+
+      await messagesCollection.updateOne(
+        { id: messageId } as QueryFilter,
+        { $set: validated }
+      );
+      // An edited row is a transcript change: swipes, regenerate, a typo fix
+      // and a danger reclassification all land here, and an open tab must be
+      // told to look again.
+      await this.announceTranscriptChange(chatId);
+      return validated;
     }, 'Failed to update message in chat', { chatId, messageId }, null);
   }
 
   /**
-   * Get message count for a chat
+   * How many message rows a chat holds (every event type). A COUNT on the
+   * indexed `chatId` column — no row is read or decoded.
    */
   async getMessageCount(chatId: string): Promise<number> {
     return safeQuery(async () => {
-      const messages = await this.getMessages(chatId);
-      return messages.length;
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      const count = await messagesCollection.countDocuments({ chatId } as QueryFilter);
+      logger.debug('Chat message count', { chatId, count });
+      return count;
     }, 'Failed to get message count for chat', { chatId }, 0);
+  }
+
+  /**
+   * {@link getMessageCount} for many chats in one grouped query — the chat
+   * list's batch. Chats with no rows are absent from the map (read them as 0).
+   */
+  async countByChatIds(chatIds: readonly string[]): Promise<Map<string, number>> {
+    if (chatIds.length === 0) return new Map();
+    return safeQuery(async () => {
+      const list = sqlInList(chatIds);
+      const rows = await rawQuery<Array<{ chatId: string; total: number | bigint }>>(
+        `SELECT "chatId" AS chatId, COUNT(*) AS total
+           FROM "chat_messages"
+          WHERE "chatId" IN ${list.sql}
+          GROUP BY "chatId"`,
+        list.params,
+      );
+      logger.debug('Chat message counts', { chats: chatIds.length, withMessages: rows.length });
+      return new Map(rows.map((r) => [r.chatId, Number(r.total)]));
+    }, 'Failed to count messages for chats', { chatCount: chatIds.length }, new Map<string, number>());
   }
 
   /**
@@ -622,27 +508,14 @@ export class ChatMessagesOps {
   async getLastPlayedMessageAt(chatId: string): Promise<string | null> {
     return safeQuery(async () => {
       const messagesCollection = await this.ctx.getMessagesCollection();
-
-      if (this.ctx.isSQLiteBackend()) {
-        // Indexed single-row lookup — avoids loading and Zod-validating the
-        // whole transcript of every chat during the daily maintenance sweep.
-        const rows = await messagesCollection.find(
-          { chatId, ...(CHARACTER_AUTHORED_MESSAGE_FILTER as object) } as QueryFilter,
-          { sort: { createdAt: -1 } as SortSpec, limit: 1 },
-        );
-        const createdAt = (rows[0] as { createdAt?: unknown } | undefined)?.createdAt;
-        return typeof createdAt === 'string' ? createdAt : null;
-      }
-
-      // Legacy embedded-array backend: scan the loaded messages for the newest
-      // character-authored one (ISO-8601 strings compare lexicographically).
-      const messages = await this.getMessages(chatId);
-      let latest: string | null = null;
-      for (const m of messages) {
-        if (!isCharacterAuthoredMessage(m)) continue;
-        if (latest === null || m.createdAt > latest) latest = m.createdAt;
-      }
-      return latest;
+      // Indexed single-row lookup — avoids loading and Zod-validating the
+      // whole transcript of every chat during the daily maintenance sweep.
+      const rows = await messagesCollection.find(
+        { chatId, ...(CHARACTER_AUTHORED_MESSAGE_FILTER as object) } as QueryFilter,
+        { sort: { createdAt: -1 } as SortSpec, limit: 1 },
+      );
+      const createdAt = (rows[0] as { createdAt?: unknown } | undefined)?.createdAt;
+      return typeof createdAt === 'string' ? createdAt : null;
     }, 'Failed to get last played message timestamp', { chatId }, null);
   }
 
@@ -656,35 +529,14 @@ export class ChatMessagesOps {
     if (messageIds.length === 0) return 0;
 
     return safeQuery(async () => {
-      const now = this.ctx.getCurrentTimestamp();
       let removed = 0;
 
-      if (this.ctx.isSQLiteBackend()) {
-        const messagesCollection = await this.ctx.getMessagesCollection();
-        for (const messageId of messageIds) {
-          const result = await messagesCollection.deleteOne({ id: messageId, chatId } as QueryFilter);
-          // `DeleteResult`, always — an id that was not there reports 0, and a
-          // delete that removed nothing must not announce a transcript change.
-          removed += result.deletedCount;
-        }
-      } else {
-        // Legacy data compatibility: rewrite embedded messages array
-        const existing = await this.getMessages(chatId);
-        const idSet = new Set(messageIds);
-        const remaining = existing.filter(m => !idSet.has(m.id));
-        removed = existing.length - remaining.length;
-        if (removed > 0) {
-          const messagesCollection = await this.ctx.getMessagesCollection<LegacyChatMessagesDoc>();
-          await messagesCollection.updateOne(
-            { chatId } as QueryFilter,
-            {
-              $set: {
-                messages: remaining,
-                updatedAt: now,
-              },
-            },
-          );
-        }
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      for (const messageId of messageIds) {
+        const result = await messagesCollection.deleteOne({ id: messageId, chatId } as QueryFilter);
+        // `DeleteResult`, always — an id that was not there reports 0, and a
+        // delete that removed nothing must not announce a transcript change.
+        removed += result.deletedCount;
       }
 
       if (removed > 0) {
@@ -707,42 +559,5 @@ export class ChatMessagesOps {
 
       return removed;
     }, 'Failed to delete messages from chat', { chatId, count: messageIds.length }, 0);
-  }
-
-  /**
-   * Clear all messages from a chat
-   */
-  async clearMessages(chatId: string): Promise<boolean> {
-    return safeQuery(async () => {
-      const now = this.ctx.getCurrentTimestamp();
-
-      if (this.ctx.isSQLiteBackend()) {
-        // SQLite: Delete all message rows for this chat
-        const messagesCollection = await this.ctx.getMessagesCollection();
-        await messagesCollection.deleteMany({ chatId } as QueryFilter);
-      } else {
-        // Legacy data compatibility: Clear embedded messages array
-        const messagesCollection = await this.ctx.getMessagesCollection<LegacyChatMessagesDoc>();
-        await messagesCollection.updateOne(
-          { chatId } as QueryFilter,
-          {
-            $set: {
-              messages: [],
-              updatedAt: now,
-            },
-          },
-        );
-      }
-
-      // Reset metadata
-      const chat = await this.ctx.findById(chatId);
-      await this.commitTranscriptChange(chatId, chat, {
-        messageCount: 0,
-        lastMessageAt: null,
-      });
-
-      logger.info('Messages cleared for chat', { chatId });
-      return true;
-    }, 'Failed to clear messages for chat', { chatId }, false);
   }
 }

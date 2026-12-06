@@ -13,7 +13,8 @@
  *    targets the item's only slot directly; for multi-slot items it opens
  *    the shared `ItemActionMenu` to pick one.
  *  - `⋮` kebab menu with secondary actions: Edit, Generate image, toggle the
- *    default-outfit flag, Duplicate, Archive, Move to folder…, Copy to folder…, Move to another
+ *    default-outfit flag, Pronoun guidance (a submenu of ticks: Everyone and
+ *    the four standard sets), Duplicate, Archive, Move to folder…, Copy to folder…, Move to another
  *    wardrobe…, Copy to another wardrobe…, and Delete. Which of these appear
  *    is governed by the `canManage` predicate: items living in the container
  *    being browsed get the full set, items merged in from another shared
@@ -37,12 +38,13 @@
 import { useMemo, useState } from 'react'
 import { ItemActionMenu } from '@/components/item-browser/ItemActionMenu'
 import { WARDROBE_SLOT_META, isComposite as isCompositeItem } from '@/lib/schemas/wardrobe.types'
-import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types'
+import type { PronounGuidanceChange, WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types'
+import { STANDARD_PRONOUNS } from '@/lib/characters/pronoun-presets'
 import { wardrobeOriginLabel, type ListedWardrobeItem } from '@/lib/wardrobe/wardrobe-container'
 import { formatWearLine, wearOf, type WearAnnotated } from '@/lib/wardrobe/wear-display'
 import { WardrobeItemThumbnail } from './wardrobe-item-thumbnail'
 import { SlotBadge } from './slot-ui'
-import { formatPronounGuidance } from '@/lib/wardrobe/pronoun-guidance'
+import { formatPronounGuidance, normalizePronounGuidance } from '@/lib/wardrobe/pronoun-guidance'
 
 /** A listed item, plus the wear-ledger annotation the collection reads attach. */
 type RowItem = ListedWardrobeItem & WearAnnotated
@@ -100,6 +102,12 @@ interface WardrobeItemRowProps {
    */
   onGenerateImage?: (item: WardrobeItem) => void
   /**
+   * Tick, untick or clear a pronoun set from the `⋮` menu (manageable rows,
+   * nested component rows included). Optional — a surface that should not
+   * offer it omits the prop and the entry doesn't render.
+   */
+  onChangePronounGuidance?: (item: ListedWardrobeItem, change: PronounGuidanceChange) => void
+  /**
    * Items whose picture is being generated right now. Passed down to nested
    * component rows too, so every representation of an item is busy while its
    * commission is out.
@@ -133,6 +141,7 @@ export function WardrobeItemRow({
   onDelete,
   onToggleArchived,
   onGenerateImage,
+  onChangePronounGuidance,
   generatingImageIds,
   onOpenImage,
   onEquip,
@@ -149,6 +158,7 @@ export function WardrobeItemRow({
   // questions; the chip answers the second, and only for borrowed rows.
   const originLabel = wardrobeOriginLabel(item.origin)
   const selectMode = selection !== undefined
+  const guidance = normalizePronounGuidance(item.pronounGuidance ?? [])
 
   const components = useMemo(() => {
     if (!isComposite) return []
@@ -332,6 +342,28 @@ export function WardrobeItemRow({
                 disabled: isUpdatingDefault,
                 onSelect: () => onToggleDefault(item),
               },
+              manageable && onChangePronounGuidance && {
+                key: 'pronoun-guidance',
+                label: 'Pronoun guidance',
+                children: [
+                  {
+                    key: 'pronouns-everyone',
+                    label: 'Everyone',
+                    checked: guidance.length === 0,
+                    disabled: guidance.length === 0,
+                    onSelect: () => onChangePronounGuidance(item, { op: 'clear' }),
+                  },
+                  ...STANDARD_PRONOUNS.map(({ label, value: { subject } }) => {
+                    const checked = guidance.includes(subject)
+                    return {
+                      key: `pronouns-${subject}`,
+                      label,
+                      checked,
+                      onSelect: () => onChangePronounGuidance(item, { op: checked ? 'remove' : 'add', subject }),
+                    }
+                  }),
+                ],
+              },
               manageable && { key: 'duplicate', label: 'Duplicate', onSelect: () => onDuplicate(item) },
               manageable && onToggleArchived && {
                 key: 'archive',
@@ -370,6 +402,7 @@ export function WardrobeItemRow({
                 onCopy={onCopy}
                 onDelete={onDelete}
                 onGenerateImage={onGenerateImage}
+                onChangePronounGuidance={onChangePronounGuidance}
                 generatingImageIds={generatingImageIds}
                 onOpenImage={onOpenImage}
                 depth={depth + 1}

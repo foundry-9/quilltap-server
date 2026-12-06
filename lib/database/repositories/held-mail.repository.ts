@@ -1,0 +1,86 @@
+/**
+ * Database Abstraction Layer - Held Mail Repository
+ *
+ * Backs `held_mail`: letters addressed to a disguise nobody is wearing,
+ * waiting for someone to put it on. At runtime only `lib/post-office/`
+ * reads or writes it; export, import, backup and restore copy it whole
+ * (`__tests__/unit/lib/disguises/chokepoints.test.ts` holds both). A release is serialised per
+ * disguise in the parent; in the job child its deliveries and deletes are
+ * buffered together and a letter is never read back.
+ *
+ * Design of record: docs/developer/features/disguises.md ("The post").
+ */
+
+import { rawQuery } from '../manager';
+import { HELD_MAIL_COLUMNS, HELD_MAIL_INSERT_SQL, HELD_MAIL_TABLE } from '../backends/sqlite/held-mail-ddl';
+import { sqlInList } from '../backends/sqlite/in-list';
+import { upsertLedgerRows } from './ledger-upsert';
+import { keepValidRows, ledgerLog, readEveryLedgerRow } from './ledger-rows';
+import { HeldMailRowSchema, type HeldMailRow } from '@/lib/schemas/held-mail.types';
+
+const log = ledgerLog('held-mail');
+
+function insertParams(row: HeldMailRow): unknown[] {
+  return [row.id, row.disguiseId, row.disguiseName, row.fromName, row.fromPostalId, row.sentAt, row.body, row.inReplyTo, row.createdAt];
+}
+
+/** A stored letter, or null when it no longer validates (logged; reads skip it). */
+function normalizeRow(raw: unknown): HeldMailRow | null {
+  const parsed = HeldMailRowSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  log.warn('Skipped a held letter that does not validate', { id: (raw as { id?: unknown })?.id });
+  return null;
+}
+
+export class HeldMailRepository {
+  /** The job applier's write partition: these rows live in the main database. */
+  readonly dbTarget = 'main' as const;
+
+  /** Hold one letter for a disguise. */
+  async addHeld(row: HeldMailRow): Promise<HeldMailRow> {
+    await rawQuery(HELD_MAIL_INSERT_SQL, insertParams(row));
+    log.debug('Held a letter for a disguise', { id: row.id, disguiseId: row.disguiseId, fromPostalId: row.fromPostalId });
+    return row;
+  }
+
+  /** The letters waiting for a disguise, oldest first. */
+  async findByDisguise(disguiseId: string): Promise<HeldMailRow[]> {
+    const rows = await rawQuery<unknown[]>(
+      `SELECT * FROM "${HELD_MAIL_TABLE}" WHERE "disguiseId" = ? ORDER BY "sentAt" ASC, "createdAt" ASC`,
+      [disguiseId],
+    );
+    return keepValidRows(rows, normalizeRow);
+  }
+
+  /** Remove delivered or discarded letters. */
+  async deleteByIds(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const list = sqlInList(ids);
+    await rawQuery(`DELETE FROM "${HELD_MAIL_TABLE}" WHERE "id" IN ${list.sql}`, list.params);
+    log.debug('Removed held letters', { count: ids.length });
+  }
+
+  /** A disguise was deleted: its waiting letters go with it. */
+  async deleteByDisguise(disguiseId: string): Promise<void> {
+    await rawQuery(`DELETE FROM "${HELD_MAIL_TABLE}" WHERE "disguiseId" = ?`, [disguiseId]);
+    log.debug('Removed the letters held for a deleted disguise', { disguiseId });
+  }
+
+  /** Every held letter (backup, export). */
+  async findAll(opts: { onSkipped?: (skipped: number) => void } = {}): Promise<HeldMailRow[]> {
+    const raw = await rawQuery<unknown[]>(`SELECT * FROM "${HELD_MAIL_TABLE}" ORDER BY "disguiseId", "sentAt" ASC`);
+    return readEveryLedgerRow(raw, normalizeRow, log, 'Read every held letter', opts);
+  }
+
+  /** Restore and import: rows as given, ids preserved. A failing row is logged and skipped. */
+  async upsertRows(rows: HeldMailRow[]): Promise<number> {
+    return upsertLedgerRows({
+      insertSql: HELD_MAIL_INSERT_SQL,
+      columns: HELD_MAIL_COLUMNS,
+      params: insertParams,
+      module: 'held-mail',
+      skippedMessage: 'Skipped a held letter that could not be written',
+      upsertedMessage: 'Upserted held letters',
+    }, rows);
+  }
+}

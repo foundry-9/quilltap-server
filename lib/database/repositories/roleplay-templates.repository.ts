@@ -19,7 +19,7 @@ import {
   encodeNarrationDelimiters,
   decodeNarrationDelimiters,
 } from './roleplay-template-narration-codec';
-import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 
 /**
@@ -354,33 +354,6 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
   }
 
   /**
-   * Create a new roleplay template
-   * @param data The template data
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   */
-  async create(
-    data: Omit<RoleplayTemplate, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<RoleplayTemplate> {
-    return this.safeQuery(
-      async () => {
-        const template = await this._create(data, options);
-
-        logger.info('Roleplay template created successfully', {
-          templateId: template.id,
-          userId: data.userId,
-          name: data.name,
-          isBuiltIn: data.isBuiltIn,
-        });
-
-        return template;
-      },
-      'Error creating roleplay template',
-      { userId: data.userId, name: data.name }
-    );
-  }
-
-  /**
    * Update a roleplay template
    * Note: Built-in templates cannot be updated
    */
@@ -446,68 +419,6 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
       },
       'Error deleting roleplay template',
       { templateId: id }
-    );
-  }
-
-  /**
-   * Add a tag to a roleplay template
-   * Note: Built-in templates cannot be modified
-   */
-  async addTag(templateId: string, tagId: string): Promise<RoleplayTemplate | null> {
-    return this.safeQuery(
-      async () => {
-        const template = await this.findById(templateId);
-        if (!template) {
-          logger.warn('Roleplay template not found for tag addition', { templateId });
-          return null;
-        }
-
-        // Prevent modifying built-in templates
-        if (template.isBuiltIn) {
-          logger.warn('Cannot add tag to built-in roleplay template', { templateId });
-          return null;
-        }
-
-        if (!template.tags.includes(tagId)) {
-          template.tags.push(tagId);
-          return await this.update(templateId, { tags: template.tags });
-        }
-        return template;
-      },
-      'Error adding tag to roleplay template',
-      { templateId, tagId }
-    );
-  }
-
-  /**
-   * Remove a tag from a roleplay template
-   * Note: Built-in templates cannot be modified
-   */
-  async removeTag(templateId: string, tagId: string): Promise<RoleplayTemplate | null> {
-    return this.safeQuery(
-      async () => {
-        const template = await this.findById(templateId);
-        if (!template) {
-          logger.warn('Roleplay template not found for tag removal', { templateId });
-          return null;
-        }
-
-        // Prevent modifying built-in templates
-        if (template.isBuiltIn) {
-          logger.warn('Cannot remove tag from built-in roleplay template', { templateId });
-          return null;
-        }
-
-        const initialLength = template.tags.length;
-        template.tags = template.tags.filter((id) => id !== tagId);
-
-        if (template.tags.length < initialLength) {
-          return await this.update(templateId, { tags: template.tags });
-        }
-        return template;
-      },
-      'Error removing tag from roleplay template',
-      { templateId, tagId }
     );
   }
 }

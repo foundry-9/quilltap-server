@@ -123,3 +123,35 @@ export function composePublicIdentity(
   if (facts && text) return `${facts}\n\n${text}`
   return facts || text
 }
+
+/**
+ * The known facts of an outward character (`lib/characters/outward/`), which
+ * the door has already computed: age, public progressions, pronouns. Same
+ * order and wording as {@link renderPublicIdentityFacts}.
+ */
+export function outwardIdentityFacts(outward: {
+  age: number | null
+  publicProgressions: string[]
+  pronouns: { subject: string; object: string; possessive: string } | null
+}): PublicIdentityFacts {
+  const p = outward.pronouns
+  return {
+    age: outward.age,
+    progressions: [...outward.publicProgressions],
+    pronouns: p ? `${p.subject}/${p.object}/${p.possessive}` : null,
+  }
+}
+
+/**
+ * {@link composePublicIdentity} for an outward character: the door's facts,
+ * a blank line, then `body` (already template-bound by the caller).
+ */
+export function composeOutwardIdentity(
+  outward: Parameters<typeof outwardIdentityFacts>[0],
+  body: string | null | undefined,
+): string {
+  const facts = renderPublicIdentityFacts(outwardIdentityFacts(outward)).join('\n')
+  const text = (body ?? '').trim()
+  if (facts && text) return `${facts}\n\n${text}`
+  return facts || text
+}

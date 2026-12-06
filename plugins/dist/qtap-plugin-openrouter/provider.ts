@@ -24,7 +24,13 @@ import type {
   StreamChunk,
 } from './types';
 import { applyClaudeCacheBreakpoints } from './cache-breakpoints';
-import { buildRequestAbortSignal, createPluginLogger, getQuilltapUserAgent, resolveRequestTimeoutMs } from '@quilltap/plugin-utils';
+import {
+  buildRequestAbortSignal,
+  createPluginLogger,
+  getQuilltapUserAgent,
+  openWithFirstByteTimeout,
+  resolveRequestTimeoutMs,
+} from '@quilltap/plugin-utils';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
 
@@ -531,22 +537,14 @@ export class OpenRouterProvider implements TextProvider {
       // so the SSE body streams unbounded (the host's stall watchdog covers
       // the body). A signal covering the whole exchange would cut off a long
       // generation mid-answer.
-      const controller = new AbortController();
-      const firstByteTimer = setTimeout(
-        () => controller.abort(),
-        resolveRequestTimeoutMs(params)
-      );
-      let response: Response;
-      try {
-        response = await fetch(CHAT_COMPLETIONS_URL, {
+      const response = await openWithFirstByteTimeout(resolveRequestTimeoutMs(params), (signal) =>
+        fetch(CHAT_COMPLETIONS_URL, {
           method: 'POST',
           headers: this.chatCompletionsHeaders(apiKey),
           body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(firstByteTimer);
-      }
+          signal,
+        })
+      );
 
       if (!response.ok) {
         const errorText = await response.text();

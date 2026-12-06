@@ -11,7 +11,8 @@
  * are written once: list / create (each with `?action=instructions`), the
  * folder actions (`GET ?action=folders`; `POST ?action=create-folder`,
  * `rename-folder`, `delete-folder`, `move-items`, `copy-items`), `POST
- * ?action=duplicate`, `optimize-image-prompts` / `apply-image-prompts`
+ * ?action=duplicate`, `POST ?action=pronoun-guidance`,
+ * `optimize-image-prompts` / `apply-image-prompts`
  * (`routes/prompt-optimizer-handlers.ts`), and get (with `?action=wear-history`) / update /
  * delete. Each route file is a config. The config shape, the per-tier labels,
  * the resolver, the read probe, `?action=folders` and the error mapping are
@@ -47,6 +48,7 @@ import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { WardrobeComponentCycleError } from '@/lib/wardrobe/vault-writes';
 import { loadWearablePool, resolveOperatorProjectTier } from '@/lib/wardrobe/pool';
 import {
+  changePronounGuidanceSchema,
   copyWardrobeItemsSchema,
   createWardrobeSchema,
   duplicateWardrobeItemSchema,
@@ -57,6 +59,7 @@ import {
 } from '@/lib/schemas/wardrobe.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import {
+  changePronounGuidance,
   componentLookupFor,
   createItem,
   updateItem,
@@ -317,6 +320,40 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
   }
 
   /**
+   * `{ itemIds, change, components? }`: tick, untick or clear one pronoun set
+   * on this tier's items, and with `components: 'apply'` on the same-tier
+   * pieces of those that are outfits (`changePronounGuidance`). An id not in
+   * this tier is a 400 before anything is written.
+   */
+  async function handlePronounGuidance(req: NextRequest, ctx: RequestContext, params: P) {
+    const body = changePronounGuidanceSchema.parse(await req.json());
+    const resolved = await resolveLocation(ctx, params, false);
+    if (!resolved.ok) return resolved.response;
+    const { location } = resolved;
+    let result: Awaited<ReturnType<typeof changePronounGuidance>>;
+    try {
+      result = await changePronounGuidance(location, body);
+    } catch (error) {
+      return errorResponse(error);
+    }
+    logger.info(`${logTag} Changed wardrobe pronoun guidance`, {
+      [logIdKey]: location.id,
+      userId: ctx.user.id,
+      mountPointId: location.mountPointId,
+      requested: body.itemIds.length,
+      written: result.items.length,
+      op: body.change.op,
+      components: body.components,
+      componentsChanged: result.componentsChanged,
+      context: 'wardrobe',
+    });
+    return successResponse({
+      items: await serializeWardrobeItems(result.items, location.origin, ctx.repos),
+      componentsChanged: result.componentsChanged,
+    });
+  }
+
+  /**
    * The image-prompt optimizer, on every tier. The review is a read probe
    * (never provisions); applying writes to the tier's store.
    */
@@ -371,6 +408,7 @@ export function createWardrobeCollectionHandlers<P extends Params>(config: Wardr
       'move-items': handleMoveItems,
       'copy-items': handleCopyItems,
       duplicate: handleDuplicate,
+      'pronoun-guidance': handlePronounGuidance,
       'optimize-image-prompts': handleOptimize,
       'apply-image-prompts': handleApply,
       ...config.extraPostActions,
@@ -505,7 +543,7 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
 
     let success: boolean;
     try {
-      success = await location.delete(params.itemId);
+      success = (await location.delete([params.itemId])).length > 0;
     } catch (error) {
       return errorResponse(error);
     }

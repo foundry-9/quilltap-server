@@ -64,6 +64,11 @@ async function clearFormat3Entities(): Promise<void> {
     // The avatar timeline. Same reasoning as the outfit history: cleared here
     // so a replace-mode restore never meets stale rows for recreated chats.
     'chat_avatar_timeline',
+    // The disguise ledger. Same reasoning again: cleared so a replace-mode
+    // restore never meets stale rows for the chats it recreates.
+    'chat_disguise_timeline',
+    // Held mail. Instance-wide (no userId, no chat), so nothing else clears it.
+    'held_mail',
     // Storyteller rounds. Never backed up (bids are not part of the record),
     // so a replace-mode restore simply drops whatever rounds were open.
     'storyteller_rounds',

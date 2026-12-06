@@ -20,6 +20,10 @@ The project is **"Quilltap"** (quill + tap), **never** "Quilttap" (quilt + tap).
 - **User-facing** writing (UI, prompts, migration loading-screen labels) is in the style of *steampunk + Roaring 20s + Great Gatsby + Wodehouse + Lemony Snicket*.
 - **Two exceptions, both plain modern American English with no house voice:** `docs/CHANGELOG.md` (terse and direct) and the help pages in `help/*.md` (clear, accurate user documentation written for someone new to AI chat — [rules](docs/developer/rules/help-docs.md)).
 
+### The human's instances stay out of the repo
+
+What happens inside the human's own instances — Friday, Ignite, Lebanon and their backups — is their private life: characters' relationships, pregnancies, marriages, quarrels, anything a chat or memory there says. Never put those details into a tracked file or commit message: not `docs/CHANGELOG.md`, help pages, specs, code comments, test fixtures or issue bodies. Describe a bug by its mechanism and, if an example helps, make up a plausible scenario with invented names that are not taken from any instance (check the name isn't a character there). V4test is a scratch instance, and its contents may be quoted.
+
 ### Commits and branches
 
 Check where you are first: `git branch --show-current` (empty means a detached HEAD) and whether this is a cloud session, a worktree (`git rev-parse --git-dir` differs from `--git-common-dir`) or the human's own checkout.
@@ -43,7 +47,7 @@ Check where you are first: `git branch --show-current` (empty means a detached H
 
 - **`packages/` changes** (to what a package publishes — a dev-dependency or lockfile update is not one): bump the version, then **stop and ask the human to `npm publish`** before installing. Never hand-copy package contents into place. `packages/quilltap` (the CLI) is the exception: it publishes at release. [Details](docs/developer/rules/workflow.md#packages-changes).
 - **Plugin changes:** bump the patch version in `package.json` (and `manifest.json` if needed), then re-run `npm run build:plugins` before staging. [Details](docs/developer/rules/workflow.md#plugin-changes).
-- **Release (`tag-for-release`):** only after the human confirms they've walked the [release checklist](./docs/developer/DEVELOPMENT.md#checklist-before-release). Don't initiate it yourself.
+- **Release (`tag-for-release`):** only after the human confirms they've walked the [release checklist](./docs/developer/DEVELOPMENT.md#checklist-before-release) (`/release-checklist`). Don't initiate it yourself.
 - **No stubs or `TODO` code** unless agreed in advance.
 - **Database writes via the CLI** use `--write` (lock-gated). Never use `--lock-override`.
 
@@ -67,7 +71,7 @@ The code is built on chokepoints: for most decisions there is one function allow
 | Documents, stores, what a character can reach | [document-stores.md](docs/developer/rules/document-stores.md) |
 | Wardrobe, Inventory, Atlas, scenarios | [item-families.md](docs/developer/rules/item-families.md) |
 | API routes, request origin, served bytes, paths, server-side fetches | [api-and-security.md](docs/developer/rules/api-and-security.md) · [API.md](docs/developer/API.md) |
-| Schema, migrations, background jobs, realtime, search, import / export | [data-and-jobs.md](docs/developer/rules/data-and-jobs.md) · [DDL.md](docs/developer/DDL.md) · [BACKGROUND_JOBS_CHILD.md](docs/developer/BACKGROUND_JOBS_CHILD.md) |
+| Schema, migrations, background jobs, realtime, search, search and replace, import / export | [data-and-jobs.md](docs/developer/rules/data-and-jobs.md) · [DDL.md](docs/developer/DDL.md) · [BACKGROUND_JOBS_CHILD.md](docs/developer/BACKGROUND_JOBS_CHILD.md) |
 | Client data fetching, modals, settings cards, accessibility | [frontend.md](docs/developer/rules/frontend.md) |
 | Themes, CSS classes, CSS variables, `app/styles/` | [themes.md](docs/developer/rules/themes.md) |
 | Dependencies, native modules, builds, Next.js conventions | [platform.md](docs/developer/rules/platform.md) |

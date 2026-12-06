@@ -40,7 +40,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
 }))
 
 jest.mock('@/lib/chat/speaker-names', () => ({
-  resolveSpeakerNames: jest.fn(async () => new Map([['p-char', 'Alice']])),
+  loadSpeakerNames: jest.fn(async () => new Map([['p-char', 'Alice']])),
 }))
 
 jest.mock('@/lib/memory/recall/search', () => ({

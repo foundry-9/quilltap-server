@@ -27,6 +27,7 @@ import { Icon } from '@/components/ui/icon'
 import { useSubsystemBackgroundStyle } from '@/components/providers/theme-provider'
 import { BaseModal, ModalTitle } from '@/components/ui/BaseModal'
 import { useInTabDrilldown } from '@/components/workspace/useInTabDrilldown'
+import { useDisguisesDialogOptional } from '@/components/providers/disguises-dialog-provider'
 import { workspaceInPlaceProps } from '@/components/workspace/WorkspaceLinkInterceptor'
 
 const AIImportWizard = dynamic(() => import('@/components/settings/ai-import/AIImportWizard'), {
@@ -78,6 +79,7 @@ export interface AuroraViewProps {
 
 export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   const fieldId = useId()
+  const disguisesDialog = useDisguisesDialogOptional()
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [aiImportDialogOpen, setAIImportDialogOpen] = useState(false)
   const [resetBuiltinsDialogOpen, setResetBuiltinsDialogOpen] = useState(false)
@@ -307,9 +309,12 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
 
   // Workspace tab, drilled into a character or group: render its detail in place
   // (the detail views manage their own loading, so this precedes the list gate).
+  // Each detail is keyed by its id so a deep link that swaps the entry
+  // remounts it rather than carrying the previous entry's draft across.
   if (inTab && selectedCharacterId) {
     return (
       <CharacterPage
+        key={selectedCharacterId}
         characterId={selectedCharacterId}
         onBack={() => {
           setSelectedCharacterId(null)
@@ -323,6 +328,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   if (inTab && selectedGroupId) {
     return (
       <GroupDetailView
+        key={selectedGroupId}
         groupId={selectedGroupId}
         onBack={() => setSelectedGroupId(null)}
       />
@@ -352,7 +358,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
         <div className="flex flex-wrap gap-3">
           <button
             onClick={() => setShowArchived((v) => !v)}
-            className={`qt-button character-toolbar__button inline-flex items-center gap-1.5 rounded-lg border qt-border-default px-4 py-2 text-sm qt-shadow-sm transition focus-visible:outline-none focus-visible:ring-2 qt-focus-ring ${showArchived ? 'qt-bg-primary/20 qt-text-primary' : 'qt-bg-muted/70 qt-text-primary hover:qt-bg-muted'}`}
+            className={`qt-button qt-toolbar-button${showArchived ? ' qt-toolbar-button-active' : ''}`}
             title={showArchived ? 'Tuck the archived characters back out of sight' : 'Show characters resting in the archive'}
           >
             <Icon name="folder" className="w-4 h-4" />
@@ -360,34 +366,44 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
           </button>
           <button
             onClick={() => setResetBuiltinsDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
             title="Reset built-in characters to first-run defaults"
           >
             Reset Built-in Characters
           </button>
           <button
             onClick={() => setImportDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
           >
             Import from SillyTavern
           </button>
           <button
             onClick={() => setAIImportDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
             title="AI generation of character from any text source"
           >
             Summon From Lore
           </button>
           <button
+            type="button"
+            onClick={() => disguisesDialog?.open()}
+            disabled={!disguisesDialog}
+            className="qt-button qt-toolbar-button"
+            title="The library of false faces: General's shelf, and every character's, group's and project's"
+          >
+            <Icon name="mask" className="w-4 h-4" />
+            Disguises
+          </button>
+          <button
             onClick={() => setCreateGroupDialogOpen(true)}
-            className="qt-button character-toolbar__button inline-flex items-center rounded-lg border qt-border-default qt-bg-muted/70 px-4 py-2 text-sm qt-text-primary qt-shadow-sm transition hover:qt-bg-muted focus-visible:outline-none focus-visible:ring-2 qt-focus-ring"
+            className="qt-button qt-toolbar-button"
             title="Create a new group"
           >
             Create Group
           </button>
           <Link
             href="/aurora/new"
-            className="qt-button character-toolbar__button character-toolbar__button--primary qt-button-primary"
+            className="qt-button qt-button-primary"
           >
             Create Character
           </Link>

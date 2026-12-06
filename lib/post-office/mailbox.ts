@@ -56,6 +56,26 @@ export interface MailFrontmatter {
   alerted: boolean;
   /** Path of the letter being replied to (in the SENDER's mailbox), or null. */
   inReplyTo: string | null;
+  /**
+   * A letter addressed to a disguise and delivered to whoever wears it: the
+   * disguise's id and name as addressed, and the character whose postbox took
+   * it. Absent on an ordinary letter, which stays byte-identical.
+   */
+  forDisguiseId?: string;
+  forDisguiseName?: string;
+  deliveredToCharacterId?: string;
+  /**
+   * `false` on a letter for a disguise: no doc tool, search or shared-vault
+   * read by anyone may open it and learn whose postbox takes the disguise's
+   * letters. The mail tools read through this service and are unaffected.
+   */
+  character_read?: boolean;
+}
+
+/** A letter addressed to a disguise: who it was for. */
+export interface ForDisguise {
+  disguiseId: string;
+  disguiseName: string;
 }
 
 /** A parsed letter: its metadata plus the body the recipient should read. */
@@ -73,6 +93,8 @@ export interface DeliveredLetterSummary {
   body: string;
   alerted: boolean;
   inReplyTo: string | null;
+  /** Set when the letter was addressed to a disguise the recipient wears. */
+  forDisguiseName?: string;
 }
 
 export interface DeliverLetterParams {
@@ -87,6 +109,8 @@ export interface DeliverLetterParams {
   body: string;
   /** Path of the replied-to letter in the sender's mailbox, or null. */
   inReplyTo: string | null;
+  /** Set when the letter was addressed to a disguise; `recipientCharacterId` is its wearer. */
+  forDisguise?: ForDisguise & { recipientCharacterId: string };
 }
 
 /** A letter's bare file name (`1718370000000-from-ariadne.md`) from its
@@ -143,6 +167,9 @@ export function parseLetter(content: string): ParsedLetter {
       sentAt: typeof data.sentAt === 'string' ? data.sentAt : '',
       alerted: data.alerted === true,
       inReplyTo: typeof data.inReplyTo === 'string' ? data.inReplyTo : null,
+      ...(typeof data.forDisguiseId === 'string' ? { forDisguiseId: data.forDisguiseId } : {}),
+      ...(typeof data.forDisguiseName === 'string' ? { forDisguiseName: data.forDisguiseName } : {}),
+      ...(typeof data.deliveredToCharacterId === 'string' ? { deliveredToCharacterId: data.deliveredToCharacterId } : {}),
     },
     body,
   };
@@ -200,7 +227,7 @@ async function pickFreeMailPath(
  * Returns the delivered vault-relative path.
  */
 export async function deliverLetter(params: DeliverLetterParams): Promise<{ path: string }> {
-  const { recipientVaultId, fromName, fromCharacterId, sentAt, body, inReplyTo } = params;
+  const { recipientVaultId, fromName, fromCharacterId, sentAt, body, inReplyTo, forDisguise } = params;
   const epochMillis = Number.isFinite(Date.parse(sentAt)) ? Date.parse(sentAt) : 0;
 
   const frontmatter: MailFrontmatter = {
@@ -209,6 +236,15 @@ export async function deliverLetter(params: DeliverLetterParams): Promise<{ path
     sentAt,
     alerted: false,
     inReplyTo,
+    // Only a letter for a disguise carries these; an ordinary one is unchanged.
+    ...(forDisguise
+      ? {
+          forDisguiseId: forDisguise.disguiseId,
+          forDisguiseName: forDisguise.disguiseName,
+          deliveredToCharacterId: forDisguise.recipientCharacterId,
+          character_read: false,
+        }
+      : {}),
   };
 
   const path = await pickFreeMailPath(recipientVaultId, epochMillis, fromName);
@@ -252,6 +288,7 @@ export async function listMailbox(vaultId: string): Promise<DeliveredLetterSumma
       body: letter.body,
       alerted: letter.frontmatter.alerted,
       inReplyTo: letter.frontmatter.inReplyTo,
+      ...(letter.frontmatter.forDisguiseName ? { forDisguiseName: letter.frontmatter.forDisguiseName } : {}),
     });
   }
   return sortNewestFirst(summaries);

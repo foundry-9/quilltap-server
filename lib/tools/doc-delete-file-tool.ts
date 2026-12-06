@@ -1,5 +1,5 @@
 /**
- * @fileoverview Tool definition for deleting files from document stores, projects, and general files.
+ * @fileoverview Tool definition for deleting files from document stores, projects, and the Quilltap General store.
  * Permanently deletes the file (no trash/recycle bin).
  *
  * Scriptorium Phase 3.4
@@ -21,7 +21,7 @@ export const docDeleteFileToolInputSchema = z.object({
     .enum(['document_store', 'project', 'general'])
     .default('document_store')
     .describe(
-      'The file scope. "document_store" for mounted document stores, "project" for project files, "general" for general files.'
+      'The file scope. "document_store" for mounted document stores, "project" for project files, "general" for the Quilltap General store.'
     )
     .optional(),
   mount_point: z
@@ -52,7 +52,7 @@ export const docDeleteFileToolDefinition = {
   function: {
     name: 'doc_delete_file',
     description:
-      'Permanently delete a file from a document store, project files, or general files. This action cannot be undone — confirm intent before calling.',
+      'Permanently delete a file from a document store, project files, or the Quilltap General store. This action cannot be undone — confirm intent before calling.',
     parameters: zodToOpenAISchema(docDeleteFileToolInputSchema),
   },
 };

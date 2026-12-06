@@ -17,6 +17,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { FORMER_TOOL_NAMES } from '../former-names'
 
 /**
  * Parsed text-block tool call from text
@@ -134,8 +135,8 @@ const TEXT_BLOCK_TOOL_NAME_MAP: Record<string, string> = {
   'equip_item': 'inventory_equip',
   'inventory_unequip': 'inventory_unequip',
   'unequip_item': 'inventory_unequip',
-  'inventory_pick_up': 'inventory_pick_up',
-  'pick_up': 'inventory_pick_up',
+  'inventory_pick_up': 'inventory_equip',  // folded into equip: an archetype is taken up as an instance
+  'pick_up': 'inventory_equip',
   'inventory_create': 'inventory_create',
   'create_inventory_item': 'inventory_create',
   'inventory_update': 'inventory_update',
@@ -153,6 +154,9 @@ const TEXT_BLOCK_TOOL_NAME_MAP: Record<string, string> = {
   'search_memory': 'search',
   'search_memories': 'search',
   'search_scriptorium': 'search',
+
+  // Renamed tools, under the names they used to go by
+  ...FORMER_TOOL_NAMES,
 }
 
 /**
@@ -228,9 +232,8 @@ const PARAM_ALIAS_MAP: Record<string, Record<string, string>> = {
     'component_names': 'component_titles',
   },
   inventory_read: { 'id': 'ref', 'title': 'ref', 'name': 'ref', 'item': 'ref' },
-  inventory_equip: { 'id': 'ref', 'title': 'ref', 'name': 'ref', 'item': 'ref', 'items': 'refs' },
+  inventory_equip: { 'id': 'ref', 'title': 'ref', 'name': 'ref', 'item': 'ref', 'archetype': 'ref', 'items': 'refs' },
   inventory_unequip: { 'id': 'ref', 'title': 'ref', 'name': 'ref', 'item': 'ref', 'items': 'refs' },
-  inventory_pick_up: { 'id': 'ref', 'name': 'ref', 'item': 'ref', 'archetype': 'ref' },
   inventory_update: { 'id': 'ref', 'item': 'ref', 'image': 'image_description', 'looks': 'image_description', 'max': 'max_equipped' },
   inventory_archive: { 'id': 'ref', 'title': 'ref', 'name': 'ref', 'item': 'ref' },
   inventory_give: { 'id': 'ref', 'title': 'ref', 'name': 'ref', 'item': 'ref', 'recipient': 'to', 'target': 'to' },

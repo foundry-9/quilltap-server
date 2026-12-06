@@ -33,6 +33,10 @@ function samePatterns(a: string[], b: string[] | undefined): boolean {
  */
 export function EditDocumentStoreDialog({ store, onClose, onSubmit }: EditDocumentStoreDialogProps) {
   const fieldId = useId()
+  // A folder-backed store may be relabelled between Filesystem and Obsidian.
+  // Whether the documents live in a folder or in the database is not a
+  // setting: Convert and Deconvert move them, and the server refuses a change
+  // made here.
   const [mountType, setMountType] = useState<'filesystem' | 'obsidian' | 'database'>(store?.mountType || 'filesystem')
   const [storeType, setStoreType] = useState<'documents' | 'character'>(store?.storeType || 'documents')
   const [basePath, setBasePath] = useState(store?.basePath || '')
@@ -40,7 +44,7 @@ export function EditDocumentStoreDialog({ store, onClose, onSubmit }: EditDocume
 
   if (!store) return null
 
-  const isDatabaseBacked = mountType === 'database'
+  const isDatabaseBacked = store.mountType === 'database'
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -131,45 +135,41 @@ export function EditDocumentStoreDialog({ store, onClose, onSubmit }: EditDocume
 
         <div className="mb-4">
           <label className="qt-label mb-2 block">Type</label>
-          <div className="flex flex-col gap-2">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="mountType"
-                value="filesystem"
-                checked={mountType === 'filesystem'}
-                onChange={() => setMountType('filesystem')}
-                className="qt-radio"
-              />
-              <span className="qt-body">Filesystem</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="mountType"
-                value="obsidian"
-                checked={mountType === 'obsidian'}
-                onChange={() => setMountType('obsidian')}
-                className="qt-radio"
-              />
-              <span className="qt-body">Obsidian Vault</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="mountType"
-                value="database"
-                checked={mountType === 'database'}
-                onChange={() => setMountType('database')}
-                className="qt-radio"
-              />
-              <span className="qt-body">Database-backed</span>
-            </label>
-          </div>
-          {isDatabaseBacked && (
-            <p className="mt-2 text-xs qt-text-secondary italic">
-              Database-backed stores have no filesystem path or include/exclude patterns. Switching from a filesystem mount type will drop the current base path.
+          {isDatabaseBacked ? (
+            <p className="qt-text-xs qt-text-secondary">
+              Database-backed. This store keeps its documents within Quilltap&apos;s own ledgers, and so has no
+              path and no patterns. To set them down in a folder instead, close this dialog and use Deconvert.
             </p>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="mountType"
+                    value="filesystem"
+                    checked={mountType === 'filesystem'}
+                    onChange={() => setMountType('filesystem')}
+                    className="qt-radio"
+                  />
+                  <span className="qt-body">Filesystem</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="mountType"
+                    value="obsidian"
+                    checked={mountType === 'obsidian'}
+                    onChange={() => setMountType('obsidian')}
+                    className="qt-radio"
+                  />
+                  <span className="qt-body">Obsidian Vault</span>
+                </label>
+              </div>
+              <p className="mt-2 qt-text-xs qt-text-secondary">
+                To gather these documents into Quilltap&apos;s own ledgers, close this dialog and use Convert.
+              </p>
+            </>
           )}
         </div>
 

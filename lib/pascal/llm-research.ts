@@ -49,7 +49,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor';
 import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-control';
 import { chatIsOpaqueAnywhere } from '@/lib/chat/context/opaque-anywhere';
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { resolveTieredMountPool, type TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 import { resolveCastPool } from '@/lib/mount-index/reach';
 import { resolveResearchScope, storesInScope } from '@/lib/research/scope';
@@ -101,6 +101,13 @@ const KEEP_ALIVE_MS = 15_000;
 
 type Repos = ReturnType<typeof getRepositories>;
 
+/**
+ * Why a researched consult with `"instance"` reach did not run: only a run the
+ * operator started may read the whole instance.
+ */
+export const INSTANCE_REACH_OPERATOR_ONLY =
+  'this tool researches the whole instance, which only a run you start yourself (Run Tool, the tool popup or the bench) may do; a run started by a character or a trigger phrase can use "chat" reach instead';
+
 /** Where a researched consult may look, as the tool context states it. */
 export type ConsultReach =
   | { ok: true; operatorSurface: true }
@@ -126,10 +133,24 @@ export type ConsultReach =
  */
 export async function resolveConsultReach(
   reach: LlmResearchReach,
-  context: Pick<CustomToolConsultContext, 'userId' | 'characterId'>,
+  context: Pick<CustomToolConsultContext, 'userId' | 'characterId' | 'invokedBy'>,
   chat: Pick<ChatMetadata, 'id' | 'projectId' | 'participants'> | null
 ): Promise<ConsultReach> {
-  if (reach === 'instance') return { ok: true, operatorSurface: true };
+  if (reach === 'instance') {
+    // The whole instance is the operator's surface, so only a run the operator
+    // started (their Run Tool, the custom-tool popup, the bench) takes it. A
+    // run a model or a trigger phrase started never does, whoever wrote the
+    // definition: characters can write to every store a tool is found in.
+    if (context.invokedBy !== 'user') {
+      logger.debug('Custom tool research: instance reach refused for a run the operator did not start', {
+        context: CONTEXT,
+        chatId: chat?.id ?? null,
+        invokedBy: context.invokedBy ?? null,
+      });
+      return { ok: false, reason: INSTANCE_REACH_OPERATOR_ONLY };
+    }
+    return { ok: true, operatorSurface: true };
+  }
 
   const { userId } = context;
   const characterId = context.characterId ?? null;
@@ -245,7 +266,7 @@ async function readConversation(
   if (!chat) return '';
   try {
     const events = await repos.chats.getMessages(chat.id);
-    const speakerNames = await resolveSpeakerNames(chat);
+    const speakerNames = await loadSpeakerNames(chat);
 
     // characterId → name and transparency, raw reads: a broken vault costs a
     // label and reads as opaque, never a throw.

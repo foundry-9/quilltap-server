@@ -13,11 +13,16 @@ import { dispatchHostRpc } from '../host-rpc-dispatcher';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
+import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
 import type { ChildHostRpcRequestMessage } from '../../ipc-types';
+
+// Not among the bridges jest.setup.ts mocks.
+jest.mock('@/lib/file-storage/doc-tool-blob-bridge', () => ({ writeDocToolBlob: jest.fn() }));
 
 const mockUpload = jest.mocked(fileStorageManager.uploadFile);
 const mockVault = jest.mocked(writeCharacterAvatarToVault);
 const mockLantern = jest.mocked(writeLanternBackgroundToMountStore);
+const mockDocToolBlob = jest.mocked(writeDocToolBlob);
 
 function req(
   method: ChildHostRpcRequestMessage['method'],
@@ -84,6 +89,34 @@ describe('dispatchHostRpc', () => {
     expect(res.result).toMatchObject({
       storageKey: 'mount-blob:mock-lantern-mount:mock-blob-id',
     });
+  });
+
+  it('routes writeDocToolBlob to the doc tool blob bridge, with the bytes as a Buffer again', async () => {
+    const stored = {
+      storageKey: 'mount-blob:mp-1:blob-1', mountPointId: 'mp-1', blobId: 'blob-1', linkId: 'link-1',
+      relativePath: 'scans/deed.pdf', storedMimeType: 'application/pdf', sizeBytes: 3, sha256: 'sha',
+    };
+    mockDocToolBlob.mockResolvedValueOnce(stored);
+    // Structured clone hands the parent a plain Uint8Array.
+    const params = {
+      mountPointId: 'mp-1',
+      relativePath: 'scans/deed.pdf',
+      content: new Uint8Array([1, 2, 3]),
+      contentType: 'application/pdf',
+      originalFileName: 'deed.pdf',
+    };
+
+    const res = await dispatchHostRpc(req('writeDocToolBlob', params));
+
+    expect(mockDocToolBlob).toHaveBeenCalledTimes(1);
+    const passed = mockDocToolBlob.mock.calls[0][0];
+    expect(passed).toMatchObject({ mountPointId: 'mp-1', relativePath: 'scans/deed.pdf', contentType: 'application/pdf' });
+    expect(Buffer.isBuffer(passed.content)).toBe(true);
+    expect(passed.content.equals(Buffer.from([1, 2, 3]))).toBe(true);
+    // No caption was sent, so none is passed: an overwrite keeps the file's own.
+    expect(passed.description).toBeUndefined();
+    expect(res.ok).toBe(true);
+    expect(res.result).toEqual(stored);
   });
 
   it('returns a failure envelope for an unknown method', async () => {

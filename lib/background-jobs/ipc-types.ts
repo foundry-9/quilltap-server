@@ -102,6 +102,11 @@ export interface ChildWritePayload {
 export interface ChildJobResultMessage {
   type: 'job-result';
   jobId: string;
+  /**
+   * The `attempts` value the dispatched job carried. Optional: when absent the
+   * parent uses the attempt it tracked in flight.
+   */
+  attempts?: number;
   ok: boolean;
   writes: ChildWritePayload[];
   /**
@@ -130,14 +135,6 @@ export interface ChildLogMessage {
   };
 }
 
-/** Periodic snapshot for `getProcessorStatus()`. */
-export interface ChildStatusMessage {
-  type: 'status';
-  inFlight: number;
-  completedSinceLast: number;
-  failedSinceLast: number;
-}
-
 /** Acknowledge that the child has stopped accepting new jobs. */
 export interface ChildShutdownAckMessage {
   type: 'shutdown-ack';
@@ -156,6 +153,9 @@ export interface ChildShutdownAckMessage {
  *   - `uploadFile` — project-scoped `FileStorageManager.uploadFile`
  *   - `writeCharacterAvatarToVault` — the project-less character-vault bridge
  *   - `writeLanternBackgroundToMountStore` — the project-less Lantern bridge
+ *   - `writeDocToolBlob` — `doc_write_blob`'s write (`writeDocToolBlob`): the
+ *     byte pipeline transcodes, extracts text and chunks on real rows, and
+ *     the tool reports the path and size of what was stored (#427)
  *   - `writeConversationSummaryToVaults` — mirror a context summary into every
  *     participant character's vault
  *   - `removeConversationSummariesFromVaults` — sweep a deleted conversation's
@@ -167,12 +167,24 @@ export interface ChildShutdownAckMessage {
  *   - `foldNearDuplicates` — maintenance's near-duplicate fold
  *     (`applyNearDuplicateFolds`): the child plans, the parent folds under
  *     admission's per-character lock and retires the folded rows
+ *   - `reapplyEmbeddingProfile` — the `EMBEDDING_REAPPLY_PROFILE` job's
+ *     rewrite (`runEmbeddingProfileReapply`): the child sends a profile id, the
+ *     parent backs up, truncates the stored vectors on its own connections,
+ *     vacuums and drops the vector caches; counts come back (#430)
  *   - `applyConsolidation` — maintenance's consolidation writes
  *     (`applyConsolidationPlan`): the child plans and embeds, the parent
  *     re-reads and writes each cluster as deltas under admission's lock (A9)
  *   - `editMemory` — a character's `edit_memory` call (`editMemoryOnHost`):
  *     the hand-edit chokepoint publishes realtime hints and invalidates the
  *     parent's archive cache, so it runs in the parent
+ *   - `supersedeStaleMemories` — the staleness review's moves
+ *     (`supersedeStaleMemoriesOnHost`): the child asks the model which notes
+ *     another note has overtaken, the parent re-checks the rows and moves the
+ *     stale ones cold under admission's lock
+ *   - `releaseHeldMail` — releasing the letters held for a disguise
+ *     (`releaseHeldMailOnHost`): serialised per disguise in the parent and
+ *     struck from the queue on real rows, so a child release and a parent
+ *     release never deliver the same letter twice (#451)
  * `writeCharacterAvatarToVault`/`writeLanternBackgroundToMountStore`/
  * `writeWardrobeItemImage` embed a
  * server-generated `blobId`/`linkId` (deduped by sha, so the id may reference a
@@ -192,14 +204,18 @@ export interface ChildHostRpcRequestMessage {
     | 'writeCharacterAvatarToVault'
     | 'writeLanternBackgroundToMountStore'
     | 'writeWardrobeItemImage'
+    | 'writeDocToolBlob'
     | 'writeConversationSummaryToVaults'
     | 'removeConversationSummariesFromVaults'
     | 'startScheduledAutonomousRun'
     | 'admitMemory'
     | 'countRecentAdmissions'
     | 'foldNearDuplicates'
+    | 'reapplyEmbeddingProfile'
     | 'applyConsolidation'
-    | 'editMemory';
+    | 'editMemory'
+    | 'supersedeStaleMemories'
+    | 'releaseHeldMail';
   args: unknown[];
 }
 
@@ -233,7 +249,6 @@ export type ChildAgentRunMessage =
 export type ChildToParentMessage =
   | ChildJobResultMessage
   | ChildLogMessage
-  | ChildStatusMessage
   | ChildShutdownAckMessage
   | ChildHostRpcRequestMessage
   | ChildActivityMessage
@@ -247,7 +262,7 @@ export function isChildToParentMessage(value: unknown): value is ChildToParentMe
   if (!value || typeof value !== 'object') return false;
   const t = (value as { type?: unknown }).type;
   return (
-    t === 'job-result' || t === 'log' || t === 'status' || t === 'shutdown-ack' || t === 'host-rpc' ||
+    t === 'job-result' || t === 'log' || t === 'shutdown-ack' || t === 'host-rpc' ||
     t === 'activity' || t === 'agent-run'
   );
 }

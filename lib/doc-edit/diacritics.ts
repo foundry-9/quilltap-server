@@ -36,14 +36,6 @@ const logger = createServiceLogger('DocEdit:Diacritics');
 const COMBINING_MARKS = /[\u0300-\u036f\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]/g;
 
 /**
- * Strip combining marks from NFD-decomposed text.
- * "Nimuë" → NFD → "Nimue\u0308" → strip → "Nimue"
- */
-export function normalizeDiacritics(text: string): string {
-  return text.normalize('NFD').replace(COMBINING_MARKS, '');
-}
-
-/**
  * Options for normalization-aware text matching
  */
 export interface DiacriticsMatchOptions {

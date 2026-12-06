@@ -41,9 +41,8 @@ import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
-  getSQLitePath,
 } from '../lib/database-utils';
-import { getMountIndexDatabasePath } from '../../lib/paths';
+import { getMountIndexDatabasePath, getSQLiteDatabasePath } from '../../lib/paths';
 
 const BYTES_PER_FLOAT = 4;
 const FLUSH_BATCH = 500;
@@ -362,7 +361,7 @@ export const applyEmbeddingProfileTruncationMigration: Migration = {
 
       // Backup main DB before any writes.
       try {
-        backupPath = vacuumIntoBackup(main, getSQLitePath());
+        backupPath = vacuumIntoBackup(main, getSQLiteDatabasePath());
         logger.info('Main DB backed up', {
           context: 'migration.apply-embedding-profile-truncation',
           backupPath,

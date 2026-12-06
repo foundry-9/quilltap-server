@@ -68,7 +68,7 @@ export interface ResearchTranscriptInput {
   callerParticipantId: string | null;
   /** Whether the chat is opaque anywhere (`chatIsOpaqueAnywhere`). */
   opaqueAnywhere: boolean;
-  /** participantId → name (`resolveSpeakerNames`). */
+  /** participantId → name (`loadSpeakerNames`). */
   speakerNames: SpeakerNames;
   /** characterId → name, for a line announced as a character not seated by that id. */
   characterNamesById?: ReadonlyMap<string, string>;
@@ -167,6 +167,8 @@ export function buildResearchTranscript(input: ResearchTranscriptInput): Researc
       participantId: m.participantId ?? null,
       systemSender: m.systemSender ?? null,
       systemKind: m.systemKind ?? null,
+      // A line carries the name its seat went by when it was spoken.
+      createdAt: m.createdAt ?? null,
     };
 
     // Who said it. A seat line is named by `renderLabelledTranscript`, and so

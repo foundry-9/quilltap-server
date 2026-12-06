@@ -48,6 +48,7 @@ Below the header is a grid of cards. Click a card's title to open or close it. T
 | **Wardrobe** | Garments every character in the project can wear. See Project Wardrobe. |
 | **Inventory** | Objects every character in the project can carry. See Project Inventory. |
 | **The Atlas** | Named places, vehicles and other things in the project's world. See Project Atlas. |
+| **Disguises** | False faces any character in the project's chats may be given to wear. See Project Disguises. |
 | **Characters** | Who may use the project's files, wardrobe and inventory. See Project Characters. |
 | **Model Behavior** | Default agent mode, answer confirmation, roleplay template, `@Brahma` engine and tool defaults. |
 | **Project Settings** | The project instructions and the project state. |
@@ -116,6 +117,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Project Wardrobe](project-wardrobe.md) — Shared garments every character in the project can wear
 - [Project Inventory](project-inventory.md) — Shared items every character in the project can carry
 - [Project Atlas](project-atlas.md) — Named places and things in the project's world
+- [Project Disguises](project-disguises.md) — Disguises any character in the project's chats can wear
 - [Project Settings](project-settings.md) — Instructions, defaults and image settings
 - [Chats Overview](chats.md) — General chat functionality
 - [Files Management](files.md) — The general file shelves

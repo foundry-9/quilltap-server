@@ -119,14 +119,19 @@ export function validateStateInput(input: unknown): StateToolInput | null {
 }
 
 /**
- * What this tool does to the world: `fetch` reads; `set` and `delete` write.
- * Deleting a key is a write, not a destroy — the value can be set again.
+ * What this tool does to the world: `fetch` reads, `set` writes, and `delete`
+ * destroys. A deleted key can be set again, but the value it held cannot be
+ * got back from inside Quilltap, and the general, group and project tiers
+ * reach well past the chat the call was made in — so an autonomous room
+ * without destructive permission, or an Act-tier Storyteller turn, is refused
+ * the delete and keeps `fetch` and `set`.
  */
 export const stateToolEffect: ToolEffectSpec = computedToolEffect({
   schema: stateToolInputSchema,
-  resolve: (input) => (input.operation === 'fetch' ? 'read' : 'write'),
-  maxEffect: 'write',
+  resolve: (input) => (input.operation === 'fetch' ? 'read' : input.operation === 'delete' ? 'destroy' : 'write'),
+  maxEffect: 'destroy',
   notes: {
     read: 'This turn allows only `operation: "fetch"`; `set` and `delete` will be refused.',
+    write: 'This turn allows `operation: "fetch"` and `"set"`; `"delete"` will be refused.',
   },
 });

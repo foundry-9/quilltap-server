@@ -212,7 +212,8 @@ async function main() {
     const keyHex = Buffer.from(sqlcipherKey, 'base64').toString('hex');
     db.pragma(`key = "x'${keyHex}'"`);
   }
-  db.pragma('journal_mode = WAL');
+  // No journal_mode pragma: the server sets the configured mode (#419). WAL,
+  // when configured, is recorded in the file, and this connection follows it.
   db.pragma('busy_timeout = 5000');
 
   try {

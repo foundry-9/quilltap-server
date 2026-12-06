@@ -10,6 +10,7 @@ import { apiFetch, apiErrorMessage } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { useCharactersList } from '@/lib/hooks/use-characters-list'
 import { formatDate } from '@/lib/format-time'
+import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
 
 export interface ComposeMailParticipant {
   /** The workspace character id (used as from/to in the action). */
@@ -17,6 +18,8 @@ export interface ComposeMailParticipant {
   name: string
   controlledBy: 'llm' | 'user'
   avatarUrl?: string | null
+  /** The seat, so a disguised one is listed as "P (W)". */
+  participantId?: string
 }
 
 interface ComposeMailDialogProps {
@@ -33,6 +36,8 @@ interface MailboxLetter {
   path: string
   from: string
   sentAt: string
+  /** Set when the letter was addressed to a disguise the character wears. */
+  forDisguiseName?: string | null
 }
 
 /** A workspace character, as returned by `/api/v1/characters`. */
@@ -46,6 +51,9 @@ interface WorkspaceCharacter {
 
 /** Sentinel select value for the default "No quoted reply." option. */
 const NO_REPLY = ''
+
+/** The To select's value for a disguise worn in this chat (a character's is its bare id). */
+const DISGUISE_PREFIX = 'disguise:'
 
 /**
  * Compose Mail composer modal (The Post Office). Lets the operator post a letter
@@ -72,15 +80,19 @@ export default function ComposeMailDialog({
   onPosted,
 }: ComposeMailDialogProps) {
   const queryClient = useQueryClient()
+  const disguises = useDisguiseOverlay()
 
-  // From = player-characters the operator controls in this chat.
+  // From = player-characters the operator controls in this chat. A disguised
+  // seat is listed "P (W)": the letter goes out signed by the disguise.
   const senders = useMemo(
-    () => participants.filter((p) => p.controlledBy === 'user'),
-    [participants],
+    () => participants
+      .filter((p) => p.controlledBy === 'user')
+      .map((p) => ({ ...p, label: disguises.operatorLabel(p.participantId, p.name) })),
+    [participants, disguises],
   )
 
   const [fromCharacterId, setFromCharacterId] = useState<string>(() => senders[0]?.id ?? '')
-  const [toCharacterId, setToCharacterId] = useState<string>('')
+  const [toChoice, setToChoice] = useState<string>('')
   const [inReplyToPath, setInReplyToPath] = useState<string>(NO_REPLY)
   const [body, setBody] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -101,13 +113,29 @@ export default function ComposeMailDialog({
   // first one. This defaults the dropdown once the list loads and silently
   // re-picks when the chosen From becomes the current recipient — without a
   // setState-in-effect.
-  const effectiveToCharacterId = useMemo(() => {
-    if (toCharacterId && recipients.some((r) => r.id === toCharacterId)) return toCharacterId
-    return recipients[0]?.id ?? ''
-  }, [toCharacterId, recipients])
+  // The disguises worn in this chat, at any time, by anyone but the sender's
+  // own seat as it stands: a letter to one reaches whoever wears it (or waits).
+  const disguiseRecipients = useMemo(() => {
+    const senderSeat = participants.find((p) => p.id === fromCharacterId)?.participantId
+    const ownNow = disguises.disguiseAt(senderSeat)?.wearing.disguiseId
+    const byId = new Map<string, string>()
+    for (const row of disguises.ledger.rows) {
+      if (row.disguiseId && row.disguiseName && row.disguiseId !== ownNow) byId.set(row.disguiseId, row.disguiseName)
+    }
+    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+  }, [disguises, participants, fromCharacterId])
+
+  // The select's value: a character's id, or `disguise:<id>`.
+  const effectiveTo = useMemo(() => {
+    if (toChoice.startsWith(DISGUISE_PREFIX) && disguiseRecipients.some((d) => `${DISGUISE_PREFIX}${d.id}` === toChoice)) {
+      return toChoice
+    }
+    if (toChoice && recipients.some((r) => r.id === toChoice)) return toChoice
+    return recipients[0]?.id ?? (disguiseRecipients[0] ? `${DISGUISE_PREFIX}${disguiseRecipients[0].id}` : '')
+  }, [toChoice, recipients, disguiseRecipients])
 
   const hasSender = senders.length > 0
-  const hasRecipient = recipients.length > 0
+  const hasRecipient = recipients.length > 0 || disguiseRecipients.length > 0
   const recipientsLoading = charactersQuery.isLoading
 
   // The From character's own mailbox — the "In reply to" options. Refetches
@@ -126,7 +154,8 @@ export default function ComposeMailDialog({
   const sendMutation = useMutation({
     mutationFn: (vars: {
       fromCharacterId: string
-      toCharacterId: string
+      toCharacterId?: string
+      toDisguiseId?: string
       bodyMarkdown: string
       inReplyToPath: string | null
     }) =>
@@ -164,15 +193,18 @@ export default function ComposeMailDialog({
     && hasSender
     && hasRecipient
     && Boolean(fromCharacterId)
-    && Boolean(effectiveToCharacterId)
+    && Boolean(effectiveTo)
     && body.trim().length > 0
 
   const handleSend = () => {
     if (!canSend) return
     setErrorMessage(null)
+    const to = effectiveTo.startsWith(DISGUISE_PREFIX)
+      ? { toDisguiseId: effectiveTo.slice(DISGUISE_PREFIX.length) }
+      : { toCharacterId: effectiveTo }
     sendMutation.mutate({
       fromCharacterId,
-      toCharacterId: effectiveToCharacterId,
+      ...to,
       bodyMarkdown: body.trim(),
       inReplyToPath: inReplyToPath === NO_REPLY ? null : inReplyToPath,
     })
@@ -210,7 +242,7 @@ export default function ComposeMailDialog({
                 className="qt-input w-full"
                 aria-label="Signed by"
               >
-                <option value={senders[0].id}>{senders[0].name}</option>
+                <option value={senders[0].id}>{senders[0].label}</option>
               </select>
             ) : (
               <select
@@ -222,7 +254,7 @@ export default function ComposeMailDialog({
               >
                 {senders.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name}
+                    {s.label}
                   </option>
                 ))}
               </select>
@@ -243,16 +275,35 @@ export default function ComposeMailDialog({
             ) : (
               <select
                 id="mail-to"
-                value={effectiveToCharacterId}
-                onChange={(e) => setToCharacterId(e.target.value)}
+                value={effectiveTo}
+                onChange={(e) => setToChoice(e.target.value)}
                 className="qt-input w-full"
                 disabled={isSending}
               >
-                {recipients.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}{r.title ? ` — ${r.title}` : ''}
-                  </option>
-                ))}
+                {disguiseRecipients.length > 0 ? (
+                  <>
+                    <optgroup label="Characters">
+                      {recipients.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}{r.title ? ` — ${r.title}` : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Disguises worn in this chat">
+                      {disguiseRecipients.map((d) => (
+                        <option key={d.id} value={`${DISGUISE_PREFIX}${d.id}`}>
+                          {d.name} (a disguise)
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  recipients.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}{r.title ? ` — ${r.title}` : ''}
+                    </option>
+                  ))
+                )}
               </select>
             )}
           </div>
@@ -273,6 +324,7 @@ export default function ComposeMailDialog({
               {letters.map((l) => (
                 <option key={l.path} value={l.path}>
                   From {l.from} · {formatDate(l.sentAt, { includeYear: false })}
+                  {l.forDisguiseName ? ` · addressed to ${l.forDisguiseName}` : ''}
                 </option>
               ))}
             </select>

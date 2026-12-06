@@ -417,6 +417,14 @@ export async function executeCascadeDelete(
     logger.error(`Failed to drop avatar timeline for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
   }
 
+  // Drop the character's disguise ledger rows: the wearer is gone, and so are their wearings.
+  try {
+    await repos.disguiseTimeline.deleteByCharacter(characterId)
+    logger.debug('[CascadeDelete] Dropped disguise ledger rows', { context: { characterId } })
+  } catch (err) {
+    logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, err instanceof Error ? err : undefined)
+  }
+
   // Drop the character's outfit timelines: a departed character's history has no reader.
   try {
     await repos.wardrobeHistory.deleteByCharacter(characterId)

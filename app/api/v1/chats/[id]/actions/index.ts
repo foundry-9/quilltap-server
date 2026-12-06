@@ -70,3 +70,4 @@ export {
   handleStorytellerAsk,
   handleStorytellerLie,
 } from './storyteller';
+export { handleDisguise, handleGetDisguiseLedger } from './disguise';

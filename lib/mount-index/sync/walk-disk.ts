@@ -26,7 +26,7 @@ import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
 import { matchesPattern } from '@/lib/mount-index/scanner';
 import { walkTree } from '@/lib/files/walk';
-import { detectNativeText } from '@/lib/mount-index/path-utils';
+import { detectNativeText, isValidUtf8 } from '@/lib/mount-index/path-utils';
 import { isSidecarPath, parseSidecar, partnerPathFor } from './sidecar';
 import { DISK_TEMP_SUFFIX, type SyncEntry, type SyncEntryMap } from './types';
 
@@ -231,9 +231,4 @@ function noteCollision(
   );
   entries.delete(key);
   return true;
-}
-
-/** Round-trips through UTF-8 unchanged. */
-function isValidUtf8(bytes: Buffer): boolean {
-  return Buffer.compare(Buffer.from(bytes.toString('utf-8'), 'utf-8'), bytes) === 0;
 }

@@ -85,7 +85,12 @@ function renderWizard() {
 }
 
 beforeEach(() => {
-  jest.mocked(useConnectionProfiles).mockReturnValue({ profiles: PROFILES, loading: false, getProfileProvider: jest.fn() } as never)
+  // The hook does the tool-use filtering (`toolsOnly`); the stand-in honours it.
+  jest.mocked(useConnectionProfiles).mockImplementation(((options?: { toolsOnly?: boolean }) => ({
+    profiles: options?.toolsOnly ? PROFILES.filter((p) => p.allowToolUse) : PROFILES,
+    loading: false,
+    getProfileProvider: jest.fn(),
+  })) as never)
 })
 
 describe('AtlasLoreWizard', () => {
@@ -97,14 +102,15 @@ describe('AtlasLoreWizard', () => {
     expect(screen.getByRole('button', { name: 'Draft the entry' })).toBeEnabled()
   })
 
-  it("preselects Brahma's profile and disables tool-less ones while searching", async () => {
+  it("preselects Brahma's profile and never offers a tool-less one, searching or not", async () => {
     installFetch([])
     renderWizard()
     const select = screen.getByLabelText('Model') as HTMLSelectElement
     await waitFor(() => expect(select.value).toBe('p-brahma'))
-    expect(screen.getByRole('option', { name: /Cheap/ })).toBeDisabled()
+    expect(screen.queryByRole('option', { name: /Cheap/ })).toBeNull()
     fireEvent.click(screen.getByLabelText('Search the document stores and records'))
-    expect(screen.getByRole('option', { name: /Cheap/ })).toBeEnabled()
+    expect(screen.queryByRole('option', { name: /Cheap/ })).toBeNull()
+    expect(screen.getByText(/profiles with tool use switched off are not offered/)).toBeInTheDocument()
   })
 
   it('POSTs the subject, target and profile, shows the draft, and hands it to the editor', async () => {

@@ -30,12 +30,14 @@ import type {
 } from './types';
 import type { MessageEvent, Memory } from '@/lib/schemas/types';
 import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
+import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { docStoreExportExclusion, isFileExcludedFromExport } from './excluded-files';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
+import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
 
 const logger = baseLogger.child({ module: 'export:ndjson-writer' });
 const APP_VERSION = packageJson.version;
@@ -215,7 +217,8 @@ async function* streamCharacters(
   ids: string[],
   includeMemories: boolean,
   counts: QuilltapExportCounts,
-  wardrobeItemIds: Set<string>
+  wardrobeItemIds: Set<string>,
+  disguiseIds: Set<string>
 ): AsyncGenerator<QtapRecord> {
   const repos = getUserRepositories(userId);
   const globalRepos = getRepositories();
@@ -300,6 +303,7 @@ async function* streamCharacters(
         yield* streamOneStore(globalRepos, character.characterDocumentMountPointId, counts, {
           skipProjectLinks: true,
           wardrobeItemIds,
+          disguiseIds,
         });
       } catch (error) {
         logger.warn('Failed to export character vault', {
@@ -442,6 +446,22 @@ async function* streamChats(
       logger.debug('Exported avatar timeline', { chatId: id, count: timelineRows.length });
     } catch (error) {
       logger.warn('Failed to load avatar timeline for export', {
+        chatId: id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    // Every seat's disguise ledger in this chat. After the messages: a row's
+    // `hostMessageId` names the Host post the change made.
+    try {
+      const ledgerRows = await getRepositories().disguiseTimeline.findByChatId(id);
+      for (const row of ledgerRows) {
+        yield { kind: 'disguise_timeline', chatId: id, data: row };
+        bump(counts, 'disguiseTimeline');
+      }
+      logger.debug('Exported disguise ledger', { chatId: id, count: ledgerRows.length });
+    } catch (error) {
+      logger.warn('Failed to load disguise ledger for export', {
         chatId: id,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -600,8 +620,8 @@ async function* streamProjects(
       if (character) characterRosterNames.push(character.name);
     }
 
-    const allChats = await repos.chats.findAll();
-    const chatCount = allChats.filter((c) => c.projectId === id).length;
+    const chatCount = await getRepositories().chats.count({ projectId: id, userId });
+    logger.debug('Counted project chats for export', { projectId: id, chatCount });
 
     const allFiles = await repos.files.findAll();
     const fileCount = allFiles.filter((f) => f.linkedTo?.includes(id)).length;
@@ -687,12 +707,15 @@ async function* streamGroups(
  * @param opts.wardrobeItemIds collector for the ids of the wardrobe items this
  * store carries (`Wardrobe/*.md` documents), so the export can emit their
  * wear-ledger rows once every store has been streamed.
+ * @param opts.disguiseIds collector for the ids of the disguises this store
+ * carries (`Disguises/*.md` documents), so the export can emit the mail held
+ * for them once every store has been streamed.
  */
 async function* streamOneStore(
   repos: ReturnType<typeof getRepositories>,
   mountPointId: string,
   counts: QuilltapExportCounts,
-  opts?: { skipProjectLinks?: boolean; wardrobeItemIds?: Set<string> }
+  opts?: { skipProjectLinks?: boolean; wardrobeItemIds?: Set<string>; disguiseIds?: Set<string> }
 ): AsyncGenerator<QtapRecord> {
   {
     const mp = await repos.docMountPoints.findById(mountPointId);
@@ -775,6 +798,10 @@ async function* streamOneStore(
         if (opts?.wardrobeItemIds && isWardrobeItemDocumentPath(d.relativePath)) {
           opts.wardrobeItemIds.add(wardrobeItemIdForDocument(d));
         }
+        if (opts?.disguiseIds && isDisguiseDocumentPath(d.relativePath)) {
+          const disguise = parseDisguiseFile(d, { quiet: true });
+          if (disguise) opts.disguiseIds.add(disguise.id);
+        }
       }
     }
 
@@ -844,13 +871,14 @@ async function* streamDocumentStores(
   _userId: string,
   ids: string[],
   counts: QuilltapExportCounts,
-  wardrobeItemIds: Set<string>
+  wardrobeItemIds: Set<string>,
+  disguiseIds: Set<string>
 ): AsyncGenerator<QtapRecord> {
   // Document stores are instance-scoped — use global repos on purpose.
   const repos = getRepositories();
 
   for (const id of ids) {
-    yield* streamOneStore(repos, id, counts, { wardrobeItemIds });
+    yield* streamOneStore(repos, id, counts, { wardrobeItemIds, disguiseIds });
   }
 }
 
@@ -883,6 +911,42 @@ async function* streamWardrobeWear(
   }
   logger.debug('Exported wardrobe wear ledger rows', {
     itemCount: wardrobeItemIds.size,
+    rowCount: rows.length,
+  });
+}
+
+/**
+ * Held mail (`held_mail`) for every disguise the export carried — in a
+ * character's vault or in an exported store's `Disguises/` folder. The table
+ * is instance-wide (a letter waits for a disguise, not for a chat or a
+ * character), so it has no parent record of its own; it follows the
+ * disguises it is addressed to, exactly as the wear ledger follows its
+ * wardrobe items, and is emitted last for the same reason: the importer has
+ * every character in hand before it remaps a sender. A chats export carries
+ * no stores and so no held mail. A failure here costs the tally, never the
+ * export.
+ */
+async function* streamHeldMail(
+  disguiseIds: Set<string>,
+  counts: QuilltapExportCounts
+): AsyncGenerator<QtapRecord> {
+  if (disguiseIds.size === 0) return;
+  let rows: HeldMailRow[] = [];
+  try {
+    rows = (await getRepositories().heldMail.findAll()).filter((row) => disguiseIds.has(row.disguiseId));
+  } catch (error) {
+    logger.warn('Failed to load held mail for export', {
+      disguiseCount: disguiseIds.size,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return;
+  }
+  for (const row of rows) {
+    yield { kind: 'held_mail', data: row };
+    bump(counts, 'heldMail');
+  }
+  logger.debug('Exported held mail', {
+    disguiseCount: disguiseIds.size,
     rowCount: rows.length,
   });
 }
@@ -956,8 +1020,10 @@ async function* streamFiles(
 
     // storageKey never travels verbatim: it points into this instance's
     // storage (commonly `mount-blob:<mountPointId>:<blobId>`). It rides as
-    // provenance only and the importer discards it.
-    const { userId: _ownerId, storageKey, ...fileRest } = file;
+    // provenance only and the importer discards it. mountLinkId names a link
+    // in this instance's store and does not travel at all: the importer's
+    // own write makes the row's link.
+    const { userId: _ownerId, storageKey, mountLinkId: _mountLinkId, ...fileRest } = file;
     yield {
       kind: 'file',
       data: {
@@ -1152,10 +1218,12 @@ export async function* streamExportRecords(
   const includeMemories = options.includeMemories ?? false;
   /** Ids of every wardrobe item the export carries, for the wear-ledger tail. */
   const wardrobeItemIds = new Set<string>();
+  /** Ids of every disguise the export carries, for the held-mail tail. */
+  const disguiseIds = new Set<string>();
 
   switch (options.type) {
     case 'characters':
-      yield* streamCharacters(userId, ids, includeMemories, counts, wardrobeItemIds);
+      yield* streamCharacters(userId, ids, includeMemories, counts, wardrobeItemIds, disguiseIds);
       break;
     case 'chats':
       yield* streamChats(userId, ids, includeMemories, counts);
@@ -1182,7 +1250,7 @@ export async function* streamExportRecords(
       yield* streamGroups(userId, ids, counts);
       break;
     case 'document-stores':
-      yield* streamDocumentStores(userId, ids, counts, wardrobeItemIds);
+      yield* streamDocumentStores(userId, ids, counts, wardrobeItemIds, disguiseIds);
       break;
     case 'files':
       yield* streamFiles(userId, ids, counts);
@@ -1204,6 +1272,7 @@ export async function* streamExportRecords(
   }
 
   yield* streamWardrobeWear(wardrobeItemIds, counts);
+  yield* streamHeldMail(disguiseIds, counts);
 
   yield { kind: '__footer__', counts };
 

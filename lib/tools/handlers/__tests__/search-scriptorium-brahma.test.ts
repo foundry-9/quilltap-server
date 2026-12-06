@@ -3,7 +3,9 @@
  * even if a caller smuggles `sources: ['memories']` past the schema, the
  * handler forces memory search OFF when `operatorSurface` is set (no character,
  * no commonplace-book access). It also confirms documents reach the operator's
- * enabled stores and conversations are searched operator-wide (by userId).
+ * searchable stores (`resolveSearchableStores`: every enabled store less the
+ * vaults of archived characters) and conversations are searched operator-wide
+ * (by userId).
  */
 
 // ── Subject ─────────────────────────────────────────────────────────────────
@@ -31,6 +33,10 @@ jest.mock('@/lib/mount-index/document-search', () => ({
   searchDocumentChunks: jest.fn(),
 }))
 
+jest.mock('@/lib/mount-index/character-vault', () => ({
+  getArchivedCharacterVaultMountPointIds: jest.fn(),
+}))
+
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
   resolveTieredMountPool: jest.fn(),
   flattenTierPool: jest.fn(() => []),
@@ -42,6 +48,7 @@ import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { searchConversationChunks } from '@/lib/scriptorium/conversation-search'
 import { searchDocumentChunks } from '@/lib/mount-index/document-search'
 import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
+import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault'
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -53,6 +60,7 @@ beforeEach(() => {
   jest.mocked(generateEmbeddingForUser).mockResolvedValue({ embedding: new Float32Array([0.1, 0.2]) } as never)
   jest.mocked(searchConversationChunks).mockResolvedValue([])
   jest.mocked(searchDocumentChunks).mockResolvedValue([])
+  jest.mocked(getArchivedCharacterVaultMountPointIds).mockResolvedValue([])
 })
 
 describe('executeSearchScriptoriumTool — operator surface (Brahma)', () => {
@@ -88,6 +96,27 @@ describe('executeSearchScriptoriumTool — operator surface (Brahma)', () => {
     )
 
     expect(searchDocumentChunks).toHaveBeenCalledTimes(1)
+    const opts = jest.mocked(searchDocumentChunks).mock.calls[0][1]!
+    expect(opts.mountPointIds).toEqual(['mp-1', 'mp-2'])
+  })
+
+  it('leaves out the vault of an archived character, as every whole-library search does', async () => {
+    jest.mocked(getRepositories).mockReturnValue({
+      docMountPoints: {
+        findEnabled: jest.fn().mockResolvedValue([
+          { id: 'mp-1' },
+          { id: 'mp-archived-vault', storeType: 'character' },
+          { id: 'mp-2' },
+        ]),
+      },
+    } as never)
+    jest.mocked(getArchivedCharacterVaultMountPointIds).mockResolvedValue(['mp-archived-vault'])
+
+    await executeSearchScriptoriumTool(
+      { query: 'find it', sources: ['documents'] },
+      { userId: 'user-1', operatorSurface: true },
+    )
+
     const opts = jest.mocked(searchDocumentChunks).mock.calls[0][1]!
     expect(opts.mountPointIds).toEqual(['mp-1', 'mp-2'])
   })

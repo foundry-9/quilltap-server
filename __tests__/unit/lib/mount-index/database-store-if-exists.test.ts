@@ -67,6 +67,8 @@ beforeEach(() => {
   getRepositoriesMock.mockReturnValue({
     docMountDocuments: { findByMountPointAndPath: findDocument },
     docMountFileLinks: { findByMountPointAndPath: findLink, deleteWithGC },
+    // The writers' guard reads the store before a delete (#424).
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })) },
   });
 });
 

@@ -51,6 +51,7 @@ import { isCharacterPageSection } from '@/lib/characters/page-sections'
 import { useCloseSelfTab } from '@/components/workspace/useCloseSelfTab'
 import { SettingsWizardView } from '@/app/settings/wizard/SettingsWizardView'
 import { CustomToolsView } from '@/app/custom-tools/CustomToolsView'
+import { SearchReplaceView } from '@/app/search-replace/SearchReplaceView'
 import { ThemeEditorView } from '@/app/calliope/ThemeEditorView'
 import { SpecimenGalleryView } from '@/app/calliope/specimens/SpecimenGalleryView'
 import type {
@@ -157,6 +158,8 @@ function renderView(tab: WorkspaceTab) {
       return <ThemeEditorView payload={tab.payload as ThemeEditorTabPayload | undefined} />
     case 'theme-specimens':
       return <SpecimenGalleryView />
+    case 'search-replace':
+      return <SearchReplaceView />
     default:
       return null
   }

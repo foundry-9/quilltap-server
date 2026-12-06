@@ -9,7 +9,6 @@
  */
 
 export {
-  normalizeDiacritics,
   findAllMatches,
   findUniqueMatch,
   type DiacriticsMatchOptions,
@@ -20,12 +19,11 @@ export {
 export {
   TYPOGRAPHIC_FOLDINGS,
   foldTypographicChar,
-  foldTypography,
-  hasTypographicVariants,
 } from './typographic-folding';
 
 export {
   resolveDocEditPath,
+  canonicaliseDocEditPath,
   readFileWithMtime,
   writeFileWithMtimeCheck,
   statResolvedFile,
@@ -50,7 +48,6 @@ export {
   parseFrontmatter,
   serializeFrontmatter,
   updateFrontmatterInContent,
-  slugifyHeading,
   parseHeadingTree,
   findHeadingSection,
   readHeadingContent,
@@ -62,7 +59,8 @@ export {
 export {
   coercePolicyBool,
   policyFromFrontmatterData,
-  policyFromContent,
+  policyFor,
+  CLOSED_DOCUMENT_POLICY,
   DEFAULT_DOCUMENT_POLICY,
   type DocumentPolicy,
 } from './document-policy';
@@ -77,7 +75,6 @@ export {
   isQtapUri,
   parseQtapUri,
   formatQtapUri,
-  qtapUriToResolverInput,
   formatDocStoreUri,
   formatScopedUri,
   formatSelfUri,

@@ -159,6 +159,8 @@ same contract and are not for plugin use.
 | `ProviderMetadata` | UI display metadata |
 | `ProviderCapabilities` | Capability flags |
 | `AttachmentSupport` | File attachment config |
+| `ProviderModelManager` | Optional `modelManagement` on a provider plugin: `describe`, `load`, `unload`, `download`, `remove` for a server that keeps its own collection of models (a local runtime). Quilltap shows a **Manage Models** window for a provider that sets it |
+| `ModelServerState`, `ManagedModel`, `ManagedModelStatus` | What `describe` returns: whether the server can manage models, and each model with its status and download progress |
 | `PluginManifest` | Plugin manifest schema |
 | `SystemPromptPlugin` | System prompt plugin interface |
 | `SystemPromptData` | Individual prompt entry |

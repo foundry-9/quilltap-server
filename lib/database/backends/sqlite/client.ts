@@ -3,18 +3,19 @@
  *
  * Provides a singleton better-sqlite3 database connection with
  * proper configuration for WAL mode, foreign keys, and other pragmas.
+ *
+ * Opening and closing only. When the process stops, and in what order the
+ * databases close, is `SQLiteBackend`'s teardown run by the process lifecycle
+ * (`lib/process-lifecycle.ts`), not anything here.
  */
 
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
-import { applySqlcipherKey } from './sqlcipher-key';
-import { registerTextCodecFunction } from './text-codec-function';
+import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
+import { applyJournalMode } from './journal-mode';
 import { stopPeriodicCheckpoints, runShutdownCheckpoint } from './protection';
-import { closeLLMLogsSQLiteClient } from './llm-logs-client';
 import { closeReadonlyQueryClients } from './readonly-query-client';
-import { closeMountIndexSQLiteClient } from './mount-index-client';
-import { releaseActiveInstanceLock, registerInstanceLockShutdownHandler } from './instance-lock';
 
 // ============================================================================
 // Singleton State
@@ -28,11 +29,10 @@ import { releaseActiveInstanceLock, registerInstanceLockShutdownHandler } from '
 // would then see `null` even though another bundle's instance had opened
 // the connection. Stashing on `globalThis` keeps a single shared handle
 // across reloads and bundles, matching the pattern in
-// `llm-logs-client.ts`, `mount-index-client.ts`, and `manager.ts`.
+// `sibling-database.ts` (the mount index and LLM logs handles) and `manager.ts`.
 declare global {
   var __quilltapMainDatabase: DatabaseType | undefined;
   var __quilltapMainDatabaseInitialized: boolean | undefined;
-  var __quilltapMainDatabaseShutdownHandlersRegistered: boolean | undefined;
 }
 
 function getDb(): DatabaseType | null {
@@ -84,16 +84,21 @@ export function getSQLiteClient(config: SQLiteConfig): DatabaseType {
 
   try {
     // Create or open the database
-    const db = new Database(config.path, {
-      // verbose: process.env.NODE_ENV === 'development' ? console.log : undefined,
-    });
+    const db = new Database(config.path);
 
-    // SQLCipher key MUST be the first pragma before any other operations.
-    applySqlcipherKey(db);
-    registerTextCodecFunction(db);
+    try {
+      // Key, SQL functions and the verify probe, in the one order that works;
+      // a wrong key fails here as `file is not a database`.
+      prepareConnection(db, MAIN_DATABASE_CONNECTION);
 
-    // Configure pragmas
-    configurePragmas(db, config);
+      // Configure pragmas (the journal-mode step can throw SQLITE_BUSY)
+      configurePragmas(db, config);
+    } catch (setupError) {
+      // The handle is not ours to keep: setDb has not run, so nothing else
+      // would ever close it.
+      closeAfterFailedSetup(db, config.path);
+      throw setupError;
+    }
 
     setDb(db);
     setInitFlag(true);
@@ -110,6 +115,22 @@ export function getSQLiteClient(config: SQLiteConfig): DatabaseType {
       error: error instanceof Error ? error.message : String(error),
     });
     throw error;
+  }
+}
+
+/**
+ * Close a main-database handle whose set-up failed after it was opened.
+ * Never throws, so the caller rethrows the set-up error, not a close error.
+ */
+function closeAfterFailedSetup(db: DatabaseType, dbPath: string): void {
+  try {
+    db.close();
+    logger.debug('Closed the main database handle after a failed set-up', { path: dbPath });
+  } catch (closeError) {
+    logger.debug('Could not close the main database handle after a failed set-up', {
+      path: dbPath,
+      error: closeError instanceof Error ? closeError.message : String(closeError),
+    });
   }
 }
 
@@ -134,12 +155,30 @@ function logDriverVersions(db: DatabaseType): void {
 }
 
 /**
+ * Apply the main database's foreign-key setting to a connection: `ON`, or an
+ * explicit `OFF` when `SQLITE_FOREIGN_KEYS=false`. Issuing nothing is not
+ * "off": the driver is built with `SQLITE_DEFAULT_FOREIGN_KEYS=1`, so a
+ * connection that is never told enforces foreign keys all the same (#406).
+ *
+ * The main database's rule only, shared by this client and the job child's
+ * read-only one (`child-client.ts`). The sibling databases keep their own in
+ * `sibling-client.ts`.
+ */
+export function applyMainForeignKeySetting(db: DatabaseType, config: SQLiteConfig): void {
+  const value = config.foreignKeys ? 'ON' : 'OFF';
+  db.pragma(`foreign_keys = ${value}`);
+  logger.debug('Main database foreign_keys pragma issued', { path: config.path, value });
+}
+
+/**
  * Configure SQLite pragmas for optimal performance
  */
 function configurePragmas(db: DatabaseType, config: SQLiteConfig): void {
-  // Enable foreign key constraints
-  if (config.foreignKeys) {
-    db.pragma('foreign_keys = ON');
+  applyMainForeignKeySetting(db, config);
+  if (!config.foreignKeys) {
+    logger.warn('Foreign-key enforcement is OFF for the main database (SQLITE_FOREIGN_KEYS=false); use for diagnostics only', {
+      path: config.path,
+    });
   }
 
   // Set journal mode. Defaults to a single-file mode (truncate) for safety
@@ -147,11 +186,7 @@ function configurePragmas(db: DatabaseType, config: SQLiteConfig): void {
   // SQLite automatically checkpoints any pre-existing WAL into the main
   // database file when transitioning out of WAL mode, so this is safe to
   // apply unconditionally to existing databases on upgrade.
-  if (config.walMode) {
-    db.pragma('journal_mode = WAL');
-  } else {
-    db.pragma(`journal_mode = ${config.journalMode}`);
-  }
+  applyJournalMode(db, config);
 
   // Set synchronous mode
   db.pragma(`synchronous = ${config.synchronous}`);
@@ -173,35 +208,59 @@ function configurePragmas(db: DatabaseType, config: SQLiteConfig): void {
  * Close the SQLite database connection
  *
  * Stops periodic checkpoints, runs a TRUNCATE checkpoint to fully merge
- * the WAL into the main database file, then optimizes and closes.
+ * the WAL into the main database file, then optimizes and closes. A
+ * read-only connection (the job child's) skips the checkpoint and the
+ * optimize, which it may not run.
+ *
+ * Never throws, like the sibling databases' close: a failure is logged and
+ * the handle is let go of all the same, so whatever a shutdown runs after
+ * this — releasing the instance lock — still runs (#411).
+ *
+ * @returns false when the close failed: the handle is let go of but may still
+ *   be open on the file, so a caller about to replace the file must not.
+ *   True when it closed, or nothing was open.
  */
-export function closeSQLiteClient(): void {
+export function closeSQLiteClient(): boolean {
   closeReadonlyQueryClients();
   const db = getDb();
-  if (db) {
-    try {
-      logger.info('Closing SQLite database connection');
+  if (!db) {
+    return true;
+  }
 
-      // Stop periodic checkpoints first
-      stopPeriodicCheckpoints();
+  try {
+    logger.info('Closing SQLite database connection');
 
-      // Run a TRUNCATE checkpoint to merge WAL into main DB
+    // Stop periodic checkpoints first
+    stopPeriodicCheckpoints();
+
+    if (db.readonly) {
+      logger.debug('Read-only main database connection: no shutdown checkpoint or optimize');
+    } else {
+      // Run a TRUNCATE checkpoint to merge WAL into main DB (never throws)
       runShutdownCheckpoint(db);
 
       // Optimize before closing
-      db.pragma('optimize');
-
-      db.close();
-      setDb(null);
-      setInitFlag(false);
-
-      logger.info('SQLite database connection closed');
-    } catch (error) {
-      logger.error('Error closing SQLite connection', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
+      try {
+        db.pragma('optimize');
+      } catch (error) {
+        logger.debug('PRAGMA optimize failed while closing the main database', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
+
+    db.close();
+    logger.info('SQLite database connection closed');
+    return true;
+  } catch (error) {
+    logger.error('Error closing SQLite connection', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    // Never throw — shutdown must proceed
+    return false;
+  } finally {
+    setDb(null);
+    setInitFlag(false);
   }
 }
 
@@ -281,178 +340,6 @@ export function vacuumDatabase(): void {
     });
     throw error;
   }
-}
-
-/**
- * Setup shutdown handlers for graceful cleanup
- */
-export function setupSQLiteShutdownHandlers(): void {
-  // The forked job-runner child has its own shutdown protocol via IPC; it
-  // must not register process-level signal handlers that would race with the
-  // parent's lifecycle.
-  if (process.env.QUILLTAP_JOB_CHILD === '1') return;
-
-  // Prevent adding listeners multiple times (important for hot reloading)
-  if (globalThis.__quilltapMainDatabaseShutdownHandlersRegistered) {
-    return;
-  }
-  globalThis.__quilltapMainDatabaseShutdownHandlersRegistered = true;
-
-  const handleShutdown = () => {
-    closeMountIndexSQLiteClient();
-    closeLLMLogsSQLiteClient();
-    closeSQLiteClient();
-    releaseActiveInstanceLock();
-  };
-
-  process.on('SIGTERM', handleShutdown);
-  process.on('SIGINT', handleShutdown);
-
-  // The lock heartbeat exits the process if it loses the lock; give it the
-  // same ordered teardown so the WAL is checkpointed on the way out. It calls
-  // inward rather than requiring this module back, because the dynamic
-  // `require('./client')` it used before did not survive bundling into the
-  // standalone server and threw instead of closing anything (bug 126).
-  registerInstanceLockShutdownHandler(handleShutdown);
-
-  process.on('uncaughtException', (error) => {
-    if (isClientDisconnectAbort(error)) {
-      logger.warn('Client hung up mid-request (recovered, server kept alive)', {
-        error: error.message,
-        code: (error as NodeJS.ErrnoException).code,
-      });
-      return;
-    }
-    if (isRecoverableContentParseError(error)) {
-      logger.warn('Uncaught content-parse error (recovered, server kept alive)', {
-        error: error.message,
-        stack: (error as Error).stack,
-      });
-      return;
-    }
-    logger.error('Uncaught exception, closing SQLite connection', {
-      error: error.message,
-      stack: error.stack,
-    });
-    closeSQLiteClient();
-    releaseActiveInstanceLock();
-    process.exit(1);
-  });
-
-  process.on('unhandledRejection', (reason) => {
-    // Transient network errors from outbound fetch() calls (LLM providers,
-    // image APIs, etc.) can surface here if a stream body consumer doesn't
-    // catch them. These are recoverable — log and continue rather than
-    // taking the whole server down over a Cloudflare socket hiccup.
-    if (isRecoverableNetworkRejection(reason)) {
-      logger.warn('Unhandled network rejection (recovered, server kept alive)', {
-        reason: reason instanceof Error ? reason.message : String(reason),
-        code: (reason as NodeJS.ErrnoException | undefined)?.code,
-        cause: reason instanceof Error && reason.cause
-          ? (reason.cause instanceof Error ? reason.cause.message : String(reason.cause))
-          : undefined,
-      });
-      return;
-    }
-
-    // SyntaxError from JSON.parse on transient/malformed network content
-    // (e.g. an LLM provider returning an empty or truncated streaming chunk)
-    // is recoverable in the same way — the offending request fails, but the
-    // server should keep running long enough for the next one to succeed.
-    if (isRecoverableContentParseError(reason)) {
-      const err = reason as SyntaxError;
-      logger.warn('Unhandled content-parse rejection (recovered, server kept alive)', {
-        reason: err.message,
-        stack: err.stack,
-      });
-      return;
-    }
-
-    logger.error('Unhandled rejection, closing SQLite connection', {
-      reason: reason instanceof Error ? reason.message : String(reason),
-      stack: reason instanceof Error ? reason.stack : undefined,
-    });
-    closeSQLiteClient();
-    releaseActiveInstanceLock();
-    process.exit(1);
-  });
-}
-
-const RECOVERABLE_NETWORK_CODES = new Set([
-  'UND_ERR_SOCKET',
-  'UND_ERR_CLOSED',
-  'UND_ERR_ABORTED',
-  'UND_ERR_BODY_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH',
-  'UND_ERR_RES_CONTENT_LENGTH_MISMATCH',
-  'ECONNRESET',
-  'ECONNREFUSED',
-  'ECONNABORTED',
-  'EPIPE',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-]);
-
-function isRecoverableNetworkRejection(reason: unknown): boolean {
-  if (!(reason instanceof Error)) return false;
-
-  const code = (reason as NodeJS.ErrnoException).code;
-  if (code && RECOVERABLE_NETWORK_CODES.has(code)) return true;
-
-  const cause = (reason as Error & { cause?: unknown }).cause;
-  if (cause instanceof Error) {
-    const causeCode = (cause as NodeJS.ErrnoException).code;
-    if (causeCode && RECOVERABLE_NETWORK_CODES.has(causeCode)) return true;
-  }
-
-  // Undici throws `TypeError: terminated` when a streaming fetch body is
-  // cut off mid-flight. The error itself has no `code`, but its `cause`
-  // is usually a SocketError with UND_ERR_SOCKET (handled above). Match
-  // the bare message as a fallback for older undici versions.
-  if (reason.name === 'TypeError' && reason.message === 'terminated') {
-    return true;
-  }
-
-  return false;
-}
-
-/**
- * Node destroys an incoming request with `Error('aborted')`, code
- * `ECONNRESET`, when the browser goes away before the request finished — a
- * page reload, a closed tab, a navigation that cancels in-flight fetches.
- * When that error escapes the request's own promise chain (a body stream
- * nobody is reading any more, a socket handed off for an upgrade) it lands
- * here as an uncaughtException, and exiting over it took the whole server
- * down on an ordinary reload. It is the client's request that failed, never
- * the server's state, so it is always safe to keep running.
- */
-export function isClientDisconnectAbort(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    error.message === 'aborted' &&
-    (error as NodeJS.ErrnoException).code === 'ECONNRESET'
-  );
-}
-
-/**
- * `JSON.parse` on a truncated/empty network response throws a `SyntaxError`
- * that often surfaces here when an LLM provider hangs up mid-stream and the
- * SDK's stream iterator is processing chunks from a fire-and-forget context
- * (cleanup callbacks, abort handlers, log writers). These should fail the
- * specific request, not the whole server. Anchored on `JSON.parse` in the
- * stack so it stays narrow — a real source-level SyntaxError won't match.
- */
-function isRecoverableContentParseError(reason: unknown): boolean {
-  return (
-    reason instanceof SyntaxError &&
-    typeof reason.stack === 'string' &&
-    reason.stack.includes('JSON.parse')
-  );
 }
 
 // ============================================================================

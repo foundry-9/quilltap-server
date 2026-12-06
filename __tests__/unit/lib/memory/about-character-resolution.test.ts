@@ -239,10 +239,108 @@ describe('about-character-resolution', () => {
     })
   })
 
+  describe('resolveAboutCharacterId with names that share a word', () => {
+    const marie = { name: 'Marie', aliases: [] as string[], controlledBy: 'llm' as const }
+    const redCloud = {
+      name: 'Marie Red Cloud',
+      aliases: ['Unci', 'Grandma', 'Grandma Marie'],
+      controlledBy: 'llm' as const,
+    }
+    const friday = { name: 'Friday', aliases: [] as string[] }
+
+    it('does not take the holder’s longer name for the shorter-named subject', () => {
+      const result = resolveAboutCharacterId({
+        holderCharacterId: 'red-cloud',
+        holderCharacter: redCloud,
+        proposedAboutCharacterId: 'marie',
+        proposedAboutCharacter: marie,
+        text: 'Marie Red Cloud decided to keep the old recipe book.',
+      })
+      expect(result).toEqual({ aboutCharacterId: 'red-cloud', flipped: true })
+    })
+
+    it('keeps the shorter-named subject when she is named on her own', () => {
+      const result = resolveAboutCharacterId({
+        holderCharacterId: 'red-cloud',
+        holderCharacter: redCloud,
+        proposedAboutCharacterId: 'marie',
+        proposedAboutCharacter: marie,
+        text: 'Marie Red Cloud gave Marie the old recipe book.',
+      })
+      expect(result).toEqual({ aboutCharacterId: 'marie', flipped: false })
+    })
+
+    it('does not count the subject’s longer name toward the shorter-named holder', () => {
+      // Before the roster, the "Marie" inside each "Marie Red Cloud" was
+      // counted for the holder too (four against two), and the memory flipped
+      // to her. Read whole, it is two apiece, and a tie stays with the subject.
+      const result = resolveAboutCharacterId({
+        holderCharacterId: 'marie',
+        holderCharacter: marie,
+        proposedAboutCharacterId: 'red-cloud',
+        proposedAboutCharacter: redCloud,
+        text: 'Marie Red Cloud told the story. Marie Red Cloud laughed. Marie listened, and Marie asked for more.',
+      })
+      expect(result).toEqual({ aboutCharacterId: 'red-cloud', flipped: false })
+    })
+
+    it('does not take a third person’s longer name for the subject', () => {
+      const text = 'Marie Red Cloud taught Friday a Lakota word.'
+      const without = resolveAboutCharacterId({
+        holderCharacterId: 'friday',
+        holderCharacter: friday,
+        proposedAboutCharacterId: 'marie',
+        proposedAboutCharacter: marie,
+        text,
+      })
+      expect(without).toEqual({ aboutCharacterId: 'marie', flipped: false })
+
+      const withOthers = resolveAboutCharacterId({
+        holderCharacterId: 'friday',
+        holderCharacter: friday,
+        proposedAboutCharacterId: 'marie',
+        proposedAboutCharacter: marie,
+        others: [redCloud],
+        text,
+      })
+      expect(withOthers).toEqual({ aboutCharacterId: 'friday', flipped: true })
+    })
+
+    it('gives a shared term to the one named it over the one who answers to it', () => {
+      // "Doc" is the subject's name and only the holder's alias: both mentions are the subject's.
+      const result = resolveAboutCharacterId({
+        holderCharacterId: 'greg',
+        holderCharacter: { name: 'Greg', aliases: ['Doc'] },
+        proposedAboutCharacterId: 'doc',
+        proposedAboutCharacter: { name: 'Doc', aliases: [], controlledBy: 'llm' },
+        text: 'Doc set the bone. Doc washed up. Greg watched.',
+      })
+      expect(result).toEqual({ aboutCharacterId: 'doc', flipped: false })
+    })
+
+    it('still counts a name the two are tied for on both sides', () => {
+      const result = resolveAboutCharacterId({
+        holderCharacterId: 'ethel',
+        holderCharacter: { name: 'Ethel', aliases: ['Grandma'] },
+        proposedAboutCharacterId: 'red-cloud',
+        proposedAboutCharacter: redCloud,
+        text: 'Grandma hummed while she worked.',
+      })
+      expect(result).toEqual({ aboutCharacterId: 'red-cloud', flipped: false })
+    })
+  })
+
   describe('countNameOccurrences', () => {
     it('counts case-insensitive word-boundary hits and sums across names', () => {
       expect(countNameOccurrences(['Friday'], 'Friday and FRIDAY and friday.')).toBe(3)
       expect(countNameOccurrences(['Friday', 'Fri'], 'Fri smiled. Friday nodded.')).toBe(2)
+    })
+
+    it('counts only the occurrences its test accepts, by the name’s offset', () => {
+      const text = 'Friday. Then Friday again.'
+      expect(countNameOccurrences(['Friday'], text, offset => offset === 0)).toBe(1)
+      expect(countNameOccurrences(['Friday'], text, offset => offset === 13)).toBe(1)
+      expect(countNameOccurrences(['Friday'], text, () => false)).toBe(0)
     })
 
     it('does not count substring matches inside other words', () => {

@@ -19,7 +19,7 @@ import { parseEpisodeDrafts } from '../parse'
 import { buildEpisodeFoldMessages, FOLD_EPISODE_CAP } from '../prompts/episode'
 import { clockAt, type ExtractionContext } from '../context'
 import type { AdmittedCandidate, ExtractionPass, PassCall } from '../run'
-import type { TranscriptWindow } from '../window'
+import { stretchHeardByRoom, type TranscriptWindow } from '../window'
 
 /** Cap on fragment links attached to one episode (per character). */
 export const MAX_FRAGMENT_LINKS = 8
@@ -38,12 +38,23 @@ export function episodeFoldPass(): ExtractionPass {
       if (window.kind !== 'stretch' || window.messages.length === 0) return []
       const holders = [...ctx.cast.values()].filter(m => m.participantId && m.present)
       if (holders.length === 0) return []
-      const lastStamped = [...window.messages].reverse().find(m => m.createdAt)
-      const sourceMessageId = lastStamped?.id ?? window.messages[window.messages.length - 1]?.id ?? null
+      // One call's episode goes to every holder, so it reads only what the
+      // whole room heard: whispers are left out.
+      const room = stretchHeardByRoom(window)
+      if (room !== window) {
+        logger.debug('[Memory] Left whispers out of the episode stretch', {
+          chatId: ctx.chat.id,
+          before: window.messages.length,
+          after: room.messages.length,
+        })
+      }
+      if (room.messages.length === 0) return []
+      const lastStamped = [...room.messages].reverse().find(m => m.createdAt)
+      const sourceMessageId = lastStamped?.id ?? room.messages[room.messages.length - 1]?.id ?? null
       return [{
         label: 'episode memory',
         holders,
-        messages: buildEpisodeFoldMessages({ stretch: window.rendered, clock: clockAt(ctx, window.nowIso) }),
+        messages: buildEpisodeFoldMessages({ stretch: room.rendered, clock: clockAt(ctx, window.nowIso) }),
         parse: raw => {
           const drafts = parseEpisodeDrafts(raw, FOLD_EPISODE_CAP)
           return drafts.map(draft => ({

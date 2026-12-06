@@ -34,6 +34,8 @@ export interface AbsentMentionChip {
   characterId: string
   /** The name or alias exactly as written in the message. */
   text: string
+  /** Longer names that hold `text` inside them; the chip passes over an occurrence within one. */
+  longer?: string[]
   card: {
     name: string
     aliases: string[]

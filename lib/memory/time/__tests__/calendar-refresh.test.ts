@@ -27,17 +27,23 @@ describe('refreshMemoryTimeZone', () => {
   })
 
   it('reads the instance timezone and caches it', async () => {
-    const findAll = jest.fn().mockResolvedValue([{ timezone: 'America/Chicago' }])
-    mockedRepos.mockReturnValue({ chatSettings: { findAll } } as never)
+    const findForInstance = jest.fn().mockResolvedValue({ timezone: 'America/Chicago' })
+    mockedRepos.mockReturnValue({ chatSettings: { findForInstance } } as never)
     expect(await refreshMemoryTimeZone(1_000)).toBe('America/Chicago')
     expect(getMemoryTimeZone()).toBe('America/Chicago')
     // Within the TTL no second read.
     await refreshMemoryTimeZone(2_000)
-    expect(findAll).toHaveBeenCalledTimes(1)
+    expect(findForInstance).toHaveBeenCalledTimes(1)
   })
 
-  it('falls back to QUILLTAP_TIMEZONE when the instance has none', async () => {
-    mockedRepos.mockReturnValue({ chatSettings: { findAll: jest.fn().mockResolvedValue([{ timezone: null }]) } } as never)
+  it.each([
+    ['its row names no zone', { timezone: null }],
+    ['its row names a zone that does not exist', { timezone: 'Mars/Olympus_Mons' }],
+    ['it has saved no settings yet', null],
+  ])('falls back to QUILLTAP_TIMEZONE when %s', async (_case, settings) => {
+    mockedRepos.mockReturnValue({
+      chatSettings: { findForInstance: jest.fn().mockResolvedValue(settings) },
+    } as never)
     expect(await refreshMemoryTimeZone(1_000)).toBe('Europe/London')
   })
 

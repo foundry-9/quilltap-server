@@ -81,7 +81,7 @@ describe('NanoGPTImageProvider.getAvailableModels', () => {
     // happen also carries the per-model tags, resolutions and image caps the
     // options schema is built from, so the schema costs no extra round trip.
     expect(global.fetch).toHaveBeenCalledWith(
-      'https://nano-gpt.com/api/v1/image-models?detailed=true',
+      'https://api.nano-gpt.com/api/v1/image-models?detailed=true',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: `Bearer ${mockApiKey}` }),
       })

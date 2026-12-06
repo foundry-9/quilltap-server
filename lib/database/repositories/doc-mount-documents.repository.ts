@@ -13,12 +13,12 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { DocMountDocument, DocMountDocumentSchema } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureLinkGroupColumn } from './mount-index-case-repair';
 import { pathEquals } from './doc-mount-link-projection';
+import { locationFileType } from '@/lib/mount-index/path-utils';
 
 /**
  * Joined view: a document row with the link metadata callers need to know
@@ -53,6 +53,16 @@ const DOCUMENT_WITH_LINK_FROM = `FROM doc_mount_file_links l
   JOIN doc_mount_documents d ON d.fileId = l.fileId
   JOIN doc_mount_files f ON f.id = l.fileId`;
 
+/**
+ * A row of the joined view with the location's own file type: the content
+ * row's type is shared by every location of the same text, and `notes.md`
+ * and `notes.txt` holding it are still a markdown file and a plain-text one
+ * (`locationFileType`, #398).
+ */
+function atLocation(row: DocMountDocumentWithLink): DocMountDocumentWithLink {
+  return { ...row, fileType: locationFileType(row.relativePath, row.fileType) };
+}
+
 export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<DocMountDocument> {
   constructor() {
     super('doc_mount_documents', DocMountDocumentSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
@@ -73,25 +83,6 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     // having run, so align that column here too rather than depending on
     // initialization order (a missing column reads as "document not found").
     ensureLinkGroupColumn(db);
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<DocMountDocument, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<DocMountDocument> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<DocMountDocument>): Promise<DocMountDocument | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================
@@ -135,7 +126,7 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
            WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}
            LIMIT 1`
         ).get(mountPointId, relativePath) as DocMountDocumentWithLink | undefined;
-        return row ?? null;
+        return row ? atLocation(row) : null;
       },
       'Error finding document by mount point and path',
       { mountPointId, relativePath }
@@ -156,11 +147,11 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
       [],
       async (db) => {
         const placeholders = mountPointIds.map(() => '?').join(',');
-        return db.prepare(
+        return (db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.mountPointId IN (${placeholders})
              AND ${pathEquals('l.relativePath')}`
-        ).all(...mountPointIds, relativePath) as DocMountDocumentWithLink[];
+        ).all(...mountPointIds, relativePath) as DocMountDocumentWithLink[]).map(atLocation);
       },
       'Error finding documents by mount point IDs and path',
       { mountPointIdCount: mountPointIds.length, relativePath }
@@ -204,7 +195,7 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
           if (rest.length === 0) return false;
           if (!recursive && rest.includes('/')) return false;
           return rest.endsWith(extensionLower);
-        });
+        }).map(atLocation);
       },
       'Error finding documents by mount point IDs and folder',
       { mountPointIdCount: mountPointIds.length, folder, extension, recursive }
@@ -240,7 +231,7 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
         return rows.filter((doc) => {
           const pathLower = doc.relativePath.toLowerCase();
           return pathLower.startsWith(prefixLower) && pathLower.endsWith(extensionLower);
-        });
+        }).map(atLocation);
       },
       'Error finding documents in a folder by content',
       { folder, extension, needleCount: wanted.length }
@@ -256,10 +247,10 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     return this.withRawDb(
       [],
       async (db) => {
-        return db.prepare(
+        return (db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.mountPointId = ?`
-        ).all(mountPointId) as DocMountDocumentWithLink[];
+        ).all(mountPointId) as DocMountDocumentWithLink[]).map(atLocation);
       },
       'Error finding documents by mount point ID',
       { mountPointId }

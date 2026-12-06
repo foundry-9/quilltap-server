@@ -37,10 +37,16 @@ const charactersFindByIdRawMock = jest.fn<(id: string) => Promise<unknown>>();
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    projects: { findById: projectsFindByIdMock },
+    projects: { findById: projectsFindByIdMock, findByIdRaw: projectsFindByIdMock },
     docMountPoints: { findById: docMountPointsFindByIdMock },
     characters: { findByIdRaw: charactersFindByIdRawMock },
   }),
+}));
+
+const getGeneralMountPointIdMock = jest.fn<() => Promise<string | null>>();
+
+jest.mock('@/lib/instance-settings', () => ({
+  getGeneralMountPointId: () => getGeneralMountPointIdMock(),
 }));
 
 jest.mock('@/lib/mount-index/database-store', () => ({
@@ -220,14 +226,51 @@ describe('resolveDocEditPath — project scope dispatches through officialMountP
     expect(contents).toBe('hi');
   });
 
-  it('falls back to the legacy <filesDir>/<projectId>/ layout when the official mount is missing or disabled', async () => {
-    projectsFindByIdMock.mockResolvedValue({
-      id: PROJECT_ID,
-      officialMountPointId: OFFICIAL_MOUNT_ID,
+  // #425: a project that names an official store never falls back to the
+  // legacy directory, which no store indexes. The General scope refuses in the
+  // same situation.
+  it('refuses, naming the store, when the official store is disabled', async () => {
+    projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: OFFICIAL_MOUNT_ID });
+    docMountPointsFindByIdMock.mockResolvedValue({
+      id: OFFICIAL_MOUNT_ID,
+      name: 'Project Files: Test',
+      mountType: 'database',
+      basePath: '',
+      enabled: false,
     });
-    // Mount lookup returns null — e.g. the FK was set but the row was later
-    // hard-deleted. Resolver should keep the project working via the legacy fs.
+
+    await expect(
+      resolveDocEditPath('project', 'Folio Drafts/the-third-arrives.md', { projectId: PROJECT_ID }),
+    ).rejects.toMatchObject({
+      name: 'PathResolutionError',
+      code: 'ACCESS_DENIED',
+      message: expect.stringContaining('"Project Files: Test" is disabled'),
+    });
+  });
+
+  it('refuses, naming the store id, when the official store row is gone', async () => {
+    projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: OFFICIAL_MOUNT_ID });
     docMountPointsFindByIdMock.mockResolvedValue(null);
+
+    await expect(
+      resolveDocEditPath('project', 'Folio Drafts/the-third-arrives.md', { projectId: PROJECT_ID }),
+    ).rejects.toMatchObject({
+      name: 'PathResolutionError',
+      code: 'NOT_FOUND',
+      message: expect.stringContaining(OFFICIAL_MOUNT_ID),
+    });
+  });
+
+  it('refuses when the project itself is gone', async () => {
+    projectsFindByIdMock.mockResolvedValue(null);
+
+    await expect(
+      resolveDocEditPath('project', 'Folio Drafts/the-third-arrives.md', { projectId: PROJECT_ID }),
+    ).rejects.toMatchObject({ name: 'PathResolutionError', code: 'NOT_FOUND' });
+  });
+
+  it('keeps the legacy <filesDir>/<projectId>/ layout only for a project that names no official store', async () => {
+    projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: null });
 
     const resolved = await resolveDocEditPath(
       'project',
@@ -240,6 +283,7 @@ describe('resolveDocEditPath — project scope dispatches through officialMountP
     expect(resolved.mountPointId).toBeUndefined();
     const contents = await fs.readFile(resolved.absolutePath, 'utf-8');
     expect(contents).toBe('concierge prose');
+    expect(docMountPointsFindByIdMock).not.toHaveBeenCalled();
   });
 });
 
@@ -271,15 +315,62 @@ describe('resolveDocEditPath — missing/malformed path guard', () => {
   });
 });
 
-describe('resolveDocEditPath — general scope under a symlinked data directory', () => {
-  it('resolves an existing file in general storage reached through a symlink', async () => {
-    await fs.writeFile(path.join(realFilesDir, '_general', 'Amy.md'), 'character notes', 'utf-8');
+describe('resolveDocEditPath — general scope is the Quilltap General store (#402)', () => {
+  const GENERAL_ID = 'mp-general';
 
-    const resolved = await resolveDocEditPath('general', 'Amy.md', {});
+  afterEach(() => {
+    getGeneralMountPointIdMock.mockReset();
+  });
 
-    expect(resolved.scope).toBe('general');
-    const contents = await fs.readFile(resolved.absolutePath, 'utf-8');
-    expect(contents).toBe('character notes');
+  it('resolves through the Quilltap General store, never the legacy _general directory', async () => {
+    await fs.writeFile(path.join(realFilesDir, '_general', 'Amy.md'), 'a loose legacy file', 'utf-8');
+    getGeneralMountPointIdMock.mockResolvedValue(GENERAL_ID);
+    docMountPointsFindByIdMock.mockResolvedValue({
+      id: GENERAL_ID,
+      name: 'Quilltap General',
+      mountType: 'database',
+      basePath: '',
+      enabled: true,
+    });
+
+    const resolved = await resolveDocEditPath('general', './Notes//Amy.md', {});
+
+    expect(docMountPointsFindByIdMock).toHaveBeenCalledWith(GENERAL_ID);
+    expect(resolved).toEqual({
+      scope: 'general',
+      mountPointId: GENERAL_ID,
+      mountPointName: 'Quilltap General',
+      mountType: 'database',
+      relativePath: 'Notes/Amy.md',
+      absolutePath: '',
+    });
+  });
+
+  it('refuses, writing nowhere, when no General store is recorded', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(null);
+
+    await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({
+      name: 'PathResolutionError',
+      code: 'NOT_FOUND',
+      message: expect.stringContaining('Quilltap General store is not set up'),
+    });
+    expect(docMountPointsFindByIdMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the recorded store is missing or disabled', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(GENERAL_ID);
+    docMountPointsFindByIdMock.mockResolvedValueOnce(null);
+    await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    docMountPointsFindByIdMock.mockResolvedValueOnce({
+      id: GENERAL_ID, name: 'Quilltap General', mountType: 'database', basePath: '', enabled: false,
+    });
+    await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+  });
+
+  it('still refuses traversal in the general scope', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(GENERAL_ID);
+    await expect(resolveDocEditPath('general', '../escape.md', {})).rejects.toBeInstanceOf(PathResolutionError);
   });
 });
 

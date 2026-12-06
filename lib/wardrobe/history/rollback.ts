@@ -36,6 +36,8 @@ export interface RollbackInput {
   context: Omit<OutfitChangeContext, 'historyIntent'>;
   /** The ledger's EquipSource for the commit. */
   source: Extract<EquipSource, 'ui' | 'tool'>;
+  /** Whether Aurora announces the change (default) — a disguise coming off may say nothing. */
+  announce?: 'change' | 'none';
 }
 
 export interface RollbackSkippedItem {
@@ -167,6 +169,7 @@ export async function rollbackWardrobe(
     repos,
     { ...context, historyIntent: { kind: 'cursor', index: targetIndex } },
     sourceContext,
+    { announce: input.announce ?? 'change' },
   );
 
   logger.debug('Rolled a wardrobe back', {

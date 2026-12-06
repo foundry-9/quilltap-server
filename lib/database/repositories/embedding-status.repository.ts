@@ -12,9 +12,9 @@ import {
   EmbeddableEntityType,
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
-import { TypedQueryFilter } from '../interfaces';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { createKeyedWriteChain } from './keyed-write-chain';
+import { rawQuery } from '../manager';
 
 const upsertChain = createKeyedWriteChain('embedding-status.upsert');
 
@@ -58,59 +58,6 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
       },
       'Error finding all embedding statuses',
       {},
-      []
-    );
-  }
-
-  /**
-   * Find status by entity
-   */
-  async findByEntity(
-    entityType: EmbeddableEntityType,
-    entityId: string,
-    profileId: string
-  ): Promise<EmbeddingStatus | null> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        return await collection.findOne({
-          entityType,
-          entityId,
-          profileId,
-        });
-      },
-      'Error finding embedding status by entity',
-      { entityType, entityId, profileId },
-      null
-    );
-  }
-
-  /**
-   * Find all statuses for a user
-   */
-  async findByUserId(userId: string): Promise<EmbeddingStatus[]> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        return await collection.find({ userId });
-      },
-      'Error finding embedding statuses by user ID',
-      { userId },
-      []
-    );
-  }
-
-  /**
-   * Find all statuses for a profile
-   */
-  async findByProfileId(profileId: string): Promise<EmbeddingStatus[]> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        return await collection.find({ profileId });
-      },
-      'Error finding embedding statuses by profile ID',
-      { profileId },
       []
     );
   }
@@ -303,20 +250,13 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
     });
   }
 
-  /** {@link findByEntity} without the null fallback: a read failure throws. */
+  /** The (entityType, entityId, profileId) row; a read failure throws rather than reading as "no row". */
   private async findByEntityStrict(
     entityType: EmbeddableEntityType,
     entityId: string,
     profileId: string
   ): Promise<EmbeddingStatus | null> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        return await collection.findOne({ entityType, entityId, profileId });
-      },
-      'Error finding embedding status by entity',
-      { entityType, entityId, profileId }
-    );
+    return this.findOneByFilterOrThrow({ entityType, entityId, profileId });
   }
 
   /**
@@ -396,31 +336,8 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
   }
 
   /**
-   * Delete all statuses for a profile
-   */
-  async deleteByProfileId(profileId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const collection = await this.getCollection();
-        const result = await collection.deleteMany({ profileId });
-
-        if (result.deletedCount > 0) {
-          logger.info('Embedding statuses deleted by profile ID', {
-            context: 'EmbeddingStatusRepository.deleteByProfileId',
-            profileId,
-            deletedCount: result.deletedCount,
-          });
-        }
-
-        return result.deletedCount;
-      },
-      'Error deleting embedding statuses by profile ID',
-      { profileId }
-    );
-  }
-
-  /**
-   * Get embedding statistics for a profile
+   * Embedding statistics for a profile: one grouped COUNT, never the rows.
+   * `total` counts every row of the profile, whatever its status.
    */
   async getStatsByProfileId(profileId: string): Promise<{
     total: number;
@@ -430,29 +347,19 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
   }> {
     return this.safeQuery(
       async () => {
-        const statuses = await this.findByProfileId(profileId);
-
-        const stats = {
-          total: statuses.length,
-          pending: 0,
-          embedded: 0,
-          failed: 0,
-        };
-
-        for (const status of statuses) {
-          switch (status.status) {
-            case 'PENDING':
-              stats.pending++;
-              break;
-            case 'EMBEDDED':
-              stats.embedded++;
-              break;
-            case 'FAILED':
-              stats.failed++;
-              break;
-          }
+        const rows = await rawQuery<Array<{ status: string | null; n: number | bigint }>>(
+          'SELECT status, COUNT(*) AS n FROM embedding_status WHERE profileId = ? GROUP BY status',
+          [profileId],
+        );
+        const stats = { total: 0, pending: 0, embedded: 0, failed: 0 };
+        for (const row of rows) {
+          const n = Number(row.n);
+          stats.total += n;
+          if (row.status === 'PENDING') stats.pending = n;
+          else if (row.status === 'EMBEDDED') stats.embedded = n;
+          else if (row.status === 'FAILED') stats.failed = n;
         }
-
+        logger.debug('Counted embedding statuses for profile', { profileId, ...stats });
         return stats;
       },
       'Error getting embedding stats',

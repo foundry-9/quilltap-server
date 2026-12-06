@@ -17,7 +17,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
 let base = ''
 const mockRepos = {
   docMountPoints: { findById: jest.fn() },
-  docMountFileLinks: { findByMountPointId: jest.fn(), update: jest.fn() },
+  docMountFileLinks: { findByMountPointId: jest.fn(), update: jest.fn(), moveLink: jest.fn() },
   docMountFolders: { findByMountPointId: jest.fn(), findByMountPointAndPath: jest.fn(), update: jest.fn(), delete: jest.fn() },
 }
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: () => mockRepos }))
@@ -40,19 +40,23 @@ jest.mock('@/lib/documents/core', () => ({
   sweepChatDocumentsAfterFolderMove: (...args: unknown[]) => mockSweep(...(args as [])),
 }))
 const mockEnsureFolderPath = jest.fn(async (_id: string, p: string) => `row:${p}`)
+const mockFolderHasContents = jest.fn(async (_id: string, _folderId: string) => false)
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: (id: string, p: string) => mockEnsureFolderPath(id, p),
+  folderHasContents: (id: string, folderId: string) => mockFolderHasContents(id, folderId),
 }))
 
-import { deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
+import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
+import { createFilesystemFolder } from '@/lib/mount-index/scanner'
+import { BasePathUnavailableError } from '@/lib/mount-index/base-path-availability'
 
 beforeEach(async () => {
   jest.clearAllMocks()
   base = await fs.mkdtemp(path.join(os.tmpdir(), 'qt-fs-move-'))
   await fs.mkdir(path.join(base, 'Notes/Deep'), { recursive: true })
   await fs.writeFile(path.join(base, 'Notes/Deep/readme.txt'), 'x')
-  mockRepos.docMountPoints.findById.mockResolvedValue({ id: 'fs', mountType: 'filesystem', basePath: base, name: 'fs' })
-  mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([{ id: 'l1', relativePath: 'Notes/Deep/readme.txt' }])
+  mockRepos.docMountPoints.findById.mockResolvedValue({ id: 'fs', mountType: 'filesystem', basePath: base, name: 'fs', enabled: true, conversionStatus: 'idle' })
+  mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([{ id: 'l1', relativePath: 'Notes/Deep/readme.txt', folderId: 'f-deep' }])
   mockRepos.docMountFolders.findByMountPointId.mockResolvedValue([
     { id: 'f-notes', path: 'Notes' },
     { id: 'f-deep', path: 'Notes/Deep' },
@@ -68,10 +72,13 @@ describe('moveFolder on a filesystem store', () => {
     await moveFolder({ mountPointId: 'fs', fromPath: 'Notes', toPath: 'Archive/Notes' })
 
     await expect(fs.access(path.join(base, 'Archive/Notes/Deep/readme.txt'))).resolves.toBeUndefined()
-    expect(mockRepos.docMountFileLinks.update).toHaveBeenCalledWith('l1', {
+    expect(mockRepos.docMountFileLinks.moveLink).toHaveBeenCalledWith('l1', {
+      mountPointId: 'fs',
       relativePath: 'Archive/Notes/Deep/readme.txt',
       fileName: 'readme.txt',
+      folderId: 'f-deep',
     })
+    expect(mockRepos.docMountFileLinks.update).not.toHaveBeenCalled()
     expect(mockEnsureFolderPath).toHaveBeenCalledWith('fs', 'Archive')
     expect(mockRepos.docMountFolders.update).toHaveBeenCalledWith('f-notes', {
       parentId: 'row:Archive',
@@ -91,16 +98,18 @@ describe('moveFolder on a filesystem store', () => {
     if (!caseInsensitive) {
       await expect(moveFolder({ mountPointId: 'fs', fromPath: 'notes', toPath: 'archive' }))
         .rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' })
-      expect(mockRepos.docMountFileLinks.update).not.toHaveBeenCalled()
+      expect(mockRepos.docMountFileLinks.moveLink).not.toHaveBeenCalled()
       expect(mockRepos.docMountFolders.update).not.toHaveBeenCalled()
       return
     }
 
     await moveFolder({ mountPointId: 'fs', fromPath: 'notes', toPath: 'archive' })
 
-    expect(mockRepos.docMountFileLinks.update).toHaveBeenCalledWith('l1', {
+    expect(mockRepos.docMountFileLinks.moveLink).toHaveBeenCalledWith('l1', {
+      mountPointId: 'fs',
       relativePath: 'archive/Deep/readme.txt',
       fileName: 'readme.txt',
+      folderId: 'f-deep',
     })
     expect(mockRepos.docMountFolders.update).toHaveBeenCalledWith('f-notes', { parentId: null, name: 'archive', path: 'archive' })
     expect(mockRepos.docMountFolders.update).toHaveBeenCalledWith('f-deep', { path: 'archive/Deep' })
@@ -136,5 +145,49 @@ describe('deleteFolder on a filesystem store', () => {
 
     await expect(fs.access(path.join(base, 'Empty'))).rejects.toThrow()
     expect(mockRepos.docMountFolders.delete).toHaveBeenCalledWith('f-empty')
+  })
+
+  it('removes the row of a folder whose directory has already gone', async () => {
+    // Deleted in Finder: the browser still lists the row, and deleting it
+    // there used to answer "Folder not found" for good.
+    mockRepos.docMountFolders.findByMountPointAndPath.mockResolvedValue({ id: 'f-ghost', path: 'Ghost' })
+
+    await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'Ghost' })).resolves.toMatchObject({
+      mountPointId: 'fs',
+      path: 'Ghost',
+    })
+
+    expect(mockRepos.docMountFolders.delete).toHaveBeenCalledWith('f-ghost')
+  })
+
+  it('keeps such a row while the index still files something under it', async () => {
+    mockRepos.docMountFolders.findByMountPointAndPath.mockResolvedValue({ id: 'f-ghost', path: 'Ghost' })
+    mockFolderHasContents.mockResolvedValueOnce(true)
+
+    await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'Ghost' })).rejects.toMatchObject({ code: 'CONFLICT' })
+
+    expect(mockRepos.docMountFolders.delete).not.toHaveBeenCalled()
+  })
+
+  it('still reports a folder with neither a directory nor a row as not found', async () => {
+    mockRepos.docMountFolders.findByMountPointAndPath.mockResolvedValue(null)
+
+    await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'Nowhere' })).rejects.toMatchObject({
+      code: 'SOURCE_NOT_FOUND',
+    })
+  })
+})
+
+describe('createFolder on a filesystem store', () => {
+  it('makes the folder through the store\'s folder maker', async () => {
+    await expect(createFolder({ mountPointId: 'fs', relativePath: '/Lore//Places/' })).resolves.toEqual({ mountPointId: 'fs', path: 'Lore/Places' })
+    expect(createFilesystemFolder).toHaveBeenCalledWith(base, 'fs', 'Lore/Places')
+  })
+
+  it('answers a store whose folder is missing as a refusal', async () => {
+    jest.mocked(createFilesystemFolder).mockRejectedValueOnce(
+      new BasePathUnavailableError('/Volumes/Notes', { available: false, reason: 'missing', containerized: false, message: "The path '/Volumes/Notes' does not exist." }),
+    )
+    await expect(createFolder({ mountPointId: 'fs', relativePath: 'Lore' })).rejects.toMatchObject({ code: 'CONFLICT' })
   })
 })

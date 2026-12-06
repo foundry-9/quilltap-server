@@ -11,8 +11,10 @@ import {
   statResolvedFile,
   moveResolvedFile,
   deleteResolvedFile,
+  writeFileWithMtimeCheck,
   type ResolvedPath,
 } from '@/lib/doc-edit/path-resolver';
+import { getRepositories } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/instance-settings', () => ({ getGeneralMountPointId: jest.fn() }));
@@ -23,7 +25,6 @@ function resolvedAt(rel: string, overrides: Partial<ResolvedPath> = {}): Resolve
   return {
     absolutePath: path.join(dir, rel),
     scope: 'document_store',
-    basePath: dir,
     relativePath: rel,
     ...overrides,
   };
@@ -77,5 +78,69 @@ describe('deleteResolvedFile', () => {
     await fs.writeFile(path.join(dir, 'a.md'), 'x');
     await deleteResolvedFile(resolvedAt('a.md'));
     expect(await statResolvedFile(resolvedAt('a.md'))).toBeNull();
+  });
+});
+
+/**
+ * A write into a folder-backed store whose folder is not there (an unmounted
+ * drive) is refused: `mkdir -p` would otherwise build the store's tree on the
+ * boot disk and call the write a success.
+ */
+describe('a create-only write', () => {
+  it('writes the file when nothing is at the path', async () => {
+    await writeFileWithMtimeCheck(resolvedAt('new.md'), '', undefined, { createOnly: true });
+    expect(await fs.readFile(path.join(dir, 'new.md'), 'utf-8')).toBe('');
+  });
+
+  it('refuses a path a file holds and leaves the file as it was', async () => {
+    await fs.writeFile(path.join(dir, 'chapter.md'), 'Chapter one.');
+    await expect(writeFileWithMtimeCheck(resolvedAt('chapter.md'), '', undefined, { createOnly: true }))
+      .rejects.toMatchObject({ name: 'PathResolutionError', code: 'PATH_TAKEN' });
+    expect(await fs.readFile(path.join(dir, 'chapter.md'), 'utf-8')).toBe('Chapter one.');
+  });
+
+  it('still replaces a file when it is not asked for', async () => {
+    await fs.writeFile(path.join(dir, 'chapter.md'), 'Chapter one.');
+    await writeFileWithMtimeCheck(resolvedAt('chapter.md'), 'Chapter two.');
+    expect(await fs.readFile(path.join(dir, 'chapter.md'), 'utf-8')).toBe('Chapter two.');
+  });
+});
+
+describe('a store whose folder is missing', () => {
+  let storeBase: string;
+  const inStore = (rel: string): ResolvedPath => ({
+    absolutePath: path.join(storeBase, rel),
+    scope: 'document_store',
+    mountPointId: 'mp-notes',
+    mountPointName: 'Notes',
+    mountType: 'filesystem',
+    relativePath: rel,
+  });
+
+  beforeEach(() => {
+    storeBase = path.join(dir, 'Volumes', 'Notes');
+    jest.mocked(getRepositories).mockReturnValue({
+      docMountPoints: { findById: jest.fn(async () => ({ id: 'mp-notes', basePath: storeBase, mountType: 'filesystem' })) },
+    } as never);
+  });
+
+  it('refuses a write and creates nothing', async () => {
+    await expect(writeFileWithMtimeCheck(inStore('lore/a.md'), 'body'))
+      .rejects.toMatchObject({ name: 'PathResolutionError', code: 'STORE_UNAVAILABLE' });
+    await expect(fs.access(storeBase)).rejects.toThrow();
+  });
+
+  it('refuses a move into it and leaves the source in place', async () => {
+    await fs.writeFile(path.join(dir, 'a.md'), 'body');
+    await expect(moveResolvedFile(resolvedAt('a.md'), inStore('b.md')))
+      .rejects.toMatchObject({ code: 'STORE_UNAVAILABLE' });
+    await expect(fs.access(storeBase)).rejects.toThrow();
+    expect(await fs.readFile(path.join(dir, 'a.md'), 'utf-8')).toBe('body');
+  });
+
+  it('writes as before once the folder is there', async () => {
+    await fs.mkdir(storeBase, { recursive: true });
+    await writeFileWithMtimeCheck(inStore('lore/a.md'), 'body');
+    expect(await fs.readFile(path.join(storeBase, 'lore/a.md'), 'utf-8')).toBe('body');
   });
 });

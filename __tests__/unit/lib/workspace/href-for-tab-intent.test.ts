@@ -31,6 +31,7 @@ describe('hrefForTabIntent', () => {
     ['custom-tools', undefined],
     ['theme-editor', { draftId: 'd1' }],
     ['theme-specimens', undefined],
+    ['search-replace', undefined],
   ])('round-trips %s %j through parseHrefToIntent', (kind, payload) => {
     const intent = parseHrefToIntent(hrefForTabIntent(kind, payload))
     expect(intent?.kind).toBe(kind)

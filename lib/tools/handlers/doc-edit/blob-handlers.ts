@@ -7,9 +7,15 @@
 
 import path from 'path';
 import { getAccessibleMountPoints, resolveMountPointRef, parseQtapUri, type ResolvedPath } from '@/lib/doc-edit';
+// Imported from the module, not the barrel: the canonical-path rule is the
+// resolver's own, and the handler tests that mock the barrel must still get it.
+import { canonicaliseDocEditPath, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
 import { deleteDocument } from '@/lib/documents/core';
-import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
-import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
+import { possibleStoredBlobPaths } from '@/lib/mount-index/blob-transcode';
+import { mimeForExtension } from '@/lib/mount-index/path-utils';
+import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
@@ -27,8 +33,6 @@ import {
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
   assertOwnVaultFileOpen,
-  assertPeerVaultCoreClosedToWrites,
-  assertNotOwnerOverlayFile,
   ownVaultEntryFilter,
   assertWriteDoesNotTargetPeerVault,
   assertCharacterMayWrite,
@@ -41,20 +45,42 @@ import {
  * Project a blob tool's optional `uri` onto a `{ mountPoint, path }` pair.
  * Blobs live only in document stores, so a non-`document_store` scope is
  * rejected. When no `uri` is given, the explicit mount_point/path pass through.
- * Throws a clear `Error` (surfaced as a tool error) on a project/general URI.
+ *
+ * The path comes back canonical (`canonicaliseDocEditPath`), the form the
+ * store's index holds: the blob tools address a store without
+ * `resolveDocEditPath`, and every lookup and gate below must name a file by
+ * the string the store reads. `allowRoot` is for a listing, whose path is a
+ * folder and may be the store root (`''`).
+ *
+ * Throws a clear `Error` (surfaced as a tool error) on a project/general URI,
+ * an absolute path, a `..` segment, or the root where a file is meant.
  */
-function resolveBlobTarget(input: { uri?: string; mount_point?: string; path?: string }): {
+function resolveBlobTarget(
+  input: { uri?: string; mount_point?: string; path?: string },
+  opts: { allowRoot?: boolean } = {}
+): {
   mountPoint?: string;
   path?: string;
 } {
+  let mountPoint = input.mount_point;
+  let typedPath = input.path;
   if (input.uri) {
     const parts = parseQtapUri(input.uri);
     if (parts.scope !== 'document_store') {
       throw new Error('Blobs live only in document stores; the qtap:// URI must name a store (or "self").');
     }
-    return { mountPoint: parts.mountPoint, path: parts.path };
+    mountPoint = parts.mountPoint;
+    typedPath = parts.path;
   }
-  return { mountPoint: input.mount_point, path: input.path };
+  if (typeof typedPath !== 'string') return { mountPoint, path: typedPath };
+  const canonicalPath = canonicaliseDocEditPath(typedPath, {
+    allowRoot: opts.allowRoot ?? false,
+    scope: 'document_store',
+  });
+  if (canonicalPath !== typedPath) {
+    logger.debug('Blob tool path canonicalised', { typed: typedPath, canonical: canonicalPath });
+  }
+  return { mountPoint, path: canonicalPath };
 }
 
 async function resolveBlobMountPointForRead(
@@ -111,19 +137,61 @@ async function resolveBlobMountPointForWrite(
 /**
  * The own-vault core guard for a blob path: a refusal result when an opaque
  * character addresses a root-level file or a core folder of her own vault,
- * else null.
+ * else null. A path under `Disguises/` is answered as a missing blob to every
+ * character (the portraits there are never a character's to see).
  */
 function ownVaultBlobRefusal(
   mp: { id: string; ownVaultGuarded?: boolean },
   relativePath: string,
   context: DocEditToolContext
 ): { success: false; error: string } | null {
+  if (isHiddenFromCharacterCaller(relativePath, context)) {
+    logger.debug('Blob tools: Disguises/ is closed to characters; answered as not found', {
+      mountPointId: mp.id,
+      characterId: context.characterId,
+    });
+    return { success: false, error: `Blob not found: ${relativePath}` };
+  }
   try {
     assertOwnVaultFileOpen({ ownVaultGuarded: mp.ownVaultGuarded, relativePath, mountPointId: mp.id }, context);
     return null;
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/**
+ * A blob path as the per-document gates and the document core take it. A
+ * blob's bytes live in the database (that is what a blob row is), so the path
+ * resolves as a database-store path whatever the store's backend.
+ */
+function blobResolvedPath(
+  mp: { id: string; name: string; ownVaultGuarded?: boolean },
+  relativePath: string
+): ResolvedPath {
+  return {
+    absolutePath: '',
+    scope: 'document_store',
+    mountPointId: mp.id,
+    mountPointName: mp.name,
+    mountType: 'database',
+    relativePath,
+    ownVaultGuarded: mp.ownVaultGuarded,
+  };
+}
+
+/**
+ * What the store's index holds at a path, as the blob tools need to know it:
+ * the blob there (if the file carries blob bytes), the link whatever it points
+ * at, and whether the file is a document. A path is the blob tools' to write
+ * or delete only when it is free or holds a blob and no document.
+ */
+async function blobPathOccupant(mountPointId: string, relativePath: string) {
+  const repos = getRepositories();
+  const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
+  const link = blob ?? (await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
+  const isDocument = link ? !!(await repos.docMountDocuments.findByFileId(link.fileId)) : false;
+  return { blob, link, isDocument };
 }
 
 export async function handleWriteBlob(
@@ -143,6 +211,18 @@ export async function handleWriteBlob(
   if (!mp) {
     return { success: false, error: `Mount point not found or not linked to this project: ${target.mountPoint}` };
   }
+  // A store that is being converted (or is disabled) takes no blob. Asked
+  // here, where the store row can be read in either process, so the refusal
+  // is a plain tool error and nothing is sent to the parent to be refused
+  // there. The byte pipeline asks again before it writes.
+  try {
+    await guardStoreWriteById(mp.id, 'write', { door: 'doc_write_blob', relativePath: target.path });
+  } catch (err) {
+    if (err instanceof FileOpError) {
+      return { success: false, error: `${err.message} Nothing was written.` };
+    }
+    throw err;
+  }
   let rawBytes: Buffer;
   try {
     rawBytes = Buffer.from(input.data_base64, 'base64');
@@ -153,37 +233,103 @@ export async function handleWriteBlob(
     return { success: false, error: 'Empty blob payload' };
   }
 
-  const transcoded = await transcodeBlobForStore({ mountPointId: mp.id, relativePath: target.path, data: rawBytes, mimeType: input.mime_type });
-  const finalPath = normaliseBlobRelativePath(target.path, transcoded.storedMimeType);
-  const refusal = ownVaultBlobRefusal(mp, finalPath, context);
-  if (refusal) return refusal;
-  // Another character's core, and a project's or group's settings files, take
-  // no blob either (the same gates a document write passes).
-  try {
-    const writeTarget = { mountPointId: mp.id, relativePath: finalPath };
-    await assertPeerVaultCoreClosedToWrites(writeTarget, context);
-    await assertNotOwnerOverlayFile(writeTarget, context);
-  } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  // The bytes are converted by the pipeline, not here, so the stored path is
+  // not known yet: a bitmap takes a `.webp` name when its transcode succeeds
+  // and keeps its own when it does not. Every path the write may land on
+  // passes the gates before anything is stored. An empty type is read from
+  // the path's extension, as the pipeline reads it.
+  const contentType = input.mime_type || mimeForExtension(target.path);
+  const candidatePaths = possibleStoredBlobPaths(target.path, contentType);
+  for (const candidatePath of candidatePaths) {
+    const refusal = ownVaultBlobRefusal(mp, candidatePath, context);
+    if (refusal) return refusal;
+  }
+  // The gates every other doc write passes, on the paths the blob may be
+  // stored at: another character's core, a project's or group's settings
+  // files, and the per-document policy of whatever already holds the path.
+  for (const candidatePath of candidatePaths) {
+    try {
+      await assertCharacterMayWrite(blobResolvedPath(mp, candidatePath), context);
+    } catch (err) {
+      logger.debug('doc_write_blob: refused by the write gates', {
+        mountPointId: mp.id,
+        relativePath: candidatePath,
+        characterId: context.characterId,
+      });
+      return { success: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  // A blob replaces a blob, never a document or a file kept outside the blob
+  // store: a path holds one file, and a document is not the blob tools' to
+  // replace. Checked after the gates, so a path the caller may not read is
+  // reported by them and not described here.
+  for (const candidatePath of candidatePaths) {
+    const occupant = await blobPathOccupant(mp.id, candidatePath);
+    if (occupant.link && (!occupant.blob || occupant.isDocument)) {
+      logger.debug('doc_write_blob: refused a path held by a file that is not a blob', {
+        mountPointId: mp.id,
+        relativePath: candidatePath,
+        isDocument: occupant.isDocument,
+      });
+      const held = occupant.isDocument ? 'a document' : 'a file kept outside the blob store';
+      return {
+        success: false,
+        error:
+          `${candidatePath} already holds ${held}, and doc_write_blob will not replace it with a blob; nothing was written. ` +
+          `Choose another path for the blob.`,
+      };
+    }
   }
 
-  const repos = getRepositories();
-  const stored = await repos.docMountBlobs.create({
+  // One write, through the byte pipeline (`writeDocToolBlob` → `writeStoreBlob`
+  // → `storeMountFile`): images are stored as WebP, a PDF's or DOCX's text is
+  // extracted and indexed, the store's event fires. In the job child the
+  // bridge runs it in the parent over host-RPC, so what comes back is what
+  // was stored in either process. An omitted description is passed as
+  // omitted: an overwrite then keeps the caption the file already has.
+  logger.debug('doc_write_blob: handing the bytes to the byte pipeline', {
     mountPointId: mp.id,
-    relativePath: finalPath,
-    originalFileName: input.original_filename,
-    originalMimeType: input.mime_type,
-    storedMimeType: transcoded.storedMimeType,
-    sha256: transcoded.sha256,
-    description: input.description ?? '',
-    data: transcoded.data,
+    relativePath: target.path,
+    candidatePaths,
+    mimeType: contentType,
+    bytes: rawBytes.length,
+    captionGiven: input.description !== undefined,
   });
+  let stored: Awaited<ReturnType<typeof writeDocToolBlob>>;
+  try {
+    stored = await writeDocToolBlob({
+      mountPointId: mp.id,
+      relativePath: target.path,
+      content: rawBytes,
+      contentType,
+      originalFileName: input.original_filename,
+      description: input.description,
+    });
+  } catch (err) {
+    logger.warn('doc_write_blob: the store refused the write', {
+      mountPointId: mp.id,
+      relativePath: target.path,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { success: false, error: `Could not store the blob: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  const sizeBytes = stored.sizeBytes;
+  if (!candidatePaths.includes(stored.relativePath)) {
+    // The gates ran on every path the pipeline's rename rule can produce; a
+    // path outside them means the two rules have drifted apart.
+    logger.warn('doc_write_blob: the blob was stored at a path the gates did not check', {
+      mountPointId: mp.id,
+      requestedPath: target.path,
+      storedPath: stored.relativePath,
+      candidatePaths,
+    });
+  }
 
   logger.info('Stored blob', {
     mountPointId: mp.id,
     relativePath: stored.relativePath,
     storedMimeType: stored.storedMimeType,
-    sizeBytes: stored.sizeBytes,
+    sizeBytes,
   });
 
   const storedUri = await docStoreUriFor({ mountPointId: mp.id, mountPointName: mp.name, relativePath: stored.relativePath });
@@ -194,7 +340,7 @@ export async function handleWriteBlob(
     uri: storedUri,
     mountPoint: mp.name,
     mimeType: stored.storedMimeType,
-    sizeBytes: stored.sizeBytes,
+    sizeBytes,
     description: input.description,
     origin: await resolveActorOrigin(context),
   });
@@ -204,14 +350,14 @@ export async function handleWriteBlob(
     mount_point: mp.name,
     relative_path: stored.relativePath,
     uri: storedUri,
-    size_bytes: stored.sizeBytes,
+    size_bytes: sizeBytes,
     stored_mime_type: stored.storedMimeType,
     sha256: stored.sha256,
   };
   return {
     success: true,
     result,
-    formattedText: `Uploaded blob to [${mp.name}] ${stored.relativePath} (${stored.sizeBytes} bytes, ${stored.storedMimeType})`,
+    formattedText: `Uploaded blob to [${mp.name}] ${stored.relativePath} (${sizeBytes} bytes, ${stored.storedMimeType})`,
   };
 }
 
@@ -271,18 +417,21 @@ export async function handleListBlobs(
   context: DocEditToolContext
 ): Promise<{ success: boolean; result?: DocListBlobsOutput; error?: string; formattedText?: string }> {
   // A qtap:// URI may address a store root or a folder; its path becomes the
-  // folder filter here.
+  // folder filter here. Either way the folder is canonical before it is
+  // matched against the core guard or the index (the root, `''`, is no filter).
   let mountPointRef = input.mount_point;
   let folder = input.folder;
-  if (input.uri) {
-    let parts;
-    try {
-      parts = resolveBlobTarget({ uri: input.uri });
-    } catch (err) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) };
+  try {
+    if (input.uri) {
+      const parts = resolveBlobTarget({ uri: input.uri }, { allowRoot: true });
+      mountPointRef = parts.mountPoint;
+      folder = parts.path ? parts.path : input.folder;
     }
-    mountPointRef = parts.mountPoint;
-    folder = parts.path ? parts.path : input.folder;
+    if (typeof folder === 'string') {
+      folder = canonicaliseDocEditPath(folder, { allowRoot: true, scope: 'document_store' });
+    }
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
   if (!mountPointRef) {
     return { success: false, error: 'A `mount_point` or a `uri` is required.' };
@@ -298,10 +447,11 @@ export async function handleListBlobs(
     return { success: false, error: ownVaultCoreRefusal(folder) };
   }
   const repos = getRepositories();
+  // `Disguises/` is never listed to a character; listing it lists nothing.
   const metas = (await repos.docMountBlobs.listByMountPoint(
     mp.id,
     folder ? { folder } : {}
-  )).filter(m => !isOwnVaultCore(m.relativePath, 'file'));
+  )).filter(m => !isOwnVaultCore(m.relativePath, 'file') && !isHiddenFromCharacterCaller(m.relativePath, context));
   const uriResolver = await buildDocStoreUriResolver();
   const result: DocListBlobsOutput = {
     mount_point: mp.name,
@@ -342,13 +492,23 @@ export async function handleDeleteBlob(
   }
   const deleteRefusal = ownVaultBlobRefusal(mp, target.path, context);
   if (deleteRefusal) return deleteRefusal;
-  const repos = getRepositories();
+  // The gates every other doc write passes, before anything is said about what
+  // holds the path: a refusal that names the occupant ("is a document") would
+  // otherwise tell a character about a file it is not allowed to see.
+  try {
+    await assertCharacterMayWrite(blobResolvedPath(mp, target.path), context);
+  } catch (err) {
+    logger.debug('doc_delete_blob: refused by the write gates', {
+      mountPointId: mp.id,
+      relativePath: target.path,
+      characterId: context.characterId,
+    });
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
   // Only a blob is deleted here: a path whose file carries no blob bytes, or
   // whose file is a document, is refused — documents are deleted through
   // `doc_delete_file` (the document core).
-  const blob = await repos.docMountBlobs.findByMountPointAndPath(mp.id, target.path);
-  const link = blob ?? (await repos.docMountFileLinks.findByMountPointAndPath(mp.id, target.path));
-  const isDocument = link ? !!(await repos.docMountDocuments.findByFileId(link.fileId)) : false;
+  const { blob, link, isDocument } = await blobPathOccupant(mp.id, target.path);
   if (!blob || isDocument) {
     logger.debug('doc_delete_blob: refused a path that is not a blob', {
       mountPointId: mp.id,
@@ -364,24 +524,7 @@ export async function handleDeleteBlob(
     }
     return { success: false, error };
   }
-  // The blob's bytes live in the database (that is what a blob row is), so the
-  // path resolves as a database-store path whatever the store's backend.
-  const resolved: ResolvedPath = {
-    absolutePath: '',
-    scope: 'document_store',
-    mountPointId: mp.id,
-    mountPointName: mp.name,
-    mountType: 'database',
-    basePath: '',
-    relativePath: blob.relativePath,
-    ownVaultGuarded: mp.ownVaultGuarded,
-  };
-  // The same per-document write policy every other doc write honours.
-  try {
-    await assertCharacterMayWrite(resolved, context);
-  } catch (err) {
-    return { success: false, error: err instanceof Error ? err.message : String(err) };
-  }
+  const resolved = blobResolvedPath(mp, blob.relativePath);
   // The document core's one delete: the link's chunks, a hard-link group of
   // one and the bytes once no other link holds them, plus the store event. In
   // the job child the link delete is buffered and committed by the parent.

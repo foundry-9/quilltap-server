@@ -177,12 +177,26 @@ async function handleSetup(passphrase: string): Promise<NextResponse> {
       // Close the app's own handles — main, LLM logs and mount index — through
       // the manager, so the backend and the manager cache both learn that the
       // connection is gone rather than only the client singleton.
-      suspended = await suspendDatabase();
+      const suspension = await suspendDatabase();
+      suspended = suspension.suspended;
+
+      // A handle that failed to close may still be open on its file, and the
+      // conversion replaces the file: a write through that handle would land
+      // in the old one and be lost. Leave every file as it is; Phase -0.5b
+      // converts them at the next start, before anything opens them.
+      const dbPaths = suspension.closeFailures.length > 0
+        ? []
+        : [getSQLiteDatabasePath(), getLLMLogsDatabasePath(), getMountIndexDatabasePath()];
+      if (suspension.closeFailures.length > 0) {
+        unlockLogger.warn('Skipping post-setup encryption: a database did not close cleanly (will convert on next restart)', {
+          closeFailures: suspension.closeFailures,
+        });
+      }
 
       // All three databases, mirroring Phase -0.5b's list. Leaving the mount
       // index out meant document-store bytes sat in plaintext on disk until
       // the next restart.
-      for (const dbPath of [getSQLiteDatabasePath(), getLLMLogsDatabasePath(), getMountIndexDatabasePath()]) {
+      for (const dbPath of dbPaths) {
         if (!fs.default.existsSync(dbPath)) continue;
         const state = getDatabaseEncryptionState(dbPath);
         if (state === 'unknown') {
@@ -273,7 +287,10 @@ async function handleThrottledUnlock(passphrase: string): Promise<NextResponse> 
 }
 
 /**
- * Handle unlock: decrypt .dbkey file with passphrase, then resume startup.
+ * Handle unlock: decrypt .dbkey file with passphrase, then either reopen what
+ * a lock closed (an auto-lock: the databases and the job processor, and
+ * nothing else — start-up has already run) or resume a start-up that stopped
+ * at the passphrase prompt.
  *
  * Supports two scenarios:
  * 1. Normal: .dbkey file exists with passphrase — use unlockDbKey()
@@ -287,7 +304,15 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     return badRequest('Passphrase is required to unlock');
   }
 
-  const { unlockDbKey, getDbKeyState, storeEnvPepperInDbKey, overrideDbKeyState } = await import('@/lib/startup/dbkey');
+  // A lock still draining the job child has not cleared the key yet. Unlocking
+  // inside that window would restart the child just before the key goes; wait
+  // for the lock to finish, then unlock what it locked.
+  if (lockInFlight) {
+    unlockLogger.debug('Unlock waiting for a lock in progress to finish');
+    await lockInFlight;
+  }
+
+  const { unlockDbKey, getDbKeyState, storeEnvPepperInDbKey, overrideDbKeyState, lockDbKey } = await import('@/lib/startup/dbkey');
   const { startupState } = await import('@/lib/startup/startup-state');
 
   let success: boolean;
@@ -327,27 +352,80 @@ async function handleUnlock(passphrase: string): Promise<NextResponse> {
     return unauthorized('Incorrect passphrase');
   }
 
-  startupState.setPepperState('resolved');
-
   // Reopen the handles that `handleLock` suspended. Returns null when nothing
   // was cached — that is the boot-locked case (`needs-passphrase` at startup),
   // where the database was never opened and the deferred `register()` below
   // owns initialization; forcing a connect here would race it.
+  // A backend to resume also tells the two kinds of lock apart: this process
+  // had already opened its databases, so start-up ran here and the lock was
+  // an auto-lock (or the Lock button), not a start that is still waiting.
+  let resumedSuspendedDatabase = false;
   try {
     const { resumeDatabase } = await import('@/lib/database/manager');
     const resumed = await resumeDatabase();
     if (resumed) {
+      resumedSuspendedDatabase = true;
       unlockLogger.info('Database reopened after unlock');
+    } else {
+      unlockLogger.debug('No suspended database to reopen: this start stopped at the passphrase prompt');
     }
   } catch (resumeErr) {
     unlockLogger.error('Failed to reopen the database after unlock', {
       error: resumeErr instanceof Error ? resumeErr.message : String(resumeErr),
     });
-    return serverError('Unlocked, but the database could not be reopened. Restart Quilltap to continue.');
+    // Stay locked rather than half-unlocked: with the key cleared again, every
+    // reader of the lock state agrees, and a second attempt can retry the reopen.
+    lockDbKey();
+    return serverError('The passphrase was accepted, but the database could not be reopened. Try again, or restart Quilltap.');
   }
 
-  // If the server was in locked mode, trigger deferred initialization
-  if (startupState.getPhase() === 'locked') {
+  startupState.setPepperState('resolved');
+
+  // `handleLock` held the job processor stopped; the databases are open
+  // again, so let it work the queue. A no-op at a start that began locked,
+  // where it was never suspended and the deferred start-up below starts it.
+  try {
+    const { resumeProcessor } = await import('@/lib/background-jobs');
+    resumeProcessor();
+  } catch (wakeErr) {
+    unlockLogger.warn('Could not resume the background job processor after unlock', {
+      error: wakeErr instanceof Error ? wakeErr.message : String(wakeErr),
+    });
+  }
+
+  // Likewise the interval schedulers `performLock` held. A no-op when none
+  // were held.
+  try {
+    const { resumeIntervalSchedulers } = await import('@/lib/background-jobs');
+    resumeIntervalSchedulers();
+  } catch (wakeErr) {
+    unlockLogger.warn('Could not resume the interval schedulers after unlock', {
+      error: wakeErr instanceof Error ? wakeErr.message : String(wakeErr),
+    });
+  }
+
+  if (startupState.getPhase() === 'locked' && resumedSuspendedDatabase) {
+    // Unlocked after an auto-lock. Start-up has already run in this process:
+    // plugins, migrations, seeding, the schedulers and the watchers are all
+    // still in place, and `register()` has no "already started" guard, so
+    // running it again would do every one of them a second time (#422). Put
+    // the phase back to what the lock replaced and leave start-up alone.
+    if (startupState.isReady()) {
+      startupState.setPhase('complete');
+      unlockLogger.info('Server unlocked after an auto-lock; start-up had completed and is not run again');
+    } else if (startupState.getStats().error) {
+      startupState.setPhase('failed');
+      unlockLogger.warn('Server unlocked after a lock that fell on a failed start-up; start-up is not run again', {
+        startupError: startupState.getStats().error,
+      });
+    } else {
+      // Locked while start-up was still under way: it sets its own phases as
+      // it goes on, and marks itself complete.
+      unlockLogger.warn('Server unlocked after a lock that fell during start-up; leaving the phase to the start-up still running');
+    }
+  } else if (startupState.getPhase() === 'locked') {
+    // A start that stopped at the passphrase prompt: nothing has been
+    // initialized yet, so run the rest of start-up now.
     unlockLogger.info('Server unlocked — triggering deferred startup initialization');
     const { startupProgress } = await import('@/lib/startup/progress');
     startupProgress.setCurrent('subsystem:unlocking');
@@ -469,8 +547,30 @@ async function handleChangePassphrase(body: Record<string, unknown>): Promise<Ne
 /**
  * Handle lock: clear pepper from memory and close DB connections.
  * Used by the auto-lock idle timer to re-lock the application.
+ *
+ * The instance lock (`data/quilltap.lock`) is NOT given up: the process is
+ * still running, and `suspendDatabase()` keeps the lock and its heartbeat so
+ * no other Quilltap can claim the data directory while this one is locked.
  */
+/** Settles when the lock now running has finished, whatever it answered. */
+let lockInFlight: Promise<void> | null = null;
+
 async function handleLock(): Promise<NextResponse> {
+  // A second lock waits for the first, then finds nothing left to lock.
+  while (lockInFlight) await lockInFlight;
+  const run = performLock();
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  lockInFlight = settled;
+  void settled.then(() => {
+    if (lockInFlight === settled) lockInFlight = null;
+  });
+  return run;
+}
+
+async function performLock(): Promise<NextResponse> {
   unlockLogger.info('Auto-lock triggered — locking database');
 
   const { getDbKeyState, lockDbKey, getHasUserPassphrase } = await import('@/lib/startup/dbkey');
@@ -486,6 +586,36 @@ async function handleLock(): Promise<NextResponse> {
     return badRequest('Cannot lock without a user passphrase');
   }
 
+  // The job child goes first, while the databases are still open. It has its
+  // own handles on all three and its own copy of the key, so a lock that left
+  // it running would lock only this process. `suspendProcessor` lets its jobs
+  // finish (or hands them back to the queue), waits for this process to apply
+  // what they wrote, and keeps anything from starting it again until the
+  // unlock (`resumeProcessor` in `handleUnlock`).
+  try {
+    const { suspendProcessor } = await import('@/lib/background-jobs');
+    await suspendProcessor();
+  } catch (stopErr) {
+    unlockLogger.warn('Error stopping the background job processor during lock', {
+      error: stopErr instanceof Error ? stopErr.message : String(stopErr),
+    });
+  }
+
+  // The parent's own interval schedulers (the retention sweep, the danger
+  // scan, memory maintenance, the autonomous-room tick) read and write the
+  // databases too. Stop them and wait for any run in progress before the
+  // handles close, or a sweep dies mid-write and the room tick fails every
+  // minute while the instance is locked (#437). `resumeIntervalSchedulers`
+  // in `handleUnlock` starts them again.
+  try {
+    const { suspendIntervalSchedulers } = await import('@/lib/background-jobs');
+    await suspendIntervalSchedulers();
+  } catch (stopErr) {
+    unlockLogger.warn('Error holding the interval schedulers during lock', {
+      error: stopErr instanceof Error ? stopErr.message : String(stopErr),
+    });
+  }
+
   // Close database connections through the manager, so the backend and the
   // manager cache both know the handles are gone. Closing the clients
   // directly (as this did) left the backend holding shut handles, which the
@@ -493,7 +623,10 @@ async function handleLock(): Promise<NextResponse> {
   // instance exactly the way first-run setup did (bug 64).
   try {
     const { suspendDatabase } = await import('@/lib/database/manager');
-    await suspendDatabase();
+    const { closeFailures } = await suspendDatabase();
+    if (closeFailures.length > 0) {
+      unlockLogger.warn('Not every database closed cleanly during lock', { closeFailures });
+    }
   } catch (closeErr) {
     unlockLogger.warn('Error suspending the database during lock', {
       error: closeErr instanceof Error ? closeErr.message : String(closeErr),

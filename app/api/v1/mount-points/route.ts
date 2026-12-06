@@ -14,10 +14,9 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { created, serverError, badRequest, conflict, successResponse } from '@/lib/api/responses';
-import { attachMountPoint } from '@/lib/mount-index/watcher';
-import { checkBasePathAvailability } from '@/lib/mount-index/base-path-availability';
-import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
+import { created, serverError, badRequest, successResponse } from '@/lib/api/responses';
+import { storeAdminFailure } from '@/lib/api/store-admin-failure';
+import { createStore } from '@/lib/mount-index/store-admin';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import {
   searchDocumentFiles,
@@ -262,94 +261,15 @@ export const POST = createContextHandler(async (req: NextRequest, ctx) =>
       'semantic-search': () => handleSemanticSearch(req, ctx.user.id),
       'settle-stray-files': () => handleSettleStrayFiles(req, ctx),
     },
-    () => handleCreateMountPoint(req, ctx)
+    () => handleCreateMountPoint(req)
   )
 );
 
-async function handleCreateMountPoint(
-  req: NextRequest,
-  { user, repos }: RequestContext
-): Promise<NextResponse> {
-  const body = await req.json();
-  const validatedData = createMountPointSchema.parse(body);
-
-  // Document-store names form one case-insensitive namespace: no store may
-  // share a name with a peer, even in a different casing.
-  const clash = await repos.docMountPoints.findNameHolder(validatedData.name, null);
-  if (clash) {
-    logger.warn('[Mount Points v1] Rejected duplicate mount point name', {
-      name: validatedData.name,
-      clashesWith: clash.id,
-      userId: user.id,
-    });
-    return conflict(
-      `A document store named "${clash.name}" already exists. Names are matched without regard to case — please choose a different name.`
-    );
+async function handleCreateMountPoint(req: NextRequest): Promise<NextResponse> {
+  const input = createMountPointSchema.parse(await req.json());
+  try {
+    return created(await createStore(input));
+  } catch (error) {
+    return storeAdminFailure(error, 'create mount point', { name: input.name });
   }
-
-  const mountPoint = await repos.docMountPoints.create({
-    name: validatedData.name,
-    basePath: validatedData.basePath,
-    mountType: validatedData.mountType,
-    storeType: validatedData.storeType,
-    includePatterns: validatedData.includePatterns ?? ['*.md', '*.txt', '*.pdf', '*.docx'],
-    excludePatterns: validatedData.excludePatterns ?? ['.git', 'node_modules', '.obsidian', '.trash'],
-    enabled: validatedData.enabled,
-    lastScannedAt: null,
-    scanStatus: 'idle',
-    lastScanError: null,
-    conversionStatus: 'idle',
-    conversionError: null,
-    fileCount: 0,
-    chunkCount: 0,
-    totalSizeBytes: 0,
-  });
-
-  // Database-backed stores have no basePath to verify — SQLCipher has already
-  // persisted the mount point row, and documents are added via the doc_* tools
-  // or the blob API once the user starts writing.
-  let warning: string | undefined;
-  if (validatedData.mountType !== 'database') {
-    const availability = await checkBasePathAvailability(validatedData.basePath);
-    if (!availability.available) {
-      warning = `${availability.message} The store was created, but scanning will fail until the path is reachable.`;
-      logger.warn('[Mount Points v1] Base path not accessible', {
-        basePath: validatedData.basePath,
-        mountPointId: mountPoint.id,
-        reason: availability.reason,
-        containerized: availability.containerized,
-      });
-    }
-  }
-
-  logger.info('[Mount Points v1] Mount point created', {
-    mountPointId: mountPoint.id,
-    name: mountPoint.name,
-    basePath: mountPoint.basePath,
-    userId: user.id,
-  });
-
-  // Scaffold after creation so the mount ID exists.
-  if (mountPoint.storeType === 'character' && mountPoint.mountType === 'database') {
-    await scaffoldCharacterMount(mountPoint.id).catch((err) => {
-      logger.warn('[Mount Points v1] Character scaffold failed', {
-        mountPointId: mountPoint.id,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    });
-  }
-
-  // Attach a real-time watcher if the mount point is enabled and accessible
-  attachMountPoint(mountPoint).catch((err) => {
-    logger.warn('[Mount Points v1] Failed to attach watcher for new mount point', {
-      mountPointId: mountPoint.id,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  });
-
-  if (warning) {
-    return created({ mountPoint, warning });
-  }
-
-  return created({ mountPoint });
 }

@@ -25,6 +25,13 @@ export const inventoryObjectFieldsShape = {
     .max(2000)
     .describe(INVENTORY_IMAGE_DESCRIPTION_GUIDANCE)
     .optional(),
+  show_in_avatar: z
+    .boolean()
+    .describe(
+      'Whether it appears in your head-and-shoulders portrait while carried. True only for something ' +
+      'seen at or above the shoulders (spectacles, a hat, a pipe). Defaults to false.',
+    )
+    .optional(),
   emoji: z.string().max(16).describe('A single emoji glyph for it.').optional(),
   max_equipped: z
     .number()
@@ -59,7 +66,10 @@ export const inventoryCreateToolDefinition = {
   function: {
     name: 'inventory_create',
     description:
-      'Make a new object of your own (not clothing) in your own vault, and optionally equip it. ' +
+      'Record a new object of your own (not clothing) when something comes into your possession that ' +
+      'inventory_list does not show: you were handed it, bought it, found it or made it. Until you ' +
+      'do, it exists only in the prose and is not in your inventory. It is saved in your own vault, ' +
+      'and you may equip it at once. ' +
       'Give it a plain name, and optionally a title, a description, an emoji and free-form ' +
       'metadata. Set image_description (how it looks, 200 characters or fewer of literal visual ' +
       'detail) for anything that could appear in a picture: pictures never read the description.',

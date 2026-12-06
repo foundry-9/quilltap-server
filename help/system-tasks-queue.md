@@ -90,7 +90,7 @@ Some avatar-refresh tasks are held until a chat's next turn. Those show **Waitin
 
 The row of buttons under the slider has **Refresh**, **Start Queue** and **Stop Queue**, plus a status light reading **Queue Running** or **Queue Stopped**.
 
-- **Stop Queue** shuts down the background worker. Tasks that are mid-run are interrupted, and nothing new starts. It is greyed out while the queue is stopped or when there are no active tasks.
+- **Stop Queue** shuts down the background worker. Nothing new starts. Tasks that are mid-run get a few seconds to finish. Any that do not finish are stopped and counted as a failed attempt, so they are retried once the queue is running again. Quitting or restarting Quilltap does the same: a task cut off by the shutdown is retried after the next start, as long as it has attempts left. The queue stays stopped until you click **Start Queue** or a new task is queued. It is greyed out while the queue is stopped or when there are no active tasks.
 - **Start Queue** starts the worker again. It is greyed out while the queue is running or when there are no active tasks.
 - Quilltap also starts the worker on its own when something new is queued, so you rarely need these buttons. Use **Start Queue** if the status light says **Queue Stopped** and tasks are piling up.
 

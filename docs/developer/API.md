@@ -147,7 +147,7 @@ GET /api/v1/characters/[id]?action=export  # Export character
 
 **Path-segment actions moved (4.13).** Every action that used to be a path segment or a body discriminator is now `?action=` on its parent route: `wardrobe?action=analyze-image|preview-avatar|move-to-tier|copy-to-tier`, `atlas?action=move-to-tier|copy-to-tier`, `inventory?action=move-to-tier|copy-to-tier`, `groups?action=scenarios`, `system/plugins?action=state|initialize|upgrades|mark-upgrades-notified`, `system/directories` (a plain read), `chats/[id]?action=turn-*` and `system/tools?action=tasks-queue-start|stop`. The old forms (and `lib/api/deprecated-path.ts`, which kept them answering) were removed in 4.14; an old body-discriminator action (`chats/[id]?action=turn`, `POST system/tools?action=tasks-queue`) is now an unknown action, a 400.
 
-**Accepted exceptions.** `GET /api/v1/files/proxy/[...key]` and `GET /api/v1/chats/[id]/qtap-target` are byte routes: the page CSP is lifted from them by path in `next.config.js` (a query string cannot be matched there), and `files/proxy` URLs are written into stored content. `/api/v1/search-replace?action=preview|execute` is a feature route that already dispatches on `?action=`.
+**Accepted exceptions.** `GET /api/v1/files/proxy/[...key]` and `GET /api/v1/chats/[id]/qtap-target` are byte routes: the page CSP is lifted from them by path in `next.config.js` (a query string cannot be matched there), and `files/proxy` URLs are written into stored content. `/api/v1/search-replace?action=preview|execute|global-preview|global-execute|global-progress|global-status|global-stop` is a feature route that already dispatches on `?action=`.
 ### Legacy Routes Removed
 
 As of v2.8, legacy routes (without `/v1/` prefix) have been removed. Only `/api/v1/` routes are supported.
@@ -333,8 +333,9 @@ LLM entries also carry `optionsSchema` — the plugin's
 or off (`{ optionKey, enabledValues, disabledValues }`) or `null` when the
 provider has no such option. The rule is declarative rather than a server-side
 predicate precisely so it can cross the wire: the connection-profile editor runs
-in the browser and needs the same answer the server gets, to seed
-`multiCharacterPrefill` (bug 85). Search-provider entries carry neither.
+in the browser and needs the same answer the server gets, to warn when
+`multiCharacterPrefill` is ticked on a thinking model (bug 85). Search-provider
+entries carry neither.
 
 **Provider Types:**
 
@@ -572,6 +573,84 @@ Update the retention window. Merges with the current value and validates (intege
   "staleChatDays": 90
 }
 ```
+
+#### `GET /api/v1/settings/character-generation`
+
+Read the instance-wide character-generation settings (`instance_settings['characterGeneration']`). `maxParallelCalls` caps how many independent model calls an AI Wizard run, a Refine from Memories and Instructions run or a Summon From Lore run has in flight at once.
+
+**Response:**
+
+```json
+{
+  "maxParallelCalls": 4
+}
+```
+
+#### `PUT /api/v1/settings/character-generation`
+
+Update the cap. Merges with the current value and validates (integer, 1–16). Takes effect on the next run started.
+
+**Request Body:**
+
+```json
+{
+  "maxParallelCalls": 8
+}
+```
+
+#### `GET /api/v1/settings/chat-parallel-calls`
+
+Read the instance-wide chat parallel-calls settings (`instance_settings['chatParallelCalls']`). `maxParallelCalls` caps how many calls a chat makes at once where the calls do not read one another's answers: the read-only tool calls of one model response (`processToolCalls`, on every surface that runs a tool loop), the model calls of one memory extraction, and the memory passes and title after a context-summary fold. It is separate from `characterGeneration.maxParallelCalls` and never makes two characters reply at once.
+
+Both this and the `PUT` answer also carry `backgroundRoute`: the background (cheap) model a chat on the default connection profile would use, and whether it is local (Ollama, llama.cpp), or `null` when it cannot be resolved. Read-only and never stored; the Settings card warns when it is local and the cap is above 1 (#435). The cap itself is never clamped.
+
+**Response:**
+
+```json
+{
+  "maxParallelCalls": 4,
+  "backgroundRoute": {
+    "isLocal": false,
+    "provider": "DEEPSEEK",
+    "modelName": "deepseek-v4-flash",
+    "profileName": "Cheap - DEEPSEEK"
+  }
+}
+```
+
+#### `PUT /api/v1/settings/chat-parallel-calls`
+
+Update the cap. Merges with the current value and validates (integer, 1–16); a `backgroundRoute` in the body is ignored. Takes effect on the next tool batch, extraction or fold; 1 makes every call one after another.
+
+**Request Body:**
+
+```json
+{
+  "maxParallelCalls": 2
+}
+```
+
+#### `GET /api/v1/settings/web-search`
+
+Read the instance-wide choice of search provider for the `search_web` tool (`instance_settings['webSearch']`). `providerName` is a search plugin's `metadata.providerName` (`"SERPER"`, `"BRAVE"`) or `null` for automatic. A project's and a chat's `webSearchProviderName` win over it, the narrower first; `resolveSearchProvider` tries the chat's, the project's, this one, then every other provider that can run, passing over any without a key and falling through when a search fails (#433).
+
+Both this and the `PUT` answer also carry `providers`: every registered search provider in registration order, with `ready` true when it needs no API key or has an active one. Read-only and never stored; the three pickers offer the ready ones.
+
+**Response:**
+
+```json
+{
+  "providerName": "SERPER",
+  "providers": [
+    { "providerName": "BRAVE", "displayName": "Brave Web Search", "requiresApiKey": true, "ready": true },
+    { "providerName": "SERPER", "displayName": "Serper Web Search", "requiresApiKey": true, "ready": true }
+  ]
+}
+```
+
+#### `PUT /api/v1/settings/web-search`
+
+Set the choice. Body `{ "providerName": "BRAVE" }`, or `null` for automatic. The name is trimmed, 1–100 characters, and must belong to an installed search provider plugin (`InstalledSearchProviderNameSchema`, `lib/tools/web-search-provider-name.ts`); any other name is a `400` ("Unknown web search provider: …"). `null` is always accepted, so a choice whose plugin was since removed can be cleared. An installed provider without an API key is stored as given and passed over when a search runs. Restores and imports are not checked: a backup may name a plugin this instance lacks, and the resolver passes over it.
 
 #### `GET /api/v1/settings/brahma-console`
 
@@ -858,12 +937,12 @@ Create a connection profile.
 character whose turn it is. `true` appends an assistant message containing
 `[Character Name]` so the model structurally continues only that line; `false`
 appends a prose instruction to the system prompt instead, leaving the request
-ending on a user message. **Omit it and the server resolves a default: `false`
-for Anthropic (4.6+ rejects an assistant tail), `false` for any profile that
-will run a thinking turn, `true` otherwise.** A stored `null` — a row older
+ending on a user message. **Omit it and the profile is created with `false`,
+for every provider and model** (since 4.16; before that the default was `true`
+except for Anthropic, Claude and thinking turns). A stored `null` — a row older
 than `add-profile-multi-character-prefill-field-v1`, or a profile imported from
-a pre-4.9 bundle — resolves to that same default at use time. A stored boolean
-always outranks it.
+a pre-4.9 bundle — resolves to `false` at use time. A stored boolean always
+outranks it.
 
 **`fallbackProfileId`** — the understudy: another connection profile to try when
 a call through this one fails outright (auth, rate limit, network, missing
@@ -1073,11 +1152,13 @@ Get the statically catalogued embedding models. With `&provider=OPENAI`, returns
 for that provider alone; without it, returns every provider's models grouped by provider name. Either way
 the result is cached into `provider_models` so the profile editor can render offline.
 
-#### `GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=…`
+#### `GET /api/v1/embedding-profiles?action=fetch-models&provider=OLLAMA&baseUrl=…&apiKeyId=…`
 
 Ask the provider itself what it has installed, rather than reading the static catalogue. `provider` is
 required and must be one of the embedding providers; `baseUrl` is optional and forwarded to the provider
-instance. Local providers (and any provider whose plugin implements no `getAvailableModels`) answer with
+instance. `apiKeyId` is optional: the id of a stored key to send, for a local server that asks for one (a
+`llama-server` started with `--api-key`); an id that matches no key is a 404, and a provider that requires
+a key answers 400 when none is named. A blank `baseUrl` means the provider's own default address. Local providers (and any provider whose plugin implements no `getAvailableModels`) answer with
 an empty list rather than an error. Where a fetched model id also appears in the static catalogue, its
 name, dimensions, and description are merged in; every returned model carries `installed: true`.
 
@@ -1399,7 +1480,11 @@ List cached models from the database.
 
 #### `POST /api/v1/models`
 
-Fetch models directly from a provider (live query, not cached).
+Fetch models directly from a provider (live query, not cached). The body is strict (an unknown field is a
+400). `provider` is matched without regard to case. `apiKeyId` names one of the user's stored keys (404
+"API key not found" otherwise). A provider that requires a base URL or an API key answers 400 when it is
+missing. The same target rule (`resolveProviderTarget`, `lib/plugins/provider-target.ts`) serves the
+model-management actions below.
 
 **Request Body**:
 
@@ -1437,9 +1522,50 @@ Fetch models directly from a provider (live query, not cached).
 `getModelInfo()` catalogue and are absent for a model it does not list. They are
 separate facts: the first is a capability, the second says the model reasons
 even when the profile never asked. The connection-profile editor reads the
-second to seed `multiCharacterPrefill` the way the server would.
+second to warn when `multiCharacterPrefill` is ticked on a model that will
+think.
 
 ---
+
+#### `POST /api/v1/models?action=server-state`
+
+What a provider's own server holds in its model cache. Only for a provider whose plugin manages models
+(llama.cpp in router mode; `managesModels` in `GET /api/v1/providers`); any other provider is a 400.
+
+**Request Body**: `{ "provider": "LLAMA_CPP", "baseUrl": "http://localhost:9931", "apiKeyId": "key-uuid" }`
+(`apiKeyId` optional; an id that matches no key is a 404).
+
+**Response**: `200 OK`
+
+```json
+{
+  "provider": "LLAMA_CPP",
+  "manageable": true,
+  "maxLoaded": 4,
+  "autoload": true,
+  "models": [
+    {
+      "id": "ggml-org/gemma-3-270m-GGUF:Q8_0",
+      "status": "downloading",
+      "canRemove": true,
+      "contextLength": 32768,
+      "download": { "doneBytes": 8556809, "totalBytes": 291543744 }
+    }
+  ]
+}
+```
+
+`status` is one of `downloading`, `incomplete` (a paused download), `unloaded`, `loading`, `loaded`,
+`sleeping`, `unknown`. A server that cannot manage models answers `manageable: false` with a `reason` and
+no models. A server that cannot be reached is a 400 carrying the provider's message.
+
+#### `POST /api/v1/models?action=load|unload|download|remove`
+
+Ask the provider's server to act on one model. The body is the `server-state` body plus `"model"`. `download`
+takes a Hugging Face name (`user/model` or `user/model:quant`) and returns as soon as the server accepts
+it; read progress with `server-state`. `unload` on a downloading model pauses it, and `download` on an
+`incomplete` one resumes it. Success is `{ "success": true, "provider", "action", "model" }`; a refusal from
+the server is a 400 carrying its message.
 
 ### Model Classes
 
@@ -1541,11 +1667,11 @@ file: <character.json>
 
 #### `POST /api/v1/characters?action=ai-wizard`
 
-Use AI to generate character details from a brief description.
+Use AI to generate character details from a brief description. When `name` is requested it is generated first; the other fields' model calls then run in parallel, at most `characterGeneration.maxParallelCalls` at a time (see `GET /api/v1/settings/character-generation`). `generated` lists the fields in the order they were requested.
 
 #### `POST /api/v1/characters?action=ai-wizard-stream`
 
-Same request body and generation as `ai-wizard`, but streams progress as Server-Sent Events (`Content-Type: text/event-stream`). Each event is a `data: {...}` line carrying a wizard progress event; the stream closes when generation finishes.
+Same request body and generation as `ai-wizard`, but streams progress as Server-Sent Events (`Content-Type: text/event-stream`). Each event is a `data: {...}` line carrying a wizard progress event; the stream closes when generation finishes. Because fields run in parallel, several `field_start` events can arrive before the first `field_complete` or `field_error`, and fields settle in any order.
 
 #### `POST /api/v1/characters?action=reset-builtins`
 
@@ -1707,19 +1833,25 @@ The character's conversations for the **History** tab, newest activity first (`c
 
 #### `POST /api/v1/characters/[id]?action=archive`
 
-Archive the character: write the encrypted `.qtap` bundle (an `ARCHIVE` file row), verify it, commit the tombstone (`archivedAt` + `archiveFileId`, chat seats flipped to absent), then prune the vault in place — mail, non-avatar photos, conversation summaries, own memories and their embeddings go; managed fields, avatar, and wardrobe stay readable.
+Archive the character: write the encrypted `.qtap` bundle (an `ARCHIVE` file row), verify it, commit the tombstone (`archivedAt` + `archiveFileId`), park the character's chat seats at absent (after the commit, so a failed commit changes no chat; a removed seat is left alone, and each parked seat records its prior status in the participant's `archivedFromStatus`), then prune the vault in place — mail, non-avatar photos, conversation summaries, own memories and their embeddings go; managed fields, avatar, wardrobe, every image in the character's per-chat avatar timeline and every disguise portrait chats still show stay readable.
 
 **Response**: `{ "archived": true, "archiveFileId": "file-uuid", "pruneComplete": true }`. A `pruneComplete: false` means the tombstone committed but some prune step failed; calling the action again re-runs only the prune. Returns `400` when the passphrase hasn't been seen by this server process (unlock first).
 
 #### `POST /api/v1/characters/[id]?action=rehydrate`
 
-Bring an archived character back: decrypt the bundle (verifying the plaintext against the file row's recorded sha256), import it with `preserveIds` in skip-if-present mode (ids already inside the character's own vault are skipped; ids anywhere else refuse atomically), clear the tombstone, flip absent chat seats back to active, re-chunk the restored documents, and enqueue re-embedding. The bundle file stays in the library afterwards. A pre-bundle tombstone (no `archiveFileId`) just un-flags.
+Bring an archived character back: decrypt the bundle (verifying the plaintext against the file row's recorded sha256), import it with `preserveIds` in skip-if-present mode (ids already inside the character's own vault are skipped; ids anywhere else refuse atomically), clear the tombstone, return each parked chat seat to the status recorded in its `archivedFromStatus` (a seat from an older archive, with no record, comes back active), re-chunk the restored documents, and enqueue re-embedding. The bundle file stays in the library afterwards. A pre-bundle tombstone (no `archiveFileId`) just un-flags.
 
 **Response**: `{ "rehydrated": true, "archived": false, "archiveBundleFileId": "file-uuid", "restored": { "memories": 12, "documents": 8, "blobs": 3 }, "warnings": [] }` (`restored` is absent for a bundle-less tombstone; `archiveBundleFileId` is `null` there).
 
 Returns `400` with the named diagnosis when the bundle predates a passphrase change or the process hasn't seen the passphrase yet, or when the bundle file is missing / the import fails — in every failure the character stays archived and re-running is safe. Returns `500` when the bundle fails digest, format, or integrity verification.
 
 Deleting a leftover bundle goes through `DELETE /api/v1/files/[id]`, which refuses (400, code `ARCHIVE_BUNDLE_HELD`) to delete a bundle a **still-archived** character points at unless `force=true` is passed.
+
+#### `POST /api/v1/characters/[id]?action=rename`
+
+The character's Rename / Replace (`runCharacterRename`, `lib/services/character-rename.service.ts`). Body: `{ primaryRename?, additionalReplacements?, dryRun? }`, where each pair is `{ oldValue, newValue, caseSensitive? }` (`caseSensitive` defaults to `false`, `dryRun` to `true`); at least one pair is required (`400`). Pairs are applied in order across the character's fields and system prompts, physical descriptions, memories (text and keywords) and the titles and spoken USER / ASSISTANT messages of the character's chats. Memories are rewritten through `updateMemory` (re-embedded, archive and Commonplace Book mirror refreshed); messages through `replaceInChatMessages`, validated before any is written.
+
+**Response**: `200 OK` — `{ characterId, characterName, dryRun, replacements: [{ field, location, oldText, newText, context? }], summary: { characterFields, physicalDescriptions, memories, chatTitles, chatMessages, total }, errors }`. `errors` lists what an executed run could not write (a memory whose new text could not be embedded, a chat that failed); it is empty for a dry run. An executed run holds the shared Search & Replace run lock and is refused with `409` while the Library's Search & Replace is running.
 
 #### `POST /api/v1/characters/[id]?action=favorite`
 
@@ -1958,7 +2090,7 @@ Delete a system prompt.
 
 ### Character Subprompts
 
-Subprompts are short, optional instructions stored as Markdown files in the character vault's root-level `Subprompts/` folder (frontmatter `title`, body = the instruction). A chat chooses which are in play per seat via `participants[].selectedSubpromptIds` (see chat creation and `update-participant`). The `subpromptId` is the file name without `.md`. Design: [character-subprompts](features/complete/character-subprompts.md).
+Subprompts are short, optional instructions stored as Markdown files in the character vault's root-level `Subprompts/` folder (frontmatter `title`, body = the instruction). A chat chooses which are in play per seat via `participants[].selectedSubpromptIds` (see chat creation and `update-participant`). The `subpromptId` is the file name without `.md`.
 
 #### `GET /api/v1/characters/[id]/subprompts`
 
@@ -2224,6 +2356,7 @@ The same actions (five folder actions, `duplicate` and `instructions`) on `/api/
 | `POST` | `?action=delete-folder` | `{ path }` | `{ movedItems, movedFolders }`; items (archived included) and subfolders move up to the parent, merging case-insensitively; only folder rows are deleted; a folder holding non-item files (anything that is not a parseable item `.md`), or a subfolder of its own name, is a **409** before anything moves |
 | `POST` | `?action=move-items` | `{ itemIds, folder, components? }` | `{ items, componentsCarried }` (serialised with `origin` and `wear`); an id not filed in this tier (a borrowed item) is a **400** naming it, before anything moves. `components` (`move` / `copy` / `none`, default `none`) covers composites' same-tier components, nested ones included (borrowed pieces never travel): `move` files them in the same batch (one projection); `copy` creates `(copy)`-titled copies in the folder and rewires the moved outfits to them. Logic: `fileItemsToFolder` (`lib/wardrobe/folder-filing.ts`) |
 | `POST` | `?action=copy-items` | `{ itemIds, folder, components? }` | `{ items, componentsCarried }` — the copies: fresh ids, `(copy)` titles (`nextCopyTitle`), pictures copied under the new id. `components` is `copy` or `none` (default); with `copy` the components are copied too and every copy is rewired to the copied pieces. Copying both an outfit and one of its pieces always rewires the copy to the copied piece. Same borrowed-id **400** |
+| `POST` | `?action=pronoun-guidance` | `{ itemIds, change, components? }` | Every tier. `{ items, componentsChanged }` (`items` serialised with `origin` and `wear`: the items actually written). `itemIds` is 1–1000 ids; `change` is a delta — `{ op: 'add', subject }`, `{ op: 'remove', subject }` (`subject` one of `he` / `she` / `they` / `it`) or `{ op: 'clear' }` — applied to each item's own list and normalised; `components` (`apply` / `none`, default `none`) applies the same delta to every same-tier component of the named outfits, nested and archived ones included, each piece keeping its other sets. Components in another tier are never written. Only items whose stored list would differ are patched, in one projection. An id not in this tier is a **400** naming it, before anything is written. Logic: `changePronounGuidance` (`lib/wardrobe/item-mutations.ts`), the only batch writer of guidance (`body`: `changePronounGuidanceSchema`) |
 | `POST` | `?action=duplicate` | `{ itemId }` | `201 { wardrobeItem }` (serialised with `origin` and `wear`) — a copy of one of this tier's items beside the original: same folder, every editable field (description, image prompt, types, appropriateness, `isDefault`, `replace`, pronoun guidance; a composite's `componentItemIds` verbatim, members not cloned), a fresh id, no picture, not archived, titled by `nextCopyTitle` against every title in the tier (archived ones included: `Cloak` → `Cloak (copy)`, then `Cloak (copy 2)`). Written through `createItem`. An item not in this tier is a **404** with the tier's label; the store is never provisioned; an archived character's vault is a **409** |
 | `POST` | `?action=optimize-image-prompts` | `{ itemIds? }` | Every tier. `{ examined, recommendations: [{ itemId, title, types, currentPrompt, proposedPrompt, kind: 'fill' \| 'revise' \| 'shorten', reason }], failedItemIds, provider, model }` — the cheap LLM checks each of this tier's own garments' `imagePrompt` (never items shared in from another tier) against its description, in batches of 12 (`optimizeWardrobeImagePrompts`, `lib/wardrobe/prompt-optimizer.ts`, task `optimize-wardrobe-image-prompts`, logged as `IMAGE_PROMPT_CRAFTING`). Archived items and composites are never read; multi-slot garments are. Proposals are clamped to 200 characters (`clampWardrobeImagePrompt`). Writes nothing; a read probe. No connection profile is a **400** |
 | `POST` | `?action=apply-image-prompts` | `{ changes: [{ itemId, imagePrompt }] }` | Every tier. `{ updated, itemIds }` — writes the chosen cues in one projection through `updateItemImagePrompts` (`item-mutations.ts`), each clamped to 200 characters; composites and ids not in this tier's store are skipped. Archived character: **409** |
@@ -2349,17 +2482,17 @@ Analyze an image using a vision LLM to suggest wardrobe items.
 
 Formerly `/api/v1/wardrobe/preview-avatar`. The old path was removed in 4.14.
 
-Generate a one-off character avatar against an arbitrary equipped-slot snapshot (the state a wardrobe dialog is currently showing). The result is saved as a regular generated image (downloadable from the dialog) but is **not** persisted onto the character's `avatarOverrides` or any chat's `characterAvatars` — out-of-chat avatars never overwrite the canonical character avatar.
+Generate a one-off character avatar against an arbitrary equipped-slot snapshot (the state a wardrobe dialog is currently showing). The result is saved as an avatar roll (under `images/history/` in the character's vault, downloadable from the dialog) and, since 4.16, hard-linked into the character's photo album (`photos/`) as well. It is **not** persisted onto the character's `avatarOverrides` or any chat's `characterAvatars` — out-of-chat avatars never overwrite the canonical character avatar.
 
 **Request Body**: `{ characterId, equippedSlots, imageProfileId? }`
 
-**Response**: `{ fileId, url, mimeType, prompt }`
+**Response**: `{ fileId, albumLinkId, url, mimeType, prompt, rerouted, trail }` — `albumLinkId` is the album link, or `null` when the album copy failed (the preview is still returned); `rerouted` is true when the Concierge moved the request to another image profile, and `trail` lists the profiles tried (`null` when there was only one).
 
 #### `POST /api/v1/wardrobe?action=move-to-tier` / `?action=copy-to-tier`
 
 Formerly `POST /api/v1/wardrobe/transfers` with `action: 'move' | 'copy'` in the body; the action is now the query and the body carries the rest. The old path was removed in 4.14.
 
-Move or copy one wardrobe item between wardrobe tiers. The rules live in `transferWardrobeItem` (`lib/wardrobe/transfers.ts`); the route only parses and maps refusals (404 when the item is in none of the tiers probed, 400 for an invalid destination, the same source and destination, or an id already taken there, 409 for an archived character). The former `GET` (destination options) was removed in 4.12; clients read the characters, projects and groups lists instead. The source is given one of two ways: `sourceCharacterId` (character-view probing — the item is located by scanning, in order: the source character's own vault, the source project's store, the group stores the source character reaches by membership, then Quilltap General), or an explicit `source: { scope: 'character'|'project'|'group'|'general', id? }` naming the container directly (used when the wardrobe dialog is browsing a shared container). Destinations are named explicitly by `{scope, id}`.
+Move or copy one wardrobe item between wardrobe tiers. The rules live in `transferWardrobeItem` (`lib/wardrobe/transfers.ts`, a binding of the item transfer kernel `createItemTransfer`); the route only parses and maps refusals (404 when the item is in none of the tiers probed, 400 for an invalid destination, the same source and destination, or an id already taken there, 409 with `code: 'MOVED_ELSEWHERE'` when another move took the item out of its source first (this move is taken back), 409 for an archived character). The former `GET` (destination options) was removed in 4.12; clients read the characters, projects and groups lists instead. The source is given one of two ways: `sourceCharacterId` (character-view probing — the item is located by scanning, in order: the source character's own vault, the source project's store, the group stores the source character reaches by membership, then Quilltap General), or an explicit `source: { scope: 'character'|'project'|'group'|'general', id? }` naming the container directly (used when the wardrobe dialog is browsing a shared container). Destinations are named explicitly by `{scope, id}`.
 
 For a composite (outfit), the optional `components: 'move'|'copy'|'none'` field brings the transitive closure of its **same-container** components along — all or nothing (components living in other tiers stay put). `move` keeps component ids; `copy` mints fresh ids and rewrites `componentItemIds` on the transferred outfit (and on any nested composites that travelled) to the new ids, so references stay resolvable at the destination. `action: 'copy'` with `components: 'move'` is refused (it would strand the original outfit). Pictures travel with every transferred item: a move re-links them into the destination mount (same path, same deduplicated blob) and re-points their `files` rows, then drops the source links; a copy links them under the new id with fresh `files` rows and points the copy's `imageFileId` at its own copy. Every planned id is checked against the destination before anything is written; a post-write verification confirms the stored outfit's travelled component references resolve, reporting `componentsTransferred` (and `unresolvedComponentIds` if verification ever fails).
 
@@ -2471,7 +2604,7 @@ Remove a photo from the gallery. `[linkId]` is the `doc_mount_file_links.id` ret
 
 ### Character Avatar Rolls
 
-The avatar configuration cache, per character: one stored portrait per configuration of outfit, provider, image profile and model. Membership is `files.generationKey IS NOT NULL` plus the character's id in `files.tags` — never a path, since rolls live at `character-avatars/…` (pre-vault), `images/history/…` (since), or `photos/…` (once kept). Backed by `lib/photos/avatar-rolls-service.ts`; design of record: [avatar-configuration-cache.md](features/complete/avatar-configuration-cache.md).
+The avatar configuration cache, per character: one stored portrait per configuration of outfit, provider, image profile and model. Membership is `files.generationKey IS NOT NULL` plus the character's id in `files.tags` — never a path, since rolls live at `character-avatars/…` (pre-vault), `images/history/…` (since), or `photos/…` (once kept). Backed by `lib/photos/avatar-rolls-service.ts`.
 
 #### `GET /api/v1/characters/[id]/avatar-rolls`
 
@@ -2508,7 +2641,7 @@ One `.json` file per object under a tier's `Inventory/` folder; four tiers, one 
 - `GET` — `{ mountPointId, items }`, the tier's objects (`?includeArchived=true` adds archived ones). The character tier's `?shared=true` lists the character's whole reachable pool (own > group > project > General), each tagged with its `origin`; `?projectId=` / `?chatId=` name the project tier.
 - `GET ?action=folders` — `{ folders: [{ path, name, itemCount }] }`. A read probe; nothing is provisioned.
 - `GET ?action=archetypes` — `{ items }`, the archetypes reachable from this tier (a character's with `?projectId=` / `?chatId=`), for the instantiate picker.
-- `POST` — create a standalone object, archetype or kit (`createInventorySchema`: `name`, `title`, `description`, `imageDescription`, `equippedByDefault`, `maxEquipped`, `canCopy`, `isArchetype`, `kind`, `itemIds`, `emoji`, `svg`, `metadata`, `folder`). A kit's members must resolve from this tier, never a kit. `svg` is sanitised (≤ 16 KB). Answers `201 { item }`.
+- `POST` — create a standalone object, archetype or kit (`createInventorySchema`: `name`, `title`, `description`, `imageDescription`, `showInAvatar`, `equippedByDefault`, `maxEquipped`, `canCopy`, `isArchetype`, `kind`, `itemIds`, `emoji`, `svg`, `metadata`, `folder`). A kit's members must resolve from this tier, never a kit. `svg` is sanitised (≤ 16 KB). Answers `201 { item }`.
 - `POST ?action=instantiate` — `{ archetypeId, folder?, overrides?, projectId?, chatId? }`: a sparse instance of a reachable archetype. Answers `201 { item }`.
 - `POST ?action=duplicate` — `{ itemId }` (`duplicateInventorySchema`; a missing `itemId` is a `400`): a copy beside the original, titled "(copy)", keeping its name (kin); `NOT_COPYABLE` when `canCopy` is false.
 - `POST ?action=create-folder` / `rename-folder` / `delete-folder` — the wardrobe's folder rules (`{ path }`, `{ path, name }`).
@@ -2517,7 +2650,7 @@ One `.json` file per object under a tier's `Inventory/` folder; four tiers, one 
 #### Item — `…/inventory/[itemId]`
 
 - `GET` — `{ item }`. `GET ?action=dependents` — `{ dependents }`, an archetype's instances in every mount (holder, scope, whether the holder is archived).
-- `PUT` — `updateInventorySchema` (any field, nothing defaulted; `archived` archives, `imageFileId` must be one of the object's own pictures). On an instance a field set to `null` overrides the archetype with "none".
+- `PUT` — `updateInventorySchema` (any field, nothing defaulted; `archived: true` archives and puts the object down in every chat that carries it (`dropCarriedByEveryone`), so a restore does not re-equip it; `imageFileId` must be one of the object's own pictures). On an instance a field set to `null` overrides the archetype with "none".
 - `PUT ?action=clear-override` — `{ fields }`: remove an instance's overrides so they inherit again.
 - `PUT ?action=detach` — bake the resolved values into the instance and drop its `parentId`.
 - `DELETE` — an archetype with dependents is `ARCHETYPE_IN_USE` unless `?force=true`, which bakes every instance first (refused with `ARCHIVED_DEPENDENTS` while an archived character holds one). A deleted object leaves its tier's kits. Answers `{ success, detached }`.
@@ -2526,7 +2659,7 @@ One `.json` file per object under a tier's `Inventory/` folder; four tiers, one 
 
 Formerly `POST /api/v1/inventory/transfers` with `action` in the body. The old path was removed in 4.14.
 
-`{ itemId, from: { scope, id }, to: { scope, id } }`. A move keeps the id (equipped sets and kits still name it); a copy mints one and is refused when the object's resolved `canCopy` is false. Folder path kept; pictures travel. Answers `{ item }`.
+`{ itemId, from: { scope, id }, to: { scope, id } }`. A move keeps the id (equipped sets and kits still name it); a copy mints one and is refused when the object's resolved `canCopy` is false. Folder path kept; pictures travel. Answers `{ item }`. A move that another move of the same object beat to the source is taken back and answered `409` with `code: 'MOVED_ELSEWHERE'` (every family's transfer route answers it the same way).
 
 #### `/api/v1/inventory/[itemId]/images?scope=<scope>&id=<containerId>`
 
@@ -2582,6 +2715,36 @@ Brahma drafts one entry from the operator's lore (`lib/atlas/routes/lore-draft.t
 #### Chat action
 
 - `GET /api/v1/chats/[id]?action=atlas-mentions` — `{ mentions: [{ messageId, entryId, text, card: { entryId, name, aliases, graphicPrompt, knowledge, origin, imageFileId } }] }`: for each entry of the chat's cast view (present seats' vaults, the cast's groups, the project, General; shadowed by canonical name), the first spoken line or Host `scenario` / `scenario-change` row that names it. Terms a workspace character answers to are excluded.
+---
+
+### Disguises
+
+One `.md` file per disguise under a tier's `Disguises/` folder (frontmatter: `id`, `name`, `aliases`, `pronouns`, `age`, `physicalPrompts`, `humanoid`, `outfit`, `imageFileId`, `metadata`, `archivedAt`, timestamps; body headings `## Identity`, `## Description`, `## Physical description`, `## Notes for the wearer`); four tiers, one route factory (`lib/disguises/routes/disguise-route-factory.ts`) on the shared item-route preamble. Every disguise on the wire carries its `origin` and `mountPointId`. Refusals answer with `details.code`: `NAME_TAKEN` (409), `INVALID_SHAPE` (400). Design of record: [features/disguises.md](features/disguises.md).
+
+#### Collection — `/api/v1/characters/[id]/disguises`, `/api/v1/groups/[id]/disguises`, `/api/v1/projects/[id]/disguises`, `/api/v1/disguises` (Quilltap General)
+
+- `GET` — the tier's disguises (`?includeArchived=true`), `?action=folders`. The character collection also answers `?action=reach&projectId=&chatId=` with the wearer's pool (own vault, groups, project, General; not shadowed): `{ characterId, projectId, disguises, unread }`.
+- `POST` — create; `?action=duplicate`, `copy-from-character` (`{ characterId, name?, folder? }`), `create-folder`, `rename-folder`, `delete-folder`, `move-items`, `copy-items`; General only: `move-to-tier`, `copy-to-tier`.
+
+#### Item — `…/disguises/[disguiseId]`
+
+- `GET` — one disguise; `?action=held-mail` → `{ letters: [{ id, fromName, sentAt, body }] }` (letters waiting for it).
+- `PUT` — any editable field, `archived`, `imageFileId`.
+- `DELETE` — the file, its portraits and the letters held for it.
+- `POST ?action=discard-held-mail` — `{ ids: string[] | 'all' }`.
+
+#### Portraits — `/api/v1/disguises/[disguiseId]/images`
+
+Through `createItemImagesRoute` (`logType: 'DISGUISE_IMAGE'`).
+
+#### Wearing — `POST /api/v1/chats/[id]?action=disguise`
+
+`{ participantId, op: 'put-on' | 'take-off' | 'change' | 'refresh' | 'set-audience', disguise?: { mountPointId, path }, announce?: 'swap' | 'reveal' | 'none', knownTo?: 'everyone' | participantId[], dress?: boolean, changeBack?: boolean }` → `{ data: { row, hostMessageId, impostorOf, outfitSkipped, mailReleased } }`. Waits for a running turn chain. Refusals `{ error, code }`: `RUN_IN_PROGRESS` (409, an autonomous run is running), `SEAT_NOT_PRESENT`, `CHARACTER_ARCHIVED`, `DISGUISE_NOT_FOUND` (404), `NOT_REACHABLE`, `DISGUISE_ARCHIVED`, `ALREADY_WORN` (409), `NAME_IN_ROOM` (409), `NOT_DISGUISED`, `NO_SOURCE`.
+
+`GET /api/v1/chats/[id]?action=disguise-ledger` → `{ data: { rows, portraitUrls } }`: the chat's ledger rows (operator view) and their portraits resolved.
+
+Arrivals: `POST /api/v1/chats` takes `disguiseSelections`, `?action=add-participant` takes `disguiseSelection`, `?action=merge` takes `disguiseSelections` (`{ characterId, mode: 'none' | 'chosen' | 'previous_chat', disguise?, inOnIt?: 'nobody' | 'everyone' }`); `?action=casting-defaults` answers `disguiseModes` and `previousDisguises`. Compose Mail (`?action=send-mail`) takes `toDisguiseId` in place of `toCharacterId`.
+
 ---
 
 ### Chats
@@ -2718,7 +2881,7 @@ Get a chat with full message history. The read writes nothing: the housekeeping 
 
 Update chat metadata. `conciergeState` (`'moderated' | 'unmoderated' | 'locked'`) changes the chat's Concierge posture through `applyConciergeFlip`, which writes the state and provenance and posts the Concierge's announcement; it is a no-op when nothing would change, and silently re-attributes an Unmoderated chat to the operator when the operator confirms the Concierge's switch. The retired four-state values are a `400`.
 
-The body is `{ chat?, updateParticipant?, addParticipant?, removeParticipantId?, roleplayTemplateId?, imageProfileId?, conciergeState?, turnMode? }`, validated by the strict `chatUpdateRequestSchema`: any other top-level key is a `400`. Chat fields (`title`, `alertCharactersOfLanternImages`, `timelineMode`, the layout fields, …) go under `chat`; sent at the top level they used to be stripped silently (#176). The top-level `roleplayTemplateId` and `imageProfileId` check that the row exists (`404` otherwise). Client code writes through `patchChat` / `putChatUpdate` (`lib/chat/patch-chat.ts`), or `usePatchChat` in a component.
+The body is `{ chat?, updateParticipant?, addParticipant?, removeParticipantId?, roleplayTemplateId?, imageProfileId?, conciergeState?, turnMode? }`, validated by the strict `chatUpdateRequestSchema`: any other top-level key is a `400`. Chat fields (`title`, `alertCharactersOfLanternImages`, `timelineMode`, `webSearchProviderName` — the chat's `search_web` provider, a search plugin's `providerName`, `null` to inherit; a name no installed search plugin has is a `400` — the layout fields, …) go under `chat`; sent at the top level they used to be stripped silently (#176). The top-level `roleplayTemplateId` and `imageProfileId` check that the row exists (`404` otherwise). Client code writes through `patchChat` / `putChatUpdate` (`lib/chat/patch-chat.ts`), or `usePatchChat` in a component.
 
 #### `DELETE /api/v1/chats/[id]`
 
@@ -2941,7 +3104,7 @@ Where the chat's scene came from. Query key `queryKeys.chats.scenarioSource(chat
 
 Absent workspace characters named in the chat, for the Salon's name chips and the chat sidebar's Concepts Named card (`lib/chat/absent-mentions.ts`). Query key `queryKeys.chats.absentMentions(chatId)`, refreshed by the `chats` realtime topic.
 
-**Response**: `{ mentions: [{ messageId, characterId, text, card: { name, aliases, pronouns, body }, avatarUrl }] }` — one entry per absent character: the first spoken message (no Staff messages) that names them, the name or alias exactly as written there (case-sensitive, letter-bounded), and their card. `card` is `offSceneCardFields`, the same particulars the model gets in the referent ledger; `pronouns` is `subject/object/possessive` or null; `body` is identity, else description, with `{{char}}` / `{{user}}` bound. `avatarUrl` is the character's current portrait (`defaultImageId` through `resolveCharacterAvatar`) or null, for the sidebar; it is not part of the card.
+**Response**: `{ mentions: [{ messageId, characterId, text, longer?, card: { name, aliases, pronouns, body }, avatarUrl }] }` — one entry per absent character: the first spoken message (no Staff messages) that names them, the name or alias exactly as written there (case-sensitive, letter-bounded), and their card. Names are read through the name roster (`lib/chat/name-roster.ts`) over every workspace character and every seat in the room, so a name is one person's: the longest name at each place wins, a name outranks an alias, someone in the room outranks someone absent, a live character outranks an archived one, and a name two people are still tied for gets no chip. `longer` (present only when not empty) lists the longer names on the roster that hold `text` inside them ("Marie Red Cloud" for "Marie"); the client skips an occurrence of `text` inside one of them when it places the chip. `card` is `offSceneCardFields`, the same particulars the model gets in the referent ledger; `pronouns` is `subject/object/possessive` or null; `body` is identity, else description, with `{{char}}` / `{{user}}` bound. `avatarUrl` is the character's current portrait (`defaultImageId` through `resolveCharacterAvatar`) or null, for the sidebar; it is not part of the card.
 - "Absent" is `presenceOf`: not seated (removed seats count as absent), and not the operator's unseated persona where the operator speaks without a seat.
 
 #### `POST /api/v1/chats/[id]?action=bulk-reattribute`
@@ -2986,7 +3149,7 @@ Hard-stop the chat's open Salon stream(s) (`lib/chat/turn-control.ts`). A room w
 
 A chat whose `turnMode` is `'turns'` chains its ordinary rotation only until the cycle closes (every present character seat has spoken or passed once), then ends the stream with `chainComplete` reason `turn_complete` (`paused: false`) after queueing memory extraction; the operator's next post, or a continue-mode send, runs the next cycle.
 
-A chat whose `turnMode` is `'storyteller'` (set with `PUT /api/v1/chats/[id]` and a top-level `"turnMode": "rotation" | "turns" | "storyteller"` beside `chat`; it is patch-only and written by `ChatsRepository.setTurnMode`, and leaving storyteller mode closes any open round) opens a **round** on every public operator post, instead of drawing a reply. The ordinary send (`POST /api/v1/messages?chatId=`) records the post and then streams the round: a `storytellerRound` frame (the board), one `storytellerBid` frame per seat as each bid lands, `roundOpen { roundId }`, and `chainComplete` reason `round_open`. Bids still out after 45 s land on the round row and reach the board through the `storytellerRounds` realtime topic. A whisper or an `@Name:` query opens no round; a continue-mode send (Nudge) runs one turn with no chain. `chats.storytellerInviteFilter` (boolean, on the `chat` object) weights invitations by talkativeness. Design of record: `docs/developer/features/complete/storyteller-mode.md`.
+A chat whose `turnMode` is `'storyteller'` (set with `PUT /api/v1/chats/[id]` and a top-level `"turnMode": "rotation" | "turns" | "storyteller"` beside `chat`; it is patch-only and written by `ChatsRepository.setTurnMode`, and leaving storyteller mode closes any open round) opens a **round** on every public operator post, instead of drawing a reply. The ordinary send (`POST /api/v1/messages?chatId=`) records the post and then streams the round: a `storytellerRound` frame (the board), one `storytellerBid` frame per seat as each bid lands, `roundOpen { roundId }`, and `chainComplete` reason `round_open`. Bids still out after 45 s land on the round row and reach the board through the `storytellerRounds` realtime topic. A whisper or an `@Name:` query opens no round; a continue-mode send (Nudge) runs one turn with no chain. `chats.storytellerInviteFilter` (boolean, on the `chat` object) weights invitations by talkativeness.
 
 ##### `GET /api/v1/chats/[id]?action=storyteller-round`
 
@@ -3629,12 +3792,15 @@ understudy with `via: "concierge"`. When the original trail has a refused row th
 or
 
 ```json
-{ "kind": "background" }
+{ "kind": "background", "refusalMessageId": "uuid" }
 ```
 
 — queue a story background with `payload.forceUncensored: true` (same response as
-`regenerate-background`). The job paints on the understudy and abandons quietly if the chat became
-Locked or the understudy disappeared before it ran.
+`regenerate-background`). `refusalMessageId` (optional) names the Lantern's `background-refused`
+bubble; every image profile on its `routeTrail` is excluded from the understudy lookup, here and
+again in the job (`payload.excludeImageProfileIds`). `404` when it names no such bubble. The job
+paints on the understudy and abandons quietly if the chat became Locked or the understudy
+disappeared before it ran.
 
 **Errors**: `409 { "error": "locked" }` on a Locked chat; `409 { "error": "no-understudy" }` when no
 uncensored image profile is available. Off duty does not block it.
@@ -3769,7 +3935,7 @@ A failed run posts **no Pascal message** — the failure is announced by Prosper
 
 #### Operator intervention — held runs
 
-When a tool marked intervenable is reached by a model's `run_custom` or a trigger phrase (and `customToolIntervention` is on in chat settings), the run is dealt and then **held** inside the turn until the operator settles it. These actions read and resolve the holds (`app/api/v1/chats/[id]/custom-tools/interventions.ts`; design of record [features/complete/pascal-operator-intervention.md](features/complete/pascal-operator-intervention.md)). The final run is always recomputed on the server from the frozen snapshot, never taken from the client, and an override naming a field the tool's author hid is a `400`.
+When a tool marked intervenable is reached by a model's `run_custom` or a trigger phrase (and `customToolIntervention` is on in chat settings), the run is dealt and then **held** inside the turn until the operator settles it. These actions read and resolve the holds (`app/api/v1/chats/[id]/custom-tools/interventions.ts`). The final run is always recomputed on the server from the frozen snapshot, never taken from the client, and an override naming a field the tool's author hid is a `400`.
 
 - `GET ?action=interventions` — `{ holds: [...] }`, this chat's pending holds, oldest first. Each hold carries `id`, `tool`, `title`, `characterName`, `entrance`, `triggerPhrase?`, `createdAt`, `eligible` (which overrides fit the run), `hasCharacter` and the visible parts of the definition. A run view (`baseline.run`, and every `preview.run`) lists `effects` as `{ index, kind, label, fired, skipped?, value?, items?, log?, title?, content? }`, where `kind` is `write` / `wardrobe` / `inventory` / `log` / `file`; a filing carries its rendered `title` and `content` and a `label` naming its store and folder. `llm` is absent, and `llmSkipped: true` set, when the run posed no consult because nothing in it reads the answer; `consults` is then empty until a Re-ask.
 - `POST ?action=intervention-preview` — `{ id, overrides }`. Recomputes the run under the overrides and writes nothing. Answers `{ preview: { run, staleAnswer, promptNow?, clampedParams, warnings } }`.
@@ -3976,7 +4142,7 @@ Edit the room's schedule, budget caps, visibility, destructive-tool authorizatio
 
 ### The Post Office
 
-Inter-character mail. A player-character can post a letter to another character; delivered mail lands in the recipient's vault `Mail/` folder and is announced by the `suparna` Staff sender. Characters also reach this through the `send_mail`, `list_mail`, `read_mail` and `discard_mail` LLM tools.
+Inter-character mail. A player-character can post a letter to another character; delivered mail lands in the recipient's vault `Mail/` folder and is announced by the `suparna` Staff sender. Characters also reach this through the `send_mail`, `list_mail` and `read_mail` LLM tools (`discard_mail` was removed in 4.16).
 
 #### `POST /api/v1/chats/[id]?action=send-mail`
 
@@ -4034,7 +4200,7 @@ Body `{ context: ConsoleContextRef[] }` — whole-list replace, applied from the
 
 #### `POST /api/v1/brahma-console/[id]?action=save-output`
 
-Body `{ messageId, mountPointId, folderPath, filename, onConflict?: 'fail' | 'overwrite' }`. Saves a `systemKind: 'writing-output'` message of this chat to a document store as a `.md` file. The server reads the content from the stored message. The path is resolved inside the store (a folder path that leaves it is a 400); writes go through `lib/documents/core/`. An existing file with `onConflict` absent or `'fail'` is a `409`. **Response**: `{ saved, mountPointId, storeName, path, address }` (`address` = `qtap://<Store Name>/<path>`).
+Body `{ messageId, mountPointId, folderPath, filename, onConflict?: 'fail' | 'overwrite' }`. Saves a `systemKind: 'writing-output'` message of this chat to a document store as a `.md` file. The server reads the content from the stored message. The path is resolved inside the store (a folder path that leaves it is a 400); writes go through `lib/documents/core/`. An existing file with `onConflict` absent or `'fail'` is a `409`. A store that is being converted answers `423` with the reason in `error` (a `409` here means only "a file is already there"). **Response**: `{ saved, mountPointId, storeName, path, address }` (`address` = `qtap://<Store Name>/<path>`).
 
 #### `DELETE /api/v1/brahma-console/[id]`
 
@@ -4108,7 +4274,7 @@ Load the messages, with attachments resolved, and `proposals: ProposalView[]` ju
 
 ### Scenario Builder
 
-The Host researches a place and time and drafts a cast-agnostic starting scene. A run is ephemeral: no chat, no messages, no participant — the only durable trace is the LLM log rows typed `SCENARIO_BUILDER`. It runs in the parent process inside the route (never a background job). See `lib/services/scenario-builder/` and [features/complete/scenario-builder.md](features/complete/scenario-builder.md).
+The Host researches a place and time and drafts a cast-agnostic starting scene. A run is ephemeral: no chat, no messages, no participant — the only durable trace is the LLM log rows typed `SCENARIO_BUILDER`. It runs in the parent process inside the route (never a background job). See `lib/services/scenario-builder/`.
 
 #### `POST /api/v1/scenario-builder?action=build`
 
@@ -4297,7 +4463,7 @@ Deletes only the batch's *pending* rows — or, for a standing batch, every row 
 
 ### Chat Documents (Document Mode)
 
-The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<action>` with a JSON body, and all resolve paths with the operator override. The standalone, chat-less equivalents are under [Documents](#documents-standalone-document-mode). `scope` is `'project' | 'document_store' | 'general'` (default `'project'`; `project` with no `filePath` on a chat with no project falls back to `general`). `mountPoint` names the store for `document_store`: a request may give the store's id, its name, or a name it used to carry (`matchStoreRef`). Open documents persist as `chat_documents` rows, which record the store by **id** so they survive a rename of the store; `chatDocumentId` is a row id. A `document` object is `{ id, filePath, scope, mountPoint, mountPointName, displayTitle }`: `mountPoint` is the store's id (what the client sends back to read, write or reopen), `mountPointName` the name it carries now, for display; both are `null` outside a document store. A row written before ids were recorded may still hold a name in `mountPoint` until the next boot rewrites it. An unknown chat is a `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or `null`).
+The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<action>` with a JSON body, and all resolve paths with the operator override. The standalone, chat-less equivalents are under [Documents](#documents-standalone-document-mode). `scope` is `'project' | 'document_store' | 'general'` (default `'project'`; `project` with no `filePath` on a chat with no project falls back to `general`). `general` is the Quilltap General store. `mountPoint` names the store for `document_store`: a request may give the store's id, its name, or a name it used to carry (`matchStoreRef`). Open documents persist as `chat_documents` rows, which record the store by **id** so they survive a rename of the store; `chatDocumentId` is a row id. A `document` object is `{ id, filePath, scope, mountPoint, mountPointName, displayTitle }`: `mountPoint` is the store's id (what the client sends back to read, write or reopen), `mountPointName` the name it carries now, for display; both are `null` outside a document store. A row written before ids were recorded may still hold a name in `mountPoint` until the next boot rewrites it. An unknown chat is a `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or `null`).
 
 | Action | Body | Response |
 |---|---|---|
@@ -4307,7 +4473,7 @@ The chat-scoped Document Mode actions. All are `POST /api/v1/chats/[id]?action=<
 | `close-document` | `{ chatDocumentId? }` | `{ success }` — omitted id closes the earliest-opened; `documentMode` returns to `normal` when the last one closes |
 | `read-document` | `{ filePath, scope, mountPoint? }` | `{ content, mtime }`, or `{ content: '', viewer }` for a read-only file; unresolvable path **400**, missing file **404** |
 | `resolve-document` | `{ filePath, scope, mountPoint? }` | `{ exists, kind, mountPointId }` — an existence probe that never returns bytes, used to gate clickable `qtap://` links; `mountPointId` is the id of the store the address resolved into (`null` outside a document store), so the link opens its document by id whatever name the address was written with; any resolution failure answers `{ exists: false, kind: 'other', mountPointId: null }`. The `self` mount resolves only when the chat has exactly one character participant |
-| `write-document` | `{ filePath, scope, mountPoint?, content, mtime?, diffContent? }` | `{ success, mtime, librarianMessage }` — a stale `mtime` is a **409**; a read-only file is a **400**; `diffContent` makes the Librarian announce the save |
+| `write-document` | `{ filePath, scope, mountPoint?, content, mtime?, diffContent? }` | `{ success, mtime, librarianMessage }` — a stale `mtime` is a **409**; a read-only file is a **400**; a store that is being converted is a **423** with the reason in `error` (so are `open-document` creating a file, `rename-document` and `delete-document`); `diffContent` makes the Librarian announce the save |
 | `rename-document` | `{ newTitle, chatDocumentId? }` | `{ document, librarianMessage }` — `newTitle` is the new basename in the same directory (old extension inherited when omitted, separators rejected); other chats' recent-document rows follow the rename |
 | `delete-document` | `{ chatDocumentId? }` | `{ success, librarianMessage }` — deletes the underlying file, closes the document and recomputes `documentMode` |
 
@@ -4361,14 +4527,13 @@ Returns the list of photo-album targets the Salon's Save-Image dialog can offer 
 Every image that exists in one conversation, whatever produced it, and a save
 that works on all of them. Backed by the single enumerator in
 `lib/photos/chat-gallery.ts` — nothing else re-derives "which images are in
-this chat". Design of record:
-[salon-chat-gallery.md](features/complete/salon-chat-gallery.md).
+this chat".
 
 #### `GET /api/v1/chats/[id]?action=gallery`
 
 List the chat's images across all nine ways one reaches a conversation:
 uploads and library links, `generate_image` output, images from either Generate
-Image entry point, `attach_image` re-shows of kept album pictures, Librarian
+Image entry point, `show_image` re-shows of kept album pictures, Librarian
 attaches from a document store, Lantern story backgrounds (including superseded
 ones), Aurora avatar repaints (likewise), the cast's standing portraits, and
 images referenced only by a Markdown `![](…)` in message prose.
@@ -4934,9 +5099,14 @@ Get memories with filtering.
 - `chatId` - Filter by chat
 - `messageId` - Filter by message
 
-With `characterId` (and `limit`, which switches on pagination) these narrow the list:
+With `characterId` these narrow and order the list:
 `source` (`AUTO` | `MANUAL` | `CONSOLIDATED` — digests), `tier` (`hot` | `cold`; omitted lists both,
-an unknown value is ignored), `search`, `minImportance`, `sortBy`, `sortOrder`, `offset`.
+an unknown value is ignored), `search`, `minImportance`, `sortBy`, `sortOrder`, `limit`, `offset`.
+`sortBy` is one of `createdAt` (default), `updatedAt`, `importance`, `reinforcedImportance`,
+`reinforcementCount`, `lastAccessedAt`, `occurredAt`; an unknown value is a 400. `limit` (1-200)
+pages the list and `offset` skips rows; without `limit` every matching row is returned (`offset` is
+ignored). Filtering and sorting are identical with and without `limit`, and `totalCount` is the number of
+matching rows.
 
 Every row also carries `tier` (`hot` active / `cold` archived), `supersededById` (the digest that
 replaced an archived row, else `null`), `consolidatedFrom` (the member ids a digest was folded from)
@@ -5370,6 +5540,19 @@ Download a file by ID. Returns the file content with appropriate headers.
 
 **Response**: File binary with `Content-Type` and `Content-Disposition` headers.
 
+**Caching (conditional GET).** The bytes (and the thumbnail) are sent with
+`Cache-Control: private, no-cache` (`REVALIDATE_CACHE_CONTROL`,
+`lib/api/serve-stored-bytes.ts`) and a strong `ETag` built by `storedBytesETag`
+from the row's `sha256` and `size`; a thumbnail's tag adds its edge
+(`t<size>`). A request whose `If-None-Match` names that tag (or `*`; weak
+validators compare by value) is answered `304 Not Modified` with the same
+`ETag` and `Cache-Control` and no body, before the bytes are read or a
+thumbnail generated. A row with no `sha256` gets no `ETag` and never a `304`.
+Before 4.16 these routes sent `public, max-age=31536000, immutable`, which was
+wrong: an overwrite upload keeps the file id and an edit on disk keeps the
+storage key, so a browser kept the old bytes. A thumbnail cached on the server
+is still dropped only by an overwrite upload, not by an edit on disk.
+
 **`?download=1`** — the three routes that serve image bytes (`/files/[id]`,
 `/files/proxy/[...key]`, `/mount-points/[id]/blobs/[...path]`) answer
 `Content-Disposition: inline` by default, because the Salon embeds them in
@@ -5746,11 +5929,23 @@ Create a mount point. The body is validated: `basePath` is required for `filesys
 
 **Response**: `201 Created` — `{ mountPoint: {...} }`, optionally with `warning` if the `basePath` is not currently accessible. Watchers attach asynchronously after creation. Character-scoped database mounts are scaffolded with a preset folder layout.
 
+**Store administration and its refusals.** Create, `PATCH`, `scan`, `convert` and `deconvert` are thin handlers over one module, `lib/mount-index/store-admin.ts`. A refusal the operator can act on is a `StoreAdminError` and is answered as `{ error, code }` by `storeAdminFailure` (`lib/api/store-admin-failure.ts`):
+
+| `code` | Status | Meaning |
+|---|---|---|
+| `NOT_FOUND` | `404` | No such store |
+| `INVALID` | `400` | The request cannot apply to this store (wrong storage kind, bad target path) |
+| `CONFLICT` | `409` | The store's state forbids it now (name taken, a conversion or scan in progress, a live character vault) |
+| `UNAVAILABLE` | `409` | The store's folder cannot be reached |
+| `INCOMPLETE` | `500` | The request was valid but could not be carried out in full; nothing was changed |
+
 #### `GET /api/v1/mount-points/[id]`
 
 Get a single mount point with computed `embeddedChunkCount` and a derived `capabilities` block.
 
 The `capabilities` object is computed server-side (`deriveMountCapabilities`, `lib/mount-index/capabilities.ts`) from the mount's `mountType` + `conversionStatus` + `enabled` + `scanStatus` — it is **not persisted**. A file-manager UI should gate which verbs it offers off this block rather than re-deriving the rules client-side. A mount is "quiescent" when `enabled` and not mid-conversion; all mutating flags require quiescence, and `canConvert` additionally requires no scan in progress.
+
+The server enforces the same flags. Every route below that writes to a store, deletes from it, makes or moves a folder in it, or moves, copies or links a file into it answers `409` with `code: "CONFLICT"` when the flag for that verb is false, and changes nothing. The `error` names the store and the reason: it is disabled, it is being converted to a database-backed store, or it is being written back to a folder. A move or a hard link is also refused when the *source* store is in that state; a copy out of it is a read and is allowed. Reads are never refused for this.
 
 ```json
 {
@@ -5772,6 +5967,8 @@ The `capabilities` object is computed server-side (`deriveMountCapabilities`, `l
 #### `PATCH /api/v1/mount-points/[id]`
 
 Update fields on a mount point. Flipping `storeType` to `character` on a database-backed mount triggers preset scaffolding (missing folders only — existing files are untouched). The watcher is refreshed after the update.
+
+**`mountType` cannot cross between `database` and a folder type here** (`409 CONFLICT`). That change moves the files, which is what `?action=convert` and `?action=deconvert` do; a bare flip left a database store's documents to be deleted from the index by the next scan. `filesystem` ↔ `obsidian` is allowed.
 
 **Renaming.** A new `name` must be free in the case-insensitive namespace (`409` otherwise), and a live character vault cannot be renamed here (`409`: rename the character). A rename needs no follow-up: everything persisted points at the store's id, the name given up is kept in the store's `formerNames` so an address written under it still resolves (until another store takes that name), and a `mountPoints` realtime hint is published. `formerNames` is returned on the store but is not accepted in the body.
 
@@ -5795,6 +5992,8 @@ Detach the watcher and delete the mount point along with its chunks, files, data
 
 **Response**: `200 OK` — `{ success: true, message: "Mount point deleted successfully" }`
 
+**Refused**: `409` — `{ error, code: "CONFLICT" }` while a conversion or a scan holds the store (checked again inside the deleting transaction, so a claim taken while the watcher was being stopped is refused too and the store and its watcher stay), and for a live character vault (delete the character to delete its vault). `404` — `{ error, code: "NOT_FOUND" }`.
+
 #### `POST /api/v1/mount-points/[id]?action=scan`
 
 Run a full scan of the mount point and enqueue embedding jobs for any new or modified chunks.
@@ -5803,7 +6002,6 @@ Run a full scan of the mount point and enqueue embedding jobs for any new or mod
 
 ```json
 {
-  "success": true,
   "scanResult": {
     "filesScanned": 42,
     "filesNew": 3,
@@ -5816,15 +6014,25 @@ Run a full scan of the mount point and enqueue embedding jobs for any new or mod
 }
 ```
 
+`scanResult` also carries `filesInCloud` (files left unread because a cloud-sync provider has evicted them) and, when any were removed, `foldersPruned` (folder rows whose directory is no longer on disk and that nothing is filed under).
+
+A scan never treats "the folder could not be read" as "the folder is empty". When the store's `basePath` is missing, unreadable or not a directory, the scan is refused with `409 UNAVAILABLE`, the store's `scanStatus` becomes `error`, and no file is removed from the index. When one directory inside the store cannot be read, the scan completes, the files indexed under that directory are kept, and the directory is reported in `scanResult.errors`. A scan is also refused (`409 CONFLICT`) while the store is being converted.
+
 #### `POST /api/v1/mount-points/[id]?action=convert`
 
-Convert a `filesystem` or `obsidian` mount to `database`-backed storage. Migrates all files into `doc_mount_documents` / `doc_mount_blobs`, detaches the watcher, and clears `basePath`. The conversion status is tracked on the mount point (`converting` → `idle` or `error`).
+Convert a `filesystem` or `obsidian` mount to `database`-backed storage. Migrates all files into `doc_mount_documents` / `doc_mount_blobs`, detaches the watcher, and clears `basePath`. The conversion status is tracked on the mount point (`converting` → `idle` or `error`). A text file that is not valid UTF-8 is stored as a blob, byte for byte, not decoded.
 
-**Response**: `200 OK` — `{ success: true, mountPoint: {...}, convertResult: { filesMigrated, documentsWritten, blobsWritten, filesSkipped, errors }, previousBasePath }`.
+A link whose content the folder store already keeps in the database (a Console attachment, an `assetStorage: 'database'` blob) is kept as it is and counted in `filesMigrated` and `filesAlreadyInDatabase`. A file the disk reports gone (`ENOENT`) loses its link and is counted in `filesSkipped`.
+
+**Response**: `200 OK` — `{ mountPoint: {...}, convertResult: { mountPointId, filesMigrated, filesAlreadyInDatabase, documentsWritten, blobsWritten, filesSkipped, errors }, previousBasePath }`. `400 INVALID` for a store that is already database-backed; `409 CONFLICT` when `capabilities.canConvert` is false (disabled, scanning, or already converting). `500 INCOMPLETE` when the store's folder cannot be reached, a file could not be read for any reason but `ENOENT`, or the index list came back shorter than the store's link count: the store stays folder-backed with `conversionStatus: 'error'`, no link was deleted for it, and files already moved stay readable from the database.
+
+A conversion that the process did not live to finish is not resumed. At the next startup `settleInterruptedStoreWork` marks a store left `converting` or `deconverting` as `conversionStatus: 'error'` with a message, and clears a stale `scanStatus: 'scanning'`.
 
 #### `POST /api/v1/mount-points/[id]?action=deconvert`
 
-Convert a `database` mount back to `filesystem`-backed storage at a chosen `targetPath`. The target directory must exist and be empty.
+Convert a `database` mount back to `filesystem`-backed storage at a chosen `targetPath`, an absolute path that is an empty directory or does not exist yet (it is created).
+
+The order is: write every file to the target and read each back against its SHA-256; only then switch the store to `filesystem`, re-point its links at the files on disk (link ids, chunks and embeddings are kept), scan, and collect the database payloads nothing links any more. If any file cannot be written or verified, or the number of files written does not match the store's link count, nothing in the database is changed: the answer is `500 INCOMPLETE`, the store stays `database`-backed with `conversionStatus: 'error'`, and the partial copy is left in the target directory.
 
 **Request Body**:
 
@@ -5834,7 +6042,7 @@ Convert a `database` mount back to `filesystem`-backed storage at a chosen `targ
 }
 ```
 
-**Response**: `200 OK` — `{ success: true, mountPoint: {...}, deconvertResult: { filesWritten, blobsWritten, bytesWritten, errors } }`.
+**Response**: `200 OK` — `{ mountPoint: {...}, deconvertResult: { mountPointId, filesWritten, blobsWritten, bytesWritten, errors }, scanResult: {...} }`. `errors` is always empty on a `200`. `400 INVALID` for a store that is not database-backed or a target that is not absolute, not empty, not writable or (in a container) not on a path shared from the host; `409 CONFLICT` when `capabilities.canConvert` is false.
 
 #### `POST /api/v1/mount-points/[id]?action=sync`
 
@@ -5845,8 +6053,9 @@ manifest shows both sides changed since the last run. Creates the directory
 when absent; never creates a store. Engine: `lib/mount-index/sync/`.
 
 Refused for a non-`database` `mountType`, for an archived character's vault,
-while `conversionStatus !== 'idle'` or `scanStatus === 'scanning'` (409), and
-while another sync of the same store is running (409). A
+while `conversionStatus` is `converting` or `deconverting` or `scanStatus === 'scanning'`
+(409), and while another sync of the same store is running (409). A store whose last
+conversion ended in `error` can be synced. A
 `.quilltap-sync.json` belonging to a different store is a 409.
 
 This schema is the **single source of truth** for `quilltap sync`'s flags —
@@ -5960,7 +6169,7 @@ Read a single file's content. This is the canonical per-file read for the CLI an
 
 #### `PUT /api/v1/mount-points/[id]/files/[...path]`
 
-Write (create or overwrite) a single file. Routes through the canonical ingest pipeline (`storeMountFile`): native text lands in `doc_mount_documents`, binary in `doc_mount_blobs` (with image→WebP transcode and PDF/DOCX text extraction) on database mounts, or on disk for filesystem mounts.
+Write a single file. An existing file is **not** replaced unless `force` is `true`: the write answers `409 DEST_EXISTS` and the original is untouched. The check applies to the path the file is finally stored at, so on a database-backed store a bitmap sent as `pic.png` (stored as `pic.webp`) is refused when `pic.webp` already exists. With `expected_mtime` and no `force`, an existing file is still refused; send both to replace a file you opened and keep the conflict check. Routes through the canonical ingest pipeline (`storeMountFile`): native text lands in `doc_mount_documents`, binary in `doc_mount_blobs` (with image→WebP transcode and PDF/DOCX text extraction) on database mounts, or on disk for filesystem mounts.
 
 **Request Body** (JSON):
 
@@ -5970,7 +6179,7 @@ Write (create or overwrite) a single file. Routes through the canonical ingest p
 
 `encoding` is `utf-8` or `base64` (base64 lets you write any binary file as JSON). `expected_mtime` enables optimistic concurrency — a mismatch returns `409 Conflict` (code `CONFLICT`) so an editor can prompt to reload. Alternatively send `multipart/form-data` with a `file` field (plus optional `expected_mtime`/`force`) for large binaries.
 
-**Response**: `200 OK` — `{ mountPointId, relativePath, kind, fileType, sha256, sizeBytes, mimeType, mtime }`.
+**Response**: `200 OK` — `{ mountPointId, relativePath, kind, fileType, sha256, sizeBytes, mimeType, mtime }`. `relativePath` and `sha256` describe what was **stored**, which differs from what was sent when a database-backed store converted a bitmap to WebP. `PUT`, `PATCH` and `DELETE` on this route take no actions: any `?action=` is a `400` and nothing is written.
 
 #### `DELETE /api/v1/mount-points/[id]/files/[...path]`
 
@@ -5978,7 +6187,7 @@ Delete a single file. `200 OK` with `{ deleted, mountPointId, path }`, or `404` 
 
 #### `PATCH /api/v1/mount-points/[id]/files/[...path]`
 
-Update file metadata: `rename` (same-mount move) and/or `description` (binary blobs only).
+Update file metadata: `rename` (same-mount move) and/or `description` (binary blobs only; at most 10,000 characters).
 
 **Request Body** (at least one field required):
 
@@ -5998,7 +6207,7 @@ Create a folder inside a mount point. The path is normalised and validated to pr
 }
 ```
 
-**Response**: `200 OK` — `{ success: true, path: "notes/2026" }`.
+**Response**: `200 OK` — `{ success: true, path: "notes/2026" }`. Takes no actions: any `?action=` is a `400`. A store that is disabled or being converted answers `409 CONFLICT` and makes no folder (a disabled store was a `400` before 4.16); so does a folder-backed store whose `basePath` cannot be reached.
 
 #### `GET /api/v1/mount-points/[id]/blobs`
 
@@ -6018,7 +6227,7 @@ Upload a blob via `multipart/form-data`. Thin adapter over the canonical `storeM
 - `path` (required) — relative path inside the mount point
 - `description` (optional)
 
-**Response**: `201 Created` — `{ blob: {...} }`.
+**Response**: `201 Created` — `{ blob: {...} }`. Takes no actions: any `?action=` is a `400` and nothing is uploaded.
 
 #### `GET /api/v1/mount-points/[id]/blobs/[...path]`
 
@@ -6031,7 +6240,7 @@ Response headers include `Content-Type`, `Content-Length`, `Cache-Control: priva
 
 #### `PATCH /api/v1/mount-points/[id]/blobs/[...path]`
 
-Update the blob's `description`.
+Update the blob's `description`. Same rules as `PATCH .../files/[...path]`: `description` is required and must be a string of at most 10,000 characters, and a missing or non-string field or a malformed JSON body is a `400` that leaves the caption alone. `404` when no blob sits at the path. A malformed percent-encoded path is a `400` on every `/blobs/[...path]` method. Takes no actions.
 
 **Request Body**:
 
@@ -6043,16 +6252,23 @@ Update the blob's `description`.
 
 #### `DELETE /api/v1/mount-points/[id]/blobs/[...path]`
 
-Delete the blob. If no blob is found at that path, the endpoint falls back to deleting the matching text document (and its chunks and `doc_mount_files` row).
+Delete the blob. The store is loaded first (`404` for an unknown one) and its real storage kind decides where the delete looks. If no blob is found at that path, the endpoint falls back to deleting the matching text document (and its chunks and `doc_mount_files` row).
 
 #### File & folder operations (action dispatch)
 
 Cross-mount and folder operations live on the `[id]` action-dispatch route (they take a destination mount or are mount-scoped, so they don't fit a single item path). All share the error-code → HTTP mapping in `lib/mount-index/file-op-status.ts` (404 not-found, 409 `DEST_EXISTS`/`CONFLICT`/`NOT_EMPTY`, 400 `INVALID_PATH`/`UNSUPPORTED`, 500 `VERIFY_FAILED`).
 
-- `POST /api/v1/mount-points/[id]?action=write-file` — multipart `file`/`path`/`force` write (legacy; prefer `PUT .../files/[...path]`).
-- `POST /api/v1/mount-points/[id]?action=delete-file` — JSON `{ path }`.
-- `POST /api/v1/mount-points/[id]?action=move-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Cross-mount move (rename / byte-copy / hard-link strategy chosen automatically). Returns `{ strategy, sourceSha256, destSha256, sizeBytes, ... }`.
-- `POST /api/v1/mount-points/[id]?action=copy-file` — JSON `{ sourcePath, destMountPointId, destPath, force? }`. Copies. The result is an **independent** document: it shares a content-addressed row with the source until either side is written and then forks. `force` skips the shared-content path and writes bytes for real; the end state is the same.
+Each of them, and the `files` / `blobs` / `folders` item routes above (`PUT`, `PATCH`, `DELETE`, `POST`), is refused with `409 CONFLICT` while a store it would change is disabled or being converted (`assertStoreWritable`, see `capabilities` under `GET /api/v1/mount-points/[id]`). For `move-file`, `link-file` and `move-folder` that is either store; for `copy-file` and `copy-folder`, the destination only. `unlink-file` and a caption `PATCH` are writes and are refused the same way.
+
+- `POST /api/v1/mount-points/[id]?action=write-file` — multipart `file`/`path`/`force` write (legacy; prefer `PUT .../files/[...path]`). Returns `{ sha256, sizeBytes, destPath, mountPointId }` describing what was **stored**. A database-backed store takes the bytes through `storeMountFile`, the same pipeline as an upload, so a bitmap image comes back with a `.webp` `destPath` and the WebP's `sha256`, and the write is refused (`409 DEST_EXISTS`) when a file already holds that stored path and `force` is not set. With `force` the file is replaced in place, never deleted first: a database store upserts the link (keeping its id, chunks, caption and policy flags), a folder store renames a checked temporary file over it, and a write that fails leaves the original.
+- `POST /api/v1/mount-points/[id]?action=delete-file` — JSON `{ path }`. `200 { deleted: true, mountPointId, path }`, or `404` when nothing is at the path (the same answer as `DELETE .../files/[...path]`).
+- `POST /api/v1/mount-points/[id]?action=move-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Moves within a store or between two; never overwrites. Returns `{ strategy, sourceSha256, destSha256, sizeBytes, sourcePath, destPath, sourceMountPointId, destMountPointId }`, where `destPath` and `destSha256` describe what the destination holds. By storage:
+  - database → database (`db-link`): the link row is re-pointed (`docMountFileLinks.moveLink`); its chunks, embeddings, caption and hard-link group go with it.
+  - folder → folder (`rename`, or `byte-copy` across devices, verified before the original is removed): the index entry is re-pointed the same way, so nothing is re-embedded.
+  - folder ↔ database (`byte-copy`): the destination is written and checked first, then the source is removed. The file is ingested afresh at the destination (its caption is not carried), and a bitmap image entering a database-backed store is stored as WebP, so `destPath` may end in `.webp` and the two shas differ.
+  - A move inside one store also rewrites the path of any `chat_documents` row that has the file open (`sweepChatDocumentsAfterMove`).
+  - A destination folder-backed store whose `basePath` cannot be reached is refused (`409 CONFLICT`); nothing is created.
+- `POST /api/v1/mount-points/[id]?action=copy-file` — JSON `{ sourcePath, destMountPointId, destPath, force? }`. Copies. The result is an **independent** file. Between database-backed stores it is a second link (`docMountFileLinks.addLinkAt`) that shares a content-addressed row with the source until either side is written and then forks; it carries the source link's caption, extracted text and policy flags, and is chunked at once. Between folder-backed stores it is a byte copy (a copy-on-write clone where the disk supports one), never a hard link. Across storage kinds the bytes go through the destination's writer, as for `move-file`. `force` allows overwriting an existing destination, which is then replaced in place, never deleted first: the bytes go through the destination's writer with `overwrite` in every store pairing (a database destination keeps its link id, chunks, caption and policy flags; a folder destination gets a checked temporary file renamed over it and is re-indexed in place), so a copy that fails leaves the old file. A forced copy over an existing file between two database stores reports `strategy: 'byte-copy'`.
 - `POST /api/v1/mount-points/[id]?action=link-file` — JSON `{ sourcePath, destMountPointId, destPath }`. Creates a **true hard link** (db→db link row or POSIX `fs.link`); never byte-copies. Both ends are enrolled in a `linkGroupId` (see DDL), so a later write through *either* path repoints both and re-chunks the sibling — unlike `copy-file`, which forks. Cross-storage or cross-device links return `400 UNSUPPORTED`. Never overwrites (`409 DEST_EXISTS`).
 - `POST /api/v1/mount-points/[id]?action=unlink-file` — JSON `{ path }`. Takes the file out of its hard-link group: it keeps its current content and forks on its next write; a group left with one member dissolves. Returns `{ mountPointId, path, groupId, dissolved }` (`groupId: null` when it was in none). `404` for an unknown path.
 - `POST /api/v1/mount-points/[id]?action=delete-folder` — JSON `{ path, recursive? }`. Without `recursive`, empty folders only (`409 NOT_EMPTY` otherwise). With `recursive: true`, every indexed file under it goes through the per-file delete (shared content is reclaimed only with its last link), then its folders, deepest first; a filesystem folder holding files the store does not index is refused (`409 CONFLICT`) before anything is deleted. Returns `{ mountPointId, path, deletedFiles }`.
@@ -6074,7 +6290,7 @@ Chat-less Document Mode operations for the left rail's standalone document tabs.
 - `POST /api/v1/documents?action=open-document` — JSON `{ filePath?, title?, scope? ('document_store' | 'general', default 'general'), mountPoint?, targetFolder? }`. Reads an existing file, or (no `filePath`) creates a collision-safe "Untitled Document.md" in `targetFolder`. Returns `{ document: { filePath, scope, mountPoint, mountPointName, displayTitle }, content, mtime, isNew, viewer? }` (`viewer` for a read-only store file — see [Chat Documents](#chat-documents-document-mode)); `mountPoint` is the store's **id** whatever reference the request gave, so a tab that keeps it survives a rename of the store, and `mountPointName` is the store's current name. `404` if a named file is missing.
 - `POST /api/v1/documents?action=read-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ content, mtime }`, or `{ content: '', viewer }` for a read-only store file.
 - `POST /api/v1/documents?action=resolve-document` — JSON `{ filePath, scope?, mountPoint? }`. The chat-less twin of the chat's `resolve-document`, used by a `qtap://` link rendered outside any chat (`components/providers/qtap-link-provider.tsx`, #248). Returns `{ exists, kind: 'document' | 'image' | 'other', mountPointId }` (the id of the store the address resolved into, `null` outside a document store); an unresolvable path (including `self`) reads as `{ exists: false, kind: 'other', mountPointId: null }`.
-- `POST /api/v1/documents?action=write-document` — JSON `{ filePath, scope?, mountPoint?, content, mtime? }`. Mtime-checked write (`409` on conflict; `400` for a read-only store file); document-store writes schedule re-index + embedding + stats refresh. Returns `{ success, mtime }`.
+- `POST /api/v1/documents?action=write-document` — JSON `{ filePath, scope?, mountPoint?, content, mtime? }`. Mtime-checked write (`409` on conflict; `400` for a read-only store file; `423`, with the reason in `error`, while the store is being converted, as for a create, rename or delete here); document-store writes schedule re-index + embedding + stats refresh. Returns `{ success, mtime }`.
 - `POST /api/v1/documents?action=rename-document` — JSON `{ filePath, scope?, mountPoint?, newTitle }`. Same basename semantics as the chat route (directory preserved, old extension inherited, separators rejected). `409` if the destination exists. Returns `{ document }`.
 - `POST /api/v1/documents?action=delete-document` — JSON `{ filePath, scope?, mountPoint? }`. Returns `{ success }`.
 
@@ -6205,17 +6421,66 @@ Download a temporary backup by ID. The backup is a ZIP file containing all user 
 
 Returns the backup ZIP file for download. Backup expires after 30 minutes.
 
-#### `POST /api/v1/system/restore`
+#### `POST /api/v1/system/restore?action=upload`
 
-Restore data from a backup file.
+Restore is upload-then-reference: the backup is uploaded once, then previewed and restored by its `uploadId`. This avoids the Next.js `FormData` body limit, a second upload for the restore, and buffering a large ZIP in memory.
 
-**Request**: `multipart/form-data`
-- `file` (required) - The backup ZIP file
-- `mode` (required) - `"replace"` (overwrite existing data) or `"new-account"` (import as new)
-- `preview` (optional) - Set to `"true"` for preview mode
-- `keepArchivedCharacterBundles` (optional, default `true`) - Replace mode only: spare archived-character `.qtap` bundles (`files` rows of category `ARCHIVE` and their bytes) from the pre-restore wipe. The tombstone character rows are replaced like everything else, so a spared bundle is loose — importable, not rehydratable. Pass `false` to wipe them too.
+**Request**: the backup ZIP as the raw body (`Content-Type: application/octet-stream`), not `multipart/form-data`. The body is streamed to a temporary file in the OS temp directory.
 
 **Response**: `200 OK`
+
+```json
+{ "success": true, "uploadId": "uuid", "size": 123456789 }
+```
+
+`400` when there is no body; `500` when the file could not be written (the partial file is removed). An upload not used within an hour is discarded (its temp file deleted) on the next request to this route. Uploads are held in the server process's memory, so a restart forgets them.
+
+#### `POST /api/v1/system/restore?action=preview`
+
+Preview an uploaded backup without restoring it. The upload is kept for the restore.
+
+**Request**: JSON `{ "uploadId": "uuid" }`.
+
+**Response**: `200 OK` — `{ success: true, preview }`, where `preview` has the same shape as the restore's `summary` (a `RestoreSummary`, `lib/backup/types.ts`) counted from the backup: `characters`, `chats`, `messages`, `tags`, `files`, `memories`, `profiles: { connection, image, embedding }`, `templates: { prompt, roleplay }`, `providerModels`, `projects`, `groups`, `llmLogs`, `npmPlugins` and `npmPluginNames` (plugins the backup holds; a restore never installs them), and the other per-table counts. `userInstalledThemes` is always `0` in a preview.
+
+```json
+{
+  "success": true,
+  "preview": {
+    "characters": 10,
+    "chats": 25,
+    "messages": 500,
+    "tags": 5,
+    "files": 50,
+    "memories": 100,
+    "profiles": { "connection": 3, "image": 1, "embedding": 1 },
+    "templates": { "prompt": 2, "roleplay": 1 },
+    "providerModels": 40,
+    "projects": 2,
+    "npmPlugins": 1,
+    "npmPluginNames": ["qtap-plugin-example"],
+    "warnings": []
+  }
+}
+```
+
+`400` for a missing `uploadId` or one that is unknown or expired (`"Upload not found or expired"`); `500` when the ZIP cannot be read as a backup.
+
+#### `POST /api/v1/system/restore`
+
+Restore from an uploaded backup. Any other `?action=` is a `400`, never a restore.
+
+**Request**: JSON
+
+```json
+{ "uploadId": "uuid", "mode": "replace", "keepArchivedCharacterBundles": true }
+```
+
+- `uploadId` (required) - from `?action=upload`
+- `mode` (required) - `"replace"` (overwrite existing data) or `"new-account"` (import alongside it)
+- `keepArchivedCharacterBundles` (optional, default `true`) - Replace mode only: spare archived-character `.qtap` bundles (`files` rows of category `ARCHIVE` and their bytes) from the pre-restore wipe. The tombstone character rows are replaced like everything else, so a spared bundle is loose — importable, not rehydratable. Pass `false` to wipe them too.
+
+**Response**: `200 OK` — `{ success: true, summary }`, a `RestoreSummary` of what was restored (the same fields as the preview, with `npmPlugins: 0`, and `warnings`).
 
 ```json
 {
@@ -6232,28 +6497,7 @@ Restore data from a backup file.
 }
 ```
 
-#### `POST /api/v1/system/restore?action=preview`
-
-Preview backup contents without restoring.
-
-**Request**: `multipart/form-data`
-- `file` (required) - The backup ZIP file
-
-**Response**: `200 OK`
-
-```json
-{
-  "success": true,
-  "preview": {
-    "version": "2.9.0",
-    "counts": {
-      "characters": 10,
-      "chats": 25,
-      "files": 50
-    }
-  }
-}
-```
+`400` for an invalid body or an unknown or expired `uploadId`. The upload's temp file is deleted when the restore ends, whether it succeeded or not, so a retry needs a new upload.
 
 ---
 
@@ -6336,7 +6580,7 @@ Returns the current database key state.
 
 First-run setup: generates encryption pepper, writes `.dbkey` file, and encrypts any existing plaintext databases — main, LLM logs, and mount index.
 
-The conversion replaces the database files, so the handler suspends the database through `suspendDatabase()` (`lib/database/manager.ts`) beforehand and resumes it afterwards. A `200` therefore means the app is usable, not merely that the key was written. Never close the SQLite clients directly here: doing so leaves the backend caching a shut handle and wedges every repository call until restart (bug 64).
+The conversion replaces the database files, so the handler suspends the database through `suspendDatabase()` (`lib/database/manager.ts`) beforehand and resumes it afterwards. A `200` therefore means the app is usable, not merely that the key was written. Never close the SQLite clients directly here: doing so leaves the backend caching a shut handle and wedges every repository call until restart (bug 64). If any database did not close cleanly (`suspendDatabase()` names it in `closeFailures`), the handler converts nothing — a handle still open on a file would write into the replaced copy — and leaves the conversion to the next start (Phase -0.5b); the reopen then normally fails on the still-plaintext files, so the response carries `requiresRestart: true`.
 
 **Request Body**:
 
@@ -6422,9 +6666,11 @@ Change the passphrase protecting the `.dbkey` file. Requires the app to be in `r
 
 #### `POST /api/v1/system/unlock?action=lock`
 
-Re-lock the application: suspend the database and clear the pepper from memory. Used by the auto-lock idle timer. Requires the `resolved` state and a user passphrase (there is nothing to unlock with otherwise).
+Re-lock the application: stop the background-job child, suspend the database and clear the pepper from memory. Used by the auto-lock idle timer. Requires the `resolved` state and a user passphrase (there is nothing to unlock with otherwise).
 
-Suspension goes through `suspendDatabase()`, which closes the main, LLM-logs, and mount-index handles while keeping the cached backend instance. The matching `?action=unlock` calls `resumeDatabase()` to reopen them, so the lock → unlock cycle needs no restart. Rebuilding the backend instead would work at the handle level but drop the per-table column metadata that already-initialized repositories never re-register.
+Suspension goes through `suspendDatabase()`, which closes the main, LLM-logs, and mount-index handles while keeping the cached backend instance. The instance lock (`data/quilltap.lock`) is kept, with its heartbeat, for as long as the instance is locked. The matching `?action=unlock` calls `resumeDatabase()` to reopen them, so the lock → unlock cycle needs no restart, and it does not run start-up again: the start-up phase goes back to `complete`. (An unlock of a server that started locked has no suspended database to reopen and runs the deferred start-up instead.) Rebuilding the backend instead would work at the handle level but drop the per-table column metadata that already-initialized repositories never re-register.
+
+The job child is stopped first (`suspendProcessor`): its running jobs get up to four seconds to finish, and one that does not is returned to the queue and retried after the unlock. The request does not answer until the child has exited, so it can take a few seconds. `?action=unlock` starts the processor again (`resumeProcessor`) once the databases are open.
 
 **Request Body**: `{}`
 
@@ -6481,7 +6727,7 @@ Marks migration warnings as acknowledged. Call after displaying notifications to
 
 ### System Navigation
 
-The navigation registry (`lib/navigation/registry.ts`) as the Electron shell reads it, to build a native menu bar. Unauthenticated, like startup-status: the listing is static and carries no user data. Design of record: [navigation-menus.md](features/complete/navigation-menus.md); what the shell must implement: [navigation-menus-shell-contract.md](features/complete/navigation-menus-shell-contract.md).
+The navigation registry (`lib/navigation/registry.ts`) as the Electron shell reads it, to build a native menu bar. Unauthenticated, like startup-status: the listing is static and carries no user data.
 
 #### `GET /api/v1/system/navigation`
 
@@ -6527,7 +6773,7 @@ List LLM logs with filters.
 - `limit` - Max results (default 50, max 100; with `includeMessages=true` default and max 500). A missing, non-numeric or non-positive value is the default.
 - `offset` - Rows to skip (non-negative; anything else is 0)
 
-The user-wide listings (no `messageId` / `chatId` / `characterId`: recent, `type`, `standalone`) page in SQL and report `total` as the count of every matching row. The per-entity listings load the whole set and page it in memory; `total` is that set's size.
+The recent, `type`, `standalone`, `chatId` and `characterId` listings page in SQL and report `total` as the count of every matching row. The `messageId` and `includeMessages=true` listings load the whole set and page it in memory; `total` is that set's size.
 
 **Response**: `200 OK`
 
@@ -6960,7 +7206,7 @@ Every result carries `id`, `type`, `name`, `matchedField`, `matchedValue`,
 
 ### Search & Replace
 
-Bulk search-and-replace across chat messages and memories.
+Bulk search-and-replace. `execute` and `preview` are scoped to one chat or one character and cover messages and memories. The `global-*` actions cover every class of record in the instance.
 
 #### `POST /api/v1/search-replace?action=execute`
 
@@ -6996,7 +7242,131 @@ Preview counts for a search/replace operation without executing.
 
 Returns preview counts of matches found.
 
-**Note**: A POST with no action parameter returns `400 Bad Request` with message "Action parameter required: execute or preview".
+**Note**: A POST with no action parameter returns `400 Bad Request` with message "Action parameter required: execute, preview, global-execute, global-preview or global-stop".
+
+`execute` answers `409` while a global replace is running: the two never overlap (`lib/search-replace/run-lock.ts`, #441).
+
+Both scoped actions match exactly and case-sensitively. They rewrite `message` rows spoken as USER or ASSISTANT (a staff row's `opaqueContent` with its `content`), never a TOOL row, and queue a conversation render for each chat they change.
+
+#### `POST /api/v1/search-replace?action=global-preview`
+
+Count what a replace across the whole instance would change, class by class. Writes nothing. This is the Library's Search & Replace tab (`/search-replace`).
+
+**Request Body** (strict: an unknown field is a `400`):
+
+```json
+{
+  "searchText": "Old Town",
+  "replaceText": "New Town",
+  "caseSensitive": true,
+  "wholeWord": true,
+  "targets": ["messages", "memories", "documents"]
+}
+```
+
+- `searchText`: 1 to 1000 characters, with at least one that is not whitespace. Matched literally.
+- `replaceText`: up to 1000 characters, written literally; empty deletes the term. Must differ from `searchText`.
+- `wholeWord`: no letter, digit or underscore directly before a term that starts with one, or after a term that ends with one.
+- `targets`: at least one class id from `REPLACE_TARGETS` (`lib/search-replace/targets.ts`): `messages`, `staff-messages`, `chat-titles`, `summaries`, `memories`, `characters`, `groups`, `projects`, `documents`, `scenarios`, `mail`, `atlas`, `wardrobe`, `inventory`, `disguises`.
+
+**Response**: `200 OK`
+
+```json
+{
+  "targets": [
+    {
+      "id": "messages",
+      "records": 12,
+      "occurrences": 31,
+      "samples": [
+        { "location": "Chat: The Long Night", "excerpt": { "before": "We met in ", "match": "Old Town", "after": " at dusk." } }
+      ],
+      "notes": []
+    }
+  ],
+  "totalRecords": 12,
+  "totalOccurrences": 31
+}
+```
+
+One entry per requested class, in catalogue order, with up to 8 samples each (`field` names the part of the record where there is more than one). A class that could not be searched answers with zeros and a note. `notes` also reports files and stores that were skipped.
+
+#### `POST /api/v1/search-replace?action=global-execute`
+
+Rewrite the term in the requested classes. Same body as `global-preview`, plus an optional `progressId` (a UUID the caller makes up) to publish progress under. The request blocks until the replace is done; the run goes on if the client goes away, and `global-status` reports it and its result. It cannot be undone, and there is no transaction across classes: a record that fails is reported and the rest continue. `global-stop` ends it before its next record.
+
+Each class is written through its own door, which is what keeps embeddings in step: a memory is embedded again before it is written, a document's write re-chunks it and queues its embedding, and a chat whose messages changed has a conversation render queued.
+
+**Response**: `200 OK`
+
+```json
+{
+  "targets": [
+    {
+      "id": "memories",
+      "recordsChanged": 40,
+      "occurrences": 52,
+      "reembedded": 38,
+      "reembedQueued": 0,
+      "errors": ["Memory of Ada was left unchanged: its new text could not be embedded (…)"],
+      "errorCount": 1,
+      "notes": []
+    }
+  ],
+  "totalRecordsChanged": 40,
+  "totalOccurrences": 52,
+  "totalErrors": 1,
+  "durationMs": 18234,
+  "stopped": false
+}
+```
+
+`reembedQueued` counts conversations for the two message classes and records rewritten for the others. `errors` holds the first 20 failures; `errorCount` is the total. `stopped` is true when `global-stop` ended the run early; a class it never reached answers zero with a "Not started" note, and the class it stopped in carries a "Stopped part-way" note.
+
+**Errors**: `400` for an invalid body; `409` when a global replace is already running (one at a time per instance) or a scoped `execute` or a character's Rename / Replace (`POST /api/v1/characters/[id]?action=rename`) is in progress. Nothing is written for a refused run.
+
+#### `GET /api/v1/search-replace?action=global-status`
+
+What global replace is running, and how the last one ended (#441). The page reads it on load to re-attach to a run it did not start: it follows `running.progressId` on `global-progress` (which replays the backlog) and reads `last` once `running` is null.
+
+```json
+{
+  "running": {
+    "progressId": "00000000-0000-4000-8000-00000000feed",
+    "startedAt": "2026-12-05T20:00:00.000Z",
+    "searchText": "Bob",
+    "replaceText": "Robert",
+    "caseSensitive": true,
+    "wholeWord": true,
+    "targets": ["messages", "memories"],
+    "stopRequested": false
+  },
+  "last": {
+    "progressId": "…",
+    "finishedAt": "…",
+    "outcome": "completed",
+    "result": { "…": "as global-execute" },
+    "error": null
+  },
+  "scopedRuns": 0
+}
+```
+
+`last.outcome` is `completed`, `stopped` or `failed` (then `result` is null and `error` says why). Only the most recent run is kept, in memory; a restart forgets it.
+
+#### `POST /api/v1/search-replace?action=global-stop`
+
+Ask the running global replace to stop before its next record. Records already rewritten stay rewritten. Answers `{ "stopRequested": true }`, or `409` when nothing is running.
+
+#### `GET /api/v1/search-replace?action=global-progress&id=<progressId>`
+
+Server-sent events for a running replace, on the operation-progress bus. The backlog is replayed to a reader that attaches late. Each `data:` frame is one of:
+
+- `{ "kind": "target", "targetId": "messages", "label": "Messages & Staff announcements", "index": 1, "total": 4, "ts": … }` when a step begins. A step may serve several classes.
+- `{ "kind": "progress", "targetId": "messages", "done": 12, "total": 40, "ts": … }` at most every 200 ms, and always for the last record.
+- `{ "kind": "done", "ts": … }` or `{ "kind": "error", "message": "…", "ts": … }`, after which the stream closes.
+
+`400` when `id` is missing or not a UUID.
 
 ---
 
@@ -7353,16 +7723,16 @@ The full list lives in `lib/tools/*-tool.ts`. Highlights:
 | `web_search` | Web search via the configured search provider plugin | Requires web search enabled in connection profile |
 | `help_search` / `help_navigate` / `help_settings` | Search and navigate the in-app help system | Always available |
 | `project_info` | Project file access (trimmed action set in v4.3) | Chat must be in a project |
-| `doc_read_file` / `doc_write_file` / `doc_str_replace` / `doc_grep` / `doc_list_files` / `doc_open_document` / `doc_close_document` / `doc_focus` / `doc_create_folder` / `doc_delete_folder` / `doc_delete_file` / `doc_move_file` / `doc_move_folder` / `doc_copy_file` / `doc_insert_text` / `doc_read_heading` / `doc_update_heading` / `doc_read_frontmatter` / `doc_update_frontmatter` / `doc_read_blob` / `doc_write_blob` / `doc_list_blobs` / `doc_delete_blob` | Document-store (Scriptorium) read/write tools — replaces the old `file_management` tool | Document store available; some require Document Mode |
+| `doc_read_file` / `doc_write_file` / `doc_str_replace` / `doc_grep` / `doc_list_files` / `doc_open_document` / `doc_focus` / `doc_create_folder` / `doc_delete_folder` / `doc_delete_file` / `doc_move_file` / `doc_move_folder` / `doc_copy_file` / `doc_insert_text` / `doc_read_heading` / `doc_update_heading` / `doc_read_frontmatter` / `doc_update_frontmatter` / `doc_read_blob` / `doc_write_blob` / `doc_list_blobs` / `doc_delete_blob` | Document-store (Scriptorium) read/write tools — replaces the old `file_management` tool | Document store available; some require Document Mode |
 | `self_inventory` | Character introspection (loaded memories, wardrobe, vault access) | Always available |
 | `state` | Persistent chat state (Pascal: inventory, stats, counters) | Always available |
 | `rng` | Dice / coin / random rolls (Pascal) | Always available |
 | `whisper` | Send a private message to a specific character | Multi-character chats |
 | `read_conversation` | Read prior conversation history with filters | Always available |
-| `upsert_annotation` / `delete_annotation` | Manage conversation annotations | Always available |
+| `upsert_annotation` | Add or revise the character's own conversation annotation (`delete_annotation` was removed in 4.16) | Always available |
 | `wardrobe_list` / `wardrobe_read` / `wardrobe_wear` / `wardrobe_take_off` | Browse/inspect/wear/remove wardrobe items (own + project + Quilltap General) | `canDressThemselves` |
 | `wardrobe_create` / `wardrobe_update` / `wardrobe_archive` | Author/edit/retire wardrobe items (own items only for edit/archive) | `canCreateOutfits` |
-| `inventory_list` / `inventory_read` / `inventory_equip` / `inventory_unequip` / `inventory_pick_up` / `inventory_create` / `inventory_update` / `inventory_archive` / `inventory_give` | The objects a character carries (category `inventory`): list with states, read one, equip / unequip, pick up an instance of a reachable archetype, make / amend / archive their own, give one of their own to another participant | `canManageInventory` (null = on); never on the Brahma Console or the Scenario Builder |
+| `inventory_list` / `inventory_read` / `inventory_equip` / `inventory_unequip` / `inventory_create` / `inventory_update` / `inventory_archive` / `inventory_give` | The objects a character carries (category `inventory`): list with states, read one, equip / unequip (equipping a ref that names only an archetype makes an instance of the character's own; `inventory_pick_up` was folded into `inventory_equip` in 4.16), make / amend / archive their own, give one of their own to another participant | `canManageInventory` (null = on); never on the Brahma Console or the Scenario Builder |
 | `log_create_entry` / `log_grep` / `log_read` | The Log (category `log`, group "The Log"): write a line stamped with the current chat and character; JavaScript-regex search over every entry; read by chat, character (name or id) and ISO-8601 date range. grep/read answer `{ entries: [{ id, message, conversationId, characterId, characterName, createdAt }], count, limit }` over the whole instance. Store: `log_entries` in the LLM logs database | On by default in the Salon; per-chat/project tool settings can switch each off; never on the Brahma Console |
 | `read_memory` / `edit_memory` | The calling character's own memories (category `memory`, group "The Commonplace Book"): read one by id as `{ memory, context }`; edit takes the whole `memory` object back and writes the changed fields through `updateMemory`. Keystones refused | `canEditMemories` (default off) |
 | `submit_final_response` | Agent-mode wrap-up | Agent mode only |
@@ -7574,7 +7944,9 @@ Update project properties.
 Every field is optional. Also accepted (all nullable): `characterRoster` (array of ids), `defaultAgentModeEnabled`,
 `defaultAvatarGenerationEnabled`, `defaultImageProfileId`, `defaultRoleplayTemplateId`,
 `defaultAlertCharactersOfLanternImages`, `answerConfirmationOverride` (`"ON"` / `"OFF"`),
-`brahmaConnectionProfileId` (the engine for `@Brahma` in this project's chats), and `backgroundDisplayMode`
+`brahmaConnectionProfileId` (the engine for `@Brahma` in this project's chats), `webSearchProviderName` (the
+`search_web` provider for this project's chats, a search plugin's `providerName`; a name no installed search
+plugin has is a `400`), and `backgroundDisplayMode`
 (`"latest_chat"` / `"theme"`, not nullable). Schema: `app/api/v1/projects/[id]/schemas.ts`.
 
 Returns the same enriched project as `GET` (roster entries are objects, not ids).
@@ -8090,7 +8462,7 @@ Returns deployment information. This endpoint is unauthenticated as it is needed
 
 #### `GET /api/v1/system/home`
 
-Returns the home dashboard payload for the workspace home tab, built by the shared `home-data` service (`lib/services/home-data.service.ts`). See `docs/developer/features/complete/tabbed-workspace.md`.
+Returns the home dashboard payload for the workspace home tab, built by the shared `home-data` service (`lib/services/home-data.service.ts`).
 
 ```jsonc
 {
@@ -8127,7 +8499,7 @@ There is no "continue last" chat id: the resume card is the newest chat quick-hi
 
 ### System Dynamic Backgrounds
 
-The collage painted behind the home, project and character pages when `chatSettings.dynamicBackgrounds.enabled` is on. Everything about pools, eligibility, layout and composition is `lib/dynamic-backgrounds/`; the route parses and serves. The query is a strict schema: `scope` is `home` | `project` | `character`; `id` (UUID) is required for `project` / `character` and refused for `home`; `orientation` is `landscape` (default, 1920×1080) or `portrait` (1080×1920). Any other parameter — including any attempt to pass the uncensored rule — is a `400`, as is an unknown `?action=`. See `docs/developer/features/complete/dynamic-backgrounds.md`.
+The collage painted behind the home, project and character pages when `chatSettings.dynamicBackgrounds.enabled` is on. Everything about pools, eligibility, layout and composition is `lib/dynamic-backgrounds/`; the route parses and serves. The query is a strict schema: `scope` is `home` | `project` | `character`; `id` (UUID) is required for `project` / `character` and refused for `home`; `orientation` is `landscape` (default, 1920×1080) or `portrait` (1080×1920). Any other parameter — including any attempt to pass the uncensored rule — is a `400`, as is an unknown `?action=`.
 
 #### `GET /api/v1/system/dynamic-backgrounds?scope=…&id=…&orientation=…`
 
@@ -8376,7 +8748,11 @@ Download a file by storage key. The key is the path segments of the file's stora
 - `Content-Type` - File MIME type
 - `Content-Length` - File size
 - `Content-Disposition` - `inline` with filename by default, `attachment` under `?download=1` (supports RFC 5987 for Unicode filenames)
-- `Cache-Control` - `public, max-age=31536000, immutable`
+- `Cache-Control` - `private, no-cache`
+- `ETag` - the row's `sha256` and `size` (absent when the row has no `sha256`)
+
+A matching `If-None-Match` is answered `304 Not Modified` with no body, as for
+[`GET /api/v1/files/[id]`](#get-apiv1filesid).
 
 **Error Responses**:
 - `404 Not Found` - File not found in database or storage key not provided

@@ -133,13 +133,6 @@ export function hasModerationProvider(name: string): boolean {
 }
 
 /**
- * Get the default (first registered) moderation provider
- */
-export function getDefaultModerationProvider(): ModerationProviderPlugin | null {
-  return moderationProviderRegistry.getDefaultProvider();
-}
-
-/**
  * Check if any moderation provider is configured and available
  */
 export function isModerationConfigured(): boolean {

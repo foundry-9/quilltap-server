@@ -1,13 +1,22 @@
 /**
- * Unit tests for the surface-level public-identity card used to tell one
- * character who is addressing them (e.g. Carina answerer attribution).
+ * Unit tests for the surface-level identity card used to tell one character
+ * who is addressing them (e.g. Carina answerer attribution), drawn from the
+ * character as the viewer meets them (the outward door).
  */
 
 import {
-  buildPublicIdentityCard,
+  buildOutwardIdentityCard,
   NO_PUBLIC_IDENTITY_FALLBACK,
 } from '@/lib/chat/context/system-prompt-builder';
-import type { Character } from '@/lib/schemas/types';
+import { buildOutwardCast, outwardOf, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
+import { buildDisguiseLedger } from '@/lib/disguises/ledger';
+import type { Character, ChatParticipantBase } from '@/lib/schemas/types';
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
+
+/** The card as the room meets an undisguised character. */
+function buildPublicIdentityCard(character: Character, userName?: string | null): string {
+  return buildOutwardIdentityCard(outwardOf(character, ROOM_VIEWER), userName);
+}
 
 function makeCharacter(overrides: Partial<Character>): Character {
   return {
@@ -18,7 +27,7 @@ function makeCharacter(overrides: Partial<Character>): Character {
   } as unknown as Character;
 }
 
-describe('buildPublicIdentityCard', () => {
+describe('buildOutwardIdentityCard', () => {
   it('surfaces name, title, pronouns, aliases, and the identity field', () => {
     const card = buildPublicIdentityCard(
       makeCharacter({
@@ -90,5 +99,37 @@ describe('buildPublicIdentityCard', () => {
     );
 
     expect(card).toContain('I am Charlie, and I serve Friday.');
+  });
+});
+
+describe('the title on the outward face', () => {
+  const wearer = makeCharacter({ id: 'char-w', name: 'Mara', title: 'the harbourmaster', identity: 'Keeps the ledgers.' });
+  const participants = [
+    { id: 'seat-w', type: 'CHARACTER', characterId: 'char-w', controlledBy: 'llm', status: 'active', displayOrder: 0 },
+    { id: 'seat-k', type: 'CHARACTER', characterId: 'char-k', controlledBy: 'llm', status: 'active', displayOrder: 1 },
+  ] as unknown as ChatParticipantBase[];
+  const on = {
+    id: 'row-0', chatId: 'chat-1', participantId: 'seat-w', characterId: 'char-w', entryIndex: 0,
+    effectiveAt: '2026-12-02T10:00:00.000Z', kind: 'on', disguiseId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    disguiseName: 'Captain Ashby Vane',
+    snapshot: {
+      disguiseId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', name: 'Captain Ashby Vane', aliases: [], pronouns: null, age: null,
+      identity: 'A sea captain.', description: null, physicalDescription: null, physicalPrompts: {}, humanoid: true,
+      wearerNotes: null, outfit: [], portraitImageId: null, source: null, takenAt: '2026-12-02T10:00:00.000Z',
+    },
+    announcement: 'swap', knownTo: ['seat-k'], outfitEntryBefore: null, sourceMountPointId: null, sourcePath: null,
+    hostMessageId: null, source: 'operator', createdAt: '2026-12-02T10:00:00.000Z',
+  } as unknown as ChatDisguiseTimelineRow;
+  const cast = (viewer: Parameters<typeof buildOutwardCast>[1]) =>
+    buildOutwardCast({ id: 'chat-1', participants }, viewer, new Map([[wearer.id, wearer]]), { ledger: buildDisguiseLedger([on]) });
+
+  it('shows no title to a viewer who cannot place the disguise', () => {
+    const card = buildOutwardIdentityCard(cast(ROOM_VIEWER).seat('seat-w')!.outward);
+    expect(card).toContain('**Captain Ashby Vane**');
+    expect(card).not.toContain('Title:');
+  });
+
+  it('shows the wearer\'s title to a seat in on it', () => {
+    expect(buildOutwardIdentityCard(cast(seatViewer('seat-k')).seat('seat-w')!.outward)).toContain('Title: the harbourmaster');
   });
 });

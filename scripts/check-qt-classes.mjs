@@ -81,6 +81,7 @@ const SELECTOR = /\.((?:[a-z][a-z0-9-]*(?:\\\/[a-z0-9-]+)?\\:)*qt-[a-z0-9-]+(?:\
  */
 const MARKERS = {
   'qt-atlas-tab': 'tab anchor in the item control dialog; the look is qt-tab',
+  'qt-disguises-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-inventory-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-wardrobe-tab': 'tab anchor in the item control dialog; the look is qt-tab',
   'qt-chat-concepts-group': 'grouping wrapper; its label and list carry the look',
@@ -98,7 +99,6 @@ const MARKERS = {
   'qt-confirmation-badge-label': 'text anchor inside the styled confirmation badge',
   'qt-courier-bubble-attachments': 'wrapper; its label and list carry the look',
   'qt-courier-bubble-paste': 'wrapper; its label and textarea carry the look',
-  'qt-participant-status-select': 'anchor on a qt-select',
   'qt-speaking-as-avatar': 'anchor on the composer avatar, laid out by utilities',
   'qt-doc-pane-inner': 'inner wrapper of a styled pane, laid out by utilities',
   'qt-doc-vertical-pane-top': 'position marker on a styled qt-doc-vertical-pane',

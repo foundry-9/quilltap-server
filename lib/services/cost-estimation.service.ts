@@ -70,7 +70,8 @@ interface ResolvedPricing {
 
 /**
  * Find a model's pricing: OpenRouter's own for an OpenRouter model, then the
- * provider plugin's table, then the provider's fetched price list, then
+ * provider plugin's table, then the provider's fetched price list (the
+ * plugin's live model catalog when it states prices, as NanoGPT's does), then
  * OpenRouter's public data as an estimate. Null when nothing prices it.
  */
 async function resolvePricing(

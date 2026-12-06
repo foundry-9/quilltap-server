@@ -40,7 +40,8 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { buildIdentityStack, buildPublicIdentityCard } from '@/lib/chat/context/system-prompt-builder';
+import { buildIdentityStack, buildOutwardIdentityCard } from '@/lib/chat/context/system-prompt-builder';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions';
 import { processTemplate } from '@/lib/templates/processor';
 import {
@@ -176,7 +177,7 @@ async function loadPriorCarinaExchanges(
 /**
  * Build a surface-level identity card for the asker so the answerer knows who is
  * addressing them — name, title, pronouns, aliases, and the public `identity`
- * view (never personality; see {@link buildPublicIdentityCard}). All three Carina
+ * view (never personality; see {@link buildOutwardIdentityCard}). All three Carina
  * entry points hand us the asker's participant id — the user's persona for
  * `@Name?` markup, the calling character for `ask_carina` / character markup —
  * and every one resolves to a CHARACTER participant here.
@@ -198,11 +199,21 @@ async function loadAskerIdentity(
   try {
     const asker = await repos.characters.findById(participant.characterId);
     if (!asker) return null;
+    // The asker as the room sees them (the outward door).
+    const cast = await loadOutwardCast({ id: chatId, participants }, ROOM_VIEWER, { characters: [asker], charactersOnly: true });
+    const seat = cast.seat(askerParticipantId);
+    if (!seat) return null;
+    const outward = seat.outward;
+    logger.debug('[Carina] Asker card from the room cast', {
+      context: 'carina',
+      chatId,
+      askerParticipantId,
+      known: outward.knownCharacterId !== null,
+    });
     // When the asker IS the user-controlled persona, `{{user}}` in their own
     // identity text means themselves; otherwise leave it to the generic default.
-    const userName = participant.controlledBy === 'user' ? asker.name : null;
-    const card = buildPublicIdentityCard(asker, userName);
-    return card;
+    const userName = participant.controlledBy === 'user' ? outward.name : null;
+    return buildOutwardIdentityCard(outward, userName);
   } catch (error) {
     logger.warn('[Carina] Failed to resolve asker identity; answering without attribution', {
       context: 'carina',

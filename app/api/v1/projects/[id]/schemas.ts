@@ -21,6 +21,7 @@ export const updateProjectSchema = z.object({
   defaultAlertCharactersOfLanternImages: z.boolean().nullable().optional(),
   answerConfirmationOverride: z.enum(['ON', 'OFF']).nullable().optional(),
   brahmaConnectionProfileId: z.string().uuid().nullable().optional(),
+  webSearchProviderName: z.string().trim().min(1).max(100).nullable().optional(),
   backgroundDisplayMode: z.enum(['latest_chat', 'theme']).optional(),
 });
 

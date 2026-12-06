@@ -2,53 +2,212 @@
  * Single-File Re-indexing
  *
  * Re-indexes a single file within a document store after an edit.
- * Reuses the conversion and chunking logic from the mount index scanner
- * but operates on a single file rather than scanning the entire mount point.
+ * Operates on a single file rather than scanning the entire mount point.
  *
  * Only applies to document_store scope files — project and general files
  * are not tracked in the mount index.
  *
+ * Which files a store indexes is the scanner's one gate (`indexedFileType`),
+ * so a file this re-chunks is a file the next scan keeps (#400). A file in a
+ * folder-backed store is indexed by the scanner's own pass
+ * (`processMountFile`); this module adds only the database-backed store's
+ * read of its bytes from the index, and the theme-draft rule.
+ *
  * @module doc-edit/reindex-file
  */
 
-import path from 'path';
-import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { computeSha256 } from '@/lib/file-storage/scanner';
 import { getRepositories } from '@/lib/repositories/factory';
-import { convertToPlainText } from '@/lib/mount-index/converters';
 import { chunkDocument } from '@/lib/mount-index/chunker';
-import { policyFromContent, DEFAULT_DOCUMENT_POLICY } from '@/lib/doc-edit/document-policy';
+import { indexedFileType, processMountFile } from '@/lib/mount-index/scanner';
+import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
+import { policyFor } from '@/lib/doc-edit/document-policy';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { isThemeDraftStorePath } from '@/lib/themes/drafts/location';
+import type { SupportedFileType } from '@/lib/mount-index/converters';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 const logger = createServiceLogger('DocEdit:ReindexFile');
 
 /**
- * Detect file type from extension (matches scanner.ts logic).
+ * A file that no longer has any text keeps no chunks. Without this, emptying
+ * a document (or losing a blob's extracted text) left the chunks of its last
+ * revision in the index, where search and every character's context went on
+ * reading them.
  */
-function detectFileType(filePath: string): 'pdf' | 'docx' | 'markdown' | 'txt' | 'json' | 'jsonl' | null {
-  const ext = path.extname(filePath).toLowerCase();
-  switch (ext) {
-    case '.pdf': return 'pdf';
-    case '.docx': return 'docx';
-    case '.md': case '.markdown': return 'markdown';
-    case '.txt': return 'txt';
-    case '.json': return 'json';
-    case '.jsonl': case '.ndjson': return 'jsonl';
-    default: return null;
-  }
+async function retireChunksOfTextlessFile(mountPointId: string, relativePath: string): Promise<void> {
+  const repos = getRepositories();
+  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  if (!link) return;
+  await repos.docMountChunks.replaceForLink(link.id, mountPointId, []);
+  logger.debug('Retired the chunks of a file that now has no text', {
+    mountPointId,
+    relativePath,
+    hadChunks: link.chunkCount,
+  });
 }
 
 /**
- * Re-index a single file after it has been edited.
+ * A theme draft's files (`Themes/` in Quilltap General) are a theme's JSON
+ * and CSS, not knowledge: they are never chunked, so nothing of them reaches
+ * search or a character's context. Any chunks a link gathered before (a file
+ * moved into the folder) are dropped.
+ */
+async function dropThemeDraftChunks(mountPointId: string, relativePath: string): Promise<void> {
+  const repos = getRepositories();
+  const draftLink = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  if (draftLink && draftLink.chunkCount > 0) {
+    await repos.docMountChunks.replaceForLink(draftLink.id, mountPointId, []);
+  }
+  logger.debug('Not chunking a theme draft file', { mountPointId, relativePath, droppedChunks: draftLink?.chunkCount ?? 0 });
+}
+
+/**
+ * What became of one file of a database-backed store when it was re-indexed
+ * ({@link reindexDatabaseStoreFile}).
+ */
+export type DatabaseReindexOutcome =
+  /** Chunked afresh from the text the index holds. */
+  | { status: 'rechunked'; chunks: number }
+  /** No text to chunk: any chunks it had are retired. */
+  | { status: 'textless' }
+  /** No link row at the path: nothing to index against. */
+  | { status: 'no-link' }
+  /** A theme draft's file: never chunked. */
+  | { status: 'theme-draft' }
+  /** Not a type the store indexes (`indexedFileType`). */
+  | { status: 'unsupported' };
+
+/**
+ * Re-chunk one document of a database-backed store from the bytes the index
+ * holds for it. Runs behind the file's indexing lock.
  *
- * This function:
- * 1. Reads the file from disk
- * 2. Computes its new SHA256 hash
- * 3. Converts to plain text
- * 4. Chunks the text
- * 5. Updates the file record and chunks in the mount index DB
- * 6. Embedding jobs are NOT enqueued here (same pattern as scanner)
+ * Two possible text sources:
+ *   1. doc_mount_documents.content — native text formats (.md/.txt/.json/...)
+ *   2. doc_mount_blobs.extractedText — derived plain text for pdf/docx
+ */
+async function reindexDatabaseDocument(
+  mountPointId: string,
+  relativePath: string,
+  fileType: SupportedFileType,
+): Promise<DatabaseReindexOutcome> {
+  const repos = getRepositories();
+
+  let plainText: string;
+  let lastModifiedIso: string;
+  const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, relativePath);
+  if (doc) {
+    plainText = doc.content;
+    lastModifiedIso = doc.lastModified;
+  } else {
+    const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
+    if (!blob || !blob.extractedText || blob.extractedText.trim().length === 0) {
+      await retireChunksOfTextlessFile(mountPointId, relativePath);
+      return { status: 'textless' };
+    }
+    plainText = blob.extractedText;
+    lastModifiedIso = blob.updatedAt;
+  }
+
+  // The file row + link of a database-backed store are written by the content
+  // writer (linkDocumentContent / linkBlobContent) before reindex ever runs.
+  // They must NOT go through linkFilesystemFile: that helper resolves a file
+  // row by (sha256, source = 'database') and, finding none — which is the case
+  // whenever the content was copied in from a filesystem mount, whose only
+  // file row carries source = 'filesystem' — forks a brand-new, content-less
+  // file row and repoints the link to it. That severs the document from its
+  // doc_mount_documents content row, leaving the file listed but unopenable.
+  // So the chunks are rebuilt on the existing link in place and the file row
+  // / content row are left untouched.
+  const existingLink = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  if (!existingLink) {
+    // The content writer always creates the link first; with no link there
+    // is nothing to reindex against, and fabricating a file row here would
+    // create exactly the content-less orphan this branch exists to avoid.
+    logger.warn('Skipping reindex: database-backed file has no link row', {
+      mountPointId,
+      relativePath,
+    });
+    return { status: 'no-link' };
+  }
+
+  const chunks = chunkDocument(plainText);
+
+  // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
+  // the markdown frontmatter — `plainText` IS the raw markdown here
+  // (doc.content still carries the frontmatter block).
+  const policy = policyFor(relativePath, fileType, plainText);
+
+  // The chunks and the link's count change together, in one transaction.
+  await repos.docMountChunks.replaceForLink(existingLink.id, mountPointId, chunks);
+  await repos.docMountFileLinks.update(existingLink.id, {
+    conversionStatus: 'converted',
+    plainTextLength: plainText.length,
+    chunkCount: chunks.length,
+    lastModified: lastModifiedIso,
+  });
+  // Only markdown carries policy frontmatter; non-markdown links keep their
+  // permissive defaults, so don't disturb them here — unless the path closes
+  // them (`Disguises/`).
+  if (fileType === 'markdown' || isUnderDisguisesFolder(relativePath)) {
+    await repos.docMountFileLinks.updatePolicyFlags(existingLink.id, {
+      allowEmbed: policy.embed,
+      allowCharacterRead: policy.characterRead,
+      allowCharacterWrite: policy.characterWrite,
+    });
+  }
+
+  logger.debug('Re-chunked a database-backed document', {
+    mountPointId,
+    relativePath,
+    fileType,
+    chunks: chunks.length,
+  });
+  return { status: 'rechunked', chunks: chunks.length };
+}
+
+/**
+ * Re-index one file of a database-backed store: the file-type gate, the
+ * theme-draft rule, then the re-chunk from the text the index holds, with the
+ * link's policy flags (`policyFor`), behind the file's indexing lock.
+ *
+ * This is the one way a database store's file is indexed. `reindexSingleFile`
+ * comes here after a write and swallows a failure; the operator reindex
+ * (`lib/mount-index/reindex.ts`) comes here too and counts one, so this
+ * throws what the repositories throw.
+ */
+export async function reindexDatabaseStoreFile(
+  mountPoint: Pick<DocMountPoint, 'id' | 'mountType' | 'includePatterns' | 'excludePatterns'>,
+  relativePath: string,
+): Promise<DatabaseReindexOutcome> {
+  const mountPointId = mountPoint.id;
+  const fileType = indexedFileType(mountPoint, relativePath);
+  if (!fileType) {
+    logger.debug('Not re-indexing a file this store does not index', {
+      mountPointId,
+      relativePath,
+      mountType: mountPoint.mountType,
+    });
+    return { status: 'unsupported' };
+  }
+
+  if (await isThemeDraftStorePath(mountPointId, relativePath)) {
+    await withIndexPathLock(mountPointId, relativePath, () => dropThemeDraftChunks(mountPointId, relativePath));
+    return { status: 'theme-draft' };
+  }
+
+  return withIndexPathLock(mountPointId, relativePath, () =>
+    reindexDatabaseDocument(mountPointId, relativePath, fileType),
+  );
+}
+
+/**
+ * Re-index a single file after it has been edited: convert it to text, chunk
+ * it, and replace the link's chunks. Embedding jobs are NOT enqueued here
+ * (same pattern as the scanner); the caller enqueues them if needed.
+ *
+ * Best-effort: the edit has already succeeded, so a failure is logged and
+ * swallowed.
  *
  * @param mountPointId - The mount point this file belongs to
  * @param relativePath - Path relative to mount point basePath (or virtual path for database-backed stores)
@@ -61,181 +220,45 @@ export async function reindexSingleFile(
 ): Promise<void> {
   const repos = getRepositories();
 
-  const fileType = detectFileType(relativePath);
-  if (!fileType) {
-    return;
-  }
-
   try {
-    // A theme draft's files (`Themes/` in Quilltap General) are a theme's
-    // JSON and CSS, not knowledge: they are never chunked, so nothing of
-    // them reaches search or a character's context. Any chunks a link
-    // gathered before (a file moved into the folder) are dropped.
-    if (await isThemeDraftStorePath(mountPointId, relativePath)) {
-      const draftLink = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
-      if (draftLink && draftLink.chunkCount > 0) {
-        await repos.docMountChunks.deleteByLinkId(draftLink.id);
-        await repos.docMountFileLinks.update(draftLink.id, { chunkCount: 0 });
-      }
-      logger.debug('Not chunking a theme draft file', { mountPointId, relativePath, droppedChunks: draftLink?.chunkCount ?? 0 });
+    const mountPoint = await repos.docMountPoints.findById(mountPointId);
+    if (!mountPoint) {
+      logger.debug('Not re-indexing a file in a store that is not there', { mountPointId, relativePath });
       return;
     }
 
-    // Database-backed store: bytes come from doc_mount_documents, not the
-    // filesystem. Skip fs.stat / convertToPlainText and chunk directly.
-    const mountPoint = await repos.docMountPoints.findById(mountPointId);
-    const isDatabaseBacked = mountPoint?.mountType === 'database';
-
-    let plainText: string;
-    let sha256: string;
-    let fileSizeBytes: number;
-    let lastModifiedIso: string;
-
-    if (isDatabaseBacked) {
-      // Two possible text sources for database-backed stores:
-      //   1. doc_mount_documents.content — native text formats (.md/.txt/.json/...)
-      //   2. doc_mount_blobs.extractedText — derived plain text for pdf/docx
-      // sha + size reflect the source-of-truth bytes (the blob for blob-backed
-      // files, the text content for native text) so file-mirror drift detection
-      // stays meaningful.
-      const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, relativePath);
-      if (doc) {
-        plainText = doc.content;
-        sha256 = doc.contentSha256;
-        fileSizeBytes = Buffer.byteLength(doc.content, 'utf-8');
-        lastModifiedIso = doc.lastModified;
-      } else {
-        const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
-        if (!blob || !blob.extractedText || blob.extractedText.trim().length === 0) {
-          return;
-        }
-        plainText = blob.extractedText;
-        sha256 = blob.sha256;
-        fileSizeBytes = blob.sizeBytes;
-        lastModifiedIso = blob.updatedAt;
-      }
-    } else {
-      const [stat, computedSha] = await Promise.all([
-        fs.stat(absolutePath),
-        computeSha256(absolutePath),
-      ]);
-      const converted = await convertToPlainText(absolutePath, fileType);
-      if (!converted || converted.trim().length === 0) {
-        return;
-      }
-      plainText = converted;
-      sha256 = computedSha;
-      fileSizeBytes = stat.size;
-      lastModifiedIso = stat.mtime.toISOString();
-    }
-
-    // Chunk the text
-    const chunks = chunkDocument(plainText);
-
-    // Per-document policy lives in the markdown frontmatter. For database
-    // stores `plainText` IS the raw markdown (doc.content still carries the
-    // frontmatter block); for filesystem stores `plainText` has already been
-    // frontmatter-stripped by convertToPlainText, so re-read the raw bytes.
-    let policy = DEFAULT_DOCUMENT_POLICY;
-    if (fileType === 'markdown') {
-      try {
-        const rawForPolicy = isDatabaseBacked
-          ? plainText
-          : await fs.readFile(absolutePath, 'utf-8');
-        policy = policyFromContent(rawForPolicy);
-      } catch {
-        policy = DEFAULT_DOCUMENT_POLICY;
-      }
-    }
-
-    // Find existing link record
-    const existingLink = await repos.docMountFileLinks.findByMountPointAndPath(
-      mountPointId,
-      relativePath
-    );
-
-    // Resolve the link the new chunks attach to.
-    //
-    // Database-backed stores keep their bytes in doc_mount_documents /
-    // doc_mount_blobs, and their file row + link are written by the content
-    // writer (linkDocumentContent / linkBlobContent) before reindex ever runs.
-    // We must NOT route them through linkFilesystemFile: that helper resolves a
-    // file row by (sha256, source = 'database') and, finding none — which is the
-    // case whenever the content was copied in from a filesystem mount, whose
-    // only file row carries source = 'filesystem' — forks a brand-new,
-    // content-less file row and repoints the link to it. That severs the
-    // document from its doc_mount_documents content row, leaving the file listed
-    // but unopenable. So for database stores we refresh chunk metadata on the
-    // existing link in place and leave the file row / content row untouched.
-    let linkId: string;
-    if (isDatabaseBacked) {
-      if (!existingLink) {
-        // The content writer always creates the link first; with no link there
-        // is nothing to reindex against, and fabricating a file row here would
-        // create exactly the content-less orphan this branch exists to avoid.
-        logger.warn('Skipping reindex: database-backed file has no link row', {
-          mountPointId,
-          relativePath,
-        });
-        return;
-      }
-      await repos.docMountChunks.deleteByLinkId(existingLink.id);
-      await repos.docMountFileLinks.update(existingLink.id, {
-        conversionStatus: 'converted',
-        plainTextLength: plainText.length,
-        chunkCount: chunks.length,
-        lastModified: lastModifiedIso,
-      });
-      // Only markdown carries policy frontmatter; non-markdown links keep their
-      // permissive defaults, so don't disturb them here.
-      if (fileType === 'markdown') {
-        await repos.docMountFileLinks.updatePolicyFlags(existingLink.id, {
-          allowEmbed: policy.embed,
-          allowCharacterRead: policy.characterRead,
-          allowCharacterWrite: policy.characterWrite,
-        });
-      }
-      linkId = existingLink.id;
-    } else {
-      if (existingLink) {
-        await repos.docMountChunks.deleteByLinkId(existingLink.id);
-      }
-      const link = await repos.docMountFileLinks.linkFilesystemFile({
+    if (mountPoint.mountType === 'database') {
+      const outcome = await reindexDatabaseStoreFile(mountPoint, relativePath);
+      logger.debug('Re-indexed a database-backed file after an edit', {
         mountPointId,
         relativePath,
-        fileName: path.basename(relativePath),
-        fileType,
-        sha256,
-        fileSizeBytes,
-        lastModified: lastModifiedIso,
-        source: 'filesystem',
-        conversionStatus: 'converted',
-        plainTextLength: plainText.length,
-        chunkCount: chunks.length,
-        allowEmbed: policy.embed,
-        allowCharacterRead: policy.characterRead,
-        allowCharacterWrite: policy.characterWrite,
+        status: outcome.status,
       });
-      linkId = link.id;
+      return;
     }
 
-    // Insert new chunks
-    if (chunks.length > 0) {
-      const chunkData = chunks.map(chunk => ({
-        linkId,
+    if (!indexedFileType(mountPoint, relativePath)) {
+      logger.debug('Not re-indexing a file this store does not index', {
         mountPointId,
-        chunkIndex: chunk.chunkIndex,
-        content: chunk.content,
-        tokenCount: chunk.tokenCount,
-        headingContext: chunk.headingContext,
-        embedding: null,
-      }));
-      await repos.docMountChunks.bulkInsert(chunkData);
+        relativePath,
+        mountType: mountPoint.mountType,
+      });
+      return;
     }
 
-    // NOTE: Embedding jobs should be enqueued by the caller if needed,
-    // following the same pattern as the scan runner.
+    if (await isThemeDraftStorePath(mountPointId, relativePath)) {
+      await withIndexPathLock(mountPointId, relativePath, () => dropThemeDraftChunks(mountPointId, relativePath));
+      return;
+    }
 
+    // The scanner's own pass, lock included: a write the watcher has
+    // already indexed reads as unchanged and is left alone.
+    const outcome = await processMountFile(mountPoint, absolutePath, relativePath);
+    logger.debug('Re-indexed a file on disk after an edit', {
+      mountPointId,
+      relativePath,
+      status: outcome.status,
+    });
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error);
     logger.warn('Failed to re-index file after edit', {

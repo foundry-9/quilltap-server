@@ -211,11 +211,18 @@ In the REPL, `.cols <table>` and `.find <text>` mirror the subcommand helpers.
 
 Everything that writes to an instance claims `<dataDir>/quilltap.lock` — the same lockfile the server itself uses — for the duration, and releases it on exit. That is `db --write` (including `db --repl --write`), `db optimize`, `maintenance run`, and `instances restore-key`. All four **refuse while the lock is held**: stop the server first. Read-only work — plain `db`, the `docs` read verbs, `memories`, `logs`, `migrations`, `maintenance status`, `db backup`, `db integrity` — never touches the lock and is safe alongside a running instance.
 
-### The five-minute heartbeat window
+### When a lock counts as held
 
-A lock counts as held until its heartbeat is **five minutes** stale, whether or not the process that set it is still alive. Freshness is the fallback for every environment, not just containers: a PID check is not reliable everywhere, and cleaning a *live* instance's lock is much the worse failure.
+The server and the CLI's writers decide the same way, case for case; one table of cases is tested against both.
 
-So for up to five minutes after stopping the server, `--write`, `optimize`, `maintenance run`, `restore-key`, and `--lock-clean` all still refuse. That is correct behaviour, not a stale lock. Wait it out; the next startup reclaims the lock regardless.
+- **The recorded PID is alive on this machine and looks like Node or Quilltap.** The lock is held, under any hostname and however old its heartbeat. On a Mac whose reported hostname has changed, that process is the running server, and a heartbeat can be old while it is asleep or busy.
+- **The lock was written on this machine, under the hostname it reports now, and its process is gone.** The lock is stale at once, and the next writer (a server starting, `--write`, `optimize`, `maintenance run`, `restore-key`) claims it.
+- **The lock was written under this hostname, and its PID is alive but is not Node or Quilltap** — typically a crash, after which the PID went to some other program. The lock is held only until its heartbeat is **five minutes** stale, then claimed like any other stale lock. `--lock-status` calls it SUSPECT until then.
+- **The lock was written under another hostname** (a Docker container, another machine sharing the folder, or a Mac whose reported hostname has changed) and its PID cannot be confirmed here. The heartbeat decides: the lock is held until its heartbeat is **five minutes** stale.
+
+The server writes the heartbeat every minute. If it cannot (permissions, a full disk, a synced or network volume refusing the rename), its log says so with a warning at the first failure and an error from the third in a row, because a heartbeat that stops lets the lock go stale under a live server.
+
+`--lock-status` and `--lock-clean` are more cautious than a writer. They treat any lock with a fresh heartbeat as active, even when its process is gone, and `--lock-clean` will not remove it until the heartbeat is five minutes stale. Cleaning a *live* instance's lock is much the worse failure.
 
 ```bash
 quilltap db --lock-status      # Who holds it, and how old the heartbeat is
@@ -232,7 +239,17 @@ Wait it out, or use --lock-override to force.
 
 When a live process really does hold the lock, it refuses with "Lock is held by a live Quilltap process" instead.
 
-**`--lock-override` exists and is almost never the right answer** — it defeats the protection the lock provides. Reach for `--lock-status` first.
+**`--lock-override` exists and is almost never the right answer** — it defeats the protection the lock provides. Reach for `--lock-status` first. It removes the lock whatever the verdict, and says which it overrode: a stale lock plainly, a held one (`active` or `suspect`) with a warning that its holder may still be writing.
+
+Claiming a stale lock is exclusive. A writer (or a server starting) first creates a short-lived claim file beside the lock, `quilltap.lock.claim`, then checks that the lock is still the stale record it saw, replaces it, and removes the claim file. If two processes go for the same stale lock at once, one gets it and the other is refused. A process that finds a claim file in place waits a moment and looks again; a claim file left behind by a crash is removed once it has sat untouched for five seconds. A server that is locked (waiting for its passphrase after an auto-lock) still holds the lock, and `--lock-status` reports it as held.
+
+`--lock-clean` and `--lock-override` remove the lock under the same claim mutex (`quilltap.lock.claim`) the server takes when it claims one, re-reading the lock inside it. If another process holds the mutex, or the lock changed since it was judged, they leave it alone and exit 1; run `--lock-status` and try again.
+
+When the server itself refuses to start over a held lock, its message names the remedies that work on that lock — wait for the heartbeat to go stale, stop the holder, or `--lock-override` — and not `--lock-clean`, which refuses every lock the server does.
+
+### A damaged lock file
+
+A crash or power loss while the lock is being created can leave `quilltap.lock` empty or half-written. The server claims such a file at start-up, with a warning in its log, once the file has sat untouched for five seconds. The CLI's writers refuse it and say it is corrupt; `quilltap db --lock-clean` removes it (also only after those five seconds, in case another process is still writing it). A lock file that exists but cannot be read at all, for example because of its permissions, is never claimed or removed: fix the permissions, or delete the file yourself once nothing is using the instance.
 
 ## Document Stores (Scriptorium)
 
@@ -292,7 +309,7 @@ The URI authority is matched name-first, then UUID, then a former name — the s
 
 ### `--base64` flag
 
-`write --base64`: reads the source bytes and sends them to the server via `PUT /api/v1/mount-points/{mountId}/files/{path}` with `{content: <base64>, encoding: "base64"}`. This is the portable path the file browser uses and handles arbitrary binary files cleanly. Server-required; the direct filesystem fallback is not available with this flag.
+`write --base64`: reads the source bytes and sends them to the server via `PUT /api/v1/mount-points/{mountId}/files/{path}` with `{content: <base64>, encoding: "base64", force}`. This is the portable path the file browser uses and handles arbitrary binary files cleanly. Like the default write, it refuses to replace an existing file (`DEST_EXISTS`, exit code 2) unless `--force` is given. A database-backed store converts bitmap images to WebP, so the file lands at a `.webp` path with the WebP's checksum; the CLI reports the stored path and does not treat the different checksum as an error, and the existing-file check applies to that stored path. Server-required; the direct filesystem fallback is not available with this flag.
 
 `read --base64`: fetches raw bytes via `GET /api/v1/mount-points/{mountId}/files/{path}?encoding=base64` and emits the decoded bytes to stdout, suitable for binary round-trips. Server-required.
 

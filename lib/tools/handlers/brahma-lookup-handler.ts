@@ -28,7 +28,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import { isCharacterAuthoredMessage } from '@/lib/chat/chat-activity'
-import { resolveSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
 import { searchMemories } from '@/lib/memory/recall/search'
 import type { RecallCandidate } from '@/lib/memory/recall/types'
 import { filterImportance } from '@/lib/memory/scoring'
@@ -521,13 +521,13 @@ export async function executeLookupMessagesTool(
 
     const kept = matching.slice(0, limit)
 
-    const namesByChat = new Map<string, Awaited<ReturnType<typeof resolveSpeakerNames>>>()
+    const namesByChat = new Map<string, Awaited<ReturnType<typeof loadSpeakerNames>>>()
     const hits = []
     for (const hit of kept) {
       const chat = chatById.get(hit.chatId)
       let names = namesByChat.get(hit.chatId)
       if (!names && chat) {
-        names = await resolveSpeakerNames(chat)
+        names = await loadSpeakerNames(chat)
         namesByChat.set(hit.chatId, names)
       }
       hits.push({
@@ -611,7 +611,7 @@ export async function executeReadMessagesTool(
       end = Math.min(lines.length, start + count)
     }
 
-    const names = await resolveSpeakerNames(chat)
+    const names = await loadSpeakerNames(chat)
     const cast = Array.from(new Set(names.values()))
 
     logger.debug('read_messages completed', {

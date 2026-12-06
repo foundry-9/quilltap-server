@@ -27,6 +27,7 @@
  * failed to populate.
  */
 
+import { loadOutwardCast, outwardOf, ROOM_VIEWER } from '@/lib/characters/outward';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -61,6 +62,42 @@ export interface ApplyChatContinuationResult {
   postedSourceTailBubble: boolean;
   /** Character IDs the Host named as left behind in the source chat. */
   leftBehindCharacterIds: string[];
+}
+
+/** Copy the travelling seats' disguise ledger rows into the new chat. Never throws. */
+async function copyDisguiseLedger(
+  repos: Repos,
+  sourceChatId: string,
+  newChatId: string,
+  participantMap: Map<string, string>,
+): Promise<void> {
+  try {
+    const rows = await repos.disguiseTimeline.findByChatId(sourceChatId);
+    const copied = rows
+      .filter((row) => participantMap.has(row.participantId))
+      .map((row) => ({
+        ...row,
+        id: randomUUID(),
+        chatId: newChatId,
+        participantId: participantMap.get(row.participantId)!,
+        knownTo: row.knownTo === 'everyone'
+          ? ('everyone' as const)
+          : row.knownTo.map((id) => participantMap.get(id)).filter((id): id is string => !!id),
+        hostMessageId: null,
+        // An index into the SOURCE chat's wardrobe history, which does not
+        // travel: here it would offer a "Change back" to an unrelated outfit.
+        outfitEntryBefore: null,
+        source: 'continuation' as const,
+      }));
+    if (copied.length === 0) return;
+    const written = await repos.disguiseTimeline.upsertRows(copied);
+    logger.debug('[ChatContinuation] Carried the travelling seats\' disguises', { newChatId, rows: copied.length, written });
+  } catch (err) {
+    logger.warn('[ChatContinuation] Could not carry disguises; the seats arrive as themselves', {
+      newChatId,
+      error: getErrorMessage(err),
+    });
+  }
 }
 
 /**
@@ -121,6 +158,8 @@ async function findLeftBehindCharacters(
   const identity = await resolveUserIdentity(repos, userId, newChat);
   const personaId = isUserPersonaInRoom(newChat, identity) ? identity.characterId : undefined;
 
+  // Whoever was left is described as the room knew them.
+  const sourceRoom = await loadOutwardCast(sourceChat, ROOM_VIEWER);
   const cards: OffSceneCharacterCard[] = [];
   for (const characterId of leftBehindIds) {
     if (characterId === personaId) {
@@ -133,16 +172,8 @@ async function findLeftBehindCharacters(
     try {
       const c = await repos.characters.findById(characterId);
       if (!c) continue;
-      cards.push({
-        id: c.id,
-        name: c.name,
-        aliases: c.aliases ?? undefined,
-        pronouns: c.pronouns ?? undefined,
-        birthday: c.birthday ?? undefined,
-        metadata: c.metadata,
-        identity: c.identity ?? undefined,
-        description: c.description ?? undefined,
-      });
+      const seen = sourceRoom.seated().find((seat) => seat.participant.characterId === c.id)?.outward;
+      cards.push({ id: c.id, outward: seen ?? outwardOf(c, ROOM_VIEWER) });
     } catch (err) {
       logger.warn('[ChatContinuation] Could not load a left-behind character; not naming them', {
         newChatId: newChat.id,
@@ -352,6 +383,11 @@ export async function applyChatContinuation(
   }
 
   const participantMap = buildParticipantIdMap(sourceChat.participants, newChat.participants);
+
+  // Travelling seats keep their disguises and what they know (D46): the
+  // ledger rows come along, participant ids remapped, and a seat left behind
+  // drops out of every `knownTo`. Replayed lines keep their names.
+  await copyDisguiseLedger(repos, sourceChatId, newChatId, participantMap);
 
   // 1. Post the Host link bubble in the new chat first, so the carryover
   //    appears beneath it.

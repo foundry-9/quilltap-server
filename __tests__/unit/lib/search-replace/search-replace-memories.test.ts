@@ -5,15 +5,22 @@
  * left unchanged and reported.
  */
 
-import { executeSearchReplace, planMemoryReplacement } from '@/lib/search-replace/search-replace-service';
+import { executeSearchReplace, getSearchReplacePreview, planMemoryReplacement } from '@/lib/search-replace/search-replace-service';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
+import { rewriteMemories } from '@/lib/search-replace/memory-rewrite';
+import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  logger.child = jest.fn(() => logger);
+  return { logger };
+});
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/memory/admission', () => ({ updateMemory: jest.fn() }));
+// The message half of the service (which also queues the archive render) is
+// not under test here.
+jest.mock('@/lib/search-replace/replace-chat-messages', () => ({ replaceInChatMessages: jest.fn() }));
 
 const mockEdit = updateMemory as jest.Mock;
 const mockRepos = getRepositories as jest.Mock;
@@ -96,5 +103,81 @@ describe('executeSearchReplace — memories (bug 233)', () => {
     expect(result.memoriesUpdated).toBe(1);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toContain('mem-1');
+  });
+});
+
+describe('executeSearchReplace — embedding provider down', () => {
+  // The wizard shares the Library tool's loop, so it stops too: without the
+  // stop, a character with thousands of matching memories waited out a
+  // provider timeout for every one of them.
+  it('stops after five embedding failures in a row and says how many were left', async () => {
+    jest.clearAllMocks();
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
+    mockRepos.mockReturnValue({ memories: { findMemoriesWithText: jest.fn(async () => many) } });
+    mockEdit.mockResolvedValue({ ok: false, reason: 'embedding-failed', message: 'provider down' });
+
+    const result = await executeSearchReplace(request, 'u1');
+
+    expect(mockEdit).toHaveBeenCalledTimes(5);
+    expect(result.memoriesUpdated).toBe(0);
+    expect(result.errors).toHaveLength(6);
+    expect(result.errors[5]).toContain('7 more memories were not attempted');
+  });
+
+  it('does not stop for failures a success interrupts', async () => {
+    jest.clearAllMocks();
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
+    mockRepos.mockReturnValue({ memories: { findMemoriesWithText: jest.fn(async () => many) } });
+    let call = 0;
+    mockEdit.mockImplementation(async () =>
+      ++call % 3 === 0 ? { ok: true, memory: {} } : { ok: false, reason: 'embedding-failed', message: 'flaky' },
+    );
+
+    const result = await executeSearchReplace(request, 'u1');
+
+    expect(mockEdit).toHaveBeenCalledTimes(12);
+    expect(result.memoriesUpdated).toBe(4);
+  });
+});
+
+describe('rewriteMemories — a stop (#441)', () => {
+  it('leaves the memories after the stop as they are', async () => {
+    jest.clearAllMocks();
+    const many = Array.from({ length: 6 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
+    mockEdit.mockResolvedValue({ ok: true, memory: {} });
+    let stop = false;
+
+    const run = await rewriteMemories(
+      many as never,
+      createTextMatcher('Laura', 'Lauren'),
+      'u1',
+      (_event, position) => { if (position === 2) stop = true; },
+      () => stop,
+    );
+
+    expect(mockEdit).toHaveBeenCalledTimes(2);
+    expect(run).toEqual({ planned: 6, attempted: 2, stoppedForEmbedding: false });
+  });
+});
+
+describe('getSearchReplacePreview — memories', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  // The row read is a case-folding LIKE; the replacement is case-sensitive.
+  // The preview must count what the replacement will change, not what the
+  // LIKE found: "laura" against "Laura" rows changes nothing.
+  it('counts only the memories the replacement will change', async () => {
+    const findMemoriesWithText = jest.fn(async () => [laura, other]);
+    mockRepos.mockReturnValue({
+      memories: { findMemoriesWithText, countMemoriesWithText: jest.fn(async () => 2) },
+    });
+
+    const lower = await getSearchReplacePreview({ ...(request as object), searchText: 'laura' } as never, 'u1');
+    expect(lower.memoryMatches).toBe(0);
+    expect(lower.affectedMemories).toBe(0);
+
+    const exact = await getSearchReplacePreview(request, 'u1');
+    expect(exact.memoryMatches).toBe(2);
+    expect(findMemoriesWithText).toHaveBeenLastCalledWith('char-1', null, 'Laura');
   });
 });

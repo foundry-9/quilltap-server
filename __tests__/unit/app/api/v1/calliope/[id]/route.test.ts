@@ -28,7 +28,10 @@ jest.mock('@/lib/console-engine/attachments', () => ({
   deleteConsoleAttachmentsForChat: jest.fn(async () => ({ deleted: 2, kept: 1 })),
 }))
 
-jest.mock('@/lib/services/calliope/persona', () => ({ CALLIOPE_ATTACHMENT_FOLDER: 'Calliope' }))
+jest.mock('@/lib/services/calliope/persona', () => ({
+  CALLIOPE_ATTACHMENT_FOLDER: 'Calliope',
+  CALLIOPE_PERSONA: { label: 'Calliope', requiresTools: true, defaultConnectionProfile: jest.fn(async () => null) },
+}))
 
 jest.mock('@/lib/calliope/proposals', () => ({
   readStoredProposal: jest.fn(),
@@ -129,6 +132,14 @@ describe('PATCH', () => {
     const res = await PATCH(jsonReq(`${base}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params())
     expect(res.status).toBe(200)
     expect(repos.chats.update).toHaveBeenCalledWith(CHAT, { consoleConnectionProfileId: PROFILE })
+  })
+
+  it('set-model refuses a profile with tool use switched off', async () => {
+    repos.connections.findById.mockResolvedValue({ id: PROFILE, userId: 'u1', allowToolUse: false } as never)
+    const res = await PATCH(jsonReq(`${base}?action=set-model`, 'PATCH', { connectionProfileId: PROFILE }), params())
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/tool use switched off/)
+    expect(repos.chats.update).not.toHaveBeenCalled()
   })
 
   it('set-model 400s on a non-UUID, an unknown profile, or another user\'s profile', async () => {

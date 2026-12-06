@@ -55,6 +55,7 @@ jest.mock('@/lib/startup/startup-state', () => ({
     getPhase: jest.fn().mockReturnValue('complete'),
     isPepperResolved: jest.fn().mockReturnValue(true),
     getPepperState: jest.fn().mockReturnValue('resolved'),
+    isLockedMode: jest.fn().mockReturnValue(false),
     setPepperState: jest.fn(),
     setStructuralProblems: jest.fn(),
     getStructuralProblems: jest.fn().mockReturnValue([]),
@@ -231,9 +232,10 @@ jest.mock('@/lib/llm/plugin-factory', () => ({
 
 // Mock provider validation - default to valid.
 // `acceptsApiKey` / `requiresApiKey` default to true, matching the real
-// module's own safe fallback for a provider the plugin registry doesn't know.
-// Without them here, any code under test that asks about key requirements gets
-// `undefined` and dies on the call rather than on an assertion.
+// module's own safe fallback for a provider the plugin registry doesn't know;
+// `getDefaultBaseUrl` answers undefined, as it does for an unknown provider.
+// Without them here, any code under test that asks about a provider's
+// requirements gets `undefined` and dies on the call rather than on an assertion.
 jest.mock('@/lib/plugins/provider-validation', () => ({
   validateProviderConfig: jest.fn().mockReturnValue({
     valid: true,
@@ -242,6 +244,7 @@ jest.mock('@/lib/plugins/provider-validation', () => ({
   acceptsApiKey: jest.fn(() => true),
   requiresApiKey: jest.fn(() => true),
   requiresBaseUrl: jest.fn(() => false),
+  getDefaultBaseUrl: jest.fn(() => undefined),
 }))
 
 // Mock LLM module (re-exports from plugin-factory)
@@ -264,7 +267,6 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
   getRepositoriesSafe: jest.fn(),
   getUserRepositories: jest.fn(),
-  resetRepositories: jest.fn(),
   clearUserRepositoryCache: jest.fn(),
 }))
 
@@ -294,50 +296,16 @@ jest.mock('@/lib/database/manager', () => ({
 // Mock file storage manager - used by cascade-delete and other modules
 jest.mock('@/lib/file-storage/manager', () => {
   return {
-    safeFilename: jest.fn().mockImplementation((filename: string) => {
-      return filename.replace(/[\/\\:*?"<>|\x00-\x1f\x7f]/g, '_').replace(/_{2,}/g, '_').replace(/^[_.]+/, '').replace(/[_.]+$/, '') || 'unnamed';
-    }),
     fileStorageManager: {
       initialize: jest.fn().mockResolvedValue(undefined),
       isInitialized: jest.fn().mockReturnValue(true),
       uploadFile: jest.fn().mockResolvedValue({ storageKey: 'mock-storage-key' }),
       downloadFile: jest.fn().mockResolvedValue(Buffer.from('mock file content')),
       deleteFile: jest.fn().mockResolvedValue(undefined),
-      getFileUrl: jest.fn().mockResolvedValue('http://localhost:3000/api/v1/files/proxy/mock-key'),
       fileExists: jest.fn().mockResolvedValue(true),
-      storageKeyExists: jest.fn().mockResolvedValue(false),
-      getBasePath: jest.fn().mockReturnValue('/tmp/quilltap-test/files'),
-      buildStorageKey: jest.fn().mockImplementation((params: { filename: string; projectId?: string | null; folderPath?: string }) => {
-        const { filename, projectId, folderPath } = params;
-        const projectPath = projectId || '_general';
-        const folder = folderPath ? folderPath.replace(/^\/+|\/+$/g, '') : '';
-        if (folder) {
-          return `${projectPath}/${folder}/${filename}`;
-        }
-        return `${projectPath}/${filename}`;
-      }),
-      buildFolderStoragePath: jest.fn().mockImplementation((params: { projectId: string | null; folderPath: string }) => {
-        const { projectId, folderPath } = params;
-        const projectPath = projectId || '_general';
-        const folder = folderPath.replace(/^\/+|\/+$/g, '');
-        if (folder) {
-          return `${projectPath}/${folder}`;
-        }
-        return projectPath;
-      }),
-      buildLegacyStorageKey: jest.fn().mockImplementation((params: { userId: string; fileId: string; filename: string; projectId?: string | null; folderPath?: string }) => {
-        const { userId, fileId, filename, projectId, folderPath } = params;
-        const projectPath = projectId || '_general';
-        const folder = folderPath ? folderPath.replace(/^\/+|\/+$/g, '') : '';
-        if (folder) {
-          return `users/${userId}/${projectPath}/${folder}/${fileId}_${filename}`;
-        }
-        return `users/${userId}/${projectPath}/${fileId}_${filename}`;
-      }),
       uploadRaw: jest.fn().mockResolvedValue(undefined),
+      listRaw: jest.fn().mockResolvedValue([]),
       deleteRaw: jest.fn().mockResolvedValue(undefined),
-      createFolder: jest.fn().mockResolvedValue(undefined),
-      deleteFolder: jest.fn().mockResolvedValue(undefined),
     },
     FileStorageManager: jest.fn(),
   }

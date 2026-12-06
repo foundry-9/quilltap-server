@@ -25,7 +25,7 @@ import { isPhotosRelativePath } from './photos-paths';
 import { logger } from '@/lib/logger';
 
 export interface PhotoLinker {
-  /** doc_mount_file_links.id — pass to attach_image / user_attach_image. */
+  /** doc_mount_file_links.id — pass to show_image. */
   linkId: string;
   mountPointId: string;
   mountPointName: string;

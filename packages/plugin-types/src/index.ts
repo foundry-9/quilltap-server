@@ -136,6 +136,14 @@ export type {
 } from './plugins/provider-options';
 
 export type {
+  // Model management (a provider whose own server downloads, loads and deletes models)
+  ManagedModelStatus,
+  ManagedModel,
+  ModelServerState,
+  ProviderModelManager,
+} from './plugins/model-management';
+
+export type {
   // Scoring provider plugin types (primary)
   ScoringProviderMetadata,
   ScoringProviderConfigRequirements,
@@ -270,4 +278,4 @@ export {
  * Version of the plugin-types package.
  * Can be used at runtime to check compatibility.
  */
-export const PLUGIN_TYPES_VERSION = '2.14.0';
+export const PLUGIN_TYPES_VERSION = '2.16.0';

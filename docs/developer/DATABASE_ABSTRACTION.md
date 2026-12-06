@@ -20,11 +20,11 @@ All databases are encrypted at rest with **ChaCha20-Poly1305** (the default ciph
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SQLITE_PATH` | Path to main SQLite database file | `~/.quilltap/data/quilltap.db` or `/app/quilltap/data/quilltap.db` (Docker) |
-| `SQLITE_LLM_LOGS_PATH` | Path to LLM logs database file | `~/.quilltap/data/quilltap-llm-logs.db` |
-| `SQLITE_WAL_MODE` | Enable WAL mode for SQLite | `true` |
+| `SQLITE_WAL_MODE` | `true` enables WAL mode; otherwise each database uses a single-file `truncate` journal. Every connection that writes follows it, the migrations' included (`applyJournalMode`, `lib/database/backends/sqlite/journal-mode.ts`) | `false` |
 | `SQLITE_BUSY_TIMEOUT` | Maximum wait time for database locks (milliseconds) | `5000` |
 | `ENCRYPTION_MASTER_PEPPER` | Database encryption key (base64, auto-managed via `.dbkey` file) | Auto-provisioned |
+
+The three database files — `quilltap.db`, `quilltap-llm-logs.db`, `quilltap-mount-index.db` — always live in the instance's `data/` folder (`lib/paths.ts` getters); `QUILLTAP_DATA_DIR` / `--data-dir` / `--instance` move the whole instance. The per-file variables `SQLITE_PATH`, `SQLITE_LLM_LOGS_PATH` and `SQLITE_MOUNT_INDEX_PATH` are retired (#405): `assertNoRetiredDatabasePathOverrides()` (`lib/database/config.ts`) refuses one that points elsewhere — at startup, before anything opens a database, and in every config loader — and warns about one that names exactly the default file.
 
 > **Note:** SQLite is the only supported database backend. The `ENCRYPTION_MASTER_PEPPER` environment variable is normally managed automatically by the `.dbkey` file system — see [Database Encryption](DATABASE_ENCRYPTION.md) for details.
 
@@ -53,10 +53,19 @@ lib/database/
 │       ├── index.ts
 │       ├── backend.ts            # SQLite backend implementation
 │       ├── client.ts             # Main DB better-sqlite3 singleton
-│       ├── llm-logs-client.ts    # LLM logs DB better-sqlite3 singleton
-│       ├── protection.ts         # Main DB integrity/checkpoint lifecycle
-│       ├── llm-logs-protection.ts # LLM logs DB integrity/checkpoint lifecycle
-│       ├── physical-backup.ts    # Hot backups for both databases
+│       ├── sibling-database.ts   # Mount index + LLM logs specs and their globalThis state
+│       ├── sibling-client.ts     # createSiblingClient: open / retry / degrade / close for both siblings
+│       ├── prepare-connection.ts # prepareConnection: key, SQL functions, verify probe
+│       ├── database-protection.ts # createDatabaseProtection: integrity check + checkpoints, all three DBs
+│       ├── llm-logs-client.ts    # LLM logs connection (instance of sibling-client)
+│       ├── mount-index-client.ts # Mount index connection (instance of sibling-client)
+│       ├── llm-logs-guard.ts     # requireLLMLogsDb (over sibling-database)
+│       ├── mount-index-guard.ts  # requireMountIndexDb (over sibling-database)
+│       ├── protection.ts         # Main DB protection (instance of database-protection)
+│       ├── llm-logs-protection.ts # LLM logs protection (instance of database-protection)
+│       ├── mount-index-protection.ts # Mount index protection (instance of database-protection)
+│       ├── readonly-query-client.ts # Read-only connections for run_sql
+│       ├── physical-backup.ts    # Hot backups for all three databases
 │       ├── json-columns.ts       # JSON utilities
 │       └── query-translator.ts   # Query conversion
 └── repositories/
@@ -269,7 +278,7 @@ Quilltap includes multiple layers of SQLite database protection implemented in m
 
 ### Protection Module (`protection.ts`)
 
-Provides database lifecycle protection functions. All functions accept a `Database` instance as parameter to avoid circular imports.
+Provides database lifecycle protection functions for the main database. All functions accept a `Database` instance as parameter to avoid circular imports. The implementation is `createDatabaseProtection(spec)` in `database-protection.ts`, shared by all three databases; `protection.ts` is the main database's instance and keeps its exported names and its `database:protection` log module.
 
 | Function | When | PRAGMA | Purpose |
 |----------|------|--------|---------|
@@ -281,17 +290,24 @@ Provides database lifecycle protection functions. All functions accept a `Databa
 
 The periodic checkpoint interval is stored on `globalThis.__quilltapCheckpointInterval` to survive Next.js hot module replacement. The interval calls `.unref()` so it doesn't prevent process exit.
 
-### LLM Logs Protection Module (`llm-logs-protection.ts`)
+The checkpoints apply only in WAL mode (`SQLITE_WAL_MODE=true`). In the default single-file `truncate` journal there is no write-ahead log: no periodic interval is started, and the shutdown and pre-backup checkpoints are skipped with a debug line ("… WAL checkpoint skipped: not in WAL mode") instead of reporting a checkpoint that did nothing.
 
-Mirrors the main protection module for the LLM logs database. Same functions with `LLMLogs` prefix. If the integrity check fails, sets a degraded flag instead of blocking startup.
+### Sibling Protection Modules (`llm-logs-protection.ts`, `mount-index-protection.ts`)
+
+The LLM logs and mount index instances of the same `createDatabaseProtection`, built from `siblingProtectionSpec` in `sibling-database.ts`. Same functions with an `LLMLogs` / `MountIndex` prefix. If the integrity check fails, the spec's `onIntegrityFailure` sets that database's degraded flag (`setSiblingDegraded`, `sibling-database.ts`) instead of blocking startup.
+
+### Sibling Connection Modules
+
+The mount index and LLM logs connections are one implementation. `sibling-database.ts` holds each database's spec (`MOUNT_INDEX_DATABASE`, `LLM_LOGS_DATABASE`: labels, log modules, `globalThis` keys, SQL functions) and is the only reader and writer of the open handle and the degraded flag. `sibling-client.ts` (`createSiblingClient`) opens through the cold-open retry ladder, applies the config's pragmas, degrades on failure and closes. In the job child it opens read-only and leaves the journal mode alone (the parent sets it; changing it takes a write). `mount-index-client.ts`, `llm-logs-client.ts`, `mount-index-guard.ts` and `llm-logs-guard.ts` are thin instances under their existing export names. `prepareConnection` (`prepare-connection.ts`) keys a sibling or read-only connection, registers `qt_text` and the spec's SQL functions, and reads page 1 to verify the key; `readonly-query-client.ts` uses it with the matching sibling spec (`siblingSpecForHandle`), so `run_sql` gets the same functions as the database's own connection. The main client and the job child's client (`client.ts`, `child-client.ts`) still key and register by hand, and share one foreign-key rule, `applyMainForeignKeySetting`: `foreign_keys = ON`, or an explicit `OFF` when `SQLITE_FOREIGN_KEYS=false` (the driver is built with foreign keys on, so issuing nothing would leave them on).
 
 ### Physical Backup Module (`physical-backup.ts`)
 
-Creates hot physical backups using better-sqlite3's `.backup()` API (wraps SQLite's Online Backup API):
+Creates hot physical backups with `VACUUM INTO`, which keeps the encryption key. One `BackupSpec` per database drives one filename builder, one parser and one create routine; the per-database exports are wrappers:
 
 - **`createPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-YYYY-MM-DDTHHmmss.db`. Async, non-blocking. Cleans up partial files on failure.
 - **`createLLMLogsPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-llm-logs-YYYY-MM-DDTHHmmss.db`. Same behavior.
-- **`applyRetentionPolicy()`**: Scans the backups directory and applies a tiered retention policy to both main and LLM logs backups:
+- **`createMountIndexPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-mount-index-YYYY-MM-DDTHHmmss.db`. Same behavior.
+- **`applyRetentionPolicy()`**: Scans the backups directory and applies a tiered retention policy to each database's backups:
   - All backups < 7 days old
   - 1 per week for weeks 1-4
   - 1 per month for months 1-12
@@ -299,26 +315,33 @@ Creates hot physical backups using better-sqlite3's `.backup()` API (wraps SQLit
 
 ### Startup Sequence
 
-In `SQLiteBackend.connect()`:
-1. Initialize main database connection (`getSQLiteClient`)
-2. Register shutdown handlers (`setupSQLiteShutdownHandlers`)
+In `SQLiteBackend.connect()` (the parent process):
+1. Acquire the instance lock, then initialize the main database connection (`getSQLiteClient`)
+2. Register the process teardown: the backend's `closeAll` with the process lifecycle (`registerDatabaseTeardown`), the instance-lock heartbeat's lock-loss exit pointed at the same teardown, and the process's stop and fatal handlers installed (`installProcessLifecycleHandlers`, once per process)
 3. Run integrity check (synchronous, logs result, doesn't block)
-4. Start periodic WAL checkpoints
+4. Start periodic WAL checkpoints (WAL mode only)
 5. Create physical backup + apply retention (async, non-blocking via `.then()`)
-6. Initialize LLM logs database (wrapped in try/catch — failure is non-fatal):
-   - Open connection (`getLLMLogsSQLiteClient`)
+6. Initialize each sibling database, LLM logs then mount index, by looping over `SIBLING_LIFECYCLES` in `backend.ts` (each wrapped in try/catch — failure is non-fatal):
+   - Open connection (`getLLMLogsSQLiteClient` / `getMountIndexSQLiteClient`)
    - Run integrity check (sets degraded flag on failure)
-   - Start periodic WAL checkpoints
+   - Start periodic WAL checkpoints (WAL mode only)
    - Create physical backup (async, non-blocking)
+
+In the forked job child, `connect()` opens the main database and both siblings read-only and does nothing else: steps 2–5 and the siblings' integrity checks, checkpoints and backups are the parent's alone.
+
+Before any of this, `instrumentation.ts` refuses the retired per-file path variables (`assertNoRetiredDatabasePathOverrides`) and claims the instance lock (`claimInstanceLockForStartup`, `lib/startup/instance-lock-conflict.ts`) ahead of encryption conversion, the version guard, the daily optimize and migrations; the migration layer and `connect()` re-claim it (re-entrant). A refusal from any of the three acquisitions goes through `reportInstanceLockConflict`, which logs the holder only for a `held` lock (otherwise the error's kind and message) and records the conflict in the startup state, so the "Database In Use" screen shows. Start-up then stops with the server left up, as the version guard does. A start-up failure that must exit (encryption conversion, migrations) runs the process teardown and releases the lock first.
 
 ### Shutdown Sequence
 
-In shutdown handlers (`closeSQLiteClient` and signal handlers):
-1. Close LLM logs database (stop checkpoints, TRUNCATE checkpoint, optimize, close)
-2. Stop main DB periodic checkpoints
-3. Run main DB TRUNCATE checkpoint (merges all WAL data)
-4. Run `PRAGMA optimize` on main DB
-5. Close main database connection
+`SQLiteBackend.disconnect()` and the process teardown both run the backend's `closeAll`, so they close in one order:
+1. Close the LLM logs database (stop checkpoints, TRUNCATE checkpoint in WAL mode, optimize, close)
+2. Close the mount index database (the same steps)
+3. Close the main database (`closeSQLiteClient`: stop checkpoints, TRUNCATE checkpoint in WAL mode, `PRAGMA optimize`, close)
+4. Release the instance lock
+
+A suspend is the one exception to step 4: `suspendDatabase()` calls `disconnect({ keepInstanceLock: true })`, which closes the three databases in the same order and leaves the instance lock and its heartbeat in place, because the process keeps running (a locked instance, first-run encryption). `resumeDatabase()` then re-enters the same lock record.
+
+No step throws (each close logs its failure and lets go of the handle), so the lock is always released. A failed close is reported instead: each close returns `false`, `disconnect()` resolves to a `DisconnectReport` naming the databases (`closeFailures`), and `suspendDatabase()` passes it on, because a handle whose close failed may still be open on its file and first-run setup must then not replace the files (it leaves encryption to Phase -0.5b at the next start). A read-only connection (the job child's) skips the checkpoint and the optimize. `closeAll` leaves the backend disconnected, so nothing reopens a database after the teardown.
 
 ### Configuration
 
@@ -330,10 +353,10 @@ The `FULL` synchronous mode ensures writes are flushed to disk before being ackn
 
 ### Process Safety
 
-The shutdown handlers cover:
-- `SIGTERM` / `SIGINT` — graceful shutdown signals
-- `uncaughtException` — logs error, closes DB, exits
-- `unhandledRejection` — logs reason, closes DB, exits
+How the process stops is `lib/process-lifecycle.ts`, installed by `server.ts` before Next starts (and by `connect()` as a fallback):
+- `SIGTERM` / `SIGINT` — drain first: in-flight HTTP requests (`server.ts`) and the job child's in-flight jobs plus the parent's apply of their writes (`processor-host.ts`), together, for at most 5 seconds; then the teardown above; then exit (1 if the drain window ran out). A second signal tears down and exits at once.
+- `uncaughtException` / `unhandledRejection` — recoverable kinds (a client hanging up, a transient network error, a JSON parse of truncated provider content) are logged and the server keeps running; anything else runs the teardown at once (no drain) and exits 1.
+- Instance-lock loss — the heartbeat runs the same teardown and exits 1.
 
 ## Troubleshooting
 
@@ -347,7 +370,7 @@ If you see "database is locked" errors:
 ### Database Not Accessible
 
 If the database cannot be accessed:
-1. Verify `SQLITE_PATH` is set correctly and the file exists
+1. Verify the data directory (`QUILLTAP_DATA_DIR`, or the platform default) is the one you expect and the file exists in its `data/` folder
 2. Check file permissions (read/write access required)
 3. Ensure the directory exists and is writable
 4. Check application logs for detailed error messages

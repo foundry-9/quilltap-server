@@ -4,7 +4,7 @@
 
 import type { ApiKeyRow } from '@/lib/hooks/use-profiles'
 
-export type EmbeddingProvider = 'OPENAI' | 'OLLAMA' | 'OPENROUTER' | 'NANOGPT' | 'BUILTIN'
+export type EmbeddingProvider = 'OPENAI' | 'OLLAMA' | 'LLAMA_CPP' | 'OPENROUTER' | 'NANOGPT' | 'BUILTIN'
 
 /** An API key row, as every settings list reads it. */
 export type ApiKey = ApiKeyRow
@@ -74,6 +74,8 @@ export interface EmbeddingProfileFormData {
 export const PROVIDER_BADGE_CLASSES: Record<string, string> = {
   OPENAI: 'qt-badge-provider-openai',
   OLLAMA: 'qt-badge-provider-ollama',
+  // llama.cpp is local too, and wears the same muted badge.
+  LLAMA_CPP: 'qt-badge-provider-ollama',
   OPENROUTER: 'qt-badge-provider-openrouter',
   NANOGPT: 'qt-badge-provider-nanogpt',
   BUILTIN: 'qt-badge-provider-builtin',

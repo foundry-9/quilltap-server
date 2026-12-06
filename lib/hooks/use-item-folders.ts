@@ -36,6 +36,8 @@ import { inventoryRequest } from '@/lib/inventory/request'
 import { inventoryActionUrl } from '@/lib/inventory/container'
 import { atlasRequest } from '@/lib/atlas/request'
 import { atlasActionUrl } from '@/lib/atlas/container'
+import { disguiseRequest } from '@/lib/disguises/request'
+import { disguiseActionUrl } from '@/lib/disguises/container'
 import {
   encodeWardrobeContainer,
   wardrobeCollectionActionUrl,
@@ -46,6 +48,7 @@ import type { ItemFolder } from '@/lib/mount-index/item-folders'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 import type { AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types'
+import type { DisguiseWithOrigin } from '@/lib/schemas/disguise.types'
 
 export type { ItemKind } from '@/lib/folder-browser/item-kind'
 
@@ -60,6 +63,7 @@ export interface ItemKindItem {
   wardrobe: WardrobeItem
   inventory: ResolvedInventoryItem
   atlas: AtlasEntryWithOrigin
+  disguises: DisguiseWithOrigin
 }
 
 /** The kind-specific trailing arguments of `fileItems`: the Wardrobe's `components` mode. */
@@ -78,8 +82,8 @@ interface KindSpec {
   folderKey(tierKey: string): QueryKey
   label: string
   /** The body key `move-items` / `copy-items` names the ids under, and the answer's list key. */
-  idsKey: 'itemIds' | 'entryIds'
-  itemsKey: 'items' | 'entries'
+  idsKey: 'itemIds' | 'entryIds' | 'disguiseIds'
+  itemsKey: 'items' | 'entries' | 'disguises'
 }
 
 const KIND_SPECS: Record<ItemKind, KindSpec> = {
@@ -122,6 +126,15 @@ const KIND_SPECS: Record<ItemKind, KindSpec> = {
     label: 'atlas',
     idsKey: 'entryIds',
     itemsKey: 'entries',
+  },
+  disguises: {
+    actionUrl: (container, action) => disguiseActionUrl(container, action),
+    post: async (url, body) => (await disguiseRequest<Record<string, unknown>>(url, 'POST', body)) ?? {},
+    refreshKeys: [queryKeys.disguises.lists, queryKeys.disguises.folderLists, queryKeys.disguises.reachLists],
+    folderKey: queryKeys.disguises.folders,
+    label: 'disguises',
+    idsKey: 'disguiseIds',
+    itemsKey: 'disguises',
   },
 }
 

@@ -10,6 +10,7 @@
  */
 
 import { useCallback } from 'react'
+import { canManageInTier } from '@/components/item-browser/item-tier'
 import { useAtlasList } from '@/lib/hooks/use-atlas'
 import type { AtlasEntryWithOrigin } from '@/lib/schemas/atlas.types'
 import type { AtlasContainer } from '@/lib/atlas/container'
@@ -19,12 +20,7 @@ export function useAtlasListData(container: AtlasContainer | null, opts: { inclu
 
   /** True when the entry lives in the tier being browsed. */
   const canManage = useCallback(
-    (entry: AtlasEntryWithOrigin): boolean => {
-      if (!container) return false
-      if (!entry.origin) return true
-      if (entry.origin.scope !== container.scope) return false
-      return container.scope === 'general' || entry.origin.id === container.id
-    },
+    (entry: AtlasEntryWithOrigin): boolean => canManageInTier(container, entry),
     [container],
   )
 

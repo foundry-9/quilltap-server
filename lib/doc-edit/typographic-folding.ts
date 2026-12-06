@@ -96,26 +96,3 @@ export const TYPOGRAPHIC_FOLDINGS: Readonly<Record<string, string>> = Object.fre
 export function foldTypographicChar(char: string): string {
   return TYPOGRAPHIC_FOLDINGS[char] ?? char;
 }
-
-/**
- * Fold every character of `text`.
- *
- * Exported for tests and for callers that want the folded string itself; the
- * matcher in {@link module:lib/doc-edit/diacritics} does not use it, because it
- * must fold character-by-character to keep its position map honest.
- */
-export function foldTypography(text: string): string {
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    out += foldTypographicChar(text[i]);
-  }
-  return out;
-}
-
-/** True if `text` contains at least one character the fold would change. */
-export function hasTypographicVariants(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    if (TYPOGRAPHIC_FOLDINGS[text[i]] !== undefined) return true;
-  }
-  return false;
-}

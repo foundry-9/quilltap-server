@@ -147,7 +147,7 @@ describe('MessageRow — "Try uncensored"', () => {
     // The Staff bubble has no line to re-roll, only the backdrop to redo.
     expect(buttons).toHaveLength(1)
     fireEvent.click(buttons[0])
-    expect(handlers.onRetryBackground).toHaveBeenCalled()
+    expect(handlers.onRetryBackground).toHaveBeenCalledWith('msg-1')
     expect(handlers.onRetryTurn).not.toHaveBeenCalled()
   })
 

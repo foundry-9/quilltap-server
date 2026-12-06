@@ -232,3 +232,43 @@ describe('BrahmaConsolePanel — the Writing Assistant control', () => {
     expect(screen.queryByTitle(/settled when a conversation opens/)).toBeNull()
   })
 })
+
+describe('BrahmaConsolePanel — the first question of a new conversation (#469)', () => {
+  it('stays on screen while the answer is still coming', async () => {
+    // The new chat's transcript loads before the question's POST has landed,
+    // so the server answers with no messages; the answer never arrives here.
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = init?.method ?? 'GET'
+      if (url.pathname === '/api/v1/brahma-console' && method === 'POST') {
+        return { ok: true, status: 200, json: async () => ({ chat: { id: CHAT, consoleConnectionProfileId: null } }) } as Response
+      }
+      if (url.pathname === `/api/v1/brahma-console/${CHAT}/messages` && method === 'POST') {
+        return new Promise<Response>(() => {})
+      }
+      if (url.pathname === `/api/v1/brahma-console/${CHAT}/messages`) {
+        return { ok: true, status: 200, json: async () => ({ messages: [] }) } as Response
+      }
+      if (url.pathname === `/api/v1/brahma-console/${CHAT}`) {
+        return { ok: true, status: 200, json: async () => ({ chat: { id: CHAT, title: 'New', consoleConnectionProfileId: null, consoleMode: null, contextRefs: null, context: null } }) } as Response
+      }
+      return { ok: true, status: 200, json: async () => ({ chats: [] }) } as Response
+    }) as unknown as typeof fetch
+
+    function Stateful() {
+      const [currentChatId, setCurrentChatId] = React.useState<string | null>(null)
+      return (
+        <BrahmaConsolePanel session={session({ currentChatId, setCurrentChatId })} active>
+          {({ body }) => <div>{body}</div>}
+        </BrahmaConsolePanel>
+      )
+    }
+    renderWithQuery(<Stateful />)
+
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Where are the stacks?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(`/api/v1/brahma-console/${CHAT}`))
+    expect(screen.getByText('Where are the stacks?')).toBeInTheDocument()
+  })
+})

@@ -24,7 +24,7 @@ import {
   validateImageGenerationInput,
 } from '@/lib/tools/image-generation-tool';
 import { preparePromptExpansion, buildExpansionContext, parsePlaceholders, resolvePlaceholders } from '@/lib/image-gen/prompt-expansion';
-import { craftImagePrompt, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
+import { craftImagePrompt, extractRoomConversation, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
 import { buildCheapLLMConfig, resolveUncensoredCheapLLMSelection, type CheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser, selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection';
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types';
@@ -55,13 +55,15 @@ import {
 } from '@/lib/services/dangerous-content/image-failover';
 import type { RouteAttempt, RouteAttemptVia } from '@/lib/schemas/chat.types';
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer';
+import { nameOfSeatNow } from '@/lib/chat/speaker-names';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { resolveProjectMountPointIdsForChat } from '@/lib/mount-index/tiered-mount-pool';
 import {
   resolveAesthetic,
   resolveDepictionGuidelines,
   getProjectOfficialMountPointId,
 } from '@/lib/image-gen/aesthetic';
-import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
+import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
 
 /** The part of a chat the Concierge reads: its state. */
 type ConciergeChat = { conciergeMode?: ConciergeState | null; chatType?: string | null };
@@ -115,6 +117,8 @@ async function resolveRequesterName(
     if (!chat) return 'the storyteller';
     const participant = chat.participants.find(p => p.id === callingParticipantId);
     if (!participant?.characterId) return 'the storyteller';
+    const inForce = await nameOfSeatNow(chat, callingParticipantId);
+    if (inForce) return inForce;
     const character = await repos.characters.findById(participant.characterId);
     return character?.name || 'the storyteller';
   } catch {
@@ -468,17 +472,27 @@ async function resolvePromptAtlas(
     const chat = chatId ? await repos.chats.findById(chatId) : null;
     const view = await loadImageAtlasView(repos, { chat, projectId: chat?.projectId ?? null, path: 'generate-image' });
     if (view.entries.length === 0) return { prompt, knownThings: [] };
-    const people = (await repos.characters.findByUserId(userId)).map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
-    const personKeys = new Set<string>();
-    for (const person of people) {
-      for (const term of [person.name, ...person.aliases]) if (term?.trim()) personKeys.add(term.trim().toLowerCase());
-    }
+    const workspace = await repos.characters.findByUserId(userId);
+    const people = workspace.map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
+    // A picture is the room's: every seat's outward names are people's too.
+    const roomCast = chat ? await loadOutwardCast(chat, ROOM_VIEWER, { characters: workspace, charactersOnly: true }) : null;
+    // Every term a person answers to — the workspace's names and aliases and
+    // each seat's outward names (a disguise's name included) — so a
+    // `{{Disguise}}` that shares a term with an Atlas entry stays a person.
+    const personKeys = new Set<string>(
+      personTerms(people, { cast: roomCast }).map(term => term.toLowerCase()),
+    );
+    logger.debug('[Image Generation] Person terms for Atlas placeholders', {
+      chatId,
+      personTerms: personKeys.size,
+      seated: roomCast?.seated().length ?? 0,
+    });
     const isCharacter = (name: string) => {
       const key = name.trim().toLowerCase();
       return PERSON_PLACEHOLDERS.has(key) || personKeys.has(key);
     };
     const rewritten = resolveAtlasPlaceholders(prompt, view, isCharacter);
-    const knownThings = resolveAtlasImageReferences({ view, texts: [rewritten.prompt], people, path: 'generate-image' });
+    const knownThings = resolveAtlasImageReferences({ view, texts: [rewritten.prompt], people, cast: roomCast, path: 'generate-image' });
     if (rewritten.names.length > 0 || knownThings.length > 0) {
       logger.debug('[Image Generation] Atlas things named in the prompt', {
         chatId,
@@ -604,17 +618,23 @@ async function expandPromptWithDescriptions(
         resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId }),
         resolveAesthetic({ kind: 'aurora', projectOfficialMountPointId }),
       ]);
-      const entityIds = Array.from(
-        new Set(
-          resolvedPlaceholders
-            .map(p => p.entityId)
-            .filter((id): id is string => Boolean(id)),
-        ),
-      );
+      // One subject per real character, with the face the picture shows it
+      // under; the vault is read only for a figure drawn as themself.
+      const outwardByEntity = new Map<string, NonNullable<(typeof resolvedPlaceholders)[number]['outward']>>();
+      for (const p of resolvedPlaceholders) {
+        if (p.entityId && p.outward && !outwardByEntity.has(p.entityId)) outwardByEntity.set(p.entityId, p.outward);
+      }
+      const entityIds = Array.from(outwardByEntity.keys());
       if (entityIds.length > 0) {
         const depicted = (await Promise.all(entityIds.map(id => repos.characters.findById(id))))
           .filter((c): c is NonNullable<typeof c> => Boolean(c));
-        depictionGuidelines = await resolveDepictionGuidelines(depicted);
+        logger.debug('[Image Generation] Reading depiction guidelines for the depicted characters', {
+          chatId,
+          characterIds: depicted.map(c => c.id),
+        });
+        depictionGuidelines = await resolveDepictionGuidelines(
+          depicted.map(character => ({ character, outward: outwardByEntity.get(character.id)! })),
+        );
       }
     } catch (err) {
       logger.warn('[Image Generation] Failed to resolve aesthetics; proceeding without', {
@@ -912,16 +932,16 @@ async function resolveAppearances(
       isDangerousChat = shouldUseUncensoredRoute(chat);
 
       const chatEvents = await repos.chats.getMessages(context.chatId);
-      recentChatMessages = chatEvents
-        .filter((event: any): event is Extract<typeof event, { type: 'message' }> => event.type === 'message')
-        .filter((msg: any) => msg.role === 'USER' || msg.role === 'ASSISTANT')
-        .slice(-20)
-        .map((msg: any) => ({
-          role: msg.role === 'USER' ? 'user' as const : 'assistant' as const,
-          content: msg.content,
-          // The seat, so appearance resolution can label the line by speaker.
-          ...(msg.participantId ? { participantId: msg.participantId as string } : {}),
-        }));
+      // The picture posts to the room, so it reads what the room heard: no
+      // whispers, Staff notes to one seat, inform records or tool output.
+      // Each line keeps its seat and time, so it is named by the name in
+      // force when it was spoken.
+      recentChatMessages = extractRoomConversation(chatEvents).slice(-20);
+      logger.debug('[Image Generation] Room conversation read for appearance resolution', {
+        chatId: context.chatId,
+        events: chatEvents.length,
+        lines: recentChatMessages.length,
+      });
 
     } catch (error) {
       logger.warn('[Image Generation] Failed to fetch chat messages, skipping appearance resolution', {

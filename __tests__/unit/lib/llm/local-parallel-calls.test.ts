@@ -1,0 +1,107 @@
+/**
+ * @jest-environment node
+ *
+ * #435: more than one call at a time to a local background model is warned
+ * about — in the log at the gate, once per profile and limit, and through the
+ * settings card's `backgroundRoute` — and never clamped.
+ */
+
+import { logger } from '@/lib/logger'
+import { getRepositories } from '@/lib/repositories/factory'
+import {
+  resolveDefaultBackgroundRoute,
+  warnIfParallelCallsOnLocal,
+} from '@/lib/llm/local-parallel-calls'
+import type { ConnectionProfile } from '@/lib/schemas/types'
+
+jest.mock('@/lib/logger', () => ({
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+jest.mock('@/lib/plugins/provider-registry', () => ({
+  providerRegistry: { validateApiKey: jest.fn() },
+  getCheapModelConfig: jest.fn(() => ({ defaultModel: 'hosted-cheap' })),
+}))
+
+const warn = jest.mocked(logger.warn)
+
+function profile(id: string, provider: string, over: Partial<ConnectionProfile> = {}): ConnectionProfile {
+  return {
+    id,
+    userId: 'user-1',
+    name: `${id} profile`,
+    provider,
+    modelName: `${id}-model`,
+    isDefault: false,
+    isCheap: false,
+    parameters: {},
+    ...over,
+  } as unknown as ConnectionProfile
+}
+
+const local = (id: string) => ({ isLocal: true, provider: 'OLLAMA', modelName: 'llama', connectionProfileId: id })
+
+beforeEach(() => {
+  warn.mockClear()
+})
+
+describe('warnIfParallelCallsOnLocal', () => {
+  it('warns once for a local route with more than one lane, then stays quiet for the same profile and limit', () => {
+    warnIfParallelCallsOnLocal(local('p-once'), 4, 'memory extraction', { chatId: 'c1' })
+    warnIfParallelCallsOnLocal(local('p-once'), 4, 'memory extraction', { chatId: 'c2' })
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][1]).toMatchObject({ where: 'memory extraction', limit: 4, provider: 'OLLAMA', chatId: 'c1' })
+  })
+
+  it('warns again when the limit changes', () => {
+    warnIfParallelCallsOnLocal(local('p-change'), 4, 'summary fold')
+    warnIfParallelCallsOnLocal(local('p-change'), 2, 'summary fold')
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('says nothing for one lane, a hosted route or no route', () => {
+    warnIfParallelCallsOnLocal(local('p-one'), 1, 'memory extraction')
+    warnIfParallelCallsOnLocal({ ...local('p-hosted'), isLocal: false, provider: 'OPENAI' }, 8, 'memory extraction')
+    warnIfParallelCallsOnLocal(null, 8, 'memory extraction')
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveDefaultBackgroundRoute', () => {
+  function stubRepos(profiles: ConnectionProfile[], cheapLLMSettings: Record<string, unknown> | null) {
+    jest.mocked(getRepositories).mockReturnValue({
+      connections: { findByUserId: jest.fn(async () => profiles) },
+      chatSettings: { findByUserId: jest.fn(async () => (cheapLLMSettings ? { cheapLLMSettings } : null)) },
+    } as never)
+  }
+
+  it('reports a local background model chosen as the global cheap default', async () => {
+    const hosted = profile('hosted', 'OPENAI', { isDefault: true })
+    const ollama = profile('ollama', 'OLLAMA', { baseUrl: 'http://localhost:11434' })
+    stubRepos([hosted, ollama], { strategy: 'PROVIDER_CHEAPEST', defaultCheapProfileId: 'ollama', fallbackToLocal: false })
+
+    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toEqual({
+      isLocal: true,
+      provider: 'OLLAMA',
+      modelName: 'ollama-model',
+      profileName: 'ollama profile',
+    })
+  })
+
+  it('reports a hosted background model as not local', async () => {
+    stubRepos([profile('hosted', 'OPENAI', { isDefault: true })], { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: false })
+    const route = await resolveDefaultBackgroundRoute('user-1')
+    expect(route?.isLocal).toBe(false)
+  })
+
+  it('answers null with no profiles, and on a failed read', async () => {
+    stubRepos([], null)
+    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
+
+    jest.mocked(getRepositories).mockReturnValue({
+      connections: { findByUserId: jest.fn(async () => { throw new Error('locked') }) },
+      chatSettings: { findByUserId: jest.fn(async () => null) },
+    } as never)
+    await expect(resolveDefaultBackgroundRoute('user-1')).resolves.toBeNull()
+    expect(warn).toHaveBeenCalledWith('[Parallel Calls] Could not resolve the default background route', { error: 'locked' })
+  })
+})

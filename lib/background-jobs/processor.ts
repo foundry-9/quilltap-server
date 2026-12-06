@@ -9,10 +9,13 @@
  */
 
 import { resetStuckJobs as dispatcherResetStuckJobs } from './host/job-dispatcher';
+import { ensureProcessorRunning } from './host/processor-host';
 
 export {
   ensureProcessorRunning,
   stopProcessor,
+  suspendProcessor,
+  resumeProcessor,
   isProcessorRunning,
   getProcessorStatus,
   wakeProcessor,
@@ -20,12 +23,14 @@ export {
 } from './host/processor-host';
 
 /**
- * Legacy alias for `ensureProcessorRunning`. Kept so existing callers and
- * the API route at `app/api/v1/system/tools/route.ts` continue to compile;
- * starting the processor is idempotent in the new model.
+ * Start the processor on request (the Tasks Queue's Start Queue): an alias of
+ * `ensureProcessorRunning`, which is idempotent and ends a deliberate stop.
+ *
+ * A static import, not a `require` at call time: in a bundle where the host
+ * module is asynchronous, `require` hands back a promise, and the start
+ * failed with "ensureProcessorRunning is not a function".
  */
 export function startProcessor(): void {
-  const { ensureProcessorRunning } = require('./host/processor-host') as typeof import('./host/processor-host');
   ensureProcessorRunning();
 }
 

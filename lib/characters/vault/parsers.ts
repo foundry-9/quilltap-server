@@ -311,6 +311,82 @@ export function isScenarioItemDocument(doc: { relativePath: string; content?: st
 }
 
 /**
+ * Two files in one vault folder may claim one frontmatter `id:` — a copy made
+ * in the Scriptorium, a folder copy, a hand edit. Both used to come back as
+ * items with that id, so an edit found the first by path and could land on
+ * the wrong file. The rule, applied wherever a folder is read: in path order,
+ * the first file keeps the id and every later claimant takes its own
+ * path-derived id (`resolveFileItemId`'s fallback), so each file is its own
+ * item. The next write to that item stamps the new id into its file.
+ *
+ * `entries` must be in path order; the order is kept.
+ */
+export function separateDuplicateItemIds<T extends { id: string }>(
+  entries: ReadonlyArray<{ relativePath: string; item: T }>,
+  namespace: 'prompt' | 'scenario',
+  mountPointId: string,
+  characterId: string,
+): Array<{ relativePath: string; item: T }> {
+  const claimed = new Map<string, string>();
+  return entries.map((entry) => {
+    const keptPath = claimed.get(entry.item.id);
+    if (keptPath === undefined) {
+      claimed.set(entry.item.id, entry.relativePath);
+      return entry;
+    }
+    const id = stableUuidFromString(`${namespace}:${mountPointId}:${entry.relativePath}`);
+    logger.warn('Two vault files claim one id; the later file takes its own path-derived id', {
+      characterId,
+      mountPointId,
+      relativePath: entry.relativePath,
+      keptPath,
+      claimedId: entry.item.id,
+      newId: id,
+      context: namespace,
+    });
+    claimed.set(id, entry.relativePath);
+    return { relativePath: entry.relativePath, item: { ...entry.item, id } };
+  });
+}
+
+/**
+ * Parse every `Prompts/*.md` document of one vault, in path order, with
+ * duplicate ids separated ({@link separateDuplicateItemIds}). Not yet
+ * normalized: the caller applies {@link normalizeDefaultPrompt}.
+ */
+export function parsePromptFilesByPath(
+  docs: readonly DocMountDocument[],
+  characterId: string,
+): Array<{ relativePath: string; item: CharacterSystemPrompt }> {
+  return parseItemFilesByPath(docs, characterId, 'prompt', parsePromptFile);
+}
+
+/** {@link parsePromptFilesByPath} for `Scenarios/*.md`, unsorted for display. */
+export function parseScenarioFilesByPath(
+  docs: readonly DocMountDocument[],
+  characterId: string,
+): Array<{ relativePath: string; item: CharacterScenario }> {
+  return parseItemFilesByPath(docs, characterId, 'scenario', parseScenarioFile);
+}
+
+function parseItemFilesByPath<T extends { id: string }>(
+  docs: readonly DocMountDocument[],
+  characterId: string,
+  namespace: 'prompt' | 'scenario',
+  parse: (doc: DocMountDocument, characterId: string) => T | null,
+): Array<{ relativePath: string; item: T }> {
+  const sorted = docs.slice().sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  const parsed: Array<{ relativePath: string; item: T }> = [];
+  for (const doc of sorted) {
+    const item = parse(doc, characterId);
+    if (item) parsed.push({ relativePath: doc.relativePath, item });
+  }
+  // One vault folder is one mount point.
+  const mountPointId = sorted[0]?.mountPointId ?? '';
+  return separateDuplicateItemIds(parsed, namespace, mountPointId, characterId);
+}
+
+/**
  * Exactly one prompt is the default. Frontmatter declaring several keeps the
  * first; declaring none promotes the first, so a reader can always pick a
  * default. The one copy of this rule — the hydrator calls it.
@@ -339,11 +415,11 @@ export function parseScenarioFilesSorted(
   docs: DocMountDocument[],
   characterId: string,
 ): CharacterScenario[] {
-  const parsed: Array<{ doc: DocMountDocument; scenario: CharacterScenario }> = [];
-  for (const doc of docs) {
-    const scenario = parseScenarioFile(doc, characterId);
-    if (scenario) parsed.push({ doc, scenario });
-  }
+  const byPath = new Map(docs.map((doc) => [doc.relativePath, doc]));
+  const parsed = parseScenarioFilesByPath(docs, characterId).map(({ relativePath, item }) => ({
+    doc: byPath.get(relativePath)!,
+    scenario: item,
+  }));
   return sortScenarios(parsed, ({ doc, scenario }) => ({
     title: scenario.title,
     filename: doc.fileName.replace(/\.md$/i, ''),

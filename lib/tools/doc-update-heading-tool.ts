@@ -20,7 +20,7 @@ export const docUpdateHeadingToolInputSchema = z.object({
   scope: z
     .enum(['document_store', 'project', 'general'])
     .default('document_store')
-    .describe('The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on general files.')
+    .describe('The file source scope. "document_store" operates on mounted document stores, "project" on project files, "general" on the Quilltap General store.')
     .optional(),
   mount_point: z
     .string()
@@ -63,7 +63,7 @@ export const docUpdateHeadingToolDefinition = {
   function: {
     name: 'doc_update_heading',
     description:
-      'Replace all content under a specific heading in a markdown file. By default, preserves subheadings and only replaces content before the first subheading. Set preserve_subheadings to false to replace the entire section including subheadings.',
+      'Rewrite everything under one heading of a markdown file, without having to quote the old text as doc_str_replace requires. Use it to replace a whole section at once. The heading must match the file exactly, so read the file (or the section, with doc_read_heading) first if you have not seen it this turn. By default subheadings are kept and only the text before the first subheading is replaced; set preserve_subheadings to false to replace the entire section, subheadings included.',
     parameters: zodToOpenAISchema(docUpdateHeadingToolInputSchema),
   },
 };

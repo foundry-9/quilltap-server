@@ -30,6 +30,7 @@ let groups: Record<string, Row>
 let projectLinks: Record<string, string[]>
 let groupLinks: Record<string, string[]>
 let memberships: Record<string, string[]>
+let stores: Record<string, Row>
 
 const repos = () => ({
   characters: {
@@ -46,6 +47,9 @@ const repos = () => ({
     findByIdRaw: async (id: string) => groups[id] ?? null,
     findByStorePointerRaw: async (mp: string) =>
       Object.values(groups).find((g) => g.officialMountPointId === mp) ?? null,
+  },
+  docMountPoints: {
+    findById: async (id: string) => stores[id] ?? null,
   },
   projectDocMountLinks: {
     findByProjectId: async (id: string) => (projectLinks[id] ?? []).map((mountPointId) => ({ mountPointId })),
@@ -70,7 +74,9 @@ const {
   groupOriginMap,
   orderMounts,
   resolveCastPool,
+  projectStoreRefusal,
   resolveOwnerStore,
+  resolveProjectStore,
 } = require('@/lib/mount-index/reach') as typeof import('@/lib/mount-index/reach')
 type TieredMountPool = import('@/lib/mount-index/reach').TieredMountPool
 
@@ -98,6 +104,7 @@ beforeEach(() => {
   projectLinks = { manor: ['proj-linked', 'proj-official'] }
   groupLinks = { second: ['grp-shared'], first: ['grp-shared'] }
   memberships = { ada: ['first', 'second'], bo: ['second'] }
+  stores = { 'proj-official': { id: 'proj-official', name: 'Manor Papers', enabled: true, mountType: 'database' } }
 })
 
 describe('resolveOwnerStore', () => {
@@ -159,6 +166,59 @@ describe('resolveOwnerStore', () => {
 
   it('a non-General scope without an id is null', async () => {
     await expect(resolveOwnerStore('group', null, repos() as never, USER, read)).resolves.toBeNull()
+  })
+})
+
+describe('resolveProjectStore (#425)', () => {
+  const strict = { requireEnabled: true }
+
+  it('hands back the store the project names, with its row', async () => {
+    const found = await resolveProjectStore('manor', strict, repos() as never)
+    expect(found).toMatchObject({
+      status: 'ok',
+      mountPointId: 'proj-official',
+      storeName: 'Manor Papers',
+      projectName: 'Manor',
+    })
+    expect(found.store).toBe(stores['proj-official'])
+    expect(projectStoreRefusal(found)).toBeNull()
+  })
+
+  it('tells a project that names no store from one that does not exist', async () => {
+    const unset = await resolveProjectStore('bare', strict, repos() as never)
+    expect(unset).toMatchObject({ store: null, status: 'unset', mountPointId: null, projectName: 'Bare' })
+    // Nothing to refuse: the caller may fall back.
+    expect(projectStoreRefusal(unset)).toBeNull()
+
+    const gone = await resolveProjectStore('nowhere', strict, repos() as never)
+    expect(gone).toMatchObject({ store: null, status: 'no-project' })
+    expect(projectStoreRefusal(gone)).toEqual(expect.any(String))
+    await expect(resolveProjectStore(null, strict, repos() as never)).resolves.toMatchObject({ status: 'no-project' })
+  })
+
+  it('a disabled store is withheld under requireEnabled, and the refusal names it', async () => {
+    stores['proj-official'].enabled = false
+
+    const strictResult = await resolveProjectStore('manor', strict, repos() as never)
+    expect(strictResult).toMatchObject({ store: null, status: 'disabled', mountPointId: 'proj-official', storeName: 'Manor Papers' })
+    expect(projectStoreRefusal(strictResult)).toContain('"Manor Papers" is disabled')
+
+    const lax = await resolveProjectStore('manor', { requireEnabled: false }, repos() as never)
+    expect(lax.status).toBe('disabled')
+    expect(lax.store).toBe(stores['proj-official'])
+    expect(projectStoreRefusal(lax)).toBeNull()
+  })
+
+  it('a store whose row is gone is missing, and the refusal names its id', async () => {
+    stores = {}
+    const found = await resolveProjectStore('manor', { requireEnabled: false }, repos() as never)
+    expect(found).toMatchObject({ store: null, status: 'missing', mountPointId: 'proj-official', storeName: null })
+    expect(projectStoreRefusal(found)).toContain('proj-official')
+  })
+
+  it('never provisions and never looks at the project links', async () => {
+    await resolveProjectStore('bare', strict, repos() as never)
+    expect(mockEnsureOwnerOfficialStore).not.toHaveBeenCalled()
   })
 })
 

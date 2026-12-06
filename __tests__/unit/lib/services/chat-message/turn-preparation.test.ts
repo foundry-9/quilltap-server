@@ -120,6 +120,43 @@ describe('reinjectProsperoContext', () => {
     expect(postProsperoContextAnnouncement).not.toHaveBeenCalled()
     expect(postProsperoGroupContextWhisper).toHaveBeenCalledTimes(1)
   })
+
+  const briefing = (kind = 'general-context') =>
+    ({ id: `brief-${kind}`, type: 'message', systemSender: 'prospero', systemKind: kind }) as never
+
+  it('does not repeat the opening briefing on the first turns', async () => {
+    // A fresh chat's opening posts the general briefing, two vault whispers,
+    // the Host's user-character intro and an attire whisper: five rows, which
+    // used to trip the every-5 cadence and post the briefing and the vault
+    // whisper a second time before the greeting, and again after it.
+    const staff = (kind: string, sender = 'prospero') =>
+      ({ id: `${sender}-${kind}`, type: 'message', systemSender: sender, systemKind: kind }) as never
+    const opening = [briefing(), staff('group-context'), staff('group-context'), staff('user-character', 'host'), staff('opening-outfit', 'aurora')]
+    const existing = [...opening]
+    await run(existing)
+    await run([...opening, ...messages(1)])
+    await run([...opening, ...messages(4)])
+    expect(postProsperoContextAnnouncement).not.toHaveBeenCalled()
+    expect(postProsperoGroupContextWhisper).not.toHaveBeenCalled()
+    expect(existing).toHaveLength(5)
+
+    await run([...opening, ...messages(5)])
+    expect(postProsperoContextAnnouncement).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts the cadence from the last briefing, whatever its kind', async () => {
+    await run([...messages(3), briefing('project-and-general-context'), ...messages(4)])
+    expect(postProsperoContextAnnouncement).not.toHaveBeenCalled()
+
+    await run([...messages(3), briefing('project-context'), ...messages(5)])
+    expect(postProsperoContextAnnouncement).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores Prospero rows that are not briefings', async () => {
+    const whisper = { id: 'w', type: 'message', systemSender: 'prospero', systemKind: 'group-context' } as never
+    await run([...messages(2), briefing(), whisper, ...messages(5)])
+    expect(postProsperoContextAnnouncement).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('resolveTurnEffectCeiling', () => {

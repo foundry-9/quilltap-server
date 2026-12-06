@@ -24,11 +24,10 @@ import {
   describeProfileApiKeyFailure,
   resolveConnectionProfileApiKey,
 } from '@/lib/services/api-key.service'
-import {
-  resolveScenarioBuilderCapabilities,
-  runScenarioBuilder,
-} from '@/lib/services/scenario-builder/scenario-builder.service'
+import { runScenarioBuilder } from '@/lib/services/scenario-builder/scenario-builder.service'
+import { resolveWebCapabilities } from '@/lib/tools/web-capabilities'
 import { streamAgentRun } from '@/lib/api/agent-run-stream'
+import { profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 
 const logger = rootLogger.child({ context: 'ScenarioBuilder' })
 
@@ -54,7 +53,8 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
     logger.debug('Scenario Builder profile not found for user', { profileId: body.connectionProfileId })
     return notFound('Connection profile')
   }
-  if (connectionProfile.allowToolUse === false) {
+  if (!profileAllowsTools(connectionProfile)) {
+    logger.debug('Scenario Builder refused: profile allows no tools', { profileId: connectionProfile.id })
     return badRequest(
       'This connection profile has tool use switched off, and the Host cannot make enquiries without tools. Choose another profile.',
     )
@@ -154,7 +154,7 @@ async function handleBuild(req: NextRequest, context: RequestContext): Promise<N
 
 async function handleCapabilities(_req: NextRequest, context: RequestContext): Promise<NextResponse> {
   try {
-    const capabilities = await resolveScenarioBuilderCapabilities(context.repos, context.user.id)
+    const capabilities = await resolveWebCapabilities(context.repos, context.user.id)
     return successResponse(capabilities)
   } catch (error) {
     logger.error('Scenario Builder capabilities lookup failed', {

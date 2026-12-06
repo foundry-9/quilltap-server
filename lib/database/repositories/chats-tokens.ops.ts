@@ -83,17 +83,4 @@ export class ChatTokenTrackingOps {
       logger.debug('Added call cost to chat', { chatId, cost, priceSource });
     }, 'Error adding call cost to chat', { chatId, cost }, undefined);
   }
-
-  /**
-   * Reset token aggregate counters for a chat
-   */
-  async resetTokenAggregates(chatId: string): Promise<ChatMetadata | null> {
-    return safeQuery(() => this.ctx.update(chatId, {
-      totalPromptTokens: 0,
-      totalCompletionTokens: 0,
-      totalCacheReadTokens: 0,
-      totalCacheWriteTokens: 0,
-      estimatedCostUSD: null,
-    }), 'Error resetting token aggregates', { chatId });
-  }
 }

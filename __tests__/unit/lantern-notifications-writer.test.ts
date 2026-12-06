@@ -99,7 +99,7 @@ describe('postLanternImageNotification', () => {
     expect(message.content as string).toContain('Algernon')
     // Spec: every image announcement must carry the file UUID inline so any
     // character reading the message in chat history has the handle required
-    // to call keep_image / attach_image on it.
+    // to call keep_image / show_image on it.
     expect(message.content as string).toContain('f1')
     expect(addLink).toHaveBeenCalledWith('f1', message.id)
   })

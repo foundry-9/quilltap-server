@@ -33,6 +33,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       'character-import-export',
       'ai-character-import',
       'character-optimizer',
+      'character-generation',
     ],
   },
   {
@@ -48,6 +49,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       'chat-settings',
       'chat-settings-composer',
       'chat-settings-ai-services',
+      'chat-parallel-calls',
       'math-notation',
       'answer-confirmation',
       'templates-in-chats',
@@ -56,12 +58,13 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
       'run-tool',
       'shell-tools',
       'brahma-console',
+      'disguises',
     ],
   },
   {
     id: 'projects',
     label: 'Projects (Prospero)',
-    documents: ['projects', 'project-chats', 'project-files', 'project-characters', 'project-settings'],
+    documents: ['projects', 'project-chats', 'project-files', 'project-characters', 'project-disguises', 'project-settings'],
   },
   {
     id: 'files',
@@ -71,7 +74,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
   {
     id: 'memory-search',
     label: 'Commonplace Book',
-    documents: ['embedding-profiles', 'memory-maintenance', 'search'],
+    documents: ['embedding-profiles', 'memory-maintenance', 'search', 'search-and-replace'],
   },
   {
     id: 'ai-providers',
@@ -159,6 +162,7 @@ export const URL_CATEGORY_MAP: readonly { pattern: string; categoryId: string }[
   { pattern: '/salon', categoryId: 'chats' },
   { pattern: '/aurora', categoryId: 'characters' },
   { pattern: '/files', categoryId: 'files' },
+  { pattern: '/search-replace', categoryId: 'memory-search' },
   { pattern: '/setup', categoryId: 'getting-started' },
   { pattern: '/', categoryId: 'getting-started' },
 ];

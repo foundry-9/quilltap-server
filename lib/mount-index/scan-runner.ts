@@ -2,14 +2,13 @@
  * Mount Point Scan Runner
  *
  * Orchestrates scanning all enabled document mount points. Iterates
- * sequentially to avoid disk I/O contention, validates that each mount
- * point's basePath is still accessible, and enqueues embedding jobs
- * for newly created chunks after each scan completes.
+ * sequentially to avoid disk I/O contention and enqueues embedding jobs
+ * for newly created chunks after each scan completes. A store whose
+ * basePath is not there is refused by `scanMountPoint` itself.
  *
  * @module mount-index/scan-runner
  */
 
-import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { scanMountPoint, emptyScanResult, ScanResult } from './scanner';
@@ -32,8 +31,10 @@ export interface ScanAllOptions {
  * Scan enabled mount points sequentially.
  *
  * For each enabled mount point:
- *  1. Verify the basePath is still accessible
- *  2. Run the scanner (walk, hash, convert, chunk, persist)
+ *  1. Read it again and claim it (`docMountPoints.beginScan`); a store that
+ *     was deleted, disabled, converted or claimed since the list was read is
+ *     skipped
+ *  2. Run the scanner (walk, hash, convert, chunk, persist) under the claim
  *  3. Enqueue embedding jobs for any new chunks
  *
  * @returns Array of ScanResult, one per mount point attempted
@@ -73,31 +74,38 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
     startupProgress?.setSubProgress([
       { current: mountIndex, total: mountPoints.length, unit: 'mount points' },
     ]);
+    // The list above is a snapshot taken before the first scan; a store may
+    // have been converted, disabled, deleted or claimed since. Read it again
+    // and claim it, as an operator's scan does, so a store converted mid-run
+    // is never walked as the folder it used to be.
+    const current = await repos.docMountPoints.findById(mountPoint.id);
+    const skip = !current
+      ? 'deleted'
+      : !current.enabled
+        ? 'disabled'
+        : (current.mountType === 'database') !== (mountPoint.mountType === 'database')
+          ? 'changed kind'
+          : current.conversionStatus === 'converting' || current.conversionStatus === 'deconverting'
+            ? 'being converted'
+            : null;
+    if (skip || !current) {
+      logger.debug('Boot scan skipped a store that changed since the list was read', {
+        mountPointId: mountPoint.id,
+        name: mountPoint.name,
+        reason: skip,
+      });
+      continue;
+    }
+    if (!(await repos.docMountPoints.beginScan(current.id))) {
+      logger.debug('Boot scan skipped a store another operation holds', {
+        mountPointId: current.id,
+        name: current.name,
+        scanStatus: (await repos.docMountPoints.findById(current.id))?.scanStatus,
+      });
+      continue;
+    }
     try {
-      // Database-backed stores have no filesystem basePath to validate;
-      // scanMountPoint delegates to the database rescan path directly.
-      if (mountPoint.mountType !== 'database') {
-        // Verify the basePath still exists and is accessible
-        try {
-          await fs.access(mountPoint.basePath);
-        } catch {
-          logger.warn('Mount point base path is not accessible, skipping', {
-            mountPointId: mountPoint.id,
-            basePath: mountPoint.basePath,
-          });
-          await repos.docMountPoints.updateScanStatus(
-            mountPoint.id,
-            'error',
-            `Base path not accessible: ${mountPoint.basePath}`
-          );
-          results.push(
-            emptyScanResult(mountPoint.id, [`Base path not accessible: ${mountPoint.basePath}`]),
-          );
-          continue;
-        }
-      }
-
-      const result = await scanMountPoint(mountPoint);
+      const result = await scanMountPoint(current, { claimed: true });
       results.push(result);
 
       // After scanning, enqueue embedding jobs for new chunks without embeddings
@@ -113,6 +121,9 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
         error: errorMsg,
       });
       results.push(emptyScanResult(mountPoint.id, [errorMsg]));
+      // The scanner settles the claim on every path it handles; a throw it
+      // did not handle must not leave the store marked as scanning.
+      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', errorMsg).catch(() => undefined);
     }
   }
 
@@ -163,6 +174,3 @@ async function enqueueEmbeddingJobs(mountPointId: string): Promise<void> {
     });
   }
 }
-
-// Re-export for direct use
-export { scanMountPoint, emptyScanResult, type ScanResult } from './scanner';

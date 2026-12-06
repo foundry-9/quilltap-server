@@ -1,18 +1,11 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import type { InstanceLockConflict } from '@/lib/startup/startup-state';
 
 interface HealthState {
-  lockConflict: LockConflict | null;
+  lockConflict: InstanceLockConflict | null;
   versionBlock: VersionBlock | null;
-}
-
-interface LockConflict {
-  pid: number;
-  hostname: string;
-  environment: string;
-  startedAt: string;
-  lockPath: string;
 }
 
 interface VersionBlock {

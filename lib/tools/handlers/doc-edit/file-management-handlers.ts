@@ -30,6 +30,8 @@ import {
   deleteDatabaseFolder,
   moveDatabaseFolder,
 } from '@/lib/mount-index/database-store';
+import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import {
   postLibrarianDeleteAnnouncement,
   postLibrarianFolderCreatedAnnouncement,
@@ -42,6 +44,7 @@ import {
   readDocument,
   writeDocument,
   statDocument,
+  pathTaken,
   renameDocument,
   deleteDocument,
   sweepChatDocumentsAfterMove,
@@ -107,13 +110,15 @@ export async function handleMoveFile(
   }
 
   // Keep any chat's Document Mode pointer on the file, under the store name
-  // the rows were recorded with (never a caller's `self`, bug 256).
+  // the rows were recorded with (never a caller's `self`, bug 256) and by the
+  // canonical paths: a row holds the path the store holds, not the spelling
+  // this call happened to type.
   await sweepChatDocumentsAfterMove({
     scope,
     mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
     mountPointId: resolvedSource.mountPointId,
-    oldFilePath: input.path,
-    newFilePath: input.new_path,
+    oldFilePath: resolvedSource.relativePath,
+    newFilePath: resolvedDest.relativePath,
   }, { logFields: { chatId: context.chatId } });
 
   logger.info('Moved document', {
@@ -271,15 +276,20 @@ export async function handleCopyFile(
     return { success: false, error: `Source path is a folder, not a file: ${sourcePath}.` };
   }
 
-  // Refuse to overwrite — match doc_move_file semantics.
-  const destination = await statDocument(resolvedDest);
-  if (destination === 'folder') {
+  // Refuse to overwrite — match doc_move_file semantics. A folder gets its
+  // own answer; anything else that holds the path (a document, or an uploaded
+  // blob, which is no document) is the core's `pathTaken` to say.
+  if ((await statDocument(resolvedDest)) === 'folder') {
     return {
       success: false,
       error: `Destination path ${finalDestRel} resolves to a folder, not a file location.`,
     };
   }
-  if (destination === 'file') {
+  if (await pathTaken(resolvedDest)) {
+    logger.debug('doc_copy_file: destination taken', {
+      mountPointId: resolvedDest.mountPointId,
+      relativePath: resolvedDest.relativePath,
+    });
     return {
       success: false,
       error: `Destination already exists: ${finalDestRel}. Copy will not overwrite existing files; delete it first if you want to replace it.`,
@@ -435,8 +445,21 @@ export async function handleCreateFolder(
     }
   }
 
-  // Create the directory (recursive, idempotent)
-  await fs.mkdir(resolved.absolutePath, { recursive: true });
+  if (resolved.mountPointId) {
+    // A folder-backed store: through the store's folder door, which refuses a
+    // store whose folder is not there rather than `mkdir -p` it onto the boot
+    // disk.
+    try {
+      await createFolder({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      logger.debug('doc_create_folder refused by the store', { path: input.path, scope, error: errorMsg });
+      return { success: false, error: errorMsg };
+    }
+  } else {
+    // A project's legacy directory, in no store: create it (recursive, idempotent).
+    await fs.mkdir(resolved.absolutePath, { recursive: true });
+  }
 
   logger.info('Created folder', {
     path: input.path,
@@ -515,28 +538,48 @@ export async function handleDeleteFolder(
     }
   }
 
-  // Verify the path exists and is a directory
-  try {
-    const stat = await fs.stat(resolved.absolutePath);
-    if (!stat.isDirectory()) {
-      return { success: false, error: `Path is not a folder: ${input.path}` };
+  // The path must be a directory, when anything is there at all.
+  const stat = await fs.stat(resolved.absolutePath).catch(() => null);
+  if (stat && !stat.isDirectory()) {
+    return { success: false, error: `Path is not a folder: ${input.path}` };
+  }
+
+  if (resolved.mountPointId) {
+    // A folder-backed store: the store's folder delete removes the directory
+    // and its folder row together (and a row whose directory has already
+    // gone), so the listing does not keep the folder until the next scan.
+    try {
+      await deleteFolder({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      logger.debug('doc_delete_folder refused by the store', { path: input.path, scope, error: errorMsg });
+      if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
+        return { success: false, error: `Folder not found: ${input.path}` };
+      }
+      if (error instanceof FileOpError && error.code === 'CONFLICT' && errorMsg.includes('not empty')) {
+        return {
+          success: false,
+          error: `Folder is not empty: ${input.path}. Only empty folders can be deleted. Use doc_list_files to see the contents.`,
+          formattedText: `Error: Folder "${input.path}" is not empty. Only empty folders can be deleted.`,
+        };
+      }
+      return { success: false, error: errorMsg };
     }
-  } catch {
-    return { success: false, error: `Folder not found: ${input.path}` };
+  } else {
+    // A project's legacy directory, in no store.
+    if (!stat) {
+      return { success: false, error: `Folder not found: ${input.path}` };
+    }
+    const entries = await fs.readdir(resolved.absolutePath);
+    if (entries.length > 0) {
+      return {
+        success: false,
+        error: `Folder is not empty: ${input.path} (contains ${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted. Use doc_list_files to see the contents.`,
+        formattedText: `Error: Folder "${input.path}" is not empty (${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted.`,
+      };
+    }
+    await fs.rmdir(resolved.absolutePath);
   }
-
-  // Check that the directory is empty
-  const entries = await fs.readdir(resolved.absolutePath);
-  if (entries.length > 0) {
-    return {
-      success: false,
-      error: `Folder is not empty: ${input.path} (contains ${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted. Use doc_list_files to see the contents.`,
-      formattedText: `Error: Folder "${input.path}" is not empty (${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted.`,
-    };
-  }
-
-  // Delete the empty directory
-  await fs.rmdir(resolved.absolutePath);
 
   logger.info('Deleted folder', {
     path: input.path,
@@ -596,12 +639,13 @@ export async function handleMoveFolder(
         resolvedSource.relativePath,
         resolvedDest.relativePath
       );
+      // By the canonical folder paths, as the file sweep above.
       await sweepChatDocumentsAfterFolderMove({
         scope,
         mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
         mountPointId: resolvedSource.mountPointId,
-        oldFolderPath: input.path,
-        newFolderPath: input.new_path,
+        oldFolderPath: resolvedSource.relativePath,
+        newFolderPath: resolvedDest.relativePath,
       }, { logFields: { chatId: context.chatId } });
       logger.info('Moved database folder', {
         from: input.path,
@@ -636,7 +680,7 @@ export async function handleMoveFolder(
     }
   }
 
-  // Filesystem mount: use fs.rename
+  // The source must be a folder.
   try {
     const sourceStat = await fs.stat(resolvedSource.absolutePath);
     if (!sourceStat.isDirectory()) {
@@ -646,34 +690,56 @@ export async function handleMoveFolder(
     return { success: false, error: `Source folder not found: ${input.path}` };
   }
 
-  // Check destination doesn't already exist. Skip for a case-only rename —
-  // on a case-insensitive filesystem the probe would find the source itself.
-  const folderCaseOnlyRename =
-    resolvedSource.absolutePath !== resolvedDest.absolutePath &&
-    resolvedSource.absolutePath.toLowerCase() === resolvedDest.absolutePath.toLowerCase();
-  if (!folderCaseOnlyRename) {
+  if (resolvedSource.mountPointId) {
+    // A folder-backed store: the store's folder move renames the directory
+    // and carries its folder rows and file links along in place (ids,
+    // captions, chunks and embeddings kept; each link's policy re-derived
+    // from its new path), and sweeps the open documents under it.
     try {
-      await fs.access(resolvedDest.absolutePath);
-      return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
-    } catch {
-      // Good — destination doesn't exist
+      await moveFolder({
+        mountPointId: resolvedSource.mountPointId,
+        fromPath: resolvedSource.relativePath,
+        destMountPointId: resolvedDest.mountPointId,
+        toPath: resolvedDest.relativePath,
+      });
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      logger.debug('doc_move_folder refused by the store', { from: input.path, to: input.new_path, scope, error: errorMsg });
+      if (error instanceof FileOpError && error.code === 'DEST_EXISTS') {
+        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
+      }
+      if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
+        return { success: false, error: `Source folder not found: ${input.path}` };
+      }
+      return { success: false, error: errorMsg };
     }
+  } else {
+    // A project's legacy directory, in no store. Check the destination doesn't
+    // already exist; skip for a case-only rename — on a case-insensitive
+    // filesystem the probe would find the source itself.
+    const folderCaseOnlyRename =
+      resolvedSource.absolutePath !== resolvedDest.absolutePath &&
+      resolvedSource.absolutePath.toLowerCase() === resolvedDest.absolutePath.toLowerCase();
+    if (!folderCaseOnlyRename) {
+      try {
+        await fs.access(resolvedDest.absolutePath);
+        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
+      } catch {
+        // Good — destination doesn't exist
+      }
+    }
+
+    await fs.mkdir(path.dirname(resolvedDest.absolutePath), { recursive: true });
+    await fs.rename(resolvedSource.absolutePath, resolvedDest.absolutePath);
+
+    await sweepChatDocumentsAfterFolderMove({
+      scope,
+      mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
+      mountPointId: resolvedSource.mountPointId,
+      oldFolderPath: resolvedSource.relativePath,
+      newFolderPath: resolvedDest.relativePath,
+    }, { logFields: { chatId: context.chatId } });
   }
-
-  // Ensure parent directory of destination exists
-  const destParent = path.dirname(resolvedDest.absolutePath);
-  await fs.mkdir(destParent, { recursive: true });
-
-  // Perform the move
-  await fs.rename(resolvedSource.absolutePath, resolvedDest.absolutePath);
-
-  await sweepChatDocumentsAfterFolderMove({
-    scope,
-    mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
-    mountPointId: resolvedSource.mountPointId,
-    oldFolderPath: input.path,
-    newFolderPath: input.new_path,
-  }, { logFields: { chatId: context.chatId } });
 
   logger.info('Moved folder', {
     from: input.path,

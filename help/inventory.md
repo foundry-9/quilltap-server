@@ -43,7 +43,8 @@ Every item has a **Name**, which says what it is ("sword"). It may also have a *
 Each item has two descriptions, written for two different readers:
 
 - **What the characters know about it.** The model reads this on every turn while the item is carried, for example "A broad blade of pattern-welded steel…". An item with no description is carried silently: the model is told nothing about it. The list and the **Carrying now** pane mark such items.
-- **How it should be drawn.** These are hints for image generation. While the item is carried they are added to the character's appearance, so avatars, story backgrounds and the image tool all show it ("carrying a longsword with a jewelled pommel"). Keep it short and visual. If you leave it empty, the item does not appear in any picture of the character. The item's own picture falls back to its description, title or name.
+- **How it should be drawn.** These are hints for image generation. While the item is carried they are added to the character's appearance, so story backgrounds and the image tool show it ("carrying a longsword with a jewelled pommel"). Avatars show it only if **Show in avatar** is also on. Keep it short and visual. If you leave it empty, the item does not appear in any picture of the character. The item's own picture falls back to its description, title or name.
+- **Show in avatar.** Whether the item is drawn into the character's avatar while carried. An avatar is a head-and-shoulders portrait, so turn this on only for things that would be seen there, such as spectacles, a hat or a pipe. It is off by default. With it off, picking the item up or putting it down never causes a new avatar to be painted.
 
 The other fields:
 
@@ -154,7 +155,7 @@ An item's **⋮** menu has **Move to folder…**, and **Copy to folder…** for 
 
 ## Moving and copying between shelves
 
-An item's **⋮** menu has **Move to another inventory…** and **Copy to another inventory…**. The item keeps its folder path. Moving keeps the item's identity, so every chat that carries it keeps carrying it. Copying makes a new item and is refused if the item cannot be copied. An instance moved elsewhere still follows its archetype. An item moved out of a character's reach stops counting as carried.
+An item's **⋮** menu has **Move to another inventory…** and **Copy to another inventory…**. The item keeps its folder path. Moving keeps the item's identity, so every chat that carries it keeps carrying it. Copying makes a new item and is refused if the item cannot be copied. An instance moved elsewhere still follows its archetype. An item moved out of a character's reach stops counting as carried. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through, and the other is refused with nothing changed.
 
 Kits are kept intact. If you send a kit to a shelf from which it could not reach all its members, the move is refused and the members it would lose are listed. Moving an item that a kit names onto a shelf that kit cannot reach is also refused, naming the kit. Move the kit first, or take the item out of the kit.
 
@@ -166,19 +167,18 @@ Every **⋮** menu works from the keyboard. The arrow keys move between entries,
 
 ## Archiving
 
-**Archive** puts an item away without deleting it. An archived item is not carried in any chat and cannot be taken up. Tick **Show archived** to see archived items, and use **Restore** to bring one back. An archived archetype still supplies its instances.
+**Archive** puts an item away without deleting it. An archived item is not carried in any chat and cannot be taken up. Archiving an item puts it down for every character who was carrying it, so restoring it later does not put it back in anyone's hands. Tick **Show archived** to see archived items, and use **Restore** to bring one back. An archived archetype still supplies its instances.
 
 ## What characters can do for themselves
 
-A character can manage their own inventory with nine tools. All of them need a model that supports tool use.
+A character can manage their own inventory with eight tools. All of them need a model that supports tool use.
 
 | Tool | What it does |
 |---|---|
 | `inventory_list` | Lists what the character carries and can reach, marking each as **equipped** (on them in this chat), **carried** (in their vault but not equipped) or **reachable** (on a shared shelf, read-only). |
 | `inventory_read` | Reads one object in full: both descriptions, metadata, its archetype, how many may be carried, and a kit's members. |
-| `inventory_equip` | Takes up one to eight objects or kits. If one would break a limit, nothing changes and the character is told why. |
+| `inventory_equip` | Takes up one to eight objects or kits. If one would break a limit, nothing changes and the character is told why. Naming an archetype makes an instance of it in the character's own vault and takes that up; the limit is checked first. (Before version 4.16 this was a separate tool, `inventory_pick_up`.) |
 | `inventory_unequip` | Puts objects down. A kit puts down all its members. |
-| `inventory_pick_up` | Makes an instance of a reachable archetype in the character's own vault and equips it unless told not to. The limit is checked first. |
 | `inventory_create` | Makes a new object of their own. It is never an archetype, kit or copyable item. The character is asked to give drawing hints of 200 characters or fewer, because an item without hints is invisible in pictures. |
 | `inventory_update` | Edits one of their own objects. Shared objects cannot be edited this way. On an instance, a change is an override. |
 | `inventory_archive` | Archives or restores one of their own objects. Archiving also puts it down in every chat. |
@@ -203,6 +203,8 @@ The [`self_inventory`](character-system-transparency.md) tool is not part of thi
 **A character does not mention an item they carry.** Check that the item has a description. Items with none are carried silently. Also check that the character is actually carrying it in this chat: open their **Carrying now** pane.
 
 **An item does not appear in pictures.** The **How it should be drawn** field is empty. Fill it in.
+
+**An item appears in story backgrounds but not in the character's avatar.** **Show in avatar** is off for it. Turn it on in the editor, then change the character's outfit or use the regenerate button on their portrait.
 
 **An item is not carried when I start a chat.** It needs **Equipped by default**, and it must be within the character's reach. A project shelf is closed to a character that the project roster leaves off. Defaults apply only when the character arrives.
 

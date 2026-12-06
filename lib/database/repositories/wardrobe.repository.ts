@@ -140,7 +140,7 @@ export class WardrobeRepository {
 
   /** Delete an item from its owner's folder (`null` = Quilltap General). */
   async delete(id: string, ownerCharacterId: string | null): Promise<boolean> {
-    return deleteInMount(await this.mountFor(ownerCharacterId, 'delete'), id);
+    return (await deleteInMount(await this.mountFor(ownerCharacterId, 'delete'), [id])).length > 0;
   }
 
   private async mountFor(ownerCharacterId: string | null, op: string): Promise<WardrobeMount> {

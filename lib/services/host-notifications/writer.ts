@@ -17,27 +17,26 @@
  * announcement couldn't be written.
  */
 
-import { CHARACTER_IDENTITY_MD_PATH } from '@/lib/characters/vault/layout';
 import {
   HOST_KIND_OFF_SCENE_CHARACTERS,
   HOST_KIND_OFF_SCENE_LEFT_BEHIND,
   LEFT_BEHIND_INTRO_PREFIX,
 } from './off-scene-kinds';
 import { randomUUID } from 'node:crypto';
+import { loadUserBinding } from '@/lib/characters/outward';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { readDatabaseDocument } from '@/lib/mount-index/database-store';
 import type { MessageEvent } from '@/lib/schemas/types';
 import { HOST_KIND_SCENARIO, HOST_KIND_SCENARIO_CHANGE } from './scenario-kinds';
-import type { Character } from '@/lib/schemas/character.types';
 import type { ChatParticipantBase, ParticipantStatus } from '@/lib/schemas/chat.types';
 import type { OtherParticipantInfo } from '@/lib/chat/context/system-prompt-builder';
 import {
-  composePublicIdentity,
-  publicIdentityFacts,
+  composeOutwardIdentity,
+  outwardIdentityFacts,
   renderPublicIdentityFacts,
 } from '@/lib/characters/public-identity';
+import type { OutwardCharacter } from '@/lib/characters/outward';
 
 /**
  * Replace `{{char}}` and `{{user}}` template tokens in a character-derived
@@ -64,31 +63,24 @@ function applyHostTemplates(
 }
 
 /**
- * Find the user-controlled character participant in a chat and return their
- * display name, or null when the chat has no user-controlled character.
- * The result is used as the `{{user}}` binding for Host announcements that
- * quote character vault documents or character database fields.
+ * The operator's character's name, as the room knows it — the `{{user}}`
+ * binding for Host announcements that quote character vault documents or
+ * fields (`cast.userBinding()`), or null when the chat has no user-controlled
+ * character.
  */
 async function resolveUserCharacterName(
-  participants: ReadonlyArray<ChatParticipantBase> | undefined | null,
+  chat: { id: string; participants?: ReadonlyArray<ChatParticipantBase> | null },
 ): Promise<string | null> {
-  if (!participants || participants.length === 0) return null;
-  const userParticipant = participants.find(
-    (p) => p.type === 'CHARACTER' && p.controlledBy === 'user' && p.characterId,
-  );
-  if (!userParticipant?.characterId) return null;
-  try {
-    const repos = getRepositories();
-    const character = await repos.characters.findById(userParticipant.characterId);
-    return character?.name ?? null;
-  } catch {
-    return null;
-  }
+  if (!chat.participants || chat.participants.length === 0) return null;
+  return (await loadUserBinding({ id: chat.id, participants: [...chat.participants] }))?.name ?? null;
 }
 
 export interface HostAddAnnouncement {
   chatId: string;
-  character: Character;
+  /** The arrival as the room meets it (the outward door). */
+  character: OutwardCharacter;
+  /** Lines appended to the welcome (an arrival in disguise the company is in on). */
+  appendix?: { content: string; opaqueContent: string };
   /**
    * Participant ID of the joining character. Used to tag the message with a
    * `hostEvent` payload so the per-character Librarian summary pipeline can
@@ -126,40 +118,27 @@ const STATUS_PHRASE: Record<ParticipantStatus, string> = {
   removed: 'departed the Salon',
 };
 
-async function readVaultIdentity(character: Character): Promise<string | null> {
-  if (!character.characterDocumentMountPointId) return null;
-  try {
-    const { content } = await readDatabaseDocument(
-      character.characterDocumentMountPointId,
-      CHARACTER_IDENTITY_MD_PATH,
-    );
-    const trimmed = content.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * The joining character's particulars: the public identity (age, public
- * progressions, pronouns, then `identity.md`) under **Identity:**, and the
- * `description` under **Description:** only when there is no identity text to
- * stand in for it — identity is preferred, never both.
+ * The joining character's particulars, as the room knows them (an
+ * {@link OutwardCharacter}): the public identity (age, public progressions,
+ * pronouns, then the identity text) under **Identity:**, and the description
+ * under **Description:** only when there is no identity text to stand in for
+ * it — identity is preferred, never both.
  */
-async function identityOrDescriptionLines(
-  character: Character,
+export function identityOrDescriptionLines(
+  character: OutwardCharacter,
   userCharacterName?: string | null,
-): Promise<string[]> {
-  const vaultIdentity = await readVaultIdentity(character);
-  const identity = composePublicIdentity(
+): string[] {
+  const identityText = (character.identity ?? '').trim();
+  const identity = composeOutwardIdentity(
     character,
-    vaultIdentity ? applyHostTemplates(vaultIdentity, character.name, userCharacterName) : '',
+    identityText ? applyHostTemplates(identityText, character.name, userCharacterName) : '',
   );
   const lines: string[] = [];
   if (identity) {
     lines.push('**Identity:**', '', identity);
   }
-  if (!vaultIdentity) {
+  if (!identityText) {
     const description = (character.description ?? '').trim();
     if (description.length > 0) {
       if (lines.length > 0) lines.push('');
@@ -169,15 +148,15 @@ async function identityOrDescriptionLines(
   return lines;
 }
 
-export async function buildAddContent(
-  character: Character,
+export function buildAddContent(
+  character: OutwardCharacter,
   userCharacterName?: string | null,
-): Promise<string> {
+): string {
   const lines: string[] = [];
   lines.push(`The Host welcomes ${character.name} to the Salon.`);
   lines.push('');
 
-  lines.push(...(await identityOrDescriptionLines(character, userCharacterName)));
+  lines.push(...identityOrDescriptionLines(character, userCharacterName));
 
   return lines.join('\n').trimEnd();
 }
@@ -186,15 +165,15 @@ export async function buildAddContent(
  * Persona-free variant of {@link buildAddContent} for opaque-anywhere chats.
  * Mirrors the same identity/description payload but drops the Host narration.
  */
-export async function buildAddOpaqueContent(
-  character: Character,
+export function buildAddOpaqueContent(
+  character: OutwardCharacter,
   userCharacterName?: string | null,
-): Promise<string> {
+): string {
   const lines: string[] = [];
   lines.push(`${character.name} has joined the scene.`);
   lines.push('');
 
-  lines.push(...(await identityOrDescriptionLines(character, userCharacterName)));
+  lines.push(...identityOrDescriptionLines(character, userCharacterName));
 
   return lines.join('\n').trimEnd();
 }
@@ -289,12 +268,12 @@ export async function postHostAddAnnouncement(
   const repos = getRepositories();
   const chat = await repos.chats.findById(params.chatId);
   const userCharacterName = chat
-    ? await resolveUserCharacterName(chat.participants)
+    ? await resolveUserCharacterName(chat)
     : null;
-  const [content, opaqueContent] = await Promise.all([
-    buildAddContent(params.character, userCharacterName),
-    buildAddOpaqueContent(params.character, userCharacterName),
-  ]);
+  const content = buildAddContent(params.character, userCharacterName)
+    + (params.appendix ? `\n\n${params.appendix.content}` : '');
+  const opaqueContent = buildAddOpaqueContent(params.character, userCharacterName)
+    + (params.appendix ? `\n\n${params.appendix.opaqueContent}` : '');
   const toStatus: ParticipantStatus = params.initialStatus ?? 'active';
   return postHostMessage(params.chatId, content, opaqueContent, 'add', {
     participantId: params.participantId,
@@ -611,7 +590,7 @@ export function buildJoinScenarioOpaqueContent(
   ].join('\n');
 }
 
-async function postHostMessageWithTargets(
+export async function postHostMessageWithTargets(
   chatId: string,
   content: string,
   opaqueContent: string | null,
@@ -777,7 +756,7 @@ export async function postHostJoinScenarioAnnouncement(
   const repos = getRepositories();
   const chat = await repos.chats.findById(params.chatId);
   const userCharacterName = chat
-    ? await resolveUserCharacterName(chat.participants)
+    ? await resolveUserCharacterName(chat)
     : null;
   return postHostMessageWithTargets(
     params.chatId,
@@ -836,16 +815,10 @@ export async function postHostTimestampAnnouncement(
 // ---------------------------------------------------------------------------
 
 
+/** An absent character for a card: its id (for `introducedCharacterIds`) and how it is known from outside. */
 export interface OffSceneCharacterCard {
   id: string;
-  name: string;
-  aliases?: string[];
-  pronouns?: { subject: string; object: string; possessive: string } | null;
-  birthday?: string | null;
-  /** For the public progressions only; raw metadata never reaches a model. */
-  metadata?: unknown;
-  identity?: string | null;
-  description?: string | null;
+  outward: OutwardCharacter;
 }
 
 /**
@@ -878,14 +851,15 @@ export function offSceneCardFields(
   c: OffSceneCharacterCard,
   userCharacterName?: string | null,
 ): OffSceneCardFields {
-  const body = ((c.identity ?? '').trim() || (c.description ?? '').trim());
-  const facts = publicIdentityFacts(c);
+  const o = c.outward;
+  const body = ((o.identity ?? '').trim() || (o.description ?? '').trim());
+  const facts = outwardIdentityFacts(o);
   return {
-    name: c.name,
-    aliases: c.aliases ?? [],
+    name: o.name,
+    aliases: [...o.aliases],
     pronouns: facts.pronouns,
     facts: renderPublicIdentityFacts({ ...facts, pronouns: null }),
-    body: body.length > 0 ? applyHostTemplates(body, c.name, userCharacterName) : '',
+    body: body.length > 0 ? applyHostTemplates(body, o.name, userCharacterName) : '',
   };
 }
 
@@ -919,7 +893,7 @@ export function buildOffSceneCharactersContent(
   userCharacterName?: string | null,
   reason: OffSceneIntroductionReason = 'mentioned',
 ): string {
-  const sorted = [...characters].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...characters].sort((a, b) => a.outward.name.localeCompare(b.outward.name));
 
   let intro: string;
   if (reason === 'left-behind') {
@@ -942,7 +916,7 @@ export function buildOffSceneCharactersOpaqueContent(
   userCharacterName?: string | null,
   reason: OffSceneIntroductionReason = 'mentioned',
 ): string {
-  const sorted = [...characters].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...characters].sort((a, b) => a.outward.name.localeCompare(b.outward.name));
 
   let intro: string;
   if (reason === 'left-behind') {
@@ -993,7 +967,7 @@ export async function postHostOffSceneCharactersAnnouncement(
       return null;
     }
 
-    const userCharacterName = await resolveUserCharacterName(chat.participants);
+    const userCharacterName = await resolveUserCharacterName(chat);
     const reason = params.reason ?? 'mentioned';
     const content = buildOffSceneCharactersContent(params.characters, userCharacterName, reason);
     const opaqueContent = buildOffSceneCharactersOpaqueContent(params.characters, userCharacterName, reason);

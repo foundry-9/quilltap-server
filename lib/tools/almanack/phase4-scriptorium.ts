@@ -30,8 +30,17 @@ import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { MAIL_FOLDER } from '@/lib/post-office/mailbox';
 import { WARDROBE_INSTRUCTIONS_PATH } from '@/lib/mount-index/character-vault';
 import { TOOLS_FOLDER } from '@/lib/pascal/custom-tool.types';
+import { INVENTORY_FOLDER } from '@/lib/inventory/folders';
+import { ATLAS_FOLDER } from '@/lib/atlas/folders';
+import { DISGUISES_FOLDER } from '@/lib/disguises/folders';
+import { CHARACTER_PROMPTS_FOLDER } from '@/lib/characters/vault/paths';
+import { SUBPROMPTS_FOLDER } from '@/lib/subprompts/subprompts';
+import { SUMMARIES_FOLDER } from '@/lib/file-storage/conversation-summary-vault-bridge';
+import { COMMONPLACE_FOLDER } from '@/lib/memory/commonplace-file';
+import { GROUP_KNOWLEDGE_FOLDER } from '@/lib/mount-index/group-knowledge';
+import { THEME_DRAFTS_FOLDER } from '@/lib/themes/drafts/location';
 import { getErrorMessage } from '@/lib/error-utils';
-import { inClause, isMountIndexAvailable, mainRows, mountCount, mountRow, mountRows, num } from './db';
+import { EMBEDDING_WIDTH_SQL, inClause, isMountIndexAvailable, mainRows, mountCount, mountRow, mountRows, num } from './db';
 import { countStateFiles } from './state-files';
 import type { MountPointSummaryRow, ScriptoriumInfo, WellKnownMountInfo } from './types';
 
@@ -141,6 +150,62 @@ function countLinksMatchingContent(
   );
 }
 
+/**
+ * Count the entries of an item family: files of one `extension` under `folder/` in the
+ * given mounts, leaving out the reserved `images/` folders (an item's pictures
+ * are filed beside it, at any depth) and, optionally, one exact path.
+ *
+ * Counting every link in the folder instead — as the wardrobe tally once did —
+ * counts each item's pictures as items.
+ */
+function countItemsInFolder(
+  mountIds: Iterable<string>,
+  folder: string,
+  excludeRelativePath?: string,
+  extension = '.md',
+): number {
+  const { sql, params } = inClause(mountIds);
+  const root = folder.toLowerCase();
+  const exclusion = excludeRelativePath ? ' AND lower("relativePath") != ?' : '';
+  return mountCount(
+    `SELECT COUNT(*) AS n FROM "doc_mount_file_links"
+     WHERE "mountPointId" IN ${sql}
+       AND lower("relativePath") LIKE ?
+       AND lower("relativePath") LIKE ?
+       AND lower("relativePath") NOT LIKE ?
+       AND lower("relativePath") NOT LIKE ?${exclusion}`,
+    [
+      ...params,
+      `${root}/%`,
+      `%${extension}`,
+      `${root}/images/%`,
+      `${root}/%/images/%`,
+      ...(excludeRelativePath ? [excludeRelativePath.toLowerCase()] : []),
+    ],
+    `scriptorium.countItemsInFolder:${folder}`,
+  );
+}
+
+/**
+ * Theme drafts in Quilltap General. A draft is a folder (`Themes/<id>/…`), not
+ * a file, so this counts distinct first segments under `Themes/`.
+ */
+function countThemeDrafts(generalMountId: string | null): number {
+  if (!generalMountId) return 0;
+  const prefixLength = THEME_DRAFTS_FOLDER.length + 2; // 1-based index just past `Themes/`
+  return mountCount(
+    `SELECT COUNT(DISTINCT substr(rest, 1, instr(rest, '/') - 1)) AS n
+     FROM (
+       SELECT substr(lower("relativePath"), ?) AS rest
+       FROM "doc_mount_file_links"
+       WHERE "mountPointId" = ? AND lower("relativePath") LIKE ?
+     )
+     WHERE instr(rest, '/') > 1`,
+    [prefixLength, generalMountId, `${THEME_DRAFTS_FOLDER.toLowerCase()}/%`],
+    'scriptorium.themeDrafts',
+  );
+}
+
 /** Total bytes of links under `folder/` in the given mounts (blobs + text). */
 function bytesInFolder(mountIds: Iterable<string>, folder: string): number {
   const { sql, params } = inClause(mountIds);
@@ -180,6 +245,7 @@ export function emptyScriptorium(): ScriptoriumInfo {
       chunkRows: 0,
       unembeddedChunks: 0,
       chunkTokens: 0,
+      chunkDimensions: [],
     },
     links: {
       dedupRatio: 0,
@@ -193,6 +259,15 @@ export function emptyScriptorium(): ScriptoriumInfo {
     },
     characterVaults: { total: 0, withKeystone: 0, missingKeystone: 0, invalidKeystone: [], withMetadata: 0 },
     wardrobe: [],
+    itemFamilies: [],
+    vaultContents: {
+      systemPrompts: 0,
+      subprompts: 0,
+      conversationSummaries: 0,
+      commonplaceDigests: 0,
+      groupKnowledge: 0,
+      themeDrafts: 0,
+    },
     customTools: {
       total: 0,
       byStore: [],
@@ -372,6 +447,17 @@ export async function collectScriptorium(
     'scriptorium.chunks',
   );
 
+  const chunkDimensions = mountRows<{ dimensions: number; vectors: number }>(
+    `SELECT ${EMBEDDING_WIDTH_SQL} AS dimensions,
+            COUNT(*) AS vectors
+     FROM "doc_mount_chunks"
+     WHERE "embedding" IS NOT NULL
+     GROUP BY dimensions
+     ORDER BY vectors DESC`,
+    [],
+    'scriptorium.chunkDimensions',
+  ).map(r => ({ dimensions: num(r.dimensions), vectors: num(r.vectors) }));
+
   // --- Links, hard links and per-document policy --------------------------
 
   const linkTotals = mountRow<{
@@ -425,9 +511,28 @@ export async function collectScriptorium(
   const wardrobe = wardrobeTiers.map(({ tier, ids }) => ({
     tier,
     // The dressing-instructions file lives in the folder but is not a garment.
-    items: countLinksInFolder(ids, WARDROBE_FOLDER, WARDROBE_INSTRUCTIONS_PATH),
+    items: countItemsInFolder(ids, WARDROBE_FOLDER, WARDROBE_INSTRUCTIONS_PATH),
     archived: countLinksMatchingContent(ids, WARDROBE_FOLDER, '%archived: true%'),
   }));
+
+  // --- The other item families, and what else the stores hold -------------
+
+  const itemFamilies = wardrobeTiers.map(({ tier, ids }) => ({
+    tier,
+    // Inventory objects are JSON documents; the other families are markdown.
+    inventory: countItemsInFolder(ids, INVENTORY_FOLDER, undefined, '.json'),
+    atlas: countItemsInFolder(ids, ATLAS_FOLDER),
+    disguises: countItemsInFolder(ids, DISGUISES_FOLDER),
+  }));
+
+  const vaultContents = {
+    systemPrompts: countItemsInFolder(vaultIds, CHARACTER_PROMPTS_FOLDER),
+    subprompts: countItemsInFolder(vaultIds, SUBPROMPTS_FOLDER),
+    conversationSummaries: countItemsInFolder(vaultIds, SUMMARIES_FOLDER),
+    commonplaceDigests: countItemsInFolder(vaultIds, COMMONPLACE_FOLDER),
+    groupKnowledge: countLinksInFolder(ownership.groupStores, GROUP_KNOWLEDGE_FOLDER),
+    themeDrafts: countThemeDrafts(ownership.generalMountId),
+  };
 
   // --- Custom tools (Pascal's Workbench) ----------------------------------
 
@@ -541,6 +646,7 @@ export async function collectScriptorium(
       chunkRows: num(chunkTotals?.rows),
       unembeddedChunks: num(chunkTotals?.unembedded),
       chunkTokens: num(chunkTotals?.tokens),
+      chunkDimensions,
     },
     links: {
       dedupRatio: fileRows > 0 ? linkRows / fileRows : 0,
@@ -567,6 +673,8 @@ export async function collectScriptorium(
       withMetadata,
     },
     wardrobe,
+    itemFamilies,
+    vaultContents,
     customTools,
     postOffice: { letters, unannounced, mailboxes },
     photos: {

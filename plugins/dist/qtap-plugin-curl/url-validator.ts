@@ -296,34 +296,47 @@ export function validateUrl(
   return { valid: true };
 }
 
+/** An address a validated URL may be connected to. */
+export interface ValidatedAddress {
+  address: string;
+  family: number;
+}
+
 /**
  * Validation that also resolves the hostname and refuses any non-public
- * result. Used for the first request and for every redirect hop.
+ * result. Used for the first request and for every redirect hop. On success
+ * it returns the addresses it checked; the request must connect only to those
+ * (`pinnedFetch`), never resolve the name again.
  */
 export async function validateUrlResolved(
   urlString: string,
   allowedPatterns: UrlPattern[],
-  lookup: (host: string) => Promise<Array<{ address: string }>> = (h) =>
+  lookup: (host: string) => Promise<Array<{ address: string; family?: number }>> = (h) =>
     dnsPromises.lookup(h, { all: true, verbatim: true }),
-): Promise<{ valid: boolean; error?: string }> {
+): Promise<{ valid: boolean; error?: string; addresses?: ValidatedAddress[] }> {
   const basic = validateUrl(urlString, allowedPatterns);
   if (!basic.valid) return basic;
 
   const host = normalizeHost(new URL(urlString).hostname);
-  if (isIP(host)) return { valid: true };
+  const literalFamily = isIP(host);
+  if (literalFamily) return { valid: true, addresses: [{ address: host, family: literalFamily }] };
 
+  let addresses: Array<{ address: string; family?: number }>;
   try {
-    const addresses = await lookup(host);
-    if (!addresses.length) {
-      return { valid: false, error: `DNS lookup failed: no addresses for ${host}` };
-    }
-    for (const a of addresses) {
-      if (isNonPublicAddress(a.address)) {
-        return { valid: false, error: `Access to private/local addresses is blocked: ${host}` };
-      }
-    }
+    addresses = await lookup(host);
   } catch {
     return { valid: false, error: `DNS lookup failed: Could not resolve hostname` };
   }
-  return { valid: true };
+  if (!addresses.length) {
+    return { valid: false, error: `DNS lookup failed: no addresses for ${host}` };
+  }
+  const checked: ValidatedAddress[] = [];
+  for (const a of addresses) {
+    const family = a.family ?? isIP(normalizeHost(a.address));
+    if (isNonPublicAddress(a.address) || (family !== 4 && family !== 6)) {
+      return { valid: false, error: `Access to private/local addresses is blocked: ${host}` };
+    }
+    checked.push({ address: normalizeHost(a.address), family });
+  }
+  return { valid: true, addresses: checked };
 }

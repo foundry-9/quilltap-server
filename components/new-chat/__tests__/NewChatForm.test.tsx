@@ -190,6 +190,8 @@ function makeContext(
     conciergeOnDuty: true,
     outfitModes: {},
     previousOutfitSummary: null,
+    disguiseModes: {},
+    previousDisguises: null,
     autonomousSettingsHint: undefined,
     continuationFromChatId: null,
     selectedCharacters: [],

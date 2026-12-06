@@ -56,7 +56,7 @@ export function otherTurnPass(): ExtractionPass {
         const sawEarlierPart = priorSpeakerIds.has(observer.characterId)
         if (sawEarlierPart && ![...newSpeakerIds].some(id => id !== observer.characterId)) continue
         const view = sawEarlierPart ? transcript : wholeTurn
-        const subjects = await subjectInputsFor(ctx, observer, pool)
+        const subjects = await subjectInputsFor(ctx, observer, pool, transcript.turnTimestamp)
         if (subjects.length === 0) continue
         // An observer with no new line of its own observes the new lines: date
         // its memories by the turn's latest message, not its own earlier one.
@@ -69,7 +69,7 @@ export function otherTurnPass(): ExtractionPass {
           holders: [observer],
           logCharacterId: observer.characterId,
           messages: buildOtherTurnMessages({
-            transcript: view,
+            transcript: await ctx.transcriptFor(observer.characterId, view),
             observer: { name: observer.name, pronouns: observer.pronouns },
             subjects: subjects.map(s => s.input),
             cap,

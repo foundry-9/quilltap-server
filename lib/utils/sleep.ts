@@ -17,3 +17,14 @@ export function sleepSync(ms: number): void {
     // busy-wait
   }
 }
+
+/**
+ * Let the event loop turn once before going on. A loop whose every `await`
+ * is a synchronous SQLite call resolves in microtasks alone and never gives
+ * timers, I/O or other requests a turn: a long one starves the server (a
+ * Stop request cannot arrive, log lines and IPC pile up unsent). Await this
+ * between records in such a loop.
+ */
+export function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}

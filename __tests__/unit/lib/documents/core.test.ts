@@ -22,6 +22,7 @@ jest.mock('@/lib/doc-edit', () => ({
 }))
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn() }))
 jest.mock('@/lib/mount-index/link-groups', () => ({ reindexLinkGroupSiblings: jest.fn() }))
+jest.mock('@/lib/mount-index/file-ops', () => ({ updateLinkLocation: jest.fn(), deleteFile: jest.fn() }))
 jest.mock('@/lib/mount-index/database-store', () => {
   class DatabaseStoreError extends Error {
     constructor(message: string, public code: string) {
@@ -44,16 +45,19 @@ const mockFindUnderFolder = jest.fn()
 const mockUpdateChatDocument = jest.fn()
 const mockFindChat = jest.fn()
 const mockFindProject = jest.fn()
+const mockFindStoreById = jest.fn()
+const mockFindLink = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
-    docMountPoints: { refreshStats: mockRefreshStats, findAll: mockFindAllStores },
+    docMountPoints: { refreshStats: mockRefreshStats, findAll: mockFindAllStores, findById: mockFindStoreById },
+    docMountFileLinks: { findByMountPointAndPath: mockFindLink },
     chatDocuments: {
       findByFilePath: mockFindByFilePath,
       findUnderFolder: mockFindUnderFolder,
       update: mockUpdateChatDocument,
     },
     chats: { findById: mockFindChat },
-    projects: { findById: mockFindProject },
+    projects: { findById: mockFindProject, findByIdRaw: mockFindProject },
   }),
 }))
 
@@ -67,6 +71,7 @@ import {
 } from '@/lib/doc-edit'
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
 import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups'
+import { deleteFile, updateLinkLocation } from '@/lib/mount-index/file-ops'
 import {
   readDatabaseBlobForDocument,
   databaseDocumentExists,
@@ -79,6 +84,7 @@ import {
   readDocument,
   statDocument,
   documentExists,
+  pathTaken,
   writeDocument,
   ensureDocument,
   afterDocumentWrite,
@@ -124,12 +130,18 @@ const DIR = { isFile: false, size: 0, mtime: new Date(0) }
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // The project's official store row, as `resolveProjectStore` reads it.
+  mockFindStoreById.mockImplementation(async (id: string) => ({ id, name: `Store ${id}`, enabled: true }))
   jest.mocked(reindexSingleFile).mockResolvedValue(undefined as never)
   jest.mocked(reindexLinkGroupSiblings).mockResolvedValue(undefined as never)
   jest.mocked(databaseDocumentExists).mockResolvedValue(false)
   jest.mocked(databaseFolderExists).mockResolvedValue(false)
   jest.mocked(statResolvedFile).mockResolvedValue(null)
+  mockFindLink.mockResolvedValue(null)
 })
+
+/** The link row of an uploaded blob: it holds its path, and is no document. */
+const BLOB_LINK = { id: 'link-blob', fileId: 'file-blob', fileType: 'blob' }
 
 describe('readDocument', () => {
   it('reads the document at the path', async () => {
@@ -203,22 +215,85 @@ describe('statDocument / documentExists', () => {
   })
 })
 
+describe('pathTaken', () => {
+  it('database: a document, a folder and an uploaded blob each hold their path', async () => {
+    await expect(pathTaken(db('free.md'))).resolves.toBe(false)
+
+    jest.mocked(databaseDocumentExists).mockResolvedValueOnce(true)
+    await expect(pathTaken(db('a.md'))).resolves.toBe(true)
+
+    jest.mocked(databaseFolderExists).mockResolvedValueOnce(true)
+    await expect(pathTaken(db('Notes'))).resolves.toBe(true)
+
+    // To statDocument a blob is not a document; the link row says the path is held.
+    await expect(statDocument(db('scan.pdf'))).resolves.toBeNull()
+    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, relativePath: 'scan.pdf' })
+    await expect(pathTaken(db('scan.pdf'))).resolves.toBe(true)
+    expect(mockFindLink).toHaveBeenLastCalledWith('mp-db', 'scan.pdf')
+  })
+
+  it('a filesystem store: anything on disk, or a link row the index holds for the path', async () => {
+    await expect(pathTaken(disk('free.md'))).resolves.toBe(false)
+
+    jest.mocked(statResolvedFile).mockResolvedValueOnce(DIR)
+    await expect(pathTaken(disk('Notes'))).resolves.toBe(true)
+
+    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, relativePath: 'scan.pdf' })
+    await expect(pathTaken(disk('scan.pdf'))).resolves.toBe(true)
+  })
+
+  it('outside any store: the disk alone answers', async () => {
+    await expect(pathTaken(disk('free.md', { mountPointId: undefined }))).resolves.toBe(false)
+    expect(mockFindLink).not.toHaveBeenCalled()
+
+    jest.mocked(statResolvedFile).mockResolvedValueOnce(FILE)
+    await expect(pathTaken(disk('a.md', { mountPointId: undefined }))).resolves.toBe(true)
+  })
+})
+
 describe('writeDocument / afterDocumentWrite', () => {
-  it.each([['database', db('a.md'), 'mp-db'], ['filesystem', disk('a.md'), 'mp-fs']])(
-    'writes into a %s store and refreshes it, link siblings included',
-    async (_kind, resolved, mountPointId) => {
-      jest.mocked(writeFileWithMtimeCheck).mockResolvedValue({ mtime: 7 })
+  it('writes into a filesystem store and refreshes it, link siblings included', async () => {
+    const resolved = disk('a.md')
+    jest.mocked(writeFileWithMtimeCheck).mockResolvedValue({ mtime: 7 })
 
-      await expect(writeDocument(resolved, 'body', 6)).resolves.toEqual({ mtime: 7 })
-      await flush()
+    await expect(writeDocument(resolved, 'body', 6)).resolves.toEqual({ mtime: 7 })
+    await flush()
 
-      expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, 'body', 6)
-      expect(reindexSingleFile).toHaveBeenCalledWith(mountPointId, 'a.md', expect.any(String))
-      expect(reindexLinkGroupSiblings).toHaveBeenCalledWith(mountPointId, 'a.md')
-      expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith(mountPointId)
-      expect(mockRefreshStats).toHaveBeenCalledWith(mountPointId)
-    },
-  )
+    expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, 'body', 6)
+    expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'a.md', '/store/a.md')
+    expect(reindexLinkGroupSiblings).toHaveBeenCalledWith('mp-fs', 'a.md')
+    expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-fs')
+    expect(mockRefreshStats).toHaveBeenCalledWith('mp-fs')
+  })
+
+  it('writes into a database store, whose writer has re-chunked it, and only embeds and refreshes stats', async () => {
+    const resolved = db('a.md')
+    jest.mocked(writeFileWithMtimeCheck).mockResolvedValue({ mtime: 7 })
+
+    await expect(writeDocument(resolved, 'body', 6)).resolves.toEqual({ mtime: 7 })
+    await flush()
+
+    expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, 'body', 6)
+    // The store's writer chunked the document and its link siblings before it returned.
+    expect(reindexSingleFile).not.toHaveBeenCalled()
+    expect(reindexLinkGroupSiblings).not.toHaveBeenCalled()
+    expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledTimes(1)
+    expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-db')
+    expect(mockRefreshStats).toHaveBeenCalledTimes(1)
+    expect(mockRefreshStats).toHaveBeenCalledWith('mp-db')
+  })
+
+  it('a refresh asked for on its own still leaves a database store\'s chunks to its writer', async () => {
+    // The caller cannot ask for the re-chunk: for a database store it is the
+    // writer's in the parent, and in the job child it would read the revision
+    // a buffered write is about to replace.
+    afterDocumentWrite(db('a.md'))
+    await flush()
+    expect(reindexSingleFile).not.toHaveBeenCalled()
+    expect(reindexLinkGroupSiblings).not.toHaveBeenCalled()
+    expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-db')
+    expect(mockRefreshStats).toHaveBeenCalledWith('mp-db')
+  })
 
   it('refreshes by mountPointId whatever the scope says (#133)', async () => {
     afterDocumentWrite(disk('a.md', { scope: 'project' }))
@@ -234,7 +309,7 @@ describe('writeDocument / afterDocumentWrite', () => {
 
   it('swallows a refresh failure', async () => {
     jest.mocked(reindexSingleFile).mockRejectedValue(new Error('index locked'))
-    afterDocumentWrite(db('a.md'))
+    afterDocumentWrite(disk('a.md'))
     await flush()
     expect(enqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled()
   })
@@ -264,14 +339,45 @@ describe('ensureDocument', () => {
       jest.mocked(writeFileWithMtimeCheck).mockResolvedValue({ mtime: 9 })
 
       await expect(ensureDocument(resolved)).resolves.toEqual({ created: true, mtime: 9 })
-      expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, '', undefined)
+      expect(writeFileWithMtimeCheck).toHaveBeenCalledWith(resolved, '', undefined, { createOnly: true })
     },
   )
+
+  // The path was free when it was checked and held by the time the blank was
+  // written: the blank must not replace what arrived. The writer refuses (an
+  // exclusive create on disk, the write's own transaction in a database
+  // store) and the caller is told nothing was created.
+  it.each([['database', db('new.md')], ['filesystem', disk('new.md')]])(
+    'keeps a file that took the path in a %s store after the check',
+    async (_kind, resolved) => {
+      jest.mocked(writeFileWithMtimeCheck).mockRejectedValue(
+        Object.assign(new Error('Something is already at new.md; nothing was written.'), { code: 'PATH_TAKEN' }),
+      )
+
+      await expect(ensureDocument(resolved)).resolves.toEqual({ created: false })
+      await flush()
+      expect(reindexSingleFile).not.toHaveBeenCalled()
+      expect(enqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled()
+    },
+  )
+
+  it('still throws when the blank cannot be written for another reason', async () => {
+    jest.mocked(writeFileWithMtimeCheck).mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }))
+
+    await expect(ensureDocument(disk('new.md'))).rejects.toThrow('denied')
+  })
 
   it('leaves an existing document untouched', async () => {
     jest.mocked(databaseDocumentExists).mockResolvedValue(true)
 
     await expect(ensureDocument(db('a.md'))).resolves.toEqual({ created: false })
+    expect(writeFileWithMtimeCheck).not.toHaveBeenCalled()
+  })
+
+  it('leaves an uploaded blob at the path untouched', async () => {
+    mockFindLink.mockResolvedValue({ ...BLOB_LINK, relativePath: 'Untitled Document.md' })
+
+    await expect(ensureDocument(db('Untitled Document.md'))).resolves.toEqual({ created: false })
     expect(writeFileWithMtimeCheck).not.toHaveBeenCalled()
   })
 })
@@ -289,6 +395,15 @@ describe('renameDocument', () => {
       jest.mocked(databaseDocumentExists).mockResolvedValue(true)
 
       await expect(renameDocument(db('a.md'), db('b.md'))).resolves.toEqual({ ok: false, reason: 'destination-taken' })
+      expect(moveDatabaseDocument).not.toHaveBeenCalled()
+    })
+
+    it('refuses a destination an uploaded blob holds, before the store is asked to move', async () => {
+      jest.mocked(databaseDocumentExists).mockImplementation(async (_mp, rel) => rel === 'a.md')
+      mockFindLink.mockImplementation(async (_mp: string, rel: string) =>
+        rel === 'scan.md' ? { ...BLOB_LINK, relativePath: 'scan.md' } : null)
+
+      await expect(renameDocument(db('a.md'), db('scan.md'))).resolves.toEqual({ ok: false, reason: 'destination-taken' })
       expect(moveDatabaseDocument).not.toHaveBeenCalled()
     })
 
@@ -331,10 +446,44 @@ describe('renameDocument', () => {
       expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'b.md', '/store/b.md')
     })
 
+    it('re-points the file\'s link instead of indexing the new path as a new file', async () => {
+      jest.mocked(statResolvedFile).mockImplementation(async r => ((r as { relativePath: string }).relativePath === 'a.md' ? FILE : null))
+      mockFindLink.mockImplementation(async (_mp: string, rel: string) =>
+        rel === 'a.md' ? { id: 'link-a', fileId: 'file-a', fileType: 'markdown', relativePath: 'a.md' } : null)
+
+      await expect(renameDocument(disk('a.md'), disk('notes/b.md'))).resolves.toEqual({ ok: true })
+      await flush()
+
+      expect(updateLinkLocation).toHaveBeenCalledWith({ linkId: 'link-a', destMountPointId: 'mp-fs', destRelativePath: 'notes/b.md' })
+      expect(jest.mocked(updateLinkLocation).mock.invocationCallOrder[0])
+        .toBeGreaterThan(jest.mocked(moveResolvedFile).mock.invocationCallOrder[0])
+      // The refresh then finds the link where the file now is.
+      expect(reindexSingleFile).toHaveBeenCalledWith('mp-fs', 'notes/b.md', '/store/notes/b.md')
+    })
+
+    it('re-points nothing for a file the index does not hold, or outside any store', async () => {
+      jest.mocked(statResolvedFile).mockImplementation(async r => ((r as { relativePath: string }).relativePath === 'a.md' ? FILE : null))
+
+      await expect(renameDocument(disk('a.md'), disk('b.md'))).resolves.toEqual({ ok: true })
+      await expect(renameDocument(disk('a.md', { mountPointId: null }), disk('b.md', { mountPointId: null })))
+        .resolves.toEqual({ ok: true })
+
+      expect(updateLinkLocation).not.toHaveBeenCalled()
+    })
+
     it('refuses a taken destination', async () => {
       jest.mocked(statResolvedFile).mockResolvedValue(FILE)
 
       await expect(renameDocument(disk('a.md'), disk('b.md'))).resolves.toEqual({ ok: false, reason: 'destination-taken' })
+      expect(moveResolvedFile).not.toHaveBeenCalled()
+    })
+
+    it('refuses a destination the store\'s index holds for a blob, though nothing is on disk there', async () => {
+      jest.mocked(statResolvedFile).mockImplementation(async r => ((r as { relativePath: string }).relativePath === 'a.md' ? FILE : null))
+      mockFindLink.mockImplementation(async (_mp: string, rel: string) =>
+        rel === 'scan.pdf' ? { ...BLOB_LINK, relativePath: 'scan.pdf' } : null)
+
+      await expect(renameDocument(disk('a.md'), disk('scan.pdf'))).resolves.toEqual({ ok: false, reason: 'destination-taken' })
       expect(moveResolvedFile).not.toHaveBeenCalled()
     })
 
@@ -357,15 +506,27 @@ describe('deleteDocument', () => {
     await expect(deleteDocument(db('Notes'))).resolves.toBe('not-a-file')
   })
 
-  it('filesystem: unlinks a file, refuses a directory, reports nothing', async () => {
+  // A store file goes through the store's own delete, which drops its index
+  // row too: the folder watcher, when one is running, was the only thing that
+  // did, and a store without one kept a row for a file that was gone.
+  it('filesystem store: deletes through the store\'s own door, refuses a directory, reports nothing', async () => {
+    jest.mocked(deleteFile).mockResolvedValueOnce({ deleted: true, mountPointId: 'mp-fs', path: 'a.md' })
     jest.mocked(statResolvedFile).mockResolvedValueOnce(FILE)
     await expect(deleteDocument(disk('a.md'))).resolves.toBe('deleted')
-    expect(deleteResolvedFile).toHaveBeenCalledTimes(1)
+    expect(deleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-fs', relativePath: 'a.md' })
+    expect(deleteResolvedFile).not.toHaveBeenCalled()
 
     jest.mocked(statResolvedFile).mockResolvedValueOnce(DIR)
     await expect(deleteDocument(disk('Notes'))).resolves.toBe('not-a-file')
     await expect(deleteDocument(disk('gone.md'))).resolves.toBe('not-found')
+    expect(deleteFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('a path outside any store is unlinked', async () => {
+    jest.mocked(statResolvedFile).mockResolvedValueOnce(FILE)
+    await expect(deleteDocument(disk('a.md', { scope: 'general', mountPointId: undefined }))).resolves.toBe('deleted')
     expect(deleteResolvedFile).toHaveBeenCalledTimes(1)
+    expect(deleteFile).not.toHaveBeenCalled()
   })
 })
 
@@ -423,6 +584,29 @@ describe('sweepChatDocumentsAfterMove', () => {
 
     expect(updatedIds()).toEqual(['r-case', 'r-name', 'r-project'])
     expect(mockUpdateChatDocument).toHaveBeenCalledWith('r-name', { filePath: 'Ledgers/a.md', displayTitle: 'a.md' })
+  })
+
+  it('re-addresses every swept row to the store a file moved into (#399)', async () => {
+    await expect(sweepChatDocumentsAfterMove({
+      scope: 'document_store',
+      mountPoint: 'Project Files: P',
+      mountPointId: 'mp-proj',
+      oldFilePath: 'a.md',
+      newFilePath: 'Ledgers/a.md',
+      newMountPointId: 'mp-shelf',
+    })).resolves.toBe(3)
+
+    // The same rows a move inside the store would sweep — found by the store
+    // the file left — each now naming the store and path it reached.
+    expect(updatedIds()).toEqual(['r-case', 'r-name', 'r-project'])
+    for (const id of ['r-case', 'r-name', 'r-project']) {
+      expect(mockUpdateChatDocument).toHaveBeenCalledWith(id, {
+        filePath: 'Ledgers/a.md',
+        displayTitle: 'a.md',
+        scope: 'document_store',
+        mountPoint: 'mp-shelf',
+      })
+    }
   })
 
   it('follows a row that records the store by id, or by a name the store has since given up', async () => {

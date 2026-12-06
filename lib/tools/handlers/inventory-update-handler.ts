@@ -53,6 +53,7 @@ export async function executeInventoryUpdateTool(
     if (parsed.title !== undefined) patch.title = parsed.title.trim() || null;
     if (parsed.description !== undefined) patch.description = parsed.description;
     if (parsed.image_description !== undefined) patch.imageDescription = parsed.image_description;
+    if (parsed.show_in_avatar !== undefined) patch.showInAvatar = parsed.show_in_avatar;
     if (parsed.emoji !== undefined) patch.emoji = parsed.emoji;
     if (parsed.max_equipped !== undefined) patch.maxEquipped = parsed.max_equipped;
     if (parsed.metadata !== undefined) {

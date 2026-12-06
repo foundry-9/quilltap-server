@@ -20,7 +20,7 @@
 // ── Subject ─────────────────────────────────────────────────────────────────
 import { handleGrep, handleListFiles, handleReadFile, handleStrReplace } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import { handleReadHeading } from '@/lib/tools/handlers/doc-edit/markdown-handlers';
-import { handleCloseDocument, handleDocFocus, handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
+import { handleDocFocus, handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
 
 import fs from 'fs';
 import os from 'os';
@@ -90,7 +90,6 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
 
 const mockOpenChatDocument = jest.fn();
 const mockFindOpenForChat = jest.fn();
-const mockCloseDocumentById = jest.fn();
 
 const ACTING = 'char-friday';
 
@@ -135,6 +134,7 @@ function mockWorld() {
     projectDocMountLinks: { findByProjectId: jest.fn().mockResolvedValue([{ mountPointId: PROJECT_STORE.id }]) },
     projects: {
       findById: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: PROJECT_STORE.id }),
+      findByIdRaw: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: PROJECT_STORE.id }),
       canCharacterParticipate: jest.fn().mockResolvedValue(true),
     },
     docMountPoints: {
@@ -154,7 +154,6 @@ function mockWorld() {
     chatDocuments: {
       openDocument: mockOpenChatDocument,
       findOpenForChat: mockFindOpenForChat,
-      closeDocumentById: mockCloseDocumentById,
     },
     chats: {
       update: jest.fn(),
@@ -252,7 +251,9 @@ describe('doc_open_document (#134)', () => {
     const res = await handleOpenDocument({ uri: 'qtap://project/MISSING.md' } as never, toolContext);
 
     expect(res.success).toBe(false);
-    expect(res.error).toBe('File not found: MISSING.md');
+    expect(res.error).toContain('File not found: MISSING.md');
+    // And it says how to start one there, which is never done unasked.
+    expect(res.error).toContain('create: true');
   });
 
   it('creates a blank document through the store writer, never raw fs', async () => {
@@ -268,6 +269,8 @@ describe('doc_open_document (#134)', () => {
       expect.stringMatching(/^[0-9a-f-]+\.md$/),
       '',
       undefined,
+      // A blank is made create-only: it never replaces a file at the path.
+      { createOnly: true },
     );
     // Outside a document store the scope is the address: the row records no store.
     expect(mockOpenChatDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
@@ -279,6 +282,13 @@ describe('doc_open_document (#134)', () => {
   it('records a blank document made in Quilltap General under general, whatever was asked (#137)', async () => {
     mockFilesDir.path = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-open-doc-'));
     fs.mkdirSync(path.join(mockFilesDir.path, '_general'));
+    const GENERAL_STORE = { ...PROJECT_STORE, id: 'mp-general', name: 'Quilltap General' };
+    jest.mocked(getGeneralMountPointId).mockResolvedValue(GENERAL_STORE.id);
+    const repos = jest.mocked(getRepositories)() as unknown as { docMountPoints: { findById: jest.Mock } };
+    repos.docMountPoints.findById.mockImplementation(async (id: string) =>
+      id === GENERAL_STORE.id ? GENERAL_STORE : id === PROJECT_STORE.id ? PROJECT_STORE : null);
+    jest.mocked(databaseDocumentExists).mockResolvedValue(false);
+    jest.mocked(writeDatabaseDocument).mockResolvedValue({ mtime: 1792771330000 } as never);
 
     // No project in this chat: the document can only land in Quilltap General.
     const res = await handleOpenDocument(
@@ -287,10 +297,17 @@ describe('doc_open_document (#134)', () => {
     );
 
     expect(res.success).toBe(true);
-    // Created on disk in the general area, through the store writer.
-    const created = fs.readdirSync(path.join(mockFilesDir.path, '_general'));
-    expect(created).toEqual([expect.stringMatching(/^[0-9a-f-]+\.md$/)]);
-    expect(writeDatabaseDocument).not.toHaveBeenCalled();
+    // Created in the Quilltap General store through the store writer (#402);
+    // nothing new under the legacy `_general` directory.
+    expect(writeDatabaseDocument).toHaveBeenCalledWith(
+      GENERAL_STORE.id,
+      expect.stringMatching(/^[0-9a-f-]+\.md$/),
+      '',
+      undefined,
+      // A blank is made create-only: it never replaces a file at the path.
+      { createOnly: true },
+    );
+    expect(fs.readdirSync(path.join(mockFilesDir.path, '_general'))).toEqual([]);
     fs.rmSync(mockFilesDir.path, { recursive: true, force: true });
     expect(res.result).toMatchObject({ isNew: true, scope: 'general', mountPoint: undefined });
     expect(mockOpenChatDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
@@ -300,14 +317,13 @@ describe('doc_open_document (#134)', () => {
   });
 });
 
-describe('doc_focus and doc_close_document find an open document by its store, not the words for it', () => {
+describe('doc_focus finds an open document by its store, not the words for it', () => {
   // Open rows record the store by id; one from before that still holds a name.
   const byId = { id: 'row-id', filePath: 'CHANGELOG.md', scope: 'document_store', mountPoint: PROJECT_STORE.id };
   const byName = { id: 'row-name', filePath: 'notes.md', scope: 'document_store', mountPoint: PROJECT_STORE.name };
 
   beforeEach(() => {
     mockFindOpenForChat.mockResolvedValue([byId, byName]);
-    mockCloseDocumentById.mockResolvedValue(true);
   });
 
   it('focuses a row recorded by id when the character names the store', async () => {
@@ -328,12 +344,6 @@ describe('doc_focus and doc_close_document find an open document by its store, n
     const res = await handleDocFocus({ path: 'CHANGELOG.md', mount_point: 'Some Other Store', line: 1 } as never, toolContext);
     expect(res.success).toBe(false);
     expect(res.error).toContain('No open document matches');
-  });
-
-  it('closes the row the character named by store name', async () => {
-    const res = await handleCloseDocument({ path: 'CHANGELOG.md', mount_point: PROJECT_STORE.name } as never, toolContext);
-    expect(res.success).toBe(true);
-    expect(mockCloseDocumentById).toHaveBeenCalledWith('chat-1', 'row-id');
   });
 });
 

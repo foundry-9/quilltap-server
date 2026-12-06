@@ -43,7 +43,9 @@ function insert(id: string, profileId: string, createdAt: string, toolCount: num
 beforeEach(() => {
   db = new Database(':memory:')
   registerTextCodecFunction(db)
-  db.exec('CREATE TABLE llm_logs (id TEXT PRIMARY KEY, connectionProfileId TEXT, request BLOB, response BLOB, createdAt TEXT)')
+  // `userId` because the repository's table ensure indexes it before an
+  // aggregate runs (`withRawDb`).
+  db.exec('CREATE TABLE llm_logs (id TEXT PRIMARY KEY, userId TEXT, connectionProfileId TEXT, request BLOB, response BLOB, createdAt TEXT)')
 })
 
 afterEach(() => db?.close())

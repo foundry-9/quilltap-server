@@ -5,6 +5,8 @@ import { ProviderModelBadge } from '@/components/ui/ProviderModelBadge'
 import { RouteTrailBadge } from '@/components/ui/RouteTrailBadge'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { InventoryGlyph } from '@/components/inventory/inventory-glyph'
+import { Icon } from '@/components/ui/icon'
+import { DisguisePlaceholderAvatar } from '../DisguisePlaceholderAvatar'
 import { useChatCarriedItems } from '@/lib/hooks/use-inventory'
 import { inventoryDisplayName } from '@/lib/inventory/resolve'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
@@ -64,18 +66,38 @@ function CarriedGlyphs({ chatId, characterId }: { chatId?: string; characterId?:
 export function MessageDesktopAvatar({ messageAvatar, dangerous, badge, chatId, onImageClick }: MessageDesktopAvatarProps) {
   return (
     <div className={`flex-shrink-0 qt-chat-desktop-avatar${dangerous ? ' qt-chat-avatar-dangerous' : ''}`}>
-      <Avatar
-        name={messageAvatar.name}
-        title={messageAvatar.title}
-        src={messageAvatar}
-        size="chat"
-        showName
-        showTitle
-        className="flex flex-col items-center w-32 gap-1"
-        onImageClick={onImageClick
-          ? (src) => onImageClick(src, messageAvatar.name, messageAvatar.defaultImage?.id)
-          : undefined}
-      />
+      {messageAvatar.placeholder ? (
+        // A disguise with no portrait yet: the mask, never the wearer's face.
+        <DisguisePlaceholderAvatar name={messageAvatar.name} testId="salon-avatar-disguise-placeholder" />
+      ) : (
+        <Avatar
+          name={messageAvatar.name}
+          title={messageAvatar.title}
+          src={messageAvatar}
+          size="chat"
+          showName
+          showTitle
+          className="flex flex-col items-center w-32 gap-1"
+          onImageClick={onImageClick
+            ? (src) => onImageClick(src, messageAvatar.name, messageAvatar.defaultImage?.id)
+            : undefined}
+        />
+      )}
+      {messageAvatar.disguise && (
+        <div className="flex justify-center w-32">
+          <Tooltip placement="bottom" content={`${messageAvatar.disguise.wearerName}, as ${messageAvatar.disguise.name}`}>
+            <span
+              tabIndex={0}
+              role="img"
+              aria-label={`${messageAvatar.disguise.wearerName}, as ${messageAvatar.disguise.name}`}
+              className="qt-disguise-glyph"
+              data-testid="salon-avatar-disguise-glyph"
+            >
+              <Icon name="mask" className="w-4 h-4" />
+            </span>
+          </Tooltip>
+        </div>
+      )}
       <CarriedGlyphs chatId={chatId} characterId={messageAvatar.characterId} />
       {badge && (
         badge.routeTrail && badge.routeTrail.length > 0

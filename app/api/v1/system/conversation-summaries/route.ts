@@ -55,12 +55,12 @@ async function handleRegenerateStatus(
   _req: NextRequest,
   { user, repos }: { user: { id: string }; repos: any },
 ) {
-  const [pending, processing] = await Promise.all([
-    repos.backgroundJobs.findByUserId(user.id, 'PENDING'),
-    repos.backgroundJobs.findByUserId(user.id, 'PROCESSING'),
-  ]);
-  const inFlight = [...pending, ...processing].filter(
-    (j: { type: string }) => j.type === 'REGENERATE_CONVERSATION_SUMMARIES',
-  ).length;
+  const counts = await repos.backgroundJobs.countByTypes(
+    user.id,
+    ['REGENERATE_CONVERSATION_SUMMARIES'],
+    ['PENDING', 'PROCESSING'],
+  );
+  const inFlight = counts.REGENERATE_CONVERSATION_SUMMARIES ?? 0;
+  logger.debug('[ConversationSummaries API] Regeneration status', { userId: user.id, inFlight });
   return NextResponse.json({ success: true, inFlight });
 }

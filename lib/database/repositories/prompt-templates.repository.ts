@@ -8,7 +8,7 @@
 
 import { logger } from '@/lib/logger';
 import { PromptTemplate, PromptTemplateSchema } from '@/lib/schemas/types';
-import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { systemPromptRegistry } from '@/lib/plugins/system-prompt-registry';
 import { loadSamplePrompts } from '@/lib/prompts/sample-prompts-loader';
@@ -30,10 +30,16 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   // ============================================================================
 
   /**
-   * Seed built-in sample prompts from prompts/ directory if they don't exist
-   * Called automatically on first access
+   * Reconcile the built-in prompt rows with the shipped prompts: insert the
+   * missing, refresh the changed, prune the retired.
+   *
+   * Never called from a read. It runs once per process from `seedInitialData`
+   * (after the system-prompt registry is initialized), and again from the
+   * plugin install / uninstall routes when the registry is rebuilt. Parent
+   * process only: it writes, and the job child's connection is read-only.
    */
   async seedSamplePrompts(): Promise<void> {
+    logger.debug('Seeding built-in prompt templates');
     if (this.seedingPromise) {
       return this.seedingPromise;
     }
@@ -193,9 +199,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   async findById(id: string): Promise<PromptTemplate | null> {
     return this.safeQuery(
       async () => {
-        // Ensure built-in templates are seeded
-        await this.seedSamplePrompts();
-
         return this._findById(id);
       },
       'Error finding prompt template by ID',
@@ -210,9 +213,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   async findAll(): Promise<PromptTemplate[]> {
     return this.safeQuery(
       async () => {
-        // Ensure built-in templates are seeded
-        await this.seedSamplePrompts();
-
         const templates = await this._findAll();
         return templates;
       },
@@ -240,9 +240,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   async findAllForUser(userId: string): Promise<PromptTemplate[]> {
     return this.safeQuery(
       async () => {
-        // Ensure built-in templates are seeded
-        await this.seedSamplePrompts();
-
         const templates = await this.findByFilter({
           $or: [
             { isBuiltIn: true },
@@ -266,33 +263,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
       'Error finding prompt template by name',
       { userId, name },
       null
-    );
-  }
-
-  /**
-   * Create a new prompt template
-   * @param data The template data
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   */
-  async create(
-    data: Omit<PromptTemplate, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<PromptTemplate> {
-    return this.safeQuery(
-      async () => {
-        const template = await this._create(data, options);
-
-        logger.info('Prompt template created successfully', {
-          templateId: template.id,
-          userId: data.userId,
-          name: data.name,
-          isBuiltIn: data.isBuiltIn,
-        });
-
-        return template;
-      },
-      'Error creating prompt template',
-      { userId: data.userId, name: data.name }
     );
   }
 
@@ -361,68 +331,6 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
       },
       'Error deleting prompt template',
       { templateId: id }
-    );
-  }
-
-  /**
-   * Add a tag to a prompt template
-   * Note: Built-in templates cannot be tagged
-   */
-  async addTag(templateId: string, tagId: string): Promise<PromptTemplate | null> {
-    return this.safeQuery(
-      async () => {
-        const template = await this.findById(templateId);
-        if (!template) {
-          logger.warn('Prompt template not found for tag addition', { templateId });
-          return null;
-        }
-
-        // Prevent modifying built-in templates
-        if (template.isBuiltIn) {
-          logger.warn('Cannot add tag to built-in prompt template', { templateId });
-          return null;
-        }
-
-        // Add tag if not already present
-        if (!template.tags.includes(tagId)) {
-          const updatedTags = [...template.tags, tagId];
-          return this.update(templateId, { tags: updatedTags } as Partial<PromptTemplate>);
-        }
-        return template;
-      },
-      'Error adding tag to prompt template',
-      { templateId, tagId }
-    );
-  }
-
-  /**
-   * Remove a tag from a prompt template
-   * Note: Built-in templates cannot be modified
-   */
-  async removeTag(templateId: string, tagId: string): Promise<PromptTemplate | null> {
-    return this.safeQuery(
-      async () => {
-        const template = await this.findById(templateId);
-        if (!template) {
-          logger.warn('Prompt template not found for tag removal', { templateId });
-          return null;
-        }
-
-        // Prevent modifying built-in templates
-        if (template.isBuiltIn) {
-          logger.warn('Cannot remove tag from built-in prompt template', { templateId });
-          return null;
-        }
-
-        // Remove tag if present
-        const updatedTags = template.tags.filter((id) => id !== tagId);
-        if (updatedTags.length !== template.tags.length) {
-          return this.update(templateId, { tags: updatedTags } as Partial<PromptTemplate>);
-        }
-        return template;
-      },
-      'Error removing tag from prompt template',
-      { templateId, tagId }
     );
   }
 }

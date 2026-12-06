@@ -63,7 +63,7 @@ beforeEach(() => {
   // The fallback (env) zone is UTC; the instance setting says Tokyo.
   process.env.QUILLTAP_TIMEZONE = 'UTC'
   jest.mocked(getRepositories).mockReturnValue({
-    chatSettings: { findAll: jest.fn().mockResolvedValue([{ timezone: 'Asia/Tokyo' }]) },
+    chatSettings: { findForInstance: jest.fn().mockResolvedValue({ timezone: 'Asia/Tokyo' }) },
   } as never)
 })
 

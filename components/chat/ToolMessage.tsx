@@ -177,7 +177,7 @@ function buildWardrobeActionSummary(toolData: ToolResult): { label: string; line
 const INVENTORY_ACTION_TOOLS = new Set([
   'inventory_equip',
   'inventory_unequip',
-  'inventory_pick_up',
+  'inventory_pick_up', // retired (folded into inventory_equip); kept so older chats still show it
   'inventory_create',
   'inventory_update',
   'inventory_archive',

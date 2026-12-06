@@ -66,7 +66,7 @@ TasksQueueCard (index.tsx)
 ## Staying current
 
 The queue is **pushed**, not polled. Every job-lifecycle chokepoint on the server publishes a `jobs`
-hint over the realtime socket (`docs/developer/features/complete/realtime-updates.md`), and
+hint over the realtime socket, and
 `RealtimeProvider` invalidates `queryKeys.system.tasksQueue` when one arrives — normally within a
 frame of the change committing.
 

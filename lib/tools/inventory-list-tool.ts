@@ -24,7 +24,7 @@ export const inventoryListToolInputSchema = z.object({
     .optional(),
   kind: z
     .enum(['item', 'kit', 'archetype'])
-    .describe('"item" for single objects, "kit" for bundles equipped as one, "archetype" for classes of object you can pick up an instance of.')
+    .describe('"item" for single objects, "kit" for bundles equipped as one, "archetype" for kinds of object you can get an instance of by equipping one.')
     .optional(),
   folder: z
     .string()
@@ -72,8 +72,8 @@ export const inventoryListToolDefinition = {
     description:
       'List the objects you carry and can reach (not clothing — that is the wardrobe). Each row shows ' +
       'its state in this chat: "equipped" (you have it on you), "carried" (in your own vault, not ' +
-      'equipped) or "reachable" (in a shared store). Archetypes are classes of object you can pick up ' +
-      'an instance of with inventory_pick_up. Shared objects are read-only.',
+      'equipped) or "reachable" (in a shared store). Archetypes are kinds of object rather than ' +
+      'particular items: inventory_equip one and you get an instance of your own. Shared objects are read-only.',
     parameters: zodToOpenAISchema(inventoryListToolInputSchema),
   },
 }

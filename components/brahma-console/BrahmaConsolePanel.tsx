@@ -113,13 +113,30 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   const [deleting, setDeleting] = useState(false)
   const attachments = useConsoleAttachments()
 
-  const loadMessages = useCallback(async (chatId: string) => {
+  /**
+   * The conversation `handleCreateChat` just opened. Its first load races the
+   * question's own POST and can come back without it; that load keeps the
+   * optimistic question instead of wiping it until the answer arrives (#469).
+   */
+  const justCreatedChatIdRef = useRef<string | null>(null)
+
+  const loadMessages = useCallback(async (chatId: string, options: { keepOptimistic?: boolean } = {}) => {
     setLoadingMessages(true)
     try {
       const res = await fetch(`/api/v1/brahma-console/${chatId}/messages`)
       if (res.ok) {
         const data = await res.json()
-        setMessages(data.messages || [])
+        const loaded: ConsoleMessage[] = data.messages || []
+        if (options.keepOptimistic) {
+          // Keep a sent question the server has not recorded yet.
+          setMessages(prev => [
+            ...loaded,
+            ...prev.filter(m => m.id.startsWith('optimistic-')
+              && !loaded.some(l => l.role === 'USER' && l.content === m.content)),
+          ])
+        } else {
+          setMessages(loaded)
+        }
       } else if (res.status === 404) {
         // The remembered conversation was deleted elsewhere — fall back to the launcher.
         setCurrentChatId(null)
@@ -177,8 +194,9 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   // Load messages when the active chat changes
   useEffect(() => {
     if (currentChatId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- mirror loaded transcript into local state mutated by send handlers
-      loadMessages(currentChatId)
+      const justCreated = justCreatedChatIdRef.current === currentChatId
+      justCreatedChatIdRef.current = null
+      loadMessages(currentChatId, { keepOptimistic: justCreated })
     } else {
       setMessages([])
       setChatDetail(null)
@@ -213,6 +231,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
         if (chatId) {
           setActiveConnectionProfileId(data.chat?.consoleConnectionProfileId ?? null)
           clearPending()
+          justCreatedChatIdRef.current = chatId
           setCurrentChatId(chatId)
           sendMessage(question, fileIds, chatId)
           queryClient.invalidateQueries({ queryKey: queryKeys.brahmaConsole.pastChats })
@@ -360,9 +379,11 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   }, [inConversation, pendingContext, setPendingContext, chatDetail, saveContext])
 
   // On the launcher the picker chooses the engine the next conversation opens
-  // on; until the operator picks one, that is the default profile.
+  // on; until the operator picks one, that is the default profile, or the
+  // first tool-enabled one when the default allows no tools (the server's
+  // own choice: the persona's fallback, `findToolEnabledProfileOrDefault`).
   const pickerActiveId = activeConnectionProfileId
-    ?? (currentChatId ? null : profiles.find(p => p.isDefault)?.id ?? null)
+    ?? (currentChatId ? null : (profiles.find(p => p.isDefault) ?? profiles[0])?.id ?? null)
 
   const writingControl = !inConversation ? (
     <button
@@ -441,8 +462,8 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
           <div className="flex-1 overflow-y-auto">
             {!isEligible ? (
               <div className="p-4 text-sm qt-text-secondary">
-                The Console wants for an engine. Establish a connection profile first,
-                then return to confer.
+                The Console wants for an engine that may use tools. Establish a connection
+                profile with tool use allowed, then return to confer.
               </div>
             ) : pastChats.length > 0 ? (
               <div className="p-3">

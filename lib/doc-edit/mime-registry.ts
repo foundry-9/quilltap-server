@@ -150,13 +150,11 @@ export function parseContent(content: string, mime: DocMimeType): ParseResult {
  * Serialize a native value for storage.
  * - JSON: JSON.stringify(value, null, 2) with a trailing newline.
  * - JSONL: value must be an array; each entry becomes one line; trailing newline.
- * - If `value` is already a string, it is returned as-is unless `validateString` is true,
- *   in which case it is parsed and reserialized canonically.
+ * - If `value` is already a string, it is returned as-is.
  *
  * Throws (via return-shape) on non-serializable input.
  */
 export interface SerialiseOptions {
-  validateString?: boolean;
   pretty?: boolean;
 }
 
@@ -166,21 +164,10 @@ export function serializeContent(
   opts?: SerialiseOptions
 ): ParseResult<string> {
   const pretty = opts?.pretty !== false;
-  const validate = opts?.validateString || false;
 
-  // If input is a string, validate it if requested, otherwise return as-is
+  // A string is already serialized: it is returned as it is.
   if (typeof value === 'string') {
-    if (!validate) {
-      return { ok: true, value };
-    }
-
-    // Validate by parsing and reserializing
-    const parseResult = parseContent(value, mime);
-    if (!parseResult.ok) {
-      return parseResult;
-    }
-    // Fall through to serialize the parsed value
-    value = parseResult.value;
+    return { ok: true, value };
   }
 
   try {

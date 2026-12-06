@@ -41,6 +41,7 @@ import {
 } from '../lib/database-utils';
 import { getMountIndexDatabasePath } from '../../lib/paths';
 import { PROJECT_OWN_STORE_NAME_PREFIX } from '../../lib/mount-index/project-store-naming';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 function openMountIndexDb(): DatabaseType | null {
   const dbPath = getMountIndexDatabasePath();
@@ -58,7 +59,7 @@ function openMountIndexDb(): DatabaseType | null {
       const keyHex = Buffer.from(pepper, 'base64').toString('hex');
       db.pragma(`key = "x'${keyHex}'"`);
     }
-    db.pragma('journal_mode = WAL');
+    applyJournalMode(db);
     db.pragma('busy_timeout = 5000');
     db.pragma('foreign_keys = ON');
     return db;

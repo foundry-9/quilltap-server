@@ -17,10 +17,10 @@
  */
 
 import { GroupCharacterMember, GroupCharacterMemberSchema } from '@/lib/schemas/mount-index.types';
-import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { logger } from '@/lib/logger';
 
 /**
  * Group Character Members Repository
@@ -30,25 +30,6 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 export class GroupCharacterMembersRepository extends AbstractDedicatedDbRepository<GroupCharacterMember> {
   constructor() {
     super('group_character_members', GroupCharacterMemberSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
-  }
-
-  // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<GroupCharacterMember, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<GroupCharacterMember> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<GroupCharacterMember>): Promise<GroupCharacterMember | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
   }
 
   // ============================================================================
@@ -94,37 +75,21 @@ export class GroupCharacterMembersRepository extends AbstractDedicatedDbReposito
   }
 
   /**
-   * Add a character to a group.
-   * Checks for an existing membership first to prevent duplicates.
+   * Add a character to a group. Idempotent: the membership is found or
+   * created by (groupId, characterId), the read is strict, and a lost race on
+   * the unique index resolves to the membership that won (#414).
    *
    * @param groupId The group ID
    * @param characterId The character ID
    * @returns Promise<GroupCharacterMember> The existing or newly created membership
    */
   async addMember(groupId: string, characterId: string): Promise<GroupCharacterMember> {
-    return this.safeQuery(
-      async () => {
-
-        // Check for existing membership to avoid duplicates
-        const existing = await this.findOneByFilter({
-          groupId,
-          characterId,
-        } as TypedQueryFilter<GroupCharacterMember>);
-
-        if (existing) {
-          return existing;
-        }
-
-        const member = await this._create({
-          groupId,
-          characterId,
-        } as Omit<GroupCharacterMember, 'id' | 'createdAt' | 'updatedAt'>);
-
-        return member;
-      },
-      'Error adding character to group',
-      { groupId, characterId }
-    );
+    const { row, created } = await this.upsertByKey({
+      key: { groupId, characterId },
+      create: () => ({ groupId, characterId } as Omit<GroupCharacterMember, 'id' | 'createdAt' | 'updatedAt'>),
+    });
+    logger.debug('Group membership ensured', { groupId, characterId, membershipId: row.id, created });
+    return row;
   }
 
   /**

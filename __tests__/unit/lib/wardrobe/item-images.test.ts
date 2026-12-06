@@ -29,12 +29,7 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
 }))
 
 const mockReadMountBlob = jest.fn<(...args: any[]) => Promise<Buffer | null>>()
-jest.mock('@/lib/file-storage/project-store-bridge', () => ({
-  buildMountBlobStorageKey: (mount: string, blob: string) => `mount-blob:${mount}:${blob}`,
-  parseMountBlobStorageKey: (key: string) => {
-    const m = /^mount-blob:([^:]+):(.+)$/.exec(key)
-    return m ? { mountPointId: m[1], blobId: m[2] } : null
-  },
+jest.mock('@/lib/file-storage/store-blob', () => ({
   readMountBlob: (...args: unknown[]) => mockReadMountBlob(...args),
 }))
 
@@ -49,6 +44,7 @@ const {
   cleanupItemImages,
   commitMovedImages,
   deleteWardrobeItemImage,
+  discardMovedImages,
   dropSourceImageLinks,
   ForeignWardrobeImageError,
   listWardrobeItemImages,
@@ -108,6 +104,9 @@ beforeEach(() => {
         oldest,
         file('file-doc', '2026-04-01T00:00:00.000Z', { category: 'DOCUMENT' } as Partial<FileEntry>),
         newest,
+        // A chat avatar drawn while a disguise was worn is linked to the
+        // disguise's id; it is an avatar roll, never the item's picture (#439).
+        file('file-avatar', '2026-04-02T00:00:00.000Z', { generationKey: 'avatar-cache-key' } as Partial<FileEntry>),
       ]),
       create: jest.fn(async (data: Record<string, unknown>, opts: { id: string }) => ({
         ...data,
@@ -147,6 +146,8 @@ describe('history', () => {
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-elsewhere')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
     // A non-image file linked to the item is not a picture either.
     await expect(assertItemImageChoice(repos, ITEM_ID, 'file-doc')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
+    // Nor is a chat avatar linked to it.
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'file-avatar')).rejects.toBeInstanceOf(ForeignWardrobeImageError)
   })
 })
 
@@ -245,6 +246,8 @@ describe('cleanupItemImages', () => {
       expect(repos.files.delete).toHaveBeenCalledWith(f.id)
     }
     expect(repos.files.delete).not.toHaveBeenCalledWith('file-doc')
+    // A chat avatar linked to the item keeps its row: old bubbles keep their face.
+    expect(repos.files.delete).not.toHaveBeenCalledWith('file-avatar')
   })
 
   it('carries on past a picture that fails to go, and does not throw', async () => {
@@ -289,6 +292,10 @@ describe('carryItemImages', () => {
       {
         fileId: 'file-a',
         storageKey: 'mount-blob:vault-dest:blob-dest-file-a.webp',
+        // The destination link the row will own once it is repointed (#401).
+        linkId: 'link-x',
+        // Where that link is, so an unfinished move can drop it.
+        destinationLink: { mountPointId: 'vault-dest', leafName: 'file-a.webp' },
         sourceLink: { mountPointId: 'vault-src', leafName: 'file-a.webp' },
       },
     ]))
@@ -323,6 +330,8 @@ describe('carryItemImages', () => {
       expect(data.linkedTo).toEqual(['item-copy'])
       expect(data.tags).toEqual(['item-copy'])
       expect(String(data.storageKey)).toMatch(/^mount-blob:vault-dest:/)
+      // The copy's own link, never the source row's (#401).
+      expect(data.mountLinkId).toBe('link-x')
       expect(data.category).toBe('IMAGE')
       expect(data.id).toBeUndefined()
     }
@@ -356,16 +365,45 @@ describe('commitMovedImages', () => {
     })
     await commitMovedImages(repos, ITEM_ID, {
       repoints: [
-        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
-        { fileId: 'file-b', storageKey: 'mount-blob:vault-dest:b', sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
-        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', sourceLink: null },
+        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { fileId: 'file-b', storageKey: 'mount-blob:vault-dest:b', linkId: 'link-b', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
+        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
       ],
     })
-    expect(repos.files.update).toHaveBeenCalledWith('file-a', { storageKey: 'mount-blob:vault-dest:a' })
+    expect(repos.files.update).toHaveBeenCalledWith('file-a', { storageKey: 'mount-blob:vault-dest:a', mountLinkId: 'link-a' })
     expect(mockDeleteLink).toHaveBeenCalledWith('vault-src', ITEM_ID, 'a.webp')
     // file-b failed to repoint, so its source link — still its only home — stays.
     expect(mockDeleteLink).not.toHaveBeenCalledWith('vault-src', ITEM_ID, 'b.webp')
     expect(mockDeleteLink).toHaveBeenCalledTimes(1)
+  })
+})
+
+// I2 (4.16 bug hunt): a move that did not finish left its carried links at
+// the destination, pointing at bytes no item there owned.
+describe('discardMovedImages', () => {
+  it('drops the links a move carried to another mount, and never a link the source still uses', async () => {
+    await discardMovedImages(ITEM_ID, {
+      repoints: [
+        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        // Same mount: the "destination link" is the source's own.
+        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
+      ],
+    })
+    expect(mockDeleteLink).toHaveBeenCalledTimes(1)
+    expect(mockDeleteLink).toHaveBeenCalledWith('vault-dest', ITEM_ID, 'a.webp')
+    expect(repos.files.update).not.toHaveBeenCalled()
+    expect(repos.files.delete).not.toHaveBeenCalled()
+  })
+
+  it('carries on past a link that fails to go, and does not throw', async () => {
+    mockDeleteLink.mockRejectedValueOnce(new Error('locked'))
+    await expect(discardMovedImages(ITEM_ID, {
+      repoints: [
+        { fileId: 'file-a', storageKey: 'k', linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { fileId: 'file-b', storageKey: 'k', linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
+      ],
+    })).resolves.toBeUndefined()
+    expect(mockDeleteLink).toHaveBeenCalledTimes(2)
   })
 })
 

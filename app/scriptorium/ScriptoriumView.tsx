@@ -137,6 +137,7 @@ export function ScriptoriumView({ initialStoreId }: ScriptoriumViewProps = {}) {
   if (inTab && selectedStoreId) {
     return (
       <DocumentStoreDetailView
+        key={selectedStoreId}
         storeId={selectedStoreId}
         onBack={() => setSelectedStoreId(null)}
         onOpenStore={setSelectedStoreId}

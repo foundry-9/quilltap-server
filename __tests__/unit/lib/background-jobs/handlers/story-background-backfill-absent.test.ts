@@ -22,7 +22,7 @@ import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/l
 import {
   craftStoryBackgroundPrompt,
   deriveSceneContext,
-  extractVisibleConversation,
+  extractRoomConversation,
 } from '@/lib/memory/cheap-llm-tasks'
 import { resolveUncensoredImageUnderstudy } from '@/lib/services/dangerous-content/understudy'
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
@@ -66,7 +66,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks', () => ({
   CONCEALMENT_MARKER: 'Undressed in this scene; depict with cinematic concealment.',
   craftStoryBackgroundPrompt: jest.fn(),
   deriveSceneContext: jest.fn(),
-  extractVisibleConversation: jest.fn(),
+  extractRoomConversation: jest.fn(),
 }))
 jest.mock('@/lib/image-gen/appearance-resolution', () => ({
   resolveCharacterAppearances: jest.fn(),
@@ -99,7 +99,7 @@ const mockShouldUseUncensoredRoute = jest.mocked(shouldUseUncensoredRoute)
 const mockGetCheapLLM = jest.mocked(getCheapLLMProvider)
 const mockResolveUncensoredCheap = jest.mocked(resolveUncensoredCheapLLMSelection)
 const mockCraftPrompt = jest.mocked(craftStoryBackgroundPrompt)
-const mockExtractConversation = jest.mocked(extractVisibleConversation)
+const mockExtractConversation = jest.mocked(extractRoomConversation)
 const mockDeriveScene = jest.mocked(deriveSceneContext)
 const mockResolveReroute = jest.mocked(resolveUncensoredImageUnderstudy)
 const mockWriteLantern = jest.mocked(writeLanternBackgroundToMountStore)
@@ -235,5 +235,69 @@ describe('story-background back-fill — absent participants', () => {
     await handleStoryBackgroundGeneration(makeJob())
 
     expect(generatedPrompt()).not.toMatch(/Alice:/)
+  })
+})
+
+describe('story-background back-fill — whose name it is', () => {
+  // The back-fill asks the name roster, as every other reader of names does:
+  // a longer name is read whole, and a name is matched whatever its letters.
+  function withWorkspace(...extra: Array<ReturnType<typeof character>>) {
+    const repos = mockGetRepositories() as unknown as { characters: { findByUserId: jest.Mock } }
+    repos.characters.findByUserId.mockResolvedValue([ALICE, BERTRAM, GREGSON, ...extra])
+  }
+
+  it('does not summon a character whose name is part of a longer one in the prompt', async () => {
+    withWorkspace(character('char-gregson-jr', 'Gregson'))
+    mockCraftPrompt.mockResolvedValue({ success: true, result: 'Alice waits on the quay for Mrs Gregson.' } as never)
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(generatedPrompt()).toMatch(/Mrs Gregson: /)
+    expect(generatedPrompt()).not.toMatch(/\. Gregson: /)
+  })
+
+  it('does not summon an absent character who shares the first name of someone depicted', async () => {
+    withWorkspace(character('char-al', 'Al'), character('char-alice-b', 'Alice Blue'))
+    mockCraftPrompt.mockResolvedValue({ success: true, result: 'Alice waits on the quay.' } as never)
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(generatedPrompt()).not.toMatch(/Alice Blue: /)
+    expect(generatedPrompt()).not.toMatch(/Al: /)
+  })
+
+  it('finds a name that ends in a letter outside ASCII', async () => {
+    withWorkspace(character('char-renee', 'Renée'))
+    mockCraftPrompt.mockResolvedValue({ success: true, result: 'Alice waits on the quay with Renée.' } as never)
+
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(generatedPrompt()).toMatch(/Renée: /)
+  })
+})
+
+describe('story-background — the room cast', () => {
+  it('resolves the present seat from its room view, keyed by the real character', async () => {
+    await handleStoryBackgroundGeneration(makeJob())
+
+    const inputs = mockResolveAppearances.mock.calls[0][0]
+    expect(inputs).toEqual([{
+      characterId: ALICE.id,
+      characterName: 'Alice',
+      physicalDescription: ALICE.physicalDescription,
+      equippedWardrobeItems: undefined,
+    }])
+    const crafted = mockCraftPrompt.mock.calls[0][0] as { characters: Array<{ name: string; description: string }> }
+    expect(crafted.characters).toEqual([
+      { name: 'Alice', description: 'Alice, painted in oils' },
+    ])
+  })
+
+  it('back-fills an unaffiliated character byte for byte as before', async () => {
+    await handleStoryBackgroundGeneration(makeJob())
+
+    expect(generatedPrompt()).toContain(
+      `${CRAFTED_PROMPT} Mrs Gregson: Mrs Gregson, painted in oils.`,
+    )
   })
 })

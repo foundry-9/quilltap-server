@@ -11,7 +11,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { streamMessage, type StreamOptions } from '@/lib/services/chat-message/streaming.service';
-import { maxEffectOfTool, type ToolEffect, type ToolEffectSpec } from '@/lib/tools/effects';
+import { isComputedToolEffect, toolEffectSpecFor, type ToolEffect, type ToolEffectSpec } from '@/lib/tools/effects';
 import type { StorytellerBidCallOutcome, StorytellerBidOffer } from './types';
 
 const logger = createServiceLogger('StorytellerBidCall');
@@ -32,13 +32,25 @@ export function buildBidOffer(params: {
   silent: boolean;
 }): StorytellerBidOffer {
   const tools: Record<string, ToolEffect> = {};
+  const destroyByInput: string[] = [];
   let hasRunCustom = false;
   for (const tool of params.tools) {
     const name = toolName(tool);
     if (!name) continue;
     if (name === 'run_custom') hasRunCustom = true;
     if (UNLISTED_TOOLS.has(name)) continue;
-    tools[name] = maxEffectOfTool(name, { pluginToolEffects: params.pluginToolEffects });
+    const spec = toolEffectSpecFor(name, { pluginToolEffects: params.pluginToolEffects });
+    if (!isComputedToolEffect(spec)) {
+      tools[name] = spec;
+    } else if (spec.maxEffect === 'destroy' && spec.usesAllowedUnder('write') !== null) {
+      // Only some of its calls delete. Naming it must not turn every bid into
+      // a Destroy bid: it counts as a write, and the turn's ceiling refuses
+      // the deleting call unless the bid claimed Destroy.
+      tools[name] = 'write';
+      destroyByInput.push(name);
+    } else {
+      tools[name] = spec.maxEffect;
+    }
   }
   const customTools: Record<string, ToolEffect> = {};
   if (hasRunCustom) {
@@ -47,7 +59,8 @@ export function buildBidOffer(params: {
   return {
     tools,
     customTools,
-    destroyOffered: Object.values(tools).includes('destroy'),
+    destroyByInput: destroyByInput.sort(),
+    destroyOffered: Object.values(tools).includes('destroy') || destroyByInput.length > 0,
     silent: params.silent,
   };
 }

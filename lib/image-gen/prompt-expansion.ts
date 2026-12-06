@@ -10,6 +10,9 @@ import { PhysicalDescription, ImageProvider } from '@/lib/schemas/types';
 import type { Pronouns } from '@/lib/schemas/character.types';
 import { figureGender } from '@/lib/characters/pronoun-gender';
 import type { ResolvedCharacterAppearance } from '@/lib/image-gen/appearance-resolution';
+import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCast, type OutwardCharacter } from '@/lib/characters/outward';
+import type { DepictedFigure } from '@/lib/image-gen/depicted-figure';
+import { logger } from '@/lib/logger';
 
 /**
  * Placeholder information extracted from a prompt
@@ -27,6 +30,12 @@ export interface PlaceholderInfo {
   descriptions?: PhysicalDescription[];
   /** Character pronouns (for gender hints in image prompts) */
   pronouns?: Pronouns | null;
+  /**
+   * What the picture shows of the character (the outward door's view), when
+   * the placeholder names one. `entityId` stays the real character, for the
+   * mechanics (the outfit, the Inventory, the vault).
+   */
+  outward?: OutwardCharacter;
 }
 
 /**
@@ -61,7 +70,31 @@ export function parsePlaceholders(prompt: string): Array<{ placeholder: string; 
 }
 
 /**
- * Resolve placeholders to entity information
+ * The placeholder info for one figure: what the room sees of them (name,
+ * pronouns, physical description) beside the real character id the
+ * mechanics key on (the equipped outfit, the Inventory).
+ */
+function figurePlaceholder(placeholder: string, figure: DepictedFigure): PlaceholderInfo {
+  const { outward } = figure;
+  return {
+    placeholder,
+    name: outward.name,
+    type: 'character',
+    entityId: figure.characterId,
+    descriptions: outward.physicalDescription ? [outward.physicalDescription] : [],
+    pronouns: outward.pronouns ?? null,
+    outward,
+  };
+}
+
+/**
+ * Resolve placeholders to entity information.
+ *
+ * Inside a chat, every placeholder resolves against the room cast first (the
+ * outward door): `{{me}}` / `{{char}}` / `{{user}}` name seats, and `{{Name}}`
+ * matches a seat's outward name or alias. Whatever resolves to a seat draws
+ * that seat's outward appearance. A `{{Name}}` no seat answers to falls back
+ * to the workspace's characters, as themselves.
  *
  * @param placeholders - Parsed placeholders
  * @param userId - Current user ID
@@ -83,68 +116,44 @@ export async function resolvePlaceholders(
   if (chatId) {
     chat = await repos.chats.findById(chatId);
   }
+  // The room as it sees itself: one batched read of the seats' characters.
+  const cast: OutwardCast | null = chat ? await loadOutwardCast(chat, ROOM_VIEWER) : null;
+
+  /** The seat's figure, when the seat holds a readable character. */
+  const seatFigure = (participantId: string | null | undefined): DepictedFigure | null => {
+    const seat = cast?.seat(participantId);
+    if (!seat?.participant.characterId) return null;
+    return { characterId: seat.participant.characterId, outward: seat.outward };
+  };
+
+  // The workspace, read once and only if a placeholder needs it.
+  let workspace: Awaited<ReturnType<typeof repos.characters.findByUserId>> | null = null;
 
   for (const { placeholder, name } of placeholders) {
     const lowerName = name.toLowerCase();
 
     // {{me}}, {{I}}, or {{char}} = the caller (character when assistant calls, user-controlled character when user calls)
     if (lowerName === 'me' || lowerName === 'i' || lowerName === 'char') {
-      let descriptions: PhysicalDescription[] = [];
-      let entityId: string | undefined;
-      let entityType: 'character' | 'user' = 'user';
-      let resolvedName = name;
-      let pronouns: Pronouns | null = null;
+      let figure: DepictedFigure | null = null;
 
       // If we have a calling participant, use that
       if (callingParticipantId && chat) {
-        const participant = chat.participants.find(p => p.id === callingParticipantId);
-        if (participant) {
-          // All participants are CHARACTER type
-          const characterId = participant.characterId;
-          if (characterId) {
-            const character = await repos.characters.findById(characterId);
-            if (character) {
-              descriptions = character.physicalDescription ? [character.physicalDescription] : [];
-              entityId = character.id;
-              entityType = 'character';
-              resolvedName = character.name;
-              pronouns = character.pronouns ?? null;
-            }
-          }
-        }
+        figure = seatFigure(callingParticipantId);
       } else if (chat) {
         // No calling participant specified - fall back to first character (likely assistant-initiated)
         const characterParticipant = chat.participants.find(p => p.type === 'CHARACTER');
-        if (characterParticipant?.characterId) {
-          const character = await repos.characters.findById(characterParticipant.characterId);
-          if (character) {
-            descriptions = character.physicalDescription ? [character.physicalDescription] : [];
-            entityId = character.id;
-            entityType = 'character';
-            resolvedName = character.name;
-            pronouns = character.pronouns ?? null;
-          }
-        }
+        figure = seatFigure(characterParticipant?.id);
       }
 
-      resolved.push({
-        placeholder,
-        name: resolvedName,
-        type: entityType,
-        entityId,
-        descriptions,
-        pronouns,
-      });
+      resolved.push(figure
+        ? figurePlaceholder(placeholder, figure)
+        : { placeholder, name, type: 'user', entityId: undefined, descriptions: [], pronouns: null });
       continue;
     }
 
     // {{user}} = the OTHER participant (user-controlled character when LLM calls, LLM character when user calls)
     if (lowerName === 'user') {
-      let descriptions: PhysicalDescription[] = [];
-      let entityId: string | undefined;
-      let entityType: 'character' | 'user' = 'character';
-      let resolvedName = name;
-      let pronouns: Pronouns | null = null;
+      let figure: DepictedFigure | null = null;
 
       if (chat) {
         // Find the "other" participant - the one with different controlledBy or the user-controlled one
@@ -173,49 +182,47 @@ export async function resolvePlaceholders(
           );
         }
 
-        if (otherParticipant) {
-          // All participants are characters
-          const characterId = otherParticipant.characterId;
-          if (characterId) {
-            const character = await repos.characters.findById(characterId);
-            if (character) {
-              descriptions = character.physicalDescription ? [character.physicalDescription] : [];
-              entityId = character.id;
-              entityType = 'character';
-              resolvedName = character.name;
-              pronouns = character.pronouns ?? null;
-            }
-          }
-        }
+        figure = seatFigure(otherParticipant?.id);
       }
 
-      resolved.push({
-        placeholder,
-        name: resolvedName,
-        type: entityType,
-        entityId,
-        descriptions,
-        pronouns,
-      });
+      resolved.push(figure
+        ? figurePlaceholder(placeholder, figure)
+        : { placeholder, name, type: 'character', entityId: undefined, descriptions: [], pronouns: null });
       continue;
     }
 
-    // Try to find a character by name or alias (includes former personas which are now characters with controlledBy: 'user')
-    const characters = await repos.characters.findByUserId(userId);
-    const character = characters.find(c =>
+    // The room first: a seat that answers to this name or alias, as the room
+    // knows it — seats still in the chat before removed ones.
+    if (cast) {
+      const seat = [...cast.seated(), ...(chat?.participants ?? [])
+        .filter(p => p.status === 'removed')
+        .map(p => cast.seat(p.id))
+        .filter((s): s is NonNullable<typeof s> => !!s)]
+        .find(s => cast.termsFor(s.participant.id).some(term => term.toLowerCase() === lowerName));
+      if (seat?.participant.characterId) {
+        logger.debug('[PromptExpansion] Placeholder resolved to a seat in the room', {
+          context: 'image-gen.prompt-expansion',
+          chatId,
+          placeholder,
+          participantId: seat.participant.id,
+        });
+        resolved.push(figurePlaceholder(placeholder, { characterId: seat.participant.characterId, outward: seat.outward }));
+        continue;
+      }
+    }
+
+    // Then the workspace: a character by name or alias (includes former personas which are now characters with controlledBy: 'user')
+    workspace ??= await repos.characters.findByUserId(userId);
+    const character = workspace.find(c =>
       c.name.toLowerCase() === lowerName ||
       (c.aliases && c.aliases.some(alias => alias.toLowerCase() === lowerName))
     );
 
     if (character) {
-      resolved.push({
-        placeholder,
-        name: character.name,
-        type: 'character',
-        entityId: character.id,
-        descriptions: character.physicalDescription ? [character.physicalDescription] : [],
-        pronouns: character.pronouns ?? null,
-      });
+      resolved.push(figurePlaceholder(placeholder, {
+        characterId: character.id,
+        outward: outwardOf(character, ROOM_VIEWER),
+      }));
       continue;
     }
 

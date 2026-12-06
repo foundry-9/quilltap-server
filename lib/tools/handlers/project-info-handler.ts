@@ -71,15 +71,13 @@ async function executeGetInfo(
     }
   }
 
-  // Count associated items
-  const allChats = await repos.chats.findAll()
-  const chatCount = allChats.filter(c => c.projectId === context.projectId).length
-
-  const allFiles = await repos.files.findAll()
-  const fileCount = allFiles.filter(f => f.projectId === context.projectId).length
-
-  const allMemories = await repos.memories.findAll()
-  const memoryCount = allMemories.filter(m => m.projectId === context.projectId).length
+  // Count associated items in SQL (each table indexes projectId)
+  const [chatCount, fileCount, memoryCount] = await Promise.all([
+    repos.chats.count({ projectId: context.projectId }),
+    repos.files.count({ projectId: context.projectId }),
+    repos.memories.count({ projectId: context.projectId }),
+  ])
+  logger.debug('Project info counts', { projectId: context.projectId, chatCount, fileCount, memoryCount })
 
   const documentStore = await resolveProjectDocumentStore(context.projectId, project.officialMountPointId)
 
@@ -97,7 +95,7 @@ async function executeGetInfo(
 }
 
 /**
- * Resolve the project's own database-backed Scriptorium store: the one the
+ * Resolve the project's own Scriptorium store: the one the
  * project names (`officialMountPointId`) among its links, whatever it is
  * called. Returns null if the project has no link or the mount index DB is
  * unavailable — the rest of the project info stays usable either way.
@@ -117,7 +115,11 @@ async function resolveProjectDocumentStore(
       if (mp) mountPoints.push(mp)
     }
 
-    const chosen = pickPrimaryProjectStore(mountPoints, officialMountPointId)
+    // The store the project names is reported whatever backs it (a folder as
+    // well as the database); only a project that names none is picked for.
+    const chosen = officialMountPointId
+      ? mountPoints.find((mp) => mp.id === officialMountPointId) ?? null
+      : pickPrimaryProjectStore(mountPoints, null)
     if (!chosen) return null
 
     const [files, blobs] = await Promise.all([

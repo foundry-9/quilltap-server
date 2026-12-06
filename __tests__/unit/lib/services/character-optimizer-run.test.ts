@@ -14,6 +14,7 @@ import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { createMockCharacter, createMockMemory } from '../fixtures/test-factories';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(() => Promise.resolve(null)) }));
@@ -93,6 +94,19 @@ describe('runCharacterOptimizer — memories and instructions', () => {
     const events = await run(makeRepos(), { useMemories: false, instructions: '   ' });
     expect(events.at(-1)?.type).toBe('error');
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('refuses an archived character before any call or vault write', async () => {
+    const repos = makeRepos(reinforced(5));
+    jest.mocked(repos.characters.findById).mockResolvedValue(
+      createMockCharacter({ id: CHARACTER_ID, userId: USER_ID, archivedAt: '2026-01-01T00:00:00.000Z' } as never) as never,
+    );
+    const events = await run(repos, { useMemories: false, instructions: 'She now runs a bookshop in Bath.', outputMode: 'suggestions-file' } as never);
+    const last = events.at(-1) as { type: string; error?: string; message?: string };
+    expect(last.type).toBe('error');
+    expect(JSON.stringify(last)).toMatch(/archived/);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(jest.mocked(writeDatabaseDocument)).not.toHaveBeenCalled();
   });
 
   it('an instructions-only run never reads the Commonplace Book and carries the instructions to every call', async () => {

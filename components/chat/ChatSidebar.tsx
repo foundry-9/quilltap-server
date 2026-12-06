@@ -21,6 +21,8 @@ import { ConciergeOffDutyHint } from './ConciergeOffDutyHint'
 import { Icon } from '@/components/ui/icon'
 import { ParticipantCard, type ParticipantData } from './ParticipantCard'
 import { useChatActions } from '@/components/providers/chat-context'
+import { useDisguiseOverlay } from '@/components/disguises/disguise-overlay-context'
+import { DisguisePortrait } from '@/components/disguises/disguise-preview'
 import { CopyChatIdButton } from './CopyChatIdButton'
 import { ChatScenarioControl } from './ChatScenarioControl'
 import { ChatConceptsNamed } from './ChatConceptsNamed'
@@ -28,6 +30,7 @@ import { useChatMentionList } from '@/hooks/useChatMentions'
 import { shouldDismissSidebarOverlay } from './sidebar-overlay-dismiss'
 import { Avatar } from '@/components/ui/Avatar'
 import { CollapsibleCard } from '@/components/ui/CollapsibleCard'
+import { WebSearchProviderSelect } from '@/components/web-search/WebSearchProviderSelect'
 import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { triggerUrlDownload } from '@/lib/download-utils'
 import { CONCIERGE_STATES, getConciergeState, shouldShowDangerStyling, type ConciergeState } from '@/lib/services/dangerous-content/chat-override'
@@ -219,6 +222,9 @@ export interface ChatSidebarProps {
   // Answer confirmation — per-chat override (tri-state). null = inherit project/global.
   answerConfirmationOverride?: 'ON' | 'OFF' | null
   onSetAnswerConfirmationOverride?: (value: 'ON' | 'OFF' | null) => void
+  // search_web provider — per-chat choice (a search plugin's providerName). null = inherit project/global/automatic.
+  webSearchProviderName?: string | null
+  onSetWebSearchProviderName?: (value: string | null) => void
 
   // --- Organize section ---
   onRenameClick?: () => void
@@ -574,7 +580,7 @@ export function ChatSidebar(props: ChatSidebarProps) {
           />
         </CollapsibleCard>
 
-        {(props.isMultiChar || props.onSetCoreWhisperEnabled || props.onSetCoreWhisperInterval || props.onSetTurnSkippingEnabled || props.onSetShowThinking || props.onSetAnswerConfirmationOverride) && (
+        {(props.isMultiChar || props.onSetCoreWhisperEnabled || props.onSetCoreWhisperInterval || props.onSetTurnSkippingEnabled || props.onSetShowThinking || props.onSetAnswerConfirmationOverride || props.onSetWebSearchProviderName) && (
           <CollapsibleCard
             title="Visibility"
             {...openController('visibility')}
@@ -595,6 +601,8 @@ export function ChatSidebar(props: ChatSidebarProps) {
               onSetShowThinking={props.onSetShowThinking}
               answerConfirmationOverride={props.answerConfirmationOverride}
               onSetAnswerConfirmationOverride={props.onSetAnswerConfirmationOverride}
+              webSearchProviderName={props.webSearchProviderName}
+              onSetWebSearchProviderName={props.onSetWebSearchProviderName}
             />
           </CollapsibleCard>
         )}
@@ -682,6 +690,7 @@ function CollapsedStrip({
   onTogglePause,
   expandSidebar,
 }: CollapsedStripProps) {
+  const disguises = useDisguiseOverlay()
   return (
     <div ref={rootRef} className={['qt-chat-sidebar-collapsed', ...baseClasses].join(' ')}>
       <button
@@ -717,9 +726,11 @@ function CollapsedStrip({
           const isCurrentTurn = currentSpeakerId === participant.id || (isUserParticipant && isUserTurn)
           const isActivelyGenerating = currentSpeakerId === participant.id && isGenerating
 
-          const name = participant.character?.name || 'Unknown'
-          const avatarUrl = participant.character?.avatarUrl || null
-          const defaultImage = participant.character?.defaultImage || null
+          // A disguised seat shows the disguise's name and portrait, with a mask dot.
+          const disguise = disguises.disguiseAt(participant.id)
+          const name = disguise?.name ?? (participant.character?.name || 'Unknown')
+          const avatarUrl = disguise ? disguise.portraitUrl : participant.character?.avatarUrl || null
+          const defaultImage = disguise ? null : participant.character?.defaultImage || null
 
           const positionBadgeClass = turnEntry ? getCollapsedPositionBadgeClass(turnEntry.status) : ''
           const participantStatus = participant.status || 'active'
@@ -745,11 +756,20 @@ function CollapsedStrip({
               aria-label={`${name}${statusLabel}${turnEntry?.position ? ` ${turnEntry.position}` : ''}, expand sidebar`}
             >
               <div className="relative">
-                <Avatar
-                  name={name}
-                  src={avatarUrl ? { avatarUrl } : defaultImage ? { defaultImage } : undefined}
-                  size="sm"
-                />
+                {disguise && !disguise.portraitUrl ? (
+                  <DisguisePortrait url={null} size={40} name={name} />
+                ) : (
+                  <Avatar
+                    name={name}
+                    src={avatarUrl ? { avatarUrl } : defaultImage ? { defaultImage } : undefined}
+                    size="sm"
+                  />
+                )}
+                {disguise && (
+                  <span className="qt-disguise-mask-dot" aria-hidden="true">
+                    <Icon name="mask" className="w-2 h-2" />
+                  </span>
+                )}
                 {participantStatus === 'silent' && (
                   <div className="qt-participant-status-overlay qt-participant-status-overlay-silent">
                     <Icon name="ban" className="w-2.5 h-2.5" />
@@ -976,6 +996,7 @@ function ParticipantsSection(p: ParticipantsSectionProps) {
               onWhisper={activeParticipantCount >= 3 ? p.onWhisper : undefined}
               chatId={p.chatId}
               onRegenerateAvatar={actions.onRegenerateAvatar}
+              onDisguise={actions.onDisguise}
               isDangerousChat={shouldShowDangerStyling({ conciergeState: p.conciergeState })}
             />
           )
@@ -1405,6 +1426,8 @@ interface VisibilitySectionProps {
   onSetShowThinking?: (value: boolean | null) => void
   answerConfirmationOverride?: 'ON' | 'OFF' | null
   onSetAnswerConfirmationOverride?: (value: 'ON' | 'OFF' | null) => void
+  webSearchProviderName?: string | null
+  onSetWebSearchProviderName?: (value: string | null) => void
 }
 
 /** The sidebar's on/off switch: a pill with a sliding knob. */
@@ -1503,6 +1526,8 @@ function VisibilitySection({
   onSetShowThinking,
   answerConfirmationOverride,
   onSetAnswerConfirmationOverride,
+  webSearchProviderName,
+  onSetWebSearchProviderName,
 }: VisibilitySectionProps) {
   const id = useId()
   return (
@@ -1621,6 +1646,22 @@ function VisibilitySection({
               <option value="ON">On</option>
               <option value="OFF">Off</option>
             </select>
+          </div>
+        </div>
+      )}
+
+      {onSetWebSearchProviderName && (
+        <div className="flex flex-col gap-2 pt-2 border-t qt-border-default">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor={`${id}-web-search`} className="qt-text-secondary text-xs">Web Search</label>
+            <WebSearchProviderSelect
+              id={`${id}-web-search`}
+              value={webSearchProviderName}
+              onChange={onSetWebSearchProviderName}
+              inheritLabel="Inherit"
+              className="qt-select qt-select-sm"
+              title="The provider the search_web tool uses in this chat. Inherit defers to the project, then the global setting. If it cannot run, the next one is tried. Native web search ignores this."
+            />
           </div>
         </div>
       )}

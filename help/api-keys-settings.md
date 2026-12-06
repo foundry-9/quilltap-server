@@ -12,7 +12,7 @@ Treat a key like a password. Quilltap stores every key encrypted and shows only 
 
 ## Do I need a key?
 
-You need one for every cloud provider you use. You do not need one for Ollama, which runs on your own computer, or for the Built-in embeddings. OpenAI-Compatible servers (a local `llama-server`, for example) may or may not need one: add a key only if your endpoint asks for one.
+You need one for every cloud provider you use. You do not need one for Ollama, which runs on your own computer, or for the Built-in embeddings. llama.cpp and OpenAI-Compatible servers may or may not need one: add a key only if your server asks for one (a `llama-server` started with `--api-key`, for example).
 
 Your provider bills you directly for what the key is used for. Quilltap does not add any charge.
 
@@ -122,7 +122,14 @@ The key form offers these providers:
 - **OpenRouter**: one key for hundreds of models from many companies.
 - **OpenAI-Compatible**: any service that speaks OpenAI's protocol (Together, Fireworks, Groq, a hosted vLLM, a company gateway). The key is optional.
 
-Search plugins such as Serper also take a key. Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
+Search plugins also take a key. Two are bundled, and one key for either is enough for the web search tool:
+
+- **Serper Web Search**: Google results through [serper.dev](https://serper.dev/).
+- **Brave Web Search**: results from Brave's own index through the [Brave Search API](https://brave.com/search/api/). Brave asks for a payment card when you subscribe and gives a monthly credit that covers a modest number of searches; check Brave's pricing page for the current terms.
+
+If you save an active key for both, choose which one the web search tool uses on the **Web Search Provider** card, in **Settings** under **Games & Tools**. A project and a single chat can each choose their own. If the chosen provider fails, Quilltap tries the other. See [Web Search Provider](web-search-provider.md).
+
+Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 
 ## If something goes wrong
 

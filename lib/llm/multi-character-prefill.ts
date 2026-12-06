@@ -33,6 +33,11 @@
  *   - Some models visibly spend their reply working out whether `[Name]` was
  *     an instruction to them or a previous speaker's slip.
  *
+ * The prefill is off by default (since 4.16) and opt-in per profile; see
+ * {@link DEFAULT_MULTI_CHARACTER_PREFILL}. The reasons above are why the
+ * profile editor still warns when it is ticked on a model that refuses or
+ * thinks.
+ *
  * This module is the single source of truth for both the default and the
  * resolution. Never read `profile.multiCharacterPrefill` directly — a null
  * there means "never chosen" (a row older than
@@ -79,43 +84,30 @@ export function refusesAssistantPrefill(
 }
 
 /**
- * The value a newly created profile should start with.
- *
- * Off where the model refuses an assistant tail (Anthropic, or Claude through
- * a gateway — `refusesAssistantPrefill`) and off for any profile that will run
- * a thinking turn (bugs 68 and 85); on everywhere else, which is the historic
- * behaviour and the stronger anchor for the weak models that need one.
- *
- * `runsThinkingTurn` is the answer from `lib/llm/thinking-turn` — the caller
- * supplies it because working it out needs the provider plugin, which the
- * browser cannot reach. Omit it and only the provider and model rules apply;
- * omit `modelName` (no model chosen yet) and only the provider rule applies.
+ * The value a profile starts with, and what a profile that never chose (null)
+ * resolves to: **off**. Since 4.16 the prose anchor is the default for every
+ * provider and model. Current models — the small and low-context ones
+ * included — take the prose instruction well, while a trailing assistant
+ * `[Name]` message is refused outright by Claude (4.6+), breaks thinking
+ * turns (bugs 68 and 85), and leaks raw chat-template tokens out of some
+ * gateway-hosted open-weight models (DeepSeek-V3.1 through NanoGPT answered
+ * a fresh instance's opening greeting with `<｜begin▁of▁sentence｜>` and
+ * scraped-web junk). The prefill remains an opt-in per profile, for a weak
+ * model that keeps writing other characters' lines.
  */
-export function defaultMultiCharacterPrefill(
-  provider: string | null | undefined,
-  runsThinkingTurn = false,
-  modelName?: string | null
-): boolean {
-  if (runsThinkingTurn) return false
-  return !refusesAssistantPrefill(provider, modelName)
-}
+export const DEFAULT_MULTI_CHARACTER_PREFILL = false
 
 /**
  * Whether this profile anchors a multi-character turn with the `[Name]`
- * prefill. An explicit stored choice always wins — including a stored `true`
- * on a thinking model, because the tri-state exists so the user may overrule
- * us — and a null/absent one falls back to the default above.
+ * prefill. An explicit stored choice always wins — the tri-state exists so
+ * the user may opt in — and a null/absent one falls back to
+ * {@link DEFAULT_MULTI_CHARACTER_PREFILL}.
  */
-export function profileUsesNamePrefill(
-  profile: {
-    provider?: string | null
-    modelName?: string | null
-    multiCharacterPrefill?: boolean | null
-  },
-  runsThinkingTurn = false
-): boolean {
+export function profileUsesNamePrefill(profile: {
+  multiCharacterPrefill?: boolean | null
+}): boolean {
   if (typeof profile.multiCharacterPrefill === 'boolean') {
     return profile.multiCharacterPrefill
   }
-  return defaultMultiCharacterPrefill(profile.provider, runsThinkingTurn, profile.modelName)
+  return DEFAULT_MULTI_CHARACTER_PREFILL
 }

@@ -75,7 +75,7 @@ const reindexMock = reindexSingleFile as jest.Mock;
 let repos: any;
 
 function makeMount(mountType: 'database' | 'filesystem') {
-  return { id: MOUNT_ID, name: 'Test Mount', mountType, basePath: mountType === 'filesystem' ? '/tmp/mnt' : '' };
+  return { id: MOUNT_ID, name: 'Test Mount', enabled: true, conversionStatus: 'idle', mountType, basePath: mountType === 'filesystem' ? '/tmp/mnt' : '' };
 }
 
 beforeEach(() => {
@@ -186,6 +186,23 @@ describe('storeMountFile — binary blobs', () => {
     expect(result.relativePath).toBe('images/portrait.webp');
   });
 
+  it('error-if-exists refuses a bitmap whose transcoded path (.webp) is already occupied (#396)', async () => {
+    transcodeMock.mockResolvedValue({
+      data: Buffer.from('webp-bytes'), storedMimeType: 'image/webp', sizeBytes: 10, sha256: 'sha-webp',
+    });
+    destExistsMock.mockImplementation(async (_mp: unknown, p: string) => p === 'images/portrait.webp');
+    await expect(storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'images/portrait.png',
+      data: Buffer.from('png-bytes'),
+      originalMimeType: 'image/png',
+      collisionStrategy: 'error-if-exists',
+      enqueueEmbedding: false,
+    })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    expect(repos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+    expect(deleteAtDestMock).not.toHaveBeenCalled();
+  });
+
   it('transcodeImages=false stores bytes verbatim', async () => {
     await storeMountFile({
       mountPointId: MOUNT_ID,
@@ -200,6 +217,58 @@ describe('storeMountFile — binary blobs', () => {
     expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(
       expect.objectContaining({ data: Buffer.from('rawbytes') })
     );
+  });
+
+  it('an overwrite that names no caption passes none, so the stored one is kept (bug 155)', async () => {
+    // The link writer keeps a caption only when `description` is absent; an
+    // empty string is an order to clear it.
+    await storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'data/raw.bin',
+      data: Buffer.from('new bytes'),
+      originalMimeType: 'application/octet-stream',
+      transcodeImages: false,
+      collisionStrategy: 'overwrite',
+      enqueueEmbedding: false,
+    });
+    const passed = repos.docMountFileLinks.linkBlobContent.mock.calls[0][0];
+    expect(passed.description).toBeUndefined();
+  });
+
+  it('an overwrite leaves the old chunks to the link writer, never deleting them outside the indexing lock', async () => {
+    // linkBlobContent retires text and chunks derived from the old bytes in
+    // its own transaction; a bare deleteByLinkId beside it was the
+    // interleavable delete #400 removed, and dropped chunks of text that was
+    // never derived from the bytes (a kept picture's caption, bug 155).
+    repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({ id: 'link-1', fileId: 'f-1', fileType: 'blob' });
+    await storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'data/raw.bin',
+      data: Buffer.from('new bytes'),
+      originalMimeType: 'application/octet-stream',
+      transcodeImages: false,
+      collisionStrategy: 'overwrite',
+      enqueueEmbedding: false,
+    });
+    expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledTimes(1);
+    expect(repos.docMountChunks.deleteByLinkId).not.toHaveBeenCalled();
+  });
+
+  it('passes a caption the caller did give, an empty one included', async () => {
+    for (const description of ['A portrait at dusk', '']) {
+      repos.docMountFileLinks.linkBlobContent.mockClear();
+      await storeMountFile({
+        mountPointId: MOUNT_ID,
+        relativePath: 'data/raw.bin',
+        data: Buffer.from('new bytes'),
+        originalMimeType: 'application/octet-stream',
+        transcodeImages: false,
+        collisionStrategy: 'overwrite',
+        enqueueEmbedding: false,
+        description,
+      });
+      expect(repos.docMountFileLinks.linkBlobContent.mock.calls[0][0].description).toBe(description);
+    }
   });
 
   it('extracts text from a PDF and marks the link converted', async () => {
@@ -368,7 +437,7 @@ describe('storeMountFile — filesystem mounts', () => {
       relativePath: 'notes/a.txt',
       data: Buffer.from('content'),
     });
-    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'notes/a.txt', Buffer.from('content'));
+    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'notes/a.txt', Buffer.from('content'), { replace: false });
     expect(writeDocMock).not.toHaveBeenCalled();
     expect(result.kind).toBe('filesystem');
     expect(result.sha256).toBe('sha-fs');
@@ -401,13 +470,14 @@ describe('storeMountFile — filesystem mounts', () => {
     expect(writeFsMock).not.toHaveBeenCalled();
   });
 
-  it('error-if-exists + force deletes then writes', async () => {
+  // D2 (4.16 bug hunt): force deleted the file first, so a failed write lost it.
+  it('error-if-exists + force replaces the file where it stands, never deleting it first', async () => {
     repos.docMountPoints.findById.mockResolvedValue(makeMount('filesystem'));
     destExistsMock.mockResolvedValue(true);
     writeFsMock.mockResolvedValue({ sha256: 's', sizeBytes: 1, mtime: 1 });
     await storeMountFile({ mountPointId: MOUNT_ID, relativePath: 'a.txt', data: Buffer.from('x'), force: true });
-    expect(deleteAtDestMock).toHaveBeenCalled();
-    expect(writeFsMock).toHaveBeenCalled();
+    expect(deleteAtDestMock).not.toHaveBeenCalled();
+    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.txt', Buffer.from('x'), { replace: true });
   });
 });
 

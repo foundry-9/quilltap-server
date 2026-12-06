@@ -1,36 +1,44 @@
 /**
  * Mount-index reindex helper
  *
- * Re-extracts plaintext and re-chunks a scoped set of doc_mount_file_links
- * rows. Synchronous within the request — the existing scanner is also
- * synchronous, so this matches the established pattern and avoids
+ * The operator's reindex over a scoped set of doc_mount_file_links rows. It
+ * is not an indexer: it picks the links (the path scope, and which of them
+ * need work), hands each to the store's one indexer, and counts what came
+ * back. A file on disk is indexed by `processMountFile`
+ * (`lib/mount-index/scanner.ts`); a database store's file by
+ * `reindexDatabaseStoreFile` (`lib/doc-edit/reindex-file.ts`), after its
+ * blob's text is derived again by `extractBlobText`
+ * (`lib/mount-index/store-file.ts`). The link's type, policy flags, checksum
+ * and size are theirs to write (#426).
+ *
+ * Synchronous within the request, in the parent process — the scanner is
+ * synchronous too, so this matches the established pattern and avoids
  * introducing a new background-job type.
  *
  * @module mount-index/reindex
  */
 
-import fs from 'fs/promises';
-import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { convertBufferToPlainText, type SupportedFileType } from './converters';
-import { chunkDocument } from './chunker';
+import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
+import { resolveFsAbsolute } from './file-ops';
+import { isExtractableBlobPath, normaliseRelativePath } from './path-utils';
+import { indexedFileType, processMountFile } from './scanner';
+import { extractBlobText } from './store-file';
+import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import type {
   DocMountPoint,
   DocMountFileLinkWithContent,
 } from '@/lib/schemas/mount-index.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
-import { sha256OfString } from '@/lib/utils/sha256';
 
 const logger = createServiceLogger('MountIndex:Reindex');
-
-const EXTRACTABLE = new Set(['pdf', 'docx', 'markdown', 'txt', 'json', 'jsonl']);
 
 export interface ReindexOptions {
   /**
    * Optional path scope. Matches the link exactly (single file) or — if it
-   * names a folder prefix — every link beneath it. Leading and trailing
-   * slashes are normalised.
+   * names a folder — every link beneath it, compared as the store compares
+   * paths (ASCII case folded). Normalised by `normaliseRelativePath`.
    */
   path?: string;
   /**
@@ -50,49 +58,183 @@ export interface ReindexResult {
   errors: Array<{ relativePath: string; error: string }>;
 }
 
+/**
+ * The scope as a store path (`normaliseRelativePath`; the root is no scope).
+ * A traversing scope is a FileOpError('INVALID_PATH').
+ */
 function normalisePathScope(p: string | undefined): string | null {
   if (!p) return null;
-  let s = p.replace(/^\/+/, '').replace(/\/+$/, '');
-  if (s === '' || s === '.') return null;
-  return s;
+  const scope = normaliseRelativePath(p, { allowRoot: true });
+  return scope === '' ? null : scope;
 }
 
+/**
+ * The link is the scope, or inside it, by the store's fold: a row stored as
+ * `lore/notes.md` is in the scope `Lore`.
+ */
 function linkMatchesScope(link: DocMountFileLinkWithContent, scope: string | null): boolean {
   if (scope == null) return true;
-  if (link.relativePath === scope) return true;
-  return link.relativePath.startsWith(scope + '/');
+  return sameStorePath(link.relativePath, scope) || isInsideStoreFolder(link.relativePath, scope);
 }
 
-function shouldProcess(link: DocMountFileLinkWithContent, force: boolean): boolean {
-  if (force) return EXTRACTABLE.has(link.fileType);
+/**
+ * Whether the reindex takes this link. The type is the store's own gate
+ * (`indexedFileType`), read from the path as every indexer reads it, never
+ * the type the link was last indexed as.
+ */
+function shouldProcess(
+  mountPoint: DocMountPoint,
+  link: DocMountFileLinkWithContent,
+  force: boolean,
+): boolean {
+  const fileType = indexedFileType(mountPoint, link.relativePath);
+  if (!fileType) return false;
+  if (force) return true;
   // Text-native: only if no chunks exist yet (rare; usually they're chunked at scan time).
-  if (isTextDocumentFileType(link.fileType)) {
+  if (isTextDocumentFileType(fileType)) {
     return (link.chunkCount ?? 0) === 0;
   }
-  // Non-text-native: only PDFs / DOCX get extraction. Other types are 'blob' and have nothing to extract.
-  if (link.fileType !== 'pdf' && link.fileType !== 'docx') return false;
+  // PDF / DOCX: only those whose text has not been extracted.
   const status = link.extractionStatus;
   return status === 'none' || status === 'pending' || status === 'failed' || status === 'skipped';
 }
 
-async function readSourceBytes(
+/** One link's reindex: done, left alone, or why it failed. */
+type LinkOutcome = { status: 'done' } | { status: 'skipped' } | { status: 'failed'; error: string };
+
+const EMPTY_TEXT = 'extractor returned empty text';
+
+/**
+ * A file in a folder-backed store: the scanner's own pass
+ * (`processMountFile`, indexing lock included), at the store's own door to
+ * its folder (`resolveFsAbsolute`). It reads the bytes, and writes the
+ * chunks, the policy flags, the SHA-256 and the size.
+ *
+ * Unchanged bytes are indexed again when the operator forces it, and when
+ * the link has no chunks: the checksum says the bytes are known, not that
+ * they were ever chunked.
+ */
+async function reindexFolderLink(
   mountPoint: DocMountPoint,
   link: DocMountFileLinkWithContent,
-): Promise<Buffer> {
-  if (link.source === 'filesystem') {
-    const abs = path.join(mountPoint.basePath, link.relativePath);
-    return fs.readFile(abs);
+  force: boolean,
+): Promise<LinkOutcome> {
+  const reread = force || (link.chunkCount ?? 0) === 0;
+  const outcome = await processMountFile(
+    mountPoint,
+    resolveFsAbsolute(mountPoint, link.relativePath),
+    link.relativePath,
+    { force: reread },
+  );
+  logger.debug('Reindexed a file on disk', {
+    mountPointId: mountPoint.id,
+    relativePath: link.relativePath,
+    forced: reread,
+    status: outcome.status,
+  });
+  switch (outcome.status) {
+    case 'new':
+    case 'modified':
+      return outcome.chunksCreated > 0 ? { status: 'done' } : { status: 'failed', error: EMPTY_TEXT };
+    case 'unchanged':
+      return { status: 'done' };
+    case 'empty':
+      return { status: 'failed', error: EMPTY_TEXT };
+    case 'in-cloud':
+    case 'unsupported':
+      // Not read: a cloud placeholder is not downloaded for a reindex, and
+      // the gate is the indexer's to apply.
+      return { status: 'skipped' };
   }
-  // Database-backed: bytes live in doc_mount_blobs or doc_mount_documents.
+}
+
+/**
+ * A file in a database-backed store. A blob's text (a PDF, a DOCX, an
+ * uploaded text file) is derived from its bytes again where it is missing or
+ * the operator forces it — `extractBlobText`, the one place that happens —
+ * and then the store's one indexer chunks the text the index holds and sets
+ * the link's policy flags (`reindexDatabaseStoreFile`).
+ */
+async function reindexDatabaseLink(
+  mountPoint: DocMountPoint,
+  link: DocMountFileLinkWithContent,
+  force: boolean,
+): Promise<LinkOutcome> {
   const repos = getRepositories();
-  if (isTextDocumentFileType(link.fileType)) {
-    const doc = await repos.docMountDocuments.findByFileId(link.fileId);
-    if (!doc) throw new Error(`No document content for fileId ${link.fileId}`);
-    return Buffer.from(doc.content, 'utf8');
+  const relativePath = link.relativePath;
+
+  if ((force || link.extractionStatus !== 'converted') && isExtractableBlobPath(relativePath)) {
+    const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPoint.id, relativePath);
+    if (blob) {
+      const data = await repos.docMountBlobs.readData(blob.id);
+      if (!data) return { status: 'failed', error: `No blob bytes for ${relativePath}` };
+      const hasText = await extractBlobText({
+        blobId: blob.id,
+        linkId: link.id,
+        relativePath,
+        data,
+        mountPointId: mountPoint.id,
+      });
+      logger.debug('Derived the text of a blob again for a reindex', {
+        mountPointId: mountPoint.id,
+        relativePath,
+        hasText,
+      });
+      if (!hasText) {
+        // extractBlobText records why on the link and never throws; the
+        // file's old chunks describe text that is gone, so the indexer
+        // retires them below.
+        await reindexDatabaseStoreFile(mountPoint, relativePath);
+        const after = await repos.docMountBlobs.findByMountPointAndPath(mountPoint.id, relativePath);
+        return { status: 'failed', error: after?.extractionError || EMPTY_TEXT };
+      }
+    }
   }
-  const bytes = await repos.docMountBlobs.readDataByFileId(link.fileId);
-  if (!bytes) throw new Error(`No blob bytes for fileId ${link.fileId}`);
-  return bytes;
+
+  const outcome = await reindexDatabaseStoreFile(mountPoint, relativePath);
+  logger.debug('Reindexed a database-backed file', {
+    mountPointId: mountPoint.id,
+    relativePath,
+    status: outcome.status,
+  });
+  switch (outcome.status) {
+    case 'rechunked':
+      return { status: 'done' };
+    case 'textless':
+      return { status: 'failed', error: EMPTY_TEXT };
+    case 'no-link':
+      return { status: 'failed', error: 'the file has no link row' };
+    case 'theme-draft':
+    case 'unsupported':
+      return { status: 'skipped' };
+  }
+}
+
+/**
+ * Hand one link to its store's indexer. Where the bytes are is a fact about
+ * the store, not about the content row: a row's `source` is shared by every
+ * store that links the same bytes. Each indexer takes the file's indexing
+ * lock itself, so it is not taken here.
+ */
+async function reindexLink(
+  mountPoint: DocMountPoint,
+  link: DocMountFileLinkWithContent,
+  force: boolean,
+): Promise<LinkOutcome> {
+  try {
+    return mountPoint.mountType === 'database'
+      ? await reindexDatabaseLink(mountPoint, link, force)
+      : await reindexFolderLink(mountPoint, link, force);
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    logger.warn('Reindex failed for link', {
+      mountPointId: mountPoint.id,
+      linkId: link.id,
+      relativePath: link.relativePath,
+      error,
+    });
+    return { status: 'failed', error };
+  }
 }
 
 export async function reindexLinks(
@@ -102,6 +244,7 @@ export async function reindexLinks(
   const repos = getRepositories();
   const scope = normalisePathScope(options.path);
   const force = !!options.force;
+  logger.debug('Reindexing links', { mountPointId: mountPoint.id, scope, force });
 
   const allLinks = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
   const inScope = allLinks.filter(l => linkMatchesScope(l, scope));
@@ -113,75 +256,21 @@ export async function reindexLinks(
   const errors: ReindexResult['errors'] = [];
 
   for (const link of inScope) {
-    if (!shouldProcess(link, force)) {
+    if (!shouldProcess(mountPoint, link, force)) {
+      skipped++;
+      continue;
+    }
+    const outcome = await reindexLink(mountPoint, link, force);
+    if (outcome.status === 'skipped') {
       skipped++;
       continue;
     }
     processed++;
-    try {
-      const buf = await readSourceBytes(mountPoint, link);
-      // shouldProcess already excluded fileType === 'blob'; narrow for the
-      // converter dispatch which is typed only over extractable file types.
-      const plainText = await convertBufferToPlainText(buf, link.fileType as SupportedFileType);
-      const trimmed = plainText ? plainText.trim() : '';
-
-      if (trimmed.length === 0) {
-        await repos.docMountFileLinks.update(link.id, {
-          extractionStatus: 'failed',
-          extractedText: null,
-          extractedTextSha256: null,
-          extractionError: 'extractor returned empty text',
-          chunkCount: 0,
-        });
-        await repos.docMountChunks.deleteByLinkId(link.id);
-        failed++;
-        errors.push({ relativePath: link.relativePath, error: 'extractor returned empty text' });
-        continue;
-      }
-
-      const chunks = chunkDocument(plainText);
-      await repos.docMountChunks.deleteByLinkId(link.id);
-      if (chunks.length > 0) {
-        await repos.docMountChunks.bulkInsert(
-          chunks.map(c => ({
-            linkId: link.id,
-            mountPointId: mountPoint.id,
-            chunkIndex: c.chunkIndex,
-            content: c.content,
-            tokenCount: c.tokenCount,
-            headingContext: c.headingContext,
-            embedding: null,
-          })),
-        );
-      }
-      const isTextNative = isTextDocumentFileType(link.fileType);
-      await repos.docMountFileLinks.update(link.id, {
-        extractedText: isTextNative ? null : plainText,
-        extractedTextSha256: isTextNative ? null : sha256OfString(plainText),
-        extractionStatus: isTextNative ? 'none' : 'converted',
-        extractionError: null,
-        plainTextLength: plainText.length,
-        chunkCount: chunks.length,
-      });
+    if (outcome.status === 'done') {
       succeeded++;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.warn('Reindex failed for link', {
-        mountPointId: mountPoint.id,
-        linkId: link.id,
-        relativePath: link.relativePath,
-        error: msg,
-      });
-      try {
-        await repos.docMountFileLinks.update(link.id, {
-          extractionStatus: 'failed',
-          extractionError: msg.slice(0, 500),
-        });
-      } catch {
-        // best-effort status update
-      }
+    } else {
       failed++;
-      errors.push({ relativePath: link.relativePath, error: msg });
+      errors.push({ relativePath: link.relativePath, error: outcome.error });
     }
   }
 

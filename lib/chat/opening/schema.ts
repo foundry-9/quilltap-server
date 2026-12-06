@@ -11,6 +11,7 @@
  * @module chat/opening/schema
  */
 
+import { DisguiseSelectionSchema } from '@/lib/schemas/disguise.types'
 import { z } from 'zod'
 import { ConciergeModeSchema, ScenarioRefSchema } from '@/lib/schemas/chat.types'
 import { TimestampConfigSchema } from '@/lib/schemas/types'
@@ -105,6 +106,11 @@ export const createChatSchema = z.object({
    * one default mode (`defaultOutfitMode`, `lib/chat/opening/arrival.ts`).
    */
   outfitSelections: z.array(OutfitSelectionSchema).optional(),
+  /**
+   * Per-character disguises. A character not named here arrives in the one
+   * default mode (`defaultDisguiseMode`, `lib/chat/opening/arrival.ts`).
+   */
+  disguiseSelections: z.array(DisguiseSelectionSchema).optional(),
   avatarGenerationEnabled: z.boolean().optional(), // Enable auto-generated character avatars on outfit changes
   /**
    * When set, the new chat is a "change of venue" continuation of an existing

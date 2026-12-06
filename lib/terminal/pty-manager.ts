@@ -14,6 +14,7 @@ import { randomUUID } from 'crypto';
 import type { WebSocket } from 'ws';
 import { getBaseDataDir, getFilesDir, getLogsDir } from '@/lib/paths';
 import { logger } from '@/lib/logger';
+import { childProcessEnv } from '@/lib/process/child-env';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   postArielSessionClosedAnnouncement,
@@ -187,11 +188,12 @@ class PtyManager {
     // after any caller-provided env) so the in-shell `quilltap` CLI targets the same instance
     // the server is using — e.g. /app/quilltap under Docker.
     const dataDir = getBaseDataDir();
-    const env = {
-      ...process.env,
+    // The server's environment less its secrets (`childProcessEnv`): a shell
+    // never holds the database key.
+    const env = childProcessEnv({
       ...(opts.env ?? {}),
       QUILLTAP_DATA_DIR: dataDir,
-    };
+    });
 
     // Transcripts live under logs/, not files/, so the user-content file watcher doesn't try
     // to index them. The general log rotator only touches combined.log/error.log by name, so

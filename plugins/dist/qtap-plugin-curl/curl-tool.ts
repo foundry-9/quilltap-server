@@ -159,5 +159,21 @@ export function isReadOnlyCurlCall(input: unknown): boolean {
   return READ_ONLY_METHODS.has(input.request ?? 'GET');
 }
 
+/**
+ * What one call does to the outside world: a GET, HEAD or OPTIONS reads; a
+ * DELETE asks a server to remove something, which Quilltap cannot undo, and
+ * is a destroy; every other method is a write. Input that fails validation
+ * counts as a write (the handler refuses it before any request is made).
+ */
+export function curlCallEffect(input: unknown): 'read' | 'write' | 'destroy' {
+  if (isReadOnlyCurlCall(input)) {
+    return 'read';
+  }
+  return validateCurlInput(input) && input.request === 'DELETE' ? 'destroy' : 'write';
+}
+
 /** The line added to the tool's description on a turn that allows only lookups. */
 export const CURL_READ_ONLY_NOTE = 'Only GET, HEAD and OPTIONS requests are allowed this turn.';
+
+/** The line added on a turn that allows changes but not deletions. */
+export const CURL_NO_DELETE_NOTE = 'DELETE requests are not allowed this turn; every other method is.';

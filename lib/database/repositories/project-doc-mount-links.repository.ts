@@ -12,7 +12,11 @@ import { OwnerDocMountLinksRepository } from './owner-doc-mount-links.repository
 
 export class ProjectDocMountLinksRepository extends OwnerDocMountLinksRepository<ProjectDocMountLink> {
   constructor() {
-    super('project_doc_mount_links', ProjectDocMountLinkSchema, { ownerKey: 'projectId', ownerNoun: 'project' });
+    super('project_doc_mount_links', ProjectDocMountLinkSchema, {
+      ownerKey: 'projectId',
+      ownerNoun: 'project',
+      uniquePairIndex: 'idx_project_doc_mount_links_proj_mp',
+    });
   }
 
   /** Find all links for a project. */

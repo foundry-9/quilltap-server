@@ -152,6 +152,8 @@ const mockReadItems = jest.mocked(readMountItems);
 const mockCreate = jest.mocked(createInMount);
 const mockUpdate = jest.mocked(updateInMount);
 const mockUpdateMany = jest.mocked(updateManyInMount);
+/** The patches each `updateManyInMount` call wrote, a plan resolved. */
+const resolvedPatches: Array<Array<{ id: string; patch: unknown }>> = [];
 const mockDelete = jest.mocked(deleteInMount);
 const mockResolveMount = jest.mocked(resolveWardrobeMount);
 const mockGeneralMount = jest.mocked(getGeneralMountPointId);
@@ -300,7 +302,16 @@ beforeEach(() => {
   );
   // The location's `update` is `updateMany` with one patch; route the batch
   // through the single-item mock so the PUT assertions read one call each.
-  mockUpdateMany.mockImplementation(async (mount, patches, opts) => {
+  // A plan (`WardrobePatchPlan`) runs against the folder as read, as it would
+  // inside the write chain; `resolvedPatches` records what each call wrote.
+  resolvedPatches.length = 0;
+  mockUpdateMany.mockImplementation(async (mount, source, opts) => {
+    const patches =
+      typeof source === 'function'
+        ? source((await mockReadItems(mount)) as never)
+        : source;
+    if (patches.length === 0) return [] as never;
+    resolvedPatches.push(patches as Array<{ id: string; patch: unknown }>);
     if (opts?.requireAll) {
       const present = new Set(((await mockReadItems(mount)) as Array<{ id: string }>).map((i) => i.id));
       const missing = patches.map((p) => p.id).filter((id) => !present.has(id));
@@ -316,7 +327,7 @@ beforeEach(() => {
     }
     return out as never;
   });
-  mockDelete.mockResolvedValue(true);
+  mockDelete.mockResolvedValue(['item-1']);
   mockReadInstructions.mockResolvedValue(null as never);
   mockWriteInstructions.mockResolvedValue(undefined as never);
   mockAssertImageChoice.mockResolvedValue(undefined as never);
@@ -625,6 +636,7 @@ describe('collection POST — create', () => {
     expect(mockCreate).toHaveBeenCalledWith(
       { mountPointId: 'mount-1', scope: 'project', characterId: null },
       expect.objectContaining({ title: 'Greatcoat' }),
+      undefined,
     );
   });
 
@@ -1125,7 +1137,7 @@ describe('item DELETE', () => {
     });
     mockDelete.mockImplementation(async () => {
       order.push('delete');
-      return true;
+      return ['item-1'];
     });
 
     const res = await del();
@@ -1142,7 +1154,7 @@ describe('item DELETE', () => {
     });
     mockDelete.mockImplementation(async () => {
       order.push('delete');
-      return true;
+      return ['item-1'];
     });
 
     await del();
@@ -1159,7 +1171,7 @@ describe('item DELETE', () => {
     expect(removeEquippedItemFromAllChats).toHaveBeenCalledWith('item-1');
     expect(mockDelete).toHaveBeenCalledWith(
       { mountPointId: 'mount-1', scope: 'project', characterId: null },
-      'item-1',
+      ['item-1'],
     );
     expect(res.status).toBe(200);
   });
@@ -1174,7 +1186,7 @@ describe('item DELETE', () => {
   });
 
   it('404s when there was nothing to delete', async () => {
-    mockDelete.mockResolvedValue(false);
+    mockDelete.mockResolvedValue([]);
 
     const res = await del();
 
@@ -1258,7 +1270,7 @@ describe('item pictures', () => {
     const order: string[] = [];
     mockDelete.mockImplementation(async () => {
       order.push('delete');
-      return true;
+      return ['item-1'];
     });
     mockCleanupItemImages.mockImplementationOnce(async () => {
       order.push('pictures');
@@ -1280,7 +1292,7 @@ describe('item pictures', () => {
   });
 
   it('DELETE leaves the pictures alone when there was nothing to delete', async () => {
-    mockDelete.mockResolvedValue(false);
+    mockDelete.mockResolvedValue([]);
     await item().DELETE(req('https://x.test/', undefined, 'DELETE'), ctx(), { id: 'proj-1', itemId: 'item-1' });
     expect(mockCleanupItemImages).not.toHaveBeenCalled();
   });
@@ -1494,6 +1506,89 @@ describe('folder actions', () => {
 });
 
 // ============================================================================
+// POST ?action=pronoun-guidance
+// ============================================================================
+
+describe('POST ?action=pronoun-guidance', () => {
+  const PROJECT_MOUNT = { mountPointId: 'mount-1', scope: 'project', characterId: null };
+
+  function post(body: unknown, scope: WardrobeScope = 'project') {
+    return collection(scope).POST(
+      req('https://x.test/?action=pronoun-guidance', body, 'POST'),
+      ctx(),
+      { id: OWNER_ID[scope] },
+    );
+  }
+
+  it('dispatches to the batch write, never the create, and answers the items with componentsChanged', async () => {
+    mockReadItems.mockResolvedValue([
+      wardrobeItem({ id: 'outfit', componentItemIds: ['a', 'b', 'from-general'] }),
+      wardrobeItem({ id: 'a' }),
+      wardrobeItem({ id: 'b', pronounGuidance: ['she'] }),
+    ] as never);
+
+    const res = await post({ itemIds: ['outfit'], change: { op: 'add', subject: 'she' }, components: 'apply' });
+
+    expect(res.status).toBe(200);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mockUpdateMany).toHaveBeenCalledWith(PROJECT_MOUNT, expect.any(Function), { requireAll: true });
+    expect(resolvedPatches).toEqual([
+      [
+        { id: 'outfit', patch: { pronounGuidance: ['she'] } },
+        { id: 'a', patch: { pronounGuidance: ['she'] } },
+      ],
+    ]);
+    const body = await res.json();
+    expect(body.componentsChanged).toBe(1);
+    expect(body.items.map((i: { id: string; origin: unknown; wear: unknown }) => [i.id, i.origin, i.wear])).toEqual([
+      ['outfit', PROJECT_ORIGIN, NEVER_WORN],
+      ['a', PROJECT_ORIGIN, NEVER_WORN],
+    ]);
+  });
+
+  it('leaves the pieces alone by default', async () => {
+    mockReadItems.mockResolvedValue([
+      wardrobeItem({ id: 'outfit', componentItemIds: ['a'] }),
+      wardrobeItem({ id: 'a' }),
+    ] as never);
+
+    const res = await post({ itemIds: ['outfit'], change: { op: 'add', subject: 'he' } });
+
+    expect(resolvedPatches[0]).toEqual([{ id: 'outfit', patch: { pronounGuidance: ['he'] } }]);
+    expect((await res.json()).componentsChanged).toBe(0);
+  });
+
+  it('refuses an id that is not in this tier, naming it, before anything is written', async () => {
+    mockReadItems.mockResolvedValue([wardrobeItem({ id: 'a' })] as never);
+
+    const res = await post({ itemIds: ['a', 'from-general'], change: { op: 'clear' } }, 'character');
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('from-general');
+    expect(resolvedPatches).toEqual([]);
+  });
+
+  it('validates its body at the schema (the middleware answers 400)', async () => {
+    await expect(post({ itemIds: ['a'], change: { op: 'toggle', subject: 'she' } })).rejects.toThrow();
+    await expect(post({ itemIds: ['a'], change: { op: 'add', subject: 'xe' } })).rejects.toThrow();
+    await expect(post({ itemIds: ['a'], change: { op: 'add' } })).rejects.toThrow();
+    await expect(post({ itemIds: [], change: { op: 'clear' } })).rejects.toThrow(/At least one item/);
+    await expect(
+      post({ itemIds: ['a'], change: { op: 'clear' }, components: 'move' }),
+    ).rejects.toThrow(/components/);
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('404s a project that does not exist, provisioning nothing', async () => {
+    findProject.mockResolvedValue(null);
+    const res = await post({ itemIds: ['a'], change: { op: 'clear' } });
+    expect(res.status).toBe(404);
+    expect(mockEnsureStore).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================================================
 // POST ?action=duplicate
 // ============================================================================
 
@@ -1609,9 +1704,7 @@ describe('image-prompt optimizer actions', () => {
       expect(res.status).toBe(200);
       expect(mockCreate).not.toHaveBeenCalled();
       expect(mockUpdateMany).toHaveBeenCalledTimes(1);
-      expect(mockUpdateMany.mock.calls[0][1]).toEqual([
-        { id: 'item-1', patch: { imagePrompt: 'charcoal wool greatcoat' } },
-      ]);
+      expect(resolvedPatches).toEqual([[{ id: 'item-1', patch: { imagePrompt: 'charcoal wool greatcoat' } }]]);
       await expect(res.json()).resolves.toEqual({ updated: 1, itemIds: ['item-1'] });
     },
   );

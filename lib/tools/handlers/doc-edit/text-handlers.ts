@@ -41,9 +41,14 @@ import type { DocListFilesInput, DocListFilesOutput, DocFileInfo } from '../../d
 import { isAutomaticImagePath, isOsCruftName } from '@/lib/files/folder-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
+import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { readDocument, writeDocument } from '@/lib/documents/core';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
+// Imported from the module, not the barrel: the canonical-path rule is the
+// resolver's own, and the handler tests that mock the barrel must still get it.
+import { canonicaliseDocEditPath, isHiddenFromCharacterCaller, PathResolutionError } from '@/lib/doc-edit/path-resolver';
+import { resolveInside, isPathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { compileSafeRegex } from '@/lib/utils/safe-regex';
 import { resolveGroupMountPointIdsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
 import {
@@ -57,7 +62,8 @@ import {
   buildWriteResolutionContext,
   buildDocStoreUriResolver,
   resolveActorOrigin,
-  resolveOfficialProjectMount,
+  resolveGeneralStoreMount,
+  type OfficialProjectMount,
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
@@ -301,7 +307,7 @@ export async function handleWriteFile(
   const origin = await resolveActorOrigin(context);
   // Derived from the content just written — a character_read:false document
   // (including a brand-new one) must not be announced to characters.
-  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite);
+  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite, resolved.relativePath);
   if (previousContent === null) {
     await postLibrarianWriteAnnouncement({
       chatId: context.chatId,
@@ -440,7 +446,7 @@ export async function handleStrReplace(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
   const result: DocStrReplaceOutput = {
@@ -563,7 +569,7 @@ export async function handleInsertText(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: generateUnifiedDiff(content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
   });
 
   const result: DocInsertTextOutput = {
@@ -700,12 +706,9 @@ export async function handleGrep(
     baseDir: string,
     displayPrefix: string,
     mountPointName?: string,
-    folder?: string,
     makeUri?: (relPath: string) => string,
     isBlocked?: (relativePath: string) => boolean
   ): Promise<void> => {
-    const startDir = folder ? path.join(baseDir, folder) : baseDir;
-
     try {
       const walkRecursive = async (dir: string): Promise<void> => {
         if (matches.length >= maxResults) return;
@@ -730,7 +733,7 @@ export async function handleGrep(
         }
       };
 
-      await walkRecursive(startDir);
+      await walkRecursive(baseDir);
     } catch {
     }
   };
@@ -849,7 +852,7 @@ export async function handleGrep(
         }
         continue;
       }
-      await walkAndSearch(mp.basePath, '', mp.name, undefined, makeUri, isBlocked);
+      await walkAndSearch(mp.basePath, '', mp.name, makeUri, isBlocked);
     }
   }
 
@@ -866,8 +869,13 @@ export async function handleGrep(
     context.projectId &&
     (await projectRosterAdmits(context.projectId, context.characterId))
   ) {
-    const officialMount = await resolveOfficialProjectMount(context.projectId);
-    if (!officialMount) {
+    // Only a project that names no official store has a legacy directory to
+    // search; one whose store is disabled or missing has nothing here (#425).
+    const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_grep' });
+    if (projectStore.status === 'unset') {
+      logger.debug('doc_grep: searching the legacy project directory (the project names no official store)', {
+        projectId: context.projectId,
+      });
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
       try {
@@ -877,6 +885,14 @@ export async function handleGrep(
         // Project dir doesn't exist, skip
       }
     }
+  }
+
+  // `Disguises/` is never named to a character: its files are closed by their
+  // link flags already, and this drops anything a walk found there too.
+  const visibleMatches = matches.filter((m) => !isHiddenFromCharacterCaller(m.path, context));
+  if (visibleMatches.length !== matches.length) {
+    logger.debug('doc_grep: left Disguises/ matches out for a character', { dropped: matches.length - visibleMatches.length });
+    matches.splice(0, matches.length, ...visibleMatches);
   }
 
   const result: DocGrepOutput = {
@@ -937,6 +953,16 @@ export async function handleListFiles(
       folder: parts.path !== '' ? parts.path : rawInput.folder,
     };
   }
+
+  // The folder is a doc-tool path like any other: canonical before any branch
+  // below matches it against the index, the core guard or a directory, with
+  // an absolute path or a `..` segment refused (a PathResolutionError, which
+  // the dispatcher reports). The store root (`''`) is no folder at all.
+  let folder: string | undefined;
+  if (input.folder !== undefined && input.folder !== null) {
+    folder = canonicaliseDocEditPath(input.folder, { allowRoot: true, scope: 'listing' }) || undefined;
+    logger.debug('doc_list_files: listing a folder', { typed: input.folder, folder: folder ?? '' });
+  }
   const uriResolver = await buildDocStoreUriResolver();
 
   const files: DocFileInfo[] = [];
@@ -953,12 +979,30 @@ export async function handleListFiles(
     baseDir: string,
     scope: DocFileInfo['scope'],
     mountPointName?: string,
-    folder?: string,
     makeUri?: (relPath: string) => string,
     isBlocked?: (relativePath: string) => boolean,
     isHiddenEntry?: (relativePath: string, kind: 'file' | 'folder') => boolean
   ): Promise<void> => {
-    const startDir = folder ? path.join(baseDir, folder) : baseDir;
+    // The walk starts at the base or at the folder inside it — placed there by
+    // the containment rule, symlinks resolved, never by joining the two.
+    let startDir = baseDir;
+    if (folder) {
+      try {
+        startDir = await resolveInside(baseDir, folder, { realpath: true });
+      } catch (error) {
+        if (!isPathOutsideBaseError(error)) throw error;
+        logger.warn('doc_list_files: refused a folder outside its base directory', {
+          scope,
+          mountPoint: mountPointName,
+          folder,
+          reason: error.reason,
+        });
+        throw new PathResolutionError(
+          `The folder "${folder}" is not inside ${mountPointName ? `the document store "${mountPointName}"` : `the ${scope} files`}; nothing was listed.`,
+          'TRAVERSAL_ATTEMPT'
+        );
+      }
+    }
 
     try {
       const walkRecursive = async (dir: string): Promise<void> => {
@@ -1012,7 +1056,6 @@ export async function handleListFiles(
 
   const shouldIncludeDocStore = !input.scope || input.scope === 'document_store' || input.scope === 'group';
   const shouldIncludeProject = !input.scope || input.scope === 'project';
-  const shouldIncludeGeneral = !input.scope || input.scope === 'general';
 
   // Resolve group mount IDs once so per-mount tagging is O(1). A pre-built
   // pool already carries the whole cast's group tier.
@@ -1061,17 +1104,17 @@ export async function handleListFiles(
       // The core of an opaque character's own vault: root files, core folders
       // and their contents are left out of the listing entirely.
       const isOwnVaultCore = ownVaultEntryFilter(mp);
-      if (mp.ownVaultGuarded && input.folder && isOwnVaultCore(input.folder, 'folder')) {
+      if (mp.ownVaultGuarded && folder && isOwnVaultCore(folder, 'folder')) {
         logger.debug('doc_list_files: skipped a core folder of the own vault', {
           mountPointId: mp.id,
-          folder: input.folder,
+          folder,
         });
         continue;
       }
       const makeUri = (relPath: string) => uriResolver.uriForMount(mp.name, mp.id, relPath);
       if (mp.mountType === 'database') {
         // Bytes live in doc_mount_documents; list from the mirror doc_mount_files rows.
-        const dbEntries = await listDatabaseFiles(mp.id, input.folder ? { folder: input.folder } : {});
+        const dbEntries = await listDatabaseFiles(mp.id, folder ? { folder } : {});
         for (const entry of dbEntries) {
           if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
           if (entry.kind !== 'folder' && isBlocked && isBlocked(entry.relativePath)) continue;
@@ -1088,9 +1131,40 @@ export async function handleListFiles(
         }
         continue;
       }
-      await collectFiles(mp.basePath, mpScope, mp.name, input.folder, makeUri, isBlocked, isOwnVaultCore);
+      await collectFiles(mp.basePath, mpScope, mp.name, makeUri, isBlocked, isOwnVaultCore);
     }
   }
+
+  // List one store under the name of the scope that means it (`project` for
+  // the project's official store, `general` for Quilltap General), with that
+  // scope's URIs. Only when the caller asked for the scope: a listing of every
+  // scope has already emitted the store in the document-store branch above.
+  const listScopeStore = async (mount: OfficialProjectMount, scope: 'project' | 'general'): Promise<void> => {
+    const makeScopeUri = (relPath: string) => uriResolver.uriForScope(scope, relPath);
+    const blockedPaths = await getCharacterBlockedReadPaths(mount.id, context);
+    const isBlocked = blockedPaths.size > 0
+      ? (rel: string) => blockedPaths.has(rel.toLowerCase())
+      : undefined;
+    logger.debug('doc_list_files: listing a store under its scope', { scope, mountPointId: mount.id, folder: folder ?? '' });
+    if (mount.mountType === 'database') {
+      const dbEntries = await listDatabaseFiles(mount.id, folder ? { folder } : {});
+      for (const entry of dbEntries) {
+        if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
+        if (entry.kind !== 'folder' && isBlocked && isBlocked(entry.relativePath)) continue;
+        files.push({
+          path: entry.relativePath,
+          mount_point: mount.name,
+          uri: makeScopeUri(entry.relativePath),
+          scope,
+          size: entry.fileSizeBytes,
+          modified: new Date(entry.lastModified).getTime(),
+          kind: entry.kind as 'file' | 'folder' | undefined,
+        });
+      }
+    } else if (mount.basePath) {
+      await collectFiles(mount.basePath, scope, mount.name, makeScopeUri, isBlocked);
+    }
+  };
 
   // List project files
   //
@@ -1106,59 +1180,49 @@ export async function handleListFiles(
     context.projectId &&
     (await projectRosterAdmits(context.projectId, context.characterId))
   ) {
-    const officialMount = await resolveOfficialProjectMount(context.projectId);
-    if (officialMount) {
-      // When listing every scope (no input.scope filter) the document-store
-      // branch above has already enumerated this mount; only emit it again
-      // when scope was explicitly 'project' so the caller sees results.
+    const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_list_files' });
+    if (projectStore.store) {
+      if (input.scope === 'project') await listScopeStore(projectStore.store, 'project');
+    } else if (projectStoreRefusal(projectStore)) {
+      // The project's store is disabled or missing. Asked for by name, say so;
+      // in an all-scopes listing the other stores are still listed.
+      logger.warn('doc_list_files: the project official store cannot be used', {
+        projectId: context.projectId,
+        status: projectStore.status,
+        mountPointId: projectStore.mountPointId,
+      });
       if (input.scope === 'project') {
-        const makeProjectUri = (relPath: string) => uriResolver.uriForScope('project', relPath);
-        const blockedProjectPaths = await getCharacterBlockedReadPaths(officialMount.id, context);
-        const isProjectBlocked = blockedProjectPaths.size > 0
-          ? (rel: string) => blockedProjectPaths.has(rel.toLowerCase())
-          : undefined;
-        if (officialMount.mountType === 'database') {
-          const dbEntries = await listDatabaseFiles(
-            officialMount.id,
-            input.folder ? { folder: input.folder } : {}
-          );
-          for (const entry of dbEntries) {
-            if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
-            if (entry.kind !== 'folder' && isProjectBlocked && isProjectBlocked(entry.relativePath)) continue;
-            files.push({
-              path: entry.relativePath,
-              mount_point: officialMount.name,
-              uri: makeProjectUri(entry.relativePath),
-              scope: 'project',
-              size: entry.fileSizeBytes,
-              modified: new Date(entry.lastModified).getTime(),
-              kind: entry.kind as 'file' | 'folder' | undefined,
-            });
-          }
-        } else if (officialMount.basePath) {
-          await collectFiles(officialMount.basePath, 'project', officialMount.name, input.folder, makeProjectUri, isProjectBlocked);
-        }
+        throw new PathResolutionError(
+          `${projectStoreRefusal(projectStore)}; nothing was listed.`,
+          projectStore.status === 'disabled' ? 'ACCESS_DENIED' : 'NOT_FOUND'
+        );
       }
-    } else {
+    } else if (projectStore.status === 'unset') {
+      // Only a project that names no official store has a legacy directory.
+      logger.debug('doc_list_files: listing the legacy project directory (the project names no official store)', {
+        projectId: context.projectId,
+      });
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
-      await collectFiles(projectDir, 'project', undefined, input.folder, (relPath) =>
+      await collectFiles(projectDir, 'project', undefined, (relPath) =>
         uriResolver.uriForScope('project', relPath)
       );
     }
   }
 
-  // List general files
-  if (shouldIncludeGeneral) {
-    const { getFilesDir } = await import('@/lib/paths');
-    const generalDir = path.join(getFilesDir(), '_general');
-    await collectFiles(generalDir, 'general', undefined, input.folder, (relPath) =>
-      uriResolver.uriForScope('general', relPath)
-    );
+  // List general files: `scope: 'general'` is the Quilltap General store
+  // (#402), never the legacy `_general` directory on disk.
+  if (input.scope === 'general') {
+    const generalMount = await resolveGeneralStoreMount();
+    if (generalMount) await listScopeStore(generalMount, 'general');
   }
 
   // Post-collection filter: always strip OS cruft; strip auto-images unless opted in.
   const filteredFiles = files.filter(entry => {
+    // `Disguises/` is never named to a character, not even as a folder.
+    if (isHiddenFromCharacterCaller(entry.path, context)) {
+      return false;
+    }
     const segments = entry.path.split('/');
     const basename = segments[segments.length - 1] ?? '';
     if (isOsCruftName(basename)) {

@@ -29,7 +29,7 @@ The switch only matters in a chat with more than one character, because a lone c
 
 ## What changes when it is off
 
-Each character reads only its own vault plus the stores linked to the chat's project (and its groups' stores and Quilltap General, as usual). The results of these reads are private: only the character that made the call, and you, see them. Other characters never receive the contents. A character that looks up a private note in its own vault does not broadcast it to the room.
+Each character reads only its own vault plus the stores linked to the chat's project (and its groups' stores and Quilltap General, as usual). The results of these reads are private: only the character that made the call, and you, see them. Other characters never receive the contents. This also holds in a chat where you have no seat of your own, such as an autonomous room: the result goes to the calling character alone. A character that looks up a private note in its own vault does not broadcast it to the room.
 
 ## Two tools are always private
 
@@ -62,6 +62,15 @@ With Shared Vaults on, a peer can read this file, so it can see what a character
 
 A Markdown file with `character_read: false` in its frontmatter is hidden from every character, including peers who could otherwise read the vault. See [The Scriptorium: Document Stores](mount-points.md).
 
+## Disguises stay hidden
+
+Two things in a vault are never shared, whatever the switch says:
+
+- **The `Disguises/` folder.** No character can open, list or search it, in any vault or store. See [Disguises](disguises.md).
+- **A disguised character's vault.** While a character wears a disguise, their vault is hidden from every character who is not in on it, because its name would give the wearer away. Tool results and Librarian notices that would name that vault go only to the wearer and those who know.
+
+Letters delivered to a character for a disguise they wear are also closed to every document tool and to search.
+
 ## If something goes wrong
 
 **A character says it cannot find the other character's file.** Check that Shared Vaults is on for this chat, that the other character is active or silent, that the reading character has **System transparency** on, and that the file is not marked `character_read: false`.
@@ -86,3 +95,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [The Scriptorium: Document Stores](mount-points.md) — how vaults and stores are configured
 - [Progressions](character-progressions.md) — the reserved key in `metadata.json`
 - [Chats Overview](chats.md) — general chat settings and state
+- [Disguises](disguises.md) — a character appearing to the others as someone else

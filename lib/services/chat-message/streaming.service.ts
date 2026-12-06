@@ -14,6 +14,8 @@ import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 import { computeRequestPrefixHashes } from '@/lib/llm/cache-prefix-hashes'
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'
+import { nativeWebSearchSupported } from '@/lib/llm/native-web-search'
+import { profileAllowsTools } from '@/lib/llm/profile-tools'
 import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { detectToolCalls } from '@/lib/chat/tool-executor'
 import { withStallWatchdog } from '@/lib/llm/stream-watchdog'
@@ -34,6 +36,7 @@ import {
   type ResponseStatus,
 } from '@/lib/chat/stream-frames'
 import { inventoryToolFlags } from '@/lib/tools/inventory-tool-flags'
+import { currentToolNames } from '@/lib/tools/former-names'
 import { customToolEffectMap } from '@/lib/pascal/tool-effect'
 import { stripTransportTags } from '@/lib/chat/image-transport-budget'
 import {
@@ -223,7 +226,7 @@ export interface BuildToolsOptions {
   canDressThemselves?: boolean
   /** wardrobe_create / _update / _archive (default on) */
   canCreateOutfits?: boolean
-  /** The nine inventory_* tools (default on) */
+  /** The eight inventory_* tools (default on) */
   canManageInventory?: boolean
   /**
    * Which `doc_*` tools to build: `'full'` (the whole family — chat surfaces
@@ -279,6 +282,14 @@ export interface BuildToolsOptions {
   documentsOnlySearch?: boolean
   /** `false` withholds `search_web` even when the profile allows it. */
   webSearch?: boolean
+  /**
+   * `false` forbids the provider's native web search even when the profile
+   * asks for it. Absent, it follows `webSearch`: a surface that shuts
+   * `search_web` (`webSearch: false`) shuts native search too. A surface whose
+   * `search_web` and native search are decided separately (the Scenario
+   * Builder, the wardrobe's Import from Instructions) states both.
+   */
+  nativeWebSearch?: boolean
   /** `false` withholds the stores' `search` tool (it is otherwise on every surface). */
   storeSearch?: boolean
   /**
@@ -343,6 +354,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     pluginToolAllowlist,
     documentsOnlySearch,
     webSearch,
+    nativeWebSearch,
     storeSearch,
     effectCeiling,
     onlyTools,
@@ -360,11 +372,14 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     userId
   )
 
-  // Native web search requires both the profile setting AND provider support
-  const useNativeWebSearch = connectionProfile.useNativeWebSearch && provider.supportsWebSearch
+  // Native web search: the profile asks and the provider supports it
+  // (`nativeWebSearchSupported`), on a surface that has not shut the web.
+  const nativeAllowed = nativeWebSearch ?? (webSearch !== false)
+  const useNativeWebSearch = nativeAllowed && nativeWebSearchSupported(connectionProfile, provider)
+  logger.debug('Native web search resolved for the turn', { profileId: connectionProfile.id, nativeAllowed, useNativeWebSearch })
 
-  // Profile-level tool override - if allowToolUse is explicitly false, skip all tools
-  if (connectionProfile.allowToolUse === false) {
+  // Profile-level tool override - a profile that allows no tools gets none
+  if (!profileAllowsTools(connectionProfile)) {
     logger.debug('Profile allows no tools; the offer is empty', { userId, profileId: connectionProfile.id })
     return { tools: [], modelSupportsNativeTools, useNativeWebSearch, customToolEffects, pluginToolEffects, offer: offeredTools([]) }
   }
@@ -452,8 +467,10 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     onlyTools,
   })
 
-  // Filter out disabled tools (individual IDs and group patterns)
-  const hasDisabledTools = disabledTools.length > 0
+  // Filter out disabled tools (individual IDs and group patterns). A stored
+  // list may hold a tool's former name; it is read as today's.
+  const disabledToolNames = currentToolNames(disabledTools)
+  const hasDisabledTools = disabledToolNames.length > 0
   const hasDisabledGroups = disabledToolGroups.length > 0
 
   if (hasDisabledTools || hasDisabledGroups) {
@@ -498,7 +515,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
       // Check if tool is disabled (handles both individual and group patterns)
       return !isToolDisabled(
         toolName,
-        disabledTools,
+        disabledToolNames,
         disabledToolGroups,
         sourceMetadata
       )

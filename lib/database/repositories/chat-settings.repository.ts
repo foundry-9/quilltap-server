@@ -6,9 +6,10 @@
  */
 
 import { logger } from '@/lib/logger';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { ChatSettings, ChatSettingsSchema } from '@/lib/schemas/types';
 import { DEFAULT_CONCIERGE_SETTINGS } from '@/lib/services/dangerous-content/resolver.service';
-import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { createKeyedWriteChain } from './keyed-write-chain';
@@ -182,6 +183,26 @@ export class ChatSettingsRepository extends AbstractBaseRepository<ChatSettings>
     );
   }
 
+  /**
+   * This instance's chat settings: the single user's row, through the same
+   * lenient read as {@link findByUserId} (newest valid row, a refused field
+   * repaired in memory). Null when no settings have been saved yet.
+   *
+   * The one door for code that acts for the instance rather than for a
+   * request's user: the schedulers and the memory calendar. Never enumerate
+   * the table for that. `UNIQUE(userId)` lets it keep rows for retired user
+   * ids, and a row there is not a user; a stale one once decided how long the
+   * instance kept its LLM logs.
+   */
+  async findForInstance(): Promise<ChatSettings | null> {
+    const settings = await this.findByUserId(SINGLE_USER_ID);
+    logger.debug('Read the instance chat settings', {
+      found: settings !== null,
+      chatSettingsId: settings?.id ?? null,
+    });
+    return settings;
+  }
+
   /** {@link findByUserId} without the null fallback: a read failure throws. */
   private async findByUserIdStrict(userId: string): Promise<ChatSettings | null> {
     return this.safeQuery(
@@ -275,69 +296,6 @@ export class ChatSettingsRepository extends AbstractBaseRepository<ChatSettings>
       'Error finding all chat settings',
       {},
       []
-    );
-  }
-
-  /**
-   * Create new chat settings
-   * @param data The chat settings data (without id, createdAt, updatedAt)
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
-   * @returns Promise<ChatSettings> The created chat settings with generated id and timestamps
-   */
-  async create(
-    data: Omit<ChatSettings, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<ChatSettings> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._create(data, options);
-        logger.info('Chat settings created successfully', {
-          chatSettingsId: result.id,
-          userId: data.userId,
-        });
-        return result;
-      },
-      'Error creating chat settings',
-      { userId: data.userId }
-    );
-  }
-
-  /**
-   * Update chat settings
-   * @param id The chat settings ID
-   * @param data Partial chat settings data to update
-   * @returns Promise<ChatSettings | null> The updated chat settings if found, null otherwise
-   */
-  async update(id: string, data: Partial<ChatSettings>): Promise<ChatSettings | null> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._update(id, data);
-        if (!result) {
-          logger.warn('Chat settings not found for update', { chatSettingsId: id });
-        }
-        return result;
-      },
-      'Error updating chat settings',
-      { chatSettingsId: id }
-    );
-  }
-
-  /**
-   * Delete chat settings
-   * @param id The chat settings ID
-   * @returns Promise<boolean> True if chat settings were deleted, false if not found
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-        if (!result) {
-          logger.warn('Chat settings not found for deletion', { chatSettingsId: id });
-        }
-        return result;
-      },
-      'Error deleting chat settings',
-      { chatSettingsId: id }
     );
   }
 

@@ -4,8 +4,10 @@
  * The compiler does not invalidate a chat's cached stack when the character
  * behind a seat is edited (see the compiler's header); a change that must
  * reach running conversations fans out from here instead. Subprompt edits
- * (`lib/subprompts/chat-fanout.ts`) and the Humanoid flag on the physical
- * description (the character PUT handler) both call it.
+ * (`lib/subprompts/chat-fanout.ts`), the Humanoid flag on the physical
+ * description (the character PUT handler) and a character's own doc-tool
+ * write of one of her core files or system prompts (`managedFieldNoteFor`,
+ * `lib/tools/handlers/doc-edit/shared.ts`) call it.
  *
  * Every LLM-controlled, non-removed seat of the character is a candidate;
  * `seatFilter` narrows that, and `prepareSeat` may write to the seat (and

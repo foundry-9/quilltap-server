@@ -117,6 +117,13 @@ describe('ChatAvatarTimelineRepository', () => {
     ])
   })
 
+  it('lists every image a character has been drawn with, for the archive prune', async () => {
+    await repo.record({ chatId: CHAT, characterId: CHAR_A, imageId: 'a-1', source: 'generated', priorImageId: 'a-0' })
+    await repo.record({ chatId: CHAT, characterId: CHAR_A, imageId: null, source: 'operator-removed', priorImageId: 'a-1' })
+    await repo.record({ chatId: CHAT, characterId: CHAR_B, imageId: 'b-1', source: 'generated', priorImageId: null })
+    expect((await repo.findImageIdsForCharacter(CHAR_A)).sort()).toEqual(['a-0', 'a-1'])
+  })
+
   it('never throws: a database failure is reported as skipped', async () => {
     getRawDatabase.mockReturnValue(null)
     const outcome = await repo.record({ chatId: CHAT, characterId: CHAR_A, imageId: 'img-1', source: 'generated', priorImageId: null })

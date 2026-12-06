@@ -17,6 +17,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { WardrobeOutfitAnnouncementPayload } from '../queue-service';
 import { postOutfitChangeWhisper } from '@/lib/services/aurora-notifications/writer';
+import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import { resolveEquippedOutfitForCharacter } from '@/lib/wardrobe/resolve-equipped';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
@@ -75,7 +76,17 @@ export async function handleWardrobeOutfitAnnouncement(job: BackgroundJob): Prom
   );
 
   const character = await repos.characters.findById(characterId);
-  const charName = character?.name ?? 'A character';
+  // The seat's name in force — the outward door — when the character holds one.
+  const seatId = seatIdForCharacter(chat.participants, characterId);
+  const seatName = await nameOfSeatNow(chat, seatId);
+  const charName = seatName ?? character?.name ?? 'A character';
+  logger.debug('[WardrobeAnnouncement] Resolved the name Aurora announces', {
+    context: 'background-jobs.wardrobe-announcement',
+    chatId,
+    characterId,
+    participantId: seatId,
+    fromSeat: seatName !== undefined,
+  });
 
   await postOutfitChangeWhisper({
     chatId,

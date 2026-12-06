@@ -16,6 +16,7 @@ export { default as ApiKeysCard } from '@/components/settings/api-keys-tab'
 export { default as ConnectionProfilesCard } from '@/components/settings/connection-profiles'
 export { default as ImageProfilesCard } from '@/components/settings/image-profiles-tab'
 export { default as EmbeddingProfilesCard } from '@/components/settings/embedding-profiles'
+export { ChatParallelCallsSettings as ChatParallelCallsCard } from '@/components/settings/chat-settings/ChatParallelCallsSettings'
 
 export function SetupWizardCard() {
   return (

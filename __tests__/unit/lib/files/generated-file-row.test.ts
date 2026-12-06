@@ -15,7 +15,7 @@ describe('createGeneratedFileRow', () => {
       id: 'file-1',
       userId: 'user-1',
       originalFilename: 'avatar_x.webp',
-      stored: { storageKey: 'mount-blob:m:b', storedMimeType: 'image/webp', sizeBytes: 1234, sha256: SHA },
+      stored: { storageKey: 'mount-blob:m:b', storedMimeType: 'image/webp', sizeBytes: 1234, sha256: SHA, linkId: 'link-1' },
       width: 832,
       height: 1216,
       linkedTo: ['chat-1', 'char-1'],
@@ -45,6 +45,8 @@ describe('createGeneratedFileRow', () => {
         description: null,
         tags: ['char-1'],
         storageKey: 'mount-blob:m:b',
+        // The link the bridge's write made: the one path the row owns (#401).
+        mountLinkId: 'link-1',
         projectId: null,
         folderPath: null,
       },

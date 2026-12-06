@@ -17,7 +17,9 @@
  *     (`location.resolveFolder`: an existing folder as stored, else the new
  *     part normalised) on create, on an update that changes it, and in
  *     `moveItemsToFolder` — the one way a batch is filed. An update naming
- *     the folder the item is already in moves nothing.
+ *     the folder the item is already in moves nothing;
+ *   - pronoun guidance is changed for several items at once only by
+ *     `changePronounGuidance` (the row menu's tick, with an outfit's pieces).
  *
  * Cycles are refused by the folder writer (`WardrobeComponentCycleError`).
  *
@@ -29,7 +31,12 @@
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { isComposite } from '@/lib/schemas/wardrobe.types';
-import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types';
+import type {
+  PronounGuidanceChange,
+  PronounGuidanceComponentMode,
+  WardrobeItem,
+  WardrobeItemType,
+} from '@/lib/schemas/wardrobe.types';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { archivedPatch } from '@/lib/mount-index/item-rules';
 import { buildCompositeTypes } from '@/lib/wardrobe/composite-types';
@@ -44,6 +51,11 @@ import {
 import type { WardrobeLocation } from '@/lib/wardrobe/location';
 import { moveItemsToFolderIn, type ItemFolderKind } from '@/lib/mount-index/item-folder-location';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
+import {
+  applyPronounGuidanceChange,
+  pronounGuidancePieces,
+  pronounGuidanceWouldChange,
+} from '@/lib/wardrobe/pronoun-guidance';
 
 /** Every item a composite in this location could name as a component. */
 export type ComponentLookup = ReadonlyMap<string, WardrobeItem>;
@@ -192,24 +204,26 @@ export async function updateItem(
  * Set several items' `imagePrompt` in one read and one projection (the
  * image-prompt optimizer's apply step). Each prompt is clamped to the cap;
  * an empty one clears the field. Composites and items not in the folder are
- * skipped — an outfit's cue is its leaves. Returns the items written.
+ * skipped — an outfit's cue is its leaves — judged against the folder as it
+ * is inside its write chain. Returns the items written.
  */
 export async function updateItemImagePrompts(
   location: WardrobeLocation,
   changes: ReadonlyArray<{ itemId: string; imagePrompt: string }>,
 ): Promise<WardrobeItem[]> {
-  const current = new Map((await location.readItems(true)).map((item) => [item.id, item]));
-  const patches = changes
-    .filter((change) => {
-      const item = current.get(change.itemId);
-      return item !== undefined && !isComposite(item);
-    })
-    .map((change) => {
-      const imagePrompt = clampWardrobeImagePrompt(change.imagePrompt);
-      return { id: change.itemId, patch: { imagePrompt: imagePrompt || null } };
-    });
-  if (patches.length === 0) return [];
-  const updated = await location.updateMany(patches);
+  if (changes.length === 0) return [];
+  const updated = await location.updateMany((items) => {
+    const current = new Map(items.map((item) => [item.id, item]));
+    return changes
+      .filter((change) => {
+        const item = current.get(change.itemId);
+        return item !== undefined && !isComposite(item);
+      })
+      .map((change) => {
+        const imagePrompt = clampWardrobeImagePrompt(change.imagePrompt);
+        return { id: change.itemId, patch: { imagePrompt: imagePrompt || null } };
+      });
+  });
   logger.debug('[ItemMutations] Updated wardrobe image prompts', {
     scope: location.scope,
     mountPointId: location.mountPointId,
@@ -218,6 +232,68 @@ export async function updateItemImagePrompts(
     context: 'wardrobe',
   });
   return updated;
+}
+
+export type { PronounGuidanceChange };
+
+/**
+ * Apply one pronoun-guidance change to several items in one read and one
+ * projection, planned against the folder inside its write chain — the only batch writer of guidance (the row menu's door; the
+ * editor's single-item `PUT` goes through `updateItem`). With `components:
+ * 'apply'` the same change reaches every same-wardrobe piece of the named
+ * outfits, transitively and archived ones included; each piece keeps its
+ * other sets (a delta, never "match the outfit"). Every named id must be an
+ * item of this location (`WardrobeItemNotInLocationError`, before anything is
+ * written). Only items whose stored list would differ are patched. Returns
+ * the items written and how many of them were pieces rather than named items.
+ */
+export async function changePronounGuidance(
+  location: WardrobeLocation,
+  input: {
+    itemIds: readonly string[];
+    change: PronounGuidanceChange;
+    components: PronounGuidanceComponentMode;
+  },
+): Promise<{ items: WardrobeItem[]; componentsChanged: number }> {
+  const ids = Array.from(new Set(input.itemIds));
+  // Planned inside the folder's write chain (#450): each item's new list is
+  // computed from the list as it is now, so two quick ticks on one item both
+  // land instead of the later erasing the earlier.
+  const pieceIds = new Set<string>();
+  const items = await location.updateMany(
+    (all) => {
+      const byId = new Map(all.map((item) => [item.id, item]));
+      const missing = ids.filter((id) => !byId.has(id));
+      if (missing.length > 0) throw new WardrobeItemNotInLocationError(missing);
+
+      const named = ids.map((id) => byId.get(id) as WardrobeItem);
+      const pieces =
+        input.components === 'apply' ? pronounGuidancePieces(named, all, input.change).changing : [];
+      for (const piece of pieces) pieceIds.add(piece.id);
+      return [...named.filter((item) => pronounGuidanceWouldChange(item, input.change)), ...pieces].map(
+        (item) => ({
+          id: item.id,
+          // An emptied list is stored as the editor's PUT stores one: the
+          // frontmatter writer omits the key.
+          patch: { pronounGuidance: applyPronounGuidanceChange(item.pronounGuidance, input.change) },
+        }),
+      );
+    },
+    { requireAll: true },
+  );
+  const componentsChanged = items.filter((item) => pieceIds.has(item.id)).length;
+  logger.debug('[ItemMutations] Changed wardrobe pronoun guidance', {
+    scope: location.scope,
+    mountPointId: location.mountPointId,
+    requested: ids.length,
+    written: items.length,
+    componentsChanged,
+    op: input.change.op,
+    subject: input.change.op === 'clear' ? null : input.change.subject,
+    components: input.components,
+    context: 'wardrobe',
+  });
+  return { items, componentsChanged };
 }
 
 /**

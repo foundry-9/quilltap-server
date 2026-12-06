@@ -276,6 +276,76 @@ describe('the default prompt column moves with the flag', () => {
 });
 
 /**
+ * The column sync writes one column. The row it holds was read before the
+ * vault writes; writing the whole merged row back rewound anything changed in
+ * between (a rename, `archivedAt`).
+ */
+describe('the default prompt column write is targeted', () => {
+  it('does not rewind a row change made while the prompt files were written', async () => {
+    const writeMock = jest.requireMock('@/lib/mount-index/database-store').writeDatabaseDocument as jest.Mock;
+    const realWrite = writeMock.getMockImplementation()!;
+    writeMock.mockImplementation(async (...args: unknown[]) => {
+      // Another writer lands between the repository's row read and its column sync.
+      row = { ...row, name: 'Renamed Elsewhere', archivedAt: NOW };
+      return realWrite(...args);
+    });
+
+    let added
+    try {
+      added = await repo.addSystemPrompt(CHAR_ID, { name: 'A', content: 'a', isDefault: true });
+    } finally {
+      writeMock.mockImplementation(realWrite);
+    }
+
+    expect(row.defaultSystemPromptId).toBe(added!.id);
+    expect(row.name).toBe('Renamed Elsewhere');
+    expect(row.archivedAt).toBe(NOW);
+  });
+});
+
+/**
+ * Two files claiming one frontmatter id (a Scriptorium copy, a folder copy, a
+ * hand edit): the first by path keeps the id, every later claimant takes its
+ * own path-derived id, so an edit lands on the file it names.
+ */
+describe('duplicate frontmatter ids', () => {
+  const SHARED = '44444444-4444-4444-8444-444444444444';
+
+  it('separates duplicate prompt ids, and an edit of the copy lands on the copy', async () => {
+    vault.set('Prompts/Formal.md', { content: `---\nid: ${SHARED}\nname: Formal\nisDefault: true\n---\n\nOriginal.`, createdAt: NOW, updatedAt: NOW });
+    vault.set('Prompts/Ornate.md', { content: `---\nid: ${SHARED}\nname: Ornate\n---\n\nCopy.`, createdAt: NOW, updatedAt: NOW });
+    const copyId = stableUuidFromString(`prompt:${MOUNT}:Prompts/Ornate.md`);
+
+    const character = await repo.findById(CHAR_ID);
+    expect(character!.systemPrompts.map((p) => [p.name, p.id])).toEqual([['Formal', SHARED], ['Ornate', copyId]]);
+
+    await repo.updateSystemPrompt(CHAR_ID, copyId, { content: 'Copy, edited.' });
+    expect(vault.get('Prompts/Formal.md')!.content).toContain('Original.');
+    expect(vault.get('Prompts/Ornate.md')!.content).toContain('Copy, edited.');
+    // The copy's own id is stamped in, so the two files no longer collide.
+    expect(fm('Prompts/Ornate.md').id).toBe(copyId);
+
+    await repo.updateSystemPrompt(CHAR_ID, SHARED, { content: 'Original, edited.' });
+    expect(vault.get('Prompts/Formal.md')!.content).toContain('Original, edited.');
+    expect(vault.get('Prompts/Ornate.md')!.content).toContain('Copy, edited.');
+  });
+
+  it('separates duplicate scenario ids in the hydrated array and for edits', async () => {
+    vault.set('Scenarios/Zeta.md', { content: `---\nid: ${SHARED}\n---\n\n# Zeta\n\nFirst.`, createdAt: NOW, updatedAt: NOW });
+    vault.set('Scenarios/Alpha.md', { content: `---\nid: ${SHARED}\n---\n\n# Alpha\n\nSecond.`, createdAt: NOW, updatedAt: NOW });
+    const zetaId = stableUuidFromString(`scenario:${MOUNT}:Scenarios/Zeta.md`);
+
+    // Path order decides: Alpha.md sorts first and keeps the id.
+    const character = await repo.findById(CHAR_ID);
+    expect(character!.scenarios.map((s) => [s.title, s.id])).toEqual([['Alpha', SHARED], ['Zeta', zetaId]]);
+
+    await repo.updateScenario(CHAR_ID, zetaId, { content: 'First, edited.' });
+    expect(vault.get('Scenarios/Zeta.md')!.content).toContain('First, edited.');
+    expect(vault.get('Scenarios/Alpha.md')!.content).toContain('Second.');
+  });
+});
+
+/**
  * The HTTP route's key-level fact-sheet patch (D11): set and unset keys,
  * merged server-side under one write chain, so two editors cannot race a
  * read-merge-replace. A sheet that is present but not an object is refused,

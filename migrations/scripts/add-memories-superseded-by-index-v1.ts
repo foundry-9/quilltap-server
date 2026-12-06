@@ -2,9 +2,8 @@
  * Migration: Add a supersededById index on memories
  *
  * The delete chokepoint asks "which surviving rows did this deleted digest
- * supersede?" (`supersededById IN (...)`) on every memory delete, and
- * `findSupersededBy` asks it per digest. Without an index each question was a
- * full scan of the memories table. This creates `idx_memories_supersededById`,
+ * supersede?" (`supersededById IN (...)`) on every memory delete. Without an
+ * index each question was a full scan of the memories table. This creates `idx_memories_supersededById`,
  * partial on `supersededById IS NOT NULL` — only superseded cold rows carry
  * one, so the index stays small.
  *

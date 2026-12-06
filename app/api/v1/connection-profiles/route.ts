@@ -22,8 +22,7 @@ import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { badRequest, serverError, notFound, successResponse, created, conflict } from '@/lib/api/responses';
 import { normalizeProfileName } from '@/lib/llm/connection-profile-names';
-import { defaultMultiCharacterPrefill } from '@/lib/llm/multi-character-prefill';
-import { profileRunsThinkingTurn } from '@/lib/plugins/provider-registry';
+import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill';
 import { autoConfigureProfile } from '@/lib/services/auto-configure.service';
 import {
   ConnectionProfileCreateSchema,
@@ -152,17 +151,11 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
   }
 
   // Clients that don't send the field (the setup wizard among them) get the
-  // resolved default — off for Anthropic and for Claude through any other
-  // provider (4.6+ rejects an assistant tail), off for a profile that will run
-  // a thinking turn (bug 85), on everywhere else.
+  // default: off. The `[Name]` prefill is opt-in per profile.
   const multiCharacterPrefill =
     typeof input.multiCharacterPrefill === 'boolean'
       ? input.multiCharacterPrefill
-      : defaultMultiCharacterPrefill(
-          input.provider,
-          profileRunsThinkingTurn(input.provider, input.modelName, input.parameters),
-          input.modelName
-        );
+      : DEFAULT_MULTI_CHARACTER_PREFILL;
   logger.debug('Resolved multi-character prefill for new connection profile', {
     provider: input.provider,
     modelName: input.modelName,

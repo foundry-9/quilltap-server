@@ -13,9 +13,13 @@
  *
  *   - **No transcoding.** `storeMountFile` turns a bitmap into WebP and renames
  *     it; a `.png` pushed from disk must stay a `.png` with the same sha, or
- *     the two sides never converge. The blob route serves `storedMimeType` as
- *     it finds it and the LLM transport shrinker decodes anything `sharp` can,
- *     so nothing downstream minds.
+ *     the two sides never converge. The blob writer normalizes images unless
+ *     told not to, so the write here says so (`normalizeImages: false`): a
+ *     mirror is the byte-fidelity case that switch exists for. The blob route
+ *     serves `storedMimeType` as it finds it and the LLM transport shrinker
+ *     decodes anything `sharp` can, so nothing downstream minds. For the same
+ *     reason a text file that is not valid UTF-8 is stored as a blob: decoding
+ *     it would change its bytes.
  *   - **No opinion about metadata.** A byte write passes no `description` /
  *     `extractedText`, which since bug 155 means "keep what is there" rather
  *     than "blank it".
@@ -30,11 +34,12 @@ import path from 'path';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
-import { detectNativeText, mimeForExtension } from '@/lib/mount-index/path-utils';
+import { detectNativeText, isExtractableBlobPath, isValidUtf8, mimeForExtension } from '@/lib/mount-index/path-utils';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { deleteDatabaseFolder } from '@/lib/mount-index/database-store';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
+import { extractBlobText } from '@/lib/mount-index/store-file';
 import type { DocMountFile } from '@/lib/schemas/mount-index.types';
 import type { SyncAction } from './types';
 
@@ -80,7 +85,7 @@ export async function writeStoreFile(
   const createdAt = times.createdAt ?? undefined;
 
   const nativeText = detectNativeText(relativePath);
-  if (nativeText) {
+  if (nativeText && isValidUtf8(bytes)) {
     const content = bytes.toString('utf-8');
     const contentSha256 = sha256OfString(content);
     await repos.docMountFileLinks.linkDocumentContent({
@@ -109,7 +114,7 @@ export async function writeStoreFile(
   // No description / extractedText / extractionStatus: the sync has no opinion
   // about the caption it is writing bytes underneath, and since bug 155 an
   // omitted field on the update branch keeps what the store already holds.
-  await repos.docMountFileLinks.linkBlobContent({
+  const { link, blobId } = await repos.docMountFileLinks.linkBlobContent({
     mountPointId,
     relativePath,
     fileName,
@@ -120,14 +125,23 @@ export async function writeStoreFile(
     storedMimeType: mime,
     sha256: sha256OfBuffer(bytes),  // advisory; the writer recomputes and is authoritative
     data: bytes,
+    // A mirror: the bytes go in exactly as they are on disk.
+    normalizeImages: false,
     lastModified: times.lastModified,
     createdAt,
   });
   emitDocumentWritten({ mountPointId, relativePath });
 
-  // pdf/docx carry extractable text, so they chunk like a document does.
-  if (fileType !== 'blob') {
-    await reindexAfterDatabaseWrite(mountPointId, relativePath);
+  // A PDF, a DOCX or a text file held as a blob carries text the store reads,
+  // greps and searches. New bytes retired whatever was extracted from the old
+  // ones, so it is extracted again here and chunked like a document; left to
+  // the start-up backfill, the file was unsearchable until the next restart.
+  if (isExtractableBlobPath(relativePath)) {
+    const hasText = await extractBlobText({ blobId, linkId: link.id, relativePath, data: bytes, mountPointId });
+    logger.debug('Sync wrote an extractable blob', { mountPointId, relativePath, hasText });
+    if (hasText) {
+      await reindexAfterDatabaseWrite(mountPointId, relativePath);
+    }
   }
 
   const written = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);

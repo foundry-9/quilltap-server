@@ -271,6 +271,58 @@ describe('attemptHardErrorFailover', () => {
     expect(state.effectiveProfile.id).toBe('p-primary')
   })
 
+  it('retries the same profile once after a garbled stream, with no understudy configured (#456)', async () => {
+    const primary = makeProfile()
+    const state = makeState(primary)
+
+    mockStreamMessageImpl.mockImplementation(
+      streamYielding([{ content: 'Second time lucky.' }, { done: true }]) as never
+    )
+
+    const result = await attemptHardErrorFailover({
+      ...baseOpts(state, makeRepos([primary])),
+      error: new Error('Upstream emitted malformed tool call data that could not be repaired.'),
+    })
+
+    expect(result.recovered).toBe(true)
+    expect(mockStreamMessageImpl).toHaveBeenCalledTimes(1)
+    expect(state.fullResponse).toBe('Second time lucky.')
+    expect(state.effectiveProfile.id).toBe('p-primary')
+    expect(state.routeVia).toBe('retry')
+  })
+
+  it('walks the chain when the same-profile retry after a garbled stream also fails', async () => {
+    const primary = makeProfile({ fallbackProfileId: 'p-understudy' })
+    const understudy = makeProfile({ id: 'p-understudy', name: 'Understudy', provider: 'OPENAI' })
+    const state = makeState(primary)
+
+    mockStreamMessageImpl
+      .mockImplementationOnce((() => { throw new Error('malformed tool call data') }) as never)
+      .mockImplementation(streamYielding([{ content: 'The understudy speaks.' }, { done: true }]) as never)
+
+    const result = await attemptHardErrorFailover({
+      ...baseOpts(state, makeRepos([primary, understudy])),
+      error: new Error('Upstream emitted malformed tool call data that could not be repaired.'),
+    })
+
+    expect(result.recovered).toBe(true)
+    expect(mockStreamMessageImpl).toHaveBeenCalledTimes(2)
+    expect(state.effectiveProfile.id).toBe('p-understudy')
+  })
+
+  it('does not retry the same profile for an ordinary provider error', async () => {
+    const primary = makeProfile()
+    const state = makeState(primary)
+
+    const result = await attemptHardErrorFailover({
+      ...baseOpts(state, makeRepos([primary])),
+      error: new Error('503 Service Unavailable'),
+    })
+
+    expect(result.recovered).toBe(false)
+    expect(mockStreamMessageImpl).not.toHaveBeenCalled()
+  })
+
   it('reports whether a tier replacement was ever offered', async () => {
     const primary = makeProfile({ fallbackProfileId: 'p-understudy', allowTierFallback: false })
     const understudy = makeProfile({ id: 'p-understudy', name: 'Understudy' })

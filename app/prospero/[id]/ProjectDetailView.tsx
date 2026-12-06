@@ -35,6 +35,7 @@ import {
   WardrobeCard,
   InventoryCard,
   AtlasCard,
+  DisguisesCard,
 } from './components'
 
 interface ImageProfileOption {
@@ -74,6 +75,7 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
     handleSaveDefaultImageProfile,
     handleSaveDefaultRoleplayTemplate,
     handleSaveBrahmaConnectionProfile,
+    handleSaveWebSearchProvider,
     handleSaveBackgroundDisplayMode,
     handleSaveAlertCharactersOfLanternImages,
     handleAddCharacter,
@@ -207,6 +209,11 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
           expanded={cardState.atlas}
           onToggle={() => toggleCard('atlas')}
         />
+        <DisguisesCard
+          projectId={projectId}
+          expanded={cardState.disguises}
+          onToggle={() => toggleCard('disguises')}
+        />
         <CharactersCard
           project={project}
           onAddCharacter={handleAddCharacter}
@@ -221,6 +228,7 @@ export function ProjectDetailView({ projectId, onBack }: ProjectDetailViewProps)
           onAnswerConfirmationOverrideChange={handleSaveAnswerConfirmationOverride}
           onDefaultRoleplayTemplateChange={handleSaveDefaultRoleplayTemplate}
           onBrahmaConnectionProfileChange={handleSaveBrahmaConnectionProfile}
+          onWebSearchProviderChange={handleSaveWebSearchProvider}
           expanded={cardState.modelBehavior}
           onToggle={() => toggleCard('modelBehavior')}
         />

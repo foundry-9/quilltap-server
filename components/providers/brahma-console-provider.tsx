@@ -46,11 +46,15 @@ interface BrahmaConsoleContextValue {
   closeConsole: () => void
   /** Open the floating console if hidden, hide it if open */
   toggleConsole: () => void
-  /** All of the user's connection profiles (for the model picker) */
+  /**
+   * The connection profiles the Console can run on (for the model picker):
+   * those that allow tool use. The Console is a tool loop, and the server
+   * refuses the rest.
+   */
   profiles: BrahmaConnectionProfile[]
   /** Whether the profile list is still loading */
   profilesLoading: boolean
-  /** Whether the console can converse at all (≥1 connection profile exists) */
+  /** Whether the console can converse at all (≥1 tool-enabled profile exists) */
   isEligible: boolean
 }
 
@@ -66,7 +70,7 @@ const BrahmaConsoleContext = createContext<BrahmaConsoleContextValue | null>(nul
 
 export function BrahmaConsoleProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false)
-  const { profiles, loading: profilesLoading } = useConnectionProfiles()
+  const { profiles, loading: profilesLoading } = useConnectionProfiles({ toolsOnly: true })
 
   const openConsole = useCallback(() => setIsOpen(true), [])
   const closeConsole = useCallback(() => setIsOpen(false), [])

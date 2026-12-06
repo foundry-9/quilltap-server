@@ -64,6 +64,7 @@ type Draft = {
   title: string
   description: string
   imageDescription: string
+  showInAvatar: boolean
   equippedByDefault: boolean
   maxEquipped: number
   canCopy: boolean
@@ -80,6 +81,7 @@ const DRAFT_FIELD: Partial<Record<keyof Draft, InventoryInheritableField>> = {
   title: 'title',
   description: 'description',
   imageDescription: 'imageDescription',
+  showInAvatar: 'showInAvatar',
   equippedByDefault: 'equippedByDefault',
   maxEquipped: 'maxEquipped',
   canCopy: 'canCopy',
@@ -94,6 +96,7 @@ function draftOf(item: ResolvedInventoryItem | null, mode: 'item' | 'kit' | 'arc
     title: item?.title ?? '',
     description: item?.description ?? '',
     imageDescription: item?.imageDescription ?? '',
+    showInAvatar: item?.showInAvatar ?? false,
     equippedByDefault: item?.equippedByDefault ?? false,
     maxEquipped: item?.maxEquipped ?? 1,
     canCopy: item?.canCopy ?? false,
@@ -204,6 +207,7 @@ export function InventoryItemEditor({
       title: orNull(draft.title),
       description: orNull(draft.description),
       imageDescription: orNull(draft.imageDescription),
+      showInAvatar: draft.showInAvatar,
       equippedByDefault: draft.equippedByDefault,
       maxEquipped: Math.max(1, Math.min(999, Math.round(draft.maxEquipped) || 1)),
       canCopy: draft.canCopy,
@@ -310,7 +314,7 @@ export function InventoryItemEditor({
     </div>
   )
 
-  const checkField = (key: 'equippedByDefault' | 'canCopy' | 'isArchetype', label: string, hint: string) => (
+  const checkField = (key: 'showInAvatar' | 'equippedByDefault' | 'canCopy' | 'isArchetype', label: string, hint: string) => (
     <div className="flex items-start justify-between gap-2">
       <label className="flex items-start gap-2 text-sm qt-text">
         <input
@@ -359,7 +363,7 @@ export function InventoryItemEditor({
           {textField('title', 'Title', isKit ? 'The Night Shift' : 'Excalibur')}
         </div>
         {areaField('description', 'What the characters know about it', 'Told to the model while the object is carried. Leave empty and the object is silent to the model.')}
-        {areaField('imageDescription', 'How it should be drawn', 'Rendering hints joined to the character\'s appearance while carried, and the subject of the object\'s own picture. Leave empty and the object is invisible in avatars, story backgrounds and every other picture of the character (its own picture falls back to the description above).', 2)}
+        {areaField('imageDescription', 'How it should be drawn', 'Rendering hints joined to the character\'s appearance while carried, and the subject of the object\'s own picture. Leave empty and the object is invisible in story backgrounds and every other picture of the character (its own picture falls back to the description above). Avatars show it only when "Show in avatar" below is on.', 2)}
         {isKit && (
           <fieldset className="space-y-1">
             <legend className="text-sm qt-text">Members</legend>
@@ -393,6 +397,7 @@ export function InventoryItemEditor({
         )}
         {!isKit && (
           <div className="space-y-2">
+            {checkField('showInAvatar', 'Show in avatar', 'While carried, it is drawn into the character\'s head-and-shoulders avatar: spectacles, a hat, a pipe. Off keeps it out of the portrait, so taking it up or putting it down never calls for a new avatar.')}
             {checkField('equippedByDefault', 'Equipped by default', 'Every character who can reach it arrives in a new chat carrying it.')}
             {checkField('canCopy', 'Can be copied', 'Off refuses Duplicate and copy-transfers; moving and instantiating stay allowed.')}
             {!isInstance && checkField('isArchetype', 'Archetype', 'A class of object, never carried itself; characters get instances of it.')}

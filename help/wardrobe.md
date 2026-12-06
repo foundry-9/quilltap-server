@@ -46,7 +46,7 @@ The dropdown at the top lists every wardrobe you can browse: each character, **Q
 - For a character, you see everything the character can wear, merged from all their wardrobes.
 - For a shared wardrobe (General, a project or a group), you see only what hangs in it, and you can edit, star, duplicate, move, copy and delete its items right there. There is nobody to dress in that view, so the wear controls and the right-hand column are hidden.
 
-The item list has a **Search wardrobe…** box, **Items** and **Outfits** tabs (single garments and outfit bundles are listed separately), slot buttons (**All**, **Top**, **Bottom** and so on) and a **Sort** menu. Each row has a **⋮** menu: **Edit**, **Generate image**, **★ Mark as default outfit item** (or **☆ Unmark as default**), **Duplicate** (the copy gets "(copy)" in its title; duplicating an outfit keeps the same component pieces), **Archive**, **Move to folder…**, **Copy to folder…**, **Move to another wardrobe…**, **Copy to another wardrobe…** and **Delete**. Rows you cannot manage show fewer entries. The menus work with the keyboard: arrow keys move, **Home** and **End** jump to the ends, **Escape** closes the menu.
+The item list has a **Search wardrobe…** box, **Items** and **Outfits** tabs (single garments and outfit bundles are listed separately), slot buttons (**All**, **Top**, **Bottom** and so on) and a **Sort** menu. Each row has a **⋮** menu: **Edit**, **Generate image**, **★ Mark as default outfit item** (or **☆ Unmark as default**), **Pronoun guidance** (see "Set pronoun guidance from the item menu" below), **Duplicate** (the copy gets "(copy)" in its title; duplicating an outfit keeps the same component pieces), **Archive**, **Move to folder…**, **Copy to folder…**, **Move to another wardrobe…**, **Copy to another wardrobe…** and **Delete**. Rows you cannot manage show fewer entries. The menus work with the keyboard: arrow keys move, **Home** and **End** jump to the ends, **Escape** closes the menu.
 
 The lists update by themselves if the wardrobe changes while the dialog is open, whether you changed it in another window or a character changed it with a tool.
 
@@ -102,6 +102,37 @@ The filter is on by default in these places:
 
 Each row notes its guidance (for example "For He/Him/His, They/Them/Their"). In an item's file in the Scriptorium, guidance is the `pronounGuidance` list in the frontmatter, for example `pronounGuidance: [she, they]`. Unrecognized values are ignored.
 
+## Set pronoun guidance from the item menu
+
+You can change an item's pronoun guidance from the list, without opening the editor.
+
+1. Open the item's **⋮** menu.
+2. Choose **Pronoun guidance**.
+3. Choose **Everyone**, or one of **He/Him/His**, **She/Her/Her**, **They/Them/Their**, **It/It/Its**.
+
+A check mark shows what the item has now. Choosing a pronoun set that is not checked adds it. Choosing one that is checked removes it. **Everyone** removes all guidance, so the item is offered to every character; it is checked and greyed out when the item already has no guidance. The menu closes after each choice, so open it again to add a second set.
+
+Adding a set to an item that had no guidance narrows it from everyone to that set. This is the same as ticking the box in the editor.
+
+The entry appears for items you can manage in the wardrobe you are viewing, including the pieces listed under an expanded outfit. It does not appear on an item borrowed from another wardrobe: open that wardrobe to change it. The menu is unavailable while **Select** is on.
+
+### Changing an outfit and its pieces
+
+When you change the guidance of an outfit, and the same change would also alter at least one of its pieces, Quilltap asks what to do:
+
+- **The outfit and its pieces**: makes the same change to the outfit and to each piece. A piece keeps any other pronoun sets it already had. For example, adding **She/Her/Her** to a piece marked **He/Him/His** leaves it marked for both.
+- **Only the outfit**: changes the outfit and leaves the pieces alone.
+- **Cancel**: changes nothing.
+
+The question counts only the pieces that would change. If none would, Quilltap changes the outfit without asking. Pieces include an outfit inside the outfit and that outfit's own pieces, and archived pieces.
+
+Two things to know:
+
+- A piece that belongs to other outfits, or is worn on its own, is changed for those uses too.
+- Pieces that live in another wardrobe (for example a Quilltap General item used in a character's outfit) are not changed. The question says how many were left out.
+
+If **Pronoun-aware** is ticked and the change means an item is no longer offered to this character, the item leaves the list. The message that confirms the change says so. Untick **Pronoun-aware** to see it again.
+
 ## Where a character's garments come from
 
 A character draws wearable items from four places, nearest first:
@@ -125,11 +156,11 @@ To hide borrowed items, untick **Show shared** beneath the slot filters. It star
 
 From an item's **⋮** menu, choose **Move to another wardrobe…** or **Copy to another wardrobe…**. A picker lists General, Projects, Groups and Users (character vaults).
 
-- **Copy** makes a new item with a new ID. Its wear count starts at zero.
-- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it.
+- **Copy** makes a new item with a new ID. Its wear count starts at zero. A copy of an archived item is not archived.
+- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it, and so does archived status. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through. The other is refused with a message saying the item was moved elsewhere, and nothing it did is kept.
 - The item keeps its folder path. If the folder does not exist at the destination, it is created.
 
-When the item is an outfit, the picker also asks what to do with its component items: move them too, copy them too (moving an outfit only), or leave them. This applies to nested components as well. Only components stored in the same wardrobe as the outfit travel; borrowed ones stay where they are. The outfit's component list is rewired to the pieces that arrived with it.
+When the item is an outfit, the picker also asks what to do with its component items: move them too, copy them too (moving an outfit only), or leave them. This applies to nested components as well. Only components stored in the same wardrobe as the outfit travel; borrowed ones stay where they are. The outfit's component list is rewired to the pieces that arrived with it. The outfit and its components arrive together or not at all: if the destination refuses one of them, any that had already arrived are removed again and the originals stay where they were.
 
 ## Folders
 
@@ -190,7 +221,7 @@ If you dress the character before their current outfit has loaded, your changes 
 
 This is a scratch area. Compose an outfit here without changing the chat. Buttons: **Save as outfit** saves it as a reusable outfit, **Try on** (in a chat) replaces what the character is wearing with it, and **Reset…** offers **Reset to worn**, **Reset to defaults** and **Clear all**. In the item list, the equivalent buttons are **Try on** and **+ Add**. Out of a chat, the builder starts from the character's default items.
 
-The builder also has an **Image model** dropdown and a button for generating an avatar from the outfit you composed. In a chat the button is **Generate avatar**: it replaces the character's avatar in that chat only and leaves the connection profile's default alone. Out of a chat the button is **Preview**: it paints a portrait, files it among the character's photos (you can download it), and does not change the avatar. To make it the avatar, choose it from the avatar menu with **Choose from photos…**. Generating an avatar calls an image model and costs whatever your image provider charges.
+The builder also has an **Image model** dropdown and a button for generating an avatar from the outfit you composed. In a chat the button is **Generate avatar**: it replaces the character's avatar in that chat only and leaves the connection profile's default alone. Out of a chat the button is **Preview**: it paints a portrait, files it in the character's photo album (you can download it), and does not change the avatar. The photo count on the character page goes up, and the portrait also appears in Avatar Rolls. To make it the avatar, choose it from the avatar menu with **Choose from photos…**. Generating an avatar calls an image model and costs whatever your image provider charges.
 
 ### History tab
 
@@ -229,7 +260,7 @@ If you have no photo, describe what you want and Quilltap's design assistant, wh
 
 This calls the model you chose (and a search provider, if used), so it costs money. Aurora starts from a brief that includes who the wardrobe belongs to (for a character, their looks, pronouns and manner), any dressing instructions, and a list of what already hangs there, so it avoids duplicating items. While it works, the dialog shows each lookup. **Stop** returns you to your instructions with nothing created.
 
-Web access needs a search plugin with an API key and **Allow web search** on the chosen model's connection profile for searching, and the `curl` plugin with at least one permitted address pattern for opening pages (it can only fetch, never send). If neither is available, the web box is greyed out and says why. Aurora then designs from what it knows and says where it was unsure. A model with tool use switched off can neither search nor look anything up.
+Web access needs a way to search: either a search plugin with an API key and **Allow web search** on the chosen model's connection profile, or **Use provider native web search** on a profile whose provider has its own search. Opening pages needs the `curl` plugin with at least one permitted address pattern (it can only fetch, never send). If neither searching nor opening pages is available, the web box is greyed out and says why. Aurora then designs from what it knows and says where it was unsure. A model with tool use switched off can neither search nor look anything up.
 
 You then get the same review screen as the image import, plus Aurora's note about what the design rests on and what it could not confirm. Two extras:
 
@@ -271,6 +302,14 @@ Write the page to the character in the second person: "You prefer practical twee
 - It is read only when an outfit is chosen for a character dressing themselves: **Let character choose** at the start of a chat, or a character joining a chat that way. It is not read later.
 - It is optional. Clearing the panel and saving removes the page.
 - It is stored as `instructions.md` in the wardrobe's folder and travels with exports and backups. It is never treated as a garment.
+
+### An outfit that comes with a disguise
+
+A [disguise](disguises.md) can name an outfit: wardrobe items, picked by item or typed by title, that go on with the disguise and come off with it. Each piece is looked for in the wearer's own wardrobes when the disguise goes on, and a piece that cannot be found is skipped.
+
+- **Putting a disguise on.** With **Dress the part** ticked (the default), the outfit is put on as one change. Aurora's announcement follows the way the room hears of the disguise: after **Slip out, stroll in**, she describes what the newcomer is wearing; after **Before their very eyes**, she announces the change of clothes; after **Not a word**, she says nothing.
+- **Taking it off.** With **Change back (when taking it off)** ticked (the default), the outfit returns to what the character wore before the disguise. Items archived or deleted since then are left off.
+- **Arriving in a disguise.** The disguise's outfit is the starting outfit, unless you chose one in the Starting Outfit section.
 
 ## Characters and the wardrobe tools
 
@@ -366,7 +405,9 @@ Quilltap can generate a new portrait whenever an outfit changes. Turn on **Auto-
 
 Quilltap files each portrait against the exact set of garments, the same image model and its settings. When a character puts the same outfit on again, the saved portrait is reused: it costs nothing, appears at once, and keeps the character looking the same. Change any item and it is a different outfit and needs a new portrait.
 
-If the saved portrait is poor, use the **regenerate** button on the character's portrait in the **Participants** drawer of the chat sidebar. The new portrait replaces the saved one for that outfit, and is reused from then on. The character's standing portrait (their avatar everywhere else) is not changed.
+A saved portrait that an uncensored image profile painted is not reused in a **Locked** chat, or in a chat where the Concierge is off duty, unless that chat's own image profile is itself uncensored. Such a chat gets a new portrait from its own image profile instead. See [The Concierge](the-concierge.md).
+
+If the saved portrait is poor, use the **regenerate** button on the character's portrait in the **Participants** drawer of the chat sidebar. The new portrait replaces the saved one for that outfit, and is reused from then on. This is also how to get a portrait from a different image provider: changing the chat's image provider does not repaint an outfit that already has a portrait. The character's standing portrait (their avatar everywhere else) is not changed.
 
 Chats begun before the Hair slot existed work normally. They had a bug where such outfits produced no portrait and no scene description; that is fixed.
 
@@ -431,3 +472,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Tools](tools.md) — overview of the tools available to characters
 - [Using Tools in Chat](tools-usage.md) — how tools work during conversation
 - [The Scriptorium](scriptorium.md) — the document stores that hold wardrobe files
+- [Disguises](disguises.md) — false faces that can bring their own outfit

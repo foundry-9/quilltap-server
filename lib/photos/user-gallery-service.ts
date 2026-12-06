@@ -237,6 +237,7 @@ export async function saveToUserGallery(
   await chunkAndInsertExtractedText({
     linkId: link.id,
     mountPointId: target.mountPointId,
+    relativePath,
     extractedText: markdown,
     repos,
   });

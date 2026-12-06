@@ -42,13 +42,12 @@ export async function listFolderItems<T extends { id: string }>(
     entry.folder,
     '.md',
   );
-  const parsed = docs
-    .slice()
-    .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
-    .flatMap((doc) => {
-      const onDisk = entry.parseItem(doc, ctx);
-      return onDisk ? [{ relativePath: doc.relativePath, onDisk }] : [];
-    });
+  // The same parse the hydrated read runs, so an item's id here is the id
+  // the character's array carries — duplicate ids included (the first path
+  // keeps it; a later claimant is addressed by its path-derived id).
+  const parsed = entry
+    .parseItemsByPath(docs, ctx)
+    .map(({ relativePath, item }) => ({ relativePath, onDisk: item }));
   const normalized = entry.normalize(parsed.map((p) => p.onDisk));
   return parsed.map((p, i) => ({ ...p, item: normalized[i] }));
 }
@@ -94,7 +93,6 @@ async function resolvedVaultPath(ctx: VaultContext, relativePath: string): Promi
     mountPointId: ctx.mountPointId,
     mountPointName: mount?.name,
     mountType: 'database',
-    basePath: '',
     relativePath,
   };
 }
@@ -135,7 +133,9 @@ export async function rewriteFolderItem<T extends { id: string }>(
       const from = await resolvedVaultPath(ctx, located.relativePath);
       const to = { ...from, relativePath: destination };
       const { renameDocument, sweepChatDocumentsAfterMove } = await documentCore();
-      const moved = await renameDocument(from, to);
+      // The character's own record: written whatever the vault's `enabled`
+      // flag says, refused only while the vault is being converted (#424).
+      const moved = await renameDocument(from, to, { allowDisabledStore: true });
       if (!moved.ok) {
         throw new Error(`Could not rename ${located.relativePath} to ${destination}: ${moved.reason}`);
       }
@@ -162,7 +162,11 @@ export async function removeFolderItem<T extends { id: string }>(
   located: LocatedItem<T>,
 ): Promise<void> {
   const { deleteDocument } = await documentCore();
-  const outcome = await deleteDocument(await resolvedVaultPath(ctx, located.relativePath));
+  const outcome = await deleteDocument(
+    await resolvedVaultPath(ctx, located.relativePath),
+    // As for a rename above: the character's own record (#424).
+    { allowDisabledStore: true },
+  );
   logger.debug('[CharacterVault] Removed an item file', {
     ...ctx,
     folder: entry.folder,

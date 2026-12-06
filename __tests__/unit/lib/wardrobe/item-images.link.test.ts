@@ -15,12 +15,7 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
 }))
 
 const mockReadMountBlob = jest.fn()
-jest.mock('@/lib/file-storage/project-store-bridge', () => ({
-  buildMountBlobStorageKey: (mount: string, blob: string) => `mount-blob:${mount}:${blob}`,
-  parseMountBlobStorageKey: (key: string) => {
-    const m = /^mount-blob:([^:]+):(.+)$/.exec(key)
-    return m ? { mountPointId: m[1], blobId: m[2] } : null
-  },
+jest.mock('@/lib/file-storage/store-blob', () => ({
   readMountBlob: (...args: unknown[]) => mockReadMountBlob(...args),
 }))
 

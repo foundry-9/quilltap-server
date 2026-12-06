@@ -34,7 +34,7 @@ You can convert a store from one kind to the other later. See "Converting betwee
 4. Choose **Contents**: **Documents** (notes, references, research) or **Character** (character sheets and related material). The default is **Documents**.
 5. Choose the **Type**.
 6. For a filesystem or Obsidian store, choose the **Path**: the absolute path of the folder. The folder picker helps you find it.
-7. For a filesystem or Obsidian store, optionally change **Include Patterns** and **Exclude Patterns**. These are comma-separated patterns. The defaults are `*.md, *.txt, *.pdf, *.docx` to include and `.git, node_modules, .obsidian, .trash` to exclude.
+7. For a filesystem or Obsidian store, optionally change **Include Patterns** and **Exclude Patterns**. These are comma-separated patterns, and capital letters do not matter (`*.md` also matches `Notes.MD`). The defaults are `*.md, *.txt, *.pdf, *.docx` to include and `.git, node_modules, .obsidian, .trash` to exclude. JSON files (`.json`, `.jsonl`, `.ndjson`) are indexed only if you add a pattern for them, such as `*.json`. The patterns apply to every file in the folder, including files a character writes there with a document tool.
 8. Click **Add Store**.
 
 Quilltap scans the folder and starts indexing. A database-backed store starts empty. Add files with **Upload here** (see "Browsing a store").
@@ -47,7 +47,7 @@ Quilltap creates a vault for every character automatically, named `<Character Na
 
 ## The store cards
 
-Each store appears as a card showing its name, its path (or "Database-backed — no path"), badges, the file count, the total size and when it was last scanned. For a database-backed store, the file count and size update a couple of seconds after files are added, changed or deleted, including the files Quilltap writes into a new character's vault.
+Each store appears as a card showing its name, its path (or "Database-backed — no path"), badges, the file count, the total size and when it was last scanned. For a database-backed store, the file count and size update a couple of seconds after files are added, changed or deleted, including the files Quilltap writes into a new character's vault. For a filesystem store, a file you delete in Quilltap leaves the file list and the count at once, even when the folder is not being watched.
 
 Badges:
 
@@ -64,19 +64,25 @@ The buttons on a card are **Scan**, **Convert** (or **Deconvert**), an edit (pen
 
 Click the pencil on a card, or click **Edit** on a store's own page. The dialog changes only the fields you change, so renaming a disabled store leaves it disabled.
 
-- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched.
+- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched. While it is off, you and your characters cannot add, change, move or delete files in it from the Scriptorium, with the document tools or with the `quilltap docs` commands. Quilltap still keeps its own records there, such as a character's files in that character's vault, pictures it generates and files you attach to a chat.
 - **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
-- **Name**, **Contents**, **Type** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
+- **Name**, **Contents** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
+- **Type**: a store that reads a folder can be switched between **Filesystem** and **Obsidian** here. A database-backed store shows a note in place of the choices.
 
 Renaming a store is safe. See "Renaming a store" below for what keeps working.
 
-Switching a store to **Database-backed** in this dialog drops its path. To move the files themselves into the database, use **Convert** instead.
+This dialog cannot move a store between a folder and the database, because that means moving the files as well. Use **Convert** or **Deconvert** on the store's card. See "Converting between filesystem and database storage" below.
 
 ## Delete a store
 
 Click the trash can on a card and confirm. Quilltap removes the store's index, chunks and embeddings. For a filesystem or Obsidian store, the files on your disk are never touched.
 
 For a database-backed store, the files are held in the database and are not on your disk, so deleting the store deletes your only copy. The confirmation text mentions files on disk, but a database-backed store has none. Convert or export the store first if you want to keep the files.
+
+Quilltap refuses to delete a store in two cases, and tells you why:
+
+- **The store is being converted or scanned.** Wait for that to finish, then delete it. This includes a scan or conversion that starts while the delete is getting ready.
+- **The store is a character's vault.** The character reads their details from it. Delete the character and the vault goes with them. See [Character Management](character-management.md).
 
 ## Supported file types
 
@@ -91,7 +97,7 @@ Database-backed stores accept more:
 
 - Markdown, plain text, JSON and JSONL files are kept as editable text.
 - PDF and Word files are kept as the original file plus an extracted text copy, which is what gets indexed and searched.
-- Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded. WebP images are kept as they are.
+- Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded, and when they are moved or copied in from a store that reads a folder. WebP images are kept as they are. The exception is [sync](cli-sync.md), which keeps every file exactly as it is on disk.
 - When a character reads a PDF or Word file with `doc_read_file`, it receives the extracted text with a note saying the text was taken from the original file.
 - Any other file type can be uploaded. It is stored as is, with no text, so it does not appear in searches. It is still backed up and can be downloaded.
 
@@ -107,6 +113,8 @@ Quilltap uses two mechanisms:
 If a change is not picked up, click **Scan** on the store's card. On a database-backed store's own page the same button is named **Re-chunk**. It re-chunks and re-embeds every document, which is what you want after changing your embedding profile.
 
 Files are cut into chunks of roughly 800 to 1,200 tokens, with 200 tokens of overlap between neighbors. Chunks follow paragraph boundaries where possible and remember which heading they sit under. A token is a small piece of text, about four characters.
+
+Before version 4.16, Markdown files in filesystem and Obsidian stores lost their headings when they were chunked, so their search results could not say which section they came from. A file gets its headings back the next time it changes. To rebuild a whole store at once, run `npx quilltap docs reindex "<store name>" --force`. This re-chunks every file and clears its embeddings, so the store is embedded again afterward, which costs a pass through your embedding provider.
 
 ## Files stored in the cloud
 
@@ -149,7 +157,7 @@ Every file has a ⋮ menu. Which items appear depends on the store and the file:
 
 Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving or copying a folder carries everything inside. Deleting a folder deletes what is inside it, after a confirmation. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address.
 
-A disabled store, or a store in the middle of a conversion, offers only viewing and downloading.
+A disabled store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page. A save from Document Mode, a character's document tool and a `quilltap docs` command are all refused, with a message that says the store is disabled or is being converted.
 
 ## Store names and capitalization
 
@@ -192,12 +200,18 @@ Text already in a chat is not rewritten, so a character may go on using the old 
 
 You can move a store between the two kinds of storage without losing its search index.
 
-- **Convert** (filesystem or Obsidian store): reads every indexed file from disk and stores it in the encrypted database. Text files become editable documents. PDFs, Word files, images and other files become stored files. Your original files stay on disk, and you can delete them yourself afterward.
-- **Deconvert** (database-backed store): asks for a target folder, which must be empty or not exist yet. Quilltap writes every file to that folder at the same relative path, then switches the store to filesystem storage and starts watching the folder.
+- **Convert** (filesystem or Obsidian store): reads every indexed file from disk and stores it in the encrypted database. Text files become editable documents. PDFs, Word files, images and other files become stored files. Files the store already kept in the database rather than on disk, such as files attached in the Console, stay as they are. A file that is no longer on disk is dropped from the store's list. Your original files stay on disk, and you can delete them yourself afterward.
+- **Deconvert** (database-backed store): asks for a target folder, which must be empty or not exist yet. Quilltap writes every file to that folder at the same relative path and reads each one back to check it. Only when every file is on disk and checked does it switch the store to filesystem storage and start watching the folder.
 
 In both directions the existing chunks and embeddings are kept, so there is no re-embedding and no extra embedding cost. The one visible change is images: the database stores images as WebP, so a Deconvert writes them out as `.webp` files, not in the format you uploaded.
 
-The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes.
+The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes. Nothing can add, change, move or delete a file in it during that time, so the copy Quilltap is making cannot miss a change. A document you have open from the store stays open, and its unsaved edits stay in the editor. Save again when the conversion has finished.
+
+If a Deconvert cannot write or check even one file, it stops and changes nothing: the store stays database-backed with every file still in the database, and the card shows **Conversion error**. The files it had already written stay in the target folder. Fix the cause (a full disk, a folder you cannot write to, or two files whose names differ only in capitals on a disk that treats them as one), then run **Deconvert** again into an empty folder.
+
+If a Convert cannot read a file that is still there (for example, because of its permissions), or cannot reach the store's folder at all, it stops and the store stays filesystem-backed, with every file still listed. The card shows **Conversion error**. Fix the cause and run **Convert** again.
+
+If Quilltap is closed while a conversion is running, the conversion does not resume. The next time Quilltap starts, the card shows **Conversion error** with a note that the conversion was interrupted. Nothing is lost: run **Convert** or **Deconvert** again.
 
 ## Hard links
 
@@ -280,11 +294,13 @@ Inside a container, a path that was not shared still accepts files, but they liv
 
 **My files are listed but not found by search.** Check that the store card shows **Embedded**. A percentage means embedding is still running. If you have no embedding profile, or the provider is unreachable, nothing is embedded. See [Embedding Profiles](embedding-profiles.md). After you change profiles, click **Re-chunk** (database-backed) or **Scan** to rebuild.
 
-**A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds, that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
+**A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds (or matches a pattern you added), that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
 
 **A file in a Docker store lists but will not open.** The folder was not shared with the container. See "Running Quilltap in Docker" above.
 
 **A button is greyed out.** A scan or conversion is running. Wait for the badge to clear.
+
+**Scan says the path does not exist or cannot be read.** Quilltap could not reach the store's folder, for example because an external drive is unplugged, a network share is not connected, or the folder was moved. The scan is refused and the index is left as it was, so the store's files stay listed and searchable from the last successful scan. Reconnect the drive or correct the **Path** in the edit dialog, then click **Scan** again. The same applies to one unreadable folder inside the store: its files are kept in the index and the scan reports the folder as an error.
 
 **I cannot rename a store or Quilltap says the name is taken.** Names are unique and capitals do not count. Choose another name. To rename a character's vault, rename the character.
 
@@ -292,7 +308,9 @@ Inside a container, a path that was not shared still accepts files, but they liv
 
 **A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
 
-**Convert failed.** Hover over **Conversion error** on the card for the reason. Your original files are unchanged, so you can try again.
+**A save, an upload or a character's tool says the store is being converted, or is disabled.** Quilltap refuses every change to a store while it is being converted, and to a store you have switched off. Nothing was written. For a conversion, wait until the **Converting** or **Deconverting** badge clears, then try again. For a disabled store, click the pencil on its card, turn **Enabled** on and save.
+
+**Convert or Deconvert failed.** Hover over **Conversion error** on the card for the reason. A failed Convert leaves your original files on disk unchanged. A failed Deconvert leaves every file in the database. In both cases you can try again.
 
 ## In-Chat Navigation
 

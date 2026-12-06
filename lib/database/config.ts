@@ -136,84 +136,208 @@ export function detectBackend(): DatabaseBackendType {
   return 'sqlite';
 }
 
+// ============================================================================
+// Retired per-file path overrides (#405)
+// ============================================================================
+
 /**
- * Load SQLite configuration from environment
+ * The three variables that once moved a single database file. Only the
+ * server's own connections ever honoured them: migrations, encryption
+ * conversion, the Almanack, the instance lock, the backups and the CLI all
+ * used the files in the data directory, so a moved file was half-served.
+ * `QUILLTAP_DATA_DIR` (or `--data-dir` / `--instance`) is the one way to put
+ * the data somewhere else; these are now refused rather than ignored, because
+ * ignoring them would boot a new, empty database at the default location.
+ */
+const RETIRED_PATH_OVERRIDES = [
+  { env: 'SQLITE_PATH', defaultPath: getSQLiteDatabasePath },
+  { env: 'SQLITE_LLM_LOGS_PATH', defaultPath: getLLMLogsDatabasePath },
+  { env: 'SQLITE_MOUNT_INDEX_PATH', defaultPath: getMountIndexDatabasePath },
+] as const;
+
+/** One retired variable that names somewhere other than its database's default file. */
+export interface RetiredPathOverride {
+  env: (typeof RETIRED_PATH_OVERRIDES)[number]['env'];
+  /** What the variable is set to. */
+  value: string;
+  /** Where that database lives: in the data directory. */
+  defaultPath: string;
+}
+
+/**
+ * Thrown when a retired per-file path variable points away from the data
+ * directory. The message tells the operator how to move the data instead.
+ */
+export class RetiredDatabasePathOverrideError extends Error {
+  constructor(public readonly overrides: RetiredPathOverride[]) {
+    super(describeRetiredOverrides(overrides));
+    this.name = 'RetiredDatabasePathOverrideError';
+  }
+}
+
+function describeRetiredOverrides(overrides: RetiredPathOverride[]): string {
+  const names = overrides.map((o) => o.env).join(', ');
+  const settings = overrides
+    .map((o) => `${o.env}=${o.value} (this instance expects ${o.defaultPath})`)
+    .join('; ');
+  return (
+    `Quilltap will not start: ${names} ${overrides.length === 1 ? 'is' : 'are'} no longer supported, ` +
+    `and starting anyway would open a new, empty database in ${getDataDir()}. Found: ${settings}. ` +
+    `Either move each file to the path in parentheses, or move the whole instance (its data, files ` +
+    `and logs folders) to one directory and point QUILLTAP_DATA_DIR (or --data-dir, or --instance) at it. ` +
+    `Then unset ${names} and start Quilltap again.`
+  );
+}
+
+/** Retired variables already warned about in this process. */
+const warnedRetiredOverrides = new Set<string>();
+
+/** Whether two paths name the same file, however each is spelled. */
+function samePath(a: string, b: string): boolean {
+  return path.resolve(a) === path.resolve(b);
+}
+
+/**
+ * Refuse a retired per-file path variable that points anywhere but its
+ * database's file in the data directory. Startup calls this before anything
+ * opens a database, and every config loader calls it, so nothing behind a
+ * refused start can open an empty database at the default path either.
+ *
+ * A variable set to exactly the default path changes nothing, so it is
+ * accepted with a deprecation warning (once per variable per process). Empty
+ * counts as unset, as it always did.
+ *
+ * @throws {RetiredDatabasePathOverrideError} naming every offending variable
+ */
+export function assertNoRetiredDatabasePathOverrides(): void {
+  const refused: RetiredPathOverride[] = [];
+
+  for (const { env, defaultPath } of RETIRED_PATH_OVERRIDES) {
+    const value = process.env[env];
+    if (!value) continue;
+
+    const expected = defaultPath();
+    if (samePath(value, expected)) {
+      if (!warnedRetiredOverrides.has(env)) {
+        warnedRetiredOverrides.add(env);
+        logger.warn(`${env} is no longer supported; it names the default location, so it changes nothing. Remove it`, {
+          env,
+          value,
+          relocateWith: 'QUILLTAP_DATA_DIR',
+        });
+      }
+      continue;
+    }
+    refused.push({ env, value, defaultPath: expected });
+  }
+
+  if (refused.length > 0) {
+    const error = new RetiredDatabasePathOverrideError(refused);
+    logger.error('Refusing to open the databases: a retired database path variable is set', {
+      overrides: refused,
+      dataDir: getDataDir(),
+    });
+    throw error;
+  }
+
+  logger.debug('No retired database path variables point away from the data directory');
+}
+
+/**
+ * The journal settings every Quilltap connection that writes uses, whichever
+ * file it opens: WAL only when SQLITE_WAL_MODE is exactly "true", otherwise
+ * the schema's single-file default. Read by the three file loaders below and
+ * by the migration layer, through `applyJournalMode`
+ * (`lib/database/backends/sqlite/journal-mode.ts`), which opens its own
+ * connections without a full file config.
+ */
+export function loadJournalSettings(): Pick<SQLiteConfig, 'walMode' | 'journalMode'> {
+  return SQLiteConfigSchema.pick({ walMode: true, journalMode: true }).parse({
+    walMode: process.env.SQLITE_WAL_MODE === 'true',
+  });
+}
+
+/**
+ * What differs between the three database files' configuration. Everything
+ * else — WAL mode, busy timeout, synchronous, cache size — is read from the
+ * same environment variables for all three.
+ */
+interface DatabaseFileSpec {
+  /** The file, in the data directory (`lib/paths.ts`): the only place it lives. */
+  path: () => string;
+  /** The `foreignKeys` setting this database's connections are opened with. */
+  foreignKeys: boolean;
+}
+
+/**
+ * Load one database file's SQLite configuration from the environment.
+ *
+ * @throws {RetiredDatabasePathOverrideError} when a retired path variable
+ *   points away from the data directory
+ */
+function loadDatabaseFileConfig(spec: DatabaseFileSpec): SQLiteConfig {
+  assertNoRetiredDatabasePathOverrides();
+  const dbPath = spec.path();
+
+  // Ensure the parent directory exists
+  const dbDir = path.dirname(dbPath);
+  ensureDataDirectoryExists(dbDir);
+
+  return SQLiteConfigSchema.parse({
+    path: dbPath,
+    ...loadJournalSettings(),
+    busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
+      ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
+      : undefined,
+    foreignKeys: spec.foreignKeys,
+    synchronous: process.env.SQLITE_SYNCHRONOUS || undefined,
+    cacheSize: process.env.SQLITE_CACHE_SIZE
+      ? parseInt(process.env.SQLITE_CACHE_SIZE, 10)
+      : undefined,
+  });
+}
+
+/**
+ * Load SQLite configuration for the main database: `<data dir>/quilltap.db`.
+ * Foreign keys are on unless SQLITE_FOREIGN_KEYS is exactly "false".
  */
 export function loadSQLiteConfig(): SQLiteConfig {
-  const dbPath = process.env.SQLITE_PATH || getDefaultSQLitePath();
-
-  // Ensure the parent directory exists
-  const dbDir = path.dirname(dbPath);
-  ensureDataDirectoryExists(dbDir);
-
-  return SQLiteConfigSchema.parse({
-    path: dbPath,
-    walMode: process.env.SQLITE_WAL_MODE === 'true',
-    busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
-      ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
-      : undefined,
+  return loadDatabaseFileConfig({
+    path: getDefaultSQLitePath,
     foreignKeys: process.env.SQLITE_FOREIGN_KEYS !== 'false',
-    synchronous: process.env.SQLITE_SYNCHRONOUS || undefined,
-    cacheSize: process.env.SQLITE_CACHE_SIZE
-      ? parseInt(process.env.SQLITE_CACHE_SIZE, 10)
-      : undefined,
   });
 }
 
-
 /**
- * Load SQLite configuration for the dedicated LLM logs database.
+ * Load SQLite configuration for the dedicated LLM logs database:
+ * `<data dir>/quilltap-llm-logs.db`.
  *
- * Uses SQLITE_LLM_LOGS_PATH env var or the default path from lib/paths.ts.
- * Same defaults as the main DB except foreign keys are disabled (the logs
- * DB has no inter-table relationships).
+ * Same defaults as the main DB except `foreignKeys` is false (the logs DB
+ * has no inter-table relationships), whatever SQLITE_FOREIGN_KEYS says.
+ *
+ * `false` means the connection issues no `foreign_keys` pragma, not that it
+ * issues `OFF`: the driver is built with foreign keys on by default, so the
+ * logs connection enforces them all the same. See `sibling-client.ts`.
  */
 export function loadLLMLogsConfig(): SQLiteConfig {
-  const dbPath = process.env.SQLITE_LLM_LOGS_PATH || getLLMLogsDatabasePath();
-
-  // Ensure the parent directory exists
-  const dbDir = path.dirname(dbPath);
-  ensureDataDirectoryExists(dbDir);
-
-  return SQLiteConfigSchema.parse({
-    path: dbPath,
-    walMode: process.env.SQLITE_WAL_MODE === 'true',
-    busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
-      ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
-      : undefined,
-    foreignKeys: false, // No FK constraints for the logs DB
-    synchronous: process.env.SQLITE_SYNCHRONOUS || undefined,
-    cacheSize: process.env.SQLITE_CACHE_SIZE
-      ? parseInt(process.env.SQLITE_CACHE_SIZE, 10)
-      : undefined,
+  return loadDatabaseFileConfig({
+    path: getLLMLogsDatabasePath,
+    foreignKeys: false,
   });
 }
 
 /**
- * Load SQLite configuration for the dedicated mount index database.
+ * Load SQLite configuration for the dedicated mount index database:
+ * `<data dir>/quilltap-mount-index.db`.
  *
- * Uses SQLITE_MOUNT_INDEX_PATH env var or the default path from lib/paths.ts.
  * Same defaults as the main DB — foreign keys are enabled since the mount
- * index has inter-table relationships (chunks → files → mount points).
+ * index has inter-table relationships (chunks → files → mount points),
+ * whatever SQLITE_FOREIGN_KEYS says.
  */
 export function loadMountIndexConfig(): SQLiteConfig {
-  const dbPath = process.env.SQLITE_MOUNT_INDEX_PATH || getMountIndexDatabasePath();
-
-  // Ensure the parent directory exists
-  const dbDir = path.dirname(dbPath);
-  ensureDataDirectoryExists(dbDir);
-
-  return SQLiteConfigSchema.parse({
-    path: dbPath,
-    walMode: process.env.SQLITE_WAL_MODE === 'true',
-    busyTimeout: process.env.SQLITE_BUSY_TIMEOUT
-      ? parseInt(process.env.SQLITE_BUSY_TIMEOUT, 10)
-      : undefined,
-    foreignKeys: true, // FK constraints enabled for mount index
-    synchronous: process.env.SQLITE_SYNCHRONOUS || undefined,
-    cacheSize: process.env.SQLITE_CACHE_SIZE
-      ? parseInt(process.env.SQLITE_CACHE_SIZE, 10)
-      : undefined,
+  return loadDatabaseFileConfig({
+    path: getMountIndexDatabasePath,
+    foreignKeys: true,
   });
 }
 

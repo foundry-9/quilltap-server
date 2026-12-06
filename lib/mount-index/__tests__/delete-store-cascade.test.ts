@@ -54,8 +54,9 @@ jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   invalidateMountPoint: jest.fn(),
 }));
 
-import { deleteStoreCascade } from '../delete-store-cascade';
+import { deleteStoreCascade, StoreBusyError } from '../delete-store-cascade';
 import { reapOrphanedStoreChildren } from '../orphan-store-reaper';
+import { removeMountLinksTx } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 
 let db: DatabaseInstance;
@@ -169,6 +170,29 @@ describe('deleteStoreCascade', () => {
     expect(count('doc_mount_files')).toBe(2);
   });
 
+  // D4 (4.16 bug hunt): deleteStore's own checks read a snapshot and then
+  // await the watcher's detach; a conversion or scan claimed in that gap went
+  // on writing for a store the cascade had deleted.
+  it.each([
+    ['converting', 'idle', 'conversion'],
+    ['deconverting', 'idle', 'conversion'],
+    ['idle', 'scanning', 'scan'],
+  ])('refuses, deleting nothing, when asked to and the store is %s/%s', (conversionStatus, scanStatus, busyWith) => {
+    db.exec(`ALTER TABLE doc_mount_points ADD COLUMN conversionStatus TEXT; ALTER TABLE doc_mount_points ADD COLUMN scanStatus TEXT;`);
+    seedTwoStores(db);
+    db.prepare(`UPDATE doc_mount_points SET conversionStatus = ?, scanStatus = ? WHERE id = 'mpA'`).run(conversionStatus, scanStatus);
+
+    let thrown: unknown;
+    try { deleteStoreCascade('mpA', { refuseWhileBusy: true }); } catch (err) { thrown = err; }
+
+    expect(thrown).toBeInstanceOf(StoreBusyError);
+    expect((thrown as StoreBusyError).busyWith).toBe(busyWith);
+    expect(count('doc_mount_points', "WHERE id = 'mpA'")).toBe(1);
+    expect(count('doc_mount_file_links', "WHERE mountPointId = 'mpA'")).toBe(2);
+    // Without the option (the import reconciler's form) the cascade has no guard.
+    expect(deleteStoreCascade('mpA').mountPoint).toBe(1);
+  });
+
   it('skips child tables that do not exist on the instance', () => {
     // A store with no database-backed content never created the payload tables.
     db.exec(`DROP TABLE doc_mount_documents; DROP TABLE doc_mount_blobs;`);
@@ -202,9 +226,9 @@ describe('reapOrphanedStoreChildren', () => {
       INSERT INTO doc_mount_documents (id, fileId, content) VALUES ('dDead', 'fDead', 'dead');
     `);
 
-    const swept = reapOrphanedStoreChildren(db);
+    const swept = reapOrphanedStoreChildren(db, removeMountLinksTx);
 
-    expect(swept).toEqual({ links: 1, folders: 1, documents: 1, chunks: 0 });
+    expect(swept).toEqual({ links: 1, folders: 1, documents: 1, chunks: 0, chunksRefiled: 0 });
     // Orphans gone.
     expect(count('doc_mount_file_links', "WHERE id = 'lDead'")).toBe(0);
     expect(count('doc_mount_folders', "WHERE id = 'folDead'")).toBe(0);
@@ -217,6 +241,8 @@ describe('reapOrphanedStoreChildren', () => {
 
   it('is a no-op when there are no orphans', () => {
     db.exec(`INSERT INTO doc_mount_points (id, name) VALUES ('mp', 'Only');`);
-    expect(reapOrphanedStoreChildren(db)).toEqual({ links: 0, folders: 0, documents: 0, chunks: 0 });
+    expect(reapOrphanedStoreChildren(db, removeMountLinksTx)).toEqual({
+      links: 0, folders: 0, documents: 0, chunks: 0, chunksRefiled: 0,
+    });
   });
 });

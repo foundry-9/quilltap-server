@@ -27,6 +27,7 @@ const CONTAINMENT_SITES = [
   'lib/themes/bundle-loader.ts',
   'lib/themes/theme-registry.ts',
   'lib/doc-edit/path-resolver.ts',
+  'lib/tools/handlers/doc-edit/text-handlers.ts',
   'app/api/themes/assets/[...path]/route.ts',
   'app/api/themes/fonts/[...path]/route.ts',
 ]
@@ -65,6 +66,86 @@ describe('path containment goes through resolveInside', () => {
     expect(src).not.toMatch(/\.startsWith\(\s*\w*(Dir|Base|Path)\s*(\+\s*(path\.)?sep)?\s*\)/)
     expect(src).not.toMatch(/relative\([^)]*\)\s*;?\s*\n?\s*if\s*\(\s*\w+\.startsWith\('\.\.'\)/)
     expect(src).not.toMatch(/normalize\([^)]*\)\.includes\('\.\.'\)/)
+  })
+})
+
+/**
+ * A path inside a store's folder is placed by its real location, not only by
+ * its spelling: what is at an indexed path on disk need not be what was
+ * indexed. Every `resolveInside*` call in the store code asks for the
+ * real-location check, so a new reader cannot leave it out.
+ */
+describe("a store's folder is entered by real location", () => {
+  const STORE_CODE_DIRS = ['lib/mount-index', 'lib/doc-edit']
+
+  /** Calls that read no bytes and write none, with the reason. */
+  const SPELLING_ONLY_CALLS: Array<{ file: string; call: RegExp; why: string }> = [
+    {
+      file: 'lib/mount-index/scanner.ts',
+      call: /^resolveInside\(mountPoint\.basePath, row\.path\)$/,
+      why: 'a stat that asks only whether a folder row still has a directory',
+    },
+  ]
+
+  function sourceFiles(dir: string): string[] {
+    const out: string[] = []
+    for (const entry of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) {
+        if (entry.name !== '__tests__') out.push(...sourceFiles(rel))
+      } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+        out.push(rel)
+      }
+    }
+    return out
+  }
+
+  /** Each `resolveInside…(…)` call in `src`, whole, by matching its parentheses. */
+  function resolveInsideCalls(src: string): string[] {
+    const calls: string[] = []
+    const opener = /\bresolveInside(?:Detailed)?(?:Sync)?\(/g
+    for (let m = opener.exec(src); m; m = opener.exec(src)) {
+      let depth = 0
+      let end = m.index + m[0].length - 1
+      for (; end < src.length; end++) {
+        if (src[end] === '(') depth++
+        else if (src[end] === ')' && --depth === 0) break
+      }
+      calls.push(src.slice(m.index, end + 1))
+    }
+    return calls
+  }
+
+  const files = STORE_CODE_DIRS.flatMap(sourceFiles)
+
+  it('finds the store code', () => {
+    expect(files).toContain('lib/mount-index/file-ops.ts')
+    expect(files).toContain('lib/doc-edit/path-resolver.ts')
+  })
+
+  it('every resolveInside call in the store code asks for the real-location check', () => {
+    const missing: string[] = []
+    for (const file of files) {
+      for (const call of resolveInsideCalls(code(file))) {
+        if (/realpath:\s*true/.test(call)) continue
+        if (SPELLING_ONLY_CALLS.some(allowed => allowed.file === file && allowed.call.test(call))) continue
+        missing.push(`${file}: ${call}`)
+      }
+    }
+    expect(missing).toEqual([])
+  })
+
+  it('every listed exception is still there', () => {
+    for (const allowed of SPELLING_ONLY_CALLS) {
+      expect(resolveInsideCalls(code(allowed.file)).some(call => allowed.call.test(call))).toBe(true)
+    }
+  })
+
+  it('an operator reindex reaches the folder through resolveFsAbsolute', () => {
+    const src = code('lib/mount-index/reindex.ts')
+    expect(src).toMatch(/resolveFsAbsolute\(mountPoint, link\.relativePath\)/)
+    expect(src).not.toMatch(/resolve-inside/)
+    expect(src).not.toMatch(/path\.(join|resolve)\(/)
   })
 })
 

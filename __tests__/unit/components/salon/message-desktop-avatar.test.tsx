@@ -96,3 +96,29 @@ describe('MessageDesktopAvatar', () => {
     expect(screen.queryByRole('list', { name: 'Carrying' })).toBeNull()
   })
 })
+
+describe('MessageDesktopAvatar in disguise', () => {
+  it('marks a line spoken in disguise with a mask glyph naming the wearer', () => {
+    stubInventory({})
+    renderWithQuery(
+      <MessageDesktopAvatar
+        messageAvatar={{ ...AVATAR, name: 'Count Orlov', title: null, disguise: { name: 'Count Orlov', wearerName: 'Laura' } }}
+        chatId="chat-1"
+      />,
+    )
+    expect(screen.getByText('Count Orlov')).toBeTruthy()
+    expect(screen.getByTestId('salon-avatar-disguise-glyph').getAttribute('aria-label')).toBe('Laura, as Count Orlov')
+  })
+
+  it('draws the mask placeholder, not the wearer, while the disguise has no portrait', () => {
+    stubInventory({})
+    renderWithQuery(
+      <MessageDesktopAvatar
+        messageAvatar={{ name: 'Count Orlov', title: null, avatarUrl: null, defaultImage: null, placeholder: true, disguise: { name: 'Count Orlov', wearerName: 'Laura' } }}
+        chatId="chat-1"
+      />,
+    )
+    expect(screen.getByTestId('salon-avatar-disguise-placeholder')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /picture full size/ })).toBeNull()
+  })
+})

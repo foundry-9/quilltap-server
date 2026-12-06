@@ -7,7 +7,7 @@
  */
 
 import { CharacterPluginData, CharacterPluginDataSchema } from '@/lib/schemas/character-plugin-data.types';
-import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
 
@@ -53,77 +53,10 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
   }
 
   /**
-   * Create a new plugin data entry
-   * @param data The plugin data (without id, createdAt, updatedAt)
-   * @param options Optional CreateOptions to specify ID and timestamps
-   * @returns The created entry
-   */
-  async create(
-    data: Omit<CharacterPluginData, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
-  ): Promise<CharacterPluginData> {
-    return this.safeQuery(
-      async () => {
-        const entry = await this._create(data, options);
-
-        logger.info('Character plugin data created', {
-          entryId: entry.id,
-          characterId: data.characterId,
-          pluginName: data.pluginName,
-        });
-
-        return entry;
-      },
-      'Error creating character plugin data',
-      { characterId: data.characterId, pluginName: data.pluginName }
-    );
-  }
-
-  /**
-   * Update a plugin data entry
-   * @param id The entry ID
-   * @param data Partial data to update
-   * @returns The updated entry if found, null otherwise
-   */
-  async update(id: string, data: Partial<CharacterPluginData>): Promise<CharacterPluginData | null> {
-    return this.safeQuery(
-      async () => {
-        const entry = await this._update(id, data);
-
-        if (entry) {
-        }
-
-        return entry;
-      },
-      'Error updating character plugin data',
-      { entryId: id }
-    );
-  }
-
-  /**
-   * Delete a plugin data entry
-   * @param id The entry ID
-   * @returns True if deleted, false if not found
-   */
-  async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const result = await this._delete(id);
-
-        if (result) {
-          logger.info('Character plugin data deleted', { entryId: id });
-        }
-
-        return result;
-      },
-      'Error deleting character plugin data',
-      { entryId: id }
-    );
-  }
-
-  /**
    * Create or update plugin data for a character/plugin combination.
-   * If an entry already exists for the character+plugin pair, it replaces the data.
+   * If an entry already exists for the character+plugin pair, it replaces the
+   * data. The read is strict and a lost race on the (characterId, pluginName)
+   * unique constraint resolves to the winning row (#414).
    * @param characterId The character ID
    * @param pluginName The plugin name
    * @param data The JSON data to store
@@ -134,22 +67,13 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
     pluginName: string,
     data: unknown
   ): Promise<CharacterPluginData> {
-    const existing = await this.findByCharacterAndPlugin(characterId, pluginName);
-
-    if (existing) {
-      const updated = await this.update(existing.id, { data });
-      if (!updated) {
-        throw new Error(`Failed to update plugin data for ${pluginName} on character ${characterId}`);
-      }
-      return updated;
-    }
-
-    const created = await this.create({
-      characterId,
-      pluginName,
-      data,
+    const { row, created } = await this.upsertByKey({
+      key: { characterId, pluginName },
+      create: () => ({ characterId, pluginName, data }),
+      update: () => ({ data }),
     });
-    return created;
+    logger.debug('Character plugin data saved', { characterId, pluginName, entryId: row.id, created });
+    return row;
   }
 
   /**

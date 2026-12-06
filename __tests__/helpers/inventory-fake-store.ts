@@ -217,6 +217,11 @@ export function repositories() {
         Array.from(state.chats.values())
           .filter((chat) => ((chat.equippedInventory ?? {}) as Record<string, string[]>)[characterId]?.includes(itemId))
           .map((chat) => chat.id)),
+      findInventoryCarriers: jest.fn(async (itemId: string) =>
+        Array.from(state.chats.values()).flatMap((chat) =>
+          Object.entries((chat.equippedInventory ?? {}) as Record<string, string[]>)
+            .filter(([, ids]) => ids.includes(itemId))
+            .map(([characterId]) => ({ chatId: chat.id, characterId })))),
       removeEquippedInventoryId: jest.fn(async (chatId: string, characterId: string, itemId: string) => {
         const chat = state.chats.get(chatId);
         const current = (chat?.equippedInventory ?? {}) as Record<string, string[]>;

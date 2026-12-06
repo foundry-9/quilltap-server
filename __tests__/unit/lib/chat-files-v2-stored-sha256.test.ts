@@ -9,7 +9,7 @@
  * a `files` row whose `sha256` named bytes that exist nowhere. `files` then
  * spoke input-hash while the mount index spoke stored-hash, and every join
  * between them — the one that carries an auto-description into the search
- * index, and the one `describe_image` / `attach_image` use to resolve a mount
+ * index, and the one `describe_image` / `show_image` use to resolve a mount
  * link back to its FileEntry — returned an empty result its caller read as
  * "no such file". In the instance that surfaced this, 118 of 239 uploaded
  * images, all of them converted WebP.

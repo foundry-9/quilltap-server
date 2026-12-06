@@ -62,6 +62,14 @@ export interface ModerationProviderConfigRequirements {
 
   /** Default value for base URL (if applicable) */
   baseUrlDefault?: string;
+
+  /**
+   * Whether a call to this provider costs nothing (OpenAI's moderation
+   * endpoint, for one). The host tries free providers before the others, so
+   * a billed endpoint is used only when no free one has a key. Absent is
+   * read as billed.
+   */
+  isFree?: boolean;
 }
 
 // ============================================================================

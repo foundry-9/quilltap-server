@@ -39,6 +39,16 @@ beforeEach(() => {
     characters: {
       findByIdRaw: jest.fn().mockImplementation(async (id: string) => (id === 's1' ? sender : null)),
     },
+    // No disguises anywhere: the sender signs and the recipient resolves as themselves.
+    chats: {
+      findById: jest.fn().mockResolvedValue({ id: 'chat-1', participants: [] }),
+      findByCharacterId: jest.fn().mockResolvedValue([]),
+    },
+    disguiseTimeline: {
+      findByChatId: jest.fn().mockResolvedValue([]),
+      findByChatIds: jest.fn().mockResolvedValue([]),
+      findByDisguiseId: jest.fn().mockResolvedValue([]),
+    },
   } as never);
 
   jest.mocked(resolveCharacterByNameOrId).mockResolvedValue(recipient as never);

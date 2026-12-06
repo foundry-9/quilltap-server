@@ -21,13 +21,14 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { resolveCharacterAvatar } from '@/lib/photos/resolve-character-avatar';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError } from '@/lib/api/responses';
+import { notFound, badRequest, serverError, conflict } from '@/lib/api/responses';
 import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import { OPTIMIZER_INSTRUCTIONS_MAX_LENGTH } from '@/lib/characters/optimizer-limits';
 import type { OptimizerProgressEvent } from '@/lib/services/character-optimizer.service';
 import { generateExternalPrompt } from '@/lib/services/external-prompt-generator.service';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { runCharacterRename } from '@/lib/services/character-rename.service';
+import { ReplaceInProgressError } from '@/lib/search-replace/run-lock';
 import {
   archiveCharacter,
   rehydrateCharacter,
@@ -498,6 +499,10 @@ function hydratedPostHandlers(
         );
         return NextResponse.json(result);
       } catch (error) {
+        if (error instanceof ReplaceInProgressError) {
+          logger.info('[Characters v1] Refused a rename: the Library\'s Search & Replace is running', { characterId: id });
+          return conflict(error.message);
+        }
         logger.error('[Characters v1] Error processing rename', { characterId: id }, error instanceof Error ? error : undefined);
         return serverError('Failed to process rename request');
       }

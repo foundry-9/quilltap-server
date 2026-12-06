@@ -26,6 +26,8 @@ jest.mock('@/lib/mount-index/database-store', () => ({
   deleteDatabaseDocument: jest.fn(),
   readDatabaseDocument: jest.fn(),
   readDatabaseBlobForDocument: jest.fn(),
+  databaseDocumentExists: jest.fn(async () => false),
+  databaseFolderExists: jest.fn(async () => false),
 }))
 const mockFindLink = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({
@@ -38,6 +40,7 @@ import { viewTargetFor } from '@/lib/documents/core'
 import {
   DocumentReadOnlyError,
   openDocumentFile,
+  pickUntitledDocumentPath,
   writeDocumentFile,
   STANDALONE_ACCESS_CONTEXT,
 } from '@/lib/documents/operator-doc-actions'
@@ -149,5 +152,25 @@ describe('opening and writing a viewed file', () => {
       }),
     ).rejects.toBeInstanceOf(DocumentReadOnlyError)
     expect(writeFileWithMtimeCheck).not.toHaveBeenCalled()
+  })
+})
+
+describe('picking a name for a new document', () => {
+  it('passes over a name an uploaded file holds', async () => {
+    // To a document lookup an upload is not a document, so its name looked
+    // free; the create then refused to write over it and New Document failed
+    // with "A file already exists at that name" for as long as the upload sat
+    // there.
+    ;(resolveDocEditPath as jest.Mock).mockImplementation(async (_scope: string, filePath: string) => resolved(filePath))
+    mockFindLink.mockImplementation(async (_mountPointId: string, relativePath: string) =>
+      relativePath === 'Drafts/Untitled Document.md'
+        ? { ...PDF_LINK, relativePath, fileName: 'Untitled Document.md', fileType: 'blob' }
+        : null,
+    )
+
+    const picked = await pickUntitledDocumentPath(STANDALONE_ACCESS_CONTEXT, 'document_store', 'Archive', 'Drafts')
+
+    expect(picked.filePath).toBe('Drafts/Untitled Document 2.md')
+    expect(picked.resolved.relativePath).toBe('Drafts/Untitled Document 2.md')
   })
 })

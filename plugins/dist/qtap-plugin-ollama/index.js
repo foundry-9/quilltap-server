@@ -178,6 +178,29 @@ function resolveRequestTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS)
 function buildRequestAbortSignal(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   return AbortSignal.timeout(resolveRequestTimeoutMs(params, defaultMs));
 }
+async function openWithFirstByteTimeout(budgetMs, open, controller = new AbortController()) {
+  const firstByteTimer = setTimeout(() => controller.abort(), budgetMs);
+  try {
+    return await open(controller.signal);
+  } finally {
+    clearTimeout(firstByteTimer);
+  }
+}
+function resolveProfileTimeoutMs(params, defaultMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+  const value = params.profileParameters?.request_timeout_seconds;
+  const n = typeof value === "number" ? value : typeof value === "string" && value !== "" ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n * 1e3 : defaultMs;
+}
+function assertFiniteEmbedding(embedding, providerName) {
+  if (!Array.isArray(embedding) || embedding.length === 0) {
+    throw new Error(`No embedding returned from ${providerName}`);
+  }
+  for (let i = 0; i < embedding.length; i++) {
+    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
+      throw new Error(`${providerName} returned a non-finite (NaN/Inf) embedding`);
+    }
+  }
+}
 var rewriteLogger = createPluginLogger("host-rewrite");
 function getQuilltapVersion() {
   return readHostServices().appVersion ?? "unknown";
@@ -313,7 +336,7 @@ var NUMERIC_OPTIONS = /* @__PURE__ */ new Set([
 ]);
 var POSITIVE_INTEGER_OPTIONS = /* @__PURE__ */ new Set(["num_ctx"]);
 var OLLAMA_THINK_LEVELS = ["low", "medium", "high", "max"];
-var DEFAULT_REQUEST_TIMEOUT_SECONDS = 300;
+var DEFAULT_REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_MS / 1e3;
 function resolveThinkSetting(params) {
   const value = params.profileParameters?.enable_thinking;
   if (value !== true && value !== "true") return false;
@@ -322,11 +345,6 @@ function resolveThinkSetting(params) {
     return effort;
   }
   return true;
-}
-function resolveProfileTimeoutMs(params) {
-  const value = params.profileParameters?.request_timeout_seconds;
-  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? n * 1e3 : DEFAULT_REQUEST_TIMEOUT_SECONDS * 1e3;
 }
 function normalizeOption(key, value) {
   if (NUMERIC_OPTIONS.has(key)) {
@@ -365,6 +383,7 @@ function applyOllamaProfileParameters(body, params) {
     (key, value) => normalizeTopLevel(key, value)
   );
 }
+var OLLAMA_METADATA_TIMEOUT_MS = 15e3;
 
 // provider.ts
 var logger = createPluginLogger("qtap-plugin-ollama");
@@ -531,25 +550,23 @@ var OllamaProvider = class {
     const attachmentResults = this.collectAttachmentFailures(params);
     const { requestBody, enableThinking } = this.buildRequestBody(params, true);
     try {
+      let streamController = new AbortController();
       const openStream = async () => {
         const controller = new AbortController();
-        const firstByteTimer = setTimeout(
-          () => controller.abort(),
-          resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params))
-        );
-        try {
-          return await fetch(`${this.baseUrl}/api/chat`, {
+        streamController = controller;
+        return openWithFirstByteTimeout(
+          resolveRequestTimeoutMs(params, resolveProfileTimeoutMs(params)),
+          (signal) => fetch(`${this.baseUrl}/api/chat`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               "User-Agent": getQuilltapUserAgent()
             },
             body: JSON.stringify(requestBody),
-            signal: controller.signal
-          });
-        } finally {
-          clearTimeout(firstByteTimer);
-        }
+            signal
+          }),
+          controller
+        );
       };
       const { response, errorText } = await fetchWithThinkRetry(openStream, requestBody, {
         context: "OllamaProvider.streamMessage",
@@ -575,6 +592,7 @@ var OllamaProvider = class {
       let reasoningSoFar = "";
       let inlineReasoningSeen = 0;
       let buffer = "";
+      let streamEnded = false;
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -636,6 +654,7 @@ var OllamaProvider = class {
                 totalCompletionTokens = data.eval_count;
               }
               if (data.done) {
+                streamEnded = true;
                 const tail = thinkParser.flush();
                 if (thinkParser.reasoning.length > inlineReasoningSeen) {
                   reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
@@ -705,9 +724,23 @@ var OllamaProvider = class {
               }
             }
           }
-          if (done) break;
+          if (done) {
+            streamEnded = true;
+            break;
+          }
         }
       } finally {
+        if (!streamEnded) {
+          logger.debug("Ollama stream left before it ended; cancelling the request", {
+            context: "OllamaProvider.streamMessage",
+            model: lastModel
+          });
+          streamController.abort();
+          try {
+            await reader.cancel();
+          } catch {
+          }
+        }
         reader.releaseLock();
       }
     } catch (error) {
@@ -721,7 +754,8 @@ var OllamaProvider = class {
         method: "GET",
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       const isValid = response.ok;
       return isValid;
@@ -736,7 +770,8 @@ var OllamaProvider = class {
         method: "GET",
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       if (!response.ok) {
         logger.error("Failed to fetch Ollama models", { context: "OllamaProvider.getAvailableModels", status: response.status });
@@ -766,7 +801,8 @@ async function showModel(baseUrl, name) {
   const response = await fetch(`${baseUrl}/api/show`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": getQuilltapUserAgent() },
-    body: JSON.stringify({ model: name })
+    body: JSON.stringify({ model: name }),
+    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
   });
   if (!response.ok) {
     throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
@@ -788,7 +824,8 @@ async function showModel(baseUrl, name) {
 async function fetchOllamaModelCatalog(baseUrl) {
   const tagsResponse = await fetch(`${baseUrl}/api/tags`, {
     method: "GET",
-    headers: { "User-Agent": getQuilltapUserAgent() }
+    headers: { "User-Agent": getQuilltapUserAgent() },
+    signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
   });
   if (!tagsResponse.ok) {
     logger2.error("Ollama model catalog listing failed", { context: "getModelCatalog", baseUrl, status: tagsResponse.status });
@@ -816,16 +853,6 @@ var NUM_CTX_CEILING = 16384;
 var NUM_CTX_FALLBACK = 8192;
 var numCtxCache = /* @__PURE__ */ new Map();
 var numCtxInflight = /* @__PURE__ */ new Map();
-function assertFiniteEmbedding(embedding) {
-  if (!Array.isArray(embedding) || embedding.length === 0) {
-    throw new Error("No embedding returned from Ollama");
-  }
-  for (let i = 0; i < embedding.length; i++) {
-    if (typeof embedding[i] !== "number" || !Number.isFinite(embedding[i])) {
-      throw new Error("Ollama returned a non-finite (NaN/Inf) embedding");
-    }
-  }
-}
 var OllamaEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = baseUrl || "http://localhost:11434";
@@ -886,7 +913,7 @@ var OllamaEmbeddingProvider = class {
     }
     const data = await response.json();
     const embedding = Array.isArray(data.embeddings) ? data.embeddings[0] : void 0;
-    assertFiniteEmbedding(embedding);
+    assertFiniteEmbedding(embedding, "Ollama");
     return {
       embedding,
       model,
@@ -924,7 +951,7 @@ var OllamaEmbeddingProvider = class {
     }
     const data = await response.json();
     const embedding = data.embedding;
-    assertFiniteEmbedding(embedding);
+    assertFiniteEmbedding(embedding, "Ollama");
     return {
       embedding,
       model,
@@ -971,7 +998,8 @@ var OllamaEmbeddingProvider = class {
           "Content-Type": "application/json",
           "User-Agent": getQuilltapUserAgent()
         },
-        body: JSON.stringify({ model })
+        body: JSON.stringify({ model }),
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       if (!response.ok) {
         logger3.warn("Ollama /api/show failed; using fallback num_ctx", {
@@ -1047,7 +1075,8 @@ var OllamaEmbeddingProvider = class {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       if (!response.ok) {
         return [];
@@ -1073,7 +1102,8 @@ var OllamaEmbeddingProvider = class {
       const response = await fetch(`${this.baseUrl}/api/tags`, {
         headers: {
           "User-Agent": getQuilltapUserAgent()
-        }
+        },
+        signal: AbortSignal.timeout(OLLAMA_METADATA_TIMEOUT_MS)
       });
       return response.ok;
     } catch {

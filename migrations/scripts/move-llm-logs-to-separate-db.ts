@@ -27,7 +27,8 @@ import {
   getSQLiteDatabase,
   sqliteTableExists,
 } from '../lib/database-utils';
-import { getDataDir } from '../../lib/paths';
+import { getLLMLogsDatabasePath } from '../../lib/paths';
+import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 /** Batch size for copying rows */
 const BATCH_SIZE = 500;
@@ -59,13 +60,6 @@ const LLM_LOGS_INDEXES = [
   `CREATE INDEX IF NOT EXISTS "idx_llm_logs_createdAt" ON "llm_logs" ("createdAt" DESC)`,
   `CREATE INDEX IF NOT EXISTS "idx_llm_logs_type" ON "llm_logs" ("type")`,
 ];
-
-/**
- * Get the path to the LLM logs database
- */
-function getLLMLogsDbPath(): string {
-  return process.env.SQLITE_LLM_LOGS_PATH || path.join(getDataDir(), 'quilltap-llm-logs.db');
-}
 
 /**
  * Check if the LLM logs table exists in the separate DB
@@ -104,7 +98,7 @@ function needsWork(): boolean {
     return false;
   }
 
-  const logsDbPath = getLLMLogsDbPath();
+  const logsDbPath = getLLMLogsDatabasePath();
 
   // Needs to run if the separate DB doesn't have the table yet
   if (!llmLogsDbHasTable(logsDbPath)) {
@@ -128,7 +122,7 @@ function runMigration(): MigrationResult {
 
   try {
     const mainDb = getSQLiteDatabase();
-    const logsDbPath = getLLMLogsDbPath();
+    const logsDbPath = getLLMLogsDatabasePath();
 
     // Ensure data directory exists
     const dataDir = path.dirname(logsDbPath);
@@ -144,7 +138,7 @@ function runMigration(): MigrationResult {
       const keyHex = Buffer.from(sqlcipherKeyMig, 'base64').toString('hex');
       logsDb.pragma(`key = "x'${keyHex}'"`);
     }
-    logsDb.pragma('journal_mode = WAL');
+    applyJournalMode(logsDb);
     logsDb.pragma('busy_timeout = 5000');
 
     try {

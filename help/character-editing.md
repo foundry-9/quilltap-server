@@ -42,7 +42,7 @@ Below the header are six sections, shown as tabs. Each has its own address, such
 |---|---|
 | **Details** | Facts, Dossier (the character's main text fields), Progressions, Vault, Metadata |
 | **Prompts** | System prompts, Subprompts, Scenarios |
-| **Appearance** | Photos, Physical description, Depiction guidelines, Wardrobe, Inventory, Atlas |
+| **Appearance** | Photos, Physical description, Depiction guidelines, Wardrobe, Inventory, Atlas, Disguises |
 | **Abilities** | Trust and perception, Tools and talents, Wardrobe and inventory permissions, Control |
 | **Chat Defaults** | What a new chat with this character starts with |
 | **History** | Conversations, Memories, Bulk edits, LLM logs |
@@ -88,7 +88,7 @@ An empty field shows a hint and a worked example as placeholder text, so the rem
 
 **Title** is your private label for the character, such as "the protagonist" or "the rival." It is optional and is not shown to other characters.
 
-**Aliases** are other names the character answers to. Type one and press **Enter**. Aliases appear under the name in the header.
+**Aliases** are other names the character answers to. Type one and press **Enter**. Aliases appear under the name in the header. An alias may be the same as another character's name or alias, or part of it; [Characters Named but Not Present](salon-host-introductions.md) explains how Quilltap tells the two apart in a chat.
 
 **Pronouns** can be a preset (**He/Him/His**, **She/Her/Her**, **They/Them/Their**, **It/It/Its**), **Custom** (three boxes for subject, object, and possessive), or **Not set**. When set, pronouns are put into the character's prompts so the model uses them correctly.
 
@@ -262,6 +262,8 @@ notice small details others miss. Stay in character as Sarah always.
 
 **The Atlas.** **Open atlas** shows a private atlas of things only this character knows about, such as a hidden room. When one is mentioned in a chat, only this character is told what is written there. See [The Atlas](atlas.md).
 
+**Disguises.** The card counts the disguises kept in the character's own vault. **Open disguises** opens the disguise library on that shelf, where you make and edit false faces for this character to wear in a chat. Only this character can be given the disguises kept here; their groups', the chat's project's and Quilltap General's shelves are open to them too. No character can read any of them. See [Disguises](disguises.md).
+
 ## Appearance: physical description
 
 A character has exactly one physical description. It helps the AI keep the character's looks consistent and gives image generators something accurate to paint. The card has no **Save** button. Text fields save as the Dossier fields do, and **Humanoid** saves when you click it.
@@ -353,9 +355,9 @@ Conversations and Memories start collapsed, with counts beside the headings. Cli
 
 Both tools rewrite existing text and show a preview first.
 
-**Search & Replace** opens a short wizard. It finds a word or phrase across this character's conversations and, if you tick **Include memories**, their memories. You review the matches before you click **Replace All**.
+**Search & Replace** opens a short wizard. It finds a word or phrase across this character's conversations and, if you tick **Include memories**, their memories. You review the matches before you click **Replace All**. To change a term everywhere in Quilltap, not only for this character, see [Search & Replace](search-and-replace.md).
 
-**Rename / Replace** is a full rename. One pass covers the character's own fields (name, title, identity, description, manifesto, personality, scenarios, first message, example dialogues, aliases, and system prompts), the physical description and its image prompts, every memory, and the titles and message text of every conversation the character is in. Messages written by Quilltap's system staff (the Lantern, Aurora, the Host, and so on) are left alone.
+**Rename / Replace** is a full rename. One pass covers the character's own fields (name, title, identity, description, manifesto, personality, scenarios, first message, example dialogues, aliases, and system prompts), the physical description and its image prompts, every memory (including its keywords), and the titles and message text of every conversation the character is in. Only what was said in a chat is changed: messages written by Quilltap's system staff (the Lantern, Aurora, the Host, and so on), tool results and system notes are left alone.
 
 ### Rename a character
 
@@ -367,7 +369,9 @@ Both tools rewrite existing text and show a preview first.
 6. Read the preview. It shows a count of changes by kind and each `before → after` with context.
 7. Click **Execute N Replacements** and confirm.
 
-The change **cannot be undone**, so check the preview. After it runs, chats whose messages changed are re-indexed in the background so search shows the new wording.
+The change **cannot be undone**, so check the preview. After it runs, chats whose messages changed are re-indexed in the background so search shows the new wording, and each changed memory is re-indexed straight away so the character recalls it by its new wording.
+
+If a memory's new text cannot be indexed (for example, the embedding provider is not answering), that memory is left as it was and the result says so. Run the rename again once the provider is back. A rename cannot start while the **Search & Replace** page is running a replace; wait for it to finish, then try again.
 
 ### Replace other terms
 
@@ -422,3 +426,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Organizing Characters](character-organization.md) — tags and management
 - [Chats](chats.md) — testing a character in conversation
 - [Characters Overview](characters.md) — about characters
+- [Disguises](disguises.md) — false faces a character can wear in a chat

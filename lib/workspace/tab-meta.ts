@@ -51,6 +51,7 @@ export const DEFAULT_TAB_META: Record<TabKind, TabMeta> = {
   'custom-tools': { title: "Pascal's Workbench", icon: 'wrench' },
   'theme-editor': { title: "Calliope's Atelier", icon: 'themes' },
   'theme-specimens': { title: "Calliope's Specimens", icon: 'layers' },
+  'search-replace': { title: 'Search & Replace', icon: 'search' },
 }
 
 /**

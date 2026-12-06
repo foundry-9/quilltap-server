@@ -1,8 +1,8 @@
 /**
  * Retry helper for transient filesystem errors on the local backend.
  *
- * Mirrors the cold-open retry logic added in lib/database/backends/sqlite/
- * mount-index-client.ts and lib/startup/db-encryption-state.ts, but for the
+ * Mirrors the cold-open retry logic in lib/database/backends/sqlite/
+ * sibling-client.ts and lib/startup/db-encryption-state.ts, but for the
  * fs/promises calls that back the local file storage backend.
  *
  * Why this exists:

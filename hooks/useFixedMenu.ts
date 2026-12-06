@@ -18,6 +18,11 @@
  * a card with an open popup also clears its hover transform, so give the
  * button `aria-haspopup` and `aria-expanded`.)
  *
+ * The menu is right-aligned to its button by default (a ⋮ at the end of a
+ * row). A button near the LEFT of the page — the character page's avatar —
+ * asks for `align: 'start'` instead, so the menu runs rightward from the
+ * button's left edge rather than under the navigation rail (#464).
+ *
  * @module hooks/useFixedMenu
  */
 
@@ -26,6 +31,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefO
 /** Room the menu wants below its button before it opens upward instead. */
 const DEFAULT_ROOM = 340
 const GAP = 4
+
+/** Which edge of its button the menu lines up with. */
+export type FixedMenuAlign = 'end' | 'start'
 
 function capturesFixed(style: CSSStyleDeclaration): boolean {
   const set = (value: string | undefined) => Boolean(value) && value !== 'none'
@@ -53,8 +61,15 @@ function fixedContainingBlock(el: HTMLElement): HTMLElement | null {
   return null
 }
 
-/** Where a fixed menu sits beside `anchor`, right-aligned to it. */
-export function fixedMenuPlacement(anchor: HTMLElement, room: number = DEFAULT_ROOM): CSSProperties {
+/**
+ * Where a fixed menu sits beside `anchor`: right-aligned to it, or (with
+ * `align: 'start'`) left-aligned to it.
+ */
+export function fixedMenuPlacement(
+  anchor: HTMLElement,
+  room: number = DEFAULT_ROOM,
+  align: FixedMenuAlign = 'end',
+): CSSProperties {
   const rect = anchor.getBoundingClientRect()
   const below = window.innerHeight - rect.bottom - GAP
   const above = rect.top - GAP
@@ -64,11 +79,15 @@ export function fixedMenuPlacement(anchor: HTMLElement, room: number = DEFAULT_R
   const block = fixedContainingBlock(anchor)
   const box = block?.getBoundingClientRect()
   const blockTop = box?.top ?? 0
+  const blockLeft = box ? box.left + block!.clientLeft : 0
   const blockRight = box ? box.left + block!.clientLeft + block!.clientWidth : window.innerWidth
   const blockBottom = box ? box.top + block!.clientTop + block!.clientHeight : window.innerHeight
+  const horizontal: CSSProperties = align === 'start'
+    ? { left: Math.max(GAP, rect.left) - blockLeft }
+    : { right: Math.max(GAP, window.innerWidth - rect.right) - (window.innerWidth - blockRight) }
   return {
     position: 'fixed',
-    right: Math.max(GAP, window.innerWidth - rect.right) - (window.innerWidth - blockRight),
+    ...horizontal,
     ...(up
       ? { bottom: blockBottom - rect.top + GAP }
       : { top: rect.bottom + GAP - blockTop - (block?.clientTop ?? 0) }),
@@ -90,14 +109,20 @@ export interface FixedMenu {
 /**
  * @param containerRef - Wraps the button and the menu; scrolling inside it
  *   (the menu's own overflow) does not close the menu.
+ * @param align - `'end'` (default) right-aligns the menu to its button;
+ *   `'start'` left-aligns it, for a button near the left of the page.
  */
-export function useFixedMenu(containerRef: RefObject<HTMLElement | null>, room: number = DEFAULT_ROOM): FixedMenu {
+export function useFixedMenu(
+  containerRef: RefObject<HTMLElement | null>,
+  room: number = DEFAULT_ROOM,
+  align: FixedMenuAlign = 'end',
+): FixedMenu {
   const anchorRef = useRef<HTMLButtonElement>(null)
   const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null)
   const open = menuStyle !== null
   const setOpen = useCallback(
-    (next: boolean) => setMenuStyle(next && anchorRef.current ? fixedMenuPlacement(anchorRef.current, room) : null),
-    [room],
+    (next: boolean) => setMenuStyle(next && anchorRef.current ? fixedMenuPlacement(anchorRef.current, room, align) : null),
+    [room, align],
   )
   const close = useCallback(() => setMenuStyle(null), [])
 

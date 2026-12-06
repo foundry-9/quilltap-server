@@ -20,6 +20,15 @@ jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }))
 import { resolveCharacterAppearances, sceneDescriptionParts } from '@/lib/image-gen/appearance-resolution'
 import { buildExpansionContext } from '@/lib/image-gen/prompt-expansion'
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt'
+import type { Character } from '@/lib/schemas/character.types'
+import { outwardOf } from '@/lib/characters/outward/outward-of'
+import { ROOM_VIEWER } from '@/lib/characters/outward/types'
+
+// The figure as a seat's room view draws it: the character as themself.
+const asFigure = (c: Character | Record<string, unknown>) => {
+  const character = c as Character
+  return { characterId: character.id, outward: outwardOf(character, ROOM_VIEWER) }
+}
 
 const PHRASE = 'carrying a longsword with a jewelled pommel'
 const SCENE_STATE = { characters: [{ characterId: 'c-viv', characterName: 'Vivienne', appearance: 'a tall woman', clothing: 'a green cloak' }] }
@@ -54,9 +63,9 @@ describe('carried objects in the pictures', () => {
 
   it('the avatar portrait carries it, and nothing when there is none', async () => {
     const character = { id: 'c-viv', name: 'Vivienne', physicalDescription: { id: 'pd', mediumPrompt: 'A tall woman.' } } as never
-    const withIt = await buildCharacterAvatarPrompt({} as never, character, { carrying: PHRASE })
+    const withIt = await buildCharacterAvatarPrompt({} as never, asFigure(character), { carrying: PHRASE })
     expect(withIt.prompt).toContain('Carrying a longsword with a jewelled pommel.')
-    const without = await buildCharacterAvatarPrompt({} as never, character, { carrying: null })
+    const without = await buildCharacterAvatarPrompt({} as never, asFigure(character), { carrying: null })
     expect(without.prompt).not.toMatch(/carrying/i)
   })
 })

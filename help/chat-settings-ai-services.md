@@ -18,15 +18,15 @@ Some work does not need your best model: writing chat titles, extracting memorie
 
 The **Cheap LLM Settings** card is in the **Connections** group. Its **Strategy** options are:
 
-- **User Defined**: use the profile you pick in **Select Cheap LLM Profile**. If you leave that empty, Quilltap uses a profile you have marked **Cheap** (a local Ollama profile first), then falls back as described below.
+- **User Defined**: use the profile you pick in **Select Cheap LLM Profile**. If you leave that empty, Quilltap uses a profile you have marked **Cheap** (a local Ollama or llama.cpp profile first), then falls back as described below.
 - **Provider Cheapest** (the default): use the cheapest model from the same provider as the chat, for example a Haiku beside a Sonnet. A profile marked **Cheap** does not override this choice. For Anthropic, Quilltap asks Anthropic which Haiku model is newest and remembers the answer for 12 hours. A background task that runs before that answer arrives uses the chat's own model.
-- **Local First**: use a local Ollama profile if you have one, otherwise the cheapest model of the current provider.
+- **Local First**: use a local Ollama or llama.cpp profile if you have one, otherwise the cheapest model of the current provider.
 
 Other fields on the card:
 
 - **Global Default Cheap LLM (Optional Override)**: if you pick a profile here, it is used for all background work, whatever the strategy says. Leave it at **Not set** to let the strategy decide.
 - **Green Room Wardrobe Model (Optional)**: when a character is left to choose their own opening outfit, the cheap model chooses unless you name a different profile here. Matching clothes to a scene is a matter of taste, so you may prefer a stronger model. It makes one call per character each time the character arrives in a chat. See [Wardrobe](wardrobe.md).
-- **Fallback to Local** (on by default): if an Ollama profile exists and is reachable, background work uses it ahead of the provider's cheapest model, unless a profile is named above.
+- **Fallback to Local** (on by default): if you have a local Ollama or llama.cpp profile and its server is running, background work uses it ahead of the provider's cheapest model, unless a profile is named above. Quilltap checks whether the server is answering every minute or two. While it is not answering, background work goes to the provider's cheapest model instead, so the first background task after Quilltap starts, or after you start the local server, may still use the hosted model. Turn this off to keep background work on the hosted provider even when a local server is running.
 - **Allow a Similar-Tier Stand-In** (off by default): see the next section.
 
 The [Almanack](the-almanack.md) shows which profile and model background work will actually use, so you can check the result of these settings.
@@ -90,7 +90,7 @@ The **Context Compression** card is in the **Context & Memory** group.
 - **Enable Context Compression**: on by default.
 - **Sliding Window Size**: how many recent messages stay in full. Range 3 to 10, default 5. A smaller window saves more; a larger one keeps more detail.
 - **History Compression Target**: roughly how many tokens the summary of older messages should use. Range 300 to 2000, default 800.
-- **Project Context Re-injection**: how often, in messages, the project's instructions are added to the prompt again. Range from the window size up to 20, default 5.
+- **Project Context Re-injection**: how often, in messages, the project's instructions are added to the prompt again. Only conversation messages count toward it, not system messages from Prospero, the Host or the other staff, and the count starts again after each refresh, so the briefing at the start of a chat is not repeated on its first turns. Range from the window size up to 20, default 5.
 
 What compression changes and does not change:
 

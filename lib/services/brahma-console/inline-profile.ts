@@ -12,6 +12,11 @@
  * A configured id that no longer names a profile the user owns falls through to
  * the next step with a warning — a deleted profile never leaves Brahma mute.
  *
+ * Brahma works with tools (SQL, search, the web), so no step ever yields a
+ * profile with tool use switched off: a configured one falls through with a
+ * warning, and the last step is the default profile only if it allows tools,
+ * else the first profile that does (`findToolEnabledProfile`).
+ *
  * The standalone Brahma Console does not come through here: it has its own
  * per-chat picker (`resolveBrahmaConnectionProfile`). The Atlas's lore wizard
  * does, by project (`resolveBrahmaConnectionProfileForProject`).
@@ -19,6 +24,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getBrahmaConsoleSettings } from '@/lib/instance-settings'
+import { findToolEnabledProfile, profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 
@@ -35,7 +41,15 @@ async function findConfiguredProfile(
   context: Record<string, unknown>,
 ): Promise<ConnectionProfile | null> {
   const profile = await repos.connections.findById(profileId)
-  if (profile && profile.userId === userId) return profile
+  if (profile && profile.userId === userId) {
+    if (profileAllowsTools(profile)) return profile
+    logger.warn('Inline Brahma connection profile has tool use switched off; falling through', {
+      source,
+      profileId,
+      ...context,
+    })
+    return null
+  }
   logger.warn('Inline Brahma connection profile no longer exists; falling through', {
     source,
     profileId,
@@ -46,7 +60,7 @@ async function findConfiguredProfile(
 
 /**
  * Resolve the connection profile an inline Brahma query in `chatId` should use.
- * Returns null only when no step resolves (the user has no profiles at all).
+ * Returns null only when no step resolves (the user has no tool-enabled profile).
  */
 export async function resolveInlineBrahmaConnectionProfile(
   repos: Repos,
@@ -69,7 +83,7 @@ export async function resolveInlineBrahmaConnectionProfile(
 /**
  * The same order for a surface that has a project (or none) rather than a
  * chat — the Atlas's "new entry from lore" wizard. Returns null only when the
- * user has no profiles at all.
+ * user has no tool-enabled profile.
  */
 export async function resolveBrahmaConnectionProfileForProject(
   repos: Repos,
@@ -117,8 +131,8 @@ export async function resolveBrahmaConnectionProfileForProject(
     }
   }
 
-  // 3. The user's default profile
-  const fallback = await repos.connections.findDefault(userId)
+  // 3. The user's default profile, or the first that allows tools
+  const fallback = await findToolEnabledProfile(repos, userId)
   logger.debug('Brahma using default connection profile', { ...context, profileId: fallback?.id ?? null })
   return fallback
 }

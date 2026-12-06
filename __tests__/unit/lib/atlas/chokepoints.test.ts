@@ -6,21 +6,25 @@
  * code, and no Atlas in avatars.
  */
 
-import { execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
 import path from 'path'
 
 const ROOT = path.resolve(__dirname, '../../../..')
 
+// No shell: a pattern may hold a backtick or a quote, and a shell that chokes
+// on one would make the fence pass with nothing searched. `git grep` exits 1
+// when nothing matches; any other failure is the test's to report.
 function grep(pattern: string, dirs: string[]): string[] {
   try {
-    const out = execSync(
-      `git grep --untracked -lE ${JSON.stringify(pattern)} -- ${dirs.map((d) => `'${d}'`).join(' ')}`,
-      { cwd: ROOT, encoding: 'utf8' },
-    )
+    const out = execFileSync('git', ['grep', '--untracked', '-lE', pattern, '--', ...dirs], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    })
     return out.split('\n').filter(Boolean)
-  } catch {
-    return []
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return []
+    throw error
   }
 }
 
@@ -33,18 +37,29 @@ it('nothing outside lib/atlas/vault-writes.ts projects or writes an Atlas file',
   expect(writers.filter((f) => !['lib/atlas/vault-writes.ts', 'lib/atlas/location.ts'].includes(f))).toEqual([])
 })
 
-it('the Atlas and the Inventory write only through the item-store kernel, bound once each', () => {
+it('the Atlas, the Inventory and the Disguises write only through the item-store kernel, bound once each', () => {
   // The projection itself lives in the kernel (lib/mount-index/item-store.ts);
   // a family that called it directly would bypass the bound serialiser.
   const projectors = grep('projectArrayIntoVaultFolder\\(', ['lib/atlas/*.ts', 'lib/inventory/*.ts'])
   expect(projectors).toEqual([])
   const binders = grep('createItemFolderStore[<(]', SOURCE)
-  expect(binders.sort()).toEqual(['lib/atlas/vault-writes.ts', 'lib/inventory/vault-writes.ts', 'lib/mount-index/item-store.ts'])
+  expect(binders.sort()).toEqual(['lib/atlas/vault-writes.ts', 'lib/disguises/vault-writes.ts', 'lib/inventory/vault-writes.ts', 'lib/mount-index/item-store.ts'])
 })
 
 it('nothing outside lib/atlas/match.ts builds an Atlas matcher', () => {
-  const builders = grep('caseInsensitive:\\s*true', SOURCE)
-  expect(builders.filter((f) => f !== 'lib/atlas/match.ts')).toEqual([])
+  // A matcher that folds case is the Atlas's, with two exceptions that are not
+  // Atlas matchers: the people rosters (`lib/chat/name-roster.ts`) behind the
+  // vocative scan and memory attribution, which fold case because those scans
+  // always did. `[[:space:]]`, not `\s`: BSD regex has no `\s`, and the fence
+  // would pass there with nothing searched.
+  const foldsCaseForPeople = [
+    'lib/chat/turn-manager/skip-signal.ts',
+    'lib/memory/about-character-resolution.ts',
+    'lib/background-jobs/handlers/story-background.ts',
+  ]
+  const builders = grep('caseInsensitive:[[:space:]]*true', SOURCE)
+  expect(builders).toContain('lib/atlas/match.ts')
+  expect(builders.filter((f) => f !== 'lib/atlas/match.ts' && !foldsCaseForPeople.includes(f))).toEqual([])
   const users = grep('buildAtlasMatcher\\(', SOURCE)
   for (const file of users) expect(file.startsWith('lib/atlas/')).toBe(true)
 })

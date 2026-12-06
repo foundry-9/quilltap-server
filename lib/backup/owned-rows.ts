@@ -58,19 +58,30 @@ export async function readOwnedCharacters(userId: string): Promise<OwnedRows<Cha
   return overlay(owned, hydrated, 'character');
 }
 
+export interface OwnedRowsOptions {
+  /**
+   * Read the slim rows strictly: a failed read throws instead of answering
+   * `[]`. Search & Replace asks for it, so a table it could not read lands in
+   * its "could not be rewritten" note rather than reading as empty.
+   */
+  strict?: boolean;
+}
+
 /** Projects are global (no owner column): every project is the user's. */
-export async function readOwnedProjects(userId: string): Promise<OwnedRows<Project>> {
+export async function readOwnedProjects(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Project>> {
+  const projects = getRepositories().projects;
   const [raw, hydrated] = await Promise.all([
-    getRepositories().projects.findAllRaw(),
+    options.strict ? projects.findAllRawOrThrow() : projects.findAllRaw(),
     getUserRepositories(userId).projects.findAll(),
   ]);
   return overlay(raw as unknown as Project[], hydrated, 'project');
 }
 
 /** Groups are global (no owner column): every group is the user's. */
-export async function readOwnedGroups(userId: string): Promise<OwnedRows<Group>> {
+export async function readOwnedGroups(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Group>> {
+  const groups = getRepositories().groups;
   const [raw, hydrated] = await Promise.all([
-    getRepositories().groups.findAllRaw(),
+    options.strict ? groups.findAllRawOrThrow() : groups.findAllRaw(),
     getUserRepositories(userId).groups.findAll(),
   ]);
   return overlay(raw as unknown as Group[], hydrated, 'group');
@@ -93,4 +104,14 @@ export async function readAllLlmLogs(userId: string): Promise<LLMLog[]> {
 export function unreadableStoreWarning(kind: string, unreadable: string[]): string | null {
   if (unreadable.length === 0) return null;
   return `${unreadable.length} ${kind}${unreadable.length === 1 ? '' : 's'} could not be read from ${unreadable.length === 1 ? 'its' : 'their'} document store and ${unreadable.length === 1 ? 'was' : 'were'} backed up as the bare row: ${unreadable.join(', ')}`;
+}
+
+/**
+ * The manifest warning for rows a backup could not carry because they no
+ * longer validate (they are skipped, and a replace-mode restore would leave
+ * them gone), or null when there were none. Pure.
+ */
+export function unreadableRowsWarning(kind: string, skipped: number): string | null {
+  if (skipped <= 0) return null;
+  return `${skipped} ${kind}${skipped === 1 ? '' : 's'} did not validate and ${skipped === 1 ? 'is' : 'are'} not in this backup; restoring it in replace mode will remove ${skipped === 1 ? 'it' : 'them'} for good`;
 }

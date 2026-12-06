@@ -30,6 +30,7 @@ import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt'
 import { resolveConciergeSettings } from '@/lib/services/dangerous-content/resolver.service'
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge'
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
+import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = () => ({
@@ -49,6 +50,11 @@ jest.mock('@/lib/services/dangerous-content/resolver.service', () => ({
 
 jest.mock('@/lib/services/dangerous-content/provider-routing.service', () => ({
   resolveImageProviderForDangerousContent: jest.fn(),
+}))
+
+jest.mock('@/lib/image-gen/avatar-cache', () => ({
+  deriveAvatarCacheKey: jest.fn(),
+  lookupCachedAvatar: jest.fn(),
 }))
 
 jest.mock('@/lib/llm/plugin-factory', () => ({
@@ -98,11 +104,16 @@ function makeJob() {
 }
 
 const avatarTimelineRecord = jest.fn().mockResolvedValue({ kind: 'appended', baseline: true })
+const chatsUpdate = jest.fn().mockResolvedValue(undefined)
+const setCharacterAvatar = jest.fn().mockResolvedValue(true)
+const mockLookupCachedAvatar = jest.mocked(lookupCachedAvatar)
 
 beforeEach(() => {
   jest.clearAllMocks()
 
   filesCreate.mockResolvedValue({ id: 'file-1' })
+  jest.mocked(deriveAvatarCacheKey).mockReturnValue('cache-key-1')
+  mockLookupCachedAvatar.mockResolvedValue(null)
 
   mockGetRepositories.mockReturnValue({
     chats: {
@@ -112,9 +123,13 @@ beforeEach(() => {
         characterAvatars: {},
         messageCount: 0,
         title: 'A Chat',
+        participants: [
+          { id: 'p-tess', type: 'CHARACTER', characterId: CHARACTER_ID, status: 'active', controlledBy: 'llm', displayOrder: 0 },
+        ],
       }),
       getEquippedOutfitForCharacter: jest.fn().mockResolvedValue({}),
-      update: jest.fn().mockResolvedValue(undefined),
+      update: chatsUpdate,
+      setCharacterAvatar,
     },
     avatarTimeline: { record: avatarTimelineRecord },
     characters: {
@@ -124,6 +139,9 @@ beforeEach(() => {
         pronouns: null,
         avatarOverrides: [],
       }),
+      findByIds: jest.fn().mockResolvedValue([
+        { id: CHARACTER_ID, name: 'Tess', pronouns: null, avatarOverrides: [] },
+      ]),
       update: jest.fn().mockResolvedValue(undefined),
     },
     imageProfiles: {
@@ -315,10 +333,99 @@ describe('character-avatar handler — refresh held for the next turn', () => {
       messageCount: 0,
       title: 'A Chat',
       avatarGenerationEnabled: true,
+      participants: [],
     })
 
     await handleCharacterAvatarGeneration(heldJob())
 
     expect(avatarTimelineRecord).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('character-avatar handler — the room view of the seat', () => {
+  it('draws the seat holding the character as the room sees it, the outfit keyed by the real character', async () => {
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockBuildPrompt).toHaveBeenCalledTimes(1)
+    const [, figure] = mockBuildPrompt.mock.calls[0]
+    expect(figure.characterId).toBe(CHARACTER_ID)
+    expect(figure.outward).toEqual(expect.objectContaining({ name: 'Tess', knownCharacterId: CHARACTER_ID }))
+  })
+})
+
+describe('character-avatar handler — binding the chat avatar', () => {
+  it('binds only its own character key, never the whole characterAvatars map', async () => {
+    // Two avatar jobs for one chat read the same snapshot; a whole-map write
+    // from each dropped the other's binding when the later one committed.
+    const repos = mockGetRepositories() as any
+    repos.chats.findById.mockResolvedValue({
+      id: CHAT_ID,
+      projectId: null,
+      characterAvatars: { 'char-other': { imageId: 'stale-snapshot', generatedAt: 'x', afterMessageCount: 0 } },
+      messageCount: 7,
+      title: 'A Chat',
+      participants: [],
+    })
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(setCharacterAvatar).toHaveBeenCalledTimes(1)
+    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, {
+      imageId: expect.any(String),
+      generatedAt: expect.any(String),
+      afterMessageCount: 7,
+    })
+    for (const call of chatsUpdate.mock.calls) {
+      expect(call[1]).not.toHaveProperty('characterAvatars')
+    }
+  })
+
+  it('binds a cached avatar through the same one-key write', async () => {
+    mockLookupCachedAvatar.mockResolvedValue({ id: 'cached-file' } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockCreateImageProvider).not.toHaveBeenCalled()
+    expect(setCharacterAvatar).toHaveBeenCalledWith(CHAT_ID, CHARACTER_ID, expect.objectContaining({ imageId: 'cached-file' }))
+    expect(chatsUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('character-avatar handler — the cache and the Concierge', () => {
+  const lockedPolicy = {
+    onDuty: true, state: 'locked', failoverAllowed: false, routeDirect: false,
+    preScreen: { enabled: false, threshold: 1, scanTextChat: false, scanImagePrompts: false, scanImageGeneration: false, customClassificationPrompt: null },
+    summaryClassification: false, autoSwitchAfterRefusals: 0,
+    desk: { textProfileId: null, imageProfileId: null, visionProfileId: null, imagePromptProfileId: null },
+    display: { mode: 'SHOW', showWarningBadges: false }, newChatsStartAs: 'moderated', source: 'chat-locked',
+  }
+
+  it('asks a Locked chat\'s cache lookup to skip uncensored portraits', async () => {
+    mockResolveDanger.mockReturnValue(lockedPolicy as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockLookupCachedAvatar).toHaveBeenCalledWith(expect.anything(), 'cache-key-1', CHARACTER_ID, { allowUncensored: false })
+  })
+
+  it('lets a Locked chat whose own profile is uncensored reuse an uncensored portrait', async () => {
+    mockResolveDanger.mockReturnValue(lockedPolicy as any)
+    const repos = mockGetRepositories() as any
+    repos.imageProfiles.findById.mockResolvedValue({
+      id: 'profile-1', apiKeyId: 'key-1', modelName: 'image-model', provider: 'openai',
+      name: 'Default Image Profile', isDangerousCompatible: true,
+    })
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockLookupCachedAvatar).toHaveBeenCalledWith(expect.anything(), 'cache-key-1', CHARACTER_ID, { allowUncensored: true })
+  })
+
+  it('lets a Moderated chat with failover reuse an uncensored portrait', async () => {
+    mockResolveDanger.mockReturnValue({ ...lockedPolicy, state: 'moderated', failoverAllowed: true, source: 'global' } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(mockLookupCachedAvatar).toHaveBeenCalledWith(expect.anything(), 'cache-key-1', CHARACTER_ID, { allowUncensored: true })
   })
 })

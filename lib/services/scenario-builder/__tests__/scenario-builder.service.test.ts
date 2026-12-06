@@ -26,6 +26,9 @@ jest.mock('@/lib/services/agent-loop/one-shot-loop', () => ({
   // The real terminal-frame encoder: these tests read the frame it writes.
   encodeAgentResultEvent: jest.requireActual('@/lib/services/agent-loop/one-shot-loop').encodeAgentResultEvent,
 }))
+jest.mock('@/lib/llm/native-web-search', () => ({
+  profileUsesNativeWebSearch: jest.fn().mockResolvedValue(false),
+}))
 jest.mock('@/lib/tools/handlers/web-search-handler', () => ({
   isWebSearchConfigured: jest.fn(async () => false),
 }))
@@ -101,6 +104,44 @@ beforeEach(() => {
 })
 
 describe('runScenarioBuilder — tool-slate gating', () => {
+  test('real mode, native web search only → no search_web tool, native search on, prompt says search is built in', async () => {
+    const { profileUsesNativeWebSearch } = jest.requireMock('@/lib/llm/native-web-search') as {
+      profileUsesNativeWebSearch: jest.Mock
+    }
+    profileUsesNativeWebSearch.mockResolvedValueOnce(true)
+    jest.mocked(isWebSearchConfigured).mockResolvedValue(false)
+    const opts = baseOptions()
+    opts.connectionProfile = { ...MOCK_PROFILE, allowWebSearch: false, useNativeWebSearch: true } as never
+
+    await runScenarioBuilder(opts, makeController())
+
+    const callArgs = jest.mocked(buildTools).mock.calls[0]
+    const toolOptions = callArgs[callArgs.length - 1] as { webSearch: boolean; nativeWebSearch: boolean }
+    expect(toolOptions.webSearch).toBe(false)
+    expect(toolOptions.nativeWebSearch).toBe(true)
+
+    const loopArgs = jest.mocked(runOneShotToolLoop).mock.calls[0][0] as { systemPrompt: string }
+    expect(loopArgs.systemPrompt).toContain('web search is built into the model')
+    expect(loopArgs.systemPrompt).not.toContain('The web is unavailable')
+  })
+
+  test('user-world mode never searches natively, whatever the profile says', async () => {
+    const { profileUsesNativeWebSearch } = jest.requireMock('@/lib/llm/native-web-search') as {
+      profileUsesNativeWebSearch: jest.Mock
+    }
+    profileUsesNativeWebSearch.mockResolvedValue(true)
+    const opts = baseOptions({ mode: 'in-world' })
+    opts.connectionProfile = { ...MOCK_PROFILE, useNativeWebSearch: true } as never
+
+    await runScenarioBuilder(opts, makeController())
+
+    const callArgs = jest.mocked(buildTools).mock.calls[0]
+    const toolOptions = callArgs[callArgs.length - 1] as { webSearch: boolean; nativeWebSearch: boolean }
+    expect(toolOptions.nativeWebSearch).toBe(false)
+    expect(toolOptions.webSearch).toBe(false)
+    profileUsesNativeWebSearch.mockResolvedValue(false)
+  })
+
   test('real mode, allowWebSearch false → webSearch off in buildTools options; prompt says the web is unavailable', async () => {
     jest.mocked(isWebSearchConfigured).mockResolvedValue(true)
     const opts = baseOptions()

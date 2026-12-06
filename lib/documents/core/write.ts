@@ -11,7 +11,8 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
-import { documentExists } from './read';
+import { pathTaken } from './read';
+import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 /**
  * The mtime precondition failure as minted by the three store writers
@@ -21,6 +22,39 @@ import { documentExists } from './read';
 function isMtimeConflict(error: unknown): boolean {
   const message = getErrorMessage(error);
   return message.includes('mtime mismatch') || message.includes('modified by another process');
+}
+
+/**
+ * A create-only write that found something at the path: the disk writer's
+ * `PathResolutionError` and the database store's `DatabaseStoreError` both
+ * carry the code `PATH_TAKEN`.
+ */
+function isPathTakenError(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'PATH_TAKEN';
+}
+
+/**
+ * Whether chunking a just-written document is the store writer's business,
+ * not the core's.
+ *
+ * A database-store write goes to `writeDatabaseDocument`, and what happens to
+ * the chunks is decided there (`lib/mount-index/post-write-reindex.ts`):
+ *
+ *  - in the parent process it awaits `reindexAfterDatabaseWrite` before it
+ *    returns, so the document's chunks and every hard-link sibling's are
+ *    rebuilt by then, and a second pass would only delete and rebuild them;
+ *  - in the forked job child the write is buffered, and the link is left at
+ *    `chunkCount = 0`. A re-chunk there reads the revision the write is about
+ *    to replace. It would buffer index rows built from that revision, and
+ *    the parent would apply them on top of the new link. The parent builds
+ *    the chunks itself once the job's batch has committed
+ *    (`rechunkDocumentsAfterCommit` in the job dispatcher).
+ *
+ * A write to disk is on disk at once in either process, and nothing has
+ * chunked it.
+ */
+function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
+  return resolved.mountType === 'database';
 }
 
 /**
@@ -34,19 +68,30 @@ function isMtimeConflict(error: unknown): boolean {
  * periodic scan (#133). Legacy filesystem-only project paths carry no
  * `mountPointId` and are left alone. Hard-linked siblings share the bytes
  * and get their own chunk sets rebuilt.
+ *
+ * A database store's chunks are its writer's to build
+ * ({@link storeWriterOwnsChunking}); the re-chunk is not run here for one, and
+ * only the embedding jobs and the stats refresh follow. The rule is decided
+ * here, not by the caller, so no caller can ask for the pass that would be
+ * wrong.
  */
 export function afterDocumentWrite(resolved: ResolvedPath): void {
   const mountPointId = resolved.mountPointId;
   if (!mountPointId) return;
+  const writerChunks = storeWriterOwnsChunking(resolved);
   logger.debug('afterDocumentWrite: scheduling store refresh', {
     mountPointId,
     relativePath: resolved.relativePath,
+    rechunk: !writerChunks,
   });
-  reindexSingleFile(mountPointId, resolved.relativePath, resolved.absolutePath)
-    .then(async () => {
-      const { reindexLinkGroupSiblings } = await import('@/lib/mount-index/link-groups');
-      await reindexLinkGroupSiblings(mountPointId, resolved.relativePath);
-    })
+  const rechunk = writerChunks
+    ? Promise.resolve()
+    : reindexSingleFile(mountPointId, resolved.relativePath, resolved.absolutePath)
+      .then(async () => {
+        const { reindexLinkGroupSiblings } = await import('@/lib/mount-index/link-groups');
+        await reindexLinkGroupSiblings(mountPointId, resolved.relativePath);
+      });
+  rechunk
     .then(() => Promise.all([
       enqueueEmbeddingJobsForMountPoint(mountPointId),
       getRepositories().docMountPoints.refreshStats(mountPointId),
@@ -62,18 +107,38 @@ export function afterDocumentWrite(resolved: ResolvedPath): void {
 
 /**
  * Write a document's content, with the mtime precondition when
- * `expectedMtime` is given, then {@link afterDocumentWrite}. A stale mtime
- * surfaces as a {@link DocumentConflictError} carrying the writer's message.
- * Creates parent folders (disk) or folder rows (database) as needed.
+ * `expectedMtime` is given, then {@link afterDocumentWrite} — which re-chunks
+ * only a write to disk ({@link storeWriterOwnsChunking}). A stale
+ * mtime surfaces as a {@link DocumentConflictError} carrying the writer's
+ * message. Creates parent folders (disk) or folder rows (database) as needed.
+ * Refused, before anything is written, when the store is being converted or
+ * is disabled ({@link guardDocumentWrite}).
  */
 export async function writeDocument(
   resolved: ResolvedPath,
   content: string,
   expectedMtime?: number,
+  opts: DocumentWriteOptions = {},
+): Promise<{ mtime: number }> {
+  await guardDocumentWrite(resolved, 'write', 'writeDocument', opts);
+  return writeThroughStore(resolved, content, expectedMtime, false);
+}
+
+/**
+ * The write itself, after the guard: the store's writer, the conflict
+ * mapping and the refresh. `createOnly` is {@link ensureDocument}'s alone.
+ */
+async function writeThroughStore(
+  resolved: ResolvedPath,
+  content: string,
+  expectedMtime: number | undefined,
+  createOnly: boolean,
 ): Promise<{ mtime: number }> {
   let mtime: number;
   try {
-    ({ mtime } = await writeFileWithMtimeCheck(resolved, content, expectedMtime));
+    ({ mtime } = createOnly
+      ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { createOnly: true })
+      : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
   } catch (error) {
     if (isMtimeConflict(error)) {
       logger.debug('writeDocument: mtime conflict', {
@@ -96,17 +161,44 @@ export async function writeDocument(
 
 /**
  * Make sure a document exists at the path, creating it blank when nothing is
- * there. Creates through {@link writeDocument} — never raw `fs` — so a
- * database store gets a document row and every store its refresh.
- * `created: false` means something was already there and was left untouched.
+ * there. Creates through the same store writer as {@link writeDocument} —
+ * never raw `fs` — so a database store gets a document row and every store
+ * its refresh.
+ * `created: false` means something was already there — a document, a folder
+ * or an uploaded blob ({@link pathTaken}) — and was left untouched. The blank
+ * is written create-only: a file that takes the path after the
+ * {@link pathTaken} check is kept, never written over with the blank, and
+ * the answer is `created: false`. In the job child a database store's write
+ * is only buffered, so the answer there can be `created: true` for a path
+ * taken meanwhile; the parent still leaves that file alone. Refused
+ * outright when the store is being converted or is disabled
+ * ({@link guardDocumentWrite}): a caller asks for a document to be made.
  */
 export async function ensureDocument(
   resolved: ResolvedPath,
+  opts: DocumentWriteOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
-  if (await documentExists(resolved)) {
+  await guardDocumentWrite(resolved, 'write', 'ensureDocument', opts);
+  if (await pathTaken(resolved)) {
+    logger.debug('ensureDocument: the path is taken; nothing created', {
+      relativePath: resolved.relativePath,
+      mountPointId: resolved.mountPointId,
+    });
     return { created: false };
   }
-  const { mtime } = await writeDocument(resolved, '');
+  let mtime: number;
+  try {
+    ({ mtime } = await writeThroughStore(resolved, '', undefined, true));
+  } catch (error) {
+    if (isPathTakenError(error)) {
+      logger.debug('ensureDocument: the path was taken while the blank was being made; nothing created', {
+        relativePath: resolved.relativePath,
+        mountPointId: resolved.mountPointId,
+      });
+      return { created: false };
+    }
+    throw error;
+  }
   logger.debug('ensureDocument: created a blank document', {
     relativePath: resolved.relativePath,
     mountPointId: resolved.mountPointId,

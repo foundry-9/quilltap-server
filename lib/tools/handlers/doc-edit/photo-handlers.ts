@@ -1,12 +1,12 @@
 /**
- * Photo Album Tool Handlers (keep_image / list_images / attach_image / describe_image)
+ * Photo Album Tool Handlers (keep_image / list_images / show_image / describe_image)
  *
  * Photos are documents in the character vault — a `photos/` subfolder in the
  * character's mount point. `keep_image` makes a hard link to an existing
  * image binary (dedup by sha256) and writes a Markdown context document
  * (prompt + scene snapshot + caption + tags) as the link's extractedText,
  * so the standard character-vault search picks it up. `list_images` is a
- * thin facade over the existing search infrastructure. `attach_image`
+ * thin facade over the existing search infrastructure. `show_image`
  * resurfaces a kept image into the current outgoing message.
  *
  * @module tools/handlers/doc-edit/photo-handlers
@@ -14,7 +14,7 @@
 
 import type { KeepImageInput, KeepImageOutput } from '../../keep-image-tool';
 import type { ListImagesInput, ListImagesOutput, ListedImage } from '../../list-images-tool';
-import type { AttachImageInput, AttachedImageDescriptor } from '../../attach-image-tool';
+import type { ShowImageInput, AttachedImageDescriptor } from '../../show-image-tool';
 import type { DescribeImageInput, DescribeImageOutput } from '../../describe-image-tool';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -31,6 +31,7 @@ import {
   logger,
   type DocEditToolContext,
   collectPeerCharacterIdsForReads,
+  actingCharacterIsOpaqueToVaults,
 } from './shared';
 
 interface ResolvedCharacterVault {
@@ -172,8 +173,17 @@ async function collectVisiblePhotoVaults(
     mountPointName: selfVault.mountPointName,
   }];
 
-  // Honour the Shared Vaults + systemTransparency gate that the rest of the
-  // doc-edit tools use for cross-character reads.
+  // The doc tools' rule for another character's vault, through the doc tools'
+  // own helpers: the chat has Shared Vaults on (`collectPeerCharacterIdsForReads`)
+  // and the READING character has system transparency
+  // (`actingCharacterIsOpaqueToVaults`). A peer's own transparency setting
+  // plays no part — it governs what that peer may see, not who may see them.
+  if (await actingCharacterIsOpaqueToVaults(context)) {
+    logger.debug('list_images: acting character is opaque to vaults; listing their own album only', {
+      characterId: context.characterId,
+    });
+    return vaults;
+  }
   const peerIds = await collectPeerCharacterIdsForReads(context);
   if (peerIds.length === 0) return vaults;
 
@@ -181,7 +191,6 @@ async function collectVisiblePhotoVaults(
   for (const peerId of peerIds) {
     const peer = await repos.characters.findById(peerId);
     if (!peer) continue;
-    if (peer.systemTransparency !== true) continue;
     const peerVault = await getCharacterVaultStore(peerId);
     if (!peerVault) continue;
     vaults.push({
@@ -191,6 +200,10 @@ async function collectVisiblePhotoVaults(
       mountPointName: peerVault.mountPointName,
     });
   }
+  logger.debug('list_images: peer albums admitted by Shared Vaults', {
+    characterId: context.characterId,
+    peerCount: vaults.length - 1,
+  });
   return vaults;
 }
 
@@ -370,8 +383,8 @@ function formatListedImageLine(img: ListedImage): string {
   return `  ${img.uuid}  ${img.relative_path}  (kept by ${img.linked_by ?? 'unknown'})${score}${tags}${caption}`;
 }
 
-export async function handleAttachImage(
-  input: AttachImageInput,
+export async function handleShowImage(
+  input: ShowImageInput,
   context: DocEditToolContext
 ): Promise<{
   success: boolean;
@@ -379,7 +392,7 @@ export async function handleAttachImage(
   error?: string;
   formattedText?: string;
 }> {
-  const resolved = await requireActingCharacterVault(context, 'attach_image');
+  const resolved = await requireActingCharacterVault(context, 'show_image');
   if (!resolved.ok) {
     return { success: false, error: resolved.error };
   }
@@ -405,7 +418,7 @@ export async function handleAttachImage(
   if (!link) {
     return {
       success: false,
-      error: `No kept image found for uuid ${input.uuid} in ${vault.characterName}'s vault. attach_image only shows images you have already filed with keep_image — file it first if you want to hold it up again. If what you actually wanted was to see what the image depicts, call describe_image with this uuid instead; it does not require the image to be in your album.`,
+      error: `No kept image found for uuid ${input.uuid} in ${vault.characterName}'s vault. show_image only shows images that are already in your own album. To save this image there, call keep_image with this uuid; you can then show it. To be told what the image depicts, call describe_image with this uuid instead; that does not need the image to be in your album.`,
     };
   }
 
@@ -414,7 +427,7 @@ export async function handleAttachImage(
   if (link.mountPointId !== vault.mountPointId) {
     return {
       success: false,
-      error: `Image ${link.id} lives in another character's vault — keep it in your own photos folder first`,
+      error: `Image ${link.id} is in another character's album. Call keep_image with this uuid to save it to your own, then show it.`,
     };
   }
   if (!isPhotosRelativePath(link.relativePath)) {
@@ -476,7 +489,7 @@ export async function handleAttachImage(
 // FileEntry, then answers with the best description available — the prompt
 // that generated it, else the description on file — spending a vision call
 // only when there is neither. See bug 92 for why this exists: the
-// photo tools were all custodial, so models reached for attach_image to look
+// photo tools were all custodial, so models reached for show_image to look
 // at things and were told to file them instead.
 // ============================================================================
 

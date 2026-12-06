@@ -78,10 +78,16 @@ export async function handleRegenerateBackground(
      * understudy. The caller has already checked there is one.
      */
     forceUncensored?: boolean;
+    /**
+     * With `forceUncensored`: image profiles the refused backdrop's trail
+     * names, excluded from the job's understudy lookup.
+     */
+    excludeImageProfileIds?: string[];
   } = {}
 ): Promise<NextResponse> {
   const { user, repos } = ctx;
   const forceUncensored = options.forceUncensored === true;
+  const excludeImageProfileIds = forceUncensored ? options.excludeImageProfileIds ?? [] : [];
 
   try {
     // Get chat settings to check if story backgrounds are enabled
@@ -117,6 +123,7 @@ export async function handleRegenerateBackground(
       sceneContext: chat.title,
       projectId: chat.projectId ?? null,
       ...(forceUncensored ? { forceUncensored: true } : {}),
+      ...(excludeImageProfileIds.length > 0 ? { excludeImageProfileIds } : {}),
     });
 
     if (isNew) {
@@ -126,6 +133,7 @@ export async function handleRegenerateBackground(
         imageProfileId,
         characterCount: characterIds.length,
         forceUncensored,
+        excludeImageProfileIds,
       });
     } else {
       logger.info('[Chats v1] Story background generation already in progress', {

@@ -12,9 +12,7 @@ import type {
   ImageProfile,
   EmbeddingProfile,
   Memory,
-  FileEntry,
   ApiKey,
-  Project,
   ChatEvent,
 } from '@/lib/schemas/types';
 
@@ -34,17 +32,6 @@ const mockFactoryRepos = {
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
-    findByTag: jest.fn(),
-    addTag: jest.fn(),
-    removeTag: jest.fn(),
-    setFavorite: jest.fn(),
-    addDescription: jest.fn(),
-    updateDescription: jest.fn(),
-    removeDescription: jest.fn(),
-    getDescription: jest.fn(),
-    getDescriptions: jest.fn(),
-    addPartnerLink: jest.fn(),
-    removePartnerLink: jest.fn(),
   },
   chats: {
     findById: jest.fn(),
@@ -52,13 +39,9 @@ const mockFactoryRepos = {
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
-    findByTag: jest.fn(),
-    addTag: jest.fn(),
-    removeTag: jest.fn(),
     findByCharacterId: jest.fn(),
     getMessages: jest.fn(),
     addMessage: jest.fn(),
-    clearMessages: jest.fn(),
   },
   tags: {
     findById: jest.fn(),
@@ -74,16 +57,12 @@ const mockFactoryRepos = {
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
-    findByTag: jest.fn(),
-    addTag: jest.fn(),
-    removeTag: jest.fn(),
     findDefault: jest.fn(),
     getApiKeysByUserId: jest.fn(),
     findApiKeyByIdAndUserId: jest.fn(),
     createApiKey: jest.fn(),
     updateApiKey: jest.fn(),
     deleteApiKey: jest.fn(),
-    recordApiKeyUsage: jest.fn(),
   },
   imageProfiles: {
     findById: jest.fn(),
@@ -105,11 +84,6 @@ const mockFactoryRepos = {
     findById: jest.fn(),
     findByCharacterId: jest.fn(),
     create: jest.fn(),
-    update: jest.fn(),
-    delete: jest.fn(),
-    searchByContent: jest.fn(),
-    findByImportance: jest.fn(),
-    findBySource: jest.fn(),
   },
   files: {
     findById: jest.fn(),
@@ -117,31 +91,16 @@ const mockFactoryRepos = {
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
-    findByTag: jest.fn(),
-    addTag: jest.fn(),
-    removeTag: jest.fn(),
-    findBySha256: jest.fn(),
-    findByCategory: jest.fn(),
-    findByLinkedTo: jest.fn(),
-    addLink: jest.fn(),
-    removeLink: jest.fn(),
   },
+  // Projects and groups belong to the instance, not a user: the container
+  // hands these two out unwrapped.
   projects: {
     findById: jest.fn(),
-    findByUserId: jest.fn(),
-    create: jest.fn(),
-    update: jest.fn(),
-    delete: jest.fn(),
-    findByCharacterId: jest.fn(),
-    addToRoster: jest.fn(),
-    addManyToRoster: jest.fn(),
-    removeFromRoster: jest.fn(),
-    canCharacterParticipate: jest.fn(),
-    setAllowAnyCharacter: jest.fn(),
+  },
+  groups: {
+    findById: jest.fn(),
   },
 };
-
-const mockGetRepositoriesSafe = jest.fn(async () => mockFactoryRepos);
 
 //Test data
 const TEST_USER_ID = 'user-123';
@@ -195,7 +154,6 @@ describe('User-Scoped Repositories', () => {
     jest.doMock('@/lib/logger', () => ({ logger: mockLogger }));
     jest.doMock('@/lib/repositories/factory', () => ({
       getRepositories: jest.fn(() => mockFactoryRepos),
-      getRepositoriesSafe: mockGetRepositoriesSafe,
     }));
 
     // Import module fresh after mocks
@@ -215,7 +173,6 @@ describe('User-Scoped Repositories', () => {
       expect(repos.embeddingProfiles).toBeDefined();
       expect(repos.memories).toBeDefined();
       expect(repos.files).toBeDefined();
-      expect(repos.images).toBeDefined();
       expect(repos.projects).toBeDefined();
     });
 
@@ -241,30 +198,10 @@ describe('User-Scoped Repositories', () => {
       expect(repos2.userId).toBe(TEST_USER_ID_2);
     });
 
-    it('provides images as alias for files repository', () => {
+    it('hands out the projects and groups repositories as they are (neither belongs to a user)', () => {
       const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      expect(repos.images).toBe(repos.files);
-    });
-  });
-
-  describe('getUserRepositoriesSafe', () => {
-    it('returns user-scoped repositories after migration check', async () => {
-      const repos = await userScoped.getUserRepositoriesSafe(TEST_USER_ID);
-      
-      expect(mockGetRepositoriesSafe).toHaveBeenCalled();
-      expect(repos.userId).toBe(TEST_USER_ID);
-    });
-
-    it('throws error when userId is missing', async () => {
-      await expect(userScoped.getUserRepositoriesSafe('')).rejects.toThrow('userId is required');
-      await expect(userScoped.getUserRepositoriesSafe(null as any)).rejects.toThrow('userId is required');
-    });
-
-    it('caches repositories after first call', async () => {
-      const repos1 = await userScoped.getUserRepositoriesSafe(TEST_USER_ID);
-      const repos2 = await userScoped.getUserRepositoriesSafe(TEST_USER_ID);
-      
-      expect(repos1).toBe(repos2);
+      expect(repos.projects).toBe(mockFactoryRepos.projects);
+      expect(repos.groups).toBe(mockFactoryRepos.groups);
     });
   });
 
@@ -425,52 +362,6 @@ describe('User-Scoped Repositories', () => {
       expect(result).toBe(false);
       expect(mockFactoryRepos.characters.delete).not.toHaveBeenCalled();
     });
-
-    it('findByTag filters results by user', async () => {
-      const ownChar = makeCharacter({ id: 'char-1', userId: TEST_USER_ID });
-      const otherChar = makeCharacter({ id: 'char-2', userId: TEST_USER_ID_2 });
-      mockFactoryRepos.characters.findByTag.mockResolvedValue([ownChar, otherChar]);
-      
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.characters.findByTag(TEST_TAG_ID);
-      
-      expect(result).toEqual([ownChar]);
-    });
-
-    it('addTag checks ownership before adding', async () => {
-      const character = makeCharacter();
-      mockFactoryRepos.characters.findById.mockResolvedValue(character);
-      mockFactoryRepos.characters.addTag.mockResolvedValue(character);
-      
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.characters.addTag(TEST_CHAR_ID, TEST_TAG_ID);
-      
-      expect(result).toEqual(character);
-      expect(mockFactoryRepos.characters.addTag).toHaveBeenCalledWith(TEST_CHAR_ID, TEST_TAG_ID);
-    });
-
-    it('removeTag checks ownership before removing', async () => {
-      const character = makeCharacter();
-      mockFactoryRepos.characters.findById.mockResolvedValue(character);
-      mockFactoryRepos.characters.removeTag.mockResolvedValue(character);
-      
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.characters.removeTag(TEST_CHAR_ID, TEST_TAG_ID);
-      
-      expect(result).toEqual(character);
-    });
-
-    it('setFavorite checks ownership', async () => {
-      const character = makeCharacter();
-      mockFactoryRepos.characters.findById.mockResolvedValue(character);
-      mockFactoryRepos.characters.setFavorite.mockResolvedValue(character);
-      
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.characters.setFavorite(TEST_CHAR_ID, true);
-      
-      expect(result).toEqual(character);
-      expect(mockFactoryRepos.characters.setFavorite).toHaveBeenCalledWith(TEST_CHAR_ID, true);
-    });
   });
 
   describe('UserScopedChatsRepository', () => {
@@ -514,15 +405,6 @@ describe('User-Scoped Repositories', () => {
       
       const repos = userScoped.getUserRepositories(TEST_USER_ID);
       await expect(repos.chats.addMessage(TEST_CHAT_ID, {} as any))
-        .rejects.toThrow('Chat not found or access denied');
-    });
-
-    it('clearMessages throws when chat not owned', async () => {
-      const chat = makeChat({ userId: TEST_USER_ID_2 });
-      mockFactoryRepos.chats.findById.mockResolvedValue(chat);
-      
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      await expect(repos.chats.clearMessages(TEST_CHAT_ID))
         .rejects.toThrow('Chat not found or access denied');
     });
   });
@@ -618,66 +500,6 @@ describe('User-Scoped Repositories', () => {
       const repos = userScoped.getUserRepositories(TEST_USER_ID);
       await expect(repos.memories.create({ characterId: TEST_CHAR_ID } as any))
         .rejects.toThrow('Character not found or access denied');
-    });
-  });
-
-  describe('UserScopedFilesRepository', () => {
-    it('findBySha256 filters by user', async () => {
-      const ownFile = { id: 'file-1', userId: TEST_USER_ID } as FileEntry;
-      const otherFile = { id: 'file-2', userId: TEST_USER_ID_2 } as FileEntry;
-      mockFactoryRepos.files.findBySha256.mockResolvedValue([ownFile, otherFile]);
-      
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.files.findBySha256('abc123');
-      
-      expect(result).toEqual([ownFile]);
-    });
-
-    it('addLink checks ownership', async () => {
-      const file = { id: 'file-1', userId: TEST_USER_ID } as FileEntry;
-      mockFactoryRepos.files.findById.mockResolvedValue(file);
-      mockFactoryRepos.files.addLink.mockResolvedValue(file);
-      
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.files.addLink('file-1', 'entity-1');
-      
-      expect(result).toEqual(file);
-      expect(mockFactoryRepos.files.addLink).toHaveBeenCalledWith('file-1', 'entity-1');
-    });
-  });
-
-  describe('UserScopedProjectsRepository', () => {
-    // Projects are global to the instance now (the project-store cutover dropped
-    // userId). The wrapper is a thin pass-through with no per-user filtering.
-    it('findByCharacterId returns all matching projects (no user filter)', async () => {
-      const projA = { id: 'proj-1' } as Project;
-      const projB = { id: 'proj-2' } as Project;
-      mockFactoryRepos.projects.findByCharacterId.mockResolvedValue([projA, projB]);
-
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.projects.findByCharacterId(TEST_CHAR_ID);
-
-      expect(result).toEqual([projA, projB]);
-    });
-
-    it('addToRoster delegates to the base repository', async () => {
-      const project = { id: 'proj-1' } as Project;
-      mockFactoryRepos.projects.addToRoster.mockResolvedValue(project);
-
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.projects.addToRoster('proj-1', TEST_CHAR_ID);
-
-      expect(result).toEqual(project);
-      expect(mockFactoryRepos.projects.addToRoster).toHaveBeenCalledWith('proj-1', TEST_CHAR_ID);
-    });
-
-    it('canCharacterParticipate delegates to the base repository', async () => {
-      mockFactoryRepos.projects.canCharacterParticipate.mockResolvedValue(true);
-
-      const repos = userScoped.getUserRepositories(TEST_USER_ID);
-      const result = await repos.projects.canCharacterParticipate('proj-1', TEST_CHAR_ID);
-
-      expect(result).toBe(true);
     });
   });
 });

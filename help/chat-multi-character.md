@@ -50,6 +50,10 @@ If you do not choose, Quilltap picks a sensible one for each character:
 
 In a group, each character's folded panel carries a badge: **Defaults**, **Composed**, **Dress Themselves**, **Undressed** or **Same as Last**. You can see the whole cast at a glance. For wardrobes themselves, see [The Wardrobe](wardrobe.md).
 
+## Arriving in Disguise
+
+Under the Starting Outfit, an **Arrives as** row lets a character join the scene wearing a disguise, so the others meet a different name, look and portrait. Each character who can reach a disguise has a row, showing **As themself** until you choose otherwise. Tick **The company knows who it is** if the others should know who is under it. A character who arrives in disguise writes an opening line instead of using their scripted first message. During the chat, the mask button on a participant card puts a disguise on, changes it or takes it off. See [Disguises](disguises.md).
+
 ## How Turns Work
 
 In **Normal** turn mode, a round works like this:
@@ -92,10 +96,10 @@ In **Turns** mode, when you post (or press **Next Round**), every character pres
 
 A model in a crowded scene may try to write everyone's lines: yours, the other characters', and a scene change at the end. Quilltap guards against this in two ways. Both are chosen per model, by a checkbox on the speaking character's connection profile: **Announce the speaker in multi-character scenes ([Name] prefill)**.
 
+- **Unticked (the default).** The instruction is given in plain words, and the model starts its own turn. Current models follow it well.
 - **Ticked.** The model receives a reply that already begins with the character's name in brackets, so it can only continue that character's line. The bracket never reaches the transcript.
-- **Unticked.** The same instruction is given in plain words, and the model starts its own turn.
 
-Ticking is firmer and suits most models. New connection profiles start ticked, except for Claude models (directly or through a gateway such as OpenRouter) and for models that reason before answering, which start unticked. Do not tick it for models that reject a half-started reply. Recent Anthropic models (including through OpenRouter) return an error on every multi-character reply if it is ticked. Models that reason before answering also handle it badly: some providers refuse the request, and others silently drop the reasoning. The profile form shows a warning when it detects such a model. See [Connection Profiles](connection-profiles.md).
+New connection profiles start unticked; profiles you already have keep their setting. Tick it only for a model that keeps writing other characters' lines. Do not tick it for models that reject a half-started reply. Recent Anthropic models (including through OpenRouter) return an error on every reply if it is ticked. Models that reason before answering also handle it badly: some providers refuse the request, and others silently drop the reasoning. Some open models served through a gateway answer with garbage. The profile form shows a warning when it detects a Claude or reasoning model. See [Connection Profiles](connection-profiles.md).
 
 Either way, if a reply wanders into another character's turn, Quilltap cuts it off at the first speaker tag for someone else.
 
@@ -170,7 +174,7 @@ A whisper is a private message that only its sender and its recipient can see.
 
 **What you see.** Whispers between AI characters are hidden by default. To show them, open the **Visibility** drawer and turn on **All Whispers**. Whispers you send, and whispers addressed to a character you control, are always visible to you. The switch is not saved and is off again after a reload.
 
-**Privacy for the other characters.** Whispers meant for another character are left out of a character's context entirely, so a secret plan between two characters cannot leak into a third's replies. Memories taken from a whispered message are recorded only for the characters involved.
+**Privacy for the other characters.** Whispers meant for another character are left out of a character's context entirely, so a secret plan between two characters cannot leak into a third's replies. Memories taken from a whispered message are recorded only for the characters involved, and the episode summaries every character shares leave whispers out.
 
 ## Memory Recap at the Start
 
@@ -202,11 +206,11 @@ Check that only one reply is being generated at a time. If the screen looks stal
 
 ### A character keeps writing for everyone.
 
-The character is writing the other characters' lines, perhaps with `[Name]` tags. Quilltap tells each character to speak only for itself and trims any reply that wanders into another character's voice. If it keeps happening, the usual cause is a weak model, or a very long and crowded scene. Give that character a stronger model from the dropdown on their card. Check the connection profile's **Announce the speaker in multi-character scenes ([Name] prefill)** checkbox as described above.
+The character is writing the other characters' lines, perhaps with `[Name]` tags. Quilltap tells each character to speak only for itself and trims any reply that wanders into another character's voice. If it keeps happening, the usual cause is a weak model, or a very long and crowded scene. Give that character a stronger model from the dropdown on their card. You can also tick the connection profile's **Announce the speaker in multi-character scenes ([Name] prefill)** checkbox, as described above.
 
-### Every multi-character reply fails with an error.
+### Every reply fails with an error, or comes back as garbage.
 
-If the model is a recent Anthropic model, the **[Name] prefill** checkbox on its connection profile is probably ticked. Open the profile in Settings, untick it, and save.
+The **[Name] prefill** checkbox on the connection profile is probably ticked, and the model does not accept it. This happens with recent Anthropic models and with some open models served through a gateway; garbage looks like `<｜begin▁of▁sentence｜>` followed by unrelated text. Open the profile in Settings, untick it, and save.
 
 ### An all-AI chat will not stop.
 
@@ -231,3 +235,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Storyteller Mode](storyteller-mode.md) — Choosing who answers each post
 - [Message Actions](chat-message-actions.md) — Editing and managing messages
 - [Characters](characters.md) — Creating and managing characters
+- [Disguises](disguises.md) — A character appearing to the others as someone else

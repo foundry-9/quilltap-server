@@ -12,8 +12,10 @@
  *
  * Text documents (Markdown/txt/JSON/JSONL) live in `doc_mount_documents`, not
  * `doc_mount_blobs`, so GET falls back to the documents table when no blob
- * matches, and DELETE removes whichever the path holds through the document
- * core — callers hit a single URL scheme regardless of where the bytes live.
+ * matches, and DELETE removes whichever the path holds through the same delete
+ * as `DELETE .../files/<path>` (`file-ops.deleteFile`: the delete, a check that
+ * the path is gone, and the realtime hint) — callers hit a single URL scheme
+ * regardless of where the bytes live.
  */
 
 import type { NextRequest } from 'next/server';
@@ -21,27 +23,18 @@ import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, successResponse } from '@/lib/api/responses';
+import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { joinMountPath, parseDescriptionBody } from '@/lib/api/mount-file-route';
+import { deleteFile } from '@/lib/mount-index/file-ops';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
+import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
-import { deleteDocument } from '@/lib/documents/core';
-import type { DocMountDocument } from '@/lib/schemas/mount-index.types';
 
 type Params = { id: string; path: string[] };
 
-function joinPath(parts: string[]): string {
-  return parts.map(p => decodeURIComponent(p)).join('/');
-}
-
-function mimeForDocument(doc: { fileType?: string }): string {
-  switch (doc.fileType) {
-    case 'markdown': return 'text/markdown; charset=utf-8';
-    case 'txt': return 'text/plain; charset=utf-8';
-    case 'json': return 'application/json; charset=utf-8';
-    case 'jsonl': return 'application/jsonl; charset=utf-8';
-    default: return 'application/octet-stream';
-  }
-}
+const joinPath = joinMountPath;
 
 export const GET = createContextParamsHandler<Params>(
   async (req: NextRequest, { repos }: RequestContext, { id, path }) => {
@@ -85,19 +78,14 @@ export const GET = createContextParamsHandler<Params>(
       bytes.copy(body);
 
       return serveStoredBytes(body, {
-        mimeType: mimeForDocument(doc),
+        mimeType: mimeForExtension(relativePath),
         filename: relativePath.split('/').pop() || 'document',
         requested: disposition,
         cacheControl: 'private, max-age=3600',
         extra: { 'X-Blob-Sha256': doc.contentSha256 },
       });
     } catch (error) {
-      logger.error(
-        '[Mount Points v1] Error serving blob',
-        { mountPointId: id, path },
-        error instanceof Error ? error : undefined
-      );
-      return serverError('Failed to serve blob');
+      return fileOpFailure(error, 'serve blob', { mountPointId: id, path });
     }
   }
 );
@@ -108,20 +96,13 @@ export const DELETE = createContextParamsHandler<Params>(
   async (req: NextRequest, { user }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
     try {
       const relativePath = joinPath(path);
-      // Blob or text document, the link at this path leaves through the
-      // document core's one delete: its chunks, a hard-link group of one, and
-      // the content row once no other link holds it, then the store event.
-      // This route only ever addresses database-held bytes.
-      const outcome = await deleteDocument({
-        absolutePath: '',
-        scope: 'document_store',
-        mountPointId: id,
-        mountType: 'database',
-        basePath: '',
-        relativePath,
-      });
-      if (outcome !== 'deleted') {
-        logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath, outcome });
+      // Blob or text document, the path leaves through the files route's
+      // delete: the store's own delete (for a folder-backed store, the file
+      // and its link and chunks together), a check that the path is gone, and
+      // the realtime hint for open browsers. An unknown store is a 404.
+      const result = await deleteFile({ mountPointId: id, relativePath });
+      if (!result.deleted) {
+        logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath });
         return notFound('Blob');
       }
       logger.info('[Mount Points v1] Deleted blob', {
@@ -131,24 +112,26 @@ export const DELETE = createContextParamsHandler<Params>(
       });
       return successResponse({ success: true });
     } catch (error) {
-      logger.error(
-        '[Mount Points v1] Error deleting blob',
-        { mountPointId: id, path },
-        error instanceof Error ? error : undefined
-      );
-      return serverError('Failed to delete blob');
+      return fileOpFailure(error, 'delete blob', { mountPointId: id, path });
     }
   })
 );
 
+// No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => {
+  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
     try {
       const relativePath = joinPath(path);
+      // Same rules as `PATCH .../files/<path>`: the field is required, capped,
+      // and a bad body is a 400 that leaves the caption alone.
+      const body = await parseDescriptionBody(req);
+      if (!body.ok) return body.response;
+      const description = body.description;
+      // A caption is a write to the store: refused (409) while it is being
+      // converted or is disabled.
+      await guardStoreWriteById(id, 'write', { door: 'blobs.PATCH', relativePath });
       const meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
       if (!meta) return notFound('Blob');
-      const body = await req.json();
-      const description = typeof body?.description === 'string' ? body.description : '';
       // The caption belongs to this *location*, not to the bytes. A vault
       // holds each avatar at both `photos/` and `images/history/`, identical
       // and so sharing one content row, and the two-argument form used to
@@ -166,12 +149,7 @@ export const PATCH = createContextParamsHandler<Params>(
       });
       return successResponse({ blob: updated });
     } catch (error) {
-      logger.error(
-        '[Mount Points v1] Error updating blob description',
-        { mountPointId: id, path },
-        error instanceof Error ? error : undefined
-      );
-      return serverError('Failed to update blob description');
+      return fileOpFailure(error, 'update blob description', { mountPointId: id, path });
     }
-  }
+  })
 );

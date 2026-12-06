@@ -12,7 +12,7 @@ import { titleChat, titleHelpChat, extractVisibleConversation } from '@/lib/memo
 import type { RequestContext } from '@/lib/api/middleware';
 import { isHelpLikeChatType, type ChatMetadata } from '@/lib/schemas/types';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
-import { resolveSpeakerNames } from '@/lib/chat/speaker-names';
+import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 
 /**
  * Regenerate a chat's title using LLM
@@ -67,7 +67,7 @@ export async function handleRegenerateTitle(
     }
 
     // Label the transcript by speaker, never by role.
-    const speakerNames = await resolveSpeakerNames(chat);
+    const speakerNames = await loadSpeakerNames(chat);
     logger.debug('[Chats v1] Regenerating title', {
       chatId,
       lines: conversationMessages.length,

@@ -32,6 +32,7 @@ import { FormActions } from '@/components/ui/FormActions'
 import { wardrobeItemImagesUrl } from '@/lib/wardrobe/item-images-client'
 import { inventoryImagesUrl } from '@/lib/inventory/container'
 import { atlasImagesUrl } from '@/lib/atlas/container'
+import { disguiseImagesUrl } from '@/lib/disguises/container'
 import type { WardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
 import type { MessageAttachment } from '../types'
 import { apiFetch } from '@/lib/query/fetcher'
@@ -60,10 +61,11 @@ export type SaveImageTarget =
   | { kind: 'wardrobe'; itemId: string; container: WardrobeContainer; fileId: string }
   | { kind: 'inventory'; itemId: string; container: WardrobeContainer; fileId: string }
   | { kind: 'atlas'; itemId: string; container: WardrobeContainer; fileId: string }
+  | { kind: 'disguises'; itemId: string; container: WardrobeContainer; fileId: string }
 
 /** True for a door opened from an item's picture viewer (no chat). */
 function isItemTarget(target: SaveImageTarget): target is Extract<SaveImageTarget, { itemId: string }> {
-  return target.kind === 'wardrobe' || target.kind === 'inventory' || target.kind === 'atlas'
+  return target.kind === 'wardrobe' || target.kind === 'inventory' || target.kind === 'atlas' || target.kind === 'disguises'
 }
 
 /** An item door's images-route URL for `action`. */
@@ -75,6 +77,8 @@ function itemImagesUrl(target: Extract<SaveImageTarget, { itemId: string }>, act
       return inventoryImagesUrl(target.container, target.itemId, action)
     case 'atlas':
       return atlasImagesUrl(target.container, target.itemId, action)
+    case 'disguises':
+      return disguiseImagesUrl(target.container, target.itemId, action)
   }
 }
 
@@ -100,6 +104,7 @@ function saveUrlFor(target: SaveImageTarget): string {
     case 'wardrobe':
     case 'inventory':
     case 'atlas':
+    case 'disguises':
       return itemImagesUrl(target, 'save-to-store')
   }
 }

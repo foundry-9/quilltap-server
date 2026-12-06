@@ -36,6 +36,8 @@ import { resolveUncensoredTextUnderstudy } from '@/lib/services/dangerous-conten
 import { supportsImageGeneration } from '@/lib/llm/image-capable';
 import type { ConnectionProfile } from '@/lib/schemas/types';
 import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } from '@/lib/atlas/image-reference';
+import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
+import type { Character } from '@/lib/schemas/character.types';
 
 const importFromUrlSchema = z.object({
   url: z.url(),
@@ -240,8 +242,12 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
   try {
     const view = await loadImageAtlasView(repos, { projectId: chatForConcierge?.projectId ?? null, path: 'image-dialog' });
     if (view.entries.length > 0) {
-      const people = (await repos.characters.findByUserId(user.id)) as Array<{ name: string; aliases?: string[] | null }>;
-      const things = resolveAtlasImageReferences({ view, texts: [typedPrompt], people, path: 'image-dialog' });
+      const workspace = (await repos.characters.findByUserId(user.id)) as Character[];
+      // With a chat, every seat's outward names are people's too.
+      const roomCast = chatForConcierge
+        ? await loadOutwardCast(chatForConcierge, ROOM_VIEWER, { characters: workspace, charactersOnly: true })
+        : null;
+      const things = resolveAtlasImageReferences({ view, texts: [typedPrompt], people: workspace, cast: roomCast, path: 'image-dialog' });
       if (things.length > 0) {
         prompt = appendKnownThings(typedPrompt, things);
         logger.debug('[Images v1] Generate: appended Atlas things to the typed prompt', {
@@ -308,8 +314,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
           const cheapLLMSelection = getCheapLLMProvider(
             defaultProfile,
             cheapLLMConfig,
-            allProfiles,
-            false
+            allProfiles
           );
 
           const classification = await classifyDangerousContent(
@@ -550,6 +555,7 @@ async function handleGenerateImage(request: NextRequest, user: { id: string }, r
         generationModeration: failover.moderation,
         tags: inheritedTags,
         storageKey,
+        mountLinkId: written.linkId,
       }, { id: fileId });
 
       // Use API route for file path

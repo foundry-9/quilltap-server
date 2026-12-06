@@ -24,7 +24,8 @@ import {
   findConsoleAttachmentLink,
   storeConsoleAttachment,
 } from '@/lib/console-engine/attachments';
-import { CALLIOPE_ATTACHMENT_FOLDER, resolveCalliopeConnectionProfile } from '@/lib/services/calliope/persona';
+import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA } from '@/lib/services/calliope/persona';
+import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
 import { validateChatFile } from '@/lib/chat-files-v2';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -98,16 +99,20 @@ async function handleCreate(req: NextRequest, context: RequestContext) {
     throw error;
   }
 
-  let profileId: string | null = null;
-  if (validated.connectionProfileId) {
-    const profile = await repos.connections.findById(validated.connectionProfileId);
-    if (!profile || profile.userId !== user.id) return badRequest('Connection profile not found');
-    profileId = profile.id;
-  } else {
-    const profile = await resolveCalliopeConnectionProfile(repos, user.id, null);
-    if (!profile) return badRequest('No connection profile available — establish one before summoning Calliope.');
-    profileId = profile.id;
+  // The profile asked for, else hers (setting → default). Either way it must
+  // allow tools — she reads the draft and proposes only through them.
+  const pinned = await resolveConsolePinnedProfile(
+    CALLIOPE_PERSONA,
+    repos,
+    user.id,
+    validated.connectionProfileId,
+    { noProfileMessage: 'No connection profile available — establish one before summoning Calliope.' },
+  );
+  if (!pinned.ok) {
+    logger.debug('Calliope conversation refused', { reason: pinned.message });
+    return badRequest(pinned.message);
   }
+  const profileId = pinned.profile.id;
 
   const chat = await repos.chats.create({
     userId: user.id,

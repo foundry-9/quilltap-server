@@ -21,43 +21,41 @@ jest.mock('@/lib/logging/create-logger', () => ({
 }))
 
 import { findAllMatches, findUniqueMatch } from '@/lib/doc-edit/diacritics'
-import {
-  foldTypography,
-  hasTypographicVariants,
-  TYPOGRAPHIC_FOLDINGS,
-} from '@/lib/doc-edit/typographic-folding'
+import { foldTypographicChar, TYPOGRAPHIC_FOLDINGS } from '@/lib/doc-edit/typographic-folding'
 
 /** Apply a match the way handleStrReplace does, so the span is verified end to end. */
 function splice(haystack: string, match: { index: number; length: number }, replacement: string): string {
   return haystack.substring(0, match.index) + replacement + haystack.substring(match.index + match.length)
 }
 
-describe('foldTypography', () => {
+/** Fold a string the way the matcher does: one character at a time. */
+const fold = (text: string) => Array.from(text, foldTypographicChar).join('')
+
+describe('the typographic folding table', () => {
   it('folds the quote family onto ASCII', () => {
-    expect(foldTypography('‘a’ “b”')).toBe(`'a' "b"`)
+    expect(fold('‘a’ “b”')).toBe(`'a' "b"`)
   })
 
   it('folds the dash family onto a hyphen', () => {
-    expect(foldTypography('a–b—c−d')).toBe('a-b-c-d')
+    expect(fold('a–b—c−d')).toBe('a-b-c-d')
   })
 
   it('expands an ellipsis to three periods', () => {
-    expect(foldTypography('wait… now')).toBe('wait... now')
+    expect(fold('wait… now')).toBe('wait... now')
   })
 
   it('folds non-breaking and wide spaces onto U+0020', () => {
-    expect(foldTypography('a\u00A0b\u202Fc\u2003d')).toBe('a b c d')
+    expect(fold('a\u00A0b\u202Fc\u2003d')).toBe('a b c d')
   })
 
   it('leaves guillemets and zero-width characters alone', () => {
     const untouched = '«mot»\u200B\u00AD' // guillemets, zero-width space, soft hyphen
-    expect(foldTypography(untouched)).toBe(untouched)
+    expect(fold(untouched)).toBe(untouched)
   })
 
-  it('hasTypographicVariants agrees with the table', () => {
-    expect(hasTypographicVariants("plain ascii's fine")).toBe(false)
-    expect(hasTypographicVariants('curly’s not')).toBe(true)
-    expect(Object.keys(TYPOGRAPHIC_FOLDINGS).every((k) => hasTypographicVariants(k))).toBe(true)
+  it('changes every character it lists, and nothing in plain ASCII', () => {
+    expect(Object.keys(TYPOGRAPHIC_FOLDINGS).every((k) => foldTypographicChar(k) !== k)).toBe(true)
+    expect(fold("plain ascii's fine")).toBe("plain ascii's fine")
   })
 })
 

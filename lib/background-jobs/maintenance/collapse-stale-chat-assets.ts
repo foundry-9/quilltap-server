@@ -215,9 +215,10 @@ async function skipReason(
   // another, still-active chat): character-level content, out of scope.
   if (await isCharacterReferenced(file.id, repos)) return 'character-reference';
 
-  // The links this delete would actually take. A `mount-blob:` key's delete
-  // drops EVERY link to the blob's file (`deleteMountBlob`), so judge those
-  // links directly rather than through `files.sha256` — which disagrees with
+  // The links this delete could take. A `mount-blob:` key's delete takes the
+  // row's own link (`deleteMountBlob`, #401); every link to the blob's file is
+  // judged here, a superset that errs toward keeping. Judge the links directly
+  // rather than through `files.sha256` — which disagrees with
   // the vault's own hash for a fifth of generated images, and so once let a
   // character's default avatar (stored as a vault LINK id, in `photos/`) be
   // reaped with its chat's leftovers.

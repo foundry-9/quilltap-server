@@ -32,6 +32,7 @@ import { MODEL_CLASSES } from '@/lib/llm/model-classes'
 import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/llm/model-catalog'
 import { sameRouteProfileIds } from '@/lib/llm/tool-reliability'
 import { getProviderMetadata } from '@/lib/plugins/provider-registry'
+import { requiresApiKey } from '@/lib/plugins/provider-validation'
 import { getUserRepositories } from '@/lib/repositories/user-scoped'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { logger } from '@/lib/logger'
@@ -106,6 +107,23 @@ interface EstimatedSettings {
 const ESTIMATED: ModelFactSource = { kind: 'estimated', label: 'estimated from web search and model knowledge' }
 const DEFAULTED: ModelFactSource = { kind: 'default', label: 'default (nothing better was available)' }
 const DERIVED: ModelFactSource = { kind: 'derived', label: 'derived from the context and output limits' }
+
+/** An output limit above this share of the context window leaves no room for a prompt. */
+export const NEAR_WINDOW_OUTPUT_SHARE = 0.9
+/** The share of the window such a limit is lowered to. */
+export const LOWERED_OUTPUT_SHARE = 0.5
+
+/**
+ * The Max Tokens to write for a model's limits. A catalog can give an output
+ * limit that is nearly the whole context window (262,134 of 262,144); sent as
+ * `max_tokens`, that leaves no room for the prompt on a route that counts
+ * input and output against one window. Such a limit is lowered to half the
+ * window; any other limit is returned as it is.
+ */
+export function practicalMaxTokens(maxContext: number, maxTokens: number): number {
+  if (maxTokens <= maxContext * NEAR_WINDOW_OUTPUT_SHARE) return maxTokens
+  return Math.max(1, Math.floor(maxContext * LOWERED_OUTPUT_SHARE))
+}
 
 /**
  * The model class whose limits fit: the smallest tier holding both the
@@ -206,13 +224,12 @@ function validateResult(raw: Record<string, unknown>): EstimatedSettings {
 
 /**
  * Get the decrypted API key for a connection profile.
- * Returns '' for OLLAMA (no key needed).
+ * Returns '' for a profile with no key on a provider that does not require
+ * one (Ollama, a llama-server without `--api-key`).
  */
 async function getApiKey(profile: ConnectionProfile, userId: string): Promise<string> {
-  if (profile.provider === 'OLLAMA') {
-    return ''
-  }
   if (!profile.apiKeyId) {
+    if (!requiresApiKey(profile.provider)) return ''
     throw new Error(`Profile "${profile.name}" has no API key configured`)
   }
   const repos = getUserRepositories(userId)
@@ -230,7 +247,7 @@ async function getApiKey(profile: ConnectionProfile, userId: string): Promise<st
  * 1. The default profile (respects the user's choice).
  * 2. For each other provider, its highest-`modelClass` profile.
  *
- * Profiles without an API key are skipped unless they are OLLAMA.
+ * Profiles without an API key are skipped unless their provider requires none.
  */
 function pickAutoConfigureCandidates(
   allProfiles: ConnectionProfile[],
@@ -242,7 +259,7 @@ function pickAutoConfigureCandidates(
     return mc ? mc.quality : -1
   }
 
-  const eligible = allProfiles.filter(p => p.provider === 'OLLAMA' || !!p.apiKeyId)
+  const eligible = allProfiles.filter(p => !!p.apiKeyId || !requiresApiKey(p.provider))
 
   // Highest-tier profile per provider (excluding the default's provider, which the default already represents).
   const bestByProvider = new Map<string, ConnectionProfile>()
@@ -278,7 +295,7 @@ async function cleanupWithCheapLLM(
   const cheapProvider = await createLLMProvider(cheapSelection.provider, cheapSelection.baseUrl)
 
   let cheapApiKey = ''
-  if (!cheapSelection.isLocal && cheapSelection.connectionProfileId) {
+  if (cheapSelection.connectionProfileId) {
     const repos = getUserRepositories(userId)
     const cheapProfile = await repos.connections.findById(cheapSelection.connectionProfileId)
     if (cheapProfile?.apiKeyId) {
@@ -538,11 +555,11 @@ export async function autoConfigureProfile(
 
     if (specsSearch) {
       specsFormatted = specsSearch.success && specsSearch.results
-        ? formatWebSearchResults(specsSearch.results)
+        ? formatWebSearchResults(specsSearch.results, specsSearch.providerName)
         : 'No search results found for model specifications.'
     }
     settingsFormatted = settingsSearch.success && settingsSearch.results
-      ? formatWebSearchResults(settingsSearch.results)
+      ? formatWebSearchResults(settingsSearch.results, settingsSearch.providerName)
       : 'No search results found for recommended settings.'
   } else {
     logger.info('[Auto-Configure] Web search not configured; using catalog facts and model knowledge only', {
@@ -580,13 +597,29 @@ export async function autoConfigureProfile(
   }
 
   const maxContext = pick('maxContext', facts.maxContext, estimate?.maxContext, 4096)
-  let maxTokens = pick('maxTokens', facts.maxTokens, estimate?.maxTokens, 4096)
-  if (maxTokens > maxContext) maxTokens = maxContext
+  // The class follows the model's stated limits; the profile's Max Tokens is
+  // lowered when the stated limit is nearly the whole window.
+  const statedMaxTokens = Math.min(pick('maxTokens', facts.maxTokens, estimate?.maxTokens, 4096), maxContext)
+  const maxTokens = practicalMaxTokens(maxContext, statedMaxTokens)
+  if (maxTokens !== statedMaxTokens) {
+    const stated = fieldSources.maxTokens
+    fieldSources.maxTokens = {
+      kind: 'derived',
+      label: `half the context window; the stated limit of ${statedMaxTokens.toLocaleString('en-US')} (${stated.label}) leaves no room for a prompt`,
+    }
+    logger.debug('[Auto-Configure] Lowered an output limit that was nearly the whole context window', {
+      provider,
+      modelName,
+      maxContext,
+      statedMaxTokens,
+      maxTokens,
+    })
+  }
   const temperature = pick('temperature', undefined, estimate?.temperature, 0.7)
   const topP = pick('topP', undefined, estimate?.topP, 1)
   const isDangerousCompatible = pick('isDangerousCompatible', undefined, estimate?.isDangerousCompatible, false)
 
-  const modelClass = deriveModelClass(maxContext, maxTokens)
+  const modelClass = deriveModelClass(maxContext, statedMaxTokens)
   fieldSources.modelClass = DERIVED
 
   const supportsTools = facts.supportsTools ?? null

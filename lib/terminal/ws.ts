@@ -32,14 +32,24 @@ function extractSessionId(url: string): string | null {
 /**
  * Handle WebSocket upgrade for terminal stream
  *
- * Validates the PTY session exists, authenticates the upgrade through the
- * shared helper, subscribes to the stream, and wires message/close/error
+ * Authenticates the upgrade through the shared helper, then validates the
+ * PTY session exists, subscribes to the stream, and wires message/close/error
  * handlers.
  */
 export async function handleTerminalUpgrade(
   ws: WebSocket,
   req: IncomingMessage,
 ): Promise<void> {
+  // Authenticate first, through the shared upgrade helper (live session, not
+  // locked, same origin): nothing about the URL or the session is looked at,
+  // or answered, for an upgrade that does not pass.
+  const auth = await authenticateUpgrade(req);
+  if (!auth.ok) {
+    wsLogger.debug('[Terminal WS] Unauthorized upgrade', { reason: auth.reason });
+    ws.close(WS_CLOSE_POLICY_VIOLATION, 'Unauthorized');
+    return;
+  }
+
   const sessionId = extractSessionId(req.url || '');
 
   if (!sessionId) {
@@ -60,16 +70,6 @@ export async function handleTerminalUpgrade(
       // Ignore send error
     }
     ws.close(1000, 'Session not found');
-    return;
-  }
-
-  // Authenticate through the shared upgrade helper — live session, not locked,
-  // same origin. This replaced a "some session-ish cookie exists" fallback that
-  // proved nothing: Quilltap sets no session cookie, so it accepted anything.
-  const auth = await authenticateUpgrade(req);
-  if (!auth.ok) {
-    wsLogger.debug('[Terminal WS] Unauthorized upgrade', { sessionId, reason: auth.reason });
-    ws.close(WS_CLOSE_POLICY_VIOLATION, 'Unauthorized');
     return;
   }
 

@@ -68,14 +68,14 @@ Write example dialogues as lines that start with `{{char}}:` for the character a
 
 ## Create With the AI Wizard
 
-The AI Wizard writes the character's text from a short seed. It uses one of your connection profiles, so it calls a model and may cost money with a paid provider. A full run with every field selected makes several model calls.
+The AI Wizard writes the character's text from a short seed. It uses one of your connection profiles, so it calls a model and may cost money with a paid provider. A full run with every field selected makes several model calls. Most of them do not depend on each other, so the Wizard sends several at the same time (four by default). To change how many, see [Character Generation](character-generation.md).
 
 1. On the New Character form, type a **Name** and, if you like, a few words in **Description**. The Wizard treats anything already in the form as input.
 2. Click **AI Wizard** at the top of the form.
 3. **Select AI Model.** Choose a connection profile and click **Next**.
 4. **Physical Description Source.** Choose where the Wizard should get the character's appearance: use the existing character data, upload a new image, select from the gallery, upload a document (text, Markdown or PDF), or skip it. Reading an image needs a vision-capable profile, and the Wizard asks you to pick one.
 5. **Select Fields.** Optionally type **Background Context** (the world, scenario or backstory) in the box. Then tick the fields to generate: Name, Title, Properties (Pronouns & Aliases), Identity, Description, Manifesto, Personality, Scenarios, Example Dialogues, First Message, System Prompt, Physical Description and Wardrobe. **Select all** and **Clear all** are above the list. A field that already has content is marked "(has content)". Click **Review & Generate**.
-6. **Generate.** Click **Generate Character Content**. The Wizard shows progress field by field. When it finishes, open any field to read it.
+6. **Generate.** Click **Generate Character Content**. The Wizard shows the state of each field: waiting, in progress, finished or failed. If you ticked **Name**, the name is written first, by itself. After that several fields are in progress at once. When it finishes, open any field to read it.
 7. Click **Apply to Character**.
 
 On the New Character form, **Apply to Character** fills in the form. Nothing is saved until you click **Create Character**. The Wizard's extras (scenarios, physical description and wardrobe items) are saved at the same moment. You can edit any text before you create.
@@ -129,6 +129,8 @@ A system prompt written by the Wizard is written in the character's own voice. I
 
 **A field in the Wizard failed.** The model may have run out of room or returned something unusable. Run the Wizard again with only that field ticked, or try a different model.
 
+**Several fields in the Wizard failed with rate-limit or "too many requests" errors.** Your provider is refusing that many requests at once. Lower the number in [Character Generation](character-generation.md), then run the Wizard again with only the failed fields ticked.
+
 **The character behaves differently from what I wrote.** The model reads every field together. Check for fields that contradict each other, and check which system prompt is the default. Start a chat and change one thing at a time.
 
 **The character does not use the model I chose.** A chat can override the character's default connection profile. Check the profile shown in the chat's settings.
@@ -146,6 +148,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Characters Overview](characters.md) — how characters work and where things are
 - [Editing Characters](character-editing.md) — changing a character after creation
 - [AI Character Import](ai-character-import.md) — building a character from source text
+- [Character Generation](character-generation.md) — how many model calls the Wizard makes at the same time
 - [Character System Prompts](character-system-prompts.md) — writing the system prompt
 - [Wardrobe](wardrobe.md) — clothing and outfits
 - [Connection Profiles](connection-profiles.md) — setting up the model that plays a character

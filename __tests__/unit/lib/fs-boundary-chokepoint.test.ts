@@ -47,7 +47,6 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
 
   // ── On-disk document stores (Scriptorium filesystem / Obsidian backends) ─
   'lib/doc-edit/path-resolver.ts',
-  'lib/doc-edit/reindex-file.ts',
   'lib/mount-index/base-path-availability.ts',
   'lib/mount-index/conversion.ts',
   'lib/mount-index/converters/docx-converter.ts',
@@ -57,9 +56,8 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/mount-index/file-ops.ts',
   'lib/mount-index/folder-ops.ts',
   'lib/mount-index/persistent-target.ts',
+  'lib/mount-index/same-disk-file.ts',
   'lib/mount-index/read-file.ts',
-  'lib/mount-index/reindex.ts',
-  'lib/mount-index/scan-runner.ts',
   'lib/mount-index/scanner.ts',
   'lib/mount-index/store-file.ts',
   'lib/mount-index/sync/apply-disk.ts',

@@ -24,7 +24,7 @@ export async function handleMergeConversation(
   { user, repos }: RequestContext,
 ): Promise<NextResponse> {
   const body = await req.json();
-  const { sourceChatId, characterIds, outfitSelections } = mergeConversationSchema.parse(body);
+  const { sourceChatId, characterIds, outfitSelections, disguiseSelections } = mergeConversationSchema.parse(body);
 
   if (sourceChatId === chatId) {
     return badRequest('Cannot merge a conversation into itself');
@@ -47,6 +47,7 @@ export async function handleMergeConversation(
       userId: user.id,
       includeCharacterIds: characterIds,
       outfitSelections,
+      disguiseSelections,
       repos,
     });
 

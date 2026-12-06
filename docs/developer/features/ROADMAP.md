@@ -18,13 +18,18 @@ This document tracks planned features and improvements for Quilltap.
 ### Chat & Conversation (The Salon)
 
 - [ ] Character checkpointing (backups of a character at a certain point in time)
+- [x] Disguises — a "virtual character" kept in a tiered `Disguises/` folder that the operator puts on a seated character for one chat: the room meets another name, identity, description, appearance and portrait, announced by the Host as a departure and an arrival or as a reveal; offered in the Salon and in New Chat, Add Character and Merge From; with an optional outfit, a redrawn avatar and its own post. Begins with one door for a character's outward facts, a refactor that stands alone (design: [disguises.md](disguises.md)) — designed and implemented 2026-12-02
 - [ ] "Visual Novel" options
 - [X] Almost everything needs a way to handle "dangerous" (largely uncensored) content
   - [ ] Further: user-determined danger paths (e.g., this talks about politics, I don't want to talk about politics) in addition to the general "most providers won't handle this" rails
 - [x] Deus Ex Machina — mark a composer line as established fact (`/deus`, ⌘/Ctrl+Shift+Enter) or post a speakerless fact from the Insert Announcement dialog; framed for every model as true and known to all, never named to them; reaches absent seats, summaries and memories (design: [deus-ex-machina.md](complete/deus-ex-machina.md)) — implemented 4.12-dev; complete 2026-11-29
-- [x] Composer `#` document references — type `#` to point a message at a Scriptorium document; the model is told where it is, or handed its text when it cannot use tools (design: [composer-4-11-document-references.md](complete/composer-4-11-document-references.md)) — implemented 4.15-dev; complete 2026-11-29
-- [x] SQLCipher driver to `better-sqlite3-multiple-ciphers` 13 — Node-API prebuilds, no compile anywhere, CLI ABI heal retired, Docker image pruned to one binary; no shell/server gate by decision (design: [complete/better-sqlite3-multiple-ciphers-v13.md](complete/better-sqlite3-multiple-ciphers-v13.md); shell notes: [better-sqlite3-multiple-ciphers-v13-shell-notes.md](complete/better-sqlite3-multiple-ciphers-v13-shell-notes.md))
-- [ ] Diagrams, iteration 2 — server-side render, save a diagram to the gallery or a store, a one-shot repair suggestion for a broken diagram, diagrams beyond the Salon (see the sketch in [complete/diagrams.md](complete/diagrams.md#iteration-2-sketch-not-in-scope))
+- [x] Composer `#` document references — type `#` to point a message at a Scriptorium document; the model is told where it is, or handed its text when it cannot use tools — implemented 4.15-dev; complete 2026-11-29
+- [x] SQLCipher driver to `better-sqlite3-multiple-ciphers` 13 — Node-API prebuilds, no compile anywhere, CLI ABI heal retired, Docker image pruned to one binary; no shell/server gate by decision
+- [ ] Diagrams, iteration 2 (iteration 1 renders diagrams live in the Salon; nothing is saved)
+  - [ ] Render on the server: Graphviz with the same WASM in Node, Mermaid with a headless Chromium/Playwright page (or a Mermaid build that works without a DOM, if one is mature by then)
+  - [ ] "Save diagram" to the gallery or a store through the existing image and file chokepoints (and the LLM image budget if a diagram is ever sent back to a vision model)
+  - [ ] A repair loop: on a parse failure, one cheap-LLM call with the error asks for a corrected source, shown as a suggestion, never silently rewritten into the transcript
+  - [ ] Diagrams in Document Mode, the Scriptorium preview and help topics
 
 ### LLM Integration (The Foundry)
 
@@ -35,11 +40,12 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Content & Worldbuilding (The Commonplace Book)
 
-- [x] The Atlas — named things that are not characters (a vehicle, a house, a place) in four tiers of `Atlas/` Markdown entries: told to the characters who can reach them when named, chipped for the operator on first mention, and handed to the image prompt crafters as a reference (design: [complete/atlas.md](complete/atlas.md))
+- [x] The Atlas — named things that are not characters (a vehicle, a house, a place) in four tiers of `Atlas/` Markdown entries: told to the characters who can reach them when named, chipped for the operator on first mention, and handed to the image prompt crafters as a reference
 - [X] Worldbook/Lore system (gradually being made out of the Atlas)
 
 ### Characters (Aurora)
 
+- [x] Pronoun guidance from the Wardrobe row menu — a **Pronoun guidance** submenu on a wardrobe item's `⋮` menu sets who the item is offered to without opening the editor; on an outfit, a prompt offers to make the same change to its pieces (design: [wardrobe-pronoun-guidance-menu.md](complete/wardrobe-pronoun-guidance-menu.md)) — implemented 4.16-dev, 2026-12-02
 - [X] AI direct character edit
   - [X] Optionally can adjust or delete memories
 - [x] Roleplay character latitude — a fixed section for every roleplay character (invent within what is established, be played as written, carry their own troubles), a kind-aware recall rule, the same latitude for a roleplay Carina answerer, and a never-invent rule for Brahma (design: [roleplay-character-latitude.md](complete/roleplay-character-latitude.md)) — implemented 4.14-dev; live V4test eval done 2026-11-18; complete 2026-11-29
@@ -54,25 +60,25 @@ This document tracks planned features and improvements for Quilltap.
 
 ### Calliope: Themes & UI
 
-- [X] Calliope Live — themes made in the app: the version 2 bundle and engine, the Atelier with live preview, typed controls, assets and manifest, custom CSS, specimens and inspect, and Calliope herself as the Atelier's assistant ([proposal](complete/calliope-live.md); last phase [Spec K](complete/calliope-live-spec-k-convergence.md))
-- [X] Retired `@quilltap/theme-storybook` and `create-quilltap-theme` (Spec K): the Atelier and its specimen gallery replace the Storybook preset; `quilltap themes create` writes the Atelier's blank bundle itself; the qt-* layer is compiled in memory for the styled-by table only. Both packages deprecated on npm, nothing unpublished
-- [X] **The theme author's guide** — [help/making-a-theme.md](../../../help/making-a-theme.md) (2026-11-16), from the outline in [Spec K's appendix](complete/calliope-live-spec-k-convergence.md#appendix--outline-for-the-authors-guide-not-built-here). Written from the Atelier's reference page and the code; not yet walked through against a running instance
-- [ ] Layout variants — themes that change layout, not only appearance (left open by the Calliope Live proposal; no design yet)
+- [X] Calliope Live — themes made in the app: the version 2 bundle and engine, the Atelier with live preview, typed controls, assets and manifest, custom CSS, specimens and inspect, and Calliope herself as the Atelier's assistant
+- [X] Retired `@quilltap/theme-storybook` and `create-quilltap-theme`: the Atelier and its specimen gallery replace the Storybook preset; `quilltap themes create` writes the Atelier's blank bundle itself; the qt-* layer is compiled in memory for the styled-by table only. Both packages deprecated on npm, nothing unpublished
+- [X] **The theme author's guide** — [help/making-a-theme.md](../../../help/making-a-theme.md) (2026-11-16). Written from the Atelier's reference page and the code; not yet walked through against a running instance
+- [ ] Layout variants — themes that change layout, not only appearance (no design yet)
 
 ### Refactor programmes
 
-- [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone (index: [refactor-4-12.md](complete/refactor-4-12.md)) — complete 2026-11-29
-  - [x] one document core for the operator routes and the `doc_*` tools ([spec](complete/refactor-4-12-document-core.md))
-  - [X] one image transport budget on the way to a provider ([spec](complete/refactor-4-12-image-transport-budget.md))
-  - [x] one tier walk: reach, location and order settled once ([spec](complete/refactor-4-12-tier-walk.md))
-  - [x] Salon stream frames as a tagged union ([spec](complete/refactor-4-12-salon-stream-frames.md)) — Phase 3 done 2026-11-29: the agent surfaces speak frames, the legacy bag is gone
-  - [x] the browser family finished, and `FileBrowser` retired ([spec](complete/refactor-4-12-browser-family.md)) — Phases 4–5 done 2026-11-29
-  - [x] one recursive watcher core under both filesystem watchers ([spec](complete/refactor-4-12-native-watcher-core.md))
-- [x] Refactor 4.13 — eleven specs from the whole-tree audit (index: [refactor-4-13.md](complete/refactor-4-13.md)) — complete 2026-11-29 with the mount-index delete path ([spec](complete/refactor-4-13-mount-index-delete-path.md))
+- [x] Refactor 4.12 — seven deep-refactor specs for what the 4.12-dev cycle touched, ranked and with the things examined and left alone — complete 2026-11-29
+  - [x] one document core for the operator routes and the `doc_*` tools
+  - [X] one image transport budget on the way to a provider
+  - [x] one tier walk: reach, location and order settled once
+  - [x] Salon stream frames as a tagged union — Phase 3 done 2026-11-29: the agent surfaces speak frames, the legacy bag is gone
+  - [x] the browser family finished, and `FileBrowser` retired — Phases 4–5 done 2026-11-29
+  - [x] one recursive watcher core under both filesystem watchers
+- [x] Refactor 4.13 — eleven specs from the whole-tree audit — complete 2026-11-29 with the mount-index delete path
 - [x] Background jobs in priority lanes — one table ranks every job type into four lanes (foreground, indexing, conversation, backfill) so titles, scene state and images run before memory work and rebuilds run last; the Tasks Queue card shows each task's lane (design: [complete/jobs-4-15-priority-lanes.md](complete/jobs-4-15-priority-lanes.md)) — implemented 4.15-dev; complete 2026-11-29
-- [x] Refactor — the character repository, the vault and Aurora's writes: one store-backed base; one declarative vault layout table; stable prompt and scenario ids; per-item sub-collection writes; derived strict API schemas; vault health and repair; the startup heal that could blank a vault (#148) ([spec](complete/refactor-character-repository-and-vault.md); projects and groups stay on their own engine — Phase 7's gate failed)
-- [x] Refactor — the Green Room, casting and the opening: `POST /api/v1/chats` returns after casting; dressing, packing, announcing and the greeting run as one stoppable, resumable opening narrated inside the Salon over the chat's own stream; the greeting is a real turn (the Salon's prompt, recall, fallback and finalizer, streamed live); one `seatArrival` for chat start, joins and merges, every arrival announced and drawn; server-side casting defaults and a query-backed, single-mount New Chat dialog ([spec](complete/refactor-green-room-and-opening.md)) — implemented and verified live 2026-11-09
-- [x] The Foundry, rebuilt — a logical settings page with search: ten plain-named groups in a left rail replace the eight persona tabs; every card wears its persona's badge and the Foundry hub becomes a persona lens over the same page; one registry (`lib/settings/registry.ts`) is the only list of cards and the resolver for every settings URL, with a test that holds the help docs' links to it; a search field narrows groups and cards in place; a required attention strip picks the default group; Connections is organised by provider (one card per provider with its key and every profile that uses it, a By kind toggle keeping today's four cards); Brahma becomes a Foundry subsystem; old `?tab=&section=` links resolve forever ([spec](complete/settings-redesign.md))
+- [x] Refactor — the character repository, the vault and Aurora's writes: one store-backed base; one declarative vault layout table; stable prompt and scenario ids; per-item sub-collection writes; derived strict API schemas; vault health and repair; the startup heal that could blank a vault (#148) (projects and groups stay on their own engine — Phase 7's gate failed)
+- [x] Refactor — the Green Room, casting and the opening: `POST /api/v1/chats` returns after casting; dressing, packing, announcing and the greeting run as one stoppable, resumable opening narrated inside the Salon over the chat's own stream; the greeting is a real turn (the Salon's prompt, recall, fallback and finalizer, streamed live); one `seatArrival` for chat start, joins and merges, every arrival announced and drawn; server-side casting defaults and a query-backed, single-mount New Chat dialog — implemented and verified live 2026-11-09
+- [x] The Foundry, rebuilt — a logical settings page with search: ten plain-named groups in a left rail replace the eight persona tabs; every card wears its persona's badge and the Foundry hub becomes a persona lens over the same page; one registry (`lib/settings/registry.ts`) is the only list of cards and the resolver for every settings URL, with a test that holds the help docs' links to it; a search field narrows groups and cards in place; a required attention strip picks the default group; Connections is organised by provider (one card per provider with its key and every profile that uses it, a By kind toggle keeping today's four cards); Brahma becomes a Foundry subsystem; old `?tab=&section=` links resolve forever
 
 ### Virgil: Setup & Onboarding
 
@@ -80,6 +86,20 @@ This document tracks planned features and improvements for Quilltap.
   - [ ] Works well enough with simple, low-cost or local LLMs (e.g., Mistral or Qwen)
 - [ ] Application web page and useful help and videos hosted there
 
+## Completed specs
+
+Finished specs move to [complete/](complete/). The specs closed before 4.14.0 were removed in 4.16-dev; every one of them is in the `4.15.0` tag. Code comments and older changelogs still cite some of them by path (`docs/developer/features/complete/<name>.md`). To read one:
+
+```bash
+git show 4.15.0:docs/developer/features/complete/<name>.md
+```
+
+To list them all:
+
+```bash
+git ls-tree --name-only 4.15.0 docs/developer/features/complete/
+```
+
 ## Completed in v2.10.0 and earlier
 
-See [CHANGELOG_V2.md](../../CHANGELOG_V2.md) for details on v2.10.0 and earlier releases.
+See [CHANGELOG_V2.md](../../changes/CHANGELOG_V2.md) for details on v2.10.0 and earlier releases.

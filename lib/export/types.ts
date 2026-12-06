@@ -114,8 +114,12 @@ export interface QuilltapExportCounts {
   wardrobeHistory?: number;
   /** Avatar-timeline rows (`chat_avatar_timeline`) for exported chats. */
   avatarTimeline?: number;
+  /** Disguise-ledger rows (`chat_disguise_timeline`) for exported chats. */
+  disguiseTimeline?: number;
   /** Wear-ledger rows (`wardrobe_wear_stats`) for exported wardrobe items. */
   wardrobeWear?: number;
+  /** Held-mail rows (`held_mail`) for the disguises the export carries. */
+  heldMail?: number;
   files?: number;
   folders?: number;
   promptTemplates?: number;
@@ -246,6 +250,11 @@ export interface CharactersExportData {
    * bundles written before the ledger existed carry none.
    */
   wardrobeWear?: import('@/lib/schemas/wardrobe-wear.types').WardrobeWearStatsRow[];
+  /**
+   * Held mail (`held_mail`) addressed to the disguises riding in the exported
+   * characters' vaults. Optional — older bundles carry none.
+   */
+  heldMail?: import('@/lib/schemas/held-mail.types').HeldMailRow[];
 }
 
 /**
@@ -284,6 +293,12 @@ export interface ChatsExportData {
    * none, and those chats take a baseline on the first avatar change.
    */
   avatarTimeline?: import('@/lib/schemas/chat-avatar-timeline.types').ChatAvatarTimelineRow[];
+  /**
+   * Disguise-ledger rows (`chat_disguise_timeline`) for any exported chat:
+   * every disguise each seat put on, took off, refreshed or let others in on.
+   * Optional — older bundles carry none, and those chats have no disguises.
+   */
+  disguiseTimeline?: import('@/lib/schemas/chat-disguise-timeline.types').ChatDisguiseTimelineRow[];
 }
 
 /**
@@ -467,6 +482,11 @@ export interface DocumentStoresExportData {
    * existed carry none.
    */
   wardrobeWear?: import('@/lib/schemas/wardrobe-wear.types').WardrobeWearStatsRow[];
+  /**
+   * Held mail (`held_mail`) addressed to the disguises riding in these
+   * stores' `Disguises/` folders. Optional — older bundles carry none.
+   */
+  heldMail?: import('@/lib/schemas/held-mail.types').HeldMailRow[];
 }
 
 // ============================================================================
@@ -497,10 +517,11 @@ export interface ExportedFolder {
  * mount-index database — and transferring it verbatim would produce a row
  * whose bytes live nowhere. It travels as `_sourceStorageKey` provenance
  * only, and the importer discards it in favour of the key its own upload
- * bridge returns.
+ * bridge returns. `mountLinkId` (the store link the row owns) is dropped for
+ * the same reason; the importer records the link its own write created.
  */
 export interface ExportedFile
-  extends Omit<import('@/lib/schemas/file.types').FileEntry, 'userId' | 'storageKey'> {
+  extends Omit<import('@/lib/schemas/file.types').FileEntry, 'userId' | 'storageKey' | 'mountLinkId'> {
   /** Where the bytes lived on the exporting instance. Provenance only. */
   _sourceStorageKey?: string | null;
   /** Set when the bytes could not be read at export time; metadata still travels. */
@@ -824,6 +845,33 @@ export interface QtapAvatarTimelineRecord {
   data: import('@/lib/schemas/chat-avatar-timeline.types').ChatAvatarTimelineRow;
 }
 
+/**
+ * One disguise-ledger row streamed alongside its parent chat. Ids are
+ * source-instance ids; the importer mints a fresh `id`, remaps `chatId` and
+ * `characterId`, checks `participantId` and every seat in `knownTo` against
+ * the seats the chat landed with (`"everyone"` is kept as it is), follows
+ * `hostMessageId` to the imported message (or clears it), and copies
+ * `entryIndex`, `effectiveAt`, the snapshot and the rest as they are.
+ */
+export interface QtapDisguiseTimelineRecord {
+  kind: 'disguise_timeline';
+  chatId: string;
+  data: import('@/lib/schemas/chat-disguise-timeline.types').ChatDisguiseTimelineRow;
+}
+
+/**
+ * One held letter (`held_mail`): mail addressed to a disguise nobody is
+ * wearing. Emitted after every entity record, for the disguises whose files
+ * the export carried (in a character vault or an exported store), the way
+ * the wear ledger follows its wardrobe items. `disguiseId` travels verbatim
+ * (a disguise's id lives in its file); `fromPostalId` is a character id or a
+ * disguise id, remapped when it names an imported character.
+ */
+export interface QtapHeldMailRecord {
+  kind: 'held_mail';
+  data: import('@/lib/schemas/held-mail.types').HeldMailRow;
+}
+
 export interface QtapDocMountPointRecord {
   kind: 'doc_mount_point';
   data: ExportedDocumentStore;
@@ -961,6 +1009,8 @@ export type QtapRecord =
   | QtapChatInformRecord
   | QtapWardrobeHistoryRecord
   | QtapAvatarTimelineRecord
+  | QtapDisguiseTimelineRecord
+  | QtapHeldMailRecord
   | QtapConversationAnnotationRecord
   | QtapChatDocumentRecord
   | QtapMemoryRecord

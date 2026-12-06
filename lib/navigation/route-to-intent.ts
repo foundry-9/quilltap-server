@@ -99,6 +99,8 @@ export function parseHrefToIntent(href: string): TabIntent | null {
       return { kind: 'scriptorium' }
     case '/files':
       return { kind: 'files' }
+    case '/search-replace':
+      return { kind: 'search-replace' }
     case '/photos':
       return { kind: 'photos' }
     case '/scenarios':
@@ -225,6 +227,8 @@ export function hrefForTabIntent(kind: TabKind, payload?: unknown): string {
       return '/settings/wizard'
     case 'files':
       return '/files'
+    case 'search-replace':
+      return '/search-replace'
     case 'photos':
       return '/photos'
     case 'scenarios':

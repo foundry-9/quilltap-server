@@ -10,9 +10,11 @@
  *   - opened with `{ readonly: true }`
  *   - skips journal-mode and WAL pragmas (read-only sessions don't write the
  *     journal anyway, and changing the journal mode requires a write lock)
- *   - does not start the instance-lock heartbeat or shutdown handlers
- *     (`acquireInstanceLock` / `setupSQLiteShutdownHandlers` are guarded by
- *     `QUILLTAP_JOB_CHILD === '1'` and become no-ops in this process)
+ *   - does not start the instance-lock heartbeat or the process's stop
+ *     handlers (`acquireInstanceLock` / `installProcessLifecycleHandlers` are
+ *     guarded by `QUILLTAP_JOB_CHILD === '1'` and become no-ops in this
+ *     process), and `SQLiteBackend.connect()` runs none of the parent's upkeep
+ *     here (integrity checks, checkpoints, backups)
  *   - takes the SQLCipher key from `ENCRYPTION_MASTER_PEPPER`, which the
  *     parent writes into env before forking
  */
@@ -20,8 +22,8 @@
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { SQLiteConfig } from '../../config';
 import { logger } from '@/lib/logger';
-import { applySqlcipherKey } from './sqlcipher-key';
-import { registerTextCodecFunction } from './text-codec-function';
+import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
+import { applyMainForeignKeySetting } from './client';
 
 let readonlyDatabase: DatabaseType | null = null;
 
@@ -43,18 +45,27 @@ export function getReadonlyChildSQLiteClient(config: SQLiteConfig): DatabaseType
 
   const db = new Database(config.path, { readonly: true });
 
-  // The pepper is guaranteed present by the guard above.
-  applySqlcipherKey(db);
-  registerTextCodecFunction(db);
+  try {
+    // The same key, SQL functions and verify probe as the parent's connection
+    // (the pepper is guaranteed present by the guard above).
+    prepareConnection(db, MAIN_DATABASE_CONNECTION);
 
-  if (config.foreignKeys) {
-    db.pragma('foreign_keys = ON');
+    // The same foreign-key rule as the parent's connection, `OFF` included.
+    applyMainForeignKeySetting(db, config);
+    db.pragma(`busy_timeout = ${config.busyTimeout}`);
+    db.pragma(`cache_size = ${config.cacheSize}`);
+    db.pragma('mmap_size = 268435456');
+    db.pragma('temp_store = MEMORY');
+  } catch (error) {
+    log.error('Could not prepare the readonly SQLCipher connection; closing it', {
+      path: config.path,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    db.close();
+    throw error;
   }
-  db.pragma(`busy_timeout = ${config.busyTimeout}`);
-  db.pragma(`cache_size = ${config.cacheSize}`);
-  db.pragma('mmap_size = 268435456');
-  db.pragma('temp_store = MEMORY');
 
+  log.debug('Readonly SQLCipher connection prepared in job-runner child', { path: config.path });
   readonlyDatabase = db;
   return readonlyDatabase;
 }

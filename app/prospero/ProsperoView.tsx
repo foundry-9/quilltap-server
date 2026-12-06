@@ -75,10 +75,14 @@ export function ProsperoView({ initialProjectId }: ProsperoViewProps = {}) {
     )
   }
 
-  // Workspace tab, drilled into a project: render its detail in place.
+  // Workspace tab, drilled into a project: render its detail in place. Keyed
+  // by the id so a deep link that swaps the project remounts the detail; a
+  // reused instance would keep the previous project's draft and dialog state
+  // (and Save would write that draft to the new project).
   if (inTab && selectedProjectId) {
     return (
       <ProjectDetailView
+        key={selectedProjectId}
         projectId={selectedProjectId}
         onBack={() => setSelectedProjectId(null)}
       />

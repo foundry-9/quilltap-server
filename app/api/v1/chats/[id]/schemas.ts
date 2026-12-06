@@ -4,6 +4,7 @@
  * Validation schemas for chat route requests
  */
 
+import { DisguiseSelectionSchema } from '@/lib/schemas/disguise.types';
 import { ScenarioRefSchema } from '@/lib/schemas/chat.types';
 import { z } from 'zod';
 import { OutfitSelectionSchema } from '@/lib/schemas/wardrobe.types';
@@ -33,6 +34,7 @@ export const updateChatSchema = z.object({
   showThinking: z.boolean().nullish(), // Per-chat thinking visibility (tri-state). DISPLAY ONLY.
   timelineMode: z.enum(['realtime', 'narrative']).nullish(), // Which clock the chat's story keeps (episodic memory). null = realtime default.
   answerConfirmationOverride: z.enum(['ON', 'OFF']).nullish(), // Per-chat answer-confirmation override (tri-state; null = inherit project/global)
+  webSearchProviderName: z.string().trim().min(1).max(100).nullish(), // Per-chat search_web provider (a search plugin's providerName; null = inherit project/global/automatic)
   // Layout state for the salon split panes
   documentMode: z.enum(['normal', 'split', 'focus']).optional(),
   dividerPosition: z.number().min(20).max(80).optional(),
@@ -115,6 +117,12 @@ export const addParticipantSchema = z.object({
    */
   outfitSelection: OutfitSelectionSchema.optional(),
   /**
+   * How the added character arrives disguised. When omitted, the seat arrives
+   * in the one default mode (`defaultDisguiseMode`): as it left, for a
+   * returning seat; otherwise as itself.
+   */
+  disguiseSelection: DisguiseSelectionSchema.optional(),
+  /**
    * Narrate the arrival: the seat is created at once and the response is an
    * SSE stream of the Green Room's `greenRoom` frames while the character is
    * dressed, packed and announced, ending with `done`. Without it the action
@@ -145,6 +153,8 @@ export const mergeConversationSchema = z.object({
    */
   characterIds: z.array(z.uuid()).optional(),
   outfitSelections: z.array(OutfitSelectionSchema).optional(),
+  /** Per-character disguises; default `previous_chat` when the source chat has them in one. */
+  disguiseSelections: z.array(DisguiseSelectionSchema).optional(),
 });
 
 /**
@@ -340,7 +350,12 @@ export const cancelInformSchema = z.object({
  */
 export const sendMailActionSchema = z.object({
   fromCharacterId: z.uuid(),
-  toCharacterId: z.uuid(),
+  /** A character; or, with `toDisguiseId`, omitted. */
+  toCharacterId: z.uuid().optional(),
+  /** A disguise worn in this chat (Compose Mail offers them as recipients). */
+  toDisguiseId: z.uuid().optional(),
   bodyMarkdown: z.string().min(1),
   inReplyToPath: z.string().min(1).nullable().optional(),
+}).refine((b) => !!b.toCharacterId !== !!b.toDisguiseId, {
+  message: 'A letter wants exactly one recipient: a character or a disguise',
 });

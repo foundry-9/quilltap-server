@@ -4,8 +4,9 @@
  * Uses the cheap LLM or a dedicated moderation provider to classify content
  * for dangerous/sensitive material. If a moderation provider plugin is available
  * (e.g., OpenAI moderation endpoint) and an API key can be auto-detected from
- * existing connection profiles, it is used automatically. Otherwise, falls back
- * to the cheap LLM classification approach.
+ * existing connection profiles, it is used automatically: the first registered
+ * provider that has a key, free endpoints before billed ones. Otherwise, falls
+ * back to the cheap LLM classification approach.
  *
  * Fail-safe: Any error returns { isDangerous: false } - never blocks the user.
  */
@@ -24,7 +25,7 @@ import { stripCodeFences } from '@/lib/llm/llm-json'
 import type { ResolvedConciergePolicy } from './resolver.service'
 import { createHash } from 'node:crypto'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
-import type { ModerationResult } from '@/lib/plugins/interfaces/moderation-provider-plugin'
+import type { ModerationProviderPlugin, ModerationResult } from '@/lib/plugins/interfaces/moderation-provider-plugin'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 
 const logger = createServiceLogger('DangerousContentGatekeeper')
@@ -160,8 +161,8 @@ async function autoDetectModerationApiKey(
     const repos = getRepositories()
     const profiles = await repos.connections.findByUserId(userId)
 
-    // Find first profile matching the moderation provider name
-    const matchingProfile = profiles.find(p => p.provider === providerName)
+    // Find first profile for the moderation provider that carries a key
+    const matchingProfile = profiles.find(p => p.provider === providerName && p.apiKeyId)
     if (!matchingProfile?.apiKeyId) {
       return null
     }
@@ -179,6 +180,56 @@ async function autoDetectModerationApiKey(
     })
     return null
   }
+}
+
+/**
+ * Choose the moderation provider for a classification: the first registered
+ * provider a connection profile has a key for, free endpoints first. A plugin
+ * says its endpoint is free with `config.isFree` (OpenAI's does); one that
+ * does not say is taken as billed, so a billed endpoint (NanoGPT's) is used
+ * only when no free one has a key.
+ *
+ * @returns The provider and its key, or null when none is registered or keyed
+ */
+async function selectModerationProvider(
+  userId: string,
+  chatId?: string
+): Promise<{ provider: ModerationProviderPlugin; apiKey: string } | null> {
+  const registered = moderationProviderRegistry.getAllProviders()
+  if (registered.length === 0) {
+    logger.warn(
+      '[Gatekeeper] No moderation provider registered; falling back to LLM classification',
+      {
+        chatId,
+        registryInitialized: moderationProviderRegistry.isInitialized(),
+      }
+    )
+    return null
+  }
+
+  const isFree = (p: ModerationProviderPlugin) => p.config?.isFree === true
+  const ordered = [...registered.filter(isFree), ...registered.filter(p => !isFree(p))]
+
+  for (const provider of ordered) {
+    const apiKey = await autoDetectModerationApiKey(provider.metadata.providerName, userId)
+    if (apiKey) {
+      logger.debug('[Gatekeeper] Moderation provider selected', {
+        chatId,
+        providerName: provider.metadata.providerName,
+        candidates: ordered.map(p => p.metadata.providerName),
+      })
+      return { provider, apiKey }
+    }
+  }
+
+  logger.warn(
+    '[Gatekeeper] No API key for any moderation provider; falling back to LLM classification',
+    {
+      chatId,
+      providerNames: ordered.map(p => p.metadata.providerName),
+    }
+  )
+  return null
 }
 
 /**
@@ -242,32 +293,9 @@ async function classifyWithModerationProvider(
   conciergePolicy: ResolvedConciergePolicy,
   chatId?: string
 ): Promise<DangerClassificationResult | null> {
-  // Check if a moderation provider is registered
-  const provider = moderationProviderRegistry.getDefaultProvider()
-  if (!provider) {
-    logger.warn(
-      '[Gatekeeper] No moderation provider registered; falling back to LLM classification',
-      {
-        chatId,
-        registryInitialized: moderationProviderRegistry.isInitialized(),
-        providerCount: moderationProviderRegistry.getAllProviders().length,
-      }
-    )
-    return null
-  }
-
-  // Auto-detect an API key from connection profiles
-  const apiKey = await autoDetectModerationApiKey(provider.metadata.providerName, userId)
-  if (!apiKey) {
-    logger.warn(
-      '[Gatekeeper] No API key for moderation provider; falling back to LLM classification',
-      {
-        chatId,
-        providerName: provider.metadata.providerName,
-      }
-    )
-    return null
-  }
+  const selected = await selectModerationProvider(userId, chatId)
+  if (!selected) return null
+  const { provider, apiKey } = selected
 
   // Call the moderation provider
   const moderationStartedAt = Date.now()
@@ -365,7 +393,7 @@ async function runClassification(
       return cached
     }
 
-    // Try moderation provider first (free, purpose-built, no token cost)
+    // Try a moderation provider first (purpose-built, and free when OpenAI's)
     const moderationResult = await classifyWithModerationProvider(
       content, userId, conciergePolicy, chatId
     )

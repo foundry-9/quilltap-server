@@ -4,7 +4,7 @@
  * GET    /api/v1/mount-points/[id]/files/<path>  — Read file content
  *          ?action=links        — every place the file's content appears
  *          ?action=render-html  — a .docx as HTML, for the read-only viewer
- * PUT    /api/v1/mount-points/[id]/files/<path>  — Write/overwrite file content
+ * PUT    /api/v1/mount-points/[id]/files/<path>  — Write file content (an existing file needs `force`)
  * DELETE /api/v1/mount-points/[id]/files/<path>  — Delete the file
  * PATCH  /api/v1/mount-points/[id]/files/<path>  — Rename and/or set description
  *
@@ -36,22 +36,16 @@ import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { readMountFile, readMountFileBytes } from '@/lib/mount-index/read-file';
 import { moveFile, deleteFile } from '@/lib/mount-index/file-ops';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { joinMountPath, MAX_FILE_DESCRIPTION_LENGTH } from '@/lib/api/mount-file-route';
 import { renderDocxToHtml } from '@/lib/mount-index/converters/docx-html';
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types';
 
 type Params = { id: string; path: string[] };
 
-function joinPath(parts: string[]): string {
-  try {
-    return parts.map(p => decodeURIComponent(p)).join('/');
-  } catch {
-    // Malformed percent-encoding (e.g. a stray "%") — surface as a 400 rather
-    // than letting decodeURIComponent's URIError become a generic 500.
-    throw new FileOpError('Malformed percent-encoding in path', 'INVALID_PATH');
-  }
-}
+const joinPath = joinMountPath;
 
 // ============================================================================
 // GET — read file content
@@ -181,7 +175,7 @@ export const GET = createContextParamsHandler<Params>(
 );
 
 // ============================================================================
-// PUT — write/overwrite file content (JSON or multipart)
+// PUT — write file content (JSON or multipart); `force` replaces an existing file
 // ============================================================================
 
 const writeBodySchema = z.object({
@@ -191,8 +185,9 @@ const writeBodySchema = z.object({
   force: z.boolean().optional(),
 });
 
+// No actions on PUT: an unknown `?action=` is a 400 and writes nothing.
 export const PUT = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user }: RequestContext, { id, path }) => {
+  async (req: NextRequest, { user }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -242,7 +237,9 @@ export const PUT = createContextParamsHandler<Params>(
         originalFileName,
         expectedMtime,
         force,
-        collisionStrategy: 'overwrite',
+        // An occupied destination (the stored path, which a transcoded bitmap
+        // changes to .webp) is refused with DEST_EXISTS unless `force` is set.
+        collisionStrategy: force ? 'overwrite' : 'error-if-exists',
       });
 
       logger.info('[Mount Points v1] Wrote file (item route)', {
@@ -266,7 +263,7 @@ export const PUT = createContextParamsHandler<Params>(
     } catch (error) {
       return fileOpFailure(error, 'write file', { mountPointId: id, relativePath });
     }
-  }
+  })
 );
 
 // ============================================================================
@@ -303,15 +300,16 @@ export const DELETE = createContextParamsHandler<Params>(
 
 const patchBodySchema = z
   .object({
-    description: z.string().max(10_000).optional(),
+    description: z.string().max(MAX_FILE_DESCRIPTION_LENGTH).optional(),
     rename: z.string().min(1).optional(),
   })
   .refine(v => v.description !== undefined || v.rename !== undefined, {
     message: 'PATCH requires "description" or "rename"',
   });
 
+// No actions on PATCH: an unknown `?action=` is a 400 and changes nothing.
 export const PATCH = createContextParamsHandler<Params>(
-  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => {
+  async (req: NextRequest, { user, repos }: RequestContext, { id, path }) => dispatchAction(req, {}, async () => {
     // Raw (still-encoded) join for error-logging context until we can safely
     // decode; joinPath() may throw FileOpError on malformed encoding.
     let relativePath = path.join('/');
@@ -324,6 +322,19 @@ export const PATCH = createContextParamsHandler<Params>(
       }
 
       let currentPath = relativePath;
+
+      // A caption is kept only on a blob. Refuse before anything changes, so a
+      // request that answers 400 has not renamed the file on the way. A caption
+      // is a write to the store, too: refused (409) while the store is being
+      // converted or is disabled, as the rename below is by `moveFile`.
+      if (parsed.data.description !== undefined) {
+        await guardStoreWriteById(id, 'write', { door: 'files.PATCH', relativePath });
+        const before = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
+        if (!before) {
+          logger.debug('[Mount Points v1] Refused a caption on a path that holds no blob', { mountPointId: id, relativePath });
+          return badRequest('Descriptions are only supported for binary (blob) files');
+        }
+      }
 
       // Rename first (so a description update lands on the new path).
       if (parsed.data.rename) {
@@ -345,7 +356,8 @@ export const PATCH = createContextParamsHandler<Params>(
       if (parsed.data.description !== undefined) {
         const meta = await repos.docMountBlobs.findByMountPointAndPath(id, currentPath);
         if (!meta) {
-          return badRequest('Descriptions are only supported for binary (blob) files');
+          // Checked above; a blob renamed in its own store stays a blob.
+          throw new FileOpError(`The renamed file no longer holds a blob: ${currentPath}`, 'SOURCE_NOT_FOUND');
         }
         await repos.docMountBlobs.updateDescription(meta.id, parsed.data.description, meta.linkId);
       }
@@ -361,5 +373,5 @@ export const PATCH = createContextParamsHandler<Params>(
     } catch (error) {
       return fileOpFailure(error, 'update file', { mountPointId: id, relativePath });
     }
-  }
+  })
 );

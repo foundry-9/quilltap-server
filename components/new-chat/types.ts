@@ -26,6 +26,7 @@ import type {
   GroupScenarioOption,
 } from '@/components/scenario/types'
 import type { OutfitSelection } from '@/components/wardrobe'
+import type { DisguiseSelection } from '@/lib/schemas/disguise.types'
 
 export interface SystemPrompt {
   id: string
@@ -179,6 +180,8 @@ export interface NewChatOverrides {
   imageProfileId?: string | null
   avatarGenerationEnabled?: boolean
   outfitSelections?: OutfitSelection[]
+  /** "Arrives as" choices; seats not named arrive as the server's rule says. */
+  disguiseSelections?: DisguiseSelection[]
   autonomous?: Partial<Omit<NewChatAutonomousState, 'enabled'>>
 }
 

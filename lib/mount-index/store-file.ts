@@ -13,9 +13,11 @@
  *   - mtime-based optimistic concurrency (text path),
  *   - the `emitDocumentWritten` store event.
  *
- * It is deliberately distinct from `file-ops.copyFile`/`moveFile`, which are
- * *byte-preserving* (they must not transcode, so their sha verification holds).
- * Fresh writes ingest; copy/move relocate. See `docs/developer/API.md`.
+ * `file-ops` (the store browser's copy, move and write) hands its bytes here
+ * too whenever the destination is database-backed, so a file that arrives by a
+ * move is stored exactly as the same file uploaded would be. The one writer
+ * that does not come through is the document-store sync, a mirror, which
+ * keeps bytes exactly (`sync/apply-store.ts`). See `docs/developer/API.md`.
  *
  * Runs in the parent (DB-writer) process only: the REST routes are parent-side,
  * and the bridges bounce to the host before calling in here when invoked from a
@@ -32,8 +34,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
-import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath } from './path-utils';
-import { destExists, deleteAtDest, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
+import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, isValidUtf8 } from './path-utils';
+import { destExists, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
 import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
 import { convertBufferToPlainText } from './converters';
@@ -43,6 +45,7 @@ import { writeDatabaseDocument, databaseDocumentExists } from './database-store'
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
+import { guardStoreWrite } from './store-write-guard';
 
 const logger = createServiceLogger('MountIndex:StoreFile');
 
@@ -121,6 +124,14 @@ export interface StoreFileInput {
   treatNativeTextAsDocument?: boolean;
   collisionStrategy?: CollisionStrategy;
   assetStorage?: AssetStorageMode;
+  /**
+   * Write even though the store is disabled (a conversion in flight still
+   * refuses). For Quilltap's own record-keeping only: generated images,
+   * avatars, restored and imported uploads. Set by the bridge in code, never
+   * from a request body or a tool's input; an operator's upload or a
+   * character's `doc_write_blob` leaves it off and is refused (#424).
+   */
+  allowDisabledStore?: boolean;
 }
 
 export interface StoreFileResult {
@@ -262,6 +273,13 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   }
 
   const rel = normaliseRelativePath(input.relativePath);
+  // Before anything is read, transcoded or deleted: a store that is being
+  // converted, or is disabled, takes no bytes (#424).
+  guardStoreWrite(mp, 'write', {
+    door: 'storeMountFile',
+    relativePath: rel,
+    allowDisabled: input.allowDisabledStore === true,
+  });
   const strategy: CollisionStrategy = input.collisionStrategy ?? 'error-if-exists';
   const assetStorage: AssetStorageMode = input.assetStorage ?? 'auto';
   const transcodeImages = input.transcodeImages ?? true;
@@ -290,13 +308,17 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
     }
+    let replace = false;
     if (strategy === 'error-if-exists' && (await destExists(mp, rel))) {
       if (!input.force) {
         throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
       }
-      await deleteAtDest(mp, rel);
+      // Forced: replaced where it stands (a checked rename over it), never
+      // deleted first, so a failed write leaves it and its index entry whole.
+      replace = true;
+      logger.debug('storeMountFile: forced overwrite of a file on disk', { mountPointId: mp.id, relativePath: rel });
     }
-    const fsResult = await writeFsFileBytes(mp, rel, input.data);
+    const fsResult = await writeFsFileBytes(mp, rel, input.data, { replace });
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     return {
       mountPointId: mp.id,
@@ -318,33 +340,42 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // ---------------------------------------------------------------------------
   // Database storage — native-text documents.
   // ---------------------------------------------------------------------------
+  // A text file that is not valid UTF-8 (Latin-1, a stray byte) cannot be a
+  // document: decoding it replaces what it cannot read, and the store would
+  // hold different bytes from the ones it was given. It is kept whole as a
+  // blob below.
   const nativeText = detectNativeText(rel);
-  if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database') {
+  const decodesCleanly = nativeText ? isValidUtf8(input.data) : false;
+  if (nativeText && !decodesCleanly) {
+    logger.debug('storeMountFile: text file is not valid UTF-8; storing its bytes as a blob', {
+      mountPointId: mp.id,
+      relativePath: rel,
+      bytes: input.data.length,
+    });
+  }
+  if (treatNativeTextAsDocument && nativeText && decodesCleanly && mp.mountType === 'database') {
     if (strategy === 'error-if-exists' && (await databaseDocumentExists(mp.id, rel)) && !input.force) {
       throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
     }
     const text = input.data.toString('utf-8');
     // writeDatabaseDocument upserts + enforces the expectedMtime check (throws
-    // DatabaseStoreError 'CONFLICT' → 409 via fileOpStatus) and emits the event.
+    // DatabaseStoreError 'CONFLICT' → 409 via fileOpStatus), chunks what it
+    // wrote and emits the event.
     const { mtime } = await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime);
 
-    if (enqueueEmbedding) {
-      // Fire-and-forget chunk + embedding enqueue (matches the doc-edit handler).
-      reindexSingleFile(mp.id, rel, '')
-        .then(() => Promise.all([
-          enqueueEmbeddingJobsForMountPoint(mp.id),
-          repos.docMountPoints.refreshStats(mp.id),
-        ]))
-        .catch(err => {
-          logger.warn('storeMountFile: background reindex failed for native-text write', {
-            mountPointId: mp.id,
-            relativePath: rel,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        });
-    } else {
-      repos.docMountPoints.refreshStats(mp.id).catch(() => { /* best-effort */ });
-    }
+    // The document is already chunked (`writeDatabaseDocument` does it inline
+    // in this process); a second pass here deleted and rebuilt the same
+    // chunks, discarding their ids. What is left is to queue them.
+    const followUp = enqueueEmbedding
+      ? Promise.all([enqueueEmbeddingJobsForMountPoint(mp.id), repos.docMountPoints.refreshStats(mp.id)])
+      : repos.docMountPoints.refreshStats(mp.id);
+    Promise.resolve(followUp).catch(err => {
+      logger.warn('storeMountFile: follow-up failed after a native-text write', {
+        mountPointId: mp.id,
+        relativePath: rel,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
 
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     const sizeBytes = Buffer.byteLength(text, 'utf-8');
@@ -385,7 +416,13 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     if (!input.force) {
       throw new FileOpError(`Destination already exists: ${finalPath}. Use force to overwrite.`, 'DEST_EXISTS');
     }
-    await deleteAtDest(mp, finalPath);
+    // Forced: `linkBlobContent` below re-points the link already at the path,
+    // as 'overwrite' does. Deleting it first lost the file when the write then
+    // failed, and a new link lost the old one's chunks, caption and policy.
+    logger.debug('storeMountFile: forced overwrite of a database blob in place', {
+      mountPointId: mp.id,
+      relativePath: finalPath,
+    });
   }
 
   // The link is what makes a reserved path visible to the next resolver; the
@@ -396,13 +433,11 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     const folderDir = path.posix.dirname(finalPath);
     const folderId = folderDir !== '.' && folderDir !== '' ? await ensureFolderPath(mp.id, folderDir) : null;
 
-    // 'overwrite' (and force) re-point an existing link at new content — drop its
-    // stale chunks first so a re-extraction starts clean.
-    const existingLink = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, finalPath);
-    if (existingLink) {
-      await repos.docMountChunks.deleteByLinkId(existingLink.id);
-    }
-
+    // 'overwrite' re-points an existing link at the new content. Its stale
+    // chunks need no delete here: `linkBlobContent` retires the text and
+    // chunks derived from the old bytes in its own transaction, and keeps
+    // what was never derived from them (bug 155); the re-chunk below then
+    // runs behind the indexing lock (`reindexSingleFile`).
     linked = await repos.docMountFileLinks.linkBlobContent({
       mountPointId: mp.id,
       relativePath: finalPath,
@@ -413,7 +448,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       originalMimeType,
       storedMimeType: transcoded.storedMimeType,
       sha256: transcoded.sha256,
-      description: input.description ?? '',
+      // Passed through as given: omitted is "no opinion", and an overwrite
+      // then keeps the caption the link already has (bug 155).
+      description: input.description,
       data: transcoded.data,
     });
   } finally {

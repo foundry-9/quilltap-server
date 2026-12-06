@@ -11,8 +11,7 @@
 
 import { HelpDoc, HelpDocSchema } from '@/lib/schemas/help-doc.types';
 import { AbstractBaseRepository } from './base.repository';
-import { logger } from '@/lib/logger';
-import { TypedQueryFilter, DatabaseCollection } from '../interfaces';
+import { DatabaseCollection } from '../interfaces';
 import { registerBlobColumns } from '../manager';
 
 /**
@@ -48,43 +47,8 @@ export class HelpDocsRepository extends AbstractBaseRepository<HelpDoc> {
   }
 
   // ============================================================================
-  // Abstract method implementations
-  // ============================================================================
-
-  async create(
-    data: Omit<HelpDoc, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: import('./base.repository').CreateOptions
-  ): Promise<HelpDoc> {
-    return this._create(data, options);
-  }
-
-  async update(id: string, data: Partial<HelpDoc>): Promise<HelpDoc | null> {
-    return this._update(id, data);
-  }
-
-  async delete(id: string): Promise<boolean> {
-    return this._delete(id);
-  }
-
-  // ============================================================================
   // Custom query methods
   // ============================================================================
-
-  /**
-   * Find a help document by its relative file path.
-   * @param path The relative path, e.g. "help/aurora.md"
-   * @returns Promise<HelpDoc | null> The document if found
-   */
-  async findByPath(path: string): Promise<HelpDoc | null> {
-    return this.safeQuery(
-      async () => {
-        return this.findOneByFilter({ path } as TypedQueryFilter<HelpDoc>);
-      },
-      'Error finding help doc by path',
-      { path },
-      null
-    );
-  }
 
   /**
    * Update just the embedding field on a help document.

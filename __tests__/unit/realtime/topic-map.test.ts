@@ -48,6 +48,7 @@ describe('queryKeysForTopic', () => {
       queryKeys.chats.gallery('chat-1'),
       queryKeys.chats.informs('chat-1'),
       queryKeys.chats.avatarTimeline('chat-1'),
+      queryKeys.chats.disguiseLedger('chat-1'),
       queryKeys.chats.absentMentions('chat-1'),
       queryKeys.chats.cost('chat-1'),
       queryKeys.chats.atlasMentions('chat-1'),

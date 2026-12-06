@@ -20,7 +20,7 @@ export const docReadHeadingToolInputSchema = z.object({
   scope: z
     .enum(['document_store', 'project', 'general'])
     .default('document_store')
-    .describe('The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from general files.')
+    .describe('The file source scope. "document_store" reads from mounted document stores, "project" reads from project files, "general" reads from the Quilltap General store.')
     .optional(),
   mount_point: z
     .string()

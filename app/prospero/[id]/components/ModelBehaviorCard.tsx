@@ -14,6 +14,7 @@ import { Icon } from '@/components/ui/icon'
 import { useRoleplayTemplatesQuery } from '@/lib/hooks/use-profiles'
 import type { RoleplayTemplate } from '@/lib/schemas/template.types'
 import { InlineBrahmaProfileSelect } from '@/components/brahma-console/InlineBrahmaProfileSelect'
+import { WebSearchProviderSelect } from '@/components/web-search/WebSearchProviderSelect'
 
 const EMPTY_TEMPLATES: RoleplayTemplate[] = []
 
@@ -23,6 +24,7 @@ interface ModelBehaviorCardProps {
   onAnswerConfirmationOverrideChange: (value: 'ON' | 'OFF' | null) => void
   onDefaultRoleplayTemplateChange: (templateId: string | null) => void
   onBrahmaConnectionProfileChange: (profileId: string | null) => void
+  onWebSearchProviderChange: (providerName: string | null) => void
   expanded: boolean
   onToggle: () => void
   onProjectUpdate?: () => void
@@ -35,6 +37,7 @@ export function ModelBehaviorCard({
   onAnswerConfirmationOverrideChange,
   onDefaultRoleplayTemplateChange,
   onBrahmaConnectionProfileChange,
+  onWebSearchProviderChange,
   expanded,
   onToggle,
   onProjectUpdate,
@@ -73,7 +76,7 @@ export function ModelBehaviorCard({
       <CollapsibleCard
         icon={<Icon name="cpu" className="w-5 h-5 qt-text-primary" />}
         title="Model Behavior"
-        description="Agent mode, roleplay template, inline Brahma & tool defaults"
+        description="Agent mode, roleplay template, inline Brahma, web search & tool defaults"
         isOpen={expanded}
         onOpenChange={() => onToggle()}
       >
@@ -149,6 +152,21 @@ export function ModelBehaviorCard({
               ariaLabelledBy={`${fieldId}-f3`}
               value={project.brahmaConnectionProfileId ?? null}
               onChange={onBrahmaConnectionProfileChange}
+              inheritLabel="Inherit from global setting"
+              className="qt-input w-full max-w-xs"
+            />
+          </div>
+
+          {/* Web search provider */}
+          <div className="p-3 rounded-lg qt-border qt-bg-surface">
+            <h4 id={`${fieldId}-f4`} className="qt-label qt-text mb-1">Web Search Provider</h4>
+            <p className="qt-text-xs qt-text-secondary mb-2">
+              The wire service the <code>search_web</code> tool sends its queries through in this project&apos;s chats. A chat may name its own; leave on inherit to use the one named under Settings &rarr; Games &amp; Tools &rarr; Web Search Provider. Should it lack a key or fail, the next in line is tried. A profile&apos;s native web search ignores this.
+            </p>
+            <WebSearchProviderSelect
+              ariaLabelledBy={`${fieldId}-f4`}
+              value={project.webSearchProviderName ?? null}
+              onChange={onWebSearchProviderChange}
               inheritLabel="Inherit from global setting"
               className="qt-input w-full max-w-xs"
             />

@@ -62,6 +62,12 @@ export interface ConsolePersona<Plan extends ConsoleTurnPlanBase = ConsoleTurnPl
   /** The folder at the root of Quilltap General holding its attachments. */
   attachmentFolder: string
 
+  /**
+   * True when the persona's work is its tools: a turn on a connection profile
+   * with tool use switched off is refused (`consoleProfileRefusal`) rather
+   * than run as a plain chat under a prompt that describes tools.
+   */
+  requiresTools?: boolean
   /** The model when the conversation pins none (its engine setting). */
   defaultConnectionProfile(repos: ConsoleRepos, userId: string): Promise<ConnectionProfile | null>
   /** The agent-turn budget for one turn. */

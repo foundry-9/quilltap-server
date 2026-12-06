@@ -1,5 +1,5 @@
 /**
- * The nine `inventory_*` tools as one table — name → run. Each entry runs its
+ * The eight `inventory_*` tools as one table — name → run. Each entry runs its
  * handler, formats the result for the conversation, and projects the payload
  * the executor returns. The executor builds one `InventoryToolContext` for all
  * of them, so the turn's pending Inventory announcements reach every tool
@@ -13,7 +13,6 @@ import { executeInventoryListTool, formatInventoryListResults } from './inventor
 import { executeInventoryReadTool, formatInventoryReadResults } from './inventory-read-handler';
 import { executeInventoryEquipTool, formatInventoryEquipResults } from './inventory-equip-handler';
 import { executeInventoryUnequipTool, formatInventoryUnequipResults } from './inventory-unequip-handler';
-import { executeInventoryPickUpTool, formatInventoryPickUpResults } from './inventory-pick-up-handler';
 import { executeInventoryCreateTool, formatInventoryCreateResults } from './inventory-create-handler';
 import { executeInventoryUpdateTool, formatInventoryUpdateResults } from './inventory-update-handler';
 import { executeInventoryArchiveTool, formatInventoryArchiveResults } from './inventory-archive-handler';
@@ -48,7 +47,6 @@ export const INVENTORY_TOOL_TABLE: Record<string, InventoryToolRunner> = {
   inventory_read: run(executeInventoryReadTool, formatInventoryReadResults),
   inventory_equip: run(executeInventoryEquipTool, formatInventoryEquipResults),
   inventory_unequip: run(executeInventoryUnequipTool, formatInventoryUnequipResults),
-  inventory_pick_up: run(executeInventoryPickUpTool, formatInventoryPickUpResults),
   inventory_create: run(executeInventoryCreateTool, formatInventoryCreateResults),
   inventory_update: run(executeInventoryUpdateTool, formatInventoryUpdateResults),
   inventory_archive: run(executeInventoryArchiveTool, formatInventoryArchiveResults),

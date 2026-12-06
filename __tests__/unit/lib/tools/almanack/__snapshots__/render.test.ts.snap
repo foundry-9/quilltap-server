@@ -127,6 +127,15 @@ Key types the registered providers can accept:
 |----------|--------|
 | OpenAI | text-embedding-3-small |
 
+### Web Search
+
+- **A search would run on**: Brave Search
+
+| Search Provider | Needs a Key | Ready |
+|-----------------|-------------|-------|
+| Brave Search | Yes | ✓ |
+| Serper Web Search | Yes | ✗ |
+
 ### MCP Servers
 
 - **Configured**: 2
@@ -167,7 +176,7 @@ Server names (URLs and credentials are deliberately omitted):
 | Tags | 18 |
 | Projects | 5 |
 | Groups | 3 |
-| Connection Profiles | 9 (3 web search, 8 tool use, 2 dangerous) |
+| Connection Profiles | 9 (3 web search, 8 tool use, 2 uncensored, 3 cheap, 4 with a fallback, 1 Courier) |
 | Image Profiles | 3 |
 | Embedding Profiles | 2 |
 | Prompt Templates | 14 (9 built-in, 5 custom) |
@@ -178,21 +187,46 @@ Server names (URLs and credentials are deliberately omitted):
 - **Total Messages**: 24,000
 - **Total Prompt Tokens**: 9,000,000
 - **Total Completion Tokens**: 1,200,000
+- **Total Cache-Read Tokens**: 6,500,000
+- **Total Cache-Write Tokens**: 900,000
 - **Estimated Total Cost**: $12.3456
 - **Agent Mode Chats**: 22
-- **Dangerous Chats**: 4
+- **Chats the classifier has flagged**: 4
 
 ### The Shape of the Chats
+
+**By kind**
 
 - **salon**: 340
 - **autonomous**: 30
 - **help**: 10
 
+**By Concierge mode** (Salon chats and autonomous rooms)
+
+- **Moderated**: 300
+- **Unmoderated**: 62
+- **Locked**: 8
+
+**By turn order** (Salon chats and autonomous rooms)
+
+- **Default (never set)**: 330
+- **Storyteller**: 25
+- **Turns**: 15
+
+**Modes and state**
+
 - **Paused**: 6
+- **In a project**: 140
+- **Started from a scenario**: 75
+- **Switched by the Concierge itself**: 11
+- **With a seat being impersonated**: 5
+- **With tools switched off**: 13
+- **Allowing cross-character vault reads**: 2
 - **In Document Mode**: 12
 - **Open document rows**: 41
 - **Chats with several documents open**: 7
 - **With an equipped outfit**: 88
+- **With Inventory in hand**: 19
 - **With pending outfit notifications**: 2
 - **On the narrative clock**: 9
 - **Carrying chat state**: 31
@@ -204,6 +238,18 @@ Cast sizes:
 | 1 | 120 |
 | 2 | 200 |
 | 5 | 60 |
+
+### Salon Records
+
+- **Storyteller rounds**: 210 (3 still open)
+- **Informs**: 48 (4 waiting to be read, 6 permanent)
+- **Conversation annotations**: 310
+- **Outfit-history entries**: 2,400
+- **Wardrobe wear ledger**: 1,830 wears across 520 item-and-wearer pairs
+- **Avatar-timeline entries**: 640
+- **Disguise-timeline entries**: 37 (in 9 chats)
+- **Letters held for a disguise**: 2
+- **Memory-extraction cursors**: 700
 
 ### Autonomous Rooms
 
@@ -235,6 +281,11 @@ Cast sizes:
 - **With a narrative time**: 400
 - **With extracted entities**: 4,100
 - **Embedded**: 31,900
+- **Cold tier** (folded into a digest, no longer recalled): 5,200
+- **Digests**: 410
+- **Keystones**: 64
+- **About another character**: 9,300
+- **Linked to related memories**: 12,000
 - **Total reinforcements**: 44,000
 - **Most-reinforced memory**: 37 times
 
@@ -258,8 +309,10 @@ Cast sizes:
 - **Total**: 41
 - **Vault-linked**: 40
 - **Without a vault**: 1
+- **Archived**: 2
 - **NPCs**: 6
 - **User-controlled personas**: 3
+- **With a default partner**: 17
 - **Carina answerers**: 2
 - **Permitted to see the Staff**: 4
 - **May dress themselves**: 30
@@ -285,11 +338,21 @@ Cast sizes:
 - **Custom Classification Prompt**: No
 - **Summary Classification**: Yes
 
+#### Background Work (Cheap LLM)
+
+- **Strategy**: PROVIDER_CHEAPEST
+- **Profile Chosen**: Yes
+- **Fall Back to a Local Model**: Yes
+- **Stand-In When a Profile-less Route Fails**: No
+- **Opening-Outfit Model**: the cheap LLM
+
 #### Context Compression
 
 - **Enabled**: Yes
 - **Window Size**: 5
 - **Compression Target Tokens**: 800
+- **System Prompt Target Tokens**: 1500
+- **Project Context Re-Sent Every**: 5 messages
 
 #### Prospero (Agent Mode)
 
@@ -304,6 +367,14 @@ Cast sizes:
 #### Wardrobe Images
 
 - **Has Designated Image Profile**: No
+- **Generate for Items Made by Tools**: No
+
+#### Autonomous Room Defaults
+
+- **Daily Token Budget**: 1,000,000
+- **Schedule Freshness Window**: 12 h
+- **Default Visibility**: owner_only
+- **Destructive Tools**: opt_in_per_room
 
 #### Dynamic Backgrounds
 
@@ -327,13 +398,16 @@ Cast sizes:
 
 - **Custom tools offered to models**: Yes
 - **Auto-Run on Trigger Phrases**: No
-- **Hold Intervenable Rolls for the Operator**: No
+- **Hold Intervenable Rolls for the Operator**: Yes
 - *(the inventory of definitions lives in the Scriptorium section — they are documents, not settings)*
 
 #### Timestamps
 
 - **Mode**: EVERY_MESSAGE
 - **Format**: FRIENDLY
+- **Prepended Automatically**: Yes
+- **Fictional Clock**: No
+- **Time Zone Set**: Yes
 
 #### Saquel Ytzama (Auto-Lock)
 
@@ -350,11 +424,22 @@ Cast sizes:
 - **Answer Confirmation**: No
 - **Thinking Visible by Default**: Yes
 - **Thinking Collapsed by Default**: Yes
-- **Composer Spellcheck**: Yes
+- **Default Roleplay Template Chosen**: Yes
+- **Token Display**: per-message tokens on, per-message cost off, chat totals on, system events off
 - **Impersonated Lines in Character Voice**: Ask each time
 - **Auto-Scroll on Response Complete**: No
 - **Text Replacements**: Yes (10 of 12 rules enabled)
 - **Avatar Display**: ALWAYS / CIRCULAR
+
+#### The Composer
+
+- **Opens in Composition Mode**: No
+- **Spellcheck**: Yes
+- **Emoji Shortcodes**: Yes
+- **Unicode Shortcuts**: Yes
+- **Slash Commands**: Yes
+- **Document References**: No
+- **Smart Typography**: quotes off, dashes on, ellipsis on, punctuation warnings on
 
 #### Image Description
 
@@ -366,9 +451,14 @@ Cast sizes:
 - **Stale-chat retention**: 30 days
 - **Chats eligible for the next sweep**: 14
 - **Max concurrent background jobs**: 4
-- **Memory recall**: scope policy \`down-weight\`, related-memory expansion No
+- **Memory recall**: scope policy \`down-weight\`, related-memory expansion No, past-conversation search every turn Yes
+- **Memory extraction pass for other characters**: \`hybrid\`
 - **Memory extraction limits**: Yes (max 20/hour, soft start 0.7, floor 0.7)
-- **Memory maintenance**: Yes (per-character cap 2000, 1 override(s))
+- **Memory maintenance**: Yes (per-character cap 2000, 1 override(s); fold near-duplicates on, demote on, retire off)
+- **Memory consolidation**: Yes (model the cheap LLM, starts at 150 memories, memories mature after 7 days, cold rows kept forever)
+- **Brahma Console**: up to 25 agent turns, inline-query model pinned
+- **Calliope's assistant**: up to 20 agent turns, model not set
+- **Taboo phrases**: 6 _(a count; the phrases are never printed)_
 - **Last maintenance sweep**: 8/5/2026, 3:00:00 AM
 
 ### Background Jobs
@@ -384,6 +474,8 @@ Cast sizes:
 - **MEMORY_EXTRACTION**: 3,000
 - **EMBEDDING_GENERATE**: 1,015
 
+**Trouble**
+
 - **Attempts exhausted**: 3
 - **Oldest pending job scheduled**: 8/5/2026, 11:00:00 AM
 
@@ -395,6 +487,8 @@ Cast sizes:
 
 - **Conversation chunks**: 9,000 (40 unembedded)
 - **Help docs**: 120 (0 unembedded)
+- **Help doc sections**: 1,400 (3 unembedded)
+- **TF-IDF vocabularies**: 1 (largest 48,000 terms)
 - **Failed rows**: 156 _(permanent for the current profile)_
 - **Active profile dimensions**: 1536
 
@@ -472,6 +566,7 @@ The three global stores:
 - **Text documents**: 3,000 (38.1 MB)
 - **Binary blobs**: 800 (915.5 MB)
 - **Chunks**: 24,000 (156 unembedded, 6,000,000 tokens)
+- **Chunk vector widths**: 1536 (23,844 vectors)
 
 | Stored MIME Type | Blobs | Size |
 |------------------|-------|------|
@@ -503,6 +598,24 @@ The three global stores:
 | project | 12 | 0 |
 | group | 0 | 0 |
 | general | 60 | 4 |
+
+### Inventory, Atlas & Disguises
+
+| Tier | Inventory | Atlas | Disguises |
+|------|-----------|-------|-----------|
+| character | 95 | 0 | 6 |
+| project | 14 | 52 | 3 |
+| group | 0 | 8 | 0 |
+| general | 31 | 20 | 1 |
+
+### Elsewhere in the Stores
+
+- **Character system prompts**: 58
+- **Character subprompts**: 12
+- **Conversation summaries**: 1,900
+- **Commonplace digest files**: 140
+- **Group Knowledge files**: 9
+- **Theme drafts**: 2
 
 ### Pascal's Workbench (Custom Tools)
 
@@ -591,6 +704,7 @@ state and scenarios have nowhere to live.
 - **Prompt tokens**: 9,000,000
 - **Completion tokens**: 1,200,000
 - **Total tokens**: 10,200,000
+- **Lines in the Log**: 1,250 _(kept in this database and pruned on the same retention window)_
 
 ### Requests by Type
 

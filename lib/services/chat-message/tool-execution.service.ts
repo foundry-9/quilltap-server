@@ -13,6 +13,9 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import type { ToolMessage, GeneratedImage, ToolProcessingResult } from './types'
 import { encodeStatusEvent } from './streaming.service'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import { planToolCallSteps } from '@/lib/tools/parallel-calls'
+import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { mapLimited } from '@/lib/utils/map-limited'
 
 const logger = createServiceLogger('ToolExecutionService')
 
@@ -58,23 +61,65 @@ const DELEGATED_DISPLAY_TOOLS = new Set<string>([
 export interface ToolWhisperContext {
   userParticipantId: string | null
   allowCrossCharacterVaultReads: boolean
+  /**
+   * The caller's seat wears a disguise: its vault reads are seen only by these
+   * seats (the operator's and those in on it — `disguisedVaultTargets`), even
+   * with shared vaults on, since the vault would name the wearer.
+   */
+  disguisedVaultTargets?: string[] | null
 }
 
 /**
  * Decide the `targetParticipantIds` for a tool-result message.
  * Returning null leaves the message public.
+ *
+ * A whispered result always names the calling seat (and the operator's seat
+ * when there is one). An empty target list means PUBLIC to every reader, so
+ * a room with no operator seat must still list the caller, or "always
+ * private" results would reach every character.
  */
 function computeToolMessageTargets(
   toolName: string,
-  whisperContext: ToolWhisperContext | undefined
+  whisperContext: ToolWhisperContext | undefined,
+  callerParticipantId: string | null | undefined,
 ): string[] | null {
   if (!whisperContext) return null
   const isAlwaysPrivate = ALWAYS_PRIVATE_TOOLS.has(toolName)
   const isVaultRead = VAULT_READ_TOOLS.has(toolName)
+  // A disguised wearer's vault read narrows only a result that would
+  // otherwise be public (shared vaults on). With shared vaults off it stays
+  // with the caller and the operator, like any other vault read.
+  if (
+    isVaultRead
+    && !isAlwaysPrivate
+    && whisperContext.allowCrossCharacterVaultReads
+    && whisperContext.disguisedVaultTargets
+  ) {
+    logger.debug('Narrowing a disguised wearer\'s shared vault read', {
+      toolName,
+      callerParticipantId,
+      targets: whisperContext.disguisedVaultTargets.length,
+    })
+    return whisperContext.disguisedVaultTargets
+  }
   const shouldWhisper = isAlwaysPrivate
     || (isVaultRead && !whisperContext.allowCrossCharacterVaultReads)
   if (!shouldWhisper) return null
-  return whisperContext.userParticipantId ? [whisperContext.userParticipantId] : []
+  const targets: string[] = []
+  if (callerParticipantId) targets.push(callerParticipantId)
+  if (whisperContext.userParticipantId && whisperContext.userParticipantId !== callerParticipantId) {
+    targets.push(whisperContext.userParticipantId)
+  }
+  logger.debug('Whispering a private tool result', {
+    toolName,
+    callerParticipantId,
+    hasOperatorSeat: !!whisperContext.userParticipantId,
+    targets: targets.length,
+  })
+  if (targets.length === 0) {
+    logger.warn('Private tool result has no seat to whisper to; it will be public', { toolName })
+  }
+  return targets
 }
 
 /**
@@ -84,8 +129,22 @@ export interface StreamController {
   enqueue: (data: Uint8Array) => void
 }
 
+/** What one call of a response came to: its row for the model and any pictures it made. */
+interface ToolCallOutcome {
+  message: ToolMessage
+  images: GeneratedImage[]
+}
+
 /**
- * Process tool calls and stream results
+ * Process one model response's tool calls and stream their results.
+ *
+ * Calls that only look something up run together, at most
+ * `chatParallelCalls.maxParallelCalls` at a time; a call that changes anything
+ * runs alone, in the model's order (`planToolCallSteps`,
+ * `lib/tools/parallel-calls.ts` — the one place that decides which is which).
+ * Whatever order the calls finish in, `toolMessages` and `generatedImagePaths`
+ * come back in call order, and each `toolResult` frame carries its call's
+ * position, so every reader pairs a result with its call.
  */
 export async function processToolCalls(
   toolCalls: Array<{ name: string; arguments: Record<string, unknown>; callId?: string }>,
@@ -94,9 +153,6 @@ export async function processToolCalls(
   encoder: TextEncoder,
   statusContext?: { characterName: string; characterId: string }
 ): Promise<ToolProcessingResult> {
-  const toolMessages: ToolMessage[] = []
-  const generatedImagePaths: GeneratedImage[] = []
-
   // Send tool detection info with tool names for proper UI handling
   controller.enqueue(encodeFrame(encoder, {
     kind: 'toolsDetected',
@@ -104,7 +160,18 @@ export async function processToolCalls(
     arguments: toolCalls.map(tc => tc.arguments),
   }))
 
-  for (let toolIndex = 0; toolIndex < toolCalls.length; toolIndex++) {
+  const steps = planToolCallSteps(toolCalls, {
+    customToolEffects: toolContext.customToolEffects,
+    pluginToolEffects: toolContext.pluginToolEffects,
+  })
+  // The cap is read once per response, and only when something could use it.
+  const limit = steps.some(step => step.parallel)
+    ? (await getChatParallelCallsSettings()).maxParallelCalls
+    : 1
+
+  const outcomes = new Array<ToolCallOutcome | undefined>(toolCalls.length)
+
+  const runCall = async (toolIndex: number): Promise<void> => {
     const toolCall = toolCalls[toolIndex]
 
     // Update status for each tool as it starts executing
@@ -120,12 +187,11 @@ export async function processToolCalls(
 
     const toolResult = await executeToolCallWithContext(toolCall, toolContext)
 
-    // Debug: Log what we received from executeToolCallWithContext
-
+    const images: GeneratedImage[] = []
     if (toolResult.success && Array.isArray(toolResult.result)) {
       for (const img of toolResult.result) {
         if (img.filepath && img.id) {
-          generatedImagePaths.push({
+          images.push({
             id: img.id,
             filename: img.filename,
             filepath: img.filepath,
@@ -144,7 +210,7 @@ export async function processToolCalls(
       resultText = `Error: ${toolResult.error || 'Unknown error'}${toolResult.message ? ` - ${toolResult.message}` : ''}`
     } else if (toolResult.toolName === 'generate_image') {
       resultText = `Generated ${(toolResult.result as unknown[])?.length || 1} image(s)`
-    } else if (toolResult.toolName === 'attach_image') {
+    } else if (toolResult.toolName === 'show_image') {
       resultText = `Attached ${(toolResult.result as unknown[])?.length || 1} kept image(s)`
     } else if (isResearchKitResult(toolResult.result)) {
       // The research kit answers in text, already cut under its ceiling.
@@ -161,19 +227,24 @@ export async function processToolCalls(
       resultText = JSON.stringify(toolResult.result, null, 2)
     }
 
-    toolMessages.push({
-      toolName: toolResult.toolName,
-      success: toolResult.success,
-      content: resultText,
-      arguments: toolCall.arguments,
-      callId: toolCall.callId,
-      metadata: toolResult.metadata,
-    })
+    outcomes[toolIndex] = {
+      message: {
+        toolName: toolResult.toolName,
+        success: toolResult.success,
+        content: resultText,
+        arguments: toolCall.arguments,
+        callId: toolCall.callId,
+        metadata: toolResult.metadata,
+      },
+      images,
+    }
 
     // Build tool result payload. On failure, carry the human-readable error
     // text (same string persisted as the tool message's content) so live UIs
     // can show a useful message instead of a generic "failed" — the result
-    // field itself is often null on error.
+    // field itself is often null on error. `index` is the call's position in
+    // the response, which is how a reader pairs it with its call when results
+    // arrive out of order.
     controller.enqueue(encodeFrame(encoder, {
       kind: 'toolResult',
       index: toolIndex,
@@ -184,6 +255,39 @@ export async function processToolCalls(
     }))
   }
 
+  for (const step of steps) {
+    if (!step.parallel || limit <= 1) {
+      for (const toolIndex of step.indices) await runCall(toolIndex)
+      continue
+    }
+
+    logger.debug('Running read-only tool calls together', {
+      chatId: toolContext.chatId,
+      tools: step.indices.map(i => toolCalls[i].name),
+      limit,
+    })
+    // Every call of the step settles before a failure is reported, so nothing
+    // is left running behind a turn that has already given up; the failure
+    // reported is the earliest call's, as it would be one at a time.
+    const failures = await mapLimited(step.indices, limit, async (toolIndex) => {
+      try {
+        await runCall(toolIndex)
+        return null
+      } catch (error) {
+        return { error }
+      }
+    })
+    const failed = failures.find(f => f !== null)
+    if (failed) throw failed.error
+  }
+
+  const toolMessages: ToolMessage[] = []
+  const generatedImagePaths: GeneratedImage[] = []
+  for (const outcome of outcomes) {
+    if (!outcome) continue
+    toolMessages.push(outcome.message)
+    generatedImagePaths.push(...outcome.images)
+  }
   return { toolMessages, generatedImagePaths }
 }
 
@@ -210,14 +314,14 @@ export async function saveToolMessages(
 
   for (const toolMsg of toolMessages) {
     const toolMessageId = crypto.randomUUID()
-    // Include image IDs as attachments on the tool message. attach_image
+    // Include image IDs as attachments on the tool message. show_image
     // resurfaces previously-kept images via the same generatedImagePaths
     // pipeline as generate_image, so its descriptors get attached too.
-    const toolAttachments = (toolMsg.toolName === 'generate_image' || toolMsg.toolName === 'attach_image')
+    const toolAttachments = (toolMsg.toolName === 'generate_image' || toolMsg.toolName === 'show_image')
       ? generatedImageIds
       : []
 
-    const targetParticipantIds = computeToolMessageTargets(toolMsg.toolName, whisperContext)
+    const targetParticipantIds = computeToolMessageTargets(toolMsg.toolName, whisperContext, participantId)
 
     const toolMessage = {
       id: toolMessageId,

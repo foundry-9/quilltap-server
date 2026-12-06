@@ -15,6 +15,7 @@ import type { ChatParticipantBaseInput, ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, created, successResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { profileAllowsTools } from '@/lib/llm/profile-tools';
 
 const logger = createServiceLogger('HelpChatsRoute');
 
@@ -80,7 +81,7 @@ async function handleEligibility(_req: NextRequest, context: RequestContext) {
 
   // Get all connection profiles for tool-use check
   const profiles = await repos.connections.findByUserId(user.id);
-  const toolCapableProfiles = profiles.filter((p: any) => p.allowToolUse !== false);
+  const toolCapableProfiles = profiles.filter(profileAllowsTools);
 
   const eligibleCharacters = [];
   for (const char of helpCharacters) {

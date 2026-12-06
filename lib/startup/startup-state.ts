@@ -24,6 +24,7 @@
 import { logger } from '@/lib/logger';
 import type { UpgradeResults } from '@/lib/plugins/upgrader';
 import type { DbKeyState } from './dbkey';
+import type { InstanceLockErrorKind } from '@/lib/database/backends/sqlite/instance-lock';
 
 /**
  * @deprecated Use DbKeyState from './dbkey' instead
@@ -47,8 +48,18 @@ export interface VersionGuardBlock {
   highestVersion: string;
 }
 
+/**
+ * Why the instance lock stopped start-up — the InstanceLockError's `kind`:
+ * `held` names a live holder; `unreadable` and `incomplete` have none.
+ */
+export type InstanceLockConflictKind = InstanceLockErrorKind;
+
 /** Instance lock conflict details for UI display */
 export interface InstanceLockConflict {
+  kind: InstanceLockConflictKind;
+  /** The server's own account of why it stopped (the InstanceLockError message). */
+  message: string;
+  /** The holder's details. Placeholders unless `kind` is `held`. */
   pid: number;
   hostname: string;
   environment: string;
@@ -437,7 +448,10 @@ export const startupState = {
     const state = getGlobalState();
     state.instanceLockConflict = conflict;
     state.phase = 'failed';
-    state.error = `Database locked by another instance (PID ${conflict.pid}, ${conflict.environment})`;
+    // Only a held lock has a holder to name; otherwise the PID is a placeholder.
+    state.error = conflict.kind === 'held'
+      ? `Database locked by another instance (PID ${conflict.pid}, ${conflict.environment})`
+      : conflict.message;
   },
 
   /**
