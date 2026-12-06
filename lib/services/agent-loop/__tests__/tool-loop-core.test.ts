@@ -178,6 +178,24 @@ describe('runToolLoopCore', () => {
     expect(processToolCalls).not.toHaveBeenCalled()
   })
 
+  it('runs tool calls sent beside submit_final_response before finishing (#453)', async () => {
+    jest.mocked(detectToolCallsInResponse).mockReturnValueOnce(
+      [...TOOL_CALL, { name: 'submit_final_response', arguments: { response: 'Final.' } }] as never,
+    )
+    jest.mocked(processToolCalls).mockResolvedValueOnce(
+      { toolMessages: [{ toolName: 'run_sql', success: true, content: 'rows' }], generatedImagePaths: [] } as never,
+    )
+    const beforeToolStep = jest.fn()
+    const afterToolResults = jest.fn()
+    const result = await runToolLoopCore(baseOpts({ hooks: { beforeToolStep, afterToolResults } }))
+    expect(result).toMatchObject({ kind: 'done', response: 'Final.', turns: 1, toolsExecuted: 1 })
+    expect(processToolCalls).toHaveBeenCalledTimes(1)
+    expect(jest.mocked(processToolCalls).mock.calls[0][0]).toEqual(TOOL_CALL)
+    expect(afterToolResults).toHaveBeenCalledTimes(1)
+    expect(beforeToolStep).not.toHaveBeenCalled()
+    expect(streamMessage).toHaveBeenCalledTimes(1)
+  })
+
   it('threads the stuck nudge with the data reminder when the guard fires', async () => {
     jest.mocked(streamMessage).mockImplementation(async function* () {
       yield { done: true, rawResponse: { tool: true } }

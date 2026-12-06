@@ -61,6 +61,8 @@ Besides chatting, the Console has a small set of tools. A tool is something the 
 - **Read-only database questions.** See "Asking questions of the databases" below.
 - **The web**, if the connection profile you chose allows web search. That is either **Allow web search tool** with a search plugin set up, or **Use provider native web search** on a provider that has its own search. With native search the provider may charge for a search on each step of an answer. If the `curl` plugin is installed and enabled, it can also fetch web pages by address. In a Writing Assistant conversation it can fetch a page but not send data to one.
 
+If the model asks for a tool in the same step as it gives its finished answer, Quilltap still runs that tool, and its result appears in the transcript above the answer. The model does not see that result, because the answer is already written.
+
 The Console has no memory of its own and does not take part in a character's memory. See "What the Console does not do".
 
 ## Lookup shortcuts

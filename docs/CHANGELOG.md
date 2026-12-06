@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### Fixes: tool calls beside the final answer, garbled streams, Home avatars, the avatar menu (#453, #456, #468, #464)
+
+- **Tool calls sent beside `submit_final_response` now run** (#453). `runToolLoopCore` (`lib/services/agent-loop/tool-loop-core.ts`, under the Brahma Console, Calliope and the one-shot loops) dropped every other call in a response that also submitted the final answer. It now runs them through `processToolCalls` before finishing and records the results through `afterToolResults` (the console saves them as tool rows). There is no follow-up model turn, so the results are not fed back to the model. `beforeToolStep` is skipped for these calls because the turn's prose is the final answer.
+- **A garbled provider stream is retried once on the same profile** (#456). New `isTransientStreamDecodeError` (`lib/llm/fallback/engine.ts`) matches mid-stream decode failures such as NanoGPT's "Upstream emitted malformed tool call data that could not be repaired." `attemptHardErrorFailover` (`lib/services/chat-message/provider-failover.service.ts`) retries the same profile once for these errors before walking the fallback chain, so a turn with no understudy configured no longer fails on a one-off glitch. The retry shows a "retrying" status and is recorded on the route trail. Other provider errors are unchanged.
+- **Home chat cards show avatars picked from Avatar Rolls** (#468). `enrichChatsForList` (`lib/services/chat-enrichment.service.ts`) looked up character avatars only as vault links. A roll's avatar is a `files` row, so "Where You Left Off" and Recent Conversations showed a lettered placeholder. The batch now also asks the `files` table for avatar ids, the same two paths `resolveCharacterAvatar` uses.
+- **The character page's avatar menu opens beside the avatar, clear of the navigation rail** (#464). `fixedMenuPlacement` / `useFixedMenu` (`hooks/useFixedMenu.ts`) and `ItemActionMenu` take a new `align` (`'end'`, the default, or `'start'`). The avatar menu in `CharacterHeader` uses `'start'`, so it opens rightward from the avatar's left edge instead of right-aligning into the rail with its labels cut off.
+
 #### Fixes from the 4.16.0 fresh-instance startup test
 
 - **Profiles made before 4.16 no longer keep the `[Name]` prefill from the old default** (#455). New migration `reset-default-multi-character-prefill-v1` sets every stored `multiCharacterPrefill = 1` to NULL ("never chosen", now off). The old rule wrote its default into the column at create time, and the profile editor re-seeded the box on every provider or model change, so a stored 1 could not be told from a choice. Rows at 0 or NULL are untouched. A user who wants the prefill back ticks the box once.

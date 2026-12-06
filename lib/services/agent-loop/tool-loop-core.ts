@@ -416,6 +416,34 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         currentResponse = finalContent
       }
       hasToolCalls = false
+
+      // Calls sent BESIDE submit_final_response (#453) still run — the model
+      // may have written a document or read a file in the same breath as it
+      // answered, and its answer may say so. There is no follow-up turn, so
+      // their results are recorded (afterToolResults) but never threaded back
+      // to the model. `beforeToolStep` is skipped: it saves the turn's prose as
+      // a tool-call message, and that prose is the final answer here.
+      const sideCalls = toolCallsToProcess.filter((tc) => tc.name !== 'submit_final_response')
+      if (sideCalls.length > 0 && !signal?.aborted) {
+        logger.debug('Running tool calls sent beside submit_final_response', {
+          surface: logLabel,
+          chatId,
+          turn: agentTurnCount,
+          tools: sideCalls.map((tc) => tc.name),
+        })
+        const sideResult = await processToolCalls(
+          sideCalls,
+          opts.toolContext(),
+          opts.controller,
+          opts.encoder,
+          opts.statusContext,
+        )
+        toolsExecuted += sideCalls.length
+        if (sideResult.toolMessages.length > 0) {
+          await hooks.afterToolResults?.(sideResult)
+          stuck.recordResults(sideResult.toolMessages)
+        }
+      }
     }
 
     // Fallback: submit_final_response emitted as raw JSON text.

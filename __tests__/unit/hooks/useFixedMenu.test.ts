@@ -51,6 +51,20 @@ describe('fixedMenuPlacement', () => {
   })
 })
 
+describe('fixedMenuPlacement aligned to the start (#464)', () => {
+  it('left-aligns the menu to its button instead of right-aligning it', () => {
+    const style = fixedMenuPlacement(anchorAt(100, 124, 300), undefined, 'start')
+    expect(style.left).toBe(276)
+    expect(style.right).toBeUndefined()
+    expect(style.top).toBe(128)
+  })
+
+  it('keeps a gap from the left edge', () => {
+    const style = fixedMenuPlacement(anchorAt(100, 124, 10), undefined, 'start')
+    expect(style.left).toBe(4)
+  })
+})
+
 describe('fixedMenuPlacement inside an ancestor that captures position: fixed', () => {
   it('places the menu against a backdrop-filtered ancestor, not the viewport', () => {
     const header = document.createElement('div')

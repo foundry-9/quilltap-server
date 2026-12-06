@@ -298,6 +298,8 @@ Some details:
 
 A fallback fires for problems another provider could fix: a rejected key, a rate limit, a network failure, a model that no longer exists, a server error, an empty reply, a moderation refusal, and a provider that goes silent. For that last case, Quilltap waits up to four minutes for the first word of a streamed reply and up to two minutes between words after that. Past that, it gives up on the profile and moves on. There is no limit on the total length of an answer, and a thinking model's reasoning counts as words.
 
+Sometimes a provider starts a reply and then sends part of it garbled, for example a tool call it reports as "malformed." Quilltap treats that as a one-off glitch: the chat shows "The reply arrived garbled — retrying..." and asks the same profile once more. Only if that try also fails does it move on to the understudy. Without an understudy, the error is shown after the second try.
+
 It does not fire for a prompt that is too long for the model (it has its own recovery, and another provider would refuse the same prompt) or for a model that does not support tools (Quilltap retries the same profile without tools instead).
 
 ## The Courier transport

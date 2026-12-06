@@ -45,6 +45,7 @@ import {
 import {
   buildFallbackChain,
   classifyFallbackTrigger,
+  isTransientStreamDecodeError,
   recordAttempt,
   type FallbackAttempt,
   type FallbackContext,
@@ -1303,6 +1304,56 @@ export async function attemptHardErrorFailover(
   // is whatever the effective profile already was — 'primary' normally,
   // 'concierge' when the Concierge's pre-call reroute had already swapped it.
   recordRouteFailure(state, state.effectiveProfile, state.routeVia, 'failed', trigger, failureMessage)
+
+  // A garbled stream (#456: "malformed tool call data") is a one-off glitch,
+  // not a verdict on the route: give the same profile one more try before
+  // asking an understudy — and before failing a turn that has none.
+  if (isTransientStreamDecodeError(error)) {
+    logger.warn('[Failover] Garbled provider stream; retrying the same profile once', {
+      chatId,
+      profileId: state.effectiveProfile.id,
+      provider: state.effectiveProfile.provider,
+      model: state.effectiveProfile.modelName,
+      error: failureMessage,
+    })
+    safeEnqueue(opts.controller, encodeStatusEvent(opts.encoder, {
+      stage: 'retrying',
+      message: 'The reply arrived garbled — retrying...',
+      characterName: opts.character.name,
+      characterId: opts.character.id,
+    }))
+    const retry = await callSubstitute(
+      { profile: state.effectiveProfile, apiKey: state.effectiveApiKey, replace: true },
+      turn,
+    )
+    if (retry.answered) {
+      setRouteVia(state, 'retry')
+      logger.info('[Failover] Same-profile retry after a garbled stream succeeded', {
+        chatId,
+        profileId: state.effectiveProfile.id,
+        responseLength: state.fullResponse.length,
+      })
+      return { recovered: true, attempts: [openingAttempt], tierPickWasOffered: false }
+    }
+    if (retry.outcome === 'client-gone') {
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, clientGone: true }
+    }
+    const retryMessage = retry.outcome === 'empty' ? 'empty response' : messageOf(retry.error)
+    recordRouteFailure(state, state.effectiveProfile, 'retry', 'failed',
+      retry.outcome === 'empty' ? 'empty-response' : classifyFallbackTrigger(retry.error) ?? 'provider-error',
+      retryMessage)
+    logger.warn('[Failover] Same-profile retry after a garbled stream did not answer; walking the chain', {
+      chatId,
+      profileId: state.effectiveProfile.id,
+      outcome: retry.outcome,
+      error: retryMessage,
+    })
+    if (state.hasStartedStreaming) {
+      // The retry put prose in front of the user before failing; a stand-in
+      // would talk over it. Leave the partial to the caller's preservation.
+      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false }
+    }
+  }
 
   return walk(context, openingAttempt)
 }

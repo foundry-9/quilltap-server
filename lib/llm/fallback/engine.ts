@@ -83,6 +83,31 @@ const NETWORK_ERROR_PATTERNS = [
 ]
 
 /**
+ * Mid-stream decode glitches: the provider accepted the request and began
+ * answering, then sent a chunk that could not be assembled — most often a
+ * tool-call delta the gateway itself reports as malformed (#456, NanoGPT:
+ * "Upstream emitted malformed tool call data that could not be repaired").
+ * The same request usually succeeds on the next try.
+ */
+const TRANSIENT_STREAM_DECODE_PATTERNS = [
+  /malformed tool[ _-]?call/i,
+  /tool[ _-]?call data .*could not be (?:repaired|parsed)/i,
+  /could not parse (?:the )?(?:stream|sse|chunk)/i,
+  /unexpected end of (?:json|stream)/i,
+]
+
+/**
+ * Whether a failure is a one-off garble in the provider's stream, worth ONE
+ * retry on the same profile before the fallback chain is walked. Narrow on
+ * purpose: a malformed *request* (ours) or a refusal never matches.
+ */
+export function isTransientStreamDecodeError(error: unknown): boolean {
+  if (classifyRefusal({ error }).refused) return false
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return TRANSIENT_STREAM_DECODE_PATTERNS.some((p) => p.test(message))
+}
+
+/**
  * Classify a failure into the trigger class the chain acts on, or `null` when
  * the chain should stay out of it.
  *

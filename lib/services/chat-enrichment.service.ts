@@ -668,6 +668,11 @@ export async function enrichChatsForList(
   for (const character of characters) {
     if (character.defaultImageId) characterAvatarIds.add(character.defaultImageId)
   }
+  // An avatar is usually a vault link, but one picked from Avatar Rolls (or
+  // not yet migrated) is a `files` row — the same two paths
+  // `resolveCharacterAvatar` walks. Ask the files batch for them too, or the
+  // chat cards fall back to a lettered placeholder (#468).
+  for (const avatarId of characterAvatarIds) fileIds.add(avatarId)
 
   const chatIds = sortedChats.map((c) => c.id)
 

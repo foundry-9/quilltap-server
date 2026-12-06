@@ -38,7 +38,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { useFixedMenu } from '@/hooks/useFixedMenu'
+import { useFixedMenu, type FixedMenuAlign } from '@/hooks/useFixedMenu'
 import { useClickOutside } from '@/hooks/useClickOutside'
 
 export interface MenuEntry {
@@ -83,6 +83,11 @@ export interface ItemActionMenuProps {
   disabled?: boolean
   /** Room the menu wants below its button before it opens upward. */
   room?: number
+  /**
+   * Which edge of the button the menu lines up with: `'end'` (default, a ⋮ at
+   * a row's end) or `'start'` (a button near the left of the page).
+   */
+  align?: FixedMenuAlign
   /** Tailwind min-width of the menu. */
   minWidthClass?: string
   /** Extra classes for the wrapper around the button (e.g. `h-full` for a trigger that fills its row). */
@@ -105,13 +110,14 @@ export function ItemActionMenu({
   label = 'More actions',
   disabled = false,
   room,
+  align,
   minWidthClass = 'min-w-[14rem]',
   trigger,
   containerClassName,
 }: ItemActionMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
-  const { anchorRef, menuStyle, open, setOpen, close } = useFixedMenu(containerRef, room)
+  const { anchorRef, menuStyle, open, setOpen, close } = useFixedMenu(containerRef, room, align)
   const topItems = presentEntries(entries)
   // The submenu being shown, by its parent's key; only meaningful while open.
   const [submenuKey, setSubmenuKey] = useState<string | null>(null)

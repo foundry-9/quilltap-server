@@ -38,6 +38,7 @@ import type { RouteAttempt } from '@/lib/schemas/chat.types'
 const {
   buildFallbackChain,
   classifyFallbackTrigger,
+  isTransientStreamDecodeError,
   summarizeFallbackAttempts,
   recordAttempt,
 } = require('@/lib/llm/fallback') as typeof import('@/lib/llm/fallback')
@@ -106,6 +107,21 @@ function makeRepos(profiles: ConnectionProfile[]) {
     },
   }
 }
+
+describe('isTransientStreamDecodeError', () => {
+  it('recognises a gateway-reported malformed tool-call stream (#456)', () => {
+    const err = new Error('Upstream emitted malformed tool call data that could not be repaired.')
+    expect(isTransientStreamDecodeError(err)).toBe(true)
+    // Still a provider error for the chain once the retry is spent.
+    expect(classifyFallbackTrigger(err)).toBe('provider-error')
+  })
+
+  it('leaves ordinary failures alone', () => {
+    expect(isTransientStreamDecodeError(new Error('503 Service Unavailable'))).toBe(false)
+    expect(isTransientStreamDecodeError(new Error('400 invalid request: messages.0'))).toBe(false)
+    expect(isTransientStreamDecodeError(new APIKeyError('OPENAI'))).toBe(false)
+  })
+})
 
 describe('classifyFallbackTrigger', () => {
   it('maps the typed provider errors onto their trigger classes', () => {

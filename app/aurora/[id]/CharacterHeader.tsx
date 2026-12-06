@@ -213,6 +213,9 @@ export function CharacterHeader(props: CharacterHeaderProps) {
             label={`Change ${character.name}'s avatar`}
             disabled={readOnly}
             minWidthClass="min-w-[13rem]"
+            // The avatar sits at the left of the header, often narrower than
+            // the menu: run the menu rightward from it, clear of the rail (#464).
+            align="start"
             containerClassName="h-full w-full"
             trigger={{
               ariaLabel: `Change ${character.name}'s avatar`,
