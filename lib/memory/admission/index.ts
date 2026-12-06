@@ -24,6 +24,15 @@ export { decideAdmission, occasionsAreDistinct, type AdmissionCandidateView } fr
 export { foldInto, FOLD_CAPS, type FoldPlan, type FoldSource, type FoldSurvivor, type FoldCaps } from './fold'
 export { applyFold } from './apply'
 export { linkBothWays } from './links'
+export {
+  supersedeStaleMemories,
+  supersedeStaleMemoriesOnHost,
+  staleMoveSkipReason,
+  type StaleMove,
+  type StaleMoveSkip,
+  type SupersedeStaleRequest,
+  type SupersedeStaleResult,
+} from './staleness-writes'
 export { countRecentAdmissions, RATE_LEDGER_WINDOW_MS } from './rate-ledger'
 export { createDryRunBook, type DryRunBook } from './dry-run-book'
 export { extractNovelDetails } from './novel-details'

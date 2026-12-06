@@ -13,7 +13,8 @@
  * context's gate (`ctx.modelCalls`, capped by `chatParallelCalls`), since no
  * call reads another's answer. Everything that decides or writes — the rate
  * limit, the floors, admission, `afterBatch` — then happens one call at a time
- * in the pass's own order, exactly as when the calls were made in turn. So
+ * in the pass's own order, exactly as when the calls were made in turn. Last
+ * comes the staleness review of the rows the pass inserted (`staleness.ts`). So
  * given the same model output the memories are the same; the one difference is
  * a call whose holders reach the hourly cap while it is in flight, which is
  * made and then not used, where it used not to be made. With a gate of one
@@ -33,6 +34,7 @@ import { resolveEpisodicAnchors } from '../time/anchors'
 import { applyImportanceFloor, type RateLimitDecision } from './rate-limit'
 import type { CastMember, ExtractionContext } from './context'
 import { firstValidIso, type TranscriptWindow } from './window'
+import { reviewStaleness } from './staleness'
 
 export type ExtractionPassName = 'self-turn' | 'other-turn' | 'other-fold' | 'episode-fold'
 
@@ -368,6 +370,10 @@ export async function admitPass(called: CalledPass, ctx: ExtractionContext): Pro
       if (pass.afterBatch && admitted.length > 0) await pass.afterBatch(ctx, window, admitted)
     }
   }
+
+  // Last of the pass's writes: retire what its new rows show is out of date
+  // (a fresh "doesn't know yet" beside the telling). Never throws.
+  await reviewStaleness(ctx, result)
 
   logger.debug('[Memory] Pass complete', {
     chatId: ctx.chat.id,

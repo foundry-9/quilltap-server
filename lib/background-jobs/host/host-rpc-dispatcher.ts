@@ -39,6 +39,9 @@
  * a vacuum after, which only the writer's own connections may do (#430).
  * `editMemory` is a character's `edit_memory` call from an autonomous room:
  * the hand-edit chokepoint (`updateMemory`) is parent-only.
+ * `supersedeStaleMemories` is the extraction staleness review's tier moves:
+ * like consolidation's, they re-check the rows and write under admission's
+ * per-character lock, and they invalidate the parent's archive cache.
  *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
@@ -172,6 +175,10 @@ async function runMethod(
     case 'editMemory': {
       const { editMemoryOnHost } = await import('@/lib/memory/admission/update-memory');
       return editMemoryOnHost(args[0] as Parameters<typeof editMemoryOnHost>[0]);
+    }
+    case 'supersedeStaleMemories': {
+      const { supersedeStaleMemoriesOnHost } = await import('@/lib/memory/admission/staleness-writes');
+      return supersedeStaleMemoriesOnHost(args[0] as Parameters<typeof supersedeStaleMemoriesOnHost>[0]);
     }
     case 'countRecentAdmissions': {
       const { countRecentAdmissionsLocal } = await import('@/lib/memory/admission/rate-ledger');

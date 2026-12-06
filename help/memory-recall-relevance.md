@@ -109,7 +109,7 @@ A memory appears in at most one list per turn. The standing list has first claim
 
 ## What the model is shown
 
-The memory lines carry only what a character could use: how long ago it happened (and the story time if one is kept), whose life it is about, the memory's own words, a digest's note count, and its keywords. Internal numbers, such as IDs and scores, are not put in the text, because models sometimes read them aloud. They are recorded in the debug information for each reply.
+The memory lines carry only what a character could use: when it happened (and the story time if one is kept), whose life it is about, the memory's own words, a digest's note count, and its keywords. The moment's list says how long ago ("[yesterday]"). The standing list and "Those Closest to You" give the date instead ("[2026-12-03]"), because they stay the same from turn to turn. The date lets the model put two memories in order, so it can tell that "told Tobias about the job offer" came after "Tobias doesn't know yet." A digest that sums up a long-standing fact, rather than one event, has no date. Internal numbers, such as IDs and scores, are not put in the text, because models sometimes read them aloud. They are recorded in the debug information for each reply.
 
 A memory about someone else is announced as such, with "About Marion:" before it, and a character's own memories carry no prefix. This keeps a character from taking another person's confidence as its own.
 

@@ -177,6 +177,10 @@ export interface ChildShutdownAckMessage {
  *   - `editMemory` — a character's `edit_memory` call (`editMemoryOnHost`):
  *     the hand-edit chokepoint publishes realtime hints and invalidates the
  *     parent's archive cache, so it runs in the parent
+ *   - `supersedeStaleMemories` — the staleness review's moves
+ *     (`supersedeStaleMemoriesOnHost`): the child asks the model which notes
+ *     another note has overtaken, the parent re-checks the rows and moves the
+ *     stale ones cold under admission's lock
  * `writeCharacterAvatarToVault`/`writeLanternBackgroundToMountStore`/
  * `writeWardrobeItemImage` embed a
  * server-generated `blobId`/`linkId` (deduped by sha, so the id may reference a
@@ -205,7 +209,8 @@ export interface ChildHostRpcRequestMessage {
     | 'foldNearDuplicates'
     | 'reapplyEmbeddingProfile'
     | 'applyConsolidation'
-    | 'editMemory';
+    | 'editMemory'
+    | 'supersedeStaleMemories';
   args: unknown[];
 }
 

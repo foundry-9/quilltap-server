@@ -46,4 +46,4 @@ export {
   zonedTimeOnDayMs,
   zonedTimeToUtcMs,
 } from './calendar'
-export { formatMemoryAge } from './age-label'
+export { formatMemoryAge, memoryEventStamp, type MemoryStampView } from './age-label'

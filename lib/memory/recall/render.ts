@@ -16,7 +16,7 @@
 
 import type { Provider, Memory } from '@/lib/schemas/types'
 import { estimateTokens } from '@/lib/tokens/token-counter'
-import { formatMemoryAge } from '../time'
+import { formatMemoryAge, memoryEventStamp } from '../time'
 import { salience } from '../scoring'
 import { CONTEXT_VALUES, SCOPE_VALUES, TEMPORAL_VALUES } from './tags'
 import { innerCircleTrimOrder, type InnerCircleEntry, type RecallCandidate, type RenderedLine } from './types'
@@ -120,6 +120,18 @@ export function formatKeywordsTag(keywords: readonly string[] | null | undefined
   return words.length > 0 ? ` _(keywords: ${words.join(', ')})_` : ''
 }
 
+/**
+ * The fixed date tag an archive line opens with (`[2026-12-03] `), or `''`
+ * for a row with no event date (a semantic digest). Absolute, so the line's
+ * bytes never move with the clock: it lets a model put the archive's lines in
+ * order — an undated "told Tobias" beside a dated "Tobias does not know" was
+ * how a stale secret outranked the telling.
+ */
+function dateTag(memory: Memory): string {
+  const stamp = memoryEventStamp(memory)
+  return stamp ? `[${stamp}] ` : ''
+}
+
 function ageTag(memory: Memory, now: Date): string {
   const age = formatMemoryAge(memory, now)
   const narrative = memory.narrativeTime?.trim()
@@ -129,8 +141,8 @@ function ageTag(memory: Memory, now: Date): string {
 /**
  * The frozen archive — `## Memory Anchors`. Byte-stable within a compaction
  * generation: input order verbatim (the archive arrives id-sorted), summaries
- * only — a keystone excepted, which always renders in full — and nothing that
- * moves with the clock or the query.
+ * only — a keystone excepted, which always renders in full — each opening with
+ * its fixed event date, and nothing that moves with the clock or the query.
  */
 export function renderArchive(
   memories: readonly Memory[],
@@ -149,7 +161,7 @@ export function renderArchive(
       : memory.summary?.trim() || memory.content?.trim() || ''
     if (!body) continue
     const prefix = formatMemorySubjectPrefix(memory.aboutCharacterId, subject)
-    const line = `- ${prefix}${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
+    const line = `- ${dateTag(memory)}${prefix}${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
     const lineTokens = estimateTokens(`${line}\n`, provider)
     if (tokens + lineTokens > maxTokens) break
     parts.push(line)
@@ -165,7 +177,7 @@ export function renderArchive(
  * The inner circle — `## Those Closest to You` (inner-circle-recall.md B3).
  * Full text, because these are the lines a character must not get wrong about
  * the people nearest them; byte-stable within a compaction generation like the
- * anchors: circle order verbatim and no age tags. Lines past `maxTokens` are
+ * anchors: circle order verbatim, fixed event dates and no age tags. Lines past `maxTokens` are
  * cut in {@link innerCircleTrimOrder} — loosest tier first — and the rest keep
  * circle order.
  */
@@ -183,7 +195,7 @@ export function renderInnerCircle(
     const body = memory.content?.trim() || memory.summary?.trim() || ''
     if (!body) return []
     const prefix = formatMemorySubjectPrefix(memory.aboutCharacterId, subject)
-    const line = `- ${prefix}${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
+    const line = `- ${dateTag(memory)}${prefix}${body}${formatDigestProvenance(memory)}${formatKeywordsTag(memory.keywords)}`
     return [{ ...entry, body, line, tokens: estimateTokens(`${line}\n`, provider) }]
   })
   let tokens = headerTokens

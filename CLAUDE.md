@@ -20,6 +20,10 @@ The project is **"Quilltap"** (quill + tap), **never** "Quilttap" (quilt + tap).
 - **User-facing** writing (UI, prompts, migration loading-screen labels) is in the style of *steampunk + Roaring 20s + Great Gatsby + Wodehouse + Lemony Snicket*.
 - **Two exceptions, both plain modern American English with no house voice:** `docs/CHANGELOG.md` (terse and direct) and the help pages in `help/*.md` (clear, accurate user documentation written for someone new to AI chat — [rules](docs/developer/rules/help-docs.md)).
 
+### The human's instances stay out of the repo
+
+What happens inside the human's own instances — Friday, Ignite, Lebanon and their backups — is their private life: characters' relationships, pregnancies, marriages, quarrels, anything a chat or memory there says. Never put those details into a tracked file or commit message: not `docs/CHANGELOG.md`, help pages, specs, code comments, test fixtures or issue bodies. Describe a bug by its mechanism and, if an example helps, make up a plausible scenario with invented names that are not taken from any instance (check the name isn't a character there). V4test is a scratch instance, and its contents may be quoted.
+
 ### Commits and branches
 
 Check where you are first: `git branch --show-current` (empty means a detached HEAD) and whether this is a cloud session, a worktree (`git rev-parse --git-dir` differs from `--git-common-dir`) or the human's own checkout.
