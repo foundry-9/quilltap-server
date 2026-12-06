@@ -14,6 +14,8 @@ A few terms first. A **provider** is a company or program that runs AI models, s
 
 **On first run.** After you set up encryption and your profile, the wizard opens automatically. Its first step has no **Back** button, and you need a working chat connection to finish.
 
+On first run there is also a shorter route. **Take the Express Route** on the **Set Up Your Profile** screen opens Quick Setup, one page that takes a name, your keys and a chat model and creates the basic profiles for you. It skips this wizard. [Getting Started with Quilltap](startup-wizard.md) describes it.
+
 **Later, from Settings.** Open **Settings**, stay in the **Connections** group, and click the **AI Stack Setup Wizard** card. The Providers card also has an **Open the Setup Wizard** button. When you open it this way, the wizard fills in your current setup so you do not start from scratch.
 
 When you save from Settings, Quilltap changes only what you changed:
