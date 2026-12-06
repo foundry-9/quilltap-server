@@ -8,7 +8,7 @@ No subscriptions. No data harvested. No forgetting between sessions. No landlord
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Stable](https://img.shields.io/github/v/release/foundry-9/quilltap-server?logo=github&label=stable&sort=semver&filter=!*dev*)](https://github.com/foundry-9/quilltap-server/releases/latest)
-[![This Version](https://img.shields.io/badge/version-4.16.0--dev.65-yellow.svg?logo=github)](package.json)
+[![This Version](https://img.shields.io/badge/version-4.16.0--dev.66-yellow.svg?logo=github)](package.json)
 [![Docker Hub](https://img.shields.io/docker/v/foundry9/quilltap?logo=docker&label=docker&sort=semver)](https://hub.docker.com/r/foundry9/quilltap)
 [![npm](https://img.shields.io/npm/v/quilltap?logo=npm)](https://www.npmjs.com/package/quilltap)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnTPEZDE4)
@@ -141,7 +141,7 @@ Requires **Node.js 24+** and **git** (on Linux, glibc 2.35 or newer for the encr
 Whichever route you took, the first visit goes like this:
 
 1. **Set a passphrase.** It seals your database and every archive you ever make. Quilltap cannot recover it for you — that is rather the point.
-2. **Run the AI Stack Setup Wizard.** Pick one or more providers, paste your keys (or point at Ollama), and choose a chat model. The wizard won't let you through without one working chat connection. Memory embeddings and image generation are optional and can wait.
+2. **Run the AI Stack Setup Wizard.** Pick one or more providers, paste your keys (or point at Ollama), and choose a chat model. The wizard won't let you through without one working chat connection. Memory embeddings and image generation are optional and can wait. In a hurry, with a key already in hand (or a key file exported from another Quilltap)? **Take the Express Route** on the profile screen instead: one page takes your name, your keys and a chat model, and sees to the rest.
 3. **Create a character.** From the homepage, **New Character** — or let the AI Character Import wizard draft one from a wiki page, a document, or a paragraph of your own description.
 4. **Start a chat.** Talk about the work. Behind the scenes a lightweight model distills what the character learns into memory.
 5. **Come back tomorrow.** That's the test. The character should know what you were working on.

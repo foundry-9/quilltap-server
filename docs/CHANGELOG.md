@@ -4,6 +4,13 @@
 
 ### 4.16-dev
 
+#### Docs: catch-up for Quick Setup and the #450–#469 fixes
+
+- **README** first-run steps mention Quick Setup. **API.md** documents the full `wardrobe?action=preview-avatar` response (`albumLinkId`, `rerouted`, `trail`) and the album link.
+- **Developer rules:** new "First-run setup" section in `frontend.md` (two routes, one save through `saveStackConfiguration`); `item-families.md` (value-dependent Wardrobe changes go through `WardrobeLocation.updateMany`); `data-and-jobs.md` (restore creates pass `archivedTimestamps`); index rows for "First-run setup" and "Sharing". `BACKGROUND_JOBS_CHILD.md` lists the `releaseHeldMail` and `writeWardrobeItemImage` host-RPC methods and the `SIDE_EFFECT_COUNTER_WRITES` exemption.
+- **Help:** `memory-maintenance.md` no longer uses a same-page anchor link. `update-documentation.md` gains an entry for `help/startup-wizard.md`.
+- Release-checklist ledger for 4.16.0 updated for the re-run of the docs and release-notes steps.
+
 #### Quick Setup: a one-page first run
 
 - **A new instance can skip the profile screen and the six-step provider wizard.** **Take the Express Route** on `/setup/profile` opens `/setup/quick` (`components/setup-wizard/QuickSetup.tsx`). One page takes a name, API keys and a chat model. Keys can be imported from a Quilltap key export file (`api-keys?action=import`, duplicates skipped), typed in, or both; a typed key is tested before it is stored (`planKeyValidation`, label "<Provider> (Quick Setup)"). Only providers that need a key and no address are listed; Ollama, llama.cpp and OpenAI-Compatible stay with the full wizard. Finish creates the operator's character with the Resident archetype, the default connection profile, and a default embedding profile for the first embedding model of a keyed provider (Built-in TF-IDF when there is none, or when chosen). It sets the cheap LLM to Provider Cheapest, starts the embedding jobs, and loads Home. No image profile is created and no test message is sent.

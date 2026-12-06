@@ -2482,11 +2482,11 @@ Analyze an image using a vision LLM to suggest wardrobe items.
 
 Formerly `/api/v1/wardrobe/preview-avatar`. The old path was removed in 4.14.
 
-Generate a one-off character avatar against an arbitrary equipped-slot snapshot (the state a wardrobe dialog is currently showing). The result is saved as a regular generated image (downloadable from the dialog) but is **not** persisted onto the character's `avatarOverrides` or any chat's `characterAvatars` — out-of-chat avatars never overwrite the canonical character avatar.
+Generate a one-off character avatar against an arbitrary equipped-slot snapshot (the state a wardrobe dialog is currently showing). The result is saved as an avatar roll (under `images/history/` in the character's vault, downloadable from the dialog) and, since 4.16, hard-linked into the character's photo album (`photos/`) as well. It is **not** persisted onto the character's `avatarOverrides` or any chat's `characterAvatars` — out-of-chat avatars never overwrite the canonical character avatar.
 
 **Request Body**: `{ characterId, equippedSlots, imageProfileId? }`
 
-**Response**: `{ fileId, url, mimeType, prompt }`
+**Response**: `{ fileId, albumLinkId, url, mimeType, prompt, rerouted, trail }` — `albumLinkId` is the album link, or `null` when the album copy failed (the preview is still returned); `rerouted` is true when the Concierge moved the request to another image profile, and `trail` lists the profiles tried (`null` when there was only one).
 
 #### `POST /api/v1/wardrobe?action=move-to-tier` / `?action=copy-to-tier`
 

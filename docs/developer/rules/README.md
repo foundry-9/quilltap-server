@@ -114,11 +114,13 @@ Read before changing a schema, writing a migration, adding or changing a backgro
 
 ## [Front end](frontend.md)
 
-Read before writing client code that fetches or mutates server state, adds a modal or a settings card, or builds a shared UI piece. Styling and themes are in [themes.md](themes.md).
+Read before writing client code that fetches or mutates server state, adds a modal or a settings card, changes first-run setup, or builds a shared UI piece. Styling and themes are in [themes.md](themes.md).
 
 - Client data fetching (TanStack Query)
 - Settings cards and settings links
+- First-run setup
 - Accessibility (WCAG 2.2 AA) and modals
+- Sharing
 - `<img>`, not `<Image>`
 
 ## [Themes and styling](themes.md)
