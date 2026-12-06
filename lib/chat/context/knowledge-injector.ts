@@ -47,6 +47,7 @@ import { formatSelfUri, formatDocStoreUri } from '@/lib/doc-edit/qtap-uri';
 import { estimateTokens } from '@/lib/tokens/token-counter';
 import { getRepositories } from '@/lib/repositories/factory';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log';
 import { ATLAS_RECALL_MIN_SCORE, ATLAS_RECALL_PATH_PREFIX, type AtlasRecallSource } from '@/lib/atlas/prompt-section';
 
 const logger = createServiceLogger('KnowledgeInjector');
@@ -196,11 +197,10 @@ export async function retrieveKnowledgeForTurn(
         });
         return { tier, hits };
       } catch (error) {
-        logger.warn('Knowledge tier search failed, skipping tier', {
+        await logEmbeddingSearchDegraded('Knowledge tier search failed, skipping tier', {
           tier,
           characterId: params.characterId,
-          error: error instanceof Error ? error.message : String(error),
-        });
+        }, { error });
         return { tier, hits: [] };
       }
     }),
@@ -224,11 +224,10 @@ export async function retrieveKnowledgeForTurn(
             });
             return { tier, hits };
           } catch (error) {
-            logger.warn('Lore tier search failed, skipping tier', {
+            await logEmbeddingSearchDegraded('Lore tier search failed, skipping tier', {
               tier,
               characterId: params.characterId,
-              error: error instanceof Error ? error.message : String(error),
-            });
+            }, { error });
             return { tier, hits: [] };
           }
         }),

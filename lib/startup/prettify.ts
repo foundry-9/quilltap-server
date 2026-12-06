@@ -237,6 +237,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-character-memory-edit-flag-v1': 'Lending characters a pencil for the margins of their own Commonplace Book',
   'add-chat-settings-timezone-v1': 'Hanging a proper clock in the hall, set to the hour you keep',
   'add-chat-web-search-provider-v1': 'Letting each conversation name its own newsboy for the wire',
+  'reset-default-multi-character-prefill-v1': 'Sending the doorman home where nobody actually hired him',
   'add-autonomous-run-spend-v1': 'Handing the Host a ledger, that the purse may be minded as well as the clock',
   'drop-chat-settings-sidebar-width-v1': 'Retiring a measuring tape that never measured anything',
   'split-profile-usage-counters-v1': 'Opening two ledgers for every connection — one for conversation, one for the errands run behind the curtain…',

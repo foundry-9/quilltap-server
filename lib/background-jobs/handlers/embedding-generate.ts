@@ -358,7 +358,8 @@ interface HelpDocSection {
  *
  * A single section's failure is logged and skipped; the rest still stand for
  * the document. If every section fails, the last error is thrown so the job's
- * permanent/transient handling decides what happens next.
+ * permanent/transient handling decides what happens next. Transient failures
+ * are counted separately so the caller can retry the doc (#457).
  *
  * Vectors are collected in memory rather than re-read: in the job child the
  * `updateEmbedding` writes are buffered, and a read would not see them.
@@ -368,7 +369,15 @@ async function embedHelpDocSections(
   payload: EmbeddingGeneratePayload,
   repos: ReturnType<typeof getRepositories>,
   doc: { id: string; title: string; content: string }
-): Promise<{ vectors: Float32Array[]; embedded: number; reused: number; failed: number }> {
+): Promise<{
+  vectors: Float32Array[];
+  embedded: number;
+  reused: number;
+  failed: number;
+  /** Sections that failed with an error a retry could clear (a 5xx, a timeout). */
+  transientFailed: number;
+  lastTransientError: unknown;
+}> {
   const stored = await repos.helpDocChunks.findByDocId(doc.id);
   const sections: HelpDocSection[] = stored.length > 0
     ? stored.map(chunk => ({
@@ -390,7 +399,9 @@ async function embedHelpDocSections(
 
   let embedded = 0;
   let failed = 0;
+  let transientFailed = 0;
   let lastError: unknown = null;
+  let lastTransientError: unknown = null;
 
   const embedSection = async (section: HelpDocSection): Promise<void> => {
     const text = helpChunkEmbeddingText(doc.title, section.heading, section.content);
@@ -413,13 +424,20 @@ async function embedHelpDocSections(
       failed++;
       lastError = error;
       section.embedding = null;
-      logger.warn('[EmbeddingGenerate] Help doc section embedding failed — skipping section', {
+      const message = error instanceof Error ? error.message : String(error);
+      const permanent = isPermanentEmbeddingError(message);
+      if (!permanent) {
+        transientFailed++;
+        lastTransientError = error;
+      }
+      logger.warn('[EmbeddingGenerate] Help doc section embedding failed', {
         context: 'handleEmbeddingGenerate',
         jobId: job.id,
         docId: doc.id,
         chunkId: section.id,
         chunkIndex: section.chunkIndex,
-        error: error instanceof Error ? error.message : String(error),
+        permanent,
+        error: message,
       });
     }
   };
@@ -457,6 +475,8 @@ async function embedHelpDocSections(
     embedded,
     reused: [...reusedAtStart].filter(s => s.embedding).length,
     failed,
+    transientFailed,
+    lastTransientError,
   };
 }
 
@@ -495,6 +515,28 @@ async function handleHelpDocEmbedding(
 
   try {
     const sections = await embedHelpDocSections(job, payload, repos, doc);
+
+    // #457: a section lost to a transient error (one 502 during a re-embed)
+    // would otherwise stay unembedded until the next full reindex, quietly
+    // missing from help search. While the job has attempts left, fail it so
+    // the queue retries the whole doc with backoff — throwing discards this
+    // attempt's buffered writes, so nothing half-done lands. On the last
+    // attempt the sections that did embed are kept, as before.
+    if (sections.transientFailed > 0 && job.attempts < job.maxAttempts) {
+      const cause = sections.lastTransientError;
+      logger.info('[EmbeddingGenerate] Help doc sections failed transiently — retrying the doc', {
+        context: 'handleEmbeddingGenerate',
+        jobId: job.id,
+        docId: doc.id,
+        sectionsFailed: sections.transientFailed,
+        attempt: job.attempts,
+        maxAttempts: job.maxAttempts,
+      });
+      throw cause instanceof Error
+        ? cause
+        : new Error(`Help doc section embedding failed: ${String(cause)}`);
+    }
+
     const docEmbedding = averageEmbeddings(sections.vectors);
 
     if (!docEmbedding) {

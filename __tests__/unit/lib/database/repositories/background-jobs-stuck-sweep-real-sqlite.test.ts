@@ -153,6 +153,29 @@ describe('completion compares and sets on the claimed attempt', () => {
     expect((await row(id))?.status).toBe('COMPLETED');
   });
 
+  it('logs a removed row\'s late outcome at debug, and a stale attempt at warn (#459)', async () => {
+    const { logger } = jest.requireMock('@/lib/logger') as { logger: { debug: jest.Mock; warn: jest.Mock } };
+
+    // A full re-index deletes running embedding jobs; their late outcome is expected.
+    const removed = await claimedJob();
+    mockDb.prepare('DELETE FROM background_jobs WHERE id = ?').run(removed.id);
+    logger.warn.mockClear();
+    expect(await repo.markCompleted(removed.id, removed.attempts)).toBeNull();
+    expect(await repo.markFailed(removed.id, 'late', removed.attempts)).toBeNull();
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('removed while it ran'), expect.objectContaining({ jobId: removed.id }));
+
+    // A row still there on another status is a genuinely stale claim.
+    const done = await claimedJob();
+    await repo.markCompleted(done.id, done.attempts);
+    logger.warn.mockClear();
+    expect(await repo.markCompleted(done.id, done.attempts)).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('not PROCESSING on the claimed attempt'),
+      expect.objectContaining({ jobId: done.id, status: 'COMPLETED' }),
+    );
+  });
+
   it('markFailed on the claimed attempt still schedules a retry', async () => {
     const { id, attempts } = await claimedJob();
 

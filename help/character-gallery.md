@@ -42,6 +42,7 @@ An empty album says "No photos in (name)'s album yet".
 2. **The character keeps them during a chat.** A character whose tools include `keep_image` can file an image they generated or were shown into their own album. See [The Photo Album tools](keep-image-tools.md).
 3. **You save them from a chat.** In the Salon, click the bookmark button on an image and choose the character's album in the **Save image to album** dialog.
 4. **You promote an avatar roll.** See the next section.
+5. **You click Preview in the Wardrobe's outfit builder** (outside a chat). The portrait goes into the album and also appears in Avatar Rolls. See [The Wardrobe](wardrobe.md).
 
 Existing portraits are included as well. A portrait you set when you created the character, or one that came with an imported SillyTavern card, appears in the album.
 

@@ -1211,6 +1211,22 @@ const TABLE_GROUP_RESOLVERS: Record<string, (methodName: string) => string> = {
 };
 
 /**
+ * Buffered writes the read-your-writes heuristic ignores (#461): counters and
+ * accumulators bumped as a side effect of an LLM call (usage counts, token and
+ * cost totals) and the append-only LLM log. Nothing a job reads afterwards
+ * depends on their new values — `chats.findById` after `chats.addCallUsage`
+ * wants the chat, not the running token total — so pairing them with a read
+ * on the same table only ever produced false alarms. A real write on the same
+ * table (an update, a create) still triggers the warning.
+ */
+const SIDE_EFFECT_COUNTER_WRITES: ReadonlySet<string> = new Set([
+  'connections.incrementUsage',
+  'chats.addCallUsage',
+  'chats.addEstimatedCost',
+  'llmLogs.create',
+]);
+
+/**
  * Grouping key for the read-your-writes heuristic: the table a call touches,
  * as best we can tell from its name. Falls back to the repository key so an
  * unmapped repo behaves exactly as it did before table groups existed.
@@ -1288,6 +1304,7 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
             if (!scope.warnedReads.has(readKey)) {
               const readGroup = tableGroup(repoKey, key);
               for (const writtenKey of scope.recentlyWrittenKeys) {
+                if (SIDE_EFFECT_COUNTER_WRITES.has(writtenKey)) continue;
                 if (tableGroupForWriteKey(writtenKey) === readGroup) {
                   scope.warnedReads.add(readKey);
                   log.warn('Read after buffered write on same table — possible read-your-writes issue', {

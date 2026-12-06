@@ -221,7 +221,7 @@ When several characters share a chat, each reply must come from one character on
 
 If a turn falls back to another profile, that profile's own setting applies.
 
-New profiles start unticked. Profiles you already have keep whatever their checkbox says. Some models do not handle a ticked box:
+New profiles start unticked. Before Quilltap 4.16, profiles started ticked for most models, and the setup wizard and the profile form ticked the box on their own. So when you upgrade to 4.16, Quilltap unticks every profile that was ticked. If you want the firmer anchor on a profile, tick the box again; your choice is kept from then on. Some models do not handle a ticked box:
 
 - **Claude**, whether reached directly through Anthropic or through OpenRouter, NanoGPT or an OpenAI-compatible proxy. Recent Claude models reject a pre-started reply and return an error on every reply. The form warns you if you tick it for such a model.
 - **Models that reason before they answer.** DeepSeek's V4 models, for example, reject a pre-started reply. A local model on Ollama or llama.cpp opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. The form warns you here too.

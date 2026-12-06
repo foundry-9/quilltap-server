@@ -113,13 +113,30 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   const [deleting, setDeleting] = useState(false)
   const attachments = useConsoleAttachments()
 
-  const loadMessages = useCallback(async (chatId: string) => {
+  /**
+   * The conversation `handleCreateChat` just opened. Its first load races the
+   * question's own POST and can come back without it; that load keeps the
+   * optimistic question instead of wiping it until the answer arrives (#469).
+   */
+  const justCreatedChatIdRef = useRef<string | null>(null)
+
+  const loadMessages = useCallback(async (chatId: string, options: { keepOptimistic?: boolean } = {}) => {
     setLoadingMessages(true)
     try {
       const res = await fetch(`/api/v1/brahma-console/${chatId}/messages`)
       if (res.ok) {
         const data = await res.json()
-        setMessages(data.messages || [])
+        const loaded: ConsoleMessage[] = data.messages || []
+        if (options.keepOptimistic) {
+          // Keep a sent question the server has not recorded yet.
+          setMessages(prev => [
+            ...loaded,
+            ...prev.filter(m => m.id.startsWith('optimistic-')
+              && !loaded.some(l => l.role === 'USER' && l.content === m.content)),
+          ])
+        } else {
+          setMessages(loaded)
+        }
       } else if (res.status === 404) {
         // The remembered conversation was deleted elsewhere — fall back to the launcher.
         setCurrentChatId(null)
@@ -177,8 +194,9 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
   // Load messages when the active chat changes
   useEffect(() => {
     if (currentChatId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- mirror loaded transcript into local state mutated by send handlers
-      loadMessages(currentChatId)
+      const justCreated = justCreatedChatIdRef.current === currentChatId
+      justCreatedChatIdRef.current = null
+      loadMessages(currentChatId, { keepOptimistic: justCreated })
     } else {
       setMessages([])
       setChatDetail(null)
@@ -213,6 +231,7 @@ export function BrahmaConsolePanel({ session, active, children }: BrahmaConsoleP
         if (chatId) {
           setActiveConnectionProfileId(data.chat?.consoleConnectionProfileId ?? null)
           clearPending()
+          justCreatedChatIdRef.current = chatId
           setCurrentChatId(chatId)
           sendMessage(question, fileIds, chatId)
           queryClient.invalidateQueries({ queryKey: queryKeys.brahmaConsole.pastChats })

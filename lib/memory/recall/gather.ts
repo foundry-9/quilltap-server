@@ -23,6 +23,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import type { Memory } from '@/lib/schemas/types'
 import { cosineSimilarity } from '@/lib/embedding/embedding-service'
+import { isEmbeddingReindexInProgress } from '@/lib/embedding/search-degradation-log'
 import { getLiteralPhrase } from '@/lib/embedding/literal-boost'
 import { logger } from '@/lib/logger'
 import { memoryIndex } from '../index-store'
@@ -133,15 +134,21 @@ export async function gather(
   const indexShape = await memoryIndex.shape(characterId, embedding.embedding.length)
   if (indexShape.size > 0 && indexShape.matching === 0) {
     const warnKey = `${characterId}:${indexShape.dominantDimensions}->${embedding.embedding.length}`
-    if (!dimensionMismatchWarned.has(warnKey)) {
+    const mismatchFields = {
+      characterId,
+      query: query.text.substring(0, 100),
+      storedDimensions: indexShape.dominantDimensions,
+      queryDimensions: embedding.embedding.length,
+      provider: embedding.provider,
+    }
+    if (await isEmbeddingReindexInProgress()) {
+      // #460: the backfill is already migrating this corpus; the advice
+      // below would be wrong. Not added to the warned set, so a drift that
+      // outlives the re-embed still warns once.
+      logger.debug('[Memory] Embedding dimension mismatch while a re-embed is in progress — recall uses TEXT search until it finishes', mismatchFields)
+    } else if (!dimensionMismatchWarned.has(warnKey)) {
       dimensionMismatchWarned.add(warnKey)
-      logger.warn('[Memory] Embedding dimension mismatch — recall is degraded to TEXT search (embeddings ignored). Reindex this character or restore the matching embedding profile.', {
-        characterId,
-        query: query.text.substring(0, 100),
-        storedDimensions: indexShape.dominantDimensions,
-        queryDimensions: embedding.embedding.length,
-        provider: embedding.provider,
-      })
+      logger.warn('[Memory] Embedding dimension mismatch — recall is degraded to TEXT search (embeddings ignored). Reindex this character or restore the matching embedding profile.', mismatchFields)
     }
     return gatherText(characterId, query, opts, trace, label, 'dimension mismatch')
   }

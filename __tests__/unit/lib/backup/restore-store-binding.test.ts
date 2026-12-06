@@ -131,6 +131,9 @@ function mountPoint(id: string, storeType: string, name = `store ${id.slice(0, 4
   }
 }
 
+/** The timestamps `character()` archives a row with (#454: they survive the restore). */
+const CHARACTER_ARCHIVED_AT = { createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }
+
 function character(id: string, name: string, vault: string | null) {
   return {
     id,
@@ -274,7 +277,7 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
     expect(mocks.characterCreateBound).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Friday', userId: 'user-1' }),
       VAULT,
-      { id: CHAR_A }
+      { id: CHAR_A, ...CHARACTER_ARCHIVED_AT }
     )
     expect(mocks.projectCreateBound).toHaveBeenCalledWith(expect.objectContaining({ name: 'Severed' }), PROJECT_STORE, { id: PROJECT })
     expect(mocks.groupCreateBound).toHaveBeenCalledWith(expect.objectContaining({ name: 'The Household' }), GROUP_STORE, { id: GROUP })
@@ -345,9 +348,9 @@ describe('restore binds entities to their archived stores (bug 185)', () => {
     const summary = await restore('/tmp/backup.zip', { mode: 'replace', targetUserId: 'user-1' })
 
     expect(mocks.characterCreateBound).toHaveBeenCalledTimes(1)
-    expect(mocks.characterCreateBound.mock.calls[0][2]).toEqual({ id: CHAR_A })
+    expect(mocks.characterCreateBound.mock.calls[0][2]).toEqual({ id: CHAR_A, ...CHARACTER_ARCHIVED_AT })
     expect(mocks.characterCreate).toHaveBeenCalledTimes(1)
-    expect(mocks.characterCreate.mock.calls[0][1]).toEqual({ id: CHAR_B })
+    expect(mocks.characterCreate.mock.calls[0][1]).toEqual({ id: CHAR_B, ...CHARACTER_ARCHIVED_AT })
     expect(summary.warnings.some((w) => w.includes('"Laura"') && w.includes('already claimed'))).toBe(true)
   })
 

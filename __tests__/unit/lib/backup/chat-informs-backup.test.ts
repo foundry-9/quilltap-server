@@ -299,7 +299,11 @@ describe('restore — chat informs', () => {
     const result = await runRestore([PENDING_INFORM, CONSUMED_INFORM]);
 
     expect(informsCreate).toHaveBeenCalledTimes(2);
-    expect(informsCreate.mock.calls[0][1]).toEqual({ id: 'inform-pending' });
+    expect(informsCreate.mock.calls[0][1]).toEqual({
+      id: 'inform-pending',
+      createdAt: '2026-09-19T21:14:00.000Z',
+      updatedAt: '2026-09-19T21:14:00.000Z',
+    });
     expect(informsCreate.mock.calls[0][0]).toMatchObject({
       chatId: CHAT_ID,
       batchId: 'batch-1',
@@ -308,7 +312,8 @@ describe('restore — chat informs', () => {
       recordMessageId: 'msg-host-record',
     });
     // `id` / `createdAt` / `updatedAt` are destructured off the payload and
-    // handed to the repository as options instead.
+    // handed to the repository as options instead, so the archived times
+    // survive (#454).
     expect(informsCreate.mock.calls[0][0]).not.toHaveProperty('id');
     expect(result.chatInforms).toBe(2);
   });

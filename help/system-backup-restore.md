@@ -36,6 +36,7 @@ A full backup includes:
 - **Built-in plugins and built-in themes.** They come with Quilltap.
 - **Help pages.** They come with Quilltap too.
 - **Restored plugin code.** The backup file holds a copy of your installed plugin folders, but a restore does not install them (see below).
+- **Your profile.** The display name, email address and avatar on your Profile page belong to this installation, not to the backup. If you restore into a new installation that you set up under a different name, the Home page greeting keeps that new name. Your characters, including the one you play as, come back from the backup as usual. To change the greeting, edit **Display Name** on the [Profile Settings](profile-settings.md) card.
 
 ## Create a backup
 
@@ -100,6 +101,7 @@ Only the bundle files survive. The archived characters' records are replaced by 
   - **Nothing to do.** The data matches. This is the normal result when you restore onto the computer that made the backup.
   - **Re-indexing queued.** Some data did not match, for example because the backup came from a computer with a different embedding profile, or you imported it as new data. Everything is readable at once and search catches up as the Tasks Queue drains.
   - **Inspection skipped.** No embedding profile is set up yet, or the built-in one is in use. Quilltap checks again at the next start.
+- **Dates.** Characters, chats, memories, projects and other restored items keep the dates they had when the backup was made, so "3 days ago" still means 3 days ago and memory recall still knows which memories are recent. Backups made before Quilltap 4.16 already contain these dates.
 - **Warnings.** The summary lists anything it could not restore or had to adjust, such as a store it had to recreate. Lines that begin "The backup noted" were written when the backup was made. For example, a damaged disguise record or held letter that could not be saved is named there; restoring with **Replace** removes it from this instance. Read the list.
 
 ## Restoring an older backup

@@ -34,7 +34,11 @@ export function WorkspaceIntent() {
   const openNewChat = useNewChatModalOptional()?.open
   const router = useRouter()
   const searchParams = useSearchParams()
-  const handledRef = useRef(false)
+  // The intent last acted on, by its full query string; null once the URL is
+  // back to a bare /workspace. A boolean latch here dropped every intent after
+  // the first while the component stayed mounted (#467), so a second
+  // `/settings?section=…` link focused The Foundry without moving it.
+  const handledRef = useRef<string | null>(null)
 
   useEffect(() => {
     // Wait for localStorage hydration first: applying the intent before the
@@ -42,8 +46,14 @@ export function WorkspaceIntent() {
     // clobber the just-opened tab (effects run child-first).
     if (!hydrated) return
     const open = searchParams.get('open')
-    if (!open || handledRef.current) return
-    handledRef.current = true
+    if (!open) {
+      handledRef.current = null
+      return
+    }
+    const intentKey = searchParams.toString()
+    // A re-render before the strip below lands sees the same intent: skip it.
+    if (handledRef.current === intentKey) return
+    handledRef.current = intentKey
 
     // `open=new-chat` (the /salon/new redirect) is a modal, not a tab.
     if (open === 'new-chat') {

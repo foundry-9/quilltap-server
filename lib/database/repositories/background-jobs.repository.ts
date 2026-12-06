@@ -430,6 +430,32 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
   }
 
   /**
+   * Log a completion or failure the compare-and-set ignored. A row that is
+   * gone was removed on purpose while it ran — a full re-index deletes the
+   * embedding jobs it supersedes, running ones included (#394) — so its late
+   * outcome is the expected no-op and logs at debug (#459). A row that still
+   * exists on another attempt or status is a genuinely stale claim: warn.
+   */
+  private async logIgnoredOutcome(
+    id: string,
+    attempts: number | undefined,
+    outcome: 'completion' | 'failure',
+  ): Promise<void> {
+    const collection = await this.getCollection();
+    const current = await collection.findOne({ id } as TypedQueryFilter<BackgroundJob>);
+    if (!current) {
+      logger.debug(`Background job removed while it ran; ${outcome} ignored`, { jobId: id, attempts });
+      return;
+    }
+    logger.warn(`Background job not PROCESSING on the claimed attempt; ${outcome} ignored`, {
+      jobId: id,
+      attempts,
+      status: (current as { status?: unknown }).status,
+      currentAttempts: (current as { attempts?: unknown }).attempts,
+    });
+  }
+
+  /**
    * Mark a job as completed.
    *
    * Compare-and-set: the row must still be PROCESSING and, when `attempts` is
@@ -450,10 +476,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         );
 
         if (!updated) {
-          logger.warn('Background job not PROCESSING on the claimed attempt; completion ignored', {
-            jobId: id,
-            attempts,
-          });
+          await this.logIgnoredOutcome(id, attempts, 'completion');
           return null;
         }
 
@@ -481,10 +504,7 @@ export class BackgroundJobsRepository extends UserOwnedBaseRepository<Background
         // First get the current job to check attempts
         const currentRaw = await collection.findOne(claimedFilter(id, attempts));
         if (!currentRaw) {
-          logger.warn('Background job not PROCESSING on the claimed attempt; failure ignored', {
-            jobId: id,
-            attempts,
-          });
+          await this.logIgnoredOutcome(id, attempts, 'failure');
           return null;
         }
         const currentJob = this.validate(currentRaw);

@@ -62,6 +62,43 @@ describe('WorkspaceIntent', () => {
     expect(mockReplace).toHaveBeenCalledWith('/workspace')
   })
 
+  it('acts on a second intent while the workspace stays mounted (#467)', () => {
+    const view = setup('open=settings&section=connections')
+    expect(screen.getByTestId('tabs').textContent).toContain('settings::connections')
+
+    // The strip lands, then a later `/settings?section=images` link arrives.
+    mockParams = new URLSearchParams()
+    view.rerender(
+      <WorkspaceProvider>
+        <WorkspaceIntent />
+        <Probe />
+      </WorkspaceProvider>
+    )
+    mockParams = new URLSearchParams('open=settings&section=images')
+    view.rerender(
+      <WorkspaceProvider>
+        <WorkspaceIntent />
+        <Probe />
+      </WorkspaceProvider>
+    )
+
+    expect(screen.getByTestId('tabs').textContent).toContain('settings::images')
+    expect(screen.getByTestId('tabs').textContent).not.toContain('settings::connections')
+  })
+
+  it('does not re-apply the same intent on a re-render before the strip lands', () => {
+    const view = setup('open=new-chat&characterId=abc')
+    // Same params, fresh object: a re-render, not a new link.
+    mockParams = new URLSearchParams('open=new-chat&characterId=abc')
+    view.rerender(
+      <WorkspaceProvider>
+        <WorkspaceIntent />
+        <Probe />
+      </WorkspaceProvider>
+    )
+    expect(mockOpenNewChat).toHaveBeenCalledTimes(1)
+  })
+
   it('opens the character page with its characterId + section payload', () => {
     setup('open=character&characterId=abc&section=prompts')
     expect(screen.getByTestId('tabs').textContent).toContain('character:abc:prompts')

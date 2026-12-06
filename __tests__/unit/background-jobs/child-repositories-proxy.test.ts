@@ -80,6 +80,7 @@ function makeFakeRepos() {
     connections: {
       findById: jest.fn().mockResolvedValue({ id: 'p-1' }),
       incrementUsage: jest.fn().mockResolvedValue(undefined),
+      update: jest.fn().mockResolvedValue({ id: 'p-1' }),
       findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ id: 'k-1', key: 'sk-x' }),
       findApiKeyById: jest.fn().mockResolvedValue({ id: 'k-1', key: 'sk-x' }),
       updateApiKey: jest.fn().mockResolvedValue(null),
@@ -390,6 +391,22 @@ describe('child repository proxy — read-your-writes detector', () => {
     expect(readYourWritesWarnings()).toEqual([]);
   });
 
+  it('stays quiet when the only buffered write on the table is a usage counter (#461)', async () => {
+    const repos = makeFakeRepos();
+    mockedFactory.mockReturnValue(repos as never);
+    const proxied = getChildRepositoriesProxy();
+
+    await runWithJobScope('job-rww-counter', async () => {
+      await (proxied.connections as unknown as typeof repos.connections).incrementUsage(
+        'p-1' as never, 'chat' as never, { calls: 1, promptTokens: 100, completionTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 } as never,
+      );
+      await (proxied.connections as unknown as typeof repos.connections).findById('p-1' as never);
+      flushPendingWrites();
+    });
+
+    expect(readYourWritesWarnings()).toEqual([]);
+  });
+
   it('warns when the read hits the same table as a buffered write', async () => {
     const repos = makeFakeRepos();
     mockedFactory.mockReturnValue(repos as never);
@@ -399,6 +416,7 @@ describe('child repository proxy — read-your-writes detector', () => {
       await (proxied.connections as unknown as typeof repos.connections).incrementUsage(
         'p-1' as never, 'chat' as never, { calls: 1, promptTokens: 100, completionTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 } as never,
       );
+      await (proxied.connections as unknown as typeof repos.connections).update('p-1' as never, { name: 'Renamed' } as never);
       await (proxied.connections as unknown as typeof repos.connections).findById('p-1' as never);
       flushPendingWrites();
     });

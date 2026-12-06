@@ -211,7 +211,7 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
     expect(vector).toHaveLength(2)
   })
 
-  it('still embeds the document when one section fails', async () => {
+  function twoSectionDoc() {
     const doc = { id: 'doc-1', title: 'Welcome', content: 'Hello.' }
     const repos = makeRepos(
       { findById: jest.fn().mockResolvedValue(doc) },
@@ -220,11 +220,44 @@ describe('handleEmbeddingGenerate — HELP_DOC entity type', () => {
       { findByDocId: jest.fn().mockResolvedValue([chunkRow('c0', 0), chunkRow('c1', 1)]) }
     )
     mockGetRepositories.mockReturnValue(repos as ReturnType<typeof getRepositories>)
+    return repos
+  }
+
+  function onAttempt(attempts: number): BackgroundJob {
+    return { ...makeJob('HELP_DOC', 'doc-1'), attempts, maxAttempts: 3 } as BackgroundJob
+  }
+
+  it('retries the doc when a section fails transiently and attempts remain (#457)', async () => {
+    const repos = twoSectionDoc()
+    mockGenerateEmbeddingForUser
+      .mockRejectedValueOnce(new Error('502 Bad Gateway'))
+      .mockResolvedValueOnce({ ...embeddingResult, embedding: new Float32Array([0, 1]) })
+
+    await expect(handleEmbeddingGenerate(onAttempt(1))).rejects.toThrow('502 Bad Gateway')
+
+    // The throw discards this attempt's writes; the doc is not recorded as done.
+    expect(repos.embeddingStatus.markAsEmbedded).not.toHaveBeenCalled()
+  })
+
+  it('keeps the sections that embedded when a transient failure hits the last attempt', async () => {
+    const repos = twoSectionDoc()
     mockGenerateEmbeddingForUser
       .mockRejectedValueOnce(new Error('fetch failed'))
       .mockResolvedValueOnce({ ...embeddingResult, embedding: new Float32Array([0, 1]) })
 
-    await handleEmbeddingGenerate(makeJob('HELP_DOC', 'doc-1'))
+    await handleEmbeddingGenerate(onAttempt(3))
+
+    expect(repos.helpDocs.updateEmbedding).toHaveBeenCalledWith('doc-1', new Float32Array([0, 1]))
+    expect(repos.embeddingStatus.markAsEmbedded).toHaveBeenCalled()
+  })
+
+  it('still embeds the document when one section fails permanently, without a retry', async () => {
+    const repos = twoSectionDoc()
+    mockGenerateEmbeddingForUser
+      .mockRejectedValueOnce(new Error('input exceeds the context length'))
+      .mockResolvedValueOnce({ ...embeddingResult, embedding: new Float32Array([0, 1]) })
+
+    await handleEmbeddingGenerate(onAttempt(1))
 
     expect(repos.helpDocs.updateEmbedding).toHaveBeenCalledWith('doc-1', new Float32Array([0, 1]))
     expect(repos.embeddingStatus.markAsEmbedded).toHaveBeenCalled()

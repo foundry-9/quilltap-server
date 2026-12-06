@@ -91,6 +91,21 @@ function stripLegacyFileRowFields<T extends object>(
 }
 
 /**
+ * The archived row's own `createdAt` / `updatedAt`, shaped for a repository's
+ * `CreateOptions` (#454). A restore puts back the instance as it was, so a
+ * memory written a week ago must come back a week old — recency weighting,
+ * episodic recall and every "N days ago" read these columns. A value the
+ * archive lacks or holds as a non-string is left out, and the repository
+ * stamps the restore time as before.
+ */
+function archivedTimestamps(row: { createdAt?: unknown; updatedAt?: unknown }): { createdAt?: string; updatedAt?: string } {
+  const kept: { createdAt?: string; updatedAt?: string } = {};
+  if (typeof row.createdAt === 'string' && row.createdAt) kept.createdAt = row.createdAt;
+  if (typeof row.updatedAt === 'string' && row.updatedAt) kept.updatedAt = row.updatedAt;
+  return kept;
+}
+
+/**
  * Restores data from a backup ZIP file on disk
  */
 export async function restore(
@@ -200,7 +215,7 @@ export async function restore(
     for (const tag of data.tags) {
       const { userId, createdAt, updatedAt, ...tagData } = tag;
       await restoreRow(tagTally, 'tag', tag.name, tag.id, () =>
-        repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id }));
+        repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
     }
 
     // 2. Connection profiles (no entity dependencies, but have tag refs).
@@ -237,7 +252,7 @@ export async function restore(
           });
         }
         takenConnectionNames.add(normalizeProfileName(uniqueName));
-        await repos.connections.create({ ...profileData, name: uniqueName, apiKeyId: null }, { id: profile.id });
+        await repos.connections.create({ ...profileData, name: uniqueName, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) });
       });
     }
 
@@ -246,7 +261,7 @@ export async function restore(
     for (const profile of data.imageProfiles) {
       const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
       await restoreRow(imageProfilesTally, 'image profile', profile.name, profile.id, () =>
-        repos.imageProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id }));
+        repos.imageProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
     }
 
     // 4. Embedding profiles
@@ -254,7 +269,7 @@ export async function restore(
     for (const profile of data.embeddingProfiles) {
       const { userId, createdAt, updatedAt, apiKeyId, ...profileData } = profile;
       await restoreRow(embeddingProfilesTally, 'embedding profile', profile.name, profile.id, () =>
-        repos.embeddingProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id }));
+        repos.embeddingProfiles.create({ ...profileData, apiKeyId: null }, { id: profile.id, ...archivedTimestamps(profile) }));
     }
 
     // 5. Files — DEFERRED to step 22a-bis (after doc-store mounts exist).
@@ -283,14 +298,14 @@ export async function restore(
           const created = await globalRepos.characters.createBoundToStore(
             { ...charData, userId: targetUserId },
             claim.mountPointId,
-            { id: character.id }
+            { id: character.id, ...archivedTimestamps(character) }
           );
           // Keep the backup's own record: it carries the content, which the
           // fallback at 22a-i needs if the vault fails to arrive.
           boundCharacters.push({ character: { ...created, ...charData, id: created.id }, mountPointId: claim.mountPointId });
         } else {
           noteStoreFallback('character', character.id, character.name, claim);
-          await repos.characters.create(charData, { id: character.id });
+          await repos.characters.create(charData, { id: character.id, ...archivedTimestamps(character) });
         }
       });
       if (outcome.status === 'created') restoredCharacterIds.add(character.id);
@@ -312,7 +327,7 @@ export async function restore(
         // in. The scenario itself is untouched.
         // A backup from before the three Concierge states carries only the
         // legacy pair; derive the state so the restored chat keeps its behaviour.
-        const createdChat = await repos.chats.create(withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)), { id: chat.id });
+        const createdChat = await repos.chats.create(withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)), { id: chat.id, ...archivedTimestamps(chat) });
         await restoreBundleCursors(createdChat.id, cursors);
 
         // Add messages to the chat
@@ -331,10 +346,14 @@ export async function restore(
         // whole history would land in one flat heap. Re-derive it from the
         // transcript we just wrote, under the one predicate that defines it
         // (`lib/chat/chat-activity.ts`). Null when no character ever posted,
-        // where readers fall back to `createdAt`.
+        // where readers fall back to `createdAt`. `addMessage` stamps
+        // `updatedAt` the same way, so the archive's own value goes back on in
+        // the same write (#454).
         try {
+          const { updatedAt: archivedUpdatedAt } = archivedTimestamps(chat);
           await repos.chats.update(createdChat.id, {
             lastMessageAt: await repos.chats.getLastPlayedMessageAt(createdChat.id),
+            ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
           });
         } catch (stampError) {
           warnings.push(`Failed to restore last-activity date for chat "${chat.title}": ${stampError instanceof Error ? stampError.message : String(stampError)}`);
@@ -397,7 +416,7 @@ export async function restore(
         if (!(await memoryOwnerIsTargetUser(cleanMemoryData.characterId as string))) {
           throw new Error('Character not found or access denied');
         }
-        await globalRepos.memories.create(cleanMemoryData as Parameters<typeof globalRepos.memories.create>[0], { id });
+        await globalRepos.memories.create(cleanMemoryData as Parameters<typeof globalRepos.memories.create>[0], { id, ...archivedTimestamps(memory) });
         if (adoptsLegacyVector) legacyVectorsAdopted++;
       });
     }
@@ -418,14 +437,14 @@ export async function restore(
     for (const template of data.promptTemplates) {
       const { id, userId, createdAt, updatedAt, ...templateData } = template;
       await restoreRow(promptTemplateTally, 'prompt template', template.name, template.id,
-        () => globalRepos.promptTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id }),
+        () => globalRepos.promptTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id, ...archivedTimestamps(template) }),
         () => globalRepos.promptTemplates.findById(template.id));
     }
     const roleplayTemplateTally = new OutcomeTally();
     for (const template of data.roleplayTemplates) {
       const { id, userId, createdAt, updatedAt, ...templateData } = template;
       await restoreRow(roleplayTemplateTally, 'roleplay template', template.name, template.id,
-        () => globalRepos.roleplayTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id }),
+        () => globalRepos.roleplayTemplates.create({ ...templateData, userId: targetUserId }, { id: template.id, ...archivedTimestamps(template) }),
         () => globalRepos.roleplayTemplates.findById(template.id));
     }
 
@@ -448,11 +467,11 @@ export async function restore(
         const { createdAt, updatedAt, ...projectData } = project;
         const claim = storeClaims.claim('project', project.id, project.officialMountPointId);
         if (claim.bound) {
-          const created = await globalRepos.projects.createBoundToStore(projectData, claim.mountPointId, { id: project.id });
+          const created = await globalRepos.projects.createBoundToStore(projectData, claim.mountPointId, { id: project.id, ...archivedTimestamps(project) });
           boundProjects.push({ project: created, mountPointId: claim.mountPointId });
         } else {
           noteStoreFallback('project', project.id, project.name, claim);
-          await repos.projects.create(projectData, { id: project.id });
+          await repos.projects.create(projectData, { id: project.id, ...archivedTimestamps(project) });
         }
       });
     }
@@ -469,11 +488,11 @@ export async function restore(
         const { createdAt, updatedAt, ...groupData } = group;
         const claim = storeClaims.claim('group', group.id, group.officialMountPointId);
         if (claim.bound) {
-          const created = await globalRepos.groups.createBoundToStore(groupData, claim.mountPointId, { id: group.id });
+          const created = await globalRepos.groups.createBoundToStore(groupData, claim.mountPointId, { id: group.id, ...archivedTimestamps(group) });
           boundGroups.push({ group: created, mountPointId: claim.mountPointId });
         } else {
           noteStoreFallback('group', group.id, group.name, claim);
-          await repos.groups.create(groupData, { id: group.id });
+          await repos.groups.create(groupData, { id: group.id, ...archivedTimestamps(group) });
         }
       });
     }
@@ -549,7 +568,7 @@ export async function restore(
         });
       }
       const { id, createdAt, updatedAt, ...settingsData } = settings;
-      await restoreRow(chatSettingsTally, 'chat settings', settings.id, settings.id, () => globalRepos.chatSettings.create(settingsData, { id }));
+      await restoreRow(chatSettingsTally, 'chat settings', settings.id, settings.id, () => globalRepos.chatSettings.create(settingsData, { id, ...archivedTimestamps(settings) }));
     }
 
     // 17. Folders
@@ -557,7 +576,7 @@ export async function restore(
     for (const folder of data.folders || []) {
       try {
         const { id, createdAt, updatedAt, ...folderData } = folder;
-        await globalRepos.folders.create({ ...folderData, userId: targetUserId }, { id: folder.id });
+        await globalRepos.folders.create({ ...folderData, userId: targetUserId }, { id: folder.id, ...archivedTimestamps(folder) });
         foldersRestored++;
       } catch (error) {
         // A backup taken before bug 114 was collapsed can carry many rows for
@@ -595,7 +614,7 @@ export async function restore(
     for (const cpd of data.characterPluginData || []) {
       await restoreRow(characterPluginDataTally, 'character plugin data for plugin', String(cpd.pluginName), cpd.id, async () => {
         const { id, createdAt, updatedAt, ...cpdData } = cpd;
-        await globalRepos.characterPluginData.create(cpdData, { id: cpd.id });
+        await globalRepos.characterPluginData.create(cpdData, { id: cpd.id, ...archivedTimestamps(cpd) });
       });
     }
 
@@ -604,7 +623,7 @@ export async function restore(
     for (const annotation of data.conversationAnnotations || []) {
       await restoreRow(conversationAnnotationsTally, 'conversation annotation', String(annotation.id), annotation.id, async () => {
         const { id, createdAt, updatedAt, ...annotationData } = annotation;
-        await globalRepos.conversationAnnotations.create(annotationData, { id: annotation.id });
+        await globalRepos.conversationAnnotations.create(annotationData, { id: annotation.id, ...archivedTimestamps(annotation) });
       });
     }
 
@@ -767,7 +786,7 @@ export async function restore(
           // The link the replay just made, not whatever the backup row named.
           mountLinkId: restoredLinkId,
         },
-        { id: file.id }
+        { id: file.id, ...archivedTimestamps(file) }
       );
       filesRestored++;
     };
@@ -799,7 +818,7 @@ export async function restore(
               ...(carriedSha256 ? { sha256: carriedSha256 } : {}),
               storageKey: carriedStorageKey,
             },
-            { id: file.id }
+            { id: file.id, ...archivedTimestamps(file) }
           );
           filesRestored++;
           continue;
@@ -825,7 +844,7 @@ export async function restore(
     );
     for (const folder of sortedFolders) {
       const { id, createdAt, updatedAt, ...folderData } = folder;
-      await restoreRow(docMountFolderTally, 'doc-store folder', folder.name, folder.id, () => globalRepos.docMountFolders.create(folderData, { id: folder.id }));
+      await restoreRow(docMountFolderTally, 'doc-store folder', folder.name, folder.id, () => globalRepos.docMountFolders.create(folderData, { id: folder.id, ...archivedTimestamps(folder) }));
     }
 
     // 22c. Document store file content rows (content-addressed by sha256).
@@ -833,7 +852,7 @@ export async function restore(
     for (const file of data.docMountFiles || []) {
       await restoreRow(docMountFilesTally, 'doc-store file row', String(file.id), file.id, async () => {
         const { id, createdAt, updatedAt, ...fileData } = file;
-        await globalRepos.docMountFiles.create(fileData, { id: file.id });
+        await globalRepos.docMountFiles.create(fileData, { id: file.id, ...archivedTimestamps(file) });
       });
     }
 
@@ -844,7 +863,7 @@ export async function restore(
     for (const link of data.docMountFileLinks || []) {
       await restoreRow(docMountFileLinksTally, 'doc-store file link', String(link.relativePath), link.id, async () => {
         const { id, createdAt, updatedAt, ...linkData } = coerceDocMountFileLinkRow(link);
-        await globalRepos.docMountFileLinks.create(linkData, { id: link.id });
+        await globalRepos.docMountFileLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
       });
     }
 
@@ -853,7 +872,7 @@ export async function restore(
     for (const doc of data.docMountDocuments || []) {
       await restoreRow(docMountDocumentsTally, 'doc-store document', String(doc.id), doc.id, async () => {
         const { id, createdAt, updatedAt, ...docData } = doc;
-        await globalRepos.docMountDocuments.create(docData, { id: doc.id });
+        await globalRepos.docMountDocuments.create(docData, { id: doc.id, ...archivedTimestamps(doc) });
       });
     }
 
@@ -912,7 +931,7 @@ export async function restore(
     // so this loop only fires for older, pre-cutover backups.
     for (const item of data.wardrobeItems || []) {
       const { id, createdAt, updatedAt, ...itemData } = item;
-      await restoreRow(wardrobeItemTally, 'wardrobe item', item.title, item.id, () => globalRepos.wardrobe.create(itemData, { id: item.id }));
+      await restoreRow(wardrobeItemTally, 'wardrobe item', item.title, item.id, () => globalRepos.wardrobe.create(itemData, { id: item.id, ...archivedTimestamps(item) }));
     }
 
     // 22f-ter. Wardrobe picture pointers (new-account mode). The vaults and
@@ -1004,7 +1023,7 @@ export async function restore(
     for (const chunk of data.docMountChunks || []) {
       await restoreRow(docMountChunksTally, 'doc-store chunk', String(chunk.id), chunk.id, async () => {
         const { id, createdAt, updatedAt, ...chunkData } = chunk;
-        await globalRepos.docMountChunks.create(chunkData as unknown as Parameters<typeof globalRepos.docMountChunks.create>[0], { id: chunk.id });
+        await globalRepos.docMountChunks.create(chunkData as unknown as Parameters<typeof globalRepos.docMountChunks.create>[0], { id: chunk.id, ...archivedTimestamps(chunk) });
       });
     }
 
@@ -1013,7 +1032,7 @@ export async function restore(
     for (const link of data.projectDocMountLinks || []) {
       await restoreRow(projectDocMountLinksTally, 'project↔store link', String(link.id), link.id, async () => {
         const { id, createdAt, updatedAt, ...linkData } = link;
-        await globalRepos.projectDocMountLinks.create(linkData, { id: link.id });
+        await globalRepos.projectDocMountLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
       });
     }
 
@@ -1039,7 +1058,7 @@ export async function restore(
     for (const link of data.groupDocMountLinks || []) {
       await restoreRow(groupDocMountLinksTally, 'group↔store link', String(link.id), link.id, async () => {
         const { id, createdAt, updatedAt, ...linkData } = link;
-        await globalRepos.groupDocMountLinks.create(linkData, { id: link.id });
+        await globalRepos.groupDocMountLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
       });
     }
 
@@ -1049,7 +1068,7 @@ export async function restore(
     for (const member of data.groupCharacterMembers || []) {
       await restoreRow(groupCharacterMembersTally, 'group membership', String(member.id), member.id, async () => {
         const { id, createdAt, updatedAt, ...memberData } = member;
-        await globalRepos.groupCharacterMembers.create(memberData, { id: member.id });
+        await globalRepos.groupCharacterMembers.create(memberData, { id: member.id, ...archivedTimestamps(member) });
       });
     }
 
@@ -1058,7 +1077,7 @@ export async function restore(
     for (const cd of data.chatDocuments || []) {
       await restoreRow(chatDocumentsTally, 'chat document', String(cd.id), cd.id, async () => {
         const { id, createdAt, updatedAt, ...cdData } = cd;
-        await globalRepos.chatDocuments.create(cdData, { id: cd.id });
+        await globalRepos.chatDocuments.create(cdData, { id: cd.id, ...archivedTimestamps(cd) });
       });
     }
 
@@ -1071,7 +1090,7 @@ export async function restore(
     for (const inform of data.chatInforms || []) {
       await restoreRow(chatInformsTally, 'inform', String(inform.id), inform.id, async () => {
         const { id, createdAt, updatedAt, ...informData } = inform;
-        await globalRepos.chatInforms.create(informData, { id: inform.id });
+        await globalRepos.chatInforms.create(informData, { id: inform.id, ...archivedTimestamps(inform) });
       });
     }
     moduleLogger.debug('Restored chat informs', {
@@ -1088,7 +1107,7 @@ export async function restore(
         // through as number[] and the Zod transform rehydrates them.
         await globalRepos.conversationChunks.create(
           chunkData as unknown as Parameters<typeof globalRepos.conversationChunks.create>[0],
-          { id: chunk.id }
+          { id: chunk.id, ...archivedTimestamps(chunk) }
         );
       });
     }
@@ -1100,7 +1119,7 @@ export async function restore(
         const { id, createdAt, updatedAt, ...vocData } = voc;
         await globalRepos.tfidfVocabularies.create(
           { ...vocData, userId: targetUserId },
-          { id: voc.id }
+          { id: voc.id, ...archivedTimestamps(voc) }
         );
       });
     }
@@ -1112,7 +1131,7 @@ export async function restore(
         const { id, createdAt, updatedAt, ...esData } = es;
         await globalRepos.embeddingStatus.create(
           { ...esData, userId: targetUserId },
-          { id: es.id }
+          { id: es.id, ...archivedTimestamps(es) }
         );
       });
     }
@@ -1126,7 +1145,7 @@ export async function restore(
     for (const rule of data.textReplacementRules || []) {
       try {
         const { id, createdAt, updatedAt, ...ruleData } = rule;
-        await globalRepos.textReplacementRules.create(ruleData, { id: rule.id });
+        await globalRepos.textReplacementRules.create(ruleData, { id: rule.id, ...archivedTimestamps(rule) });
         textReplacementRulesRestored++;
       } catch (error) {
         if (error instanceof TextReplacementRuleConflictError) {

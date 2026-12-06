@@ -27,6 +27,7 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log'
 import {
   SearchScriptoriumToolInput,
   SearchScriptoriumToolOutput,
@@ -388,10 +389,9 @@ export async function executeSearchScriptoriumTool(
           })
         }
       } catch (error) {
-        logger.warn('Conversation search failed, continuing with other sources', {
+        await logEmbeddingSearchDegraded('Conversation search failed, continuing with other sources', {
           context: 'search-scriptorium-handler',
-          error: error instanceof Error ? error.message : String(error),
-        })
+        }, { error })
       }
     }
 
@@ -423,10 +423,9 @@ export async function executeSearchScriptoriumTool(
             }
           )
         } catch (error) {
-          logger.warn('Document search failed, continuing with other sources', {
+          await logEmbeddingSearchDegraded('Document search failed, continuing with other sources', {
             context: 'search-scriptorium-handler',
-            error: error instanceof Error ? error.message : String(error),
-          })
+          }, { error })
         }
       }
     }
@@ -486,11 +485,10 @@ export async function executeSearchScriptoriumTool(
                   })
                 }
               } catch (error) {
-                logger.warn('Knowledge tier search failed, continuing with other tiers', {
+                await logEmbeddingSearchDegraded('Knowledge tier search failed, continuing with other tiers', {
                   context: 'search-scriptorium-handler',
                   tier,
-                  error: error instanceof Error ? error.message : String(error),
-                })
+                }, { error })
               }
             })
           )

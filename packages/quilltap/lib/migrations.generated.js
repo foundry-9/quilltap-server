@@ -1071,5 +1071,9 @@ module.exports = [
   {
     "id": "add-chat-web-search-provider-v1",
     "description": "add-chat-web-search-provider-v1"
+  },
+  {
+    "id": "reset-default-multi-character-prefill-v1",
+    "description": "reset-default-multi-character-prefill-v1"
   }
 ];
