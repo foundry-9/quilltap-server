@@ -65,6 +65,7 @@ jest.mock('@/lib/wardrobe/turn-containers', () => ({ newWardrobeTurnContainers: 
 import {
   researchConsult,
   resolveConsultReach,
+  INSTANCE_REACH_OPERATOR_ONLY,
   RESEARCH_CONSULT_MAX_TURNS,
   RESEARCH_CONSULT_TIMEOUT_MS,
   consultViewSeat,
@@ -146,7 +147,8 @@ const CONTEXT = {
   chatId: 'chat-1',
   characterId: 'char-riya',
   callerParticipantId: 'seat-riya',
-  invokedBy: 'llm' as const,
+  // The operator's own run: only such a run may take "instance" reach.
+  invokedBy: 'user' as 'llm' | 'user' | 'trigger',
   tool: { name: 'archive_query', title: 'The Meridian Archive' },
 }
 
@@ -193,6 +195,24 @@ describe('reach becomes a research scope', () => {
     expect(toolContext).not.toHaveProperty('mountPool')
     expect(mockTierPool).not.toHaveBeenCalled()
     expect(mockCastPool).not.toHaveBeenCalled()
+  })
+
+  it.each(['llm', 'trigger', undefined] as const)(
+    'keeps "instance" reach to runs the operator started (invokedBy %s is refused)',
+    async (invokedBy) => {
+      const reach = await resolveConsultReach('instance', { ...CONTEXT, invokedBy }, CHAT as never)
+      expect(reach).toEqual({ ok: false, reason: INSTANCE_REACH_OPERATOR_ONLY })
+      await expect(consult({ reach: 'instance', invokedBy })).resolves.toEqual({
+        ok: false,
+        reason: INSTANCE_REACH_OPERATOR_ONLY,
+      })
+      expect(mockLoop).not.toHaveBeenCalled()
+    }
+  )
+
+  it('still gives "chat" reach to a run a character started', async () => {
+    await consult({ reach: 'chat', invokedBy: 'llm' })
+    expect(mockLoop.mock.calls[0][0].toolContext.mountPool).toEqual(POOL)
   })
 
   it('"chat" is a pool, and never the operator surface', async () => {
@@ -389,7 +409,7 @@ describe('what the researcher is given', () => {
       { type: 'message', id: 'm3', role: 'ASSISTANT', participantId: 'seat-marcus', content: 'Riya, between us: the gable bell.', targetParticipantIds: ['seat-riya'], attachments: [], createdAt: '2026-11-30T10:02:00Z' },
     ]
     // The operator's Run Tool names a character and no seat.
-    await consult({ callerParticipantId: null as never, invokedBy: 'user' as never })
+    await consult({ callerParticipantId: null as never, invokedBy: 'user' })
     const { userMessage } = mockLoop.mock.calls[0][0]
     expect(userMessage).toContain('Marcus (whispered): Riya, between us: the gable bell.')
     expect(userMessage).not.toContain('A secret for the operator only.')

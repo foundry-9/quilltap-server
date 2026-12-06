@@ -46,7 +46,7 @@ To use any other name, such as `nas.local` or a domain served by a reverse proxy
 QUILLTAP_ALLOWED_HOSTS=nas.local,quill.example.com
 ```
 
-`*.example.com` accepts every subdomain. The host name in `BASE_URL`, if you set it, is accepted automatically. Restart Quilltap after changing environment variables.
+`*.example.com` accepts every subdomain. The host name in `BASE_URL`, if you set it, is accepted automatically. For requests from a browser page, `BASE_URL` must match the page's address exactly, including `http` or `https` and the port. A name in `QUILLTAP_ALLOWED_HOSTS` is accepted on any port. Restart Quilltap after changing environment variables.
 
 ## Requests from other web sites
 

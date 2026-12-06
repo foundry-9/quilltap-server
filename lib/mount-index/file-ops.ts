@@ -38,6 +38,7 @@
  */
 
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { isAnotherFileOnDisk } from './same-disk-file';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -354,16 +355,26 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     );
   }
 
-  if (await destExists(destMount, destRel)) {
-    if (!opts.force) {
-      throw new FileOpError(
-        `Destination already exists: ${destRel}. Use --force to overwrite.`,
-        'DEST_EXISTS'
-      );
-    }
-    // Force overwrite: remove the existing destination first so write paths
-    // don't have to special-case overwrite semantics on every storage type.
-    await deleteAtDest(destMount, destRel);
+  const destTaken = await destExists(destMount, destRel);
+  if (destTaken && !opts.force) {
+    throw new FileOpError(
+      `Destination already exists: ${destRel}. Use --force to overwrite.`,
+      'DEST_EXISTS'
+    );
+  }
+  // A forced copy replaces the destination where it stands, as a forced write
+  // does (`writeFileUnpublished`), never by deleting it first: a copy that
+  // then failed (a full disk, a refused folder, the Inventory title lint) lost
+  // the file that was there, and one that succeeded minted a new link,
+  // dropping the old one's id, chunks, caption and policy. The bytes go
+  // through the destination's writer with `overwrite`.
+  if (destTaken) {
+    logger.debug('Copy overwrites its destination in place', {
+      sourceMountPointId: sourceMount.id,
+      sourcePath: sourceRel,
+      destMountPointId: destMount.id,
+      destPath: destRel,
+    });
   }
 
   const sourceIsFs = isFilesystemMount(sourceMount);
@@ -373,7 +384,19 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   let sourceSha = sourceInfo.sha256;
   let written: WrittenDest;
 
-  if (!sourceIsFs && !destIsFs) {
+  if (destTaken) {
+    const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
+    sourceSha = sha256OfBuffer(bytes);
+    written = await writeDestBytes(destMount, destRel, bytes, {
+      overwrite: true,
+      description: destIsFs ? undefined : sourceInfo.description || undefined,
+    });
+    if (destIsFs) {
+      // Re-index the replaced file; its link (and id) stays.
+      await indexFsDestination(destMount, resolveFsAbsolute(destMount, destRel), destRel, 'an overwriting copy');
+    }
+    strategy = 'byte-copy';
+  } else if (!sourceIsFs && !destIsFs) {
     // DB -> DB: a second link row sharing the source's content row. No bytes
     // are read or written; the store is content-addressed, so writing them
     // again would land on the same row.
@@ -754,18 +777,50 @@ interface WrittenDest {
  * `VERIFY_FAILED`. Shared by the copy/move writer (`writeDestBytes`) and the
  * canonical ingest pipeline (`store-file.ts`). Never transcodes: a folder
  * holds what it was given.
+ *
+ * `replace` is for a forced overwrite of a file that is already there: the
+ * bytes go to a temporary file beside it, are checked, and are renamed over
+ * it, so a write that fails (a full disk, a refused folder) leaves the old
+ * file whole. The index entry at the path is kept (the indexer updates it in
+ * place), so its id, chunks and caption survive. A plain write goes in place,
+ * which keeps a hard-linked file's other names in step.
  */
 export async function writeFsFileBytes(
   mp: DocMountPoint,
   relativePath: string,
-  bytes: Buffer
+  bytes: Buffer,
+  opts: { replace?: boolean } = {},
 ): Promise<{ sha256: string; sizeBytes: number; mtime: number }> {
   const abs = await prepareFsDestination(mp, relativePath);
-  await fs.writeFile(abs, bytes);
+  const expected = sha256OfBuffer(bytes);
+  if (opts.replace) {
+    const temp = path.join(path.dirname(abs), `.${path.basename(abs)}.${randomUUID()}.qtwrite`);
+    try {
+      await fs.writeFile(temp, bytes, { flag: 'wx' });
+      const staged = sha256OfBuffer(await fs.readFile(temp));
+      if (staged !== expected) {
+        throw new FileOpError(
+          `Checksum mismatch after write: wrote ${expected}, found ${staged} at ${relativePath}`,
+          'VERIFY_FAILED'
+        );
+      }
+      await fs.rename(temp, abs);
+    } catch (err) {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+      logger.warn('Replacing a file failed; the file already there is untouched', {
+        mountPointId: mp.id,
+        relativePath,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+    logger.debug('Replaced a file in a folder-backed store', { mountPointId: mp.id, relativePath });
+  } else {
+    await fs.writeFile(abs, bytes);
+  }
   const stat = await fs.stat(abs);
   const reread = await fs.readFile(abs);
   const sha256 = sha256OfBuffer(reread);
-  const expected = sha256OfBuffer(bytes);
   if (sha256 !== expected) {
     throw new FileOpError(
       `Checksum mismatch after write: wrote ${expected}, found ${sha256} at ${relativePath}`,
@@ -786,7 +841,10 @@ export async function writeFsFileBytes(
  * queued for embedding, and a bitmap image is stored as WebP under a `.webp`
  * name, exactly as an upload of the same bytes would be. The path it reports
  * is the one stored, and the pipeline refuses to land on a file already at
- * that path unless `overwrite` is set.
+ * that path unless `overwrite` is set. An overwrite replaces the file where
+ * it stands (a folder's by a checked rename, a database store's by an upsert
+ * of its link) and never deletes it first, so a write that fails leaves the
+ * old file, and one that succeeds keeps its link id, chunks and caption.
  *
  * Loaded lazily: `store-file.ts` imports this module for its folder branch.
  */
@@ -797,7 +855,7 @@ async function writeDestBytes(
   opts: { overwrite: boolean; description?: string }
 ): Promise<WrittenDest> {
   if (isFilesystemMount(destMount)) {
-    const onDisk = await writeFsFileBytes(destMount, destRel, bytes);
+    const onDisk = await writeFsFileBytes(destMount, destRel, bytes, { replace: opts.overwrite });
     return { relativePath: destRel, sha256: onDisk.sha256, sizeBytes: onDisk.sizeBytes };
   }
 
@@ -806,8 +864,7 @@ async function writeDestBytes(
     mountPointId: destMount.id,
     relativePath: destRel,
     data: bytes,
-    collisionStrategy: 'error-if-exists',
-    force: opts.overwrite,
+    collisionStrategy: opts.overwrite ? 'overwrite' : 'error-if-exists',
     // A moved file's caption, when it has one; omitted is "no opinion".
     ...(opts.description ? { description: opts.description } : {}),
   });
@@ -975,17 +1032,21 @@ async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
   const rel = normaliseRelativePath(opts.relativePath);
   guardStoreWrite(mp, 'write', { door: 'file-ops.writeFile', relativePath: rel });
 
-  if (await destExists(mp, rel)) {
-    if (!opts.force) {
-      throw new FileOpError(
-        `Destination already exists: ${rel}. Use --force to overwrite.`,
-        'DEST_EXISTS'
-      );
-    }
-    await deleteAtDest(mp, rel);
+  const exists = await destExists(mp, rel);
+  if (exists && !opts.force) {
+    throw new FileOpError(
+      `Destination already exists: ${rel}. Use --force to overwrite.`,
+      'DEST_EXISTS'
+    );
   }
-
-  const written = await writeDestBytes(mp, rel, opts.data, { overwrite: !!opts.force });
+  // A forced write replaces the file where it stands, never by deleting it
+  // first: a write that then failed (a full disk, a refused folder, the
+  // Inventory title lint) lost the original, and one that succeeded minted a
+  // new link, dropping the old one's chunks, embeddings, caption and policy.
+  if (exists) {
+    logger.debug('Overwriting a file in place', { mountPointId: mp.id, relativePath: rel });
+  }
+  const written = await writeDestBytes(mp, rel, opts.data, { overwrite: exists });
   return {
     sha256: written.sha256,
     sizeBytes: written.sizeBytes,

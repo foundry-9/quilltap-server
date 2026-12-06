@@ -31,6 +31,8 @@ import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript
 import { speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { framedEstablishedFactBody } from '@/lib/chat/established-fact'
 import { formatNameWithPronouns } from '../format-utils'
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
+import { hasWhisperTargets } from '@/lib/schemas/chat.types'
 
 // ============================================================================
 // Window shapes
@@ -97,6 +99,38 @@ export function stretchWindow(
     startIso: firstStamped?.createdAt ?? nowIso,
     coverThroughMessageId,
   }
+}
+
+/** The stretch cut to the `kept` messages, `rendered` kept in step. */
+function narrowStretch(window: StretchWindow, kept: ReadonlyArray<MessageEvent>): StretchWindow {
+  if (kept.length === window.messages.length) return window
+  const keep = new Set(kept.map(m => m.id))
+  const messages: MessageEvent[] = []
+  const rendered: StretchMessage[] = []
+  window.messages.forEach((m, i) => {
+    if (!keep.has(m.id)) return
+    messages.push(m)
+    rendered.push(window.rendered[i])
+  })
+  return { ...window, messages, rendered }
+}
+
+/**
+ * The stretch as one seat heard it: a whisper that seat neither sent nor
+ * received is left out (`filterWhisperMessages`, the one visibility rule).
+ * A holder with no seat hears only the room. The clock and the cursor are
+ * the whole stretch's — what was read is the whole stretch.
+ */
+export function stretchHeardBy(window: StretchWindow, seatId: string | null): StretchWindow {
+  return narrowStretch(window, filterWhisperMessages(window.messages, seatId ?? ''))
+}
+
+/**
+ * The stretch as the whole room heard it, with every whisper left out — for
+ * a call whose result every holder shares (the episode pass).
+ */
+export function stretchHeardByRoom(window: StretchWindow): StretchWindow {
+  return narrowStretch(window, window.messages.filter(m => !hasWhisperTargets(m)))
 }
 
 /** A turn window over a built transcript. */

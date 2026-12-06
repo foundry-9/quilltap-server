@@ -38,6 +38,7 @@ Read before adding or changing a tool in `lib/tools/`, a tool executor entry poi
 
 - Tool definitions and effects
 - Tool permits: `resolveToolPermit`
+- Who sees a tool result: `computeToolMessageTargets`
 - Run Tool's parameter lists
 - Consoles: the console engine plus a persona
 - Tool loops before a chat exists: `mountPool`

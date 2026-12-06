@@ -33,6 +33,7 @@ import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
 import { mountBlobExists } from '@/lib/file-storage/store-blob';
 import type { FileEntry } from '@/lib/schemas/types';
+import { isUncensoredGeneration } from '@/lib/schemas/file.types';
 import type { getRepositories } from '@/lib/repositories/factory';
 
 /** Inputs for the v0 key the collapse migration groups pre-cache rows on. */
@@ -98,12 +99,22 @@ export function deriveLegacyAvatarCacheKey(input: LegacyAvatarCacheKeyInput): st
  * one deletion from wedging every chat that shared the image: the caller
  * regenerates and rebinds the key.
  *
+ * The key is the prompt alone, so one portrait is shared across chats in
+ * different Concierge states. A chat that may not use an uncensored painter
+ * (Locked, or a Concierge off duty, with an ordinary profile of its own) never
+ * reuses a portrait whose `generationModeration` says an uncensored profile
+ * drew it; it paints its own instead.
+ *
+ * @param options.allowUncensored Whether the asking chat may show a portrait
+ *   an uncensored profile drew. Decided by the caller from the chat's
+ *   Concierge policy and its own profile.
  * @returns the cached file, or null when the configuration has no usable image.
  */
 export async function lookupCachedAvatar(
   repos: ReturnType<typeof getRepositories>,
   key: string,
   characterId: string,
+  options: { allowUncensored: boolean },
 ): Promise<FileEntry | null> {
   let rows: FileEntry[];
   try {
@@ -131,6 +142,15 @@ export async function lookupCachedAvatar(
       continue;
     }
     if (!row.storageKey) {
+      continue;
+    }
+    if (!options.allowUncensored && isUncensoredGeneration(row.generationModeration)) {
+      logger.debug('[AvatarCache] Skipping an uncensored portrait for a chat that may not use one', {
+        context: 'wardrobe.avatar-cache',
+        characterId,
+        fileId: row.id,
+        generationModeration: row.generationModeration,
+      });
       continue;
     }
     if (!(await mountBlobExists(row.storageKey))) {

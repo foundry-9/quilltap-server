@@ -14,7 +14,7 @@ export function DisguisePlaceholderAvatar({ name, testId }: Readonly<{ name: str
   return (
     <div className="flex flex-col items-center w-32 gap-1">
       <DisguisePortrait url={null} size={120} height={150} name={name} testId={testId} />
-      <span className="text-sm font-medium text-center break-words">{name}</span>
+      <span className="qt-label text-center break-words">{name}</span>
     </div>
   )
 }

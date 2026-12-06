@@ -22,7 +22,7 @@ import {
 import { CreateOptions } from './base.repository';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
 import { logger } from '@/lib/logger';
-import { TypedQueryFilter } from '../interfaces';
+import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { characterVaultBinding } from '@/lib/characters/vault/binding';
 import { CHARACTER_VAULT_LAYOUT, type VaultContext } from '@/lib/characters/vault/layout';
 import {
@@ -397,11 +397,19 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    * column — and every consumer reads the column first (bug 154). Ids are
    * stable now, so the column names the effective default after every write
    * and never goes stale.
+   *
+   * Writes the one column. `row` was read before the vault writes that led
+   * here, so writing the whole merged row back could rewind a change made in
+   * between (a rename, `archivedAt`).
    */
   private async syncDefaultPromptColumn(row: CharacterRow, prompts: CharacterSystemPrompt[]): Promise<void> {
     const defaultId = prompts.find((p) => p.isDefault)?.id ?? null;
     if ((row.defaultSystemPromptId ?? null) !== defaultId) {
-      await this._update(row.id, { defaultSystemPromptId: defaultId }, row);
+      const collection = await this.getCollection();
+      await collection.updateOne(
+        { id: row.id } as TypedQueryFilter<CharacterRow>,
+        { $set: { defaultSystemPromptId: defaultId, updatedAt: this.getCurrentTimestamp() } } as UpdateSpec<CharacterRow>,
+      );
       logger.debug('Default system prompt column moved', { characterId: row.id, defaultSystemPromptId: defaultId });
     }
   }

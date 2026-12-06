@@ -219,6 +219,18 @@ export class ChatAvatarTimelineRepository {
     return rows.map(normalizeRow);
   }
 
+  /**
+   * Every image a chat has shown for this character, in any chat (the archive
+   * prune keeps these: old bubbles still draw with them).
+   */
+  async findImageIdsForCharacter(characterId: string): Promise<string[]> {
+    const rows = await rawQuery<Array<{ imageId: string }>>(
+      `SELECT DISTINCT "imageId" FROM "${CHAT_AVATAR_TIMELINE_TABLE}" WHERE "characterId" = ? AND "imageId" IS NOT NULL`,
+      [characterId],
+    );
+    return rows.map((r) => r.imageId);
+  }
+
   /** Every row (backup). */
   async findAll(): Promise<ChatAvatarTimelineRow[]> {
     const rows = await rawQuery<RawRow[]>(

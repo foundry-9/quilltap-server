@@ -152,10 +152,20 @@ export function resolveTurnSkipOffer(params: {
   }
 }
 
+/** Prospero's public context briefing kinds (see `postProsperoContextAnnouncement`). */
+const PROSPERO_BRIEFING_KINDS = new Set(['general-context', 'project-context', 'project-and-general-context'])
+
+function isProsperoContextBriefing(message: ChatEvent): boolean {
+  return message.type === 'message'
+    && message.systemSender === 'prospero'
+    && PROSPERO_BRIEFING_KINDS.has(message.systemKind ?? '')
+}
+
 /**
- * Prospero's cadence refresh. The chat-start briefing is posted when the chat
- * is created (`createInitialMessagesScenarioAndStaff`); after that, every
- * `projectContextReinjectInterval` messages a fresh briefing — the project's
+ * Prospero's cadence refresh. The chat-start briefing is posted by the
+ * opening (`postProsperoOpening`); after that, once
+ * `projectContextReinjectInterval` conversational messages (staff rows not
+ * counted) have passed since the last briefing, a fresh one — the project's
  * description, instructions and linked stores beside the always-on Quilltap
  * General shelf, in one public message — keeps them in the character's mind,
  * along with a targeted whisper of the character's own group stores (gated by
@@ -174,11 +184,33 @@ export async function reinjectProsperoContext(params: {
   characterParticipant: Pick<ChatParticipantBase, 'id'>
 }): Promise<void> {
   const { chatId, existingMessages, reinjectInterval } = params
-  const messageCount = existingMessages.filter(m => m.type === 'message').length
-  // messageCount 0 is the chat-start briefing's.
-  if (reinjectInterval <= 0 || messageCount === 0 || messageCount % reinjectInterval !== 0) return
+  const messages = existingMessages.filter(m => m.type === 'message')
+  const messageCount = messages.length
+  if (reinjectInterval <= 0 || messageCount === 0) return
+  // Count from the last briefing, so the chat-start one (posted by the
+  // opening, among several other staff rows) is not repeated on the first
+  // turns. A chat that has never had one keeps the plain cadence.
+  let lastBriefing = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (isProsperoContextBriefing(messages[i])) {
+      lastBriefing = i
+      break
+    }
+  }
+  // Only the conversation counts toward the next one, not the staff's own
+  // rows (vault whispers, the Host's introductions, attire notes).
+  const sinceBriefing = lastBriefing >= 0
+    ? messages.slice(lastBriefing + 1).filter(m => !(m.type === 'message' && m.systemSender)).length
+    : null
+  const due = sinceBriefing !== null
+    ? sinceBriefing >= reinjectInterval
+    : messageCount % reinjectInterval === 0
+  if (!due) {
+    logger.debug('[TurnPreparation] Prospero context refresh not due', { chatId, messageCount, sinceBriefing, reinjectInterval })
+    return
+  }
 
-  logger.debug('[TurnPreparation] Prospero context refresh due', { chatId, messageCount, reinjectInterval })
+  logger.debug('[TurnPreparation] Prospero context refresh due', { chatId, messageCount, sinceBriefing, reinjectInterval })
 
   const projectContext = params.project ? await loadProsperoProjectContext(params.project.id) : null
   const generalContext = await loadProsperoGeneralContext()

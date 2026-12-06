@@ -157,7 +157,7 @@ To hide borrowed items, untick **Show shared** beneath the slot filters. It star
 From an item's **⋮** menu, choose **Move to another wardrobe…** or **Copy to another wardrobe…**. A picker lists General, Projects, Groups and Users (character vaults).
 
 - **Copy** makes a new item with a new ID. Its wear count starts at zero. A copy of an archived item is not archived.
-- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it, and so does archived status.
+- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it, and so does archived status. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through. The other is refused with a message saying the item was moved elsewhere, and nothing it did is kept.
 - The item keeps its folder path. If the folder does not exist at the destination, it is created.
 
 When the item is an outfit, the picker also asks what to do with its component items: move them too, copy them too (moving an outfit only), or leave them. This applies to nested components as well. Only components stored in the same wardrobe as the outfit travel; borrowed ones stay where they are. The outfit's component list is rewired to the pieces that arrived with it. The outfit and its components arrive together or not at all: if the destination refuses one of them, any that had already arrived are removed again and the originals stay where they were.
@@ -404,6 +404,8 @@ Quilltap can generate a new portrait whenever an outfit changes. Turn on **Auto-
 ### Reusing saved portraits
 
 Quilltap files each portrait against the exact set of garments, the same image model and its settings. When a character puts the same outfit on again, the saved portrait is reused: it costs nothing, appears at once, and keeps the character looking the same. Change any item and it is a different outfit and needs a new portrait.
+
+A saved portrait that an uncensored image profile painted is not reused in a **Locked** chat, or in a chat where the Concierge is off duty, unless that chat's own image profile is itself uncensored. Such a chat gets a new portrait from its own image profile instead. See [The Concierge](the-concierge.md).
 
 If the saved portrait is poor, use the **regenerate** button on the character's portrait in the **Participants** drawer of the chat sidebar. The new portrait replaces the saved one for that outfit, and is reused from then on. This is also how to get a portrait from a different image provider: changing the chat's image provider does not repaint an outfit that already has a portrait. The character's standing portrait (their avatar everywhere else) is not changed.
 

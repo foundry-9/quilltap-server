@@ -9,6 +9,7 @@
  *   - a bitmap the server transcoded (stored path differs, sha is of the
  *     stored bytes) is a success, not a "Checksum mismatch";
  *   - a sha mismatch at the path we asked for is still an error;
+ *   - the multipart write (no `--base64`) judges a transcode the same way;
  *   - `delete` on a path the server answers 404 for is a no-op, not a failure.
  *
  * @jest-environment node
@@ -134,6 +135,39 @@ describe('docs write --base64', () => {
     fs.writeFileSync(src, 'new');
     fetchStub(200, { relativePath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
     const err = await run(['write', '--base64', MOUNT_ID, 'today.md', src]);
+    expect(exitCodes[0]).toBe(1);
+    expect(stderr.join('\n')).toContain('Checksum mismatch');
+  });
+});
+
+// The multipart (non --base64) write applies the same judgement, reading the
+// stored path from `destPath`.
+describe('docs write (multipart)', () => {
+  it('treats a transcoded bitmap as a success, not a checksum mismatch', async () => {
+    const src = path.join(tmpDir, 'pic.png');
+    fs.writeFileSync(src, 'png-bytes');
+    fetchStub(200, { destPath: 'art/pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
+    const err = await run(['write', MOUNT_ID, 'art/pic.png', src]);
+    expect(err).toBeNull();
+    expect(exitCodes).toEqual([]);
+    expect(stderr.join('\n')).not.toContain('Checksum mismatch');
+    expect(stdout.join('\n')).toContain('art/pic.webp');
+  });
+
+  it('flags a transcode in --json output', async () => {
+    const src = path.join(tmpDir, 'pic.png');
+    fs.writeFileSync(src, 'png-bytes');
+    fetchStub(200, { destPath: 'pic.webp', sha256: 'f'.repeat(64), sizeBytes: 5 });
+    await run(['write', '--json', MOUNT_ID, 'pic.png', src]);
+    const out = JSON.parse(stdout.join(''));
+    expect(out.transcoded).toBe(true);
+  });
+
+  it('still fails a sha mismatch at the path it asked for', async () => {
+    const src = path.join(tmpDir, 'draft.md');
+    fs.writeFileSync(src, 'new');
+    fetchStub(200, { destPath: 'today.md', sha256: 'e'.repeat(64), sizeBytes: 3 });
+    await run(['write', MOUNT_ID, 'today.md', src]);
     expect(exitCodes[0]).toBe(1);
     expect(stderr.join('\n')).toContain('Checksum mismatch');
   });

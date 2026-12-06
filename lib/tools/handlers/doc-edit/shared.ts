@@ -423,6 +423,12 @@ export async function assertNotOwnerOverlayFile(
  * the file (it would round-trip into the field). Advisory: it blocks nothing.
  * The text is `managedFieldGuidance` — the same summaries `self_inventory`
  * lists under `vault.coreFiles`.
+ *
+ * Every doc-tool write appends this note, so it is also where a write to her
+ * own core file or system prompt reaches her running conversations: the
+ * compiled identity stacks of her seats are rebuilt
+ * ({@link refreshOwnIdentityStacks}), which is what makes "live from your
+ * next turn" true.
  */
 export async function managedFieldNoteFor(
   resolved: WriteTarget,
@@ -442,17 +448,70 @@ export async function managedFieldNoteFor(
     kind: file.kind,
     action,
   });
+  // A scenario is not part of the identity stack (a chat takes its text when
+  // the scenario is chosen); everything else she owns here is.
+  const inIdentityStack = file.kind !== 'scenario';
+  const live = inIdentityStack && canRefreshIdentityStacks();
+  if (action === 'write' && inIdentityStack) {
+    await refreshOwnIdentityStacks(context.characterId, resolved.relativePath);
+  }
   const what =
     file.kind === 'prompt'
       ? 'one of your own system prompts'
       : file.kind === 'scenario'
         ? 'one of your own scenarios'
         : 'one of the files that define you';
+  const whenLive = file.kind === 'scenario'
+    ? 'a chat takes it up when the scenario is chosen'
+    : live
+      ? 'it is live from your next turn'
+      : 'conversations already under way may keep the earlier version until their prompt is next rebuilt';
   const close =
     action === 'write'
-      ? 'The change is live from your next turn. If what you just wrote does not fit this, correct it now.'
-      : 'If you change it, keep to this; a change is live from your next turn.';
+      ? `The change is saved; ${whenLive}. If what you just wrote does not fit this, correct it now.`
+      : `If you change it, keep to this; ${whenLive}.`;
   return `\n\n[About this file] ${resolved.relativePath} is ${what}, and Quilltap reads it back as part of you. What belongs in it: ${guidance} ${close}`;
+}
+
+/**
+ * Whether a doc-tool write can rebuild the writer's identity stacks here. Not
+ * in the job child (an autonomous room's turn): its writes are buffered for
+ * the parent, so a rebuild there would read the file as it was.
+ */
+function canRefreshIdentityStacks(): boolean {
+  return process.env.QUILLTAP_JOB_CHILD !== '1';
+}
+
+/**
+ * Rebuild the compiled identity stack of every seat the character holds, after
+ * she wrote one of her own core files or system prompts with a doc tool. The
+ * compiler does not notice a character edit by itself, so without this the
+ * chats she is in would go on reading the stack compiled before the write.
+ * Fails soft, like every fan-out.
+ */
+async function refreshOwnIdentityStacks(characterId: string, relativePath: string): Promise<void> {
+  if (!canRefreshIdentityStacks()) {
+    logger.debug('Own managed file written in the job child; identity stacks left for the next rebuild', {
+      characterId,
+      relativePath,
+    });
+    return;
+  }
+  try {
+    const { recompileCharacterSeats } = await import('@/lib/services/system-prompt-compiler/character-fanout');
+    const result = await recompileCharacterSeats(characterId, { reason: `own managed file written: ${relativePath}` });
+    logger.debug('Rebuilt identity stacks after an own managed-file write', {
+      characterId,
+      relativePath,
+      ...result,
+    });
+  } catch (error) {
+    logger.warn('Could not rebuild identity stacks after an own managed-file write', {
+      characterId,
+      relativePath,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 /**

@@ -155,7 +155,7 @@ An item's **⋮** menu has **Move to folder…**, and **Copy to folder…** for 
 
 ## Moving and copying between shelves
 
-An item's **⋮** menu has **Move to another inventory…** and **Copy to another inventory…**. The item keeps its folder path. Moving keeps the item's identity, so every chat that carries it keeps carrying it. Copying makes a new item and is refused if the item cannot be copied. An instance moved elsewhere still follows its archetype. An item moved out of a character's reach stops counting as carried.
+An item's **⋮** menu has **Move to another inventory…** and **Copy to another inventory…**. The item keeps its folder path. Moving keeps the item's identity, so every chat that carries it keeps carrying it. Copying makes a new item and is refused if the item cannot be copied. An instance moved elsewhere still follows its archetype. An item moved out of a character's reach stops counting as carried. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through, and the other is refused with nothing changed.
 
 Kits are kept intact. If you send a kit to a shelf from which it could not reach all its members, the move is refused and the members it would lose are listed. Moving an item that a kit names onto a shelf that kit cannot reach is also refused, naming the kit. Move the kit first, or take the item out of the kit.
 
@@ -167,7 +167,7 @@ Every **⋮** menu works from the keyboard. The arrow keys move between entries,
 
 ## Archiving
 
-**Archive** puts an item away without deleting it. An archived item is not carried in any chat and cannot be taken up. Tick **Show archived** to see archived items, and use **Restore** to bring one back. An archived archetype still supplies its instances.
+**Archive** puts an item away without deleting it. An archived item is not carried in any chat and cannot be taken up. Archiving an item puts it down for every character who was carrying it, so restoring it later does not put it back in anyone's hands. Tick **Show archived** to see archived items, and use **Restore** to bring one back. An archived archetype still supplies its instances.
 
 ## What characters can do for themselves
 

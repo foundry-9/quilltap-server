@@ -78,3 +78,74 @@ describe('applyNamePresenceCheck and the source chat’s other characters', () =
     expect(findChat).not.toHaveBeenCalled()
   })
 })
+
+describe('applyNamePresenceCheck and a disguised subject', () => {
+  // Wren wears "Pell"; Friday is in on it, Marie is not.
+  const ON_ROW = {
+    id: 'row-1',
+    chatId: 'chat-1',
+    participantId: 's-wren',
+    characterId: 'wren',
+    kind: 'on',
+    entryIndex: 0,
+    effectiveAt: '2026-12-02T09:00:00.000Z',
+    createdAt: '2026-12-02T09:00:00.000Z',
+    disguiseId: 'd-pell',
+    disguiseName: 'Pell',
+    snapshot: { disguiseId: 'd-pell', name: 'Pell', aliases: ['the Tinker'], pronouns: null },
+    announcement: 'swap',
+    knownTo: ['s-friday'],
+    outfitEntryBefore: null,
+    sourceMountPointId: null,
+    sourcePath: null,
+    hostMessageId: null,
+    source: 'operator',
+  }
+  const cast: Record<string, { id: string; name: string; aliases: string[]; controlledBy: string }> = {
+    friday: { id: 'friday', name: 'Friday', aliases: [], controlledBy: 'llm' },
+    marie: { id: 'marie', name: 'Marie', aliases: [], controlledBy: 'llm' },
+    wren: { id: 'wren', name: 'Wren', aliases: [], controlledBy: 'llm' },
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(getRepositories as jest.Mock).mockReturnValue({
+      characters: { findById: jest.fn(async (id: string) => cast[id] ?? null) },
+      chats: {
+        findById: jest.fn(async () => ({
+          id: 'chat-1',
+          participants: [
+            { id: 's-friday', characterId: 'friday' },
+            { id: 's-marie', characterId: 'marie' },
+            { id: 's-wren', characterId: 'wren' },
+          ],
+        })),
+      },
+      disguiseTimeline: { findByChatId: jest.fn(async () => [ON_ROW]) },
+    })
+  })
+
+  const pellRow = (holder: string): AdmissionRow => ({
+    characterId: holder,
+    aboutCharacterId: 'wren',
+    chatId: 'chat-1',
+    source: 'AUTO',
+    summary: 'The key',
+    content: 'Pell slipped the key into the drawer.',
+  })
+
+  it('keeps the subject when the holder in on the disguise names it by the disguise', async () => {
+    const prepared = await applyNamePresenceCheck(pellRow('friday'))
+    expect(prepared.aboutCharacterId).toBe('wren')
+  })
+
+  it('counts the disguise’s aliases too', async () => {
+    const prepared = await applyNamePresenceCheck({ ...pellRow('friday'), content: 'The Tinker slipped the key away.' })
+    expect(prepared.aboutCharacterId).toBe('wren')
+  })
+
+  it('does not count a disguise the holder was not in on', async () => {
+    const prepared = await applyNamePresenceCheck(pellRow('marie'))
+    expect(prepared.aboutCharacterId).toBe('marie')
+  })
+})

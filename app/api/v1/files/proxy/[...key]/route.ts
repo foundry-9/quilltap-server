@@ -16,7 +16,13 @@ import { notFound, forbidden, serverError } from '@/lib/api/responses';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { dispositionFor } from '@/lib/api/content-disposition';
-import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
+import {
+  REVALIDATE_CACHE_CONTROL,
+  ifNoneMatchHits,
+  notModifiedResponse,
+  serveStoredBytes,
+  storedBytesETag,
+} from '@/lib/api/serve-stored-bytes';
 
 /**
  * GET /api/v1/files/proxy/[...key]
@@ -44,6 +50,17 @@ async function handleGet(
       return notFound('File');
     }
 
+    // The bytes under one storage key can change (an edit on disk, an
+    // overwrite upload), so the client revalidates by ETag every use.
+    const etag = storedBytesETag(fileEntry.sha256, fileEntry.size);
+    if (ifNoneMatchHits(request, etag)) {
+      logger.debug('[Files v1] Proxy: file bytes unchanged since the client cached them', {
+        fileId: fileEntry.id,
+        etag,
+      });
+      return notModifiedResponse(etag!);
+    }
+
     // Download the file content using the file storage manager
     let buffer: Buffer;
     try {
@@ -67,12 +84,13 @@ async function handleGet(
 
     // `?download=1` saves rather than renders; only passive types are ever
     // inline (lib/api/serve-stored-bytes).
-    logger.debug('[Files v1] Proxy: serving file bytes', { fileId: fileEntry.id, mimeType: fileEntry.mimeType });
+    logger.debug('[Files v1] Proxy: serving file bytes', { fileId: fileEntry.id, mimeType: fileEntry.mimeType, etag });
     return serveStoredBytes(new Uint8Array(buffer), {
       mimeType: fileEntry.mimeType,
       filename: fileEntry.originalFilename,
       requested: dispositionFor(request),
-      cacheControl: 'public, max-age=31536000, immutable',
+      cacheControl: REVALIDATE_CACHE_CONTROL,
+      extra: etag ? { ETag: etag } : undefined,
     });
   } catch (error) {
     logger.error('[Files v1] Proxy: Error serving file', {}, error instanceof Error ? error : undefined);

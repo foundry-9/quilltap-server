@@ -24,6 +24,14 @@ import { buildAtlasMatcher, findNamedEntries, foldAtlasTerm, personTerms } from 
 import { loadAtlasViewFor, loadCastAtlasView, type AtlasPool, type AtlasViewChat } from '@/lib/atlas/pool';
 import type { OutwardCast } from '@/lib/characters/outward';
 
+/**
+ * Every term a person answers to: the given people's names and aliases and,
+ * with a cast, each seat's outward names (a disguise's included). Re-exported
+ * so an image path that must tell a person from a thing (a `{{Name}}`
+ * placeholder) reads it through this module.
+ */
+export { personTerms };
+
 /** One thing a crafter is told about. */
 export interface KnownThing {
   name: string;

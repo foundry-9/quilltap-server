@@ -30,6 +30,7 @@ import {
   type LLMLogCacheStatsRow,
 } from '@/lib/database/repositories';
 import { getRepositories } from './factory';
+import type { SetParticipantStatusOptions } from '@/lib/database/repositories/chats-participants.ops';
 import type {
   Character,
   ChatMetadata,
@@ -147,11 +148,12 @@ class UserScopedChatsRepository extends UserScopedRepository<ChatMetadata, Chats
   async setParticipantStatus(
     chatId: string,
     participantId: string,
-    newStatus: ParticipantStatus
+    newStatus: ParticipantStatus,
+    options?: SetParticipantStatusOptions
   ): Promise<{ chat: ChatMetadata | null; oldStatus: ParticipantStatus }> {
     const chat = await this.findById(chatId);
     if (!chat) throw new Error('Chat not found or access denied');
-    return this.baseRepo.setParticipantStatus(chatId, participantId, newStatus);
+    return this.baseRepo.setParticipantStatus(chatId, participantId, newStatus, options);
   }
 }
 

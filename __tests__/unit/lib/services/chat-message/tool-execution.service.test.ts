@@ -434,20 +434,20 @@ describe('tool-execution.service', () => {
     }
 
     it('whispers `search` results regardless of allowCrossCharacterVaultReads', async () => {
-      expect(await persistedTarget('search', baseWhisper)).toEqual([userParticipantId])
+      expect(await persistedTarget('search', baseWhisper)).toEqual([callerParticipantId, userParticipantId])
       expect(
         await persistedTarget('search', { ...baseWhisper, allowCrossCharacterVaultReads: true }),
-      ).toEqual([userParticipantId])
+      ).toEqual([callerParticipantId, userParticipantId])
     })
 
     it('whispers `read_conversation` results regardless of allowCrossCharacterVaultReads', async () => {
-      expect(await persistedTarget('read_conversation', baseWhisper)).toEqual([userParticipantId])
+      expect(await persistedTarget('read_conversation', baseWhisper)).toEqual([callerParticipantId, userParticipantId])
       expect(
         await persistedTarget('read_conversation', {
           ...baseWhisper,
           allowCrossCharacterVaultReads: true,
         }),
-      ).toEqual([userParticipantId])
+      ).toEqual([callerParticipantId, userParticipantId])
     })
 
     it('whispers vault-read tools when allowCrossCharacterVaultReads is false', async () => {
@@ -461,7 +461,7 @@ describe('tool-execution.service', () => {
         'doc_list_blobs',
         'doc_open_document',
       ]) {
-        expect(await persistedTarget(toolName, baseWhisper)).toEqual([userParticipantId])
+        expect(await persistedTarget(toolName, baseWhisper)).toEqual([callerParticipantId, userParticipantId])
       }
     })
 
@@ -493,12 +493,34 @@ describe('tool-execution.service', () => {
       }
     })
 
-    it('omits operator from the target list when userParticipantId is null', async () => {
+    it('still whispers to the caller when the operator has no seat (never an empty, public list)', async () => {
       const noUser: ToolWhisperContext = {
         userParticipantId: null,
         allowCrossCharacterVaultReads: false,
       }
-      expect(await persistedTarget('search', noUser)).toEqual([])
+      expect(await persistedTarget('search', noUser)).toEqual([callerParticipantId])
+      expect(await persistedTarget('read_conversation', noUser)).toEqual([callerParticipantId])
+      expect(await persistedTarget('doc_read_file', noUser)).toEqual([callerParticipantId])
+    })
+
+    it('narrows a disguised wearer\'s vault read to those in on it when shared vaults are on', async () => {
+      const disguised: ToolWhisperContext = {
+        userParticipantId,
+        allowCrossCharacterVaultReads: true,
+        disguisedVaultTargets: [userParticipantId, callerParticipantId, 'confidant-seat'],
+      }
+      expect(await persistedTarget('doc_read_file', disguised))
+        .toEqual([userParticipantId, callerParticipantId, 'confidant-seat'])
+    })
+
+    it('keeps a disguised wearer\'s vault read with caller and operator when shared vaults are off', async () => {
+      const disguised: ToolWhisperContext = {
+        userParticipantId,
+        allowCrossCharacterVaultReads: false,
+        disguisedVaultTargets: [userParticipantId, callerParticipantId, 'confidant-seat'],
+      }
+      expect(await persistedTarget('doc_read_file', disguised))
+        .toEqual([callerParticipantId, userParticipantId])
     })
 
     it('falls back to public when no whisper context is supplied', async () => {

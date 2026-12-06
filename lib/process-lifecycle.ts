@@ -54,6 +54,16 @@ const log = logger.child({ module: 'process-lifecycle' });
  */
 export const SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
 
+/**
+ * A repeat of the signal that began the shutdown, arriving within this long,
+ * is the same stop delivered twice, not a second one: a Ctrl-C reaches every
+ * process in the terminal's foreground group, the launcher and the server it
+ * forked alike, so a launcher that also forwarded it would otherwise force
+ * the exit and skip the drains. (`quilltap start` no longer forwards it; this
+ * is the defence for any launcher that does.)
+ */
+export const SIGNAL_REPEAT_WINDOW_MS = 100;
+
 /** Work that must finish before the databases close. Should not reject; a rejection is logged. */
 export type ShutdownDrain = () => Promise<void>;
 
@@ -70,6 +80,9 @@ interface ProcessLifecycleState {
   handlersInstalled: boolean;
   shuttingDown: boolean;
   tornDown: boolean;
+  /** The reason the graceful shutdown began with, and when. */
+  shutdownReason?: string;
+  shutdownStartedAt?: number;
 }
 
 declare global {
@@ -210,16 +223,25 @@ async function runDrains(timeoutMs: number): Promise<boolean> {
 
 /**
  * The graceful way out: drain, tear down, exit. What a stop signal runs.
- * A second call while the first is draining forces the exit at once.
+ * A second call while the first is draining forces the exit at once, except
+ * a repeat of the first signal within {@link SIGNAL_REPEAT_WINDOW_MS}, which
+ * is one stop delivered twice and is ignored.
  */
 export async function shutDownGracefully(reason: string): Promise<void> {
   const state = getState();
   if (state.shuttingDown) {
+    const sinceStart = Date.now() - (state.shutdownStartedAt ?? 0);
+    if (reason === state.shutdownReason && sinceStart < SIGNAL_REPEAT_WINDOW_MS) {
+      log.debug('Ignoring a repeat of the stop signal already being handled', { signal: reason, sinceStartMs: sinceStart });
+      return;
+    }
     log.warn('Forced exit on second signal', { signal: reason });
     tearDownAndExit(`forced: ${reason}`);
     return;
   }
   state.shuttingDown = true;
+  state.shutdownReason = reason;
+  state.shutdownStartedAt = Date.now();
   log.info('Shutting down', { signal: reason });
 
   const drained = await runDrains(SHUTDOWN_DRAIN_TIMEOUT_MS);

@@ -234,6 +234,12 @@ function capitalise(word: string): string {
 export function itemErrorResponse(kind: ItemErrorKind, error: unknown): NextResponse {
   const own = kind.refusals?.(error);
   if (own) return own;
+  // A refusal the kernel says for every family (a move that lost a race,
+  // `ItemMovedElsewhereError`): its own status and code.
+  if (error instanceof ItemRefusal) {
+    logger.debug(`[Item routes] ${kind.noun} refusal`, { code: error.code, status: error.status });
+    return errorResponse(error.message, error.status, { code: error.code, ...error.details });
+  }
   if (error instanceof ItemFolderPathError) return badRequest(error.message);
   if (error instanceof ItemNotInLocationError) return badRequest(error.message);
   if (error instanceof ItemFolderNotFoundError) return notFound(`${capitalise(kind.noun)} folder`);

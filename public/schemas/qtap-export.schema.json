@@ -908,6 +908,10 @@
           "enum": ["active", "silent", "absent", "removed"],
           "description": "Participation status: active (normal), silent (inner thoughts only), absent (away), removed (left chat)"
         },
+        "archivedFromStatus": {
+          "enum": ["active", "silent", "absent", "removed", null],
+          "description": "The seat's status before its character was archived; put back when the character is rehydrated. Omitted when the character was never archived."
+        },
         "talkativeness": {
           "type": ["number", "null"],
           "minimum": 0.1,
@@ -1354,7 +1358,7 @@
         },
         "multiCharacterPrefill": {
           "type": ["boolean", "null"],
-          "description": "How a multi-character chat anchors a reply to the character whose turn it is. true prefills an assistant message containing '[Character Name]'; false appends a prose instruction to the system prompt instead, leaving the request ending on a user message. null means never chosen, and resolves to the provider default whenever the profile is used (off for Anthropic, on elsewhere)."
+          "description": "How a multi-character chat anchors a reply to the character whose turn it is. true prefills an assistant message containing '[Character Name]'; false appends a prose instruction to the system prompt instead, leaving the request ending on a user message. null means never chosen, and resolves to false (off) whenever the profile is used. Since 4.16 a new profile defaults to false for every provider."
         },
         "fallbackProfileId": {
           "type": ["string", "null"],

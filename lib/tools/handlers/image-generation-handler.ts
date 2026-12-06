@@ -24,7 +24,7 @@ import {
   validateImageGenerationInput,
 } from '@/lib/tools/image-generation-tool';
 import { preparePromptExpansion, buildExpansionContext, parsePlaceholders, resolvePlaceholders } from '@/lib/image-gen/prompt-expansion';
-import { craftImagePrompt, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
+import { craftImagePrompt, extractRoomConversation, type ChatMessage } from '@/lib/memory/cheap-llm-tasks';
 import { buildCheapLLMConfig, resolveUncensoredCheapLLMSelection, type CheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser, selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection';
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types';
@@ -63,7 +63,7 @@ import {
   resolveDepictionGuidelines,
   getProjectOfficialMountPointId,
 } from '@/lib/image-gen/aesthetic';
-import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
+import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
 
 /** The part of a chat the Concierge reads: its state. */
 type ConciergeChat = { conciergeMode?: ConciergeState | null; chatType?: string | null };
@@ -476,10 +476,17 @@ async function resolvePromptAtlas(
     const people = workspace.map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
     // A picture is the room's: every seat's outward names are people's too.
     const roomCast = chat ? await loadOutwardCast(chat, ROOM_VIEWER, { characters: workspace, charactersOnly: true }) : null;
-    const personKeys = new Set<string>();
-    for (const person of people) {
-      for (const term of [person.name, ...person.aliases]) if (term?.trim()) personKeys.add(term.trim().toLowerCase());
-    }
+    // Every term a person answers to — the workspace's names and aliases and
+    // each seat's outward names (a disguise's name included) — so a
+    // `{{Disguise}}` that shares a term with an Atlas entry stays a person.
+    const personKeys = new Set<string>(
+      personTerms(people, { cast: roomCast }).map(term => term.toLowerCase()),
+    );
+    logger.debug('[Image Generation] Person terms for Atlas placeholders', {
+      chatId,
+      personTerms: personKeys.size,
+      seated: roomCast?.seated().length ?? 0,
+    });
     const isCharacter = (name: string) => {
       const key = name.trim().toLowerCase();
       return PERSON_PLACEHOLDERS.has(key) || personKeys.has(key);
@@ -925,19 +932,16 @@ async function resolveAppearances(
       isDangerousChat = shouldUseUncensoredRoute(chat);
 
       const chatEvents = await repos.chats.getMessages(context.chatId);
-      recentChatMessages = chatEvents
-        .filter((event: any): event is Extract<typeof event, { type: 'message' }> => event.type === 'message')
-        .filter((msg: any) => msg.role === 'USER' || msg.role === 'ASSISTANT')
-        .slice(-20)
-        .map((msg: any) => ({
-          role: msg.role === 'USER' ? 'user' as const : 'assistant' as const,
-          content: msg.content,
-          // The seat, and when it spoke, so appearance resolution labels the
-          // line by the name it was spoken under.
-          ...(msg.participantId
-            ? { participantId: msg.participantId as string, ...(msg.createdAt ? { createdAt: msg.createdAt as string } : {}) }
-            : {}),
-        }));
+      // The picture posts to the room, so it reads what the room heard: no
+      // whispers, Staff notes to one seat, inform records or tool output.
+      // Each line keeps its seat and time, so it is named by the name in
+      // force when it was spoken.
+      recentChatMessages = extractRoomConversation(chatEvents).slice(-20);
+      logger.debug('[Image Generation] Room conversation read for appearance resolution', {
+        chatId: context.chatId,
+        events: chatEvents.length,
+        lines: recentChatMessages.length,
+      });
 
     } catch (error) {
       logger.warn('[Image Generation] Failed to fetch chat messages, skipping appearance resolution', {

@@ -243,6 +243,8 @@ When a live process really does hold the lock, it refuses with "Lock is held by 
 
 Claiming a stale lock is exclusive. A writer (or a server starting) first creates a short-lived claim file beside the lock, `quilltap.lock.claim`, then checks that the lock is still the stale record it saw, replaces it, and removes the claim file. If two processes go for the same stale lock at once, one gets it and the other is refused. A process that finds a claim file in place waits a moment and looks again; a claim file left behind by a crash is removed once it has sat untouched for five seconds. A server that is locked (waiting for its passphrase after an auto-lock) still holds the lock, and `--lock-status` reports it as held.
 
+`--lock-clean` and `--lock-override` remove the lock under the same claim mutex (`quilltap.lock.claim`) the server takes when it claims one, re-reading the lock inside it. If another process holds the mutex, or the lock changed since it was judged, they leave it alone and exit 1; run `--lock-status` and try again.
+
 When the server itself refuses to start over a held lock, its message names the remedies that work on that lock — wait for the heartbeat to go stale, stop the holder, or `--lock-override` — and not `--lock-clean`, which refuses every lock the server does.
 
 ### A damaged lock file

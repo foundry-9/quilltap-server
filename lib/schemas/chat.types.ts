@@ -864,6 +864,10 @@ export const ChatParticipantSchema = z.object({
   /** Participation status: active, silent, absent, or removed */
   status: ParticipantStatusEnum.default('active'),
   removedAt: TimestampSchema.nullable().optional(),  // Soft-delete timestamp — set when participant is removed from chat
+  // The status this seat held when its character was archived (the archive
+  // parks every seat at 'absent'); rehydrating restores it and clears this.
+  // Null/absent: the character is not archived, or was archived before 4.16.
+  archivedFromStatus: ParticipantStatusEnum.nullable().optional(),
 
   // Multi-character chat fields
   hasHistoryAccess: z.boolean().default(false),  // Whether this participant can see messages from before they joined
@@ -905,6 +909,7 @@ export const ChatParticipantBaseSchema = z.object({
   /** Participation status: active, silent, absent, or removed */
   status: ParticipantStatusEnum.default('active'),
   removedAt: TimestampSchema.nullable().optional(),  // Soft-delete timestamp
+  archivedFromStatus: ParticipantStatusEnum.nullable().optional(),  // Pre-archive status; see ChatParticipantSchema
   hasHistoryAccess: z.boolean().default(false),
   joinScenario: z.string().nullable().optional(),
   // Per-chat talkativeness override. Null/undefined → inherit from character.

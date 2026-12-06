@@ -160,8 +160,10 @@ export async function applyDisguiseSelections(
           })
         : disguiseLedgerRow(seatOf(now), { kind: 'off', disguiseName: current?.snapshot.name ?? null, announcement: 'none' })
       const row: ChatDisguiseTimelineRow = { ...draft, id: randomUUID(), entryIndex: index, createdAt: now }
-      // The one writer; the row is kept in hand (no read-back).
-      await repos.disguiseTimeline.record(row)
+      // The one writer; the row is kept in hand (no read-back). The repository
+      // answers null on a failed write: the seat then arrives as itself.
+      const written = await repos.disguiseTimeline.record(row)
+      if (!written) throw new Error('The disguise ledger row was not written')
       rows.push(row)
       recorded.set(participant.id, row)
       logger.debug('[Disguises] An arriving seat\'s disguise recorded', {

@@ -24,6 +24,7 @@ jest.mock('@/lib/inventory/item-images', () => ({
   cleanupInventoryItemImages: jest.fn(async () => undefined),
   carryInventoryItemImages: jest.fn(async () => ({ fileIdMap: new Map(), pendingMove: [] })),
   commitMovedInventoryImages: jest.fn(async () => undefined),
+  discardMovedInventoryImages: jest.fn(async () => undefined),
 }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 jest.mock('@/lib/services/pascal/writer', () => ({ postPascalInventoryChange: jest.fn(async () => ({ id: 'm' })) }))

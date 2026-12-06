@@ -17,6 +17,7 @@ import {
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   adoptDiskAsSource,
+  ConvertIncompleteError,
   convertMountPointToDatabase,
   DeconvertIncompleteError,
   validateDeconvertTarget,
@@ -25,7 +26,7 @@ import {
 import { scanMountPoint } from '@/lib/mount-index/scanner';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { detachMountPoint, refreshMountPoint } from '@/lib/mount-index/watcher';
-import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
+import { deleteStoreCascade, StoreBusyError } from '@/lib/mount-index/delete-store-cascade';
 import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
@@ -49,7 +50,13 @@ jest.mock('@/lib/mount-index/conversion', () => {
       super('2 files could not be written');
     }
   }
+  class MockConvertIncompleteError extends Error {
+    constructor(public result: unknown) {
+      super('1 file could not be moved into the database');
+    }
+  }
   return {
+    ConvertIncompleteError: MockConvertIncompleteError,
     DeconvertIncompleteError: MockDeconvertIncompleteError,
     adoptDiskAsSource: jest.fn(),
     convertMountPointToDatabase: jest.fn(),
@@ -61,7 +68,14 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn(),
 }));
 jest.mock('@/lib/mount-index/scanner', () => ({ scanMountPoint: jest.fn() }));
-jest.mock('@/lib/mount-index/delete-store-cascade', () => ({ deleteStoreCascade: jest.fn(() => ({ links: 2 })) }));
+jest.mock('@/lib/mount-index/delete-store-cascade', () => {
+  class MockStoreBusyError extends Error {
+    constructor(public mountPointId: string, public busyWith: 'conversion' | 'scan') {
+      super(busyWith === 'scan' ? 'This mount point is being scanned' : 'A conversion is in progress');
+    }
+  }
+  return { StoreBusyError: MockStoreBusyError, deleteStoreCascade: jest.fn(() => ({ links: 2 })) };
+});
 jest.mock('@/lib/mount-index/watcher', () => ({
   attachMountPoint: jest.fn(async () => undefined),
   detachMountPoint: jest.fn(async () => undefined),
@@ -209,8 +223,23 @@ describe('deleteStore', () => {
     makeRepos(makeStore());
     const result = await deleteStore('mp-1');
     expect(detachMountPoint).toHaveBeenCalledWith('mp-1');
-    expect(deleteStoreCascade).toHaveBeenCalledWith('mp-1');
+    expect(deleteStoreCascade).toHaveBeenCalledWith('mp-1', { refuseWhileBusy: true });
     expect(result).toEqual({ name: 'Lore', deleted: { links: 2 } });
+  });
+
+  // D4: a claim taken while the watcher was being stopped. The cascade's own
+  // in-transaction check refuses; the store stays and gets its watcher back.
+  it('answers CONFLICT when a scan claimed the store after the checks', async () => {
+    makeRepos(makeStore());
+    jest.mocked(deleteStoreCascade).mockImplementationOnce(() => {
+      throw new StoreBusyError('mp-1', 'scan');
+    });
+
+    const error = await refusal(() => deleteStore('mp-1'));
+
+    expect(error.code).toBe('CONFLICT');
+    expect(detachMountPoint).toHaveBeenCalledWith('mp-1');
+    expect(refreshMountPoint).toHaveBeenCalled();
   });
 
   it('is NOT_FOUND for a store that is not there', async () => {
@@ -336,6 +365,23 @@ describe('scanStore', () => {
 
     expect(calls).toEqual(['scan-claim', 'scan-status:error']);
     expect(repos.docMountPoints.updateScanStatus).toHaveBeenCalledWith('mp-1', 'error', 'disk on fire');
+  });
+});
+
+describe('convertStoreToDatabase: an incomplete move', () => {
+  // D1: a conversion that could not move every file must not switch the store.
+  it('leaves the store folder-backed and answers INCOMPLETE when a file was not moved', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
+    jest.mocked(convertMountPointToDatabase).mockRejectedValue(
+      new ConvertIncompleteError({ errors: [{ relativePath: 'a.md', error: 'EACCES' }] } as never),
+    );
+
+    const error = await refusal(() => convertStoreToDatabase('mp-1'));
+
+    expect(error.code).toBe('INCOMPLETE');
+    expect(calls).toEqual(['status:converting', 'status:error']);
+    expect(repos.docMountPoints.update).not.toHaveBeenCalled();
   });
 });
 
@@ -474,7 +520,7 @@ describe('convertStoreToDatabase', () => {
     const calls: string[] = [];
     makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
     jest.mocked(convertMountPointToDatabase).mockResolvedValue({
-      mountPointId: 'mp-1', filesMigrated: 1, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, errors: [],
+      mountPointId: 'mp-1', filesMigrated: 1, filesAlreadyInDatabase: 0, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, errors: [],
     });
 
     const result = await convertStoreToDatabase('mp-1');
@@ -490,7 +536,7 @@ describe('convertStoreToDatabase', () => {
     makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
     jest.mocked(convertMountPointToDatabase).mockImplementation(async () => {
       await new Promise((resolve) => setImmediate(resolve));
-      return { mountPointId: 'mp-1', filesMigrated: 1, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, errors: [] };
+      return { mountPointId: 'mp-1', filesMigrated: 1, filesAlreadyInDatabase: 0, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, errors: [] };
     });
 
     const outcomes = await Promise.allSettled([convertStoreToDatabase('mp-1'), convertStoreToDatabase('mp-1')]);

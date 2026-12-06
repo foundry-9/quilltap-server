@@ -104,7 +104,7 @@ The switch works in one direction only. It can close doors, but it never opens o
 - You are debugging. `self_inventory` answers "what is actually in your context right now?", but only a transparent character can call it.
 - You want the character to discuss Quilltap itself, including its built-in features.
 
-A transparent character can also read and write their own core files with the `doc_*` tools. That includes `metadata.json`, where Progressions are stored. If a Progression matters, think before you give that character transparency (see [Progressions](character-progressions.md)).
+A transparent character can also read and write their own core files with the `doc_*` tools. That includes `metadata.json`, where Progressions are stored. When the character changes one of their own core files or system prompts this way, the change applies to every chat they are in from their next turn. In an autonomous room, a chat already under way may keep using the earlier version until its prompt is next rebuilt, for example when someone joins the chat or a seat picks a different system prompt. If a Progression matters, think before you give that character transparency (see [Progressions](character-progressions.md)).
 
 ## If Something Goes Wrong
 

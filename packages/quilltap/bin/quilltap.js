@@ -428,13 +428,11 @@ async function main() {
     setTimeout(() => openBrowser(url), 2000);
   }
 
-  // Forward signals for graceful shutdown
-  function shutdown(signal) {
-    child.kill(signal);
-  }
-
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  // Forward stop signals for a graceful shutdown. A terminal's Ctrl-C has
+  // already reached the server (it shares our process group), so SIGINT is
+  // not sent twice; see lib/signal-forwarding.js.
+  const { installSignalForwarding } = require('../lib/signal-forwarding');
+  installSignalForwarding(child);
 
   child.on('exit', (code, signal) => {
     if (signal) {
@@ -461,7 +459,7 @@ async function main() {
 // The lock is read and judged in ../lib/lock-helpers.js. `assessLock` there is
 // the one predicate for "is this lock held", shared with the commands that
 // write (`db --write`, `db optimize`, `instances restore-key`, `maintenance
-// run`); nothing in this file probes a PID or measures a heartbeat itself.
+// run`, each of which holds the lock while it runs); nothing in this file probes a PID or measures a heartbeat itself.
 //
 // The arms below word their output from the verdict it returns (`state`,
 // `reason`) and the facts behind it (`alive`, `isNode`, `heartbeatFresh`,
@@ -477,8 +475,43 @@ const {
   CORRUPT_LOCK_SETTLE_MS,
   assessLock,
   readLockRecord,
-  writeLockFileAtomic,
+  removeLockUnderClaimMutex,
 } = require('../lib/lock-helpers');
+
+/** The record's identity: the same holder, the same run, the same last beat. */
+function sameLockRecord(a, b, { heartbeat }) {
+  return Boolean(a && b) &&
+    a.pid === b.pid &&
+    a.startedAt === b.startedAt &&
+    (!heartbeat || a.lastHeartbeat === b.lastHeartbeat);
+}
+
+/**
+ * Remove the lock under the claim mutex the server takes when it claims one,
+ * so a server starting at this moment cannot lose its fresh lock to us.
+ * `stillRemovable` re-reads and re-judges the lock inside the mutex. Exits 1
+ * when the lock changed, another process is mid-claim, or the unlink fails.
+ */
+function removeLockExclusively(lockPath, finalRecord, stillRemovable, removedMessage) {
+  let outcome;
+  try {
+    outcome = removeLockUnderClaimMutex(lockPath, finalRecord, stillRemovable);
+  } catch (err) {
+    console.error(`Failed to remove lock file: ${err.message}`);
+    process.exit(1);
+  }
+  if (outcome === 'removed') {
+    console.log(removedMessage);
+    return;
+  }
+  if (outcome === 'busy') {
+    console.error('Another process is claiming the lock right now, so it was left alone. Check `quilltap db --lock-status` and try again.');
+  } else {
+    console.error('The lock changed while it was being removed (another process took or refreshed it), so it was left alone.');
+    console.error('Check `quilltap db --lock-status` and try again.');
+  }
+  process.exit(1);
+}
 
 /**
  * The freshness window in words, derived from the constant the check actually
@@ -529,8 +562,19 @@ function handleLockCommand(dataDir, opts) {
         console.error(`Run --lock-clean again in a few seconds. Path: ${lockPath}`);
         process.exit(1);
       }
-      fs.unlinkSync(lockPath);
-      console.log(opts.lockStatus ? '  Removed corrupt lock file.' : `Removed corrupt lock file: ${lockPath}`);
+      // Still the same unreadable file, under the mutex: a server that has
+      // since replaced it with a real lock keeps it.
+      let judgedMtimeMs = null;
+      try { judgedMtimeMs = fs.statSync(lockPath).mtimeMs; } catch { /* gone */ }
+      removeLockExclusively(
+        lockPath,
+        null,
+        () => {
+          if (readLockRecord(lockPath).state !== 'corrupt') return false;
+          try { return fs.statSync(lockPath).mtimeMs === judgedMtimeMs; } catch { return false; }
+        },
+        opts.lockStatus ? '  Removed corrupt lock file.' : `Removed corrupt lock file: ${lockPath}`,
+      );
     } else if (!opts.lockStatus) {
       console.error(`Lock file exists but is corrupt or unreadable: ${lockPath}`);
       console.error('Remove it with `quilltap db --lock-clean` once nothing is using the instance.');
@@ -656,8 +700,8 @@ function handleLockCommand(dataDir, opts) {
     }
 
     // Write a final history entry before deleting
-    if (!lock.history) lock.history = [];
-    lock.history.push({
+    const finalRecord = { ...lock, history: [...(lock.history || [])] };
+    finalRecord.history.push({
       event: 'stale-claimed',
       pid: process.pid,
       hostname: hostname,
@@ -665,20 +709,22 @@ function handleLockCommand(dataDir, opts) {
       detail: `Cleaned via CLI (quilltap db --lock-clean)`,
     });
 
-    // Write final state then remove. Replaced whole, never rewritten in place:
-    // a lock file caught half-written reads as a crash leftover to a server
-    // starting at that moment.
-    try {
-      writeLockFileAtomic(lockPath, lock);
-    } catch { /* best effort */ }
-
-    try {
-      fs.unlinkSync(lockPath);
-      console.log('Lock file removed.');
-    } catch (err) {
-      console.error(`Failed to remove lock file: ${err.message}`);
-      process.exit(1);
-    }
+    // Write final state then remove, under the claim mutex, and only if the
+    // lock is still the stale one judged above (same holder, run and last
+    // heartbeat, and still not live or fresh). The record is replaced whole,
+    // never rewritten in place: a lock file caught half-written reads as a
+    // crash leftover to a server starting at that moment.
+    removeLockExclusively(
+      lockPath,
+      finalRecord,
+      () => {
+        const now = readLockRecord(lockPath);
+        if (now.state !== 'ok' || !sameLockRecord(now.lock, lock, { heartbeat: true })) return false;
+        const again = assessLock(now.lock, hostname);
+        return !(again.alive && again.isNode) && !again.heartbeatFresh;
+      },
+      'Lock file removed.',
+    );
     return;
   }
 
@@ -711,8 +757,8 @@ function handleLockCommand(dataDir, opts) {
     }
 
     // Record override in history
-    if (!lock.history) lock.history = [];
-    lock.history.push({
+    const finalRecord = { ...lock, history: [...(lock.history || [])] };
+    finalRecord.history.push({
       event: 'override',
       pid: process.pid,
       hostname: hostname,
@@ -721,18 +767,18 @@ function handleLockCommand(dataDir, opts) {
               (state === 'stale' ? `stale: ${reason}` : `overriding a held lock (${state}): ${reason}`),
     });
 
-    // Write final state then remove so next startup gets a clean acquire
-    try {
-      writeLockFileAtomic(lockPath, lock);
-    } catch { /* best effort */ }
-
-    try {
-      fs.unlinkSync(lockPath);
-      console.log('Lock file removed. Next Quilltap startup will acquire a fresh lock.');
-    } catch (err) {
-      console.error(`Failed to remove lock file: ${err.message}`);
-      process.exit(1);
-    }
+    // Write final state then remove so next startup gets a clean acquire —
+    // under the claim mutex, and only if the lock is still the one warned
+    // about (same holder and run; a live holder's heartbeat may have moved).
+    removeLockExclusively(
+      lockPath,
+      finalRecord,
+      () => {
+        const now = readLockRecord(lockPath);
+        return now.state === 'ok' && sameLockRecord(now.lock, lock, { heartbeat: false });
+      },
+      'Lock file removed. Next Quilltap startup will acquire a fresh lock.',
+    );
     return;
   }
 }
@@ -827,7 +873,7 @@ Low-level options (legacy; still supported):
 
 Instance Lock Commands:
   --lock-status         Show the current instance lock state
-  --lock-clean          Remove stale locks (dead processes only)
+  --lock-clean          Remove a stale or damaged lock (never a held one)
   --lock-override       Remove the lock even if it is still held (warns first)
 
 If a passphrase is required and not provided via --passphrase, the tool

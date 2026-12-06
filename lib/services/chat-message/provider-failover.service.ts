@@ -53,7 +53,6 @@ import {
 import type { ConnectionProfile, Character } from '@/lib/schemas/types'
 import { reanchorMultiCharacterTurn } from '@/lib/chat/multi-character-anchor'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
-import { profileRunsThinkingTurn } from '@/lib/plugins/provider-registry'
 import type { ResolvedConciergePolicy } from '@/lib/services/dangerous-content/resolver.service'
 
 /**
@@ -216,14 +215,7 @@ async function callShapeFor(profile: ConnectionProfile, turn: FailoverTurn, kind
   const anchored = reanchorMultiCharacterTurn(
     budgeted,
     turn.character.name,
-    profileUsesNamePrefill(
-      profile,
-      profileRunsThinkingTurn(
-        profile.provider,
-        profile.modelName,
-        profile.parameters as Record<string, unknown> | null | undefined
-      )
-    ),
+    profileUsesNamePrefill(profile),
     turn.prefillName ?? turn.character.name,
   )
 

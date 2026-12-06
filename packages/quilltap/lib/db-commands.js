@@ -15,7 +15,7 @@ const {
   resolveChat,
   resolveProject,
 } = require('./db-helpers');
-const { getLockStatus, HEARTBEAT_FRESH_MS } = require('./lock-helpers');
+const { getLockStatus, acquireWriteLock, releaseWriteLock, HEARTBEAT_FRESH_MS } = require('./lock-helpers');
 const { decodeText } = require('./text-codec');
 
 // Tables grouped by domain for `db schema` (with-no-arg) overview, and for
@@ -1391,27 +1391,20 @@ function cmdOptimize(args, ctx) {
     });
   }
 
-  // Refuse to proceed if any instance is actively holding the lock.
-  const lockStatus = getLockStatus(ctx.dataDir);
-  if (lockStatus.state === 'active' || lockStatus.state === 'suspect') {
-    const msg = lockStatus.state === 'active'
-      ? `Database is currently in use — ${lockStatus.reason}.\n` +
-        `Stop the running Quilltap instance before optimizing, then try again.\n` +
-        `(See \`quilltap db --lock-status\` for details.)`
-      : `Database lock looks suspect — ${lockStatus.reason}.\n` +
-        `Its PID may have been reused since a crash. The lock is claimed automatically once its\n` +
-        `heartbeat is ${Math.round(HEARTBEAT_FRESH_MS / 60000)} minutes old; try again then. (See \`quilltap db --lock-status\` for details.)`;
-    const err = new Error(msg);
-    err.locked = true;
-    throw err;
+  // VACUUM rewrites each database file, so optimize is a writer: it claims the
+  // instance lock for the whole run (a server starting mid-VACUUM then refuses
+  // to open), refusing while a live instance holds it, and releases it after,
+  // as `maintenance run` does. Checking the lock without taking it left a
+  // window in which a server could start beside the VACUUM.
+  acquireWriteLock(ctx.dataDir);
+  try {
+    optimizeTargets(targets, ctx, json);
+  } finally {
+    releaseWriteLock(ctx.dataDir);
   }
-  if (lockStatus.state === 'corrupt') {
-    throw new Error(
-      `Lock file at ${lockStatus.lockPath} is corrupt. Inspect it manually or clean with ` +
-      `\`quilltap db --lock-clean\`, then retry.`,
-    );
-  }
+}
 
+function optimizeTargets(targets, ctx, json) {
   const results = [];
   for (const key of targets) {
     const target = OPTIMIZE_TARGETS[key];

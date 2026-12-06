@@ -92,6 +92,15 @@ function sameModelIds(
     .map((p) => p.id)
 }
 
+/**
+ * The image profile ids a picture's trail names (the painter that refused, and
+ * any understudy tried after it). A backdrop retry carries these into its job,
+ * which runs the understudy lookup again at run time.
+ */
+export function imageProfileIdsOnTrail(trail: RouteAttempt[] | null | undefined): string[] {
+  return [...new Set(trailProfileIds(trail, 'image'))]
+}
+
 /** Profile ids named on a trail, filtered by kind (absent kind reads as `'connection'`). */
 function trailProfileIds(
   trail: RouteAttempt[] | null | undefined,

@@ -16,14 +16,17 @@
 
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DisguiseRecord, DisguiseWithOrigin } from '@/lib/schemas/disguise.types';
-import { createItemTransfer, type ItemTransferAction, type ItemTransferParams } from '@/lib/mount-index/item-transfer';
+import { createItemTransfer, type ItemTransferParams } from '@/lib/mount-index/item-transfer';
 import { normalizeDisguiseFolderPathOrRoot } from '@/lib/disguises/folders';
 import { DisguiseNameTakenError, DisguiseShapeError } from '@/lib/disguises/errors';
-import { carryDisguiseImages, cleanupDisguiseImages, commitMovedDisguiseImages } from '@/lib/disguises/item-images';
+import {
+  carryDisguiseImages,
+  cleanupDisguiseImages,
+  commitMovedDisguiseImages,
+  discardMovedDisguiseImages,
+} from '@/lib/disguises/item-images';
 import type { DisguiseLocation } from '@/lib/disguises/location';
 import { withOrigin } from '@/lib/disguises/pool';
-
-export type DisguiseTransferAction = ItemTransferAction;
 
 export type TransferDisguiseParams = ItemTransferParams<DisguiseRecord, DisguiseLocation>;
 
@@ -51,6 +54,7 @@ const transfer = createItemTransfer<DisguiseRecord, DisguiseLocation, DisguiseWi
   images: {
     carry: (repos, args) => carryDisguiseImages(repos, args),
     commitMoved: (repos, itemId, pending) => commitMovedDisguiseImages(repos, itemId, pending),
+    discardMoved: (itemId, pending) => discardMovedDisguiseImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupDisguiseImages(repos, itemId, logTag, meta),
   },
   landed: (_repos, destination, stored) => withOrigin(destination, stored),

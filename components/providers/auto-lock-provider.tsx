@@ -15,6 +15,41 @@ interface LockConfig {
 const WARNING_TOAST_MS = 30000;
 
 /**
+ * Where tabs share their latest activity. The lock is instance-wide, so the
+ * idle clock must be too: a background tab left alone must not lock the
+ * instance while the user works in another tab.
+ */
+export const AUTOLOCK_ACTIVITY_STORAGE_KEY = 'quilltap-autolock-last-activity';
+export const AUTOLOCK_ACTIVITY_CHANNEL = 'quilltap-autolock';
+
+/** The latest activity another tab recorded in storage, or 0. */
+function readSharedActivity(): number {
+  try {
+    const raw = window.localStorage.getItem(AUTOLOCK_ACTIVITY_STORAGE_KEY);
+    const value = raw ? Number(raw) : 0;
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Record this tab's activity where the other tabs read it. */
+function writeSharedActivity(at: number, channel: BroadcastChannel | null): void {
+  try {
+    if (readSharedActivity() < at) {
+      window.localStorage.setItem(AUTOLOCK_ACTIVITY_STORAGE_KEY, String(at));
+    }
+  } catch {
+    // Storage unavailable (private mode, quota); the channel still carries it.
+  }
+  try {
+    channel?.postMessage({ type: 'activity', at });
+  } catch {
+    // A closed channel; storage still carries it.
+  }
+}
+
+/**
  * AutoLockProvider
  *
  * Headless provider that monitors user activity and triggers an auto-lock
@@ -24,8 +59,11 @@ const WARNING_TOAST_MS = 30000;
  * The provider:
  * 1. Reads lock config from GET /api/v1/system/unlock (`queryKeys.system.unlock`,
  *    the same entry the Auto-Lock settings card reads and refreshes on save)
- * 2. Tracks DOM activity events (throttled to once per 30s)
- * 3. Checks idle time every 60s
+ * 2. Tracks DOM activity events (throttled to once per 30s) and shares them
+ *    with the other open tabs (localStorage + BroadcastChannel), since the
+ *    lock covers the whole instance
+ * 3. Checks idle time every 60s against the latest activity in any tab,
+ *    re-reading it just before it locks
  * 4. Shows a warning toast 1 minute before locking
  * 5. Locks by calling POST /api/v1/system/unlock?action=lock and redirecting to /unlock
  */
@@ -35,6 +73,7 @@ export function AutoLockProvider() {
   const warningShownRef = useRef(false);
   const lockingRef = useRef(false);
   const throttleTimerRef = useRef<number | null>(null);
+  const channelRef = useRef<BroadcastChannel | null>(null);
   // Inactive on the setup and unlock pages, as decided when the app mounts.
   const [active] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -64,6 +103,7 @@ export function AutoLockProvider() {
     if (throttleTimerRef.current !== null) return;
     lastActivityRef.current = Date.now();
     warningShownRef.current = false;
+    writeSharedActivity(lastActivityRef.current, channelRef.current);
     throttleTimerRef.current = window.setTimeout(() => {
       throttleTimerRef.current = null;
     }, 30000);
@@ -110,6 +150,36 @@ export function AutoLockProvider() {
     // Skip on setup and unlock pages
     if (!active) return;
 
+    // Hear the other tabs' activity as it happens (storage is re-read before
+    // any lock as well, in case the channel is unavailable).
+    try {
+      channelRef.current = typeof BroadcastChannel === 'undefined'
+        ? null
+        : new BroadcastChannel(AUTOLOCK_ACTIVITY_CHANNEL);
+    } catch {
+      channelRef.current = null;
+    }
+    if (channelRef.current) {
+      channelRef.current.onmessage = (event: MessageEvent) => {
+        const at = (event.data as { type?: string; at?: unknown } | null)?.at;
+        if (typeof at === 'number' && at > lastActivityRef.current) {
+          lastActivityRef.current = at;
+          warningShownRef.current = false;
+        }
+      };
+    }
+    // Opening a tab is activity.
+    writeSharedActivity(lastActivityRef.current, channelRef.current);
+
+    /** The latest activity in this tab or any other. */
+    const latestActivity = (): number => {
+      const shared = readSharedActivity();
+      if (shared > lastActivityRef.current) {
+        lastActivityRef.current = shared;
+      }
+      return lastActivityRef.current;
+    };
+
     // Activity event listeners
     const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'] as const;
     for (const event of events) {
@@ -123,7 +193,9 @@ export function AutoLockProvider() {
         return;
       }
 
-      const idleMs = Date.now() - lastActivityRef.current;
+      // Read the shared clock at decision time: another tab may have recorded
+      // activity this tab never saw.
+      const idleMs = Date.now() - latestActivity();
       const lockThresholdMs = config.autoLockMinutes * 60000;
       const warningThresholdMs = Math.max(0, (config.autoLockMinutes - 1) * 60000);
 
@@ -139,6 +211,12 @@ export function AutoLockProvider() {
         document.removeEventListener(event, handleActivity, { capture: true });
       }
       window.clearInterval(intervalId);
+      try {
+        channelRef.current?.close();
+      } catch {
+        // Already closed.
+      }
+      channelRef.current = null;
       if (throttleTimerRef.current !== null) {
         window.clearTimeout(throttleTimerRef.current);
       }

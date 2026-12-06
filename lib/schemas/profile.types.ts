@@ -128,7 +128,7 @@ export const ConnectionProfileSchema = z.object({
    * `add-profile-multi-character-prefill-field-v1` and profiles imported from
    * a pre-4.9 bundle. Never read this field directly: resolve it through
    * `profileUsesNamePrefill()` in `lib/llm/multi-character-prefill.ts`, which
-   * falls back to the provider default (off for Anthropic, on elsewhere).
+   * falls back to `DEFAULT_MULTI_CHARACTER_PREFILL` (off).
    */
   multiCharacterPrefill: z.boolean().nullable().optional(),
   /** Optional model class name for capability tier classification (e.g., 'Compact', 'Standard', 'Extended', 'Deep') */

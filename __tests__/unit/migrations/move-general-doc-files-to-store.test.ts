@@ -61,6 +61,21 @@ jest.mock('../../../lib/mount-index/file-ops', () => ({
   destExists: jest.fn(),
 }));
 
+// The store's transcode, stood in for: an image's stored bytes are "webp:" + its bytes.
+jest.mock('../../../lib/mount-index/normalize-blob-image', () => ({
+  transcodeBlobForStore: jest.fn(async (input: { data: Buffer; mimeType: string }) => {
+    const { createHash: hash } = require('crypto');
+    const isBitmap = input.mimeType === 'image/png' || input.mimeType === 'image/jpeg';
+    const data = isBitmap ? Buffer.concat([Buffer.from('webp:'), input.data]) : input.data;
+    return {
+      data,
+      storedMimeType: isBitmap ? 'image/webp' : input.mimeType,
+      sizeBytes: data.length,
+      sha256: hash('sha256').update(data).digest('hex'),
+    };
+  }),
+}));
+
 // Hand the test the real driver by absolute path (the jest mapper only
 // replaces the bare `better-sqlite3` specifier).
 jest.mock('better-sqlite3', () =>
@@ -269,6 +284,31 @@ describe('move-general-doc-files-to-store-v1 run', () => {
       'picture.png',
       'picture (2).png',
     ]);
+  });
+
+  // J3: a retry after a failed archive move finds the image it already
+  // stored, transcoded, under its .webp name, and only archives it.
+  it('counts an image an earlier pass stored as WebP as already there', async () => {
+    writeGeneral('pic.png', 'png bytes');
+    putInStore('pic.webp', 'webp:png bytes');
+
+    const result = await migration.run();
+
+    expect(result.success).toBe(true);
+    expect(storeMountFile).not.toHaveBeenCalled();
+    expect(storeFiles.has('pic (2).webp')).toBe(false);
+    expect(readGeneral('_general_store_archive/pic.png')).toBe('png bytes');
+    expect(result.message).toMatch(/1 already there/);
+  });
+
+  it('still takes a numbered name when the WebP at that name is a different image', async () => {
+    writeGeneral('pic.png', 'png bytes');
+    putInStore('pic.webp', 'webp:some other picture');
+
+    const result = await migration.run();
+
+    expect(result.success).toBe(true);
+    expect((storeMountFile as jest.Mock).mock.calls.map(([input]) => input.relativePath)).toEqual(['pic (2).png']);
   });
 
   it('keeps an earlier archived copy instead of renaming over it', async () => {

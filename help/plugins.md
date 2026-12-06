@@ -46,7 +46,7 @@ The source badge tells you where the plugin came from: **Bundled** (shipped with
 1. Click the switch on the plugin's card.
 2. A message confirms "Plugin enabled successfully" or "Plugin disabled successfully".
 
-The change takes effect right away, though some features need a page refresh. Turning a plugin off does not delete it. Your choice is saved and survives a restart. It is also included in backups and exports.
+The change takes effect right away, though some features need a page refresh. Turning a plugin off does not delete it. Your choice is saved and survives a restart, including on an instance protected by a passphrase. It is also included in backups and exports.
 
 To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DISABLED` environment variable to a comma-separated list of plugin names (`SITE_PLUGINS_ENABLED` can list the ones to allow).
 

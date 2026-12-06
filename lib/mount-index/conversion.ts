@@ -30,12 +30,16 @@ import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { checkBasePathAvailability } from './base-path-availability';
 
 const logger = createServiceLogger('MountIndex:Conversion');
 
 export interface ConvertResult {
   mountPointId: string;
+  /** Files whose bytes are now in the database, those already there included. */
   filesMigrated: number;
+  /** Of those, files whose bytes the store already kept in the database (nothing was read from disk). */
+  filesAlreadyInDatabase: number;
   documentsWritten: number;
   blobsWritten: number;
   filesSkipped: number;
@@ -48,6 +52,27 @@ export interface DeconvertResult {
   blobsWritten: number;
   bytesWritten: number;
   errors: Array<{ relativePath: string; error: string }>;
+}
+
+/**
+ * A conversion into the database that could not account for every file. The
+ * store must stay folder-backed: a file whose bytes were not read is still
+ * only on disk, and a database store has no disk to read it from. Links that
+ * did reach the database stay re-pointed at it (a folder store reads such a
+ * link from the database, and a retry keeps it), and nothing was deleted
+ * except links whose file was verifiably gone from the disk.
+ */
+export class ConvertIncompleteError extends Error {
+  constructor(public readonly result: ConvertResult) {
+    const count = result.errors.length;
+    const first = result.errors[0];
+    super(
+      `${count} ${count === 1 ? 'file' : 'files'} could not be moved into the database ` +
+      `(first: ${first.relativePath ? `${first.relativePath}: ` : ''}${first.error}). ` +
+      `The store was left folder-backed; nothing on disk was removed.`,
+    );
+    this.name = 'ConvertIncompleteError';
+  }
 }
 
 /**
@@ -103,9 +128,14 @@ function mimeTypeForFileType(fileType: DocMountFile['fileType']): string {
  * doc_mount_documents; other file types (pdf, docx) land in doc_mount_blobs.
  * The doc_mount_files row and its chunks stay in place so embeddings survive.
  *
- * Does NOT delete the user's original files on disk. The caller should
- * update the mount point (mountType = 'database', basePath = '') and detach
- * the filesystem watcher after this function returns.
+ * Does NOT delete the user's original files on disk. A file whose bytes the
+ * store already keeps in the database is left as it is (there is nothing on
+ * disk to read). Only a file the disk says is not there (`ENOENT`) loses its
+ * link; any other read failure keeps the link and is an error. Throws
+ * {@link ConvertIncompleteError} when any file was not accounted for, so the
+ * caller never switches a store whose bytes are not all in the database. On
+ * success the caller should update the mount point (mountType = 'database',
+ * basePath = '') and detach the filesystem watcher.
  */
 export async function convertMountPointToDatabase(
   mountPoint: DocMountPoint
@@ -119,10 +149,24 @@ export async function convertMountPointToDatabase(
     throw new Error('Cannot convert mount point with empty basePath');
   }
 
+  // A folder that is not there is not a folder whose files are all gone:
+  // every read below would fail, and nothing it says about a file would be
+  // true. Refuse before anything is read or changed.
+  const availability = await checkBasePathAvailability(mountPoint.basePath);
+  if (!availability.available) {
+    logger.warn('Convert refused: the store folder is not available', {
+      mountPointId: mountPoint.id,
+      basePath: mountPoint.basePath,
+      reason: availability.reason,
+    });
+    throw new Error(availability.message);
+  }
+
   const repos = getRepositories();
   const result: ConvertResult = {
     mountPointId: mountPoint.id,
     filesMigrated: 0,
+    filesAlreadyInDatabase: 0,
     documentsWritten: 0,
     blobsWritten: 0,
     filesSkipped: 0,
@@ -130,29 +174,69 @@ export async function convertMountPointToDatabase(
   };
 
   const files = await repos.docMountFiles.findByMountPointId(mountPoint.id);
+  // The list read answers `[]` when it fails; "nothing to move" and "could
+  // not see what to move" must not look alike to a caller about to make the
+  // store database-backed. The count comes from a read that throws.
+  const listed = countStoreLinks(mountPoint.id);
   logger.info('Starting filesystem → database conversion', {
     mountPointId: mountPoint.id,
     basePath: mountPoint.basePath,
     fileCount: files.length,
+    listed,
   });
+  if (files.length < listed) {
+    result.errors.push({
+      relativePath: '',
+      error: `the store lists ${listed} files but only ${files.length} could be read from the index`,
+    });
+  }
 
   for (const file of files) {
+    // A folder store can hold files whose bytes were never on disk (a blob
+    // written with `assetStorage: 'database'`, a Console attachment). The
+    // database already holds them, and the disk has nothing to read: the link
+    // stays as it is, and the store's switch makes it what it already was.
+    if (file.source === 'database') {
+      logger.debug('File already held in the database; link kept as it is', {
+        mountPointId: mountPoint.id,
+        relativePath: file.relativePath,
+        linkId: file.id,
+      });
+      result.filesMigrated += 1;
+      result.filesAlreadyInDatabase += 1;
+      continue;
+    }
+
     try {
       const absolutePath = containedPath(mountPoint.basePath, file.relativePath);
       let bytes: Buffer;
       try {
         bytes = await fs.readFile(absolutePath);
       } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
         const msg = err instanceof Error ? err.message : String(err);
-        logger.warn('Source file missing during convert; dropping row and its chunks', {
+        if (code !== 'ENOENT') {
+          // Unreadable is not gone: the bytes may be there (a permission, a
+          // cloud placeholder, a busy volume). The link stays, and the store
+          // does not switch while it is not in the database.
+          logger.warn('Source file could not be read during convert; link kept', {
+            mountPointId: mountPoint.id,
+            relativePath: file.relativePath,
+            code,
+            error: msg,
+          });
+          result.errors.push({ relativePath: file.relativePath, error: `could not be read: ${msg}` });
+          continue;
+        }
+        // The disk says the file is not there, and the bytes were only ever
+        // on disk: the index entry is stale, as the next scan would find.
+        logger.warn('Source file is gone from disk during convert; dropping its link and chunks', {
           mountPointId: mountPoint.id,
           relativePath: file.relativePath,
           absolutePath,
-          error: msg,
         });
         await repos.docMountFileLinks.deleteWithGC(file.id);
         result.filesSkipped += 1;
-        result.errors.push({ relativePath: file.relativePath, error: `source missing: ${msg}` });
         continue;
       }
 
@@ -233,9 +317,19 @@ export async function convertMountPointToDatabase(
     }
   }
 
+  if (result.errors.length > 0) {
+    logger.error('Filesystem → database conversion could not move every file; store left folder-backed', {
+      mountPointId: mountPoint.id,
+      filesMigrated: result.filesMigrated,
+      errors: result.errors.length,
+    });
+    throw new ConvertIncompleteError(result);
+  }
+
   logger.info('Completed filesystem → database conversion', {
     mountPointId: mountPoint.id,
     filesMigrated: result.filesMigrated,
+    filesAlreadyInDatabase: result.filesAlreadyInDatabase,
     documentsWritten: result.documentsWritten,
     blobsWritten: result.blobsWritten,
     filesSkipped: result.filesSkipped,

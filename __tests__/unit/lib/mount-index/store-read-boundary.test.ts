@@ -28,8 +28,9 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { reindexLinks } from '@/lib/mount-index/reindex'
-import { convertMountPointToDatabase } from '@/lib/mount-index/conversion'
+import { convertMountPointToDatabase, ConvertIncompleteError } from '@/lib/mount-index/conversion'
 import { getRepositories } from '@/lib/repositories/factory'
+import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client'
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 
 const OUTSIDE_TEXT = 'words kept in a file that is not in the store'
@@ -79,7 +80,18 @@ function makeRepos(rows: ReturnType<typeof row>[]) {
     },
   }
   jest.mocked(getRepositories).mockReturnValue(repos as never)
+  // The conversion's strict count of the store's links.
+  jest.mocked(getRawMountIndexDatabase).mockReturnValue({
+    prepare: () => ({ get: () => ({ c: rows.length }) }),
+  } as never)
   return repos
+}
+
+/** A conversion that could not move every file refuses; its result names them. */
+async function incompleteConvert(): Promise<ConvertIncompleteError['result']> {
+  const failure = await convertMountPointToDatabase(store).then(() => null, e => e)
+  expect(failure).toBeInstanceOf(ConvertIncompleteError)
+  return (failure as ConvertIncompleteError).result
 }
 
 /** Everything handed to a repository, as one string. */
@@ -190,7 +202,7 @@ describe('converting a folder-backed store to a database store', () => {
     fs.symlinkSync(path.join(outsideDir, 'private.md'), path.join(storeDir, 'notes', 'leak.md'))
     const repos = makeRepos([row('notes/leak.md', 'f-1'), row('notes/inside.md', 'f-2')])
 
-    const result = await convertMountPointToDatabase(store)
+    const result = await incompleteConvert()
 
     expect(result.filesMigrated).toBe(1)
     expect(result.errors).toEqual([
@@ -205,7 +217,7 @@ describe('converting a folder-backed store to a database store', () => {
     fs.symlinkSync(outsideDir, path.join(storeDir, 'shared'))
     const repos = makeRepos([row('shared/private.md', 'f-1')])
 
-    const result = await convertMountPointToDatabase(store)
+    const result = await incompleteConvert()
 
     expect(result.filesMigrated).toBe(0)
     expect(result.errors).toHaveLength(1)

@@ -72,21 +72,54 @@ export interface ToolWhisperContext {
 /**
  * Decide the `targetParticipantIds` for a tool-result message.
  * Returning null leaves the message public.
+ *
+ * A whispered result always names the calling seat (and the operator's seat
+ * when there is one). An empty target list means PUBLIC to every reader, so
+ * a room with no operator seat must still list the caller, or "always
+ * private" results would reach every character.
  */
 function computeToolMessageTargets(
   toolName: string,
-  whisperContext: ToolWhisperContext | undefined
+  whisperContext: ToolWhisperContext | undefined,
+  callerParticipantId: string | null | undefined,
 ): string[] | null {
   if (!whisperContext) return null
   const isAlwaysPrivate = ALWAYS_PRIVATE_TOOLS.has(toolName)
   const isVaultRead = VAULT_READ_TOOLS.has(toolName)
-  if (isVaultRead && whisperContext.disguisedVaultTargets && !isAlwaysPrivate) {
+  // A disguised wearer's vault read narrows only a result that would
+  // otherwise be public (shared vaults on). With shared vaults off it stays
+  // with the caller and the operator, like any other vault read.
+  if (
+    isVaultRead
+    && !isAlwaysPrivate
+    && whisperContext.allowCrossCharacterVaultReads
+    && whisperContext.disguisedVaultTargets
+  ) {
+    logger.debug('Narrowing a disguised wearer\'s shared vault read', {
+      toolName,
+      callerParticipantId,
+      targets: whisperContext.disguisedVaultTargets.length,
+    })
     return whisperContext.disguisedVaultTargets
   }
   const shouldWhisper = isAlwaysPrivate
     || (isVaultRead && !whisperContext.allowCrossCharacterVaultReads)
   if (!shouldWhisper) return null
-  return whisperContext.userParticipantId ? [whisperContext.userParticipantId] : []
+  const targets: string[] = []
+  if (callerParticipantId) targets.push(callerParticipantId)
+  if (whisperContext.userParticipantId && whisperContext.userParticipantId !== callerParticipantId) {
+    targets.push(whisperContext.userParticipantId)
+  }
+  logger.debug('Whispering a private tool result', {
+    toolName,
+    callerParticipantId,
+    hasOperatorSeat: !!whisperContext.userParticipantId,
+    targets: targets.length,
+  })
+  if (targets.length === 0) {
+    logger.warn('Private tool result has no seat to whisper to; it will be public', { toolName })
+  }
+  return targets
 }
 
 /**
@@ -288,7 +321,7 @@ export async function saveToolMessages(
       ? generatedImageIds
       : []
 
-    const targetParticipantIds = computeToolMessageTargets(toolMsg.toolName, whisperContext)
+    const targetParticipantIds = computeToolMessageTargets(toolMsg.toolName, whisperContext, participantId)
 
     const toolMessage = {
       id: toolMessageId,

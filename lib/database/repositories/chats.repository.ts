@@ -38,7 +38,7 @@ import { getDatabaseAsync, ensureCollection } from '../manager';
 import type { EquippedSlots, EquippedOutfitState } from '@/lib/schemas/wardrobe.types';
 import { WARDROBE_SLOT_TYPES, normalizeEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { ChatOpsContext, ChatMessageRow } from './chats-ops-context';
-import { ChatParticipantsOps } from './chats-participants.ops';
+import { ChatParticipantsOps, type SetParticipantStatusOptions } from './chats-participants.ops';
 import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
@@ -437,9 +437,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   async setParticipantStatus(
     chatId: string,
     participantId: string,
-    newStatus: ParticipantStatus
+    newStatus: ParticipantStatus,
+    options?: SetParticipantStatusOptions
   ): Promise<{ chat: ChatMetadata | null; oldStatus: ParticipantStatus }> {
-    return this.participantsOps.setParticipantStatus(chatId, participantId, newStatus);
+    return this.participantsOps.setParticipantStatus(chatId, participantId, newStatus, options);
   }
 
   // ============================================================================
@@ -924,6 +925,26 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   }
 
   /**
+   * Every (chat, character) whose carried set lists `itemId`, whoever carries
+   * it: an object in a shared tier (General, a project, a group) can be
+   * carried by many characters. A read; the caller rewrites each under its
+   * chat's carried-set lock (`dropCarriedByEveryone`, `lib/inventory/equip.ts`).
+   */
+  async findInventoryCarriers(itemId: string): Promise<Array<{ chatId: string; characterId: string }>> {
+    const carriers = await this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const rows = await collection.find({ [EQUIPPED_INVENTORY_FIELD]: { $like: `%${itemId}%` } } as QueryFilter);
+      return (rows as Array<{ id: string; equippedInventory?: unknown }>).flatMap((row) =>
+        Object.entries(normalizeEquippedInventory(row.equippedInventory))
+          .filter(([, ids]) => ids.includes(itemId))
+          .map(([characterId]) => ({ chatId: row.id, characterId })),
+      );
+    }, 'Failed to find carriers of an inventory id', { itemId, context: 'inventory' }, [] as Array<{ chatId: string; characterId: string }>);
+    logger.debug('Carriers of an inventory id', { itemId, carriers: carriers.length, context: 'inventory' });
+    return carriers;
+  }
+
+  /**
    * Drop one object id from one character's carried set in one chat — a
    * read-modify-write of the whole map, so the caller holds that chat's
    * carried-set lock, as every `setEquippedInventory` caller does. Other
@@ -948,6 +969,57 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       return result.matchedCount > 0;
     }, 'Failed to remove an id from equipped inventory', { chatId, characterId, itemId, context: 'inventory' }, false);
     logger.debug('Equipped inventory id removed', { chatId, characterId, itemId, written, context: 'inventory' });
+    return written;
+  }
+
+  // ============================================================================
+  // CHARACTER AVATARS
+  // ============================================================================
+
+  /**
+   * Bind one character's avatar in a chat: read the row's `characterAvatars`
+   * map and replace that one key, leaving every other character's entry as
+   * stored. Two avatar jobs for one chat each write only their own key, so
+   * the later commit cannot drop the other's binding (which a whole-map
+   * `update` from each job's snapshot did). Returns whether a row was written.
+   *
+   * In the forked job child this is a buffered write (`set*` prefix),
+   * replayed in the parent against the live row.
+   */
+  async setCharacterAvatar(
+    chatId: string,
+    characterId: string,
+    entry: { imageId: string; generatedAt: string; afterMessageCount: number },
+  ): Promise<boolean> {
+    const written = await this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const row = await collection.findOne({ id: chatId } as QueryFilter);
+      if (!row) return false;
+      let current: unknown = (row as { characterAvatars?: unknown }).characterAvatars;
+      if (typeof current === 'string') {
+        try {
+          current = JSON.parse(current);
+        } catch {
+          current = null;
+        }
+      }
+      const state: Record<string, unknown> = current && typeof current === 'object' && !Array.isArray(current)
+        ? { ...(current as Record<string, unknown>) }
+        : {};
+      state[characterId] = entry;
+      const result = await collection.updateOne(
+        { id: chatId } as QueryFilter,
+        { $set: { characterAvatars: state } } as never,
+      );
+      return result.matchedCount > 0;
+    }, 'Failed to bind a character avatar', { chatId, characterId, context: 'character-avatar' }, false);
+    logger.debug('Character avatar bound in chat', {
+      chatId,
+      characterId,
+      imageId: entry.imageId,
+      written,
+      context: 'character-avatar',
+    });
     return written;
   }
 

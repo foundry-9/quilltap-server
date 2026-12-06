@@ -502,6 +502,7 @@ export async function carryItemImages(
         fileId: file.id,
         storageKey,
         linkId: written.linkId,
+        destinationLink: { mountPointId: args.destinationMountPointId, leafName: written.leafName },
         sourceLink: parsed.mountPointId !== args.destinationMountPointId
           ? { mountPointId: parsed.mountPointId, leafName: file.originalFilename }
           : null,
@@ -545,6 +546,8 @@ export interface PendingImageMove {
     storageKey: string;
     /** The destination link the row will own (`files.mountLinkId`). */
     linkId: string;
+    /** Where that link is, so a move that does not finish can drop it ({@link discardMovedImages}). */
+    destinationLink: { mountPointId: string; leafName: string };
     /** The link to drop once the row points at the destination; null when there is none. */
     sourceLink: { mountPointId: string; leafName: string } | null;
   }>;
@@ -577,6 +580,44 @@ export async function commitMovedImages(
     }
   }
   await dropSourceImageLinks(itemId, toDrop, imagesFolder);
+}
+
+/**
+ * Undo a move's carry when the move does not finish (refused at the
+ * destination, beaten to the source by another move, or stopped part-way
+ * through the carry): drop the links the carry wrote at the destination. The
+ * `files` rows were never repointed and the source links never dropped, so
+ * the pictures still read from the source. A link the carry did not add (the
+ * destination is the source's own mount, so the "destination link" is the
+ * source link itself) is left alone.
+ */
+export async function discardMovedImages(
+  itemId: string,
+  pending: PendingImageMove,
+  imagesFolder?: string,
+): Promise<void> {
+  let dropped = 0;
+  for (const { fileId, destinationLink, sourceLink } of pending.repoints) {
+    if (!sourceLink) continue;
+    try {
+      if (await deleteImageLink(destinationLink.mountPointId, itemId, destinationLink.leafName, imagesFolder)) dropped++;
+    } catch (error) {
+      logger.warn('[WardrobeImages] Failed to drop a carried picture link after an unfinished move', {
+        context: LOG_CONTEXT,
+        itemId,
+        fileId,
+        mountPointId: destinationLink.mountPointId,
+        leafName: destinationLink.leafName,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  logger.debug('[WardrobeImages] Discarded an unfinished move\'s carried picture links', {
+    context: LOG_CONTEXT,
+    itemId,
+    carried: pending.repoints.length,
+    dropped,
+  });
 }
 
 /** After a move: drop the source mount's links (`deleteWithGC`; the blob survives via the new link). */

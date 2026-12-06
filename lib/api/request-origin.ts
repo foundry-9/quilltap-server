@@ -50,6 +50,23 @@ export interface RequestOriginOptions {
    * on another site and must still render).
    */
   requireSameOrigin: boolean;
+  /**
+   * Browser origins accepted besides the request's own. Defaults to the ones
+   * read from the environment (`allowedOriginsFromEnv`).
+   */
+  allowedOrigins?: AllowedOrigins;
+}
+
+/**
+ * Origins a browser request may come from when it is not addressed to its own
+ * origin (a reverse proxy that rewrites `Host` still forwards the public
+ * `Origin`). `origins` must match whole — scheme, host and port; `hostPatterns`
+ * are the operator's explicit `QUILLTAP_ALLOWED_HOSTS` entries, matched by
+ * host name.
+ */
+export interface AllowedOrigins {
+  origins: readonly string[];
+  hostPatterns: readonly string[];
 }
 
 export type RequestOriginVerdict =
@@ -106,6 +123,31 @@ export function allowedHostsFromEnv(env: Record<string, string | undefined> = pr
   return hosts;
 }
 
+/**
+ * The browser origins configured through the environment: the whole origin of
+ * `BASE_URL`, and the host names listed in `QUILLTAP_ALLOWED_HOSTS`.
+ */
+export function allowedOriginsFromEnv(env: Record<string, string | undefined> = process.env): AllowedOrigins {
+  const origins: string[] = [];
+  const baseUrl = env.BASE_URL;
+  if (baseUrl) {
+    try {
+      origins.push(new URL(baseUrl).origin.toLowerCase());
+    } catch {
+      // An unparseable BASE_URL names nothing.
+    }
+  }
+  const hostPatterns: string[] = [];
+  const extra = env[ALLOWED_HOSTS_ENV];
+  if (extra) {
+    for (const entry of extra.split(',')) {
+      const trimmed = entry.trim().toLowerCase();
+      if (trimmed) hostPatterns.push(hostnameOf(trimmed));
+    }
+  }
+  return { origins, hostPatterns };
+}
+
 function matchesPattern(hostname: string, pattern: string): boolean {
   if (pattern.startsWith('*.')) {
     const suffix = pattern.slice(1); // ".example.com"
@@ -153,15 +195,21 @@ export function checkRequestOrigin(
   if (origin) {
     if (origin === 'null') return { ok: false, reason: 'opaque Origin' };
     let originHost: string;
+    let originWhole: string;
     try {
-      originHost = new URL(origin).host.toLowerCase();
+      const parsed = new URL(origin);
+      originHost = parsed.host.toLowerCase();
+      originWhole = parsed.origin.toLowerCase();
     } catch {
       return { ok: false, reason: 'unparseable Origin' };
     }
-    // Same origin, or an origin the operator named explicitly (a reverse proxy
-    // that rewrites `Host` to the loopback address still forwards the public
-    // `Origin`).
-    const originNamed = allowedHosts.some((pattern) => matchesPattern(hostnameOf(originHost), pattern));
+    // Same origin, or an origin the operator named (a reverse proxy that
+    // rewrites `Host` to the loopback address still forwards the public
+    // `Origin`): `BASE_URL`'s whole origin, or a `QUILLTAP_ALLOWED_HOSTS` name.
+    const named = options.allowedOrigins ?? allowedOriginsFromEnv();
+    const originNamed =
+      named.origins.includes(originWhole) ||
+      named.hostPatterns.some((pattern) => matchesPattern(hostnameOf(originHost), pattern));
     if (originHost !== host.toLowerCase() && !originNamed) {
       return { ok: false, reason: `cross-origin request (origin ${originHost} vs host ${host})` };
     }

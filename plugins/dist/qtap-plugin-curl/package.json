@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-curl",
-  "version": "1.0.46",
+  "version": "1.0.47",
   "description": "HTTP request tool for LLMs",
   "main": "index.js",
   "scripts": {
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@quilltap/plugin-types": "^2.16.0",
-    "@quilltap/plugin-utils": "^3.0.2",
+    "@quilltap/plugin-utils": "^3.1.0",
     "html-to-text": "^10.0.1"
   },
   "devDependencies": {

@@ -16,7 +16,6 @@ import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import { formatMessagesForProvider } from '@/lib/llm/message-formatter'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
-import { profileRunsThinkingTurn } from '@/lib/plugins/provider-registry'
 import { loadChatFilesForLLM } from '@/lib/chat-files-v2'
 import { applyImageTransportBudget, tagForTransport } from '@/lib/chat/image-transport-budget'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -1503,16 +1502,8 @@ export async function buildMessageContext(
     applyMultiCharacterTurnAnchor(
       formattedMessages,
       character.name,
-      // The thinking answer only matters for a profile that never chose —
-      // `profileUsesNamePrefill` honours a stored boolean over any default.
-      profileUsesNamePrefill(
-        connectionProfile,
-        profileRunsThinkingTurn(
-          connectionProfile.provider,
-          connectionProfile.modelName,
-          connectionProfile.parameters as Record<string, unknown> | null | undefined
-        )
-      ),
+      // A stored boolean wins; a profile that never chose gets the default (off).
+      profileUsesNamePrefill(connectionProfile),
       builtContext.seatNames?.anchorName ?? character.name,
     )
   }

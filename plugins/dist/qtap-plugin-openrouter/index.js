@@ -81,9 +81,9 @@ function serverURLFromOptions(options) {
 var SDK_METADATA = {
   language: "typescript",
   openapiDocVersion: "1.0.0",
-  sdkVersion: "1.5.175",
+  sdkVersion: "1.5.184",
   genVersion: "2.960.8",
-  userAgent: "speakeasy-sdk/typescript 1.5.175 2.960.8 1.0.0 @openrouter/sdk"
+  userAgent: "speakeasy-sdk/typescript 1.5.184 2.960.8 1.0.0 @openrouter/sdk"
 };
 
 // node_modules/@openrouter/sdk/esm/lib/files.js
@@ -4668,6 +4668,7 @@ var TimeRange$outboundSchema = z94.object({
   start: z94.date().transform((v) => v.toISOString())
 });
 var QueryAnalyticsRequestBody$outboundSchema = z94.object({
+  apiKeyTagKey: z94.string().optional(),
   classifierDimensions: z94.lazy(() => ClassifierDimensions$outboundSchema).optional(),
   classifierFilters: z94.lazy(() => ClassifierFilters$outboundSchema).optional(),
   dimensions: z94.array(z94.string()).optional(),
@@ -4680,6 +4681,7 @@ var QueryAnalyticsRequestBody$outboundSchema = z94.object({
   timeRange: z94.lazy(() => TimeRange$outboundSchema).optional()
 }).transform((v) => {
   return remap(v, {
+    apiKeyTagKey: "api_key_tag_key",
     classifierDimensions: "classifier_dimensions",
     classifierFilters: "classifier_filters",
     groupLimit: "group_limit",
@@ -4833,14 +4835,13 @@ var CreateKeysLimitReset = {
   Monthly: "monthly"
 };
 var External$outboundSchema = z95.object({
-  apiKey: z95.string().optional(),
   user: z95.string()
-}).transform((v) => {
-  return remap(v, {
-    apiKey: "api_key"
-  });
 });
 var CreateKeysLimitReset$outboundSchema = outboundSchema(CreateKeysLimitReset);
+var CreateKeysTagRequest$outboundSchema = z95.object({
+  key: z95.string(),
+  value: z95.nullable(z95.string()).optional()
+});
 var CreateKeysRequestBody$outboundSchema = z95.object({
   creatorUserId: z95.nullable(z95.string()).optional(),
   expiresAt: z95.nullable(z95.date().transform((v) => v.toISOString())).optional(),
@@ -4849,6 +4850,7 @@ var CreateKeysRequestBody$outboundSchema = z95.object({
   limit: z95.nullable(z95.number()).optional(),
   limitReset: z95.nullable(CreateKeysLimitReset$outboundSchema).optional(),
   name: z95.string(),
+  tags: z95.array(z95.lazy(() => CreateKeysTagRequest$outboundSchema)).optional(),
   workspaceId: z95.string().optional()
 }).transform((v) => {
   return remap(v, {
@@ -4870,6 +4872,10 @@ var CreateKeysRequest$outboundSchema = z95.object({
     requestBody: "RequestBody"
   });
 });
+var CreateKeysTagResponse$inboundSchema = z95.object({
+  key: z95.string(),
+  value: z95.nullable(z95.string())
+});
 var CreateKeysData$inboundSchema = z95.object({
   byok_usage: z95.number(),
   byok_usage_daily: z95.number(),
@@ -4888,6 +4894,7 @@ var CreateKeysData$inboundSchema = z95.object({
   limit_remaining: z95.nullable(z95.number()),
   limit_reset: z95.nullable(z95.string()),
   name: z95.string(),
+  tags: z95.array(z95.lazy(() => CreateKeysTagResponse$inboundSchema)),
   updated_at: z95.nullable(z95.string()),
   usage: z95.number(),
   usage_daily: z95.number(),
@@ -5103,6 +5110,10 @@ var GetKeyRequest$outboundSchema = z97.object({
     httpReferer: "HTTP-Referer"
   });
 });
+var GetKeyTag$inboundSchema = z97.object({
+  key: z97.string(),
+  value: z97.nullable(z97.string())
+});
 var GetKeyData$inboundSchema = z97.object({
   byok_usage: z97.number(),
   byok_usage_daily: z97.number(),
@@ -5121,6 +5132,7 @@ var GetKeyData$inboundSchema = z97.object({
   limit_remaining: z97.nullable(z97.number()),
   limit_reset: z97.nullable(z97.string()),
   name: z97.string(),
+  tags: z97.array(z97.lazy(() => GetKeyTag$inboundSchema)),
   updated_at: z97.nullable(z97.string()),
   usage: z97.number(),
   usage_daily: z97.number(),
@@ -5443,6 +5455,7 @@ var ListRequest$outboundSchema = z101.object({
   includeExpired: z101.boolean().optional(),
   offset: z101.nullable(z101.int()).optional(),
   workspaceId: z101.string().optional(),
+  tag: z101.string().optional(),
   creatorUserId: z101.string().optional()
 }).transform((v) => {
   return remap(v, {
@@ -5452,6 +5465,10 @@ var ListRequest$outboundSchema = z101.object({
     workspaceId: "workspace_id",
     creatorUserId: "creator_user_id"
   });
+});
+var ListTag$inboundSchema = z101.object({
+  key: z101.string(),
+  value: z101.nullable(z101.string())
 });
 var ListData$inboundSchema = z101.object({
   byok_usage: z101.number(),
@@ -5471,6 +5488,7 @@ var ListData$inboundSchema = z101.object({
   limit_remaining: z101.nullable(z101.number()),
   limit_reset: z101.nullable(z101.string()),
   name: z101.string(),
+  tags: z101.array(z101.lazy(() => ListTag$inboundSchema)),
   updated_at: z101.nullable(z101.string()),
   usage: z101.number(),
   usage_daily: z101.number(),
@@ -5591,6 +5609,7 @@ async function $do10(client, request, options) {
     "include_disabled": payload?.include_disabled,
     "include_expired": payload?.include_expired,
     "offset": payload?.offset,
+    "tag": payload?.tag,
     "workspace_id": payload?.workspace_id
   });
   const headers = new Headers(compactMap({
@@ -5734,12 +5753,17 @@ var UpdateKeysLimitReset = {
   Monthly: "monthly"
 };
 var UpdateKeysLimitReset$outboundSchema = outboundSchema(UpdateKeysLimitReset);
+var UpdateKeysTagRequest$outboundSchema = z104.object({
+  key: z104.string(),
+  value: z104.nullable(z104.string()).optional()
+});
 var UpdateKeysRequestBody$outboundSchema = z104.object({
   disabled: z104.boolean().optional(),
   includeByokInLimit: z104.boolean().optional(),
   limit: z104.nullable(z104.number()).optional(),
   limitReset: z104.nullable(UpdateKeysLimitReset$outboundSchema).optional(),
   name: z104.string().optional(),
+  tags: z104.array(z104.lazy(() => UpdateKeysTagRequest$outboundSchema)).optional(),
   workspaceId: z104.string().optional()
 }).transform((v) => {
   return remap(v, {
@@ -5760,6 +5784,10 @@ var UpdateKeysRequest$outboundSchema = z104.object({
     requestBody: "RequestBody"
   });
 });
+var UpdateKeysTagResponse$inboundSchema = z104.object({
+  key: z104.string(),
+  value: z104.nullable(z104.string())
+});
 var UpdateKeysData$inboundSchema = z104.object({
   byok_usage: z104.number(),
   byok_usage_daily: z104.number(),
@@ -5778,6 +5806,7 @@ var UpdateKeysData$inboundSchema = z104.object({
   limit_remaining: z104.nullable(z104.number()),
   limit_reset: z104.nullable(z104.string()),
   name: z104.string(),
+  tags: z104.array(z104.lazy(() => UpdateKeysTagResponse$inboundSchema)),
   updated_at: z104.nullable(z104.string()),
   usage: z104.number(),
   usage_daily: z104.number(),
@@ -14231,7 +14260,7 @@ var Batch = class extends ClientSDK {
    * List batches
    *
    * @remarks
-   * Lists batches in the workspace of the authenticating API key, newest first. To fetch the next page, pass the previous page's `last_id` as `after`. List items omit `results`. Use `GET /batches/{id}` to get them. See the [Batch API Quickstart](https://openrouter.ai/docs/batch-quickstart).
+   * Lists batches in the workspace of the authenticating API key, newest first. To fetch the next page, pass the previous page's `last_id` as `after`. In list items, `results` is always `null`. Use `GET /batches/{id}` to retrieve results. See the [Batch API Quickstart](https://openrouter.ai/docs/batch-quickstart).
    */
   async list(request, options) {
     return unwrapResultIterator(batchList(this, request, options));
@@ -32014,7 +32043,7 @@ var GuardrailPolicies = class extends ClientSDK {
    * List capacity policies
    *
    * @remarks
-   * List the capacity policies in a workspace. Enterprise private beta feature. [Management key](/docs/guides/overview/auth/management-api-keys) required.
+   * List the capacity policies in a workspace. Enterprise private beta feature: organizations without access receive 403. [Management key](/docs/guides/overview/auth/management-api-keys) required.
    */
   async listCapacityPolicies(request, options) {
     return unwrapResultIterator(guardrailPoliciesListCapacityPolicies(this, request, options));
@@ -32023,7 +32052,7 @@ var GuardrailPolicies = class extends ClientSDK {
    * Create a capacity policy
    *
    * @remarks
-   * Create a capacity policy in a workspace. Enterprise private beta feature. [Management key](/docs/guides/overview/auth/management-api-keys) required.
+   * Create a capacity policy in a workspace. Enterprise private beta feature: organizations without access receive 403. [Management key](/docs/guides/overview/auth/management-api-keys) required.
    */
   async createCapacityPolicy(request, options) {
     return unwrapAsync(guardrailPoliciesCreateCapacityPolicy(this, request, options));
@@ -32032,7 +32061,7 @@ var GuardrailPolicies = class extends ClientSDK {
    * Delete a capacity policy
    *
    * @remarks
-   * Delete a capacity policy. Enterprise private beta feature. [Management key](/docs/guides/overview/auth/management-api-keys) required.
+   * Delete a capacity policy. Enterprise private beta feature: organizations without access receive 403. [Management key](/docs/guides/overview/auth/management-api-keys) required.
    */
   async deleteCapacityPolicy(request, options) {
     return unwrapAsync(guardrailPoliciesDeleteCapacityPolicy(this, request, options));
@@ -32041,7 +32070,7 @@ var GuardrailPolicies = class extends ClientSDK {
    * Get a capacity policy
    *
    * @remarks
-   * Get a capacity policy with its member and API key assignments. Enterprise private beta feature. [Management key](/docs/guides/overview/auth/management-api-keys) required.
+   * Get a capacity policy with its member and API key assignments. Enterprise private beta feature: organizations without access receive 403. [Management key](/docs/guides/overview/auth/management-api-keys) required.
    */
   async getCapacityPolicy(request, options) {
     return unwrapAsync(guardrailPoliciesGetCapacityPolicy(this, request, options));
@@ -32050,7 +32079,7 @@ var GuardrailPolicies = class extends ClientSDK {
    * Update a capacity policy
    *
    * @remarks
-   * Replace a capacity policy's name and config, and optionally its assignments. Enterprise private beta feature. [Management key](/docs/guides/overview/auth/management-api-keys) required.
+   * Replace a capacity policy's name and config, and optionally its assignments. Enterprise private beta feature: organizations without access receive 403. [Management key](/docs/guides/overview/auth/management-api-keys) required.
    */
   async updateCapacityPolicy(request, options) {
     return unwrapAsync(guardrailPoliciesUpdateCapacityPolicy(this, request, options));
@@ -34809,8 +34838,15 @@ var EnumCapability$inboundSchema = z833.object({
 var z834 = __toESM(require("zod/v4"), 1);
 var RangeCapability$inboundSchema = z834.object({
   max: z834.number(),
+  max_pixels: z834.int().optional(),
   min: z834.number(),
+  min_edge: z834.int().optional(),
   type: z834.literal("range")
+}).transform((v) => {
+  return remap(v, {
+    "max_pixels": "maxPixels",
+    "min_edge": "minEdge"
+  });
 });
 
 // node_modules/@openrouter/sdk/esm/models/capabilitydescriptor.js
@@ -34849,8 +34885,14 @@ var ImagePricingEntry$inboundSchema = z835.object({
 });
 
 // node_modules/@openrouter/sdk/esm/models/imageendpoint.js
+var InputImageRole = {
+  Edit: "edit",
+  Reference: "reference"
+};
+var InputImageRole$inboundSchema = inboundSchema(InputImageRole);
 var ImageEndpoint$inboundSchema = z836.object({
   allowed_passthrough_parameters: z836.array(z836.string()),
+  input_image_role: InputImageRole$inboundSchema.optional(),
   input_modalities: z836.array(ModelInputModalityV2$inboundSchema).optional(),
   output_modalities: z836.array(ModelOutputModalityV2$inboundSchema).optional(),
   pricing: z836.array(ImagePricingEntry$inboundSchema),
@@ -34862,6 +34904,7 @@ var ImageEndpoint$inboundSchema = z836.object({
 }).transform((v) => {
   return remap(v, {
     "allowed_passthrough_parameters": "allowedPassthroughParameters",
+    "input_image_role": "inputImageRole",
     "input_modalities": "inputModalities",
     "output_modalities": "outputModalities",
     "provider_name": "providerName",
@@ -47466,6 +47509,10 @@ var SpeechRequestResponseFormat = {
   Pcm: "pcm",
   Wav: "wav"
 };
+var StreamFormat = {
+  Audio: "audio",
+  Sse: "sse"
+};
 var TimestampGranularity = {
   Word: "word",
   Character: "character"
@@ -47490,6 +47537,7 @@ var SpeechRequestProvider$outboundSchema = z1073.object({
   });
 });
 var SpeechRequestResponseFormat$outboundSchema = outboundSchema(SpeechRequestResponseFormat);
+var StreamFormat$outboundSchema = outboundSchema(StreamFormat);
 var TimestampGranularity$outboundSchema = outboundSchema(TimestampGranularity);
 var SpeechRequest$outboundSchema = z1073.object({
   input: SpeechInput$outboundSchema,
@@ -47498,9 +47546,11 @@ var SpeechRequest$outboundSchema = z1073.object({
   model: z1073.string(),
   outputDelivery: OutputDelivery$outboundSchema.optional(),
   provider: z1073.lazy(() => SpeechRequestProvider$outboundSchema).optional(),
-  responseFormat: SpeechRequestResponseFormat$outboundSchema.default("pcm"),
+  responseFormat: SpeechRequestResponseFormat$outboundSchema.optional(),
+  separateTracks: z1073.boolean().optional(),
   sessionId: z1073.string().optional(),
   speed: z1073.number().optional(),
+  streamFormat: StreamFormat$outboundSchema.optional(),
   timestampGranularities: z1073.array(TimestampGranularity$outboundSchema).optional(),
   trace: TraceConfig$outboundSchema.optional(),
   user: z1073.string().optional(),
@@ -47510,7 +47560,9 @@ var SpeechRequest$outboundSchema = z1073.object({
     inputReferences: "input_references",
     outputDelivery: "output_delivery",
     responseFormat: "response_format",
+    separateTracks: "separate_tracks",
     sessionId: "session_id",
+    streamFormat: "stream_format",
     timestampGranularities: "timestamp_granularities"
   });
 });
@@ -47740,12 +47792,16 @@ var SpeechVoiceParameter$inboundSchema = z1081.object({
 var SpeechSupportedParameters$inboundSchema = z1082.object({
   instructions: SpeechUnknownParameter$inboundSchema.optional(),
   response_format: SpeechEnumParameter$inboundSchema.optional(),
+  separate_tracks: SpeechUnknownParameter$inboundSchema.optional(),
   speed: SpeechRangeParameter$inboundSchema.optional(),
+  stream_format: SpeechEnumParameter$inboundSchema.optional(),
   timestamp_granularities: SpeechEnumParameter$inboundSchema.optional(),
   voice: SpeechVoiceParameter$inboundSchema.optional()
 }).transform((v) => {
   return remap(v, {
     "response_format": "responseFormat",
+    "separate_tracks": "separateTracks",
+    "stream_format": "streamFormat",
     "timestamp_granularities": "timestampGranularities"
   });
 });

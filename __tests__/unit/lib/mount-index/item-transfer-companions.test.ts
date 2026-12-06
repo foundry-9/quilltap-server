@@ -20,6 +20,7 @@ jest.mock('@/lib/logger', () => {
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store'
 import { createItemTransfer, type ItemTransferLocation } from '@/lib/mount-index/item-transfer'
+import { ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals'
 
 interface Rec {
   id: string
@@ -75,6 +76,7 @@ function rec(id: string, overrides: Partial<Rec> = {}): Rec {
 
 const carry = jest.fn()
 const commitMoved = jest.fn(async () => undefined)
+const discardMoved = jest.fn(async () => undefined)
 const cleanup = jest.fn(async () => undefined)
 const repos = {} as RepositoryContainer
 
@@ -100,7 +102,7 @@ function bind(opts: { nameRule?: boolean; remap?: boolean } = {}) {
         refs: planned.refs.map((id) => idMap.get(id) ?? id),
       }),
     }),
-    images: { carry, commitMoved, cleanup },
+    images: { carry, commitMoved, discardMoved, cleanup },
     landed: (_repos, _destination, stored) => stored,
   })
 }
@@ -240,6 +242,114 @@ it('a refusal inside the write chain part-way takes back what had landed and dro
   // The source is whole.
   expect(source.records.map((r) => r.id)).toEqual(['outfit', 'coat'])
   expect(commitMoved).not.toHaveBeenCalled()
+})
+
+// I1 (4.16 bug hunt): two moves of one item to different tiers both landed;
+// the loser's source delete removed nothing and it threw a bare Error (a
+// 500), leaving the same id in two tiers and its carried pictures orphaned.
+it('of two concurrent moves of one item to different tiers, the loser takes back what it landed and refuses with a 409', async () => {
+  const outfit = rec('outfit', { refs: ['coat'] })
+  const coat = rec('coat')
+  const source = memLocation('source', [outfit, coat])
+  const parlour = memLocation('parlour')
+  const attic = memLocation('attic')
+
+  // Neither carry returns until both moves have reached it.
+  let arrived = 0
+  let releaseAll: () => void = () => {}
+  const bothArrived = new Promise<void>((resolve) => { releaseAll = resolve })
+  carry.mockImplementation(async (_repos, args: { sourceItemId: string }) => {
+    arrived++
+    if (arrived === 2) releaseAll()
+    await bothArrived
+    return { fileIdMap: new Map([[`pic-${args.sourceItemId}`, `pic-${args.sourceItemId}`]]), pendingMove: { repoints: [] } }
+  })
+
+  const move = (destination: MemLocation) =>
+    bind()(repos, { action: 'move', source, destination, record: outfit, userId: 'u', companions: { records: [coat], mode: 'move' } })
+  const results = await Promise.allSettled([move(parlour), move(attic)])
+
+  const refused = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+  expect(refused).toHaveLength(1)
+  expect(refused[0].reason).toBeInstanceOf(ItemMovedElsewhereError)
+  expect(refused[0].reason).toMatchObject({ code: 'MOVED_ELSEWHERE', status: 409 })
+  // Each item is in exactly one tier.
+  const everywhere = [...source.records, ...parlour.records, ...attic.records].map((r) => r.id).sort()
+  expect(everywhere).toEqual(['coat', 'outfit'])
+  // The loser's carried picture links went; only the winner's were committed.
+  expect(discardMoved).toHaveBeenCalledTimes(2)
+  expect(commitMoved).toHaveBeenCalledTimes(2)
+})
+
+it('a move whose companion another move did not take puts that companion back at the source', async () => {
+  const outfit = rec('outfit', { refs: ['coat'] })
+  const coat = rec('coat')
+  const source = memLocation('source', [outfit, coat])
+  const destination = memLocation('destination')
+  // Another move takes the outfit alone out of the source just before this one's delete.
+  const realDelete = source.delete.bind(source)
+  source.delete = async (ids) => {
+    source.records = source.records.filter((r) => r.id !== 'outfit')
+    return realDelete(ids)
+  }
+
+  const failure = await bind()(repos, {
+    action: 'move', source, destination, record: outfit, userId: 'u', companions: { records: [coat], mode: 'move' },
+  }).catch((e) => e)
+
+  expect(failure).toBeInstanceOf(ItemMovedElsewhereError)
+  expect((failure as ItemMovedElsewhereError).itemIds).toEqual(['outfit'])
+  expect(source.records.map((r) => r.id)).toEqual(['coat'])
+  expect(destination.records).toEqual([])
+  expect(discardMoved).toHaveBeenCalledTimes(2)
+  expect(commitMoved).not.toHaveBeenCalled()
+})
+
+// I2: a carry that threw on a later traveller left the earlier travellers'
+// pictures at the destination, and a refused move's carried links were never
+// dropped (only a copy's were).
+it('a picture carry that fails part-way drops what it had carried, for a move and a copy alike', async () => {
+  const outfit = rec('outfit', { refs: ['coat', 'hat'] })
+  const coat = rec('coat')
+  const hat = rec('hat')
+  const source = memLocation('source', [outfit, coat, hat])
+  const destination = memLocation('destination')
+  let calls = 0
+  carry.mockImplementation(async (_repos, args: { sourceItemId: string; destinationItemId: string }) => {
+    if (++calls === 3) throw new Error('disk full')
+    return { fileIdMap: new Map([[`pic-${args.sourceItemId}`, `pic-${args.destinationItemId}`]]), pendingMove: { repoints: [] } }
+  })
+
+  await expect(
+    bind()(repos, { action: 'move', source, destination, record: outfit, userId: 'u', companions: { records: [coat, hat], mode: 'move' } }),
+  ).rejects.toThrow('disk full')
+  expect(discardMoved).toHaveBeenCalledTimes(2)
+  expect(discardMoved).toHaveBeenCalledWith('coat', { repoints: [] })
+  expect(discardMoved).toHaveBeenCalledWith('hat', { repoints: [] })
+
+  calls = 0
+  await expect(
+    bind()(repos, { action: 'copy', source, destination, record: outfit, userId: 'u', companions: { records: [coat, hat], mode: 'copy' } }),
+  ).rejects.toThrow('disk full')
+  expect(cleanup).toHaveBeenCalledTimes(2)
+  expect(destination.records).toEqual([])
+  expect(source.records.map((r) => r.id)).toEqual(['outfit', 'coat', 'hat'])
+})
+
+it('a move refused inside the write chain drops its carried picture links', async () => {
+  const outfit = rec('outfit', { name: 'Sunday Best' })
+  const source = memLocation('source', [outfit])
+  const destination = memLocation('destination')
+  // A concurrent writer lands an item of the same name after the early check.
+  destination.beforeCreate = () => { destination.records.push(rec('other', { name: 'sunday best' })) }
+
+  await expect(
+    bind({ nameRule: true })(repos, { action: 'move', source, destination, record: outfit, userId: 'u' }),
+  ).rejects.toBeInstanceOf(NameTaken)
+
+  expect(discardMoved).toHaveBeenCalledWith('outfit', { repoints: [] })
+  expect(source.records.map((r) => r.id)).toEqual(['outfit'])
 })
 
 it('companions without remapReferences are refused as a programming error', async () => {

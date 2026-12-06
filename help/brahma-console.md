@@ -84,6 +84,7 @@ A question like "How old is Laura?" runs as: look her up, search her memories fo
 Quilltap keeps its data in databases. The Console can read them directly, so you can ask in plain language ("How many conversations mention the airship?", "Which model has cost me the most this fortnight?"). It writes the query for you and answers in your terms. You never have to see the query unless you want to.
 
 - **It can only read.** Any attempt to change, add or delete data is refused before it runs. Of the SQLite PRAGMA commands (the ones that describe a database's structure), only the inspection ones are allowed. Asking it to explore is safe.
+- **Some tables are off limits.** It cannot read the tables that hold your API keys, the account record or plugin settings. It can still see what columns those tables have.
 - **There are three databases**: the main database (characters, chats, messages, memories, profiles, projects), the LLM log (every model call with its tokens, cost and duration) and the document index (the document stores, plus the full text of every character, project and group vault). A single query reaches one database. For a question that spans databases, the Console carries a result from one query into the next.
 - **Mistakes help it correct itself.** If it names a table or column that does not exist, the database replies with the real names and, if the table lives in another database, says which one.
 - **Document text.** In the document index, a view named `qt_documents` gives one row per file with its store, path and text.

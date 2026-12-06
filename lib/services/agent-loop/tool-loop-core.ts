@@ -259,6 +259,37 @@ export type ToolLoopCoreResult =
  * Run the agent loop to an answer (or an abort). Never salvages: a run that
  * ends with no answer returns an empty `response` and the caller words it.
  */
+/**
+ * The text a `submit_final_response` call submits. Its `response` argument is
+ * model-written and not always a string: a non-empty string is taken as is,
+ * an object or array is written out as JSON, and anything else (empty,
+ * missing, a number) falls back to the prose the model wrote around the call.
+ * A non-string must never become the response: the text helpers downstream
+ * (`extractSubmitFinalResponseFromText`) call string methods on it.
+ */
+export function submitFinalResponseText(value: unknown, fallback: string): string {
+  if (typeof value === 'string') return value.length > 0 ? value : fallback
+  if (value !== null && typeof value === 'object') {
+    try {
+      const json = JSON.stringify(value, null, 2)
+      logger.debug('submit_final_response carried a non-string response; writing it out as JSON', {
+        kind: Array.isArray(value) ? 'array' : 'object',
+        length: json?.length ?? 0,
+      })
+      if (typeof json === 'string' && json.length > 0) return json
+    } catch (error) {
+      logger.debug('submit_final_response response could not be written out as JSON; using the prose', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    return fallback
+  }
+  if (value !== undefined && value !== null) {
+    logger.debug('submit_final_response carried a non-text response; using the prose', { type: typeof value })
+  }
+  return fallback
+}
+
 export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLoopCoreResult> {
   const {
     messages,
@@ -379,7 +410,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     let isSubmitFinal = toolCallsToProcess?.some((tc) => tc.name === 'submit_final_response') ?? false
     if (isSubmitFinal && toolCallsToProcess) {
       const submitCall = toolCallsToProcess.find((tc) => tc.name === 'submit_final_response')
-      const finalContent = (submitCall?.arguments?.response as string) || currentResponse
+      const finalContent = submitFinalResponseText(submitCall?.arguments?.response, currentResponse)
       if (finalContent && finalContent !== currentResponse) {
         hooks.onSubmitFinalContent?.(finalContent)
         currentResponse = finalContent

@@ -8,6 +8,7 @@
  */
 
 import { execFile } from 'child_process';
+import { childProcessEnv } from '@/lib/process/child-env';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -124,6 +125,7 @@ async function extractZipToTemp(zipPath: string): Promise<{ extractDir: string; 
 
   try {
     await execFileAsync('unzip', ['-o', '-q', zipPath, '-d', extractDir], {
+      env: childProcessEnv(),
       maxBuffer: 10 * 1024 * 1024,
     });
     // The listing's sizes are the archive's own claim; the extracted tree is

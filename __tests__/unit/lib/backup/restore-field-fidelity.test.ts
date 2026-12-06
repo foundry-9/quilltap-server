@@ -1508,3 +1508,98 @@ describe('restore field fidelity — 4.15 data-model additions', () => {
     expect(chatSettingsCreate.mock.calls[0][0]).toMatchObject(newSettingsFields)
   })
 })
+
+describe('restore field fidelity — 4.16 data-model additions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  const PARKED_SEAT_ID = '00000000-0000-4000-8000-0000000000a1'
+  const PLAIN_SEAT_ID = '00000000-0000-4000-8000-0000000000a2'
+  const ARCHIVED_CHAR_ID = '00000000-0000-4000-8000-0000000000c1'
+  const PRESENT_CHAR_ID = '00000000-0000-4000-8000-0000000000c2'
+
+  /**
+   * A chat whose character was archived: the archive parked a silent seat at
+   * 'absent' and recorded what it held in `archivedFromStatus`, inside the
+   * chats.participants JSON. Lost on restore, a later rehydrate would leave
+   * the seat absent instead of giving it back its silence.
+   */
+  function parkedSeatArchive() {
+    primeArchive(
+      makeBackupData({
+        chats: [
+          {
+            id: 'chat-parked',
+            userId: 'old-user',
+            title: 'A Conversation Put Away',
+            tags: [],
+            messages: [],
+            participants: [
+              {
+                id: PARKED_SEAT_ID,
+                type: 'CHARACTER',
+                characterId: ARCHIVED_CHAR_ID,
+                controlledBy: 'llm',
+                status: 'absent',
+                archivedFromStatus: 'silent',
+                displayOrder: 0,
+                isActive: true,
+                hasHistoryAccess: false,
+                createdAt: '2026-12-01T00:00:00.000Z',
+                updatedAt: '2026-12-01T00:00:00.000Z',
+              },
+              {
+                id: PLAIN_SEAT_ID,
+                type: 'CHARACTER',
+                characterId: PRESENT_CHAR_ID,
+                controlledBy: 'llm',
+                status: 'active',
+                displayOrder: 1,
+                isActive: true,
+                hasHistoryAccess: false,
+                createdAt: '2026-12-01T00:00:00.000Z',
+                updatedAt: '2026-12-01T00:00:00.000Z',
+              },
+            ],
+          },
+        ],
+      })
+    )
+  }
+
+  it("carries a parked seat's archivedFromStatus through restore", async () => {
+    const { chatsCreate } = buildRepoMocks()
+    parkedSeatArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    expect(chatsCreate).toHaveBeenCalledTimes(1)
+    const participants = chatsCreate.mock.calls[0][0].participants as Array<Record<string, unknown>>
+    expect(participants).toHaveLength(2)
+    const parked = participants.find((p) => p.characterId === ARCHIVED_CHAR_ID)!
+    expect(parked.status).toBe('absent')
+    expect(parked.archivedFromStatus).toBe('silent')
+    // A seat that was never parked does not gain the field.
+    const plain = participants.find((p) => p.characterId === PRESENT_CHAR_ID)!
+    expect(plain).not.toHaveProperty('archivedFromStatus')
+  })
+
+  it('keeps archivedFromStatus when the restored participants are parsed for the chats row', async () => {
+    const { chatsCreate } = buildRepoMocks()
+    parkedSeatArchive()
+
+    await restore('/tmp/backup.zip', { mode: 'merge', targetUserId: 'user-1' })
+
+    // The repository parses the payload with the chat schema before writing
+    // the participants JSON; a field the schema did not declare would be
+    // stripped there.
+    const stored = ChatMetadataBaseSchema
+      .pick({ participants: true })
+      .parse({ participants: chatsCreate.mock.calls[0][0].participants })
+    const parked = stored.participants.find((p) => p.characterId === ARCHIVED_CHAR_ID)!
+    expect(parked.archivedFromStatus).toBe('silent')
+    const plain = stored.participants.find((p) => p.characterId === PRESENT_CHAR_ID)!
+    expect(plain.archivedFromStatus).toBeUndefined()
+  })
+})

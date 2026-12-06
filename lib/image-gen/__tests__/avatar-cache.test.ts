@@ -79,6 +79,7 @@ describe('deriveLegacyAvatarCacheKey', () => {
 
 describe('lookupCachedAvatar', () => {
   const keys = 'K1';
+  const ALLOW = { allowUncensored: true };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -87,7 +88,7 @@ describe('lookupCachedAvatar', () => {
 
   it('returns the row holding the key', async () => {
     const repos = reposWith({ K1: [fileRow()] });
-    const hit = await lookupCachedAvatar(repos, keys, 'char-1');
+    const hit = await lookupCachedAvatar(repos, keys, 'char-1', ALLOW);
     expect(hit?.id).toBe('file-1');
   });
 
@@ -98,7 +99,7 @@ describe('lookupCachedAvatar', () => {
         fileRow({ id: 'newer', createdAt: '2026-06-01T00:00:00.000Z' }),
       ],
     });
-    const hit = await lookupCachedAvatar(repos, keys, 'char-1');
+    const hit = await lookupCachedAvatar(repos, keys, 'char-1', ALLOW);
     expect(hit?.id).toBe('newer');
   });
 
@@ -108,7 +109,7 @@ describe('lookupCachedAvatar', () => {
     // wedging all of them.
     mockMountBlobExists.mockResolvedValue(false);
     const repos = reposWith({ K1: [fileRow()] });
-    expect(await lookupCachedAvatar(repos, keys, 'char-1')).toBeNull();
+    expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
   });
 
   it('skips a row whose blob is gone and returns the next usable one', async () => {
@@ -121,18 +122,18 @@ describe('lookupCachedAvatar', () => {
         fileRow({ id: 'alive', createdAt: '2026-01-01T00:00:00.000Z', storageKey: 'mount-blob:mount-1:good' }),
       ],
     });
-    const hit = await lookupCachedAvatar(repos, keys, 'char-1');
+    const hit = await lookupCachedAvatar(repos, keys, 'char-1', ALLOW);
     expect(hit?.id).toBe('alive');
   });
 
   it('never hands one character another character\'s face', async () => {
     const repos = reposWith({ K1: [fileRow({ tags: ['someone-else'] })] });
-    expect(await lookupCachedAvatar(repos, keys, 'char-1')).toBeNull();
+    expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
   });
 
   it('skips a row with no storageKey', async () => {
     const repos = reposWith({ K1: [fileRow({ storageKey: null })] });
-    expect(await lookupCachedAvatar(repos, keys, 'char-1')).toBeNull();
+    expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
   });
 
   it('returns null rather than throwing when the read fails', async () => {
@@ -144,11 +145,38 @@ describe('lookupCachedAvatar', () => {
         }),
       },
     } as never;
-    expect(await lookupCachedAvatar(repos, keys, 'char-1')).toBeNull();
+    expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
   });
 
   it('returns null when nothing holds the key', async () => {
     const repos = reposWith({});
-    expect(await lookupCachedAvatar(repos, keys, 'char-1')).toBeNull();
+    expect(await lookupCachedAvatar(repos, keys, 'char-1', ALLOW)).toBeNull();
+  });
+
+  it('skips a portrait an uncensored profile drew when the chat may not use one', async () => {
+    // The key is the prompt alone, so a portrait the uncensored desk painted
+    // for an Unmoderated chat would otherwise turn up in a Locked one.
+    const repos = reposWith({
+      K1: [
+        fileRow({ id: 'routed', createdAt: '2026-06-01T00:00:00.000Z', generationModeration: 'uncensored-routed' }),
+        fileRow({ id: 'failover', createdAt: '2026-05-01T00:00:00.000Z', generationModeration: 'uncensored-failover' }),
+        fileRow({ id: 'profile', createdAt: '2026-04-01T00:00:00.000Z', generationModeration: 'uncensored-profile' }),
+        fileRow({ id: 'clean', createdAt: '2026-01-01T00:00:00.000Z', generationModeration: 'moderated' }),
+      ],
+    });
+    const hit = await lookupCachedAvatar(repos, keys, 'char-1', { allowUncensored: false });
+    expect(hit?.id).toBe('clean');
+  });
+
+  it('misses outright when every holder was drawn uncensored and the chat may not use one', async () => {
+    const repos = reposWith({ K1: [fileRow({ generationModeration: 'uncensored-routed' })] });
+    expect(await lookupCachedAvatar(repos, keys, 'char-1', { allowUncensored: false })).toBeNull();
+  });
+
+  it('keeps an uncensored portrait for a chat that may use one, and an unrecorded one for any chat', async () => {
+    const repos = reposWith({ K1: [fileRow({ generationModeration: 'uncensored-routed' })] });
+    expect((await lookupCachedAvatar(repos, keys, 'char-1', ALLOW))?.id).toBe('file-1');
+    const legacy = reposWith({ K1: [fileRow({ generationModeration: null })] });
+    expect((await lookupCachedAvatar(legacy, keys, 'char-1', { allowUncensored: false }))?.id).toBe('file-1');
   });
 });

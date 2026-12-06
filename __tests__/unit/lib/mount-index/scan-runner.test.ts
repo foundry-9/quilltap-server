@@ -86,10 +86,27 @@ function makeOkScanResult(mountPointId: string, chunksCreated = 0) {
   }
 }
 
+type StoreRow = ReturnType<typeof makeMountPoint> & { scanStatus?: string; conversionStatus?: string }
+
+/**
+ * The store list the run starts from, and the rows as they are now (which a
+ * test may change after the list was read). `beginScan` is the repository's
+ * compare-and-set.
+ */
 function makeRepos(mountPoints: ReturnType<typeof makeMountPoint>[]) {
+  const rows = new Map<string, StoreRow>(mountPoints.map(mp => [mp.id, { ...mp }]))
   return {
+    rows,
     docMountPoints: {
       findEnabled: jest.fn().mockResolvedValue(mountPoints),
+      findById: jest.fn(async (id: string) => (rows.has(id) ? { ...rows.get(id)! } : null)),
+      beginScan: jest.fn(async (id: string) => {
+        const row = rows.get(id)
+        if (!row || row.scanStatus === 'scanning') return false
+        if (row.conversionStatus === 'converting' || row.conversionStatus === 'deconverting') return false
+        row.scanStatus = 'scanning'
+        return true
+      }),
       updateScanStatus: jest.fn().mockResolvedValue(undefined),
     },
   }
@@ -267,6 +284,74 @@ describe('scanAllMountPoints', () => {
     expect(startupProgress.setCurrent).not.toHaveBeenCalled()
     expect(startupProgress.setSubProgress).not.toHaveBeenCalled()
     expect(startupProgress.publish).not.toHaveBeenCalled()
+  })
+
+  // D3 (4.16 bug hunt): the list is read once, before the first scan. A store
+  // converted while an earlier one was being scanned was walked as the folder
+  // it had been, with the stale row and no claim.
+  describe('a store that changed after the list was read', () => {
+    it('is scanned as it is now, under a claim', async () => {
+      const repos = makeRepos([makeMountPoint('mp-1')])
+      repos.rows.get('mp-1')!.basePath = '/moved'
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+      await scanAllMountPoints()
+
+      expect(repos.docMountPoints.beginScan).toHaveBeenCalledWith('mp-1')
+      expect(mockScanMountPoint).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'mp-1', basePath: '/moved' }),
+        { claimed: true },
+      )
+    })
+
+    it('is skipped once it has become database-backed', async () => {
+      const repos = makeRepos([makeMountPoint('mp-1'), makeMountPoint('mp-2')])
+      // mp-1 is converted while the run is under way.
+      mockScanMountPoint.mockImplementation(async mp => {
+        if (mp.id === 'mp-1') Object.assign(repos.rows.get('mp-2')!, { mountType: 'database', basePath: '' })
+        return makeOkScanResult(mp.id)
+      })
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+      const results = await scanAllMountPoints({ only: 'filesystem' })
+
+      expect(results.map(r => r.mountPointId)).toEqual(['mp-1'])
+      expect(mockScanMountPoint).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['being converted', { conversionStatus: 'converting' }],
+      ['already being scanned', { scanStatus: 'scanning' }],
+    ])('is skipped while %s', async (_what, state) => {
+      const repos = makeRepos([makeMountPoint('mp-1')])
+      Object.assign(repos.rows.get('mp-1')!, state)
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+      const results = await scanAllMountPoints()
+
+      expect(results).toEqual([])
+      expect(mockScanMountPoint).not.toHaveBeenCalled()
+    })
+
+    it('is skipped once deleted or disabled', async () => {
+      const repos = makeRepos([makeMountPoint('mp-1'), makeMountPoint('mp-2')])
+      repos.rows.delete('mp-1')
+      repos.rows.get('mp-2')!.enabled = false
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+      expect(await scanAllMountPoints()).toEqual([])
+      expect(repos.docMountPoints.beginScan).not.toHaveBeenCalled()
+    })
+
+    it('has its claim released when the scanner throws', async () => {
+      const repos = makeRepos([makeMountPoint('mp-1')])
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+      mockScanMountPoint.mockRejectedValueOnce(new Error('disk on fire'))
+
+      await scanAllMountPoints()
+
+      expect(repos.docMountPoints.updateScanStatus).toHaveBeenCalledWith('mp-1', 'error', 'disk on fire')
+    })
   })
 
   it('gracefully handles embedding enqueue failures without propagating error', async () => {

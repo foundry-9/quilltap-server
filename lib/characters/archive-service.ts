@@ -19,7 +19,8 @@
  * 2. Verify it by decrypting and reading back the ciphertext that will be
  *    persisted — a hard gate before anything is deleted.
  * 3. Commit the tombstone in one main-DB write: `archivedAt` + `archiveFileId`,
- *    null the default-* FKs, flip chat seats to absent. Deliberately NOT
+ *    null the default-* FKs; then park the chat seats at absent, each
+ *    remembering the status it held (a removed seat stays removed). Deliberately NOT
  *    touched: `characterDocumentMountPointId` (the vault survives),
  *    `defaultImageId` and `avatarOverrides` (they point at blobs the prune
  *    keeps — nulling them is what took the face off old messages).
@@ -59,7 +60,7 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { CHARACTER_INVENTORY_FOLDER, CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
 import { CHARACTER_VAULT_KEEP_PATHS } from '@/lib/characters/vault/layout';
 import type { FileCategory } from '@/lib/schemas/file.types';
-import type { ParticipantStatus } from '@/lib/schemas/chat.types';
+import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 
 export interface ArchiveCharacterResult {
@@ -163,8 +164,6 @@ export async function archiveCharacter(
     const archiveFileId = await createArchiveFileRecord(userId, repos, bundle);
     written.push(archiveFileId);
 
-    await flipCharacterParticipants(userId, characterId, { from: null, to: 'absent' });
-
     // The commit. Note what is NOT here: characterDocumentMountPointId (the
     // vault survives the archive), defaultImageId and avatarOverrides (they
     // point at blobs the prune keeps — old messages keep their faces).
@@ -176,6 +175,10 @@ export async function archiveCharacter(
       defaultImageProfileId: null,
       defaultRoleplayTemplateId: null,
     } as never);
+
+    // Seats are parked only once the tombstone is committed, so a failed
+    // commit leaves every chat exactly as it was.
+    await parkCharacterSeats(userId, characterId);
 
     const pruneComplete = await pruneArchivedCharacterState(userId, characterId);
 
@@ -206,7 +209,8 @@ export async function archiveCharacter(
  * 3. Clear `archivedAt` (the single-key patch the §4.4 guard sanctions), then
  *    — on the now-live row — `archiveFileId` and any pre-revision
  *    `archivedAvatarFileId` (whose thumbnail file row is deleted).
- * 4. Flip absent chat seats back to active, re-chunk the restored text
+ * 4. Give each parked chat seat back the status it held before the archive
+ *    (a seat from an older archive, with no record, comes back active), re-chunk the restored text
  *    documents, and enqueue embedding jobs. Restored memories were already
  *    enqueued by the import itself.
  *
@@ -267,7 +271,7 @@ export async function rehydrateCharacter(
     }
   }
 
-  await flipCharacterParticipants(userId, characterId, { from: 'absent', to: 'active' });
+  await restoreCharacterSeats(userId, characterId);
 
   // Re-chunk + re-embed the restored vault content (§6 step 5). Non-fatal:
   // the boot reconcile sweep is the backstop, and the character is already
@@ -666,50 +670,73 @@ async function discardWrittenFiles(
 }
 
 /**
- * The two participant flips, one routine.
- *
- * Archive (`{ from: null, to: 'absent' }`, §4.4): every seat the character
- * holds in every chat is parked at `absent`, whatever its status was.
- *
- * Rehydrate (`{ from: 'absent', to: 'active' }`, §4.5): the archive flip's
- * inverse — only `absent` seats come back `active`. A `removed` participant
- * left the chat before the archive and stays gone.
- *
- * Both are best-effort: a stubborn seat must not fail the archive or the
- * rehydrate, so failures are logged and swallowed.
+ * The character's own seats: `CHARACTER` participants holding this character.
+ * Best-effort, like both callers: a stubborn seat must not fail the archive
+ * or the rehydrate, so failures are logged and swallowed.
  */
-async function flipCharacterParticipants(
+async function forEachCharacterSeat(
   userId: string,
   characterId: string,
-  transition: { from: ParticipantStatus | null; to: ParticipantStatus }
+  label: string,
+  visit: (chatId: string, participant: ChatParticipantBase) => Promise<unknown> | null,
 ): Promise<void> {
   const repos = getUserRepositories(userId);
-
   try {
     const chats = await repos.chats.findByCharacterId(characterId);
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       chats.flatMap((chat) =>
         (chat.participants ?? [])
-          .filter(
-            (participant) =>
-              participant.characterId === characterId &&
-              participant.type === 'CHARACTER' &&
-              (transition.from === null || participant.status === transition.from)
-          )
-          .map((participant) => repos.chats.setParticipantStatus(chat.id, participant.id, transition.to))
-      )
+          .filter((participant) => participant.characterId === characterId && participant.type === 'CHARACTER')
+          .map((participant) => visit(chat.id, participant))
+          .filter((write): write is Promise<unknown> => write !== null),
+      ),
     );
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    logger.debug(`Character seats ${label}`, { characterId, seats: results.length, failed });
   } catch (error) {
-    logger.warn(
-      transition.to === 'absent'
-        ? 'Failed to flip character participants to absent during archive'
-        : 'Failed to flip character participants back to active during rehydrate',
-      {
-        characterId,
-        error: error instanceof Error ? error.message : String(error),
-      }
-    );
+    logger.warn(`Failed to ${label === 'parked' ? 'park character seats during archive' : 'restore character seats during rehydrate'}`, {
+      characterId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
+}
+
+/**
+ * Archive (§4.4): every seat the character holds is parked at `absent`,
+ * recording the status it held in `archivedFromStatus`. A `removed` seat left
+ * the chat before the archive and is not touched (parking it would clear its
+ * `removedAt`).
+ */
+async function parkCharacterSeats(userId: string, characterId: string): Promise<void> {
+  const repos = getUserRepositories(userId);
+  await forEachCharacterSeat(userId, characterId, 'parked', (chatId, participant) => {
+    const status = participant.status ?? 'active';
+    if (status === 'removed') return null;
+    return repos.chats.setParticipantStatus(chatId, participant.id, 'absent', {
+      archivedFromStatus: participant.archivedFromStatus ?? status,
+    });
+  });
+}
+
+/**
+ * Rehydrate (§4.5): the park's inverse. A seat still parked at `absent` gets
+ * back the status it recorded; one from an archive made before seats recorded
+ * it comes back `active`, as it always did. A seat whose status was changed
+ * while the character was archived keeps it. The record is cleared either way.
+ */
+async function restoreCharacterSeats(userId: string, characterId: string): Promise<void> {
+  const repos = getUserRepositories(userId);
+  await forEachCharacterSeat(userId, characterId, 'restored', (chatId, participant) => {
+    const recorded = participant.archivedFromStatus ?? null;
+    const status = participant.status ?? 'active';
+    if (status === 'absent') {
+      return repos.chats.setParticipantStatus(chatId, participant.id, recorded ?? 'active', { archivedFromStatus: null });
+    }
+    if (recorded !== null) {
+      return repos.chats.setParticipantStatus(chatId, participant.id, status, { archivedFromStatus: null });
+    }
+    return null;
+  });
 }
 
 /**
@@ -796,6 +823,17 @@ async function pruneVault(characterId: string): Promise<boolean> {
     for (const override of character?.avatarOverrides ?? []) {
       if (override.imageId) keptLinkIds.add(override.imageId);
     }
+    // Every face a chat has drawn this character with — each per-chat avatar
+    // the timeline recorded, and each disguise portrait in the ledger's
+    // snapshots (a `Disguises/` image included) — so old bubbles keep theirs.
+    const timelineImageIds = await globalRepos.avatarTimeline.findImageIdsForCharacter(characterId);
+    const disguisePortraitIds = await globalRepos.disguiseTimeline.findPortraitImageIdsFor(characterId, mountPointId);
+    for (const id of [...timelineImageIds, ...disguisePortraitIds]) keptLinkIds.add(id);
+    logger.debug('Archive prune keeps the images chats still draw', {
+      characterId,
+      timelineImages: timelineImageIds.length,
+      disguisePortraits: disguisePortraitIds.length,
+    });
 
     const keptPrefixes = KEPT_FOLDERS.map((folder) => `${folder.toLowerCase()}/`);
     const isKeptLink = (link: { id: string; relativePath: string }): boolean => {

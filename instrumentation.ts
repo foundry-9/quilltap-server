@@ -343,6 +343,21 @@ export async function register() {
         const mountIndexDbPath = getMountIndexDatabasePath();
         const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
 
+        // Remove the copies an earlier start kept from before encryption,
+        // once each database opens encrypted with the key. Before the
+        // conversions, so a copy made this start survives until the next.
+        {
+          const { sweepPreEncryptionBackup } = await import('./lib/startup/db-encryption-converter');
+          for (const dbPath of [mainDbPath, llmLogsDbPath, mountIndexDbPath]) {
+            const outcome = sweepPreEncryptionBackup(dbPath, pepper);
+            logger.debug('Phase -0.5b: pre-encryption copy sweep', {
+              context: 'instrumentation.register',
+              dbPath,
+              outcome,
+            });
+          }
+        }
+
         // Convert main database if it exists and is plaintext.
         // Skip on `unknown` (transient read failure) — re-encrypting a DB
         // we couldn't verify is far worse than waiting for the next restart.

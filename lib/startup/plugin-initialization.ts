@@ -9,7 +9,7 @@
 import { logger } from '@/lib/logger';
 import { scanPlugins, isPluginCompatible, validatePluginSecurity } from '@/lib/plugins/manifest-loader';
 import { pluginRegistry } from '@/lib/plugins/registry';
-import { applyStoredPluginEnablement } from '@/lib/plugins/enablement';
+import { applyStoredPluginEnablement, settleDeferredPluginEnablement } from '@/lib/plugins/enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from '@/lib/plugins/route-loader';
 import { initializeProviderRegistry } from '@/lib/plugins/provider-registry';
 import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
@@ -176,8 +176,11 @@ export async function initializePlugins(forceRescan: boolean = false): Promise<P
     initializationPromise = null;
   }
 
-  // If already initialized, return existing result
+  // If already initialized, return existing result — after applying any saved
+  // on/off choices a load made while the instance was locked could not read
+  // (the unlock page's theme requests can start the plugin system early).
   if (initialized) {
+    await settleDeferredEnablement();
     return {
       success: true,
       stats: pluginRegistry.getStats(),
@@ -186,14 +189,24 @@ export async function initializePlugins(forceRescan: boolean = false): Promise<P
     };
   }
 
-  // If initialization is in progress, return the existing promise
+  // If initialization is in progress, join it, then settle the same way
   if (initializationPromise) {
-    return initializationPromise;
+    const result = await initializationPromise;
+    await settleDeferredEnablement();
+    return result;
   }
 
   // Start new initialization
   initializationPromise = performInitialization();
   return initializationPromise;
+}
+
+/** Apply saved plugin choices deferred while locked, to the live registry. */
+async function settleDeferredEnablement(): Promise<void> {
+  await settleDeferredPluginEnablement(
+    (name, enabled) => (enabled ? pluginRegistry.enable(name) : pluginRegistry.disable(name)),
+    (name) => pluginRegistry.get(name)?.enabled,
+  );
 }
 
 /**

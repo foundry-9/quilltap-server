@@ -29,6 +29,7 @@ import {
   generateImageWithConciergeFailover,
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
+import { isUncensoredImageProfile } from '@/lib/services/dangerous-content/understudy';
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm';
 import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-selection';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
@@ -76,19 +77,21 @@ async function bindAvatarToChat(
     priorImageId,
   });
 
-  const existingAvatars = (chat.characterAvatars && typeof chat.characterAvatars === 'object')
-    ? chat.characterAvatars as Record<string, unknown>
-    : {};
-
-  await repos.chats.update(chatId, {
-    characterAvatars: {
-      ...existingAvatars,
-      [character.id]: {
-        imageId: fileId,
-        generatedAt: new Date().toISOString(),
-        afterMessageCount: chat.messageCount ?? 0,
-      },
-    },
+  // One key, merged against the live row when the parent applies it: two
+  // avatar jobs for this chat (a held refresh releases several at once) each
+  // read the same snapshot, and a whole-map write from each dropped the
+  // other's binding.
+  await repos.chats.setCharacterAvatar(chatId, character.id, {
+    imageId: fileId,
+    generatedAt: new Date().toISOString(),
+    afterMessageCount: chat.messageCount ?? 0,
+  });
+  logger.debug('[CharacterAvatar] Chat avatar binding buffered', {
+    context: 'background-jobs.character-avatar',
+    chatId,
+    characterId: character.id,
+    fileId,
+    source,
   });
 
   const existingOverrides = character.avatarOverrides || [];
@@ -231,8 +234,29 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // image call, the WebP transcode and the file write.
   const cacheKey = deriveAvatarCacheKey(prompt);
 
+  // The chat's Concierge policy, resolved before the cache: the key is the
+  // prompt alone, so a portrait the uncensored desk drew for one chat would
+  // otherwise turn up in a chat that may not use the desk.
+  const chatSettings = await repos.chatSettings.findByUserId(job.userId) ?? undefined;
+  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
+  // A chat may show an uncensored portrait when the Concierge may send its
+  // calls to the desk (Unmoderated, or a Moderated chat with failover), or
+  // when its own profile is itself uncensored.
+  const allowUncensoredCached = conciergePolicy.failoverAllowed
+    || isUncensoredImageProfile(imageProfile, conciergePolicy);
+  logger.debug('[CharacterAvatar] Concierge policy resolved', {
+    context: 'background-jobs.character-avatar',
+    jobId: job.id,
+    conciergeSource: conciergePolicy.source,
+    preScreen: conciergePolicy.preScreen.enabled,
+    scanImagePrompts: conciergePolicy.preScreen.scanImagePrompts,
+    allowUncensoredCached,
+  });
+
   if (!payload.force) {
-    const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId);
+    const cached = await lookupCachedAvatar(repos, cacheKey, payload.characterId, {
+      allowUncensored: allowUncensoredCached,
+    });
     if (cached) {
       await bindAvatarToChat(repos, {
         chat,
@@ -268,16 +292,8 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   });
 
   // 6. Concierge check — classify the prompt for dangerous content when the
-  // chat's pre-screen is on (off duty, Locked and Unmoderated chats skip it)
-  const chatSettings = await repos.chatSettings.findByUserId(job.userId) ?? undefined;
-  const conciergePolicy = resolveConciergeSettings(chatSettings ?? null, chat);
-  logger.debug('[CharacterAvatar] Concierge policy resolved', {
-    context: 'background-jobs.character-avatar',
-    jobId: job.id,
-    conciergeSource: conciergePolicy.source,
-    preScreen: conciergePolicy.preScreen.enabled,
-    scanImagePrompts: conciergePolicy.preScreen.scanImagePrompts,
-  });
+  // chat's pre-screen is on (off duty, Locked and Unmoderated chats skip it).
+  // The policy itself was resolved before the cache lookup.
 
   let effectiveImageProfile = imageProfile;
   let effectiveApiKey: string = apiKey.key_value;

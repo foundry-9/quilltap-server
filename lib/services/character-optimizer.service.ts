@@ -37,6 +37,7 @@ import {
   kindDriftSignalFor,
 } from '@/lib/services/character-field-semantics';
 import { resolveCharacterKind, type CharacterKind } from '@/lib/characters/kind';
+import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { sanitizeGeneratedWardrobeItems, type GeneratedWardrobeItem } from '@/lib/wardrobe/generated-items';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { memoryIndex } from '@/lib/memory/index-store';
@@ -879,6 +880,13 @@ export async function runCharacterOptimizer(
     const character = await repos.characters.findById(characterId);
     if (!character || character.userId !== userId) {
       throw new Error('Character not found');
+    }
+    // An archived character is a tombstone: the optimizer would write its
+    // suggestions file into her vault (`writeSuggestionsFileToVault`), which
+    // only the rehydrate may bring back to life.
+    if (character.archivedAt) {
+      logger.info('[CharacterOptimizer] Refused: the character is archived', { characterId });
+      throw new CharacterArchivedError(characterId);
     }
 
     // The system-prompt passes follow the character's kind: stakes and

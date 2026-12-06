@@ -53,6 +53,7 @@
  */
 
 import { execFileSync } from 'child_process';
+import { childProcessEnv } from '@/lib/process/child-env';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -781,9 +782,9 @@ function readProcessCommand(pid: number): string | null {
     case 'linux':
       return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0] ?? '';
     case 'darwin':
-      return execFileSync('ps', ['-p', String(pid), '-o', 'comm='], options).trim();
+      return execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { ...options, env: childProcessEnv() }).trim();
     case 'win32':
-      return execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], options).trim();
+      return execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], { ...options, env: childProcessEnv() }).trim();
     default:
       return null;
   }

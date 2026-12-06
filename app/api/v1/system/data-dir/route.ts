@@ -7,6 +7,7 @@
 
 import { NextRequest } from 'next/server';
 import { execFile } from 'child_process';
+import { childProcessEnv } from '@/lib/process/child-env';
 import { promisify } from 'util';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { withCollectionActionDispatch } from '@/lib/api/middleware/actions';
@@ -102,11 +103,11 @@ async function handleOpen(
   try {
     switch (platform) {
       case 'darwin':
-        await execFileAsync('open', [dirPath]);
+        await execFileAsync('open', [dirPath], { env: childProcessEnv() });
         break;
 
       case 'win32':
-        await execFileAsync('explorer', [dirPath]);
+        await execFileAsync('explorer', [dirPath], { env: childProcessEnv() });
         break;
 
       case 'linux':
@@ -151,7 +152,7 @@ async function openLinuxFileBrowser(dirPath: string): Promise<void> {
 
   for (const cmd of commands) {
     try {
-      await execFileAsync(cmd, [dirPath]);
+      await execFileAsync(cmd, [dirPath], { env: childProcessEnv() });
       return;
     } catch {
       // File manager not available, trying next

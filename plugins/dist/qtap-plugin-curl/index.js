@@ -1,7 +1,9 @@
 "use strict";
+var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all2) => {
   for (var name2 in all2)
@@ -15,6 +17,14 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // index.ts
@@ -6471,21 +6481,113 @@ async function validateUrlResolved(urlString, allowedPatterns, lookup = (h) => i
   const basic = validateUrl(urlString, allowedPatterns);
   if (!basic.valid) return basic;
   const host = normalizeHost(new URL(urlString).hostname);
-  if ((0, import_node_net.isIP)(host)) return { valid: true };
+  const literalFamily = (0, import_node_net.isIP)(host);
+  if (literalFamily) return { valid: true, addresses: [{ address: host, family: literalFamily }] };
+  let addresses;
   try {
-    const addresses = await lookup(host);
-    if (!addresses.length) {
-      return { valid: false, error: `DNS lookup failed: no addresses for ${host}` };
-    }
-    for (const a of addresses) {
-      if (isNonPublicAddress(a.address)) {
-        return { valid: false, error: `Access to private/local addresses is blocked: ${host}` };
-      }
-    }
+    addresses = await lookup(host);
   } catch {
     return { valid: false, error: `DNS lookup failed: Could not resolve hostname` };
   }
-  return { valid: true };
+  if (!addresses.length) {
+    return { valid: false, error: `DNS lookup failed: no addresses for ${host}` };
+  }
+  const checked = [];
+  for (const a of addresses) {
+    const family = a.family ?? (0, import_node_net.isIP)(normalizeHost(a.address));
+    if (isNonPublicAddress(a.address) || family !== 4 && family !== 6) {
+      return { valid: false, error: `Access to private/local addresses is blocked: ${host}` };
+    }
+    checked.push({ address: normalizeHost(a.address), family });
+  }
+  return { valid: true, addresses: checked };
+}
+
+// pinned-fetch.ts
+var import_node_http = __toESM(require("node:http"));
+var import_node_https = __toESM(require("node:https"));
+var import_node_stream = require("node:stream");
+var import_node_zlib = __toESM(require("node:zlib"));
+function hostOf(url) {
+  const h = url.hostname;
+  return h.startsWith("[") && h.endsWith("]") ? h.slice(1, -1) : h;
+}
+function toHeaders(raw) {
+  const headers = new Headers();
+  for (const [name2, value] of Object.entries(raw)) {
+    if (value === void 0) continue;
+    for (const v of Array.isArray(value) ? value : [value]) headers.append(name2, v);
+  }
+  return headers;
+}
+function decoded(res) {
+  const encoding = String(res.headers["content-encoding"] ?? "").trim().toLowerCase();
+  switch (encoding) {
+    case "gzip":
+    case "x-gzip":
+      return res.pipe(import_node_zlib.default.createGunzip());
+    case "deflate":
+      return res.pipe(import_node_zlib.default.createInflate());
+    case "br":
+      return res.pipe(import_node_zlib.default.createBrotliDecompress());
+    default:
+      return res;
+  }
+}
+function pinnedFetch(url, init, addresses) {
+  return new Promise((resolve, reject) => {
+    if (addresses.length === 0) {
+      reject(new Error("No validated address to connect to"));
+      return;
+    }
+    const target = new URL(url);
+    const lib = target.protocol === "https:" ? import_node_https.default : import_node_http.default;
+    const lookup = (_hostname, opts, cb) => {
+      if (opts && opts.all) cb(null, [...addresses]);
+      else cb(null, addresses[0].address, addresses[0].family);
+    };
+    const headers = {};
+    init.headers.forEach((value, name2) => {
+      headers[name2] = value;
+    });
+    if (!("accept-encoding" in headers)) headers["accept-encoding"] = "gzip, deflate, br";
+    if (init.body !== void 0) headers["content-length"] = String(Buffer.byteLength(init.body));
+    const req = lib.request(
+      {
+        protocol: target.protocol,
+        hostname: hostOf(target),
+        port: target.port || void 0,
+        path: `${target.pathname}${target.search}`,
+        method: init.method,
+        headers,
+        agent: false,
+        lookup,
+        signal: init.signal
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const nullBody = init.method === "HEAD" || status === 204 || status === 205 || status === 304;
+        let body = null;
+        if (nullBody) {
+          res.resume();
+        } else {
+          const stream = decoded(res);
+          stream.on("error", () => {
+          });
+          body = import_node_stream.Readable.toWeb(stream);
+        }
+        resolve({
+          status,
+          statusText: res.statusMessage ?? "",
+          headers: toHeaders(res.headers),
+          body
+        });
+      }
+    );
+    req.on("error", reject);
+    if (init.body !== void 0) req.write(init.body);
+    req.end();
+  });
 }
 
 // curl-handler.ts
@@ -6592,8 +6694,7 @@ async function executeCurlRequest(input, config, browserUserAgent) {
     const fetchOptions = {
       method,
       headers,
-      signal: controller.signal,
-      redirect: "manual"
+      signal: controller.signal
     };
     if (input.data && ["POST", "PUT", "PATCH"].includes(method)) {
       fetchOptions.body = input.data;
@@ -6606,7 +6707,7 @@ async function executeCurlRequest(input, config, browserUserAgent) {
       }
     }
     let currentUrl = input.url;
-    let response = await fetch(currentUrl, fetchOptions);
+    let response = await pinnedFetch(currentUrl, fetchOptions, urlValidation.addresses ?? []);
     if (followRedirects) {
       for (let hop = 0; response.status >= 300 && response.status < 400 && response.headers.get("location"); hop++) {
         if (hop >= MAX_REDIRECT_HOPS) {
@@ -6640,7 +6741,7 @@ async function executeCurlRequest(input, config, browserUserAgent) {
           headers.delete("Content-Type");
         }
         currentUrl = nextUrl;
-        response = await fetch(currentUrl, fetchOptions);
+        response = await pinnedFetch(currentUrl, fetchOptions, hopValidation.addresses ?? []);
       }
     }
     clearTimeout(timeoutId);

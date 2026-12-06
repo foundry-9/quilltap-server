@@ -81,7 +81,7 @@ For a database-backed store, the files are held in the database and are not on y
 
 Quilltap refuses to delete a store in two cases, and tells you why:
 
-- **The store is being converted or scanned.** Wait for that to finish, then delete it.
+- **The store is being converted or scanned.** Wait for that to finish, then delete it. This includes a scan or conversion that starts while the delete is getting ready.
 - **The store is a character's vault.** The character reads their details from it. Delete the character and the vault goes with them. See [Character Management](character-management.md).
 
 ## Supported file types
@@ -200,7 +200,7 @@ Text already in a chat is not rewritten, so a character may go on using the old 
 
 You can move a store between the two kinds of storage without losing its search index.
 
-- **Convert** (filesystem or Obsidian store): reads every indexed file from disk and stores it in the encrypted database. Text files become editable documents. PDFs, Word files, images and other files become stored files. Your original files stay on disk, and you can delete them yourself afterward.
+- **Convert** (filesystem or Obsidian store): reads every indexed file from disk and stores it in the encrypted database. Text files become editable documents. PDFs, Word files, images and other files become stored files. Files the store already kept in the database rather than on disk, such as files attached in the Console, stay as they are. A file that is no longer on disk is dropped from the store's list. Your original files stay on disk, and you can delete them yourself afterward.
 - **Deconvert** (database-backed store): asks for a target folder, which must be empty or not exist yet. Quilltap writes every file to that folder at the same relative path and reads each one back to check it. Only when every file is on disk and checked does it switch the store to filesystem storage and start watching the folder.
 
 In both directions the existing chunks and embeddings are kept, so there is no re-embedding and no extra embedding cost. The one visible change is images: the database stores images as WebP, so a Deconvert writes them out as `.webp` files, not in the format you uploaded.
@@ -208,6 +208,8 @@ In both directions the existing chunks and embeddings are kept, so there is no r
 The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes. Nothing can add, change, move or delete a file in it during that time, so the copy Quilltap is making cannot miss a change. A document you have open from the store stays open, and its unsaved edits stay in the editor. Save again when the conversion has finished.
 
 If a Deconvert cannot write or check even one file, it stops and changes nothing: the store stays database-backed with every file still in the database, and the card shows **Conversion error**. The files it had already written stay in the target folder. Fix the cause (a full disk, a folder you cannot write to, or two files whose names differ only in capitals on a disk that treats them as one), then run **Deconvert** again into an empty folder.
+
+If a Convert cannot read a file that is still there (for example, because of its permissions), or cannot reach the store's folder at all, it stops and the store stays filesystem-backed, with every file still listed. The card shows **Conversion error**. Fix the cause and run **Convert** again.
 
 If Quilltap is closed while a conversion is running, the conversion does not resume. The next time Quilltap starts, the card shows **Conversion error** with a note that the conversion was interrupted. Nothing is lost: run **Convert** or **Deconvert** again.
 

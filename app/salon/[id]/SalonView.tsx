@@ -837,8 +837,8 @@ export function SalonView({ chatId, revealMessageId }: SalonViewProps) {
       onRetryPicture: (toolMessageId: string) => {
         void retryPicture(toolMessageId)
       },
-      onRetryBackground: () => {
-        void retryBackground()
+      onRetryBackground: (refusalMessageId: string) => {
+        void retryBackground(refusalMessageId)
       },
     }
   }, [hasChat, chatIsLocked, id, regenerate, fetchChat, selectSwipeVariant, retryPicture, retryBackground])

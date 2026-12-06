@@ -43,13 +43,16 @@ async function candidateMemories(run: ReplaceRun): Promise<Candidates> {
   let memories: Memory[];
   if (prefilter === null) {
     log.debug('No prefilter for this term; reading every memory');
-    memories = await repos.memories.findAll();
+    memories = await repos.memories.findAllOrThrow();
   } else {
     memories = await repos.memories.findMemoriesWithText(null, null, prefilter);
   }
 
+  // Strict reads throughout: a failed read must land in the engine's "could
+  // not be rewritten" note, not read as "no memory holds the term" (or, for
+  // the archive list, as "no character is archived").
   const archived = new Set(
-    (await repos.characters.findAllRaw()).filter((row) => row.archivedAt).map((row) => row.id),
+    (await repos.characters.findAllRawOrThrow()).filter((row) => row.archivedAt).map((row) => row.id),
   );
   const kept = memories.filter((memory) => !archived.has(memory.characterId));
   const names = await repos.characters.findNamesByIds(Array.from(new Set(kept.map((m) => m.characterId))));

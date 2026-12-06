@@ -2,7 +2,7 @@
   "name": "qtap-plugin-search-brave",
   "title": "Brave Web Search",
   "description": "Web search results from Brave's own index via the Brave Search API. Provides web search capabilities for the search_web tool.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": {
     "name": "Foundry-9 LLC"
   },

@@ -17,6 +17,11 @@ import { logger } from '@/lib/logger';
 import { ChatOpsContext } from './chats-ops-context';
 import { safeQuery } from './safe-query';
 
+export interface SetParticipantStatusOptions {
+  /** Set (a status) or clear (null) the seat's pre-archive status. Omitted: left as it is. */
+  archivedFromStatus?: ParticipantStatus | null;
+}
+
 export class ChatParticipantsOps {
   constructor(private readonly ctx: ChatOpsContext) {}
 
@@ -148,11 +153,16 @@ export class ChatParticipantsOps {
   /**
    * Change a participant's status and keep isActive in sync.
    * Records the status change by returning the old status for notification purposes.
+   *
+   * `options.archivedFromStatus` sets (or, with null, clears) the seat's
+   * record of the status it held before its character was archived — written
+   * only by the archive service's participant flip.
    */
   async setParticipantStatus(
     chatId: string,
     participantId: string,
-    newStatus: ParticipantStatus
+    newStatus: ParticipantStatus,
+    options: SetParticipantStatusOptions = {}
   ): Promise<{ chat: ChatMetadata | null; oldStatus: ParticipantStatus }> {
     return safeQuery(async () => {
       const chat = await this.ctx.findById(chatId);
@@ -175,7 +185,9 @@ export class ChatParticipantsOps {
         ...existingParticipant,
         status: newStatus,
         isActive: isParticipantPresent(newStatus),
-        removedAt: newStatus === 'removed' ? now : null,
+        // A seat already removed keeps the moment it left.
+        removedAt: newStatus === 'removed' ? (oldStatus === 'removed' ? existingParticipant.removedAt ?? now : now) : null,
+        ...(options.archivedFromStatus !== undefined && { archivedFromStatus: options.archivedFromStatus }),
         updatedAt: now,
       };
 

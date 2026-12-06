@@ -69,6 +69,7 @@ jest.mock('@/lib/wardrobe/location', () => {
 jest.mock('@/lib/wardrobe/item-images', () => ({
   carryItemImages: jest.fn(),
   commitMovedImages: jest.fn(),
+  discardMovedImages: jest.fn(async () => undefined),
 }))
 
 import { randomUUID } from 'crypto'

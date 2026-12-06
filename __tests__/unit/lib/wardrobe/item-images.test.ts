@@ -44,6 +44,7 @@ const {
   cleanupItemImages,
   commitMovedImages,
   deleteWardrobeItemImage,
+  discardMovedImages,
   dropSourceImageLinks,
   ForeignWardrobeImageError,
   listWardrobeItemImages,
@@ -293,6 +294,8 @@ describe('carryItemImages', () => {
         storageKey: 'mount-blob:vault-dest:blob-dest-file-a.webp',
         // The destination link the row will own once it is repointed (#401).
         linkId: 'link-x',
+        // Where that link is, so an unfinished move can drop it.
+        destinationLink: { mountPointId: 'vault-dest', leafName: 'file-a.webp' },
         sourceLink: { mountPointId: 'vault-src', leafName: 'file-a.webp' },
       },
     ]))
@@ -362,9 +365,9 @@ describe('commitMovedImages', () => {
     })
     await commitMovedImages(repos, ITEM_ID, {
       repoints: [
-        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
-        { fileId: 'file-b', storageKey: 'mount-blob:vault-dest:b', linkId: 'link-b', sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
-        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', sourceLink: null },
+        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { fileId: 'file-b', storageKey: 'mount-blob:vault-dest:b', linkId: 'link-b', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
+        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
       ],
     })
     expect(repos.files.update).toHaveBeenCalledWith('file-a', { storageKey: 'mount-blob:vault-dest:a', mountLinkId: 'link-a' })
@@ -372,6 +375,35 @@ describe('commitMovedImages', () => {
     // file-b failed to repoint, so its source link — still its only home — stays.
     expect(mockDeleteLink).not.toHaveBeenCalledWith('vault-src', ITEM_ID, 'b.webp')
     expect(mockDeleteLink).toHaveBeenCalledTimes(1)
+  })
+})
+
+// I2 (4.16 bug hunt): a move that did not finish left its carried links at
+// the destination, pointing at bytes no item there owned.
+describe('discardMovedImages', () => {
+  it('drops the links a move carried to another mount, and never a link the source still uses', async () => {
+    await discardMovedImages(ITEM_ID, {
+      repoints: [
+        { fileId: 'file-a', storageKey: 'mount-blob:vault-dest:a', linkId: 'link-a', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        // Same mount: the "destination link" is the source's own.
+        { fileId: 'file-c', storageKey: 'mount-blob:vault-src:c', linkId: 'link-c', destinationLink: { mountPointId: 'vault-src', leafName: 'c.webp' }, sourceLink: null },
+      ],
+    })
+    expect(mockDeleteLink).toHaveBeenCalledTimes(1)
+    expect(mockDeleteLink).toHaveBeenCalledWith('vault-dest', ITEM_ID, 'a.webp')
+    expect(repos.files.update).not.toHaveBeenCalled()
+    expect(repos.files.delete).not.toHaveBeenCalled()
+  })
+
+  it('carries on past a link that fails to go, and does not throw', async () => {
+    mockDeleteLink.mockRejectedValueOnce(new Error('locked'))
+    await expect(discardMovedImages(ITEM_ID, {
+      repoints: [
+        { fileId: 'file-a', storageKey: 'k', linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'a.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'a.webp' } },
+        { fileId: 'file-b', storageKey: 'k', linkId: 'l', destinationLink: { mountPointId: 'vault-dest', leafName: 'b.webp' }, sourceLink: { mountPointId: 'vault-src', leafName: 'b.webp' } },
+      ],
+    })).resolves.toBeUndefined()
+    expect(mockDeleteLink).toHaveBeenCalledTimes(2)
   })
 })
 

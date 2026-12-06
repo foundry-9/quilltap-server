@@ -11,6 +11,7 @@ import { readOwnedCharacters, readOwnedProjects, readOwnedGroups, readAllLlmLogs
 import { cleanupDir } from './restore/archive';
 import { loadBundleCursors, withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
 import { execFile } from 'child_process';
+import { childProcessEnv } from '@/lib/process/child-env';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -873,6 +874,7 @@ export async function createBackup(
 
     await execFileAsync('zip', ['-r', zipFilePath, folderName], {
       cwd: tempDir,
+      env: childProcessEnv(),
       maxBuffer: 10 * 1024 * 1024, // 10MB for zip stdout (progress output)
     });
 

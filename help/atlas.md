@@ -103,7 +103,7 @@ The Atlas browser works like the Inventory browser:
 - **Folders:** make, rename, delete and file into folders.
 - **Select** several entries at once.
 - **Duplicate**, **Move to folder…** and **Copy to folder…**.
-- **Move to another atlas…** and **Copy to another atlas…**. Pictures travel along. A move keeps the entry's identity. A shelf that already has a live entry of that name refuses the entry.
+- **Move to another atlas…** and **Copy to another atlas…**. Pictures travel along. A move keeps the entry's identity. A shelf that already has a live entry of that name refuses the entry. If the same entry is moved somewhere else at the same moment, only one move goes through, and the other is refused with nothing changed.
 - **Archive.** An archived entry is passed to no one and shows no chip. Tick **Show archived** to see archived entries, and use **Restore** to bring one back.
 - **Delete.**
 

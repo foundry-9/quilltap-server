@@ -59,9 +59,9 @@ function HeldLock({ conflict }: { conflict: InstanceLockConflict }) {
         <div><span className="qt-text-secondary">Since:</span> {startedAt}</div>
       </div>
 
-      <div className="text-left text-sm space-y-3">
-        <p className="font-medium">To resolve this:</p>
-        <ol className="list-decimal list-inside space-y-2 qt-text-secondary">
+      <div className="text-left space-y-3">
+        <p className="qt-label">To resolve this:</p>
+        <ol className="list-decimal list-inside space-y-2 qt-text-small">
           <li>
             Stop the other Quilltap instance, then restart this one.
           </li>
@@ -112,9 +112,9 @@ function NoHolder({ conflict }: { conflict: InstanceLockConflict }) {
         <div>{conflict.message}</div>
       </div>
 
-      <div className="text-left text-sm space-y-3">
-        <p className="font-medium">To resolve this:</p>
-        <ol className="list-decimal list-inside space-y-2 qt-text-secondary">
+      <div className="text-left space-y-3">
+        <p className="qt-label">To resolve this:</p>
+        <ol className="list-decimal list-inside space-y-2 qt-text-small">
           {unreadable ? (
             <>
               <li>

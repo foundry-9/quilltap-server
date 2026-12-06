@@ -37,6 +37,7 @@ jest.mock('@/lib/inventory/item-images', () => {
     cleanupInventoryItemImages: jest.fn(async () => undefined),
     carryInventoryItemImages: jest.fn(async () => ({ fileIdMap: new Map(), pendingMove: { repoints: [] } })),
     commitMovedInventoryImages: jest.fn(async () => undefined),
+    discardMovedInventoryImages: jest.fn(async () => undefined),
   }
 })
 
@@ -205,6 +206,26 @@ describe('chat actions', () => {
 
     const reset = await json(await handleInventoryResetDefaults(req('/x', 'POST', { characterId: 'c-viv' }), 'chat-1', ctx() as never))
     expect(reset.body.equipped).toEqual([a.id])
+  })
+
+  // I4 (4.16 bug hunt): an operator's archive through PUT left the object in
+  // every carried set, so a restore quietly re-equipped it. An object on a
+  // shared shelf can be carried by many characters; all of them put it down.
+  it("an operator's archive of a shared object drops it from every character's carried set", async () => {
+    const lamp = await createIn(project, 'project-1', { name: 'lamp' })
+    const rope = await createIn(project, 'project-1', { name: 'rope' })
+    state.chats.set('chat-1', { id: 'chat-1', projectId: 'project-1', participants: [], equippedInventory: { 'c-viv': [lamp.id, rope.id], 'c-bertie': [lamp.id] } } as never)
+    state.chats.set('chat-2', { id: 'chat-2', projectId: 'project-1', participants: [], equippedInventory: { 'c-bertie': [lamp.id] } } as never)
+
+    const res = await json(await projectItem.PUT(req('/x', 'PUT', { archived: true }), ctx(), { id: 'project-1', itemId: lamp.id }))
+
+    expect(res.status).toBe(200)
+    expect(state.chats.get('chat-1')!.equippedInventory).toEqual({ 'c-viv': [rope.id], 'c-bertie': [] })
+    expect(state.chats.get('chat-2')!.equippedInventory).toEqual({ 'c-bertie': [] })
+
+    // A restore brings the object back, not the carrying.
+    await projectItem.PUT(req('/x', 'PUT', { archived: false }), ctx(), { id: 'project-1', itemId: lamp.id })
+    expect(state.chats.get('chat-2')!.equippedInventory).toEqual({ 'c-bertie': [] })
   })
 
   it('refuses a character who is not in the chat with NOT_A_PARTICIPANT', async () => {

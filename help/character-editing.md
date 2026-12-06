@@ -357,7 +357,7 @@ Both tools rewrite existing text and show a preview first.
 
 **Search & Replace** opens a short wizard. It finds a word or phrase across this character's conversations and, if you tick **Include memories**, their memories. You review the matches before you click **Replace All**. To change a term everywhere in Quilltap, not only for this character, see [Search & Replace](search-and-replace.md).
 
-**Rename / Replace** is a full rename. One pass covers the character's own fields (name, title, identity, description, manifesto, personality, scenarios, first message, example dialogues, aliases, and system prompts), the physical description and its image prompts, every memory, and the titles and message text of every conversation the character is in. Messages written by Quilltap's system staff (the Lantern, Aurora, the Host, and so on) are left alone.
+**Rename / Replace** is a full rename. One pass covers the character's own fields (name, title, identity, description, manifesto, personality, scenarios, first message, example dialogues, aliases, and system prompts), the physical description and its image prompts, every memory (including its keywords), and the titles and message text of every conversation the character is in. Only what was said in a chat is changed: messages written by Quilltap's system staff (the Lantern, Aurora, the Host, and so on), tool results and system notes are left alone.
 
 ### Rename a character
 
@@ -369,7 +369,9 @@ Both tools rewrite existing text and show a preview first.
 6. Read the preview. It shows a count of changes by kind and each `before → after` with context.
 7. Click **Execute N Replacements** and confirm.
 
-The change **cannot be undone**, so check the preview. After it runs, chats whose messages changed are re-indexed in the background so search shows the new wording.
+The change **cannot be undone**, so check the preview. After it runs, chats whose messages changed are re-indexed in the background so search shows the new wording, and each changed memory is re-indexed straight away so the character recalls it by its new wording.
+
+If a memory's new text cannot be indexed (for example, the embedding provider is not answering), that memory is left as it was and the result says so. Run the rename again once the provider is back. A rename cannot start while the **Search & Replace** page is running a replace; wait for it to finish, then try again.
 
 ### Replace other terms
 

@@ -58,19 +58,30 @@ export async function readOwnedCharacters(userId: string): Promise<OwnedRows<Cha
   return overlay(owned, hydrated, 'character');
 }
 
+export interface OwnedRowsOptions {
+  /**
+   * Read the slim rows strictly: a failed read throws instead of answering
+   * `[]`. Search & Replace asks for it, so a table it could not read lands in
+   * its "could not be rewritten" note rather than reading as empty.
+   */
+  strict?: boolean;
+}
+
 /** Projects are global (no owner column): every project is the user's. */
-export async function readOwnedProjects(userId: string): Promise<OwnedRows<Project>> {
+export async function readOwnedProjects(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Project>> {
+  const projects = getRepositories().projects;
   const [raw, hydrated] = await Promise.all([
-    getRepositories().projects.findAllRaw(),
+    options.strict ? projects.findAllRawOrThrow() : projects.findAllRaw(),
     getUserRepositories(userId).projects.findAll(),
   ]);
   return overlay(raw as unknown as Project[], hydrated, 'project');
 }
 
 /** Groups are global (no owner column): every group is the user's. */
-export async function readOwnedGroups(userId: string): Promise<OwnedRows<Group>> {
+export async function readOwnedGroups(userId: string, options: OwnedRowsOptions = {}): Promise<OwnedRows<Group>> {
+  const groups = getRepositories().groups;
   const [raw, hydrated] = await Promise.all([
-    getRepositories().groups.findAllRaw(),
+    options.strict ? groups.findAllRawOrThrow() : groups.findAllRaw(),
     getUserRepositories(userId).groups.findAll(),
   ]);
   return overlay(raw as unknown as Group[], hydrated, 'group');

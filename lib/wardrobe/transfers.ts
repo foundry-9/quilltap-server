@@ -50,7 +50,7 @@ import {
   resolveWardrobeLocation,
   type WardrobeLocation,
 } from '@/lib/wardrobe/location'
-import { carryItemImages, cleanupItemImages, commitMovedImages } from '@/lib/wardrobe/item-images'
+import { carryItemImages, cleanupItemImages, commitMovedImages, discardMovedImages } from '@/lib/wardrobe/item-images'
 
 /** What travels with a composite: its same-container components, or nothing. */
 type ComponentMode = 'move' | 'copy' | 'none'
@@ -233,6 +233,7 @@ const transfer = createItemTransfer<WardrobeItem, WardrobeLocation, WardrobeItem
   images: {
     carry: (repos, args) => carryItemImages(repos, args),
     commitMoved: (repos, itemId, pending) => commitMovedImages(repos, itemId, pending),
+    discardMoved: (itemId, pending) => discardMovedImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupItemImages(repos, itemId, logTag, meta),
   },
   landed: (_repos, _destination, stored) => stored,

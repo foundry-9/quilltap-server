@@ -216,21 +216,20 @@ In a room with several characters, the count passes faster than your own turns, 
 
 When several characters share a chat, each reply must come from one character only, or the model may write for everyone. Quilltap has two ways to enforce that, and the **Announce the speaker in multi-character scenes ([Name] prefill)** checkbox chooses the method for a profile.
 
-- **Ticked:** Quilltap starts the reply for the model with the character's name in square brackets, for example `[Marie]`, and the model continues from there. This is the firmer method. Quilltap removes the tag from what you see.
-- **Unticked:** Quilltap adds a sentence to the system prompt (the standing instructions sent with every request) telling the model to respond only as that character. This is gentler, and works with models that refuse a pre-started reply.
+- **Unticked (the default):** Quilltap adds a sentence to the system prompt (the standing instructions sent with every request) telling the model to respond only as that character. Current models follow this well, small ones included.
+- **Ticked:** Quilltap starts the reply for the model with the character's name in square brackets, for example `[Marie]`, and the model continues from there. This is firmer, and can help an older or weaker model that keeps writing other characters' lines. Quilltap removes the tag from what you see.
 
 If a turn falls back to another profile, that profile's own setting applies.
 
-New profiles start unticked in two cases:
+New profiles start unticked. Profiles you already have keep whatever their checkbox says. Some models do not handle a ticked box:
 
-- **The model is Claude**, whether reached directly through Anthropic or through OpenRouter, NanoGPT or an OpenAI-compatible proxy. Recent Claude models reject a pre-started reply and return an error on every multi-character turn. The form warns you if you tick it for such a model.
-- **The model reasons before it answers.** DeepSeek's V4 models, for example, reject a pre-started reply. A local model on Ollama or llama.cpp opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. Setting **Thinking Mode** to **Disabled** (or leaving **Enable Thinking** unticked) brings the default back to ticked.
+- **Claude**, whether reached directly through Anthropic or through OpenRouter, NanoGPT or an OpenAI-compatible proxy. Recent Claude models reject a pre-started reply and return an error on every reply. The form warns you if you tick it for such a model.
+- **Models that reason before they answer.** DeepSeek's V4 models, for example, reject a pre-started reply. A local model on Ollama or llama.cpp opens its reasoning at the very start of its turn, so a pre-started reply leaves no room for thinking, and no thinking appears. The form warns you here too.
+- **Some open models served through a gateway** answer a pre-started reply with garbage, such as `<｜begin▁of▁sentence｜>` followed by unrelated text.
 
-An explicit choice from you always wins over these defaults. If your model narrates confusion about the name in the brackets, untick the box.
+A backup or `.qtap` bundle from before the checkbox existed comes in unticked.
 
-A backup or `.qtap` bundle from before the checkbox existed leaves the choice to the default for its provider.
-
-As a safety net, Quilltap cuts off a reply that drifts into another character's turn at the first foreign name tag. Chats with only one character use neither method.
+As a safety net, Quilltap cuts off a reply that drifts into another character's turn at the first foreign name tag.
 
 ## Supports image attachments
 
@@ -483,9 +482,9 @@ Check for a duplicate profile name. For hosted providers, check that an API key 
 
 The model may be slow, the provider may be busy, or your network may be slow. Try a faster model or another provider. For a local Ollama model, check **Request Timeout (seconds)**, **Thinking Effort** and **Keep Model Loaded**. For a llama.cpp model, check **Reasoning Effort** and **Thinking Budget (tokens)**.
 
-### A character's turn fails in a group chat with a Claude model
+### A character's reply fails, or comes back as garbage, with a Claude or gateway model
 
-Untick **Announce the speaker in multi-character scenes ([Name] prefill)** on that profile.
+Untick **Announce the speaker in multi-character scenes ([Name] prefill)** on that profile. Garbage looks like `<｜begin▁of▁sentence｜>` followed by unrelated text.
 
 ### A character's reply says it cannot see my picture
 

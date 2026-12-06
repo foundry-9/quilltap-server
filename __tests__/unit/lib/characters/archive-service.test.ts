@@ -77,6 +77,8 @@ const mockReindexLinks = jest.fn();
 const mockEnqueueEmbeddingJobs = jest.fn();
 const mockMountPointFindById = jest.fn();
 const mockRefreshStats = jest.fn();
+const mockTimelineImageIds = jest.fn();
+const mockDisguisePortraitIds = jest.fn();
 
 const CHARACTER_ID = 'character-1';
 const MOUNT_ID = 'mount-1';
@@ -316,7 +318,11 @@ function createDefaultMocks(mockGetUserRepositories: jest.Mock, mockGetRepositor
     docMountFolders: { findByMountPointId: mockFoldersByMountPoint, delete: mockFolderDelete },
     embeddingStatus: { deleteByEntity: mockEmbeddingStatusDeleteByEntity },
     docMountPoints: { findById: mockMountPointFindById, refreshStats: mockRefreshStats },
+    avatarTimeline: { findImageIdsForCharacter: mockTimelineImageIds },
+    disguiseTimeline: { findPortraitImageIdsFor: mockDisguisePortraitIds },
   } as never);
+  mockTimelineImageIds.mockResolvedValue([] as never);
+  mockDisguisePortraitIds.mockResolvedValue([] as never);
 
   // Live vault: two text documents and one blob (for bundle verification).
   mockDocsByMountPoint.mockResolvedValue([
@@ -553,7 +559,7 @@ describe('archiveCharacter — the commit', () => {
     expect(commit).not.toHaveProperty('archivedAvatarFileId');
   });
 
-  it('flips chat participants to an absent status', async () => {
+  it('parks chat seats at absent, recording each prior status and leaving removed seats alone', async () => {
     const { archiveCharacter } = setup();
     mockFindChatsByCharacterId.mockResolvedValue([
       {
@@ -562,16 +568,33 @@ describe('archiveCharacter — the commit', () => {
           { id: 'participant-1', characterId: CHARACTER_ID, type: 'CHARACTER' },
           { id: 'participant-2', characterId: 'character-2', type: 'CHARACTER' },
           { id: 'participant-3', characterId: CHARACTER_ID, type: 'NARRATOR' },
+          { id: 'participant-silent', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'silent' },
+          { id: 'participant-away', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'absent' },
+          { id: 'participant-removed', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'removed' },
         ],
       },
-      { id: 'chat-2', participants: [{ id: 'participant-4', characterId: CHARACTER_ID, type: 'CHARACTER' }] },
+      { id: 'chat-2', participants: [{ id: 'participant-4', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'active' }] },
     ] as never);
 
     await archiveCharacter('user-1', CHARACTER_ID);
 
-    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'participant-1', 'absent');
-    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-2', 'participant-4', 'absent');
-    expect(mockSetParticipantStatus).toHaveBeenCalledTimes(2);
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'participant-1', 'absent', { archivedFromStatus: 'active' });
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'participant-silent', 'absent', { archivedFromStatus: 'silent' });
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'participant-away', 'absent', { archivedFromStatus: 'absent' });
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-2', 'participant-4', 'absent', { archivedFromStatus: 'active' });
+    expect(mockSetParticipantStatus).toHaveBeenCalledTimes(4);
+  });
+
+  it('parks no seat when the tombstone commit fails', async () => {
+    const { archiveCharacter } = setup();
+    mockFindChatsByCharacterId.mockResolvedValue([
+      { id: 'chat-1', participants: [{ id: 'participant-1', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'active' }] },
+    ] as never);
+    mockUpdate.mockRejectedValue(new Error('main DB locked') as never);
+
+    await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('main DB locked');
+
+    expect(mockSetParticipantStatus).not.toHaveBeenCalled();
   });
 
   it('mirrors the real chats repository surface', () => {
@@ -599,6 +622,27 @@ describe('archiveCharacter — the prune', () => {
       expect(mockDeleteWithGC).not.toHaveBeenCalledWith(keptId);
     }
     expect(liveLinks.map((link) => link.id).sort()).toEqual(KEPT_LINK_IDS.slice().sort());
+  });
+
+  it('keeps the images chats still draw: per-chat avatar timeline images and disguise ledger portraits', async () => {
+    const { archiveCharacter } = setup();
+    liveLinks = [
+      ...defaultVaultLinks(),
+      { id: 'link-old-chat-face', relativePath: 'photos/old-chat-face.webp', fileId: 'file-old-face' },
+      { id: 'link-disguise-portrait', relativePath: 'Disguises/Masked Stranger.webp', fileId: 'file-disguise' },
+      { id: 'link-disguise-spare', relativePath: 'Disguises/unused.webp', fileId: 'file-disguise-spare' },
+    ];
+    mockTimelineImageIds.mockResolvedValue(['link-old-chat-face'] as never);
+    mockDisguisePortraitIds.mockResolvedValue(['link-disguise-portrait'] as never);
+
+    const result = await archiveCharacter('user-1', CHARACTER_ID);
+
+    expect(result.pruneComplete).toBe(true);
+    expect(mockTimelineImageIds).toHaveBeenCalledWith(CHARACTER_ID);
+    expect(mockDisguisePortraitIds).toHaveBeenCalledWith(CHARACTER_ID, MOUNT_ID);
+    expect(mockDeleteWithGC).not.toHaveBeenCalledWith('link-old-chat-face');
+    expect(mockDeleteWithGC).not.toHaveBeenCalledWith('link-disguise-portrait');
+    expect(mockDeleteWithGC).toHaveBeenCalledWith('link-disguise-spare');
   });
 
   it('retires the character-owned memories through the chokepoint and drops the cached index', async () => {
@@ -786,14 +830,18 @@ describe('rehydrateCharacter — the restore (§6)', () => {
     expect(mockRefreshStats).toHaveBeenCalledWith(MOUNT_ID);
   });
 
-  it('flips absent character seats back to active, leaving removed ones alone', async () => {
+  it('gives each parked seat back the status it held before the archive', async () => {
     const { rehydrateCharacter } = setupRehydrate();
     mockFindChatsByCharacterId.mockResolvedValue([
       {
         id: 'chat-1',
         participants: [
-          { id: 'seat-absent', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'absent' },
+          { id: 'seat-was-active', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'absent', archivedFromStatus: 'active' },
+          { id: 'seat-was-silent', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'absent', archivedFromStatus: 'silent' },
+          { id: 'seat-was-away', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'absent', archivedFromStatus: 'absent' },
+          { id: 'seat-legacy', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'absent' },
           { id: 'seat-removed', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'removed' },
+          { id: 'seat-removed-since', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'removed', archivedFromStatus: 'active' },
           { id: 'seat-other', characterId: 'someone-else', type: 'CHARACTER', status: 'absent' },
           { id: 'seat-user', characterId: CHARACTER_ID, type: 'USER', status: 'absent' },
         ],
@@ -802,8 +850,14 @@ describe('rehydrateCharacter — the restore (§6)', () => {
 
     await rehydrateCharacter('user-1', CHARACTER_ID);
 
-    expect(mockSetParticipantStatus).toHaveBeenCalledTimes(1);
-    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'seat-absent', 'active');
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'seat-was-active', 'active', { archivedFromStatus: null });
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'seat-was-silent', 'silent', { archivedFromStatus: null });
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'seat-was-away', 'absent', { archivedFromStatus: null });
+    // An archive made before seats recorded their status: back to active, as before.
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'seat-legacy', 'active', { archivedFromStatus: null });
+    // Removed while archived: stays removed, the record is cleared.
+    expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'seat-removed-since', 'removed', { archivedFromStatus: null });
+    expect(mockSetParticipantStatus).toHaveBeenCalledTimes(5);
   });
 
   it('passes a plaintext pre-encryption bundle straight through', async () => {
@@ -844,6 +898,40 @@ describe('rehydrateCharacter — the restore (§6)', () => {
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(mockUpdate).toHaveBeenCalledWith(CHARACTER_ID, { archivedAt: null });
     expect(mockExecuteImport).not.toHaveBeenCalled();
+  });
+});
+
+describe('archive then rehydrate — chat seats round-trip', () => {
+  it('every seat ends with the status it had before the archive', async () => {
+    const { archiveCharacter, rehydrateCharacter } = setup();
+    const NOW = '2026-01-01T00:00:00.000Z';
+    const seats: Array<Record<string, unknown>> = [
+      { id: 'seat-active', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'active', removedAt: null },
+      { id: 'seat-silent', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'silent', removedAt: null },
+      { id: 'seat-away', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'absent', removedAt: null },
+      { id: 'seat-removed', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'removed', removedAt: NOW },
+    ];
+    const before = seats.map((seat) => ({ id: seat.id, status: seat.status, removedAt: seat.removedAt }));
+    mockFindChatsByCharacterId.mockImplementation(async () => [{ id: 'chat-1', participants: seats.map((seat) => ({ ...seat })) }]);
+    // The repository's rule, in miniature: status, removedAt, and the optional record.
+    mockSetParticipantStatus.mockImplementation(async (...args: unknown[]) => {
+      const [, participantId, status, options] = args as [string, string, string, { archivedFromStatus?: string | null } | undefined];
+      const seat = seats.find((s) => s.id === participantId)!;
+      seat.removedAt = status === 'removed' ? (seat.status === 'removed' ? seat.removedAt : 'later') : null;
+      seat.status = status;
+      if (options?.archivedFromStatus !== undefined) seat.archivedFromStatus = options.archivedFromStatus;
+      return { chat: null, oldStatus: 'active' };
+    });
+
+    await archiveCharacter('user-1', CHARACTER_ID);
+    expect(seats.map((seat) => seat.status)).toEqual(['absent', 'absent', 'absent', 'removed']);
+
+    markArchived();
+    mockAssembleExportFromStream.mockResolvedValue(rehydratableBundle() as never);
+    await rehydrateCharacter('user-1', CHARACTER_ID);
+
+    expect(seats.map((seat) => ({ id: seat.id, status: seat.status, removedAt: seat.removedAt }))).toEqual(before);
+    expect(seats.every((seat) => !seat.archivedFromStatus)).toBe(true);
   });
 });
 

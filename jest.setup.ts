@@ -55,6 +55,7 @@ jest.mock('@/lib/startup/startup-state', () => ({
     getPhase: jest.fn().mockReturnValue('complete'),
     isPepperResolved: jest.fn().mockReturnValue(true),
     getPepperState: jest.fn().mockReturnValue('resolved'),
+    isLockedMode: jest.fn().mockReturnValue(false),
     setPepperState: jest.fn(),
     setStructuralProblems: jest.fn(),
     getStructuralProblems: jest.fn().mockReturnValue([]),

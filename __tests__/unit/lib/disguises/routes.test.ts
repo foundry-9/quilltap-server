@@ -47,6 +47,7 @@ jest.mock('@/lib/disguises/item-images', () => {
     cleanupDisguiseImages: jest.fn(async () => undefined),
     carryDisguiseImages: jest.fn(async () => ({ fileIdMap: new Map(), pendingMove: { repoints: [] } })),
     commitMovedDisguiseImages: jest.fn(async () => undefined),
+    discardMovedDisguiseImages: jest.fn(async () => undefined),
   }
 })
 

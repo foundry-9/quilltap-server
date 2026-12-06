@@ -144,7 +144,7 @@ Some refusals are too polite to catch, such as a paragraph that declines the sce
 
 - **On a character's reply:** the shield icon in the row of small icons under the message. The uncensored text profile regenerates the reply, and it arrives as a new swipe (an alternate version) beside the old one.
 - **On a picture from `generate_image`:** the **Try uncensored** button on the tool block. A new picture is painted by the uncensored image profile and shown beside the old one.
-- **On a refused backdrop:** the **Try uncensored** button on the Lantern's note. A new backdrop is made by the uncensored image profile with a candid prompt.
+- **On a refused backdrop:** the **Try uncensored** button on the Lantern's note. A new backdrop is made by the uncensored image profile with a candid prompt. Any profile that already refused this backdrop is skipped, including the uncensored desk itself if it was the one that refused.
 
 The control does not appear in a Locked chat. It works even when the Concierge is off duty, because you asked for it yourself. If there is no uncensored profile, you get a message saying so, and you can add one under the Moderation settings.
 

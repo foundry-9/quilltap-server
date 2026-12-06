@@ -10,8 +10,9 @@ const { execFileSync } = require('child_process');
 // Is this lock held?
 //
 // One predicate answers that for the whole CLI: the writers (`db --write`,
-// `db optimize`, `instances restore-key`, `maintenance run`) through
-// getLockStatus(), and `db --lock-status` / `--lock-clean` / `--lock-override`
+// `db optimize`, `instances restore-key`, `maintenance run`), each of which
+// claims the lock for its run through acquireWriteLock() (judged by
+// getLockStatus()), and `db --lock-status` / `--lock-clean` / `--lock-override`
 // through assessLock() directly. It mirrors the server's own decision in
 // lib/database/backends/sqlite/instance-lock.ts (decideLockClaim), which this
 // plain-JS package cannot import. So that the two cannot drift, both are run
@@ -592,6 +593,46 @@ function breakAbandonedClaimMutex(mutexPath) {
  *   one judged, decide again. `busy`: another process holds the mutex.
  */
 function replaceLockUnderClaimMutex(lockPath, content, stillTheLockJudged) {
+  return underClaimMutex(lockPath, stillTheLockJudged, () => {
+    writeLockFileAtomic(lockPath, content);
+    return 'claimed';
+  });
+}
+
+/**
+ * Remove the lock, exclusively: under the claim mutex, check that the lock is
+ * still the one the caller judged, write `finalRecord` over it (when given, so
+ * its history says who removed it), then unlink it. `db --lock-clean` and
+ * `--lock-override` remove a lock this way, so a server claiming the same lock
+ * at that moment (it takes the same mutex) cannot have its fresh lock deleted
+ * from under it.
+ *
+ * @param {object|null} finalRecord
+ * @param {() => boolean} stillTheLockJudged
+ * @returns {'removed'|'changed'|'busy'} as {@link replaceLockUnderClaimMutex};
+ *   an unlink that fails throws.
+ */
+function removeLockUnderClaimMutex(lockPath, finalRecord, stillTheLockJudged) {
+  return underClaimMutex(lockPath, stillTheLockJudged, () => {
+    if (finalRecord) {
+      try { writeLockFileAtomic(lockPath, finalRecord); } catch { /* best effort: the unlink is what matters */ }
+    }
+    try {
+      fs.unlinkSync(lockPath);
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    return 'removed';
+  });
+}
+
+/**
+ * Run `act` holding the claim mutex, once `stillTheLockJudged` agrees the
+ * lock is unchanged. The one place the mutex is taken and let go.
+ *
+ * @returns {string} what `act` returned, `changed` or `busy`.
+ */
+function underClaimMutex(lockPath, stillTheLockJudged, act) {
   const mutexPath = claimMutexPathFor(lockPath);
   const mutexContent = JSON.stringify({
     pid: process.pid,
@@ -611,8 +652,7 @@ function replaceLockUnderClaimMutex(lockPath, content, stillTheLockJudged) {
     // Last look before the write: a process that took this mutex for
     // abandoned (we were stalled past the settle window) owns the claim now.
     if (!claimMutexIsOurs(mutexPath, mutexContent)) return 'busy';
-    writeLockFileAtomic(lockPath, content);
-    return 'claimed';
+    return act();
   } finally {
     try {
       if (claimMutexIsOurs(mutexPath, mutexContent)) fs.unlinkSync(mutexPath);
@@ -830,6 +870,7 @@ module.exports = {
   assessLock,
   assessLockRecord,
   readLockRecord,
+  removeLockUnderClaimMutex,
   acquireWriteLock,
   releaseWriteLock,
   writeLockFileAtomic,

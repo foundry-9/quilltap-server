@@ -1748,6 +1748,19 @@ async function readWriteSource(filename) {
   return Buffer.concat(chunks);
 }
 
+/**
+ * Judge a write the server reports: where it stored the bytes and whether
+ * their sha256 is a real mismatch. A database-backed store transcodes bitmaps
+ * to WebP, so it reports a different stored path and the sha256 of the stored
+ * bytes. That is the store doing its job, not corruption: only a mismatch at
+ * the path we asked for is one. Shared by the `--base64` and multipart writes.
+ */
+function judgeStoredWrite(requestedPath, storedPath, storedSha, sourceSha) {
+  const stored = storedPath || requestedPath;
+  const transcoded = stored.replace(/^\/+/, '') !== requestedPath.replace(/^\/+/, '');
+  return { storedPath: stored, transcoded, mismatch: storedSha !== sourceSha && !transcoded };
+}
+
 async function writeViaHttp(port, mountId, relativePath, data, force) {
   const form = new FormData();
   const blob = new Blob([data]);
@@ -1829,13 +1842,8 @@ async function handleWrite(flags, positional) {
       process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
     }
     const r = http.result;
-    // A database-backed store transcodes bitmaps to WebP, so it reports a
-    // different stored path and the sha256 of the stored bytes. That is the
-    // store doing its job, not corruption: only a mismatch at the path we
-    // asked for is one.
-    const storedPath = r.relativePath ?? relativePath;
-    const transcoded = storedPath.replace(/^\/+/, '') !== relativePath.replace(/^\/+/, '');
-    if (r.sha256 !== sourceSha && !transcoded) {
+    const { storedPath, transcoded, mismatch } = judgeStoredWrite(relativePath, r.relativePath, r.sha256, sourceSha);
+    if (mismatch) {
       console.error(`Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`);
       process.exit(1);
     }
@@ -1855,15 +1863,19 @@ async function handleWrite(flags, positional) {
       process.exit(http.code === 'DEST_EXISTS' ? 2 : 1);
     }
     const r = http.result;
-    if (r.sha256 !== sourceSha) {
+    // Same judgement as --base64: the multipart route reports the stored path
+    // as `destPath`.
+    const { storedPath, transcoded, mismatch } = judgeStoredWrite(relativePath, r.destPath, r.sha256, sourceSha);
+    if (mismatch) {
       console.error(`Checksum mismatch: source ${sourceSha} != dest ${r.sha256}`);
       process.exit(1);
     }
     if (flags.json) {
-      process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha }, null, 2) + '\n');
+      process.stdout.write(JSON.stringify({ ...r, sourceSha256: sourceSha, transcoded }, null, 2) + '\n');
       return;
     }
-    console.log(`${GREEN}Wrote${RESET} ${mount.name}:${r.destPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)`);
+    const note = transcoded ? ` ${DIM}[stored as ${storedPath}; the store converted it]${RESET}` : '';
+    console.log(`${GREEN}Wrote${RESET} ${mount.name}:${storedPath} (${formatBytes(r.sizeBytes)}, sha=${r.sha256.slice(0, 12)}…)${note}`);
     return;
   }
 

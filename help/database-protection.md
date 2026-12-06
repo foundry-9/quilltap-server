@@ -18,6 +18,7 @@ What this means for you:
 
 - Anyone who copies only the database files sees unreadable bytes. The standard `sqlite3` tool cannot open these files. Neither can the `sqlcipher` tool, because the files are not SQLCipher files.
 - The key file sits in the same data directory (see the next section). If you have not set a passphrase, the key file is protected only by a passphrase built into Quilltap, so someone who copies the whole data directory can open it. Set a passphrase if that matters to you.
+- When Quilltap encrypts a database that was not encrypted before (an upgrade from an older install), it keeps an unencrypted copy named `<database>.pre-sqlcipher.bak` beside it in case the conversion has to be undone. The next time Quilltap starts and the encrypted database opens with the key, that copy is deleted.
 - The physical backups Quilltap makes (described below) are byte-for-byte copies of the encrypted files, so they are equally unreadable without the key.
 - Encryption protects the files at rest. It does not hide anything from someone who can use Quilltap while it is running on your account. For that, set a passphrase and the idle lock.
 
@@ -93,6 +94,7 @@ To set it up:
 Things to know:
 
 - A warning appears about one minute before the lock. Move the mouse or press a key to stay unlocked.
+- The idle timer covers every Quilltap tab in the same browser. Working in one tab keeps the others from locking, so a tab left open in the background does not lock Quilltap while you use another.
 - If a model is streaming a reply when the lock falls, that reply is interrupted.
 - A locked Quilltap is still running, so it keeps its hold on the data directory (see "One instance at a time" below). A second copy of Quilltap pointed at the same folder is refused while the first one is locked.
 - Unlocking does not restart Quilltap. It reopens the databases and carries on; plugins, startup checks and scheduled work are not run a second time.
@@ -253,7 +255,7 @@ npx quilltap db optimize                     # all three
 npx quilltap db optimize main                # one: main, llm-logs or mount-points
 ```
 
-This does the same work as the daily tidy. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first.
+This does the same work as the daily tidy. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first. While it runs, it holds the instance lock, so Quilltap cannot start until it finishes.
 
 ## Restoring from a physical backup
 
@@ -283,6 +285,8 @@ First run `npx quilltap db --lock-status`. It shows who holds the lock, how old 
 - **SUSPECT**: the process number in the lock now belongs to some other program, probably after a crash. Quilltap claims the lock by itself once the heartbeat is five minutes old, so waiting is enough.
 
 `npx quilltap db --lock-override` removes the lock whatever its state. It warns first when the lock still looks held. Use it only when you are certain no copy of Quilltap is using the folder, because two copies writing at once is the collision the lock prevents.
+
+`--lock-clean` and `--lock-override` leave the lock alone, and say so, if another Quilltap process is claiming it at that moment or the lock changes while they work. Run `npx quilltap db --lock-status` and try again.
 
 **Quilltap says the lock file could not be read.**
 Something is at `data/quilltap.lock` that Quilltap cannot open, most often because of file permissions. The startup screen shows the error Quilltap got when it tried, instead of naming a holder. Make the file readable by your user account and start again. If you are sure no copy of Quilltap is running, you can delete the file.

@@ -389,6 +389,19 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
+   * {@link _findAll} without the fallback: every row, or a throw when the read
+   * fails. For an enumeration whose caller must not mistake "the table could
+   * not be read" for "the table is empty" (Search & Replace, which would
+   * otherwise report "0 changed" over records it never saw). Rows that fail
+   * validation are still dropped, as in `_findAll`.
+   *
+   * @throws whatever the underlying query threw
+   */
+  protected async _findAllOrThrow(): Promise<T[]> {
+    return this.findByFilterOrThrow({} as TypedQueryFilter<T>);
+  }
+
+  /**
    * {@link findOneByFilter} without the fallback: null only when no row
    * matches; a failed read (or a row that fails validation) throws.
    *
@@ -725,6 +738,16 @@ export abstract class UserOwnedBaseRepository<T extends UserOwnedEntity> extends
    */
   async findByUserId(userId: string): Promise<T[]> {
     return this.findByFilter({ userId } as TypedQueryFilter<T>);
+  }
+
+  /**
+   * {@link findByUserId} without the fallback: a failed read throws instead
+   * of answering `[]`.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findByUserIdOrThrow(userId: string): Promise<T[]> {
+    return this.findByFilterOrThrow({ userId } as TypedQueryFilter<T>);
   }
 
   /**

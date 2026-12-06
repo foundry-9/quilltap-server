@@ -405,3 +405,48 @@ describeOnPosix('a lock whose PID now belongs to something that is not Quilltap'
     expect(lockExists()).toBe(false);
   });
 });
+
+// P4: --lock-clean and --lock-override remove the lock under the claim mutex
+// the server takes, so a server claiming the lock at that moment cannot have
+// its fresh lock deleted from under it.
+describe('removing the lock respects the claim mutex', () => {
+  /** A claim mutex another process has just taken (fresh, so not abandoned). */
+  function holdClaimMutex() {
+    fs.writeFileSync(
+      `${lockPath}.claim`,
+      JSON.stringify({ pid: DEAD_PID, hostname: os.hostname(), token: 'x', createdAt: new Date().toISOString() }) + '\n',
+    );
+  }
+
+  it('--lock-clean leaves the lock while another process is mid-claim', () => {
+    writeLock();
+    holdClaimMutex();
+
+    const { output, status } = run('--lock-clean');
+
+    expect(status).toBe(1);
+    expect(output).toContain('Another process is claiming the lock right now');
+    expect(lockExists()).toBe(true);
+  });
+
+  it('--lock-override leaves the lock while another process is mid-claim', () => {
+    writeLock();
+    holdClaimMutex();
+
+    const { output, status } = run('--lock-override');
+
+    expect(status).toBe(1);
+    expect(output).toContain('Another process is claiming the lock right now');
+    expect(lockExists()).toBe(true);
+  });
+
+  it('lets the claim mutex go after removing a stale lock', () => {
+    writeLock();
+
+    const { status } = run('--lock-clean');
+
+    expect(status).toBe(0);
+    expect(lockExists()).toBe(false);
+    expect(fs.existsSync(`${lockPath}.claim`)).toBe(false);
+  });
+});

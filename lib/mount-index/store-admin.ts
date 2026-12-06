@@ -23,6 +23,7 @@ import { checkBasePathAvailability } from './base-path-availability';
 import { deriveMountCapabilities } from './capabilities';
 import {
   adoptDiskAsSource,
+  ConvertIncompleteError,
   convertMountPointToDatabase,
   DeconvertIncompleteError,
   validateDeconvertTarget,
@@ -30,7 +31,7 @@ import {
   type ConvertResult,
   type DeconvertResult,
 } from './conversion';
-import { deleteStoreCascade, type StoreCascadeDeleteCounts } from './delete-store-cascade';
+import { deleteStoreCascade, StoreBusyError, type StoreCascadeDeleteCounts } from './delete-store-cascade';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { scanMountPoint, type ScanResult } from './scanner';
 import { attachMountPoint, detachMountPoint, refreshMountPoint } from './watcher';
@@ -44,7 +45,7 @@ const logger = createServiceLogger('MountIndex:StoreAdmin');
  *  - `CONFLICT`    the store's present state forbids it (a name taken, a vault's
  *                  type, another operation in flight)
  *  - `UNAVAILABLE` the store's folder cannot be reached
- *  - `INCOMPLETE`  a conversion stopped part-way and changed nothing
+ *  - `INCOMPLETE`  a conversion stopped part-way; the store kept its kind
  */
 export type StoreAdminErrorCode = 'NOT_FOUND' | 'INVALID' | 'CONFLICT' | 'UNAVAILABLE' | 'INCOMPLETE';
 
@@ -331,16 +332,10 @@ export async function deleteStore(id: string): Promise<{ name: string; deleted: 
   const existing = await loadStore(id);
 
   if (isMidConversion(existing)) {
-    throw new StoreAdminError(
-      'A conversion is in progress for this mount point; delete it once that has finished',
-      'CONFLICT',
-    );
+    throw new StoreAdminError(new StoreBusyError(id, 'conversion').message, 'CONFLICT');
   }
   if (existing.scanStatus === 'scanning') {
-    throw new StoreAdminError(
-      'This mount point is being scanned; delete it once the scan has finished',
-      'CONFLICT',
-    );
+    throw new StoreAdminError(new StoreBusyError(id, 'scan').message, 'CONFLICT');
   }
   const owner = await repos.characters.findByStorePointerRaw(id);
   if (owner) {
@@ -359,7 +354,26 @@ export async function deleteStore(id: string): Promise<{ name: string; deleted: 
     });
   });
 
-  const deleted = deleteStoreCascade(id);
+  // The checks above read a snapshot, and the detach awaited: a conversion
+  // or a scan may have claimed the store since. The cascade checks again in
+  // the transaction that deletes, where no claim can slip in.
+  let deleted: StoreCascadeDeleteCounts;
+  try {
+    deleted = deleteStoreCascade(id, { refuseWhileBusy: true });
+  } catch (err) {
+    if (err instanceof StoreBusyError) {
+      logger.debug('Delete refused: the store was claimed while its watcher stopped', {
+        mountPointId: id,
+        busyWith: err.busyWith,
+      });
+      // The store stays, and so does its watcher, unless a conversion now
+      // holds it (a conversion settles the watcher itself).
+      const now = await repos.docMountPoints.findById(id);
+      if (now && !isMidConversion(now)) settleWatcher(now, 'delete refused');
+      throw new StoreAdminError(err.message, 'CONFLICT');
+    }
+    throw err;
+  }
   logger.info('Mount point deleted', { mountPointId: id, name: existing.name, ...deleted });
   return { name: existing.name, deleted };
 }
@@ -405,7 +419,7 @@ export async function scanStore(
   // the claim standing.
   let scanResult: ScanResult;
   try {
-    scanResult = await scanMountPoint(mountPoint);
+    scanResult = await scanMountPoint(mountPoint, { claimed: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     logger.warn('Scan threw after claiming the store; releasing the claim', { mountPointId: id, error: message });
@@ -537,10 +551,16 @@ export async function convertStoreToDatabase(
       previousBasePath: mountPoint.basePath,
     };
   } catch (err) {
-    await repos.docMountPoints.updateConversionStatus(id, 'error', err instanceof Error ? err.message : String(err));
+    const message = err instanceof Error ? err.message : String(err);
+    await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     // Best-effort: re-attach the watcher so a partially-converted store still
     // picks up on-disk changes until the operator retries.
     settleWatcher(mountPoint, 'convert failed');
+    if (err instanceof ConvertIncompleteError) {
+      // The store stays folder-backed: a file not in the database would have
+      // nowhere to be read from once it switched.
+      throw new StoreAdminError(message, 'INCOMPLETE');
+    }
     throw err;
   }
 }

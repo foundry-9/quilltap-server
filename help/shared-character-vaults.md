@@ -29,7 +29,7 @@ The switch only matters in a chat with more than one character, because a lone c
 
 ## What changes when it is off
 
-Each character reads only its own vault plus the stores linked to the chat's project (and its groups' stores and Quilltap General, as usual). The results of these reads are private: only the character that made the call, and you, see them. Other characters never receive the contents. A character that looks up a private note in its own vault does not broadcast it to the room.
+Each character reads only its own vault plus the stores linked to the chat's project (and its groups' stores and Quilltap General, as usual). The results of these reads are private: only the character that made the call, and you, see them. Other characters never receive the contents. This also holds in a chat where you have no seat of your own, such as an autonomous room: the result goes to the calling character alone. A character that looks up a private note in its own vault does not broadcast it to the room.
 
 ## Two tools are always private
 

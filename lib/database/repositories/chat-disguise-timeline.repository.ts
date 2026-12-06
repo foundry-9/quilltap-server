@@ -206,6 +206,25 @@ export class ChatDisguiseTimelineRepository {
     return rows.map((r) => r.disguiseId);
   }
 
+  /**
+   * The portrait ids in the snapshots of every row this character wore, or
+   * whose disguise came from this store (the archive prune keeps these: a
+   * chat's disguised bubbles still draw with them).
+   */
+  async findPortraitImageIdsFor(characterId: string, sourceMountPointId: string): Promise<string[]> {
+    const rows = await rawQuery<Array<{ snapshot: unknown }>>(
+      `SELECT "snapshot" FROM "${CHAT_DISGUISE_TIMELINE_TABLE}"
+        WHERE ("characterId" = ? OR "sourceMountPointId" = ?) AND "snapshot" IS NOT NULL`,
+      [characterId, sourceMountPointId],
+    );
+    const ids = new Set<string>();
+    for (const row of rows) {
+      const snapshot = parseJson(row.snapshot) as { portraitImageId?: unknown } | null;
+      if (typeof snapshot?.portraitImageId === 'string') ids.add(snapshot.portraitImageId);
+    }
+    return Array.from(ids);
+  }
+
   /** Every row (backup). */
   async findAll(opts: { onSkipped?: (skipped: number) => void } = {}): Promise<ChatDisguiseTimelineRow[]> {
     const raw = await rawQuery<RawRow[]>(

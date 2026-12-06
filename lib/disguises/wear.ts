@@ -169,6 +169,36 @@ async function record(room: WearRoom, row: DisguiseLedgerEntryInput): Promise<Ch
   return written
 }
 
+/**
+ * Record a change whose public Host row is already posted. When the ledger
+ * write fails the change did not happen, so the announcement is taken back
+ * before the refusal goes on up: no phantom "left and joined" stays in the
+ * room. A failed take-back is a `warn`; the refusal still stands.
+ */
+async function recordAnnounced(
+  room: WearRoom,
+  row: DisguiseLedgerEntryInput,
+  hostMessage: { id: string } | null,
+): Promise<ChatDisguiseTimelineRow> {
+  try {
+    return await record(room, { ...row, hostMessageId: hostMessage?.id ?? null })
+  } catch (error) {
+    if (hostMessage) {
+      logger.warn('[Disguises] The ledger write failed; taking back the Host announcement', {
+        context: CONTEXT, chatId: room.chat.id, participantId: room.seat.id, hostMessageId: hostMessage.id,
+      })
+      try {
+        await room.repos.chats.deleteMessagesByIds(room.chat.id, [hostMessage.id])
+      } catch (deleteError) {
+        logger.warn('[Disguises] Could not take back the Host announcement', {
+          context: CONTEXT, chatId: room.chat.id, hostMessageId: hostMessage.id, error: String(deleteError),
+        })
+      }
+    }
+    throw error
+  }
+}
+
 /** The changing seat, for a ledger row. */
 function seatOf(room: WearRoom, effectiveAt: string, source: DisguiseLedgerSource = 'operator'): DisguiseRowSeat {
   return {
@@ -261,7 +291,7 @@ async function wearNew(room: WearRoom, input: PutOnInput, current: Wearing | nul
   }
   const hostMessage = await postHostDisguiseAnnouncement({ chatId: room.chat.id, announcement: announce, voicings })
 
-  const row = await record(room, { ...draft, effectiveAt: new Date().toISOString(), hostMessageId: hostMessage?.id ?? null })
+  const row = await recordAnnounced(room, { ...draft, effectiveAt: new Date().toISOString() }, hostMessage)
 
   // A face at once: the disguise's portrait, or the mask placeholder.
   await setChatAvatar(room.repos, { chatId: room.chat.id, characterId: room.wearer.id, imageId: snapshot.portraitImageId, source: 'disguise' })
@@ -328,7 +358,7 @@ export function takeOffDisguise(input: TakeOffInput): Promise<WearResult> {
       })
     }
     const hostMessage = await postHostDisguiseAnnouncement({ chatId: room.chat.id, announcement: announce, voicings })
-    const row = await record(room, { ...draft, effectiveAt: new Date().toISOString(), hostMessageId: hostMessage?.id ?? null })
+    const row = await recordAnnounced(room, { ...draft, effectiveAt: new Date().toISOString() }, hostMessage)
 
     // The face that was in force before the wearing.
     await setChatAvatar(room.repos, {

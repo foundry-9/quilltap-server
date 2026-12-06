@@ -261,6 +261,13 @@ export interface StoryBackgroundGenerationPayload {
    * `{ kind: 'background' }`. Never changes the chat's state.
    */
   forceUncensored?: boolean;
+  /**
+   * With `forceUncensored`: image profiles the refused backdrop's trail names
+   * (the painter that refused, any understudy tried after it), excluded from
+   * the run-time understudy lookup beside `imageProfileId`, so the retry never
+   * goes back to the painter that just refused.
+   */
+  excludeImageProfileIds?: string[];
 }
 
 /**

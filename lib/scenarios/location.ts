@@ -50,7 +50,7 @@ import {
   type ListScenariosResult,
   type ParsedScenario,
 } from '@/lib/mount-index/scenarios-common';
-import { parseScenarioFile } from '@/lib/characters/vault/parsers';
+import { parseScenarioFile, parseScenarioFilesByPath } from '@/lib/characters/vault/parsers';
 import type {
   DocMountDocumentWithLink as DocMountDocument,
 } from '@/lib/database/repositories/doc-mount-documents.repository';
@@ -326,14 +326,38 @@ function characterLocation(
   const parse = (doc: DocMountDocument, defaultId: string | null = defaultScenarioId) =>
     parseScenarioForScope('character', doc, { characterId, defaultScenarioId: defaultId });
 
+  // Two vault files may claim one frontmatter id. The hydrated character
+  // separates them (`parseScenarioFilesByPath`: in path order the first keeps
+  // the id, each later one takes its path-derived id), so the location reads
+  // the whole folder and applies the same separation; parsing a file alone
+  // would show two scenarios with one id and disagree with the character.
+  const folderDocs = () =>
+    repos.docMountDocuments.findManyByMountPointsInFolder([mountPointId], SCENARIOS_FOLDER, '.md');
+  const separatedIds = (docs: readonly DocMountDocument[]): Map<string, string> =>
+    new Map(parseScenarioFilesByPath(docs, characterId).map((entry) => [entry.relativePath, entry.item.id]));
+  const parseSeparated = (doc: DocMountDocument, ids: Map<string, string>): ParsedScenario | null => {
+    const scenario = parse(doc);
+    const id = ids.get(doc.relativePath);
+    if (!scenario || id === undefined || id === scenario.id) return scenario;
+    logger.debug('[ScenarioLocation] Character scenario shares an id with an earlier file; using its own', {
+      characterId,
+      path: doc.relativePath,
+      claimedId: scenario.id,
+      id,
+    });
+    const isDefault = !!defaultScenarioId && id === defaultScenarioId;
+    return { ...scenario, id, isDefault, rawIsDefault: isDefault };
+  };
+
   return {
     scope: 'character',
     id: characterId,
     mountPointId,
     ownerName: character.name,
     async list(opts = {}) {
-      const docs = await repos.docMountDocuments.findManyByMountPointsInFolder([mountPointId], SCENARIOS_FOLDER, '.md');
-      return buildScenarioList(docs, (doc) => parse(doc), opts, {
+      const docs = await folderDocs();
+      const ids = separatedIds(docs);
+      return buildScenarioList(docs, (doc) => parseSeparated(doc, ids), opts, {
         scope: 'character',
         id: characterId,
         mountPointId,
@@ -341,7 +365,8 @@ function characterLocation(
     },
     async read(path) {
       const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, requirePath(path));
-      return doc ? parse(doc) : null;
+      if (!doc) return null;
+      return parseSeparated(doc, separatedIds(await folderDocs()));
     },
     parse,
   };

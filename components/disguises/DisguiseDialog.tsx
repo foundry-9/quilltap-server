@@ -294,7 +294,7 @@ export function DisguiseDialog({
         </div>
         {earlier.length > 0 && (
           <div className="qt-disguise-dialog-history" role="group" aria-label="Earlier disguises in this chat">
-            <span className="font-medium">Earlier in this chat:</span>
+            <span className="qt-label">Earlier in this chat:</span>
             {earlier.map((w) => (
               <span key={`${w.disguiseId}:${w.from}`}>
                 {w.snapshot.name} — {formatDate(w.from)} to {w.to ? formatDate(w.to) : 'now'}

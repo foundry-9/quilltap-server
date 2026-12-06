@@ -175,6 +175,8 @@ Implemented in `lib/startup/db-encryption-converter.ts`.
 7. **Verify**: Reopen with key and run `SELECT count(*) FROM sqlite_master`
 8. **Replace**: Remove original WAL/SHM files, rename working copy over original
 
+The `.pre-sqlcipher.bak` copy outlives the start that made it. At each later start, Phase -0.5b first calls `sweepPreEncryptionBackup` for each of the three databases, which deletes the copy only when the database file is encrypted and opens with the key (a database converted by the running process keeps its copy until the next start).
+
 ### Error Recovery
 
 On failure at any step:

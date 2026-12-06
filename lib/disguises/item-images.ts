@@ -108,6 +108,9 @@ export const commitMovedDisguiseImages: (
   disguiseId: string,
   pending: PendingImageMove,
 ) => Promise<void> = disguiseImages.commitMoved;
+/** Drop a move's carried portrait links when the move does not finish. */
+export const discardMovedDisguiseImages: (disguiseId: string, pending: PendingImageMove) => Promise<void> =
+  disguiseImages.discardMoved;
 /** Find `disguiseId` on the named shelf, or null. A read: nothing is provisioned. */
 export const resolveDisguiseHome = disguiseImages.resolveHome;
 /** Generate, store and make current a portrait of `home.record`. */

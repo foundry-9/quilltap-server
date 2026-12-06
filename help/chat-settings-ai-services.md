@@ -90,7 +90,7 @@ The **Context Compression** card is in the **Context & Memory** group.
 - **Enable Context Compression**: on by default.
 - **Sliding Window Size**: how many recent messages stay in full. Range 3 to 10, default 5. A smaller window saves more; a larger one keeps more detail.
 - **History Compression Target**: roughly how many tokens the summary of older messages should use. Range 300 to 2000, default 800.
-- **Project Context Re-injection**: how often, in messages, the project's instructions are added to the prompt again. Range from the window size up to 20, default 5.
+- **Project Context Re-injection**: how often, in messages, the project's instructions are added to the prompt again. Only conversation messages count toward it, not system messages from Prospero, the Host or the other staff, and the count starts again after each refresh, so the briefing at the start of a chat is not repeated on its first turns. Range from the window size up to 20, default 5.
 
 What compression changes and does not change:
 

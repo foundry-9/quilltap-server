@@ -101,6 +101,8 @@ export const cleanupInventoryItemImages = inventoryItemImages.cleanup;
 export const carryInventoryItemImages = inventoryItemImages.carry;
 /** Finish a move's pictures once the object has landed. */
 export const commitMovedInventoryImages = inventoryItemImages.commitMoved;
+/** Drop a move's carried picture links when the move does not finish. */
+export const discardMovedInventoryImages = inventoryItemImages.discardMoved;
 /** Find `itemId` in the named tier, resolved, or null. A read: nothing is provisioned. */
 export const resolveInventoryItemHome = inventoryItemImages.resolveHome;
 /** Generate, store and make current a picture of `home.item`. */

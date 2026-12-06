@@ -1,8 +1,8 @@
 # Dead Code Analysis Report
 
-**Last Updated**: 2026-12-01
+**Last Updated**: 2026-12-05
 **Tool Used**: knip
-**Codebase**: Quilltap v4.15-dev
+**Codebase**: Quilltap v4.16-dev
 
 ---
 
@@ -20,6 +20,14 @@ Dead code analysis is performed periodically using knip. A knip configuration fi
 | Duplicate Exports | 96 (2026-12-01). 88 (2026-11-10). 78 (2026-11-02, unchanged). 78 (2026-10-26). 68 (2026-10-13; named + default pattern and schema aliases, low priority) |
 
 ---
+
+## 2026-12-05 — v4.16 release sweep (knip)
+
+Scope: changes since `rel/4.15.0`, working tree included. knip with the json reporter (default config, tests not entries): 0 unused files, 0 unused or unlisted dependencies. Exports and types added or changed since `rel/4.15.0` (114 flagged) were grep-checked for uses outside their own file, in non-test code and tests.
+
+Removed: `withDisguiseErrors` (`lib/disguises/routes/responses.ts`; the other families' `with*Errors` have callers, this one never did), and the type aliases `AtlasTransferAction` (`lib/atlas/transfers.ts`) and `DisguiseTransferAction` (`lib/disguises/transfers.ts`), referenced nowhere.
+
+Kept: `lib/disguises/item-image-generation.ts` re-exports three names its one importer does not use; it mirrors the Wardrobe and Inventory per-family layout. The rest of the new flags are exports used only inside their own module, `z.infer` and contract types, family barrels, and `export default` components knip misreads; all reviewed, none removed. No `TODO`, `FIXME` or stub in non-test code since `rel/4.15.0`.
 
 ## 2026-12-01 — v4.15 release sweep (knip)
 

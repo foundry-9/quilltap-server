@@ -530,7 +530,7 @@ function MessageRowInner({
                 <div className="mt-2">
                   <button
                     type="button"
-                    onClick={() => conciergeRetry.onRetryBackground()}
+                    onClick={() => conciergeRetry.onRetryBackground(message.id)}
                     className="qt-button qt-button-secondary qt-button-sm"
                   >
                     Try uncensored

@@ -520,3 +520,44 @@ describe('the ledger row helpers', () => {
     expect(knownToOf({ everyone: false, seats: new Set(['a', 'b']) })).toEqual(['a', 'b'])
   })
 })
+
+describe('a ledger write that fails (4.16 bug hunt SA3, SA4)', () => {
+  let deleteMessagesByIds: jest.Mock
+
+  beforeEach(() => {
+    recordRow.mockResolvedValue(null)
+    deleteMessagesByIds = jest.fn(async () => 1)
+    ;(getRepositories() as unknown as { chats: Record<string, unknown> }).chats.deleteMessagesByIds = deleteMessagesByIds
+  })
+
+  it('takes back the Host announcement of a put-on that was never recorded', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+
+    await expect(
+      putOnDisguise({ ...base, participantId: 'p-ai', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } }),
+    ).rejects.toMatchObject({ code: 'RECORD_FAILED' })
+    expect(deleteMessagesByIds).toHaveBeenCalledWith(CHAT, ['host-1'])
+  })
+
+  it('takes back the Host announcement of a take-off that was never recorded', async () => {
+    wearing('p-ai')
+
+    await expect(takeOffDisguise({ ...base, participantId: 'p-ai' })).rejects.toMatchObject({ code: 'RECORD_FAILED' })
+    expect(deleteMessagesByIds).toHaveBeenCalledWith(CHAT, ['host-1'])
+  })
+
+  it('lets an arriving seat arrive as itself when its row was not written', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    const repos = getRepositories()
+    const participant = chat.participants.find((p) => p.id === 'p-ai')!
+    const result = await applyDisguiseSelections(repos, chat, [{
+      characterId: participant.characterId,
+      participant: participant as never,
+      selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' }, inOnIt: 'everyone' } as never,
+    }], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
+
+    expect(recordRow).toHaveBeenCalledTimes(1)
+    expect(result.recorded.has('p-ai')).toBe(false)
+    expect(result.ledger.currentWearing('p-ai')).toBeNull()
+  })
+})

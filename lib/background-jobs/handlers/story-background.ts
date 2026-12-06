@@ -262,7 +262,10 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       userId: job.userId,
       chat,
       chatSettings: chatSettings ?? null,
-      excludeProfileIds: [imageProfile.id],
+      // The chat's own painter, and every painter the refused backdrop's
+      // trail names — in an Unmoderated chat that is the desk the scene went
+      // straight to, which must not be handed it again.
+      excludeProfileIds: [imageProfile.id, ...(payload.excludeImageProfileIds ?? [])],
     });
     if (!gate.ok) {
       logger.info('[StoryBackground] Uncensored retry abandoned at run time', {
@@ -270,10 +273,18 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
         jobId: job.id,
         chatId: payload.chatId,
         reason: gate.reason,
+        excludedImageProfileIds: payload.excludeImageProfileIds ?? [],
       });
       return;
     }
     forcedUnderstudy = gate.understudy;
+    logger.debug('[StoryBackground] Uncensored retry understudy resolved', {
+      context: 'background-jobs.story-background',
+      jobId: job.id,
+      chatId: payload.chatId,
+      understudyProfileId: gate.understudy.profile.id,
+      excludedImageProfileIds: payload.excludeImageProfileIds ?? [],
+    });
   }
   const paintsOnUncensoredProfile = isUncensoredImageProfile(imageProfile, conciergePolicy);
   // Unmoderated and on duty with a desk configured → reroute up front.
@@ -615,6 +626,16 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     const atlasView = await loadImageAtlasView(repos, { chat, path: 'story-background' });
     if (atlasView.entries.length > 0) {
       const people = await repos.characters.findByUserId(job.userId);
+      // Every seat's outward names are people's, not things — a disguise
+      // that shares a term with an Atlas entry is someone in the room. The
+      // depicted cast above holds only the present characters, so the whole
+      // room is built here from the workspace in hand, on the same ledger
+      // (no further reads).
+      const atlasCast = await loadOutwardCast(chat, ROOM_VIEWER, {
+        characters: people,
+        charactersOnly: true,
+        ledger: roomCast.ledger,
+      });
       knownThings = resolveAtlasImageReferences({
         view: atlasView,
         texts: [
@@ -624,6 +645,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
           chat.scenarioText ?? null,
         ],
         people: people.map(c => ({ name: c.name, aliases: c.aliases ?? [] })),
+        cast: atlasCast,
         path: 'story-background',
       });
     }

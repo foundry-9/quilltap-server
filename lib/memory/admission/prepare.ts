@@ -6,7 +6,9 @@
  *    text, was almost certainly mis-attributed by the model: the claim
  *    collapses to the holder. Hand-written rows keep their stated subject.
  *    The source chat's other characters are read too, so a name that is
- *    theirs ("Marie Red Cloud") is not taken for the subject's ("Marie").
+ *    theirs ("Marie Red Cloud") is not taken for the subject's ("Marie"),
+ *    and a disguise the subject wore that the holder was in on counts as
+ *    the subject's name (extraction calls them "P (W in disguise)").
  *  - **Episodic fallback anchors.** When the extractor left out `entities` or
  *    `occurredAt`, the deterministic date and proper-noun regexes recover them
  *    from the text (a date phrase resolves against the source message's time on
@@ -23,42 +25,61 @@ import { logger } from '@/lib/logger'
 import { resolveAboutCharacterId } from '../about-character-resolution'
 import { resolveWhenPhrase } from '../time/clock'
 import { extractNovelDetails } from './novel-details'
+import { disguiseNamesKnownTo } from '@/lib/disguises/memory-names'
 import type { AdmissionRow } from './types'
 
 /** Cap on regex-derived fallback entities so noise can't flood the column. */
 const FALLBACK_ANCHOR_MAX_ENTITIES = 6
 
-/**
- * The source chat's characters other than the holder and the proposed
- * subject: the further people the text may name. Empty when there is no chat
- * or it cannot be read; a character that cannot be read is left out.
- */
-async function otherCharactersOfChat(
-  row: AdmissionRow,
-  exclude: ReadonlySet<string>,
-): Promise<Array<{ name: string; aliases: string[] }>> {
-  if (!row.chatId) return []
+type SourceChat = { id: string; participants: Array<{ id: string; characterId?: string | null }> }
+
+/** The source chat, or null when there is none or it cannot be read. */
+async function sourceChatOf(row: AdmissionRow): Promise<SourceChat | null> {
+  if (!row.chatId) return null
   try {
-    const repos = getRepositories()
-    const chat = await repos.chats.findById(row.chatId)
-    const ids = Array.from(
-      new Set(
-        (chat?.participants ?? [])
-          .map(p => p.characterId)
-          .filter((id): id is string => !!id && !exclude.has(id)),
-      ),
-    )
-    const characters = await Promise.all(ids.map(id => repos.characters.findById(id).catch(() => null)))
-    return characters
-      .filter((c): c is NonNullable<typeof c> => !!c)
-      .map(c => ({ name: c.name, aliases: c.aliases ?? [] }))
+    const chat = await getRepositories().chats.findById(row.chatId)
+    return chat ? { id: chat.id, participants: chat.participants ?? [] } : null
   } catch (error) {
     logger.debug('[Admission] Could not read the source chat for the name-presence check', {
       chatId: row.chatId,
       error: error instanceof Error ? error.message : String(error),
     })
-    return []
+    return null
   }
+}
+
+/**
+ * The source chat's characters other than the holder and the proposed
+ * subject: the further people the text may name. Empty when there is no chat;
+ * a character that cannot be read is left out.
+ */
+async function otherCharactersOfChat(
+  chat: SourceChat | null,
+  exclude: ReadonlySet<string>,
+): Promise<Array<{ name: string; aliases: string[] }>> {
+  if (!chat) return []
+  const repos = getRepositories()
+  const ids = Array.from(
+    new Set(
+      chat.participants
+        .map(p => p.characterId)
+        .filter((id): id is string => !!id && !exclude.has(id)),
+    ),
+  )
+  const characters = await Promise.all(ids.map(id => repos.characters.findById(id).catch(() => null)))
+  return characters
+    .filter((c): c is NonNullable<typeof c> => !!c)
+    .map(c => ({ name: c.name, aliases: c.aliases ?? [] }))
+}
+
+/**
+ * The names the subject went by in disguise that the holder was in on: the
+ * extractor calls a disguised subject by the disguise's name ("P (W in
+ * disguise)"), so those names name the subject too.
+ */
+async function subjectDisguiseNames(chat: SourceChat | null, subjectId: string, holderId: string): Promise<string[]> {
+  if (!chat) return []
+  return disguiseNamesKnownTo(chat, subjectId, holderId)
 }
 
 /** Collapse a mis-attributed AUTO subject to the holder. Never throws. */
@@ -70,17 +91,30 @@ export async function applyNamePresenceCheck(row: AdmissionRow, notes: string[] 
   if (row.source && row.source !== 'AUTO') return row
   try {
     const repos = getRepositories()
-    const [aboutChar, holderChar, others] = await Promise.all([
+    const chat = await sourceChatOf(row)
+    const [aboutChar, holderChar, others, disguiseNames] = await Promise.all([
       repos.characters.findById(proposed),
       repos.characters.findById(row.characterId),
-      otherCharactersOfChat(row, new Set([proposed, row.characterId])),
+      otherCharactersOfChat(chat, new Set([proposed, row.characterId])),
+      subjectDisguiseNames(chat, proposed, row.characterId),
     ])
+    if (disguiseNames.length > 0) {
+      logger.debug('[Admission] Counting the subject\'s disguise names the holder knew', {
+        holderCharacterId: row.characterId,
+        proposedAboutCharacterId: proposed,
+        names: disguiseNames.length,
+      })
+    }
     const resolution = resolveAboutCharacterId({
       holderCharacterId: row.characterId,
       holderCharacter: holderChar ? { name: holderChar.name, aliases: holderChar.aliases } : null,
       proposedAboutCharacterId: proposed,
       proposedAboutCharacter: aboutChar
-        ? { name: aboutChar.name, aliases: aboutChar.aliases, controlledBy: aboutChar.controlledBy }
+        ? {
+            name: aboutChar.name,
+            aliases: [...(aboutChar.aliases ?? []), ...disguiseNames],
+            controlledBy: aboutChar.controlledBy,
+          }
         : null,
       others,
       text: `${row.summary || ''}\n${row.content || ''}`,

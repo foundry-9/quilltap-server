@@ -4,13 +4,15 @@
 
 import {
   allowedHostsFromEnv,
+  allowedOriginsFromEnv,
   checkRequestOrigin,
   hostnameOf,
   isAllowedHost,
 } from '@/lib/api/request-origin';
 
-const api = { requireSameOrigin: true, allowedHosts: [] as string[] };
-const page = { requireSameOrigin: false, allowedHosts: [] as string[] };
+const none = { origins: [] as string[], hostPatterns: [] as string[] };
+const api = { requireSameOrigin: true, allowedHosts: [] as string[], allowedOrigins: none };
+const page = { requireSameOrigin: false, allowedHosts: [] as string[], allowedOrigins: none };
 
 describe('hostnameOf', () => {
   it('strips ports and keeps IPv6 brackets', () => {
@@ -115,8 +117,60 @@ describe('checkRequestOrigin', () => {
     expect(
       checkRequestOrigin(
         { host: '127.0.0.1:3000', origin: 'https://quill.example.com', secFetchSite: 'same-origin' },
-        { requireSameOrigin: true, allowedHosts: ['quill.example.com'] },
+        {
+          requireSameOrigin: true,
+          allowedHosts: ['quill.example.com'],
+          allowedOrigins: { origins: ['https://quill.example.com'], hostPatterns: [] },
+        },
       ).ok,
     ).toBe(true);
+  });
+
+  describe('origins named by BASE_URL match whole', () => {
+    const fromBaseUrl = (baseUrl: string) => ({
+      requireSameOrigin: true,
+      allowedHosts: allowedHostsFromEnv({ BASE_URL: baseUrl }),
+      allowedOrigins: allowedOriginsFromEnv({ BASE_URL: baseUrl }),
+    });
+
+    it('refuses another port on the BASE_URL host', () => {
+      const verdict = checkRequestOrigin(
+        { host: 'localhost:3000', origin: 'http://localhost:4000', secFetchSite: null },
+        fromBaseUrl('http://localhost:3000'),
+      );
+      expect(verdict.ok).toBe(false);
+    });
+
+    it('refuses another scheme on the BASE_URL host', () => {
+      const verdict = checkRequestOrigin(
+        { host: '127.0.0.1:3000', origin: 'http://quill.example.com', secFetchSite: null },
+        fromBaseUrl('https://quill.example.com'),
+      );
+      expect(verdict.ok).toBe(false);
+    });
+
+    it('accepts the BASE_URL origin itself, default port included', () => {
+      expect(
+        checkRequestOrigin(
+          { host: '127.0.0.1:3000', origin: 'https://quill.example.com', secFetchSite: null },
+          fromBaseUrl('https://Quill.Example.com:443/app'),
+        ).ok,
+      ).toBe(true);
+    });
+
+    it('matches QUILLTAP_ALLOWED_HOSTS entries by host name, wildcards included', () => {
+      const env = { QUILLTAP_ALLOWED_HOSTS: '*.lan,nas.local' };
+      const options = {
+        requireSameOrigin: true,
+        allowedHosts: allowedHostsFromEnv(env),
+        allowedOrigins: allowedOriginsFromEnv(env),
+      };
+      expect(
+        checkRequestOrigin({ host: '127.0.0.1:3000', origin: 'https://box.lan:8443', secFetchSite: null }, options).ok,
+      ).toBe(true);
+      expect(
+        checkRequestOrigin({ host: '127.0.0.1:3000', origin: 'http://nas.local:9000', secFetchSite: null }, options).ok,
+      ).toBe(true);
+    });
   });
 });

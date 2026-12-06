@@ -17,6 +17,7 @@
 
 import {
   SHUTDOWN_DRAIN_TIMEOUT_MS,
+  SIGNAL_REPEAT_WINDOW_MS,
   handleUncaughtException,
   handleUnhandledRejection,
   installProcessLifecycleHandlers,
@@ -168,9 +169,13 @@ describe('the graceful way out (a stop signal)', () => {
     registerShutdownDrain('http server', () => http.promise);
     const teardown = registerRecordingTeardown();
 
+    let now = 1_000_000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
     const first = shutDownGracefully('SIGTERM');
     await flush();
+    now += SIGNAL_REPEAT_WINDOW_MS;
     await shutDownGracefully('SIGTERM');
+    clock.mockRestore();
 
     expect(events).toEqual(['teardown:forced: SIGTERM', 'exit:1']);
     expect(log.warn).toHaveBeenCalledWith('Forced exit on second signal', { signal: 'SIGTERM' });
@@ -180,6 +185,43 @@ describe('the graceful way out (a stop signal)', () => {
     http.resolve();
     await first;
     expect(teardown).toHaveBeenCalledTimes(1);
+  });
+
+  // P2: a Ctrl-C reaches the server from the terminal and again from a
+  // launcher that forwards it; the copy must not force the exit.
+  it('ignores a repeat of the same signal that arrives at once, and keeps draining', async () => {
+    const http = deferred();
+    registerShutdownDrain('http server', () => http.promise);
+    registerRecordingTeardown();
+
+    let now = 1_000_000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const first = shutDownGracefully('SIGINT');
+    await flush();
+    now += SIGNAL_REPEAT_WINDOW_MS - 1;
+    await shutDownGracefully('SIGINT');
+    clock.mockRestore();
+
+    expect(events).toEqual([]);
+    expect(log.warn).not.toHaveBeenCalledWith('Forced exit on second signal', expect.anything());
+
+    http.resolve();
+    await first;
+    expect(events).toEqual(['teardown:SIGINT', 'exit:0']);
+  });
+
+  it('still forces the exit on a different signal, however soon', async () => {
+    const http = deferred();
+    registerShutdownDrain('http server', () => http.promise);
+    registerRecordingTeardown();
+
+    const first = shutDownGracefully('SIGINT');
+    await flush();
+    await shutDownGracefully('SIGTERM');
+
+    expect(events).toEqual(['teardown:forced: SIGTERM', 'exit:1']);
+    http.resolve();
+    await first;
   });
 
   it('still exits when no drain and no teardown were registered', async () => {

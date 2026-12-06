@@ -54,7 +54,7 @@ jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   invalidateMountPoint: jest.fn(),
 }));
 
-import { deleteStoreCascade } from '../delete-store-cascade';
+import { deleteStoreCascade, StoreBusyError } from '../delete-store-cascade';
 import { reapOrphanedStoreChildren } from '../orphan-store-reaper';
 import { removeMountLinksTx } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -168,6 +168,29 @@ describe('deleteStoreCascade', () => {
     expect(count('doc_mount_chunks', "WHERE mountPointId = 'mpA'")).toBe(1);
     expect(count('group_doc_mount_links', "WHERE mountPointId = 'mpA'")).toBe(1);
     expect(count('doc_mount_files')).toBe(2);
+  });
+
+  // D4 (4.16 bug hunt): deleteStore's own checks read a snapshot and then
+  // await the watcher's detach; a conversion or scan claimed in that gap went
+  // on writing for a store the cascade had deleted.
+  it.each([
+    ['converting', 'idle', 'conversion'],
+    ['deconverting', 'idle', 'conversion'],
+    ['idle', 'scanning', 'scan'],
+  ])('refuses, deleting nothing, when asked to and the store is %s/%s', (conversionStatus, scanStatus, busyWith) => {
+    db.exec(`ALTER TABLE doc_mount_points ADD COLUMN conversionStatus TEXT; ALTER TABLE doc_mount_points ADD COLUMN scanStatus TEXT;`);
+    seedTwoStores(db);
+    db.prepare(`UPDATE doc_mount_points SET conversionStatus = ?, scanStatus = ? WHERE id = 'mpA'`).run(conversionStatus, scanStatus);
+
+    let thrown: unknown;
+    try { deleteStoreCascade('mpA', { refuseWhileBusy: true }); } catch (err) { thrown = err; }
+
+    expect(thrown).toBeInstanceOf(StoreBusyError);
+    expect((thrown as StoreBusyError).busyWith).toBe(busyWith);
+    expect(count('doc_mount_points', "WHERE id = 'mpA'")).toBe(1);
+    expect(count('doc_mount_file_links', "WHERE mountPointId = 'mpA'")).toBe(2);
+    // Without the option (the import reconciler's form) the cascade has no guard.
+    expect(deleteStoreCascade('mpA').mountPoint).toBe(1);
   });
 
   it('skips child tables that do not exist on the instance', () => {

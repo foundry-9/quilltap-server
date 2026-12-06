@@ -28,6 +28,24 @@ export class ItemRefusal<C extends string = string> extends Error {
   }
 }
 
+/**
+ * A move that lost a race: another move took the item (or one of the items
+ * travelling with it) out of the source first. The transfer kernel
+ * (`createItemTransfer`) has taken back what this move had landed; the item
+ * is wherever the other move put it. A 409, for every family.
+ */
+export class ItemMovedElsewhereError extends ItemRefusal<'MOVED_ELSEWHERE'> {
+  constructor(readonly itemIds: readonly string[], noun = 'item') {
+    super(
+      'MOVED_ELSEWHERE',
+      `That ${noun} was moved somewhere else while this move was under way; nothing was moved. Look for it where the other move put it.`,
+      409,
+      { itemIds: [...itemIds] },
+    );
+    this.name = 'ItemMovedElsewhereError';
+  }
+}
+
 /** The codes every named family can refuse with. */
 export type NamedItemRefusalCode = 'NAME_TAKEN' | 'INVALID_SHAPE';
 

@@ -22,7 +22,7 @@ import type { Character, ChatMetadata, ConnectionProfile, MessageEvent } from '@
 import type { Pronouns } from '@/lib/schemas/character.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { loadChatMessageEvents, type TurnTranscript, type TurnCharacterSlice } from '@/lib/services/chat-message/turn-transcript'
+import { loadChatMessageEvents, transcriptVisibleTo, type TurnTranscript, type TurnCharacterSlice } from '@/lib/services/chat-message/turn-transcript'
 import { resolveMemorySettings, type MemorySettings } from '../settings'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import type { MemoryClock } from '../time/clock'
@@ -87,7 +87,8 @@ export interface ExtractionContext {
    * (and the user's line) labelled with the name and pronouns that holder's
    * seat knew them by when the turn was spoken (`transcript.turnTimestamp`) —
    * a disguise's to a stranger, "P (W in disguise)" to someone in on it. The
-   * holder's own slices keep their own name.
+   * holder's own slices keep their own name. A whisper the holder's seat
+   * neither sent nor received is left out (`transcriptVisibleTo`).
    */
   transcriptFor(holderId: string, transcript: TurnTranscript): Promise<TurnTranscript>
   /** The user-controlled character, when one is seated. */
@@ -380,7 +381,20 @@ export async function buildExtractionContext(
   const castFor = async (holderId: string, at?: string | null): Promise<ReadonlyMap<string, CastMember>> =>
     (await viewFor(holderId, at)).cast
 
-  const transcriptFor = async (holderId: string, transcript: TurnTranscript): Promise<TurnTranscript> => {
+  const transcriptFor = async (holderId: string, whole: TurnTranscript): Promise<TurnTranscript> => {
+    // A whisper the holder neither sent nor received is not theirs to remember.
+    const holderSeat = cast.get(holderId)?.participantId ?? null
+    const transcript = transcriptVisibleTo(whole, holderSeat)
+    if (transcript !== whole) {
+      logger.debug('[Extraction] Left whispers out of a holder\'s transcript', {
+        chatId: chat.id,
+        holderId,
+        holderSeat,
+        slicesBefore: whole.characterSlices.length + (whole.priorSlices?.length ?? 0),
+        slicesAfter: transcript.characterSlices.length + (transcript.priorSlices?.length ?? 0),
+        openerKept: transcript.userMessage !== null || whole.userMessage === null,
+      })
+    }
     const { labels } = await viewFor(holderId, transcript.turnTimestamp)
     if (labels.size === 0) return transcript
     const relabel = (slice: TurnCharacterSlice): TurnCharacterSlice => {

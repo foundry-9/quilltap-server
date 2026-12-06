@@ -597,12 +597,28 @@ export async function updateMountPointTotals(mountPointId: string): Promise<void
  * Scan a single mount point: walk the filesystem, detect changes,
  * convert files to plain text, chunk, and persist to the database.
  *
+ * A caller that has claimed the store (`docMountPoints.beginScan`) passes
+ * `claimed: true`, and the scan leaves the claim's `scanning` mark as it is
+ * rather than writing it again; every path still settles it (`idle` when the
+ * totals are written, `error` when the scan cannot run).
+ *
  * @param mountPoint - The mount point configuration to scan
+ * @param opts.claimed - The caller already holds the store's scan claim
  * @returns ScanResult with counts and any errors encountered
  */
-export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanResult> {
+export async function scanMountPoint(
+  mountPoint: DocMountPoint,
+  opts: { claimed?: boolean } = {},
+): Promise<ScanResult> {
   const repos = getRepositories();
   const result = emptyScanResult(mountPoint.id);
+  const markScanning = async () => {
+    if (opts.claimed) {
+      logger.debug('Scan runs under the caller\'s claim', { mountPointId: mountPoint.id });
+      return;
+    }
+    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'scanning');
+  };
 
   // Database-backed stores have no filesystem to walk. Delegate to
   // rescanDatabaseMountPoint, which re-emits write events so the embedding
@@ -612,7 +628,7 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
       mountPointId: mountPoint.id,
       name: mountPoint.name,
     });
-    await repos.docMountPoints.updateScanStatus(mountPoint.id, 'scanning');
+    await markScanning();
     try {
       const { rescanDatabaseMountPoint } = await import('./database-store');
       const count = await rescanDatabaseMountPoint(mountPoint);
@@ -654,8 +670,8 @@ export async function scanMountPoint(mountPoint: DocMountPoint): Promise<ScanRes
     name: mountPoint.name,
   });
 
-  // 1. Update scan status to 'scanning'
-  await repos.docMountPoints.updateScanStatus(mountPoint.id, 'scanning');
+  // 1. Update scan status to 'scanning' (unless the caller's claim already did)
+  await markScanning();
 
   try {
     // 2. Walk filesystem to get all matching files

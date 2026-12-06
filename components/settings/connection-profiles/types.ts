@@ -102,7 +102,7 @@ export interface ConnectionProfile extends ProfileUsageCounters {
   /**
    * Multi-character turn anchor: true prefills an assistant `[Name]` message,
    * false appends a prose instruction instead. Null/absent means never chosen
-   * — resolve through `defaultMultiCharacterPrefill(provider)`.
+   * — resolve through `profileUsesNamePrefill` (off by default).
    */
   multiCharacterPrefill?: boolean | null
   supportsImageUpload?: boolean
@@ -206,7 +206,7 @@ export const initialFormState: ProfileFormData = {
   isDangerousCompatible: false,
   allowToolUse: true,
   pseudoToolMode: 'auto',
-  multiCharacterPrefill: true,
+  multiCharacterPrefill: false,
   supportsImageUpload: false,
   maxImagesPerRequest: String(DEFAULT_MAX_IMAGES_PER_REQUEST),
   toolResultVerbatimTurns: String(DEFAULT_TOOL_RESULT_VERBATIM_TURNS),

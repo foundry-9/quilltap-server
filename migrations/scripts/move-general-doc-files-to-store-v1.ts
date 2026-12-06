@@ -30,7 +30,8 @@
  *     an image's path may change extension.
  *   - **Never overwrites.** When the store already holds the same bytes at
  *     that path (or at a numbered sibling this migration made on an earlier
- *     pass), the file counts as already there. When it holds something else,
+ *     pass; for an image, at its `.webp` name and as the store transcoded
+ *     it), the file counts as already there. When it holds something else,
  *     the copy takes the first free name of the form `Name (2).md`.
  *   - **Archived**, once its copy is in the store: the original is moved (not
  *     deleted) to `_general/_general_store_archive/<same path>`, the pattern
@@ -71,6 +72,9 @@ import { loadMountIndexConfig } from '../../lib/database/config';
 import { getGeneralMountPointId } from '../../lib/instance-settings';
 import { storeMountFile } from '../../lib/mount-index/store-file';
 import { destExists } from '../../lib/mount-index/file-ops';
+import { possibleStoredBlobPaths } from '../../lib/mount-index/blob-transcode';
+import { transcodeBlobForStore } from '../../lib/mount-index/normalize-blob-image';
+import { mimeForExtension } from '../../lib/mount-index/path-utils';
 import { FileOpError } from '../../lib/mount-index/file-op-error';
 import { hasOwnerLinks, loadCharacterFileReferences } from '../../lib/file-storage/record-references';
 import type { DocMountPoint } from '../../lib/schemas/mount-index.types';
@@ -233,19 +237,53 @@ type PlaceOutcome =
  * Put one file's bytes into the store without overwriting anything: the
  * requested path when it is free, the same bytes found where an earlier pass
  * put them, or the first free numbered name.
+ *
+ * An image is stored transcoded (`pic.png` lands as `pic.webp`, with the
+ * WebP's sha256), so "where an earlier pass put them" is every path the store
+ * may have written for the name (`possibleStoredBlobPaths`), and "the same
+ * bytes" is either the original's hash or the hash of what the store makes of
+ * it (`transcodeBlobForStore`, the store's own transcode). Without that, a
+ * retry after a failed archive move copied the image again as `pic (2).webp`.
  */
 async function placeInStore(store: DocMountPoint, relativePath: string, data: Buffer): Promise<PlaceOutcome> {
   const repos = getRepositories();
   const sha256 = sha256Of(data);
+  const mimeType = mimeForExtension(relativePath);
+
+  // What the store would hold for these bytes at this path; computed once,
+  // and only when a stored image's hash differs from the original's.
+  let storedSha256: string | null = null;
+  const sameContent = async (target: string, linkSha256: string | undefined): Promise<boolean> => {
+    if (!linkSha256) return false;
+    if (linkSha256 === sha256) return true;
+    // Only an image is ever stored as other bytes than it was handed.
+    if (!mimeType.startsWith('image/')) return false;
+    if (storedSha256 === null) {
+      storedSha256 = (await transcodeBlobForStore({ mountPointId: store.id, relativePath: target, data, mimeType })).sha256;
+      logger.debug('Computed the stored form of an image to compare with the store', {
+        ...LOG_CONTEXT,
+        relativePath,
+        transcoded: storedSha256 !== sha256,
+      });
+    }
+    return linkSha256 === storedSha256;
+  };
 
   for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt++) {
     const target = attempt === 1 ? relativePath : numberedPath(relativePath, attempt);
 
-    if (await destExists(store, target)) {
-      const link = await repos.docMountFileLinks.findByMountPointAndPath(store.id, target);
-      if (link?.sha256 === sha256) {
-        return { kind: 'already-present', relativePath: link.relativePath ?? target };
+    // Every path the store may have written for this name: the name itself
+    // and, for an image, its `.webp` form.
+    let taken = false;
+    for (const candidate of possibleStoredBlobPaths(target, mimeType)) {
+      if (!(await destExists(store, candidate))) continue;
+      const link = await repos.docMountFileLinks.findByMountPointAndPath(store.id, candidate);
+      if (await sameContent(candidate, link?.sha256)) {
+        return { kind: 'already-present', relativePath: link?.relativePath ?? candidate };
       }
+      taken = true;
+    }
+    if (taken) {
       logger.debug('Store path taken by different content; trying the next name', {
         ...LOG_CONTEXT,
         relativePath: target,

@@ -20,7 +20,7 @@ import { describeRetryFailure } from '../concierge-retry'
 
 export interface ConciergeRetryController {
   retryPicture: (toolMessageId: string) => Promise<void>
-  retryBackground: () => Promise<void>
+  retryBackground: (refusalMessageId: string) => Promise<void>
 }
 
 async function postRetry(chatId: string, body: Record<string, unknown>): Promise<Response> {
@@ -57,9 +57,11 @@ export function useConciergeRetry(
     }
   }, [chatId, fetchChat])
 
-  const retryBackground = useCallback(async () => {
+  const retryBackground = useCallback(async (refusalMessageId: string) => {
     try {
-      const res = await postRetry(chatId, { kind: 'background' })
+      // The refusal bubble's trail names the painters that already refused;
+      // the server keeps the retry away from them.
+      const res = await postRetry(chatId, { kind: 'background', refusalMessageId })
       if (!res.ok) {
         throw new Error(await describeRetryFailure(res, 'Failed to queue the backdrop'))
       }

@@ -5,14 +5,19 @@
  * Both are a slim row plus an official store, written through their
  * repository's `update`, which validates the new text (a description or an
  * instruction has a length limit) and routes it into the store's overlay
- * files. A record whose store cannot be read is not listed (`findAll` drops
- * it), so nothing is written over files that could not be read.
+ * files. The records are read strictly (`readOwnedGroups` /
+ * `readOwnedProjects` with `strict`): a failed table read throws, and the
+ * engine notes the class as not rewritten. A record whose store cannot be
+ * read is left alone, so nothing is written over files that could not be
+ * read, and is reported (a note in the preview, a failure in the result)
+ * rather than silently skipped.
  *
  * @module search-replace/global/owner-records
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
+import { readOwnedGroups, readOwnedProjects } from '@/lib/backup/owned-rows';
 import type { TextMatcher } from '../text-matcher';
 import type { ReplaceTargetId } from '../targets';
 import type { ReplaceSample, TargetOutcome, TargetPreview } from '../types';
@@ -42,30 +47,52 @@ interface OwnerRecord {
   instructions?: string | null;
 }
 
+interface OwnerListing {
+  /** Records whose store was read: the ones a replace may rewrite. */
+  records: OwnerRecord[];
+  /** Records whose store could not be read: left alone and reported. */
+  unreadable: OwnerRecord[];
+}
+
 interface OwnerKind {
   id: OwnerTargetId;
   /** "Project" / "Group", for labels. */
   noun: string;
-  list(): Promise<OwnerRecord[]>;
+  list(): Promise<OwnerListing>;
   update(id: string, patch: Partial<Record<OwnerField, string>>): Promise<unknown>;
 }
 
-function ownerKinds(): OwnerKind[] {
+/** Split the strict owned-rows read into readable records and unreadable ones. */
+function splitOwned(owned: { rows: OwnerRecord[]; unreadable: string[] }, kind: OwnerTargetId): OwnerListing {
+  const unreadableIds = new Set(owned.unreadable);
+  const listing: OwnerListing = { records: [], unreadable: [] };
+  for (const row of owned.rows) {
+    (unreadableIds.has(row.id) ? listing.unreadable : listing.records).push(row);
+  }
+  log.debug('Listed owner records', { kind, records: listing.records.length, unreadable: listing.unreadable.length });
+  return listing;
+}
+
+function ownerKinds(userId: string): OwnerKind[] {
   const repos = getRepositories();
   return [
     {
       id: 'groups',
       noun: 'Group',
-      list: () => repos.groups.findAll(),
+      list: async () => splitOwned(await readOwnedGroups(userId, { strict: true }), 'groups'),
       update: (id, patch) => repos.groups.update(id, patch),
     },
     {
       id: 'projects',
       noun: 'Project',
-      list: () => repos.projects.findAll(),
+      list: async () => splitOwned(await readOwnedProjects(userId, { strict: true }), 'projects'),
       update: (id, patch) => repos.projects.update(id, patch),
     },
   ];
+}
+
+function unreadableNote(noun: string, count: number): string {
+  return `${count} ${noun.toLowerCase()}${count === 1 ? '' : 's'} could not be read and ${count === 1 ? 'was' : 'were'} not searched.`;
 }
 
 interface OwnerRewrite {
@@ -95,8 +122,8 @@ function planOwnerRewrite(
   return rewrite.occurrences > 0 ? rewrite : null;
 }
 
-function wantedKinds(wanted: ReadonlySet<ReplaceTargetId>): OwnerKind[] {
-  return ownerKinds().filter((kind) => wanted.has(kind.id));
+function wantedKinds(userId: string, wanted: ReadonlySet<ReplaceTargetId>): OwnerKind[] {
+  return ownerKinds(userId).filter((kind) => wanted.has(kind.id));
 }
 
 export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
@@ -104,12 +131,14 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
 
   async scan(run: ReplaceRun, wanted): Promise<TargetPreview[]> {
     const previews: TargetPreview[] = [];
-    for (const kind of wantedKinds(wanted)) {
+    for (const kind of wantedKinds(run.userId, wanted)) {
       const tally = new PreviewTally(kind.id);
-      for (const record of await kind.list()) {
+      const { records, unreadable } = await kind.list();
+      for (const record of records) {
         const rewrite = planOwnerRewrite(record, run.matcher, `${kind.noun}: ${record.name}`, tally.samplesWanted);
         if (rewrite) tally.add(rewrite.occurrences, rewrite.samples);
       }
+      if (unreadable.length > 0) tally.note(unreadableNote(kind.noun, unreadable.length));
       previews.push(tally.done());
     }
     return previews;
@@ -117,10 +146,14 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
 
   async apply(run: ReplaceRun, wanted, report: ProgressReporter): Promise<TargetOutcome[]> {
     const outcomes: TargetOutcome[] = [];
-    for (const kind of wantedKinds(wanted)) {
+    for (const kind of wantedKinds(run.userId, wanted)) {
       const tally = new OutcomeTally(kind.id);
       // A stop leaves the kinds not yet reached at zero; the engine notes it.
-      const records = run.stopRequested() ? [] : await kind.list();
+      const { records, unreadable } = run.stopRequested() ? { records: [], unreadable: [] } : await kind.list();
+      for (const record of unreadable) {
+        tally.fail(`${kind.noun} "${record.name}": its store could not be read, so it was left unchanged`);
+        log.warn('Owner record left out of a replace: its store could not be read', { kind: kind.id, id: record.id });
+      }
       for (let i = 0; i < records.length; i++) {
         if (run.stopRequested()) break;
         const record = records[i];

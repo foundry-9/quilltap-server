@@ -779,7 +779,7 @@ CREATE INDEX "idx_cpd_plugin" ON "character_plugin_data"("pluginName");
 CREATE TABLE "chats" (
   "id" TEXT PRIMARY KEY,
   "userId" TEXT NOT NULL,
-  "participants" TEXT DEFAULT '[]',  -- JSON array of ChatParticipantBase (lib/schemas/chat.types.ts); per-seat prompt choice in selectedSystemPromptId, subprompts in play in selectedSubpromptIds (vault file names sans .md) since 4.10
+  "participants" TEXT DEFAULT '[]',  -- JSON array of ChatParticipantBase (lib/schemas/chat.types.ts); per-seat prompt choice in selectedSystemPromptId, subprompts in play in selectedSubpromptIds (vault file names sans .md) since 4.10; archivedFromStatus (the seat's status before its character was archived, restored on rehydrate) since 4.16
   "title" TEXT NOT NULL,
   "contextSummary" TEXT,             -- the folded summary of what was SAID; written only by lib/chat/context-summary.ts. Not the scenario: creation seeded this with scenarioText until 4.10 (bug 158), cleared by clear-scenario-seeded-chat-summaries-v1 and stripped on import/restore
   "sillyTavernMetadata" TEXT,
@@ -1406,9 +1406,10 @@ CREATE TABLE "connection_profiles" (
   -- Multi-character turn anchor. 1 = prefill an assistant "[Name]" message;
   -- 0 = append a prose instruction to the system prompt instead. NULL means
   -- never chosen (rows older than the migration, or imported from a pre-4.9
-  -- bundle) and resolves to the provider default — off for Anthropic, on
-  -- elsewhere. Read it only through profileUsesNamePrefill()
-  -- (lib/llm/multi-character-prefill.ts).
+  -- bundle) and resolves to DEFAULT_MULTI_CHARACTER_PREFILL — off — since
+  -- 4.16 (before, on for every model but Claude and thinking turns). The
+  -- create route writes false when the client sends nothing. Read it only through
+  -- profileUsesNamePrefill() (lib/llm/multi-character-prefill.ts).
   "multiCharacterPrefill" INTEGER DEFAULT 1,
   -- The understudy: another connection_profiles.id to try when a call through
   -- this profile fails outright (auth, rate limit, network, missing model,

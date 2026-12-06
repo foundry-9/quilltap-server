@@ -35,7 +35,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
 import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, isValidUtf8 } from './path-utils';
-import { destExists, deleteAtDest, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
+import { destExists, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
 import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
 import { convertBufferToPlainText } from './converters';
@@ -308,13 +308,17 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
     }
+    let replace = false;
     if (strategy === 'error-if-exists' && (await destExists(mp, rel))) {
       if (!input.force) {
         throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
       }
-      await deleteAtDest(mp, rel);
+      // Forced: replaced where it stands (a checked rename over it), never
+      // deleted first, so a failed write leaves it and its index entry whole.
+      replace = true;
+      logger.debug('storeMountFile: forced overwrite of a file on disk', { mountPointId: mp.id, relativePath: rel });
     }
-    const fsResult = await writeFsFileBytes(mp, rel, input.data);
+    const fsResult = await writeFsFileBytes(mp, rel, input.data, { replace });
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     return {
       mountPointId: mp.id,
@@ -412,7 +416,13 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     if (!input.force) {
       throw new FileOpError(`Destination already exists: ${finalPath}. Use force to overwrite.`, 'DEST_EXISTS');
     }
-    await deleteAtDest(mp, finalPath);
+    // Forced: `linkBlobContent` below re-points the link already at the path,
+    // as 'overwrite' does. Deleting it first lost the file when the write then
+    // failed, and a new link lost the old one's chunks, caption and policy.
+    logger.debug('storeMountFile: forced overwrite of a database blob in place', {
+      mountPointId: mp.id,
+      relativePath: finalPath,
+    });
   }
 
   // The link is what makes a reserved path visible to the next resolver; the

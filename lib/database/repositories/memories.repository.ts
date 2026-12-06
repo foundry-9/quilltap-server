@@ -1899,6 +1899,18 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   // ============================================================================
 
   /**
+   * Every memory, or a throw when the read fails — never `[]` for a table that
+   * could not be read. Search & Replace's read when the term has no prefilter.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findAllOrThrow(): Promise<Memory[]> {
+    const memories = await this._findAllOrThrow();
+    logger.debug('Read every memory (strict)', { found: memories.length });
+    return memories;
+  }
+
+  /**
    * Find memories containing specific text in content, summary or a keyword —
    * search and replace's read, for both its preview and its execution. A
    * literal substring (#192) matched by LIKE, which folds ASCII case, so this
@@ -1938,7 +1950,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         if (characterId) filter.characterId = characterId;
         if (chatId) filter.chatId = chatId;
 
-        const memories = await this.findByFilter(filter);
+        // Strict: the lenient finder answers [] on a failed read.
+        const memories = await this.findByFilterOrThrow(filter);
         logger.debug('Found memories containing text', { characterId, chatId, found: memories.length });
         return memories;
       },

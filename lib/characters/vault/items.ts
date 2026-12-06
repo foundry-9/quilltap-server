@@ -42,13 +42,12 @@ export async function listFolderItems<T extends { id: string }>(
     entry.folder,
     '.md',
   );
-  const parsed = docs
-    .slice()
-    .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
-    .flatMap((doc) => {
-      const onDisk = entry.parseItem(doc, ctx);
-      return onDisk ? [{ relativePath: doc.relativePath, onDisk }] : [];
-    });
+  // The same parse the hydrated read runs, so an item's id here is the id
+  // the character's array carries — duplicate ids included (the first path
+  // keeps it; a later claimant is addressed by its path-derived id).
+  const parsed = entry
+    .parseItemsByPath(docs, ctx)
+    .map(({ relativePath, item }) => ({ relativePath, onDisk: item }));
   const normalized = entry.normalize(parsed.map((p) => p.onDisk));
   return parsed.map((p, i) => ({ ...p, item: normalized[i] }));
 }

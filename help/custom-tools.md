@@ -438,6 +438,8 @@ If nobody in particular ran the tool, for example you ran it yourself with no ch
 
 **`"instance"`** reads everything: every document store and every character's vault, other conversations, characters, memories, groups and projects, and it can run read-only database queries. It ignores `character_read: false`.
 
+An `"instance"` consult runs only when you start the tool yourself: from Run Tool, the tool popup in the chat, or the bench. When a character runs the tool, or a trigger phrase sets it off, the consult does not run, and the tool's `errorMessage` is used instead. For a tool that characters run, use `"chat"`.
+
 Choose `"instance"` with care. Anyone who can run the tool can ask it about anything in your instance, and the answer is posted into the chat where every character present reads it. A secret kept in another character's vault, or in a different story, can come out this way. Use `"chat"` unless the tool really needs more.
 
 ### What the researcher is shown

@@ -11,7 +11,8 @@
 import { z } from 'zod'
 import type { NextRequest } from 'next/server'
 import type { RequestContext } from '@/lib/api/middleware'
-import { successResponse, badRequest, conflict, notFound, serverError } from '@/lib/api/responses'
+import { successResponse, badRequest, conflict, errorResponse, notFound, serverError } from '@/lib/api/responses'
+import { ItemRefusal } from '@/lib/mount-index/item-refusals'
 import { CharacterArchivedError } from '@/lib/database/repositories/characters.repository'
 import { logger } from '@/lib/logger'
 import {
@@ -41,6 +42,11 @@ export function handleWardrobeTransfer(mode: 'move' | 'copy') {
       }
       if (error instanceof WardrobeTransferSourceNotFoundError) return notFound('Wardrobe item')
       if (error instanceof WardrobeTransferRefusedError) return badRequest(error.message)
+      // A move that lost a race to another move of the same item (409).
+      if (error instanceof ItemRefusal) {
+        logger.info('[WardrobeTransfers v1] Transfer refused', { code: error.code })
+        return errorResponse(error.message, error.status, { code: error.code, ...error.details })
+      }
       if (error instanceof CharacterArchivedError) {
         return conflict('An archived character\'s wardrobe cannot be changed')
       }

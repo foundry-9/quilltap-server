@@ -104,7 +104,11 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 
 **Replace… is greyed out.** Run a search first. The button is also unavailable when the ticked rows hold no matches, and after you change **Find**, **Replace with** or a checkbox, until you search again.
 
-**"A search and replace is already running."** Another replace has not finished. Reload the page to see it and stop it if you want, or wait for it to finish, then search again.
+**"Another replacement was already under way, so yours was not started."** Another replace, started in another tab or before the page was reloaded, has not finished. Nothing from yours was written. The page switches to the running replace, shows its terms and progress, and lets you stop it. When it finishes, search again.
+
+**A row says "This class could not be searched" or "This class could not be rewritten".** Quilltap could not read that class's records (for example, the database was busy), so nothing in it was counted or changed. Before, this could look like "nothing found" or "0 changed". Search or replace again.
+
+**"…could not be read and were not searched", or a project or group whose "store could not be read".** That project's or group's document store could not be read, so its name, description and instructions were left unchanged. Check the store in the Scriptorium, then run the replace again.
 
 **"A search and replace in one chat or character is still running."** The **Replace** tool in a chat's sidebar or a character's **Rename / Replace** is working. Wait for it to finish, then search again.
 

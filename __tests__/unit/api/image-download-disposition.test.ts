@@ -122,7 +122,7 @@ describe('GET /api/v1/files/[id]', () => {
   it('leaves the cache and framing headers alone in either mode', async () => {
     for (const query of ['', '?download=1']) {
       const response = await handleDownloadFile(ctx(ASCII_NAME), 'file-1', request(query));
-      expect(response.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+      expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
       expect(response.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
       expect(response.headers.get('Content-Type')).toBe('image/webp');
     }

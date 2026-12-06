@@ -309,9 +309,12 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
 
   // Workspace tab, drilled into a character or group: render its detail in place
   // (the detail views manage their own loading, so this precedes the list gate).
+  // Each detail is keyed by its id so a deep link that swaps the entry
+  // remounts it rather than carrying the previous entry's draft across.
   if (inTab && selectedCharacterId) {
     return (
       <CharacterPage
+        key={selectedCharacterId}
         characterId={selectedCharacterId}
         onBack={() => {
           setSelectedCharacterId(null)
@@ -325,6 +328,7 @@ export function AuroraView({ initialGroupId }: AuroraViewProps = {}) {
   if (inTab && selectedGroupId) {
     return (
       <GroupDetailView
+        key={selectedGroupId}
         groupId={selectedGroupId}
         onBack={() => setSelectedGroupId(null)}
       />

@@ -1,6 +1,6 @@
 {
   "name": "qtap-plugin-mcp",
-  "version": "1.1.57",
+  "version": "1.1.58",
   "description": "MCP (Model Context Protocol) server connector for Quilltap",
   "main": "index.js",
   "scripts": {
@@ -10,7 +10,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@quilltap/plugin-types": "^2.16.0",
-    "@quilltap/plugin-utils": "^3.0.2",
+    "@quilltap/plugin-utils": "^3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -75,7 +75,7 @@ import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
-import { copyFile, deleteFile, moveFile } from '@/lib/mount-index/file-ops';
+import { copyFile, deleteFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
 import { lintInventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
@@ -345,5 +345,88 @@ describe('a delete in a folder store', () => {
     expect(linkAt(FS_A, 'notes.md')).toBeUndefined();
     expect(await exists(path.join(workDir, 'notes.md'))).toBe(false);
     expect(refreshStats).toHaveBeenCalledWith(FS_A);
+  });
+});
+
+// D2 (4.16 bug hunt): a forced write deleted what was at the path and then
+// wrote. A write that failed lost the original; one that succeeded minted a
+// new link, dropping the old one's id, chunks, caption and policy flags.
+describe('a forced write over a file that is there', () => {
+  const docText = (mountPointId: string, relativePath: string) =>
+    (db.prepare(
+      `SELECT d.content FROM doc_mount_file_links l JOIN doc_mount_documents d ON d.fileId = l.fileId
+        WHERE l.mountPointId = ? AND l.relativePath = ?`
+    ).get(mountPointId, relativePath) as { content: string } | undefined)?.content;
+
+  it('overwrites a database document in place, keeping its link id and caption', async () => {
+    const before = await writeDoc(DB_A, 'notes.md', '# Old');
+    db.prepare('UPDATE doc_mount_file_links SET description = ? WHERE id = ?').run('A caption', before.id);
+
+    await writeFile({ mountPointId: DB_A, relativePath: 'notes.md', data: Buffer.from('# New'), force: true });
+
+    expect(linkAt(DB_A, 'notes.md')).toMatchObject({ id: before.id, description: 'A caption' });
+    expect(docText(DB_A, 'notes.md')).toBe('# New');
+  });
+
+  it('overwrites a database blob in place, keeping its link id', async () => {
+    const before = await writeBlob(DB_A, 'scan.pdf', Buffer.from('%PDF-1.4 old'), 'pdf', 'Scanned');
+
+    await writeFile({ mountPointId: DB_A, relativePath: 'scan.pdf', data: Buffer.from('%PDF-1.4 new'), force: true });
+
+    expect(linkAt(DB_A, 'scan.pdf')).toMatchObject({ id: before.id, description: 'Scanned' });
+  });
+
+  it('keeps the original when the write is refused', async () => {
+    const before = await writeDoc(DB_A, 'Inventory/lamp.json', LAMP, 'json');
+    lint.mockImplementation(async (change: { kind: string }) => {
+      if (change.kind === 'write') throw new Error('title rejected: "Inventory" is a kind name');
+      return () => undefined;
+    });
+
+    await expect(
+      writeFile({
+        mountPointId: DB_A,
+        relativePath: 'Inventory/lamp.json',
+        data: Buffer.from(JSON.stringify({ id: 'item-lamp', title: 'Inventory' })),
+        force: true,
+      }),
+    ).rejects.toThrow('title rejected');
+
+    expect(linkAt(DB_A, 'Inventory/lamp.json')?.id).toBe(before.id);
+    expect(docText(DB_A, 'Inventory/lamp.json')).toBe(LAMP);
+  });
+
+  it('replaces a file on disk in place, keeping its index entry', async () => {
+    await writeDoc(DB_A, 'notes.md', '# Old');
+    await moveFile({ sourceMountPointId: DB_A, sourcePath: 'notes.md', destMountPointId: FS_A, destPath: 'notes.md' });
+    const before = linkAt(FS_A, 'notes.md');
+    expect(before).toBeDefined();
+
+    await writeFile({ mountPointId: FS_A, relativePath: 'notes.md', data: Buffer.from('# New'), force: true });
+
+    expect(await fs.readFile(path.join(workDir, 'notes.md'), 'utf-8')).toBe('# New');
+    expect(linkAt(FS_A, 'notes.md')?.id).toBe(before!.id);
+    // Nothing is left of the staging file.
+    expect((await fs.readdir(workDir)).filter(n => n.endsWith('.qtwrite'))).toEqual([]);
+  });
+
+  it('keeps the file on disk and its index entry when the write fails', async () => {
+    await fs.mkdir(path.join(workDir, 'locked'));
+    await writeDoc(DB_A, 'old.md', '# Old');
+    await moveFile({ sourceMountPointId: DB_A, sourcePath: 'old.md', destMountPointId: FS_A, destPath: 'locked/old.md' });
+    const before = linkAt(FS_A, 'locked/old.md');
+    expect(before).toBeDefined();
+    // A folder nothing can be written into: the write fails as a full disk would.
+    await fs.chmod(path.join(workDir, 'locked'), 0o555);
+    try {
+      await expect(
+        writeFile({ mountPointId: FS_A, relativePath: 'locked/old.md', data: Buffer.from('# New'), force: true }),
+      ).rejects.toThrow();
+    } finally {
+      await fs.chmod(path.join(workDir, 'locked'), 0o755);
+    }
+
+    expect(await fs.readFile(path.join(workDir, 'locked/old.md'), 'utf-8')).toBe('# Old');
+    expect(linkAt(FS_A, 'locked/old.md')?.id).toBe(before!.id);
   });
 });

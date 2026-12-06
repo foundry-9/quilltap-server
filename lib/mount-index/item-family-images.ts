@@ -45,6 +45,7 @@ import {
   carryItemImages,
   cleanupItemImages,
   commitMovedImages,
+  discardMovedImages,
   ForeignWardrobeImageError,
   listWardrobeItemImages,
   removeImageFile,
@@ -377,5 +378,7 @@ export function createItemImages<
     /** Finish a move's pictures once the item has landed. */
     commitMoved: (repos: Pick<RepositoryContainer, 'files'>, itemId: string, pending: PendingImageMove) =>
       commitMovedImages(repos, itemId, pending, imagesFolder),
+    /** Drop a move's carried destination links when the move does not finish. */
+    discardMoved: (itemId: string, pending: PendingImageMove) => discardMovedImages(itemId, pending, imagesFolder),
   };
 }

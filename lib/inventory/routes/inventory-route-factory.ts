@@ -50,6 +50,7 @@ import {
   type ResolvedInventoryItem,
 } from '@/lib/schemas/inventory.types';
 import { findDependents } from '@/lib/inventory/dependents';
+import { dropCarriedByEveryone } from '@/lib/inventory/equip';
 import { itemRoutePreamble, type ItemRouteConfig, type ItemRouteKind } from '@/lib/mount-index/item-folder-routes';
 import { assertInventoryImageChoice } from '@/lib/inventory/item-images';
 import {
@@ -295,6 +296,18 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
     const body = updateInventorySchema.parse(await req.json());
     if (body.imageFileId !== undefined) await assertInventoryImageChoice(ctx.repos, found.record.id, body.imageFileId);
     const record = await updateInventoryItem(ctx.repos, found.location, found.record, body, projectContextOf(req));
+    // An archive puts the object away for everyone who carries it, as the
+    // inventory_archive tool does for its character: left in a carried set, a
+    // later restore would quietly re-equip it. (A move between tiers keeps
+    // the id carried on purpose; this is the archive alone.)
+    if (body.archived === true && !found.record.archivedAt && record?.archivedAt) {
+      const dropped = await dropCarriedByEveryone(ctx.repos, found.record.id);
+      logger.debug(`${logTag} Archived object dropped from carried sets`, {
+        itemId: found.record.id,
+        dropped,
+        context: 'inventory',
+      });
+    }
     logger.info(`${logTag} Updated inventory object`, {
       [logIdKey]: found.location.id,
       userId: ctx.user.id,

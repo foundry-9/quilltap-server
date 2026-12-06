@@ -202,6 +202,18 @@ describe('a sort on a field that is not a column', () => {
   });
 });
 
+// J4: Search & Replace's memory reads must not answer [] for a failed read.
+describe('the memory reads Search & Replace uses are strict', () => {
+  it('findMemoriesWithText and findAllOrThrow throw when the collection cannot be read', async () => {
+    const repo = new MemoriesRepository();
+    jest
+      .spyOn(repo as unknown as { getCollection: () => Promise<unknown> }, 'getCollection')
+      .mockRejectedValue(new Error('database is locked'));
+    await expect(repo.findMemoriesWithText(null, null, 'darcy')).rejects.toThrow('database is locked');
+    await expect(repo.findAllOrThrow()).rejects.toThrow('database is locked');
+  });
+});
+
 describe('an embedding write is conditional on the text it embedded', () => {
   it('applies to unchanged text, skips rewritten or deleted chunks', async () => {
     const repo = new ConversationChunksRepository();

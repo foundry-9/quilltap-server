@@ -268,3 +268,41 @@ describe('a turn spoken with no disguise on', () => {
     expect(then.get('char-amy')?.name).toBe('Amy')
   })
 })
+
+describe('a whisper in the turn', () => {
+  const SECRET = 'The key is under the mat.'
+  function whisperedTurn(): TurnTranscript {
+    return {
+      turnOpenerMessageId: null,
+      userMessage: null,
+      characterSlices: [
+        {
+          characterId: 'char-amy',
+          characterName: 'Amy',
+          text: `Good evening.\n\n${SECRET}`,
+          contributingMessageIds: ['m-amy-1', 'm-amy-2'],
+          lastMessageCreatedAt: AFTER_IT_CAME_OFF,
+          parts: [
+            { messageId: 'm-amy-1', text: 'Good evening.', participantId: 'p-amy', targetParticipantIds: null, createdAt: AFTER_IT_CAME_OFF },
+            { messageId: 'm-amy-2', text: SECRET, participantId: 'p-amy', targetParticipantIds: ['p-ben'], createdAt: AFTER_IT_CAME_OFF },
+          ],
+        },
+      ],
+      latestAssistantMessageId: 'm-amy-2',
+      turnTimestamp: AFTER_IT_CAME_OFF,
+    }
+  }
+
+  it('is left out of the transcript of a holder who neither sent nor received it', async () => {
+    prime([])
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+
+    const heardByCleo = await ctx.transcriptFor('char-cleo', whisperedTurn())
+    const heardByBen = await ctx.transcriptFor('char-ben', whisperedTurn())
+    const heardByAmy = await ctx.transcriptFor('char-amy', whisperedTurn())
+
+    expect(heardByCleo.characterSlices[0].text).toBe('Good evening.')
+    expect(heardByBen.characterSlices[0].text).toContain(SECRET)
+    expect(heardByAmy.characterSlices[0].text).toContain(SECRET)
+  })
+})

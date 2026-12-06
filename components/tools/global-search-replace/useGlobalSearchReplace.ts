@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
+import { ApiFetchError, apiErrorMessage, apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import { showConfirmation } from '@/lib/alert'
 import {
@@ -43,6 +43,14 @@ const STATUS_URL = '/api/v1/search-replace?action=global-status'
 
 /** The run finished while the page could not hear it: how the ledger reads. */
 const PARTIAL_RUN_WARNING = 'Some records may already have been rewritten; search again to see what remains.'
+
+/**
+ * A replace refused with 409 because another was already running: nothing of
+ * ours was written, so no partial-run warning. The page follows that run.
+ */
+const ALREADY_RUNNING_NOTICE =
+  'Another replacement was already under way, so yours was not started and nothing of it was written. ' +
+  'The page now follows the one that is running; search again once it has finished.'
 
 export interface RunProgress {
   targetId: ReplaceTargetId | null
@@ -253,12 +261,27 @@ export function useGlobalSearchReplace() {
     setProgress(IDLE_PROGRESS)
   }, [queryClient])
 
-  // A replace already running when the page loaded (another tab, or this one
-  // before a reload): show it, follow its progress, and read its result when
-  // it ends. Checked once, on mount.
-  useEffect(() => {
-    const controller = new AbortController()
-    let pollTimer: ReturnType<typeof setTimeout> | null = null
+  // The watcher of a run this page did not start; replaced by each attach.
+  const attachRef = useRef<{ controller: AbortController; pollTimer: ReturnType<typeof setTimeout> | null } | null>(null)
+
+  /**
+   * Ask what is running and, if a replace is, show it, follow its progress
+   * and read its result when it ends. Runs on mount (a run started in another
+   * tab, or before a reload) and again when our own replace is refused with
+   * 409 because one is already running. `keepNotice` leaves the page's current
+   * message up while it attaches.
+   */
+  const attachToRunning = useCallback((options: { keepNotice?: boolean } = {}) => {
+    if (attachRef.current) {
+      attachRef.current.controller.abort()
+      if (attachRef.current.pollTimer) clearTimeout(attachRef.current.pollTimer)
+    }
+    const handle: { controller: AbortController; pollTimer: ReturnType<typeof setTimeout> | null } = {
+      controller: new AbortController(),
+      pollTimer: null,
+    }
+    attachRef.current = handle
+    const controller = handle.controller
 
     const readStatus = () => apiFetch<GlobalReplaceStatus>(STATUS_URL, { signal: controller.signal })
 
@@ -278,7 +301,7 @@ export function useGlobalSearchReplace() {
       setCaseSensitive(run.caseSensitive)
       setWholeWord(run.wholeWord)
       setResult(null)
-      setRunError(null)
+      if (!options.keepNotice) setRunError(null)
       setRunning(true)
       setReattached(true)
       setStopping(run.stopRequested)
@@ -294,11 +317,12 @@ export function useGlobalSearchReplace() {
           const next = await readStatus()
           if (next.running && next.running.progressId === run.progressId) {
             setStopping(next.running.stopRequested)
-            pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
+            handle.pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
             return
           }
           const last = next.last
           if (last && last.progressId === run.progressId && last.result) {
+            setRunError(null)
             setResult(last.result)
           } else if (last && last.progressId === run.progressId && last.error) {
             setRunError(`The replacement failed: ${last.error} ${PARTIAL_RUN_WARNING}`)
@@ -307,18 +331,27 @@ export function useGlobalSearchReplace() {
           }
           settleRun()
         } catch {
-          if (!controller.signal.aborted) pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
+          if (!controller.signal.aborted) handle.pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
         }
       }
-      pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
+      handle.pollTimer = setTimeout(() => void poll(), REATTACH_POLL_MS)
     }
 
     void follow()
-    return () => {
-      controller.abort()
-      if (pollTimer) clearTimeout(pollTimer)
-    }
   }, [applyProgress, settleRun])
+
+  // Checked once, on mount; the watcher stops when the page goes away.
+  useEffect(() => {
+    attachToRunning()
+    return () => {
+      const handle = attachRef.current
+      attachRef.current = null
+      if (handle) {
+        handle.controller.abort()
+        if (handle.pollTimer) clearTimeout(handle.pollTimer)
+      }
+    }
+  }, [attachToRunning])
 
   const stop = useCallback(async () => {
     if (!running || stopping) return
@@ -370,9 +403,17 @@ export function useGlobalSearchReplace() {
       })
       setResult(outcome)
     } catch (err) {
-      // No transaction spans the classes, so a run that failed part-way (or
-      // whose answer was lost in transit) may already have rewritten some.
-      setRunError(`${apiErrorMessage(err, 'The replacement could not be carried out')} ${PARTIAL_RUN_WARNING}`)
+      if (err instanceof ApiFetchError && err.status === 409) {
+        // Refused before it began: another replace holds the run lock. Nothing
+        // of ours was written; follow the one that is running instead.
+        console.debug('[GlobalSearchReplace] Replace refused: another is running; attaching to it')
+        setRunError(ALREADY_RUNNING_NOTICE)
+        attachToRunning({ keepNotice: true })
+      } else {
+        // No transaction spans the classes, so a run that failed part-way (or
+        // whose answer was lost in transit) may already have rewritten some.
+        setRunError(`${apiErrorMessage(err, 'The replacement could not be carried out')} ${PARTIAL_RUN_WARNING}`)
+      }
     } finally {
       controller.abort()
       if (runAbortRef.current === controller) runAbortRef.current = null
@@ -385,6 +426,7 @@ export function useGlobalSearchReplace() {
     checked,
     summary,
     applyProgress,
+    attachToRunning,
     executeAsync,
     settleRun,
     searchText,

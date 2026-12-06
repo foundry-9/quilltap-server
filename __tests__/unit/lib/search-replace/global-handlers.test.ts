@@ -15,6 +15,7 @@ import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-message
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getUserRepositories } from '@/lib/repositories/user-scoped';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 
 jest.mock('@/lib/logger', () => {
@@ -26,6 +27,7 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/search-replace/replace-chat-messages', () => ({ replaceInChatMessages: jest.fn() }));
 jest.mock('@/lib/chat/context-summary', () => ({ rewriteContextSummary: jest.fn() }));
 jest.mock('@/lib/memory/admission', () => ({ updateMemory: jest.fn() }));
+jest.mock('@/lib/repositories/user-scoped', () => ({ getUserRepositories: jest.fn() }));
 
 const NOW = '2026-12-04T10:00:00.000Z';
 const run = { matcher: createTextMatcher('Old Town', 'New Town'), userId: 'user-1', stopRequested: () => false };
@@ -51,32 +53,45 @@ beforeEach(() => {
   jest.clearAllMocks();
   repos = {
     chats: {
-      findByUserId: jest.fn(async () => []),
+      findByUserIdOrThrow: jest.fn(async () => []),
       findChatIdsWithMessageText: jest.fn(async () => []),
       getMessages: jest.fn(async () => []),
       update: jest.fn(async () => null),
     },
     memories: {
       findMemoriesWithText: jest.fn(async () => []),
-      findAll: jest.fn(async () => []),
+      findAllOrThrow: jest.fn(async () => []),
     },
     characters: {
-      findAllRaw: jest.fn(async () => []),
+      findAllRawOrThrow: jest.fn(async () => []),
       findNamesByIds: jest.fn(async () => new Map()),
       findByUserId: jest.fn(async () => []),
       update: jest.fn(async () => null),
       updateScenario: jest.fn(async () => null),
       updateSystemPrompt: jest.fn(async () => null),
     },
-    projects: { findAll: jest.fn(async () => []), update: jest.fn(async () => null) },
-    groups: { findAll: jest.fn(async () => []), update: jest.fn(async () => null) },
+    projects: {
+      findAll: jest.fn(async () => []),
+      findAllRawOrThrow: jest.fn(async () => []),
+      update: jest.fn(async () => null),
+    },
+    groups: {
+      findAll: jest.fn(async () => []),
+      findAllRawOrThrow: jest.fn(async () => []),
+      update: jest.fn(async () => null),
+    },
   };
+  // Owner records list strictly: raw rows (strict) with the hydrated ones laid over.
+  for (const kind of ['projects', 'groups'] as const) {
+    repos[kind].findAll.mockImplementation(async () => repos[kind].findAllRawOrThrow());
+  }
   jest.mocked(getRepositories).mockReturnValue(repos as never);
+  jest.mocked(getUserRepositories).mockReturnValue(repos as never);
 });
 
 describe('messages', () => {
   beforeEach(() => {
-    repos.chats.findByUserId.mockResolvedValue([chat('a'), chat('b'), chat('c', { chatType: 'calliope' })]);
+    repos.chats.findByUserIdOrThrow.mockResolvedValue([chat('a'), chat('b'), chat('c', { chatType: 'calliope' })]);
     repos.chats.findChatIdsWithMessageText.mockResolvedValue(['a', 'c']);
   });
 
@@ -150,7 +165,7 @@ describe('messages', () => {
 
 describe('chat titles and running summaries', () => {
   it('counts titles and summaries, and passes over a summary that is only the scenario', async () => {
-    repos.chats.findByUserId.mockResolvedValue([
+    repos.chats.findByUserIdOrThrow.mockResolvedValue([
       chat('a', { title: 'A night in Old Town', contextSummary: 'They walked through Old Town.' }),
       chat('b', { contextSummary: 'Old Town', scenarioText: 'Old Town' }),
     ]);
@@ -161,7 +176,7 @@ describe('chat titles and running summaries', () => {
   });
 
   it('writes the title on the row and the summary through its one writer', async () => {
-    repos.chats.findByUserId.mockResolvedValue([
+    repos.chats.findByUserIdOrThrow.mockResolvedValue([
       chat('a', { title: 'A night in Old Town', contextSummary: 'Old Town, twice: Old Town.' }),
     ]);
     jest.mocked(rewriteContextSummary).mockImplementation(async (_id, rewrite) => {
@@ -177,7 +192,7 @@ describe('chat titles and running summaries', () => {
   });
 
   it('leaves a title alone when only summaries were asked for', async () => {
-    repos.chats.findByUserId.mockResolvedValue([chat('a', { title: 'Old Town' })]);
+    repos.chats.findByUserIdOrThrow.mockResolvedValue([chat('a', { title: 'Old Town' })]);
     await chatRowsHandler.apply(run, wanted('summaries'), noReport);
     expect(repos.chats.update).not.toHaveBeenCalled();
   });
@@ -195,7 +210,7 @@ describe('memories', () => {
 
   it('leaves an archived character\'s memories out', async () => {
     repos.memories.findMemoriesWithText.mockResolvedValue([memory('m1'), memory('m2', { characterId: 'gone' })]);
-    repos.characters.findAllRaw.mockResolvedValue([{ id: 'gone', archivedAt: NOW }, { id: 'char-1', archivedAt: null }]);
+    repos.characters.findAllRawOrThrow.mockResolvedValue([{ id: 'gone', archivedAt: NOW }, { id: 'char-1', archivedAt: null }]);
     repos.characters.findNamesByIds.mockResolvedValue(new Map([['char-1', 'Ada']]));
 
     const [preview] = await memoriesHandler.scan(run, wanted('memories'));
@@ -252,16 +267,43 @@ describe('memories', () => {
   });
 });
 
+// J4: the class reads are strict, so a failed read reaches the engine's
+// "could not be rewritten" note instead of reporting "0 changed".
+describe('a failed read is not an empty class', () => {
+  it('messages: the chat list read throws', async () => {
+    repos.chats.findByUserIdOrThrow.mockRejectedValue(new Error('database is locked'));
+    await expect(messagesHandler.apply(run, wanted('messages'), noReport)).rejects.toThrow('database is locked');
+  });
+
+  it('memories: the prefiltered read throws', async () => {
+    repos.memories.findMemoriesWithText.mockRejectedValue(new Error('database is locked'));
+    await expect(memoriesHandler.apply(run, wanted('memories'), noReport)).rejects.toThrow('database is locked');
+  });
+
+  it('memories: the unfiltered read is the strict one', async () => {
+    // A case-insensitive, all-non-ASCII cased term has no prefilter.
+    const short = { ...run, matcher: createTextMatcher('Ö', 'O', { caseSensitive: false, wholeWord: false }) };
+    expect(short.matcher.prefilterText).toBeNull();
+    repos.memories.findAllOrThrow.mockRejectedValue(new Error('database is locked'));
+    await expect(memoriesHandler.apply(short, wanted('memories'), noReport)).rejects.toThrow('database is locked');
+  });
+
+  it('memories: the archived-character read throws rather than reading as none archived', async () => {
+    repos.characters.findAllRawOrThrow.mockRejectedValue(new Error('database is locked'));
+    await expect(memoriesHandler.scan(run, wanted('memories'))).rejects.toThrow('database is locked');
+  });
+});
+
 describe('projects and groups', () => {
   it('rewrites the name, description and instructions through the repository', async () => {
-    repos.projects.findAll.mockResolvedValue([
+    repos.projects.findAllRawOrThrow.mockResolvedValue([
       { id: 'p1', name: 'Old Town Chronicle', description: null, instructions: 'Set every scene in Old Town.' },
       { id: 'p2', name: 'Elsewhere', description: 'No mention', instructions: null },
     ]);
 
     const outcomes = await ownerRecordsHandler.apply(run, wanted('projects'), noReport);
 
-    expect(repos.groups.findAll).not.toHaveBeenCalled();
+    expect(repos.groups.findAllRawOrThrow).not.toHaveBeenCalled();
     expect(repos.projects.update).toHaveBeenCalledTimes(1);
     expect(repos.projects.update).toHaveBeenCalledWith('p1', {
       name: 'New Town Chronicle',
@@ -272,13 +314,40 @@ describe('projects and groups', () => {
   });
 
   it('reports a record its repository refuses', async () => {
-    repos.groups.findAll.mockResolvedValue([{ id: 'g1', name: 'Old Town Guild' }]);
+    repos.groups.findAllRawOrThrow.mockResolvedValue([{ id: 'g1', name: 'Old Town Guild' }]);
     repos.groups.update.mockRejectedValue(new Error('name too long'));
 
     const [outcome] = await ownerRecordsHandler.apply(run, wanted('groups'), noReport);
 
     expect(outcome).toMatchObject({ id: 'groups', recordsChanged: 0, errorCount: 1 });
     expect(outcome.errors[0]).toBe('Group "Old Town Guild": name too long');
+  });
+
+  // J4: a failed read must not read as "nothing to rewrite".
+  it('throws when the table cannot be read, so the engine notes the class', async () => {
+    repos.projects.findAllRawOrThrow.mockRejectedValue(new Error('database is locked'));
+
+    await expect(ownerRecordsHandler.apply(run, wanted('projects'), noReport)).rejects.toThrow('database is locked');
+    await expect(ownerRecordsHandler.scan(run, wanted('projects'))).rejects.toThrow('database is locked');
+  });
+
+  it('reports a record whose store cannot be read and leaves it alone', async () => {
+    repos.groups.findAllRawOrThrow.mockResolvedValue([
+      { id: 'g1', name: 'Old Town Guild' },
+      { id: 'g2', name: 'Old Town Watch' },
+    ]);
+    // g2's store cannot be read: the hydrated read drops it.
+    repos.groups.findAll.mockResolvedValue([{ id: 'g1', name: 'Old Town Guild' }]);
+
+    const [preview] = await ownerRecordsHandler.scan(run, wanted('groups'));
+    expect(preview).toMatchObject({ records: 1 });
+    expect(preview.notes[0]).toContain('1 group could not be read');
+
+    const [outcome] = await ownerRecordsHandler.apply(run, wanted('groups'), noReport);
+    expect(repos.groups.update).toHaveBeenCalledTimes(1);
+    expect(repos.groups.update).toHaveBeenCalledWith('g1', { name: 'New Town Guild' });
+    expect(outcome).toMatchObject({ recordsChanged: 1, errorCount: 1 });
+    expect(outcome.errors[0]).toContain('Group "Old Town Watch": its store could not be read');
   });
 });
 

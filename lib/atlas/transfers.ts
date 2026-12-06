@@ -16,14 +16,17 @@
 
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { AtlasEntryWithOrigin, AtlasRecord } from '@/lib/schemas/atlas.types';
-import { createItemTransfer, type ItemTransferAction, type ItemTransferParams } from '@/lib/mount-index/item-transfer';
+import { createItemTransfer, type ItemTransferParams } from '@/lib/mount-index/item-transfer';
 import { normalizeAtlasFolderPathOrRoot } from '@/lib/atlas/folders';
 import { AtlasNameTakenError, AtlasShapeError } from '@/lib/atlas/errors';
-import { carryAtlasEntryImages, cleanupAtlasEntryImages, commitMovedAtlasEntryImages } from '@/lib/atlas/item-images';
+import {
+  carryAtlasEntryImages,
+  cleanupAtlasEntryImages,
+  commitMovedAtlasEntryImages,
+  discardMovedAtlasEntryImages,
+} from '@/lib/atlas/item-images';
 import type { AtlasLocation } from '@/lib/atlas/location';
 import { withOrigin } from '@/lib/atlas/pool';
-
-export type AtlasTransferAction = ItemTransferAction;
 
 export type TransferAtlasEntryParams = ItemTransferParams<AtlasRecord, AtlasLocation>;
 
@@ -51,6 +54,7 @@ const transfer = createItemTransfer<AtlasRecord, AtlasLocation, AtlasEntryWithOr
   images: {
     carry: (repos, args) => carryAtlasEntryImages(repos, args),
     commitMoved: (repos, itemId, pending) => commitMovedAtlasEntryImages(repos, itemId, pending),
+    discardMoved: (itemId, pending) => discardMovedAtlasEntryImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupAtlasEntryImages(repos, itemId, logTag, meta),
   },
   landed: (_repos, destination, stored) => withOrigin(destination, stored),

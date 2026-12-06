@@ -40,6 +40,7 @@ import type { PendingImageMove } from '@/lib/wardrobe/item-images';
 import { foldItemName } from '@/lib/mount-index/item-rules';
 import { locationKey, type ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals';
 
 export type ItemTransferAction = 'move' | 'copy';
 
@@ -119,6 +120,8 @@ export interface ItemTransferConfig<R extends TransferableItem, L extends ItemTr
       args: { mode: ItemTransferAction; sourceItemId: string; destinationItemId: string; destinationMountPointId: string; userId: string },
     ): Promise<{ fileIdMap: Map<string, string>; pendingMove: PendingImageMove }>;
     commitMoved(repos: RepositoryContainer, itemId: string, pending: PendingImageMove): Promise<void>;
+    /** Drop the destination links a move's carry wrote, when the move does not finish. Logs, never throws. */
+    discardMoved(itemId: string, pending: PendingImageMove): Promise<void>;
     /** Drop every picture linked to an item id (a refused copy's carried pictures). */
     cleanup(repos: RepositoryContainer, itemId: string, logTag: string, meta: Record<string, unknown>): Promise<void>;
   };
@@ -138,6 +141,13 @@ interface Traveller<R> {
   planned: R;
   mode: ItemTransferAction;
   guard: ItemWriteGuard<R>;
+}
+
+/** What a traveller's picture carry wrote at the destination. */
+interface Carried<R> {
+  traveller: Traveller<R>;
+  pictures: number;
+  pendingMove: PendingImageMove;
 }
 
 /** Bind the transfer for one family. */
@@ -214,20 +224,33 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     });
 
     const destinationMountPointId = await destination.writableMountPointId();
-    const carried: Array<{ traveller: Traveller<R>; pictures: number; pendingMove: PendingImageMove }> = [];
-    for (const traveller of travellers) {
-      const { original, planned, mode } = traveller;
-      const { fileIdMap, pendingMove } = await config.images.carry(repos, {
-        mode,
-        sourceItemId: original.id,
-        destinationItemId: planned.id,
-        destinationMountPointId,
-        userId,
+    const carried: Carried<R>[] = [];
+    try {
+      for (const traveller of travellers) {
+        const { original, planned, mode } = traveller;
+        const { fileIdMap, pendingMove } = await config.images.carry(repos, {
+          mode,
+          sourceItemId: original.id,
+          destinationItemId: planned.id,
+          destinationMountPointId,
+          userId,
+        });
+        planned.imageFileId = original.imageFileId
+          ? fileIdMap.get(original.imageFileId) ?? null
+          : config.keepAbsentImageFileId ? original.imageFileId : null;
+        carried.push({ traveller, pictures: fileIdMap.size, pendingMove });
+      }
+    } catch (error) {
+      // A carry that stops part-way leaves the pictures already carried for
+      // earlier travellers at the destination, linked to nothing that landed.
+      logger.warn(`${tag} Picture carry failed part-way; dropping what was carried`, {
+        ...meta,
+        carried: carried.length,
+        error: error instanceof Error ? error.message : String(error),
+        context,
       });
-      planned.imageFileId = original.imageFileId
-        ? fileIdMap.get(original.imageFileId) ?? null
-        : config.keepAbsentImageFileId ? original.imageFileId : null;
-      carried.push({ traveller, pictures: fileIdMap.size, pendingMove });
+      await takeBack(repos, destination, [], carried, meta);
+      throw error;
     }
 
     const landed: R[] = [];
@@ -241,7 +264,9 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     const moved = travellers.filter((traveller) => traveller.mode === 'move').map(({ original }) => original.id);
     if (moved.length > 0) {
       const removed = await source.delete(moved);
-      if (removed.length !== moved.length) throw new Error(`Failed to remove the ${noun.short} from its source after the move`);
+      if (removed.length < moved.length) {
+        await refuseLostRace(repos, source, destination, travellers, landed, carried, removed, meta);
+      }
       for (const { traveller, pendingMove } of carried) {
         if (traveller.mode === 'move') await config.images.commitMoved(repos, traveller.original.id, pendingMove);
       }
@@ -264,15 +289,79 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
   };
 
   /**
-   * A traveller was refused at the destination: take back what this transfer
-   * landed there (the source still holds every original), and drop the
-   * pictures the copies had carried.
+   * Another move took one or more of this move's items out of the source
+   * first, so they are now in two tiers. Put back at the source what this
+   * move did remove (a companion the other move did not take), take back
+   * everything this move landed, drop the pictures it carried, and refuse
+   * with a 409. A put-back that fails leaves that item where it landed (its
+   * only copy), with its pictures committed there.
+   */
+  async function refuseLostRace(
+    repos: RepositoryContainer,
+    source: L,
+    destination: L,
+    travellers: readonly Traveller<R>[],
+    landed: readonly R[],
+    carried: readonly Carried<R>[],
+    removed: readonly string[],
+    meta: Record<string, unknown>,
+  ): Promise<never> {
+    const removedHere = new Set(removed);
+    const missing = travellers
+      .filter(({ mode, original }) => mode === 'move' && !removedHere.has(original.id))
+      .map(({ original }) => original.id);
+    logger.info(`${tag} Move lost a race: another move took items out of the source first; taking this one back`, {
+      ...meta,
+      missing,
+      removedHere: [...removedHere],
+      context,
+    });
+
+    const stranded = new Set<string>();
+    for (const { original, mode } of travellers) {
+      if (mode !== 'move' || !removedHere.has(original.id)) continue;
+      try {
+        await source.create(original);
+        logger.debug(`${tag} Put an item back at its source after a lost race`, { ...meta, travellerId: original.id, context });
+      } catch (error) {
+        stranded.add(original.id);
+        logger.error(`${tag} Could not put an item back at its source after a lost race; it stays where it landed`, {
+          ...meta,
+          travellerId: original.id,
+          error: error instanceof Error ? error.message : String(error),
+          context,
+        });
+      }
+    }
+
+    await takeBack(
+      repos,
+      destination,
+      landed.filter(({ id }) => !stranded.has(id)),
+      carried.filter(({ traveller }) => !stranded.has(traveller.original.id)),
+      meta,
+    );
+    for (const { traveller, pendingMove } of carried) {
+      if (stranded.has(traveller.original.id)) {
+        await config.images.commitMoved(repos, traveller.original.id, pendingMove);
+      }
+    }
+    throw new ItemMovedElsewhereError(missing, noun.short);
+  }
+
+  /**
+   * A transfer that does not finish: take back what it landed at the
+   * destination (the source still holds every original), and drop the
+   * pictures it carried there — a copy's new rows and links, a move's
+   * destination links (its `files` rows were never repointed). A move's links
+   * are left when the destination holds the item's id after the take-back:
+   * another transfer of the same item landed it there, and they are its.
    */
   async function takeBack(
     repos: RepositoryContainer,
     destination: L,
     landed: readonly R[],
-    carried: ReadonlyArray<{ traveller: Traveller<R>; pictures: number }>,
+    carried: readonly Carried<R>[],
     meta: Record<string, unknown>,
   ): Promise<void> {
     if (landed.length > 0) {
@@ -283,14 +372,40 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
       });
       await destination.delete(landed.map(({ id }) => id));
     }
-    for (const { traveller, pictures } of carried) {
-      if (traveller.mode !== 'copy' || pictures === 0) continue;
-      logger.debug(`${tag} Copy refused at the destination; dropping its carried pictures`, {
+
+    const withPictures = carried.filter(({ pictures }) => pictures > 0);
+    let heldAtDestination: Set<string> | null = new Set();
+    if (withPictures.some(({ traveller }) => traveller.mode === 'move')) {
+      try {
+        heldAtDestination = new Set((await config.readAll(destination)).map(({ id }) => id));
+      } catch (error) {
+        // Unsure whose links they are: leave them rather than break an item that landed.
+        heldAtDestination = null;
+        logger.warn(`${tag} Could not read the destination; leaving a move's carried pictures linked`, {
+          ...meta,
+          error: error instanceof Error ? error.message : String(error),
+          context,
+        });
+      }
+    }
+
+    for (const { traveller, pendingMove } of withPictures) {
+      if (traveller.mode === 'copy') {
+        logger.debug(`${tag} Copy refused at the destination; dropping its carried pictures`, {
+          ...meta,
+          resultId: traveller.planned.id,
+          context,
+        });
+        await config.images.cleanup(repos, traveller.planned.id, tag, { ...meta, context });
+        continue;
+      }
+      if (!heldAtDestination || heldAtDestination.has(traveller.planned.id)) continue;
+      logger.debug(`${tag} Move did not finish; dropping its carried picture links`, {
         ...meta,
-        resultId: traveller.planned.id,
+        travellerId: traveller.original.id,
         context,
       });
-      await config.images.cleanup(repos, traveller.planned.id, tag, { ...meta, context });
+      await config.images.discardMoved(traveller.original.id, pendingMove);
     }
   }
 }

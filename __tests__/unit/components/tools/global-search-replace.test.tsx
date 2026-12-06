@@ -219,6 +219,49 @@ describe('SearchReplaceView', () => {
     })
   })
 
+  // A replace refused with 409 (another holds the run lock) wrote nothing:
+  // no partial-run warning, and the page follows the run that is going.
+  it('says a replace is already running on a 409, and follows it', async () => {
+    const progressId = '00000000-0000-4000-8000-00000000beef'
+    const otherRun = {
+      progressId,
+      startedAt: '2026-12-05T20:00:00.000Z',
+      searchText: 'Alice',
+      replaceText: 'Alicia',
+      caseSensitive: true,
+      wholeWord: true,
+      targets: ['messages'],
+      stopRequested: false,
+    }
+    let executed = false
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+      if (url.includes('global-progress')) return { ok: false, status: 404, body: null }
+      if (url.includes('global-preview')) return { ok: true, status: 200, statusText: 'OK', json: async () => preview }
+      if (url.includes('global-status')) {
+        const answer = executed ? { running: otherRun, last: null, scopedRuns: 0 } : { running: null, last: null, scopedRuns: 0 }
+        return { ok: true, status: 200, statusText: 'OK', json: async () => answer }
+      }
+      if (url.includes('global-execute')) {
+        executed = true
+        return {
+          ok: false,
+          status: 409,
+          statusText: 'Conflict',
+          json: async () => ({ error: 'A search and replace is already running' }),
+        }
+      }
+      return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) }
+    })
+    renderWithQuery(<SearchReplaceView />)
+    await search()
+    fireEvent.click(screen.getByRole('button', { name: 'Replace…' }))
+
+    expect(await screen.findByText(/Another replacement was already under way/, undefined, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.queryByText(/Some records may already have been rewritten/)).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Stop' }, { timeout: 4000 })).toBeInTheDocument()
+    expect((screen.getByLabelText('Find') as HTMLInputElement).value).toBe('Alice')
+  })
+
   it('says so in the ledger when a run was stopped', async () => {
     ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => {
       if (url.includes('global-progress')) return { ok: false, status: 404, body: null }

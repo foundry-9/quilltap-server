@@ -34,6 +34,7 @@ export interface DocumentStore {
 export interface ConvertResult {
   mountPointId: string
   filesMigrated: number
+  filesAlreadyInDatabase?: number
   documentsWritten: number
   blobsWritten: number
   filesSkipped: number

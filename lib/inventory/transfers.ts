@@ -40,7 +40,12 @@ import {
   mountScopeOf,
 } from '@/lib/inventory/dependents';
 import { InventoryKitStrandedError, InventoryShapeError } from '@/lib/inventory/errors';
-import { carryInventoryItemImages, cleanupInventoryItemImages, commitMovedInventoryImages } from '@/lib/inventory/item-images';
+import {
+  carryInventoryItemImages,
+  cleanupInventoryItemImages,
+  commitMovedInventoryImages,
+  discardMovedInventoryImages,
+} from '@/lib/inventory/item-images';
 import type { InventoryLocation } from '@/lib/inventory/location';
 import { loadPoolForLocation } from '@/lib/inventory/pool';
 
@@ -107,6 +112,7 @@ const transfer = createItemTransfer<InventoryRecord, InventoryLocation, Resolved
   images: {
     carry: (repos, args) => carryInventoryItemImages(repos, args),
     commitMoved: (repos, itemId, pending) => commitMovedInventoryImages(repos, itemId, pending),
+    discardMoved: (itemId, pending) => discardMovedInventoryImages(itemId, pending),
     cleanup: (repos, itemId, logTag, meta) => cleanupInventoryItemImages(repos, itemId, logTag, meta),
   },
   landed: async (repos, destination, stored) => {

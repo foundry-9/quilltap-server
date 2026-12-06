@@ -327,16 +327,55 @@ describe('a copy inside the database', () => {
     expect(reindexAfterDatabaseWrite).toHaveBeenCalledWith(DB_B, 'copies/diary.md');
   });
 
-  it('overwrites with force without reading or rewriting the bytes', async () => {
+  // D2 follow-up: a forced copy deleted the destination and then linked, so
+  // the destination's link (id, chunks, caption) was lost, and a copy that
+  // failed after the delete lost the file. It now overwrites in place.
+  it('overwrites with force in place, keeping the destination link and landing on the shared content row', async () => {
     const original = await writeDoc(DB_A, 'a.md', 'new words');
-    await writeDoc(DB_B, 'a.md', 'old words');
+    const before = await writeDoc(DB_B, 'a.md', 'old words');
+    db.prepare('UPDATE doc_mount_file_links SET description = ? WHERE id = ?').run('Kept caption', before.id);
 
     const result = await copyFile({
       sourceMountPointId: DB_A, sourcePath: 'a.md', destMountPointId: DB_B, destPath: 'a.md', force: true,
     });
 
-    expect(result).toMatchObject({ strategy: 'db-link', destSha256: sha('new words') });
-    expect(linkAt(DB_B, 'a.md')?.fileId).toBe(original.fileId);
+    expect(result).toMatchObject({ strategy: 'byte-copy', destSha256: sha('new words') });
+    expect(linkAt(DB_B, 'a.md')).toMatchObject({ id: before.id, fileId: original.fileId, description: 'Kept caption' });
+  });
+});
+
+describe('a forced copy onto a folder file that is there', () => {
+  it('replaces the file in place, keeping its index entry', async () => {
+    await putIndexed(FS_A, 'plan.md', 'the new plan, long enough to chunk');
+    const { link: before } = await putIndexed(FS_B, 'plan.md', 'the old plan, long enough to chunk');
+
+    const result = await copyFile({
+      sourceMountPointId: FS_A, sourcePath: 'plan.md', destMountPointId: FS_B, destPath: 'plan.md', force: true,
+    });
+
+    expect(result).toMatchObject({ strategy: 'byte-copy', destSha256: sha('the new plan, long enough to chunk') });
+    expect(await fs.readFile(path.join(workDir, 'b', 'plan.md'), 'utf-8')).toBe('the new plan, long enough to chunk');
+    expect(linkAt(FS_B, 'plan.md')?.id).toBe(before.id);
+    expect((await fs.readdir(path.join(workDir, 'b'))).filter((n) => n.endsWith('.qtwrite'))).toEqual([]);
+  });
+
+  it('keeps the file that was there when the copy cannot be written', async () => {
+    await putIndexed(FS_A, 'plan.md', 'the new plan');
+    await fs.mkdir(path.join(workDir, 'b', 'locked'));
+    const { link: before } = await putIndexed(FS_B, 'locked/plan.md', 'the old plan');
+    await fs.chmod(path.join(workDir, 'b', 'locked'), 0o555);
+    try {
+      await expect(
+        copyFile({
+          sourceMountPointId: FS_A, sourcePath: 'plan.md', destMountPointId: FS_B, destPath: 'locked/plan.md', force: true,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await fs.chmod(path.join(workDir, 'b', 'locked'), 0o755);
+    }
+
+    expect(await fs.readFile(path.join(workDir, 'b', 'locked', 'plan.md'), 'utf-8')).toBe('the old plan');
+    expect(linkAt(FS_B, 'locked/plan.md')?.id).toBe(before.id);
   });
 });
 
