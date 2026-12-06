@@ -2,7 +2,7 @@
 
 ## Recent Changes
 
-### 4.16-dev
+### 4.16.0
 
 #### Docs: catch-up for Quick Setup and the #450–#469 fixes
 
