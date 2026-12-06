@@ -152,6 +152,8 @@ const mockReadItems = jest.mocked(readMountItems);
 const mockCreate = jest.mocked(createInMount);
 const mockUpdate = jest.mocked(updateInMount);
 const mockUpdateMany = jest.mocked(updateManyInMount);
+/** The patches each `updateManyInMount` call wrote, a plan resolved. */
+const resolvedPatches: Array<Array<{ id: string; patch: unknown }>> = [];
 const mockDelete = jest.mocked(deleteInMount);
 const mockResolveMount = jest.mocked(resolveWardrobeMount);
 const mockGeneralMount = jest.mocked(getGeneralMountPointId);
@@ -300,7 +302,16 @@ beforeEach(() => {
   );
   // The location's `update` is `updateMany` with one patch; route the batch
   // through the single-item mock so the PUT assertions read one call each.
-  mockUpdateMany.mockImplementation(async (mount, patches, opts) => {
+  // A plan (`WardrobePatchPlan`) runs against the folder as read, as it would
+  // inside the write chain; `resolvedPatches` records what each call wrote.
+  resolvedPatches.length = 0;
+  mockUpdateMany.mockImplementation(async (mount, source, opts) => {
+    const patches =
+      typeof source === 'function'
+        ? source((await mockReadItems(mount)) as never)
+        : source;
+    if (patches.length === 0) return [] as never;
+    resolvedPatches.push(patches as Array<{ id: string; patch: unknown }>);
     if (opts?.requireAll) {
       const present = new Set(((await mockReadItems(mount)) as Array<{ id: string }>).map((i) => i.id));
       const missing = patches.map((p) => p.id).filter((id) => !present.has(id));
@@ -1521,14 +1532,13 @@ describe('POST ?action=pronoun-guidance', () => {
     expect(res.status).toBe(200);
     expect(mockCreate).not.toHaveBeenCalled();
     expect(mockUpdateMany).toHaveBeenCalledTimes(1);
-    expect(mockUpdateMany).toHaveBeenCalledWith(
-      PROJECT_MOUNT,
+    expect(mockUpdateMany).toHaveBeenCalledWith(PROJECT_MOUNT, expect.any(Function), { requireAll: true });
+    expect(resolvedPatches).toEqual([
       [
         { id: 'outfit', patch: { pronounGuidance: ['she'] } },
         { id: 'a', patch: { pronounGuidance: ['she'] } },
       ],
-      { requireAll: true },
-    );
+    ]);
     const body = await res.json();
     expect(body.componentsChanged).toBe(1);
     expect(body.items.map((i: { id: string; origin: unknown; wear: unknown }) => [i.id, i.origin, i.wear])).toEqual([
@@ -1545,7 +1555,7 @@ describe('POST ?action=pronoun-guidance', () => {
 
     const res = await post({ itemIds: ['outfit'], change: { op: 'add', subject: 'he' } });
 
-    expect(mockUpdateMany.mock.calls[0][1]).toEqual([{ id: 'outfit', patch: { pronounGuidance: ['he'] } }]);
+    expect(resolvedPatches[0]).toEqual([{ id: 'outfit', patch: { pronounGuidance: ['he'] } }]);
     expect((await res.json()).componentsChanged).toBe(0);
   });
 
@@ -1556,7 +1566,7 @@ describe('POST ?action=pronoun-guidance', () => {
 
     expect(res.status).toBe(400);
     expect((await res.json()).error).toContain('from-general');
-    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(resolvedPatches).toEqual([]);
   });
 
   it('validates its body at the schema (the middleware answers 400)', async () => {
@@ -1694,9 +1704,7 @@ describe('image-prompt optimizer actions', () => {
       expect(res.status).toBe(200);
       expect(mockCreate).not.toHaveBeenCalled();
       expect(mockUpdateMany).toHaveBeenCalledTimes(1);
-      expect(mockUpdateMany.mock.calls[0][1]).toEqual([
-        { id: 'item-1', patch: { imagePrompt: 'charcoal wool greatcoat' } },
-      ]);
+      expect(resolvedPatches).toEqual([[{ id: 'item-1', patch: { imagePrompt: 'charcoal wool greatcoat' } }]]);
       await expect(res.json()).resolves.toEqual({ updated: 1, itemIds: ['item-1'] });
     },
   );

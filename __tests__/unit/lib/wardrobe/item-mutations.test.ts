@@ -59,6 +59,17 @@ const trousers = item('trousers', ['bottom']);
 const boots = item('boots', ['footwear']);
 const LOOKUP = new Map([shirt, trousers, boots].map((i) => [i.id, i]));
 
+type Patch = { id: string; patch: Partial<WardrobeItem> };
+type PatchSource = Patch[] | ((current: readonly WardrobeItem[]) => Patch[]);
+
+/**
+ * Resolve what a fake `updateMany` was given: fixed patches as they are, a
+ * plan run against `items` (the folder as the write chain would read it).
+ */
+function planned(source: PatchSource, items: readonly WardrobeItem[]): Patch[] {
+  return typeof source === 'function' ? source(items) : source;
+}
+
 function makeLocation(overrides: Record<string, unknown> = {}) {
   return {
     scope: 'character' as const,
@@ -76,8 +87,8 @@ function makeLocation(overrides: Record<string, unknown> = {}) {
     resolveFolder: jest.fn(async (requested: string) =>
       resolveWardrobeFolder(['Formal', 'Hats: Summer', 'Accessories/images'], requested),
     ),
-    updateMany: jest.fn(async (patches: Array<{ id: string; patch: Partial<WardrobeItem> }>) =>
-      patches.map(({ id, patch }) => ({ ...item(id, ['top']), ...patch })),
+    updateMany: jest.fn(async (source: PatchSource) =>
+      planned(source, []).map(({ id, patch }) => ({ ...item(id, ['top']), ...patch })),
     ),
     ...overrides,
   };
@@ -339,7 +350,12 @@ describe('folders', () => {
 describe('updateItemImagePrompts', () => {
   it('writes clamped cues in one projection, skipping composites and strangers', async () => {
     const outfit = item('outfit', ['top', 'bottom'], { componentItemIds: ['shirt', 'trousers'] });
-    const location = makeLocation({ readItems: jest.fn(async () => [shirt, boots, outfit]) });
+    const folder = [shirt, boots, outfit];
+    const location = makeLocation({
+      updateMany: jest.fn(async (source: PatchSource) =>
+        planned(source, folder).map(({ id, patch }) => ({ ...item(id, ['top']), ...patch })),
+      ),
+    });
     const long = Array.from({ length: 60 }, () => 'wool').join(' ');
     const written = await updateItemImagePrompts(location as never, [
       { itemId: 'shirt', imagePrompt: '**white linen shirt**.' },
@@ -348,7 +364,10 @@ describe('updateItemImagePrompts', () => {
       { itemId: 'missing', imagePrompt: 'nor this' },
     ]);
     expect(location.updateMany).toHaveBeenCalledTimes(1);
-    const patches = (location.updateMany as jest.Mock).mock.calls[0][0] as Array<{ id: string; patch: { imagePrompt: string } }>;
+    const patches = planned((location.updateMany as jest.Mock).mock.calls[0][0] as PatchSource, folder) as Array<{
+      id: string;
+      patch: { imagePrompt: string };
+    }>;
     expect(patches.map((p) => p.id)).toEqual(['shirt', 'boots']);
     expect(patches[0].patch.imagePrompt).toBe('white linen shirt');
     expect(patches[1].patch.imagePrompt.length).toBeLessThanOrEqual(200);
@@ -356,9 +375,12 @@ describe('updateItemImagePrompts', () => {
   });
 
   it('writes nothing when nothing applies', async () => {
-    const location = makeLocation({ readItems: jest.fn(async () => []) });
+    const location = makeLocation();
     expect(await updateItemImagePrompts(location as never, [{ itemId: 'x', imagePrompt: 'y' }])).toEqual([]);
-    expect(location.updateMany).not.toHaveBeenCalled();
+    expect(await updateItemImagePrompts(location as never, [])).toEqual([]);
+    // The empty request never reaches the folder; the stranger is planned to nothing.
+    expect(location.updateMany).toHaveBeenCalledTimes(1);
+    expect(planned((location.updateMany as jest.Mock).mock.calls[0][0] as PatchSource, [])).toEqual([]);
   });
 });
 
@@ -370,30 +392,33 @@ describe('changePronounGuidance — the batch door for guidance', () => {
   const bandana = item('bandana', ['head' as WardrobeItemType], { pronounGuidance: ['she'] });
   const SHE = { op: 'add', subject: 'she' } as const;
 
+  // The plan runs against the folder as read inside the write chain; the
+  // fake records what each plan produced (`written`), as the real writer
+  // would project it — an empty plan projects nothing.
   function locationWith(items: WardrobeItem[]) {
     const byId = new Map(items.map((i) => [i.id, i]));
-    return makeLocation({
-      readItems: jest.fn(async () => items),
-      updateMany: jest.fn(async (patches: Array<{ id: string; patch: Partial<WardrobeItem> }>) =>
-        patches.map(({ id, patch }) => ({ ...(byId.get(id) as WardrobeItem), ...patch })),
-      ),
+    const written: Patch[][] = [];
+    const location = makeLocation({
+      updateMany: jest.fn(async (source: PatchSource) => {
+        const patches = planned(source, items);
+        if (patches.length > 0) written.push(patches);
+        return patches.map(({ id, patch }) => ({ ...(byId.get(id) as WardrobeItem), ...patch }));
+      }),
     });
+    return Object.assign(location, { written });
   }
-  const patchesOf = (location: ReturnType<typeof makeLocation>) =>
-    (location.updateMany as jest.Mock).mock.calls[0][0] as Array<{ id: string; patch: Partial<WardrobeItem> }>;
+  const patchesOf = (location: { written: Patch[][] }) => location.written[0];
 
-  it('changes a leaf alone, reading the archived items too', async () => {
+  it('changes a leaf alone, planned inside the write chain rather than from an earlier read', async () => {
     const location = locationWith([overalls, flannel]);
     const result = await changePronounGuidance(location as never, {
       itemIds: ['overalls'],
       change: SHE,
       components: 'none',
     });
-    expect(location.readItems).toHaveBeenCalledWith(true);
-    expect(location.updateMany).toHaveBeenCalledWith(
-      [{ id: 'overalls', patch: { pronounGuidance: ['she'] } }],
-      { requireAll: true },
-    );
+    expect(location.readItems).not.toHaveBeenCalled();
+    expect(location.updateMany).toHaveBeenCalledWith(expect.any(Function), { requireAll: true });
+    expect(location.written).toEqual([[{ id: 'overalls', patch: { pronounGuidance: ['she'] } }]]);
     expect(result.items.map((i) => i.id)).toEqual(['overalls']);
     expect(result.componentsChanged).toBe(0);
   });
@@ -416,7 +441,7 @@ describe('changePronounGuidance — the batch door for guidance', () => {
       change: SHE,
       components: 'apply',
     });
-    expect(location.updateMany).toHaveBeenCalledTimes(1);
+    expect(location.written).toHaveLength(1);
     expect(patchesOf(location)).toEqual([
       { id: 'romp', patch: { pronounGuidance: ['she'] } },
       { id: 'overalls', patch: { pronounGuidance: ['she'] } },
@@ -468,7 +493,7 @@ describe('changePronounGuidance — the batch door for guidance', () => {
         components: 'apply',
       }),
     ).rejects.toThrow(/stranger/);
-    expect(location.updateMany).not.toHaveBeenCalled();
+    expect(location.written).toEqual([]);
   });
 
   it('writes nothing for a change that changes nothing', async () => {
@@ -479,7 +504,7 @@ describe('changePronounGuidance — the batch door for guidance', () => {
       components: 'none',
     });
     expect(result).toEqual({ items: [], componentsChanged: 0 });
-    expect(location.updateMany).not.toHaveBeenCalled();
+    expect(location.written).toEqual([]);
   });
 
   it('Everyone clears the list on the outfit and on every piece that had one', async () => {

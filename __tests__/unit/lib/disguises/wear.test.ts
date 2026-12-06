@@ -5,7 +5,9 @@
  * disguise by its id in the wearer's reach (so a rename or a move is
  * followed), a refresh that becomes a rename keeps who is in on it, the
  * stored path is only the fallback, and `{{user}}` on the Host's card is read
- * from the whole room.
+ * from the whole room. A turn that opens during a wear operation waits for
+ * the whole operation (#452), and an operation started during a turn waits
+ * for that turn without deadlock.
  */
 
 import { refreshDisguise, putOnDisguise, changeDisguise, takeOffDisguise, WearRefusal } from '@/lib/disguises/wear'
@@ -17,7 +19,7 @@ import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import { lookupDisguiseRef } from '@/lib/disguises/location'
 import { loadDisguisePool } from '@/lib/disguises/pool'
 import { runSerialized } from '@/lib/mount-index/item-folder-ops'
-import { waitForEarlierTurns } from '@/lib/chat/turn-control'
+import { runWithTurnControl } from '@/lib/chat/turn-control'
 import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler'
 import {
   buildDisguiseSwapContent,
@@ -43,7 +45,7 @@ jest.mock('@/lib/disguises/location', () => ({ lookupDisguiseRef: jest.fn() }))
 jest.mock('@/lib/disguises/pool', () => ({ loadDisguisePool: jest.fn() }))
 jest.mock('@/lib/disguises/reveal-memories', () => ({ admitRevealMemories: jest.fn() }))
 jest.mock('@/lib/mount-index/item-folder-ops', () => ({ runSerialized: jest.fn() }))
-jest.mock('@/lib/chat/turn-control', () => ({ waitForEarlierTurns: jest.fn() }))
+// turn-control is real: a wear operation is a room change that turns wait on (#452).
 jest.mock('@/lib/chat/chat-avatar', () => ({ setChatAvatar: jest.fn() }))
 jest.mock('@/lib/services/system-prompt-compiler/compiler', () => ({ compileAllIdentityStacks: jest.fn() }))
 jest.mock('@/lib/services/host-notifications/disguise-announcements', () => ({
@@ -157,7 +159,6 @@ beforeEach(() => {
     return { status: 'ok', record: rec, origin: null, location: null, mountPointId: ref.mountPointId, path: ref.path, bodySha256: 'y' }
   })
   jest.mocked(runSerialized).mockImplementation((_key: string, fn: () => Promise<unknown>) => fn() as never)
-  jest.mocked(waitForEarlierTurns).mockResolvedValue(undefined as never)
   jest.mocked(postHostDisguiseAnnouncement).mockResolvedValue({ id: 'host-1' } as never)
   jest.mocked(buildDisguiseSwapContent).mockReturnValue({} as never)
   jest.mocked(releaseHeldMail).mockResolvedValue(0)
@@ -559,5 +560,69 @@ describe('a ledger write that fails (4.16 bug hunt SA3, SA4)', () => {
     expect(recordRow).toHaveBeenCalledTimes(1)
     expect(result.recorded.has('p-ai')).toBe(false)
     expect(result.ledger.currentWearing('p-ai')).toBeNull()
+  })
+})
+
+describe('turns and wear operations do not interleave (#452)', () => {
+  /** A promise the test resolves by hand. */
+  function deferred<T = void>(): { promise: Promise<T>; resolve: (v: T) => void } {
+    let resolve: (v: T) => void = () => {}
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+  /** Let every queued microtask and timer-free continuation run. */
+  const flush = () => new Promise<void>((r) => setImmediate(r))
+
+  it('holds a turn that opens mid put-on until the whole operation, held mail included, has finished', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    const mailGate = deferred<number>()
+    const events: string[] = []
+    // The held mail is the operation's last step.
+    jest.mocked(releaseHeldMail).mockImplementationOnce(async () => {
+      const released = await mailGate.promise
+      events.push('held mail released')
+      return released
+    })
+
+    const putOn = putOnDisguise({ ...base, participantId: 'p-ai', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } })
+    await flush()
+    // The ledger row is written; the last step is held.
+    expect(recordRow).toHaveBeenCalledTimes(1)
+    expect(releaseHeldMail).toHaveBeenCalledTimes(1)
+
+    const turn = runWithTurnControl(CHAT, async () => { events.push('turn body') })
+    await flush()
+    expect(events).toEqual([])
+
+    mailGate.resolve(0)
+    await Promise.all([putOn, turn])
+    expect(events).toEqual(['held mail released', 'turn body'])
+  })
+
+  it('a put-on started while a turn runs waits for that turn, and a later turn waits for the put-on: no deadlock', async () => {
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+    const turnGate = deferred()
+    const events: string[] = []
+
+    const first = runWithTurnControl(CHAT, async () => {
+      events.push('first turn start')
+      await turnGate.promise
+      events.push('first turn end')
+    })
+    await flush()
+
+    jest.mocked(releaseHeldMail).mockImplementationOnce(async () => { events.push('put-on last step'); return 0 })
+    const putOn = putOnDisguise({ ...base, participantId: 'p-ai', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } })
+    await flush()
+    // The put-on waits for the running turn: nothing recorded yet.
+    expect(recordRow).not.toHaveBeenCalled()
+
+    const second = runWithTurnControl(CHAT, async () => { events.push('second turn') })
+    await flush()
+    expect(events).toEqual(['first turn start'])
+
+    turnGate.resolve()
+    await Promise.all([first, putOn, second])
+    expect(events).toEqual(['first turn start', 'first turn end', 'put-on last step', 'second turn'])
   })
 })

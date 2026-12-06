@@ -64,6 +64,10 @@ By default you take part as yourself, with no character. The models then know no
 1. In the New Chat dialog, add that character to the cast, as you would any other.
 2. Open **Play As (Optional)** and choose the character.
 
+If you pick a character you play (one with **You play this character** turned on) while no one is set to **Play As**, it takes the **Play As** seat for you. With a **Play As** character already chosen, or in an autonomous room, it joins the cast as an AI-played character.
+
+If the AI character you chose has a default conversation partner, that partner is set to **Play As** for you. This happens whether you open the dialog from Home or with **Start Chat** on a character's page. See [Character Management](character-management.md).
+
 That character is now yours to write. No model answers for it, so it does not need a connection profile. Choose **Chat as yourself** to hand it back to the model. You will then need to give it a connection profile.
 
 A chat that has a character under your control cannot be made an autonomous room, because autonomous rooms have no human.

@@ -13,9 +13,18 @@
  *     while the disguise was already on in another chat.
  *
  * This module, with the rest of `lib/post-office/`, is the only reader and
- * writer of `held_mail` (a grep-test holds it). A release is serialised per
- * disguise in the parent; in the job child the deliveries and the deletes are
- * buffered together and a letter is never read back.
+ * writer of `held_mail` (a grep-test holds it).
+ *
+ * The guarantee: each held letter reaches the postbox once. Every release runs
+ * in the parent process, serialised per disguise, and strikes what it
+ * delivered from the queue on the parent's RW connection before the next
+ * release for that disguise may read it. A release asked for in the forked
+ * job child (an autonomous-room turn's mail check, an arrival there) does not
+ * run in the child: it goes to the parent by host-RPC (`releaseHeldMail`).
+ * Run in the child it could not hold that promise — its serialisation is
+ * per-process and its delete is buffered until the job's writes are applied,
+ * so the parent and the child could both read the same letters and both
+ * deliver them (#451).
  *
  * Design of record: docs/developer/features/disguises.md ("The post").
  *
@@ -74,15 +83,47 @@ export async function deleteHeldMailForDisguises(disguiseIds: readonly string[])
   logger.debug('Deleted the letters held for deleted disguises', { count: disguiseIds.length });
 }
 
+/** The wearer fields a release needs; all of it crosses the host-RPC wire. */
+export type HeldMailWearer = Pick<CharacterRow, 'id' | 'name' | 'userId' | 'characterDocumentMountPointId'> &
+  Partial<CharacterRow>;
+
 /**
  * Release every letter held for a disguise into its wearer's postbox, oldest
  * first, keeping each letter's `sentAt`. Never throws; returns how many were
- * delivered. Serialised per disguise.
+ * delivered. In the job child this asks the parent to do it (host-RPC), so
+ * every release is serialised in one process against real rows.
  */
-export function releaseHeldMail(
-  disguiseId: string,
-  wearer: Pick<CharacterRow, 'id' | 'name' | 'userId' | 'characterDocumentMountPointId'> & Partial<CharacterRow>,
-): Promise<number> {
+export async function releaseHeldMail(disguiseId: string, wearer: HeldMailWearer): Promise<number> {
+  if (process.env.QUILLTAP_JOB_CHILD === '1') {
+    logger.debug('Job child: asking the parent to release held letters', { disguiseId, wearerId: wearer.id });
+    try {
+      const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client');
+      // Only the fields the release reads: a whole character row need not cross.
+      const slim = {
+        id: wearer.id,
+        name: wearer.name,
+        userId: wearer.userId,
+        characterDocumentMountPointId: wearer.characterDocumentMountPointId ?? null,
+      };
+      return await callHost<number>('releaseHeldMail', { disguiseId, wearer: slim });
+    } catch (error) {
+      logger.warn('The parent could not release held letters; they wait for the next chance', {
+        disguiseId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return 0;
+    }
+  }
+  return releaseHeldMailOnHost({ disguiseId, wearer });
+}
+
+/**
+ * The release itself, in the parent (the host-RPC entry point). Serialised per
+ * disguise; the delivered letters are struck before the next release for the
+ * disguise reads the queue. Never throws.
+ */
+export function releaseHeldMailOnHost(input: { disguiseId: string; wearer: HeldMailWearer }): Promise<number> {
+  const { disguiseId, wearer } = input;
   return runSerialized(`held-mail:${disguiseId}`, async () => {
     const repos = getRepositories();
     // What reached the postbox is struck from the held list even when a later
@@ -90,6 +131,7 @@ export function releaseHeldMail(
     const delivered: string[] = [];
     try {
       const held = await repos.heldMail.findByDisguise(disguiseId);
+      logger.debug('Releasing held letters', { disguiseId, wearerId: wearer.id, held: held.length });
       if (held.length === 0) return 0;
       const { mountPointId: vaultId } = await ensureCharacterVault(wearer as CharacterRow);
       for (const letter of held) {

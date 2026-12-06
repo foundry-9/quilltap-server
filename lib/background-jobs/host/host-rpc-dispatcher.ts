@@ -43,6 +43,11 @@
  * like consolidation's, they re-check the rows and write under admission's
  * per-character lock, and they invalidate the parent's archive cache.
  *
+ * `releaseHeldMail` is ONE DELIVERY PER LETTER: a held letter for a disguise is
+ * released under a per-process lock and struck from the queue afterwards; in
+ * the child that strike is buffered, so a child release could re-deliver what
+ * the parent just delivered (#451). Every release runs here instead.
+ *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
  * `QUILLTAP_JOB_CHILD` is unset, so there is no re-dispatch loop).
@@ -183,6 +188,12 @@ async function runMethod(
     case 'countRecentAdmissions': {
       const { countRecentAdmissionsLocal } = await import('@/lib/memory/admission/rate-ledger');
       return countRecentAdmissionsLocal(args[0] as string, args[1] as number);
+    }
+    case 'releaseHeldMail': {
+      const { releaseHeldMailOnHost } = await import('@/lib/post-office/held-mail');
+      const params = args[0] as Parameters<typeof releaseHeldMailOnHost>[0];
+      log.debug('Host RPC: releasing held letters', { disguiseId: params.disguiseId });
+      return releaseHeldMailOnHost(params);
     }
     default: {
       const exhaustive: never = method;

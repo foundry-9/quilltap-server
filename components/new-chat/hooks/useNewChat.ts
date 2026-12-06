@@ -496,19 +496,32 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
     }
   }, [loading, characters, profiles, initialSelectedKey, initialCharacterId, initialUserCharacterId, initialAutonomous])
 
-  // When one LLM character is picked by hand on an unseeded form, their
-  // default partner takes the operator's chair, as the Play-As dropdown would.
-  const prevLlmIdsRef = useRef('')
-  const seededFromOptions = Boolean(initialSelectedKey || initialCharacterId)
+  // When the cast is one LLM character — picked by hand, or seeded from a
+  // character page's Start Chat — their default partner takes the operator's
+  // empty chair, as the Play-As dropdown would. The partner is read from the
+  // live roster, not the seat's snapshot, so a seed taken from a stale cached
+  // row is corrected when the roster refreshes (#466). The rule fires once per
+  // (cast, partner) pair: a chair the operator cleared or filled by hand stays
+  // as they left it. A continuation's carried-over seat is the source chat's
+  // choice, so the rule stands aside there.
+  const prevPartnerKeyRef = useRef('')
+  const isContinuationSeed = Boolean(initialSelectedKey)
   useEffect(() => {
     const llmCharacters = selectedCharacters.filter((sc) => sc.controlledBy === 'llm')
     const currentIds = llmCharacters.map((sc) => sc.character.id).sort().join(',')
-    if (currentIds === prevLlmIdsRef.current) return
-    prevLlmIdsRef.current = currentIds
-    if (llmCharacters.length !== 1 || seededFromOptions || autonomousEnabled) return
-    const partnerId = llmCharacters[0].character.defaultPartnerId
-    if (!partnerId) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loop-safe: the partner is a non-LLM entry, so the LLM-id key is unchanged on the re-run and this effect early-returns; the updater is idempotent
+    const lone = llmCharacters.length === 1 ? llmCharacters[0].character : null
+    const partnerId = lone
+      ? (characters.find((c) => c.id === lone.id) ?? lone).defaultPartnerId ?? null
+      : null
+    const key = `${currentIds}|${partnerId ?? ''}`
+    if (key === prevPartnerKeyRef.current) return
+    prevPartnerKeyRef.current = key
+    if (!lone || !partnerId || isContinuationSeed || autonomousEnabled) return
+    console.debug('[useNewChat] Seating the default partner in the operator\'s chair', {
+      characterId: lone.id,
+      partnerId,
+    })
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loop-safe: the partner is a non-LLM entry and the roster is unchanged, so the (cast, partner) key is unchanged on the re-run and this effect early-returns; the updater is idempotent
     setSelectedCharacters((prev) => {
       if (prev.some((sc) => sc.controlledBy === 'user')) return prev
       if (prev.some((sc) => sc.character.id === partnerId)) return prev
@@ -516,7 +529,7 @@ export function useNewChat(options: UseNewChatOptions = {}): UseNewChatReturn {
       if (!partner) return prev
       return [...prev, seat(partner, 'user', profiles)]
     })
-  }, [selectedCharacters, seededFromOptions, autonomousEnabled, userControlledCharacters, profiles])
+  }, [selectedCharacters, characters, isContinuationSeed, autonomousEnabled, userControlledCharacters, profiles])
 
   // --- defaults ⊕ overrides ----------------------------------------------
 

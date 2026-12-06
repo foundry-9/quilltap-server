@@ -242,6 +242,20 @@ export interface WardrobeItemPatch {
   patch: Partial<WardrobeItem>;
 }
 
+/**
+ * A batch computed from the folder's items as they are *inside* its write
+ * chain — the read-modify-write form of {@link updateManyInMount}. A change
+ * derived from an item's current value (a pronoun-guidance delta) must be
+ * planned here, never from a read taken before the chain: two overlapping
+ * requests would each start from the same old value and the later write
+ * would erase the earlier (#450). The plan may throw to refuse the batch
+ * before anything is written; returning no patches writes nothing.
+ */
+export type WardrobePatchPlan = (current: readonly WardrobeItem[]) => readonly WardrobeItemPatch[];
+
+/** Fixed patches, or a plan run against the folder inside its write chain. */
+export type WardrobePatchSource = readonly WardrobeItemPatch[] | WardrobePatchPlan;
+
 /** Options for {@link updateManyInMount}. */
 export interface UpdateManyOptions {
   /**
@@ -255,25 +269,40 @@ export interface UpdateManyOptions {
 /**
  * Patch several items in the folder with one read and **one** projection.
  * Returns the updated items in patch order; an id that isn't in the folder is
- * skipped (or, with `requireAll`, refuses the batch).
+ * skipped (or, with `requireAll`, refuses the batch). `patches` may be a
+ * {@link WardrobePatchPlan}, run against the items read inside the chain.
  */
 export async function updateManyInMount(
   mount: WardrobeMount,
-  patches: readonly WardrobeItemPatch[],
+  patches: WardrobePatchSource,
   opts: UpdateManyOptions = {},
 ): Promise<WardrobeItem[]> {
-  if (patches.length === 0) return [];
+  if (typeof patches !== 'function' && patches.length === 0) return [];
   return runSerialized(mount.mountPointId, () => updateManyUnserialized(mount, patches, opts));
 }
 
 /** The body of {@link updateManyInMount}, for callers already on the mount's chain. */
 async function updateManyUnserialized(
   mount: WardrobeMount,
-  patches: readonly WardrobeItemPatch[],
+  source: WardrobePatchSource,
   opts: UpdateManyOptions = {},
 ): Promise<WardrobeItem[]> {
   const scan = await scanMountItems(mount);
   const current = scan.items;
+  let patches: readonly WardrobeItemPatch[];
+  if (typeof source === 'function') {
+    patches = source(current);
+    logger.debug('Wardrobe batch planned inside the write chain', {
+      mountPointId: mount.mountPointId,
+      scope: mount.scope,
+      itemsRead: current.length,
+      planned: patches.length,
+      context: 'wardrobe',
+    });
+    if (patches.length === 0) return [];
+  } else {
+    patches = source;
+  }
   const indexById = new Map(current.map((item, idx) => [item.id, idx]));
   if (opts.requireAll) {
     const missing = patches.map((p) => p.id).filter((id) => !indexById.has(id));

@@ -47,7 +47,9 @@ import {
   renameFolderInMount,
   resolveWardrobeMount,
   updateManyInMount,
+  type WardrobeItemPatch,
   type WardrobeMount,
+  type WardrobePatchSource,
 } from '@/lib/wardrobe/vault-writes';
 import type { ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
@@ -83,12 +85,12 @@ export interface WardrobeLocation extends ItemFolderLocation {
   /**
    * Patch several items with one read and one projection; the updated items
    * in patch order (an id not in the folder is skipped). `update` is this
-   * with one patch.
+   * with one patch. Pass a plan (`WardrobePatchPlan`) instead of patches when
+   * the change depends on an item's current value: it runs against the
+   * folder as read inside its write chain, so overlapping writes can't lose
+   * one another (#450).
    */
-  updateMany(
-    patches: Array<{ id: string; patch: Partial<WardrobeItem> }>,
-    opts?: { requireAll?: boolean },
-  ): Promise<WardrobeItem[]>;
+  updateMany(patches: WardrobePatchSource, opts?: { requireAll?: boolean }): Promise<WardrobeItem[]>;
   /** Delete items in one write; the ids that were there and are gone. */
   delete(ids: readonly string[]): Promise<string[]>;
   listFolders(): Promise<WardrobeFolder[]>;
@@ -141,14 +143,17 @@ export function locationForMount(
   };
 
   // Identity and timestamps are the writer's, never a patch's.
-  const updateMany: WardrobeLocation['updateMany'] = (patches, opts) => {
-    const cleaned = patches.map(({ id: itemId, patch }) => {
+  const clean = (patches: readonly WardrobeItemPatch[]): WardrobeItemPatch[] =>
+    patches.map(({ id: itemId, patch }) => {
       const rest = { ...patch };
       delete rest.id;
       delete rest.createdAt;
       delete rest.updatedAt;
       return { id: itemId, patch: rest };
     });
+  const updateMany: WardrobeLocation['updateMany'] = (patches, opts) => {
+    const cleaned: WardrobePatchSource =
+      typeof patches === 'function' ? (current) => clean(patches(current)) : clean(patches);
     return write('updateMany', (target) => updateManyInMount(target, cleaned, opts), (updated) => updated.length > 0);
   };
 

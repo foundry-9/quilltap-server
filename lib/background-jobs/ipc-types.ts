@@ -181,6 +181,10 @@ export interface ChildShutdownAckMessage {
  *     (`supersedeStaleMemoriesOnHost`): the child asks the model which notes
  *     another note has overtaken, the parent re-checks the rows and moves the
  *     stale ones cold under admission's lock
+ *   - `releaseHeldMail` — releasing the letters held for a disguise
+ *     (`releaseHeldMailOnHost`): serialised per disguise in the parent and
+ *     struck from the queue on real rows, so a child release and a parent
+ *     release never deliver the same letter twice (#451)
  * `writeCharacterAvatarToVault`/`writeLanternBackgroundToMountStore`/
  * `writeWardrobeItemImage` embed a
  * server-generated `blobId`/`linkId` (deduped by sha, so the id may reference a
@@ -210,7 +214,8 @@ export interface ChildHostRpcRequestMessage {
     | 'reapplyEmbeddingProfile'
     | 'applyConsolidation'
     | 'editMemory'
-    | 'supersedeStaleMemories';
+    | 'supersedeStaleMemories'
+    | 'releaseHeldMail';
   args: unknown[];
 }
 

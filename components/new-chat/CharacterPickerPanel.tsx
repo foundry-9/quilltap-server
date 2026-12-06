@@ -27,7 +27,9 @@ export function CharacterPickerPanel({ autoFocusSearch }: CharacterPickerPanelPr
     setSelectedCharacters: onSelectedCharactersChange,
     handleCastChanged: onCharactersChanged,
     creating: disabled,
+    state,
   } = useNewChatForm()
+  const isAutonomous = state?.autonomous?.enabled ?? false
   const id = useId()
   const { style } = useAvatarDisplay()
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -85,7 +87,16 @@ export function CharacterPickerPanel({ autoFocusSearch }: CharacterPickerPanelPr
     if (selectedIds.has(character.id)) {
       onSelectedCharactersChange((prev) => prev.filter((sc) => sc.character.id !== character.id))
     } else {
-      onSelectedCharactersChange((prev) => [...prev, seat(character, 'llm', profiles)])
+      // A persona the operator plays takes the empty operator's chair (#466);
+      // with the chair filled, or in an autonomous room (no operator), it is
+      // seated as an LLM character like anyone else.
+      onSelectedCharactersChange((prev) => {
+        const takesUserChair =
+          character.controlledBy === 'user' &&
+          !isAutonomous &&
+          !prev.some((sc) => sc.controlledBy === 'user')
+        return [...prev, seat(character, takesUserChair ? 'user' : 'llm', profiles)]
+      })
     }
   }
 

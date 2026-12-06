@@ -12,9 +12,9 @@
  *   - `setDisguiseAudience` — more seats are let in on the open wearing, and
  *     the Host whispers to each.
  *
- * Every operation waits for the chat's running turn chain (so no reply
- * straddles a change of face), refuses while an autonomous run is running,
- * and is serialised per chat. Then: validate, snapshot, (announce), record,
+ * Every operation waits for the chat's running turn chain, and any turn that
+ * opens meanwhile waits for it (so no reply straddles a change of face),
+ * refuses while an autonomous run is running, and is serialised per chat. Then: validate, snapshot, (announce), record,
  * bind the face, dress or undress, recompile `{{user}}` when the operator's
  * seat changed face, the private notes, the reveal memories, and the held
  * mail.
@@ -41,7 +41,7 @@ import type {
   DisguiseLedgerSource,
 } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseRef, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
-import { waitForEarlierTurns } from '@/lib/chat/turn-control'
+import { runRoomChange } from '@/lib/chat/turn-control'
 import { runSerialized } from '@/lib/mount-index/item-folder-ops'
 import { foldItemName } from '@/lib/mount-index/item-rules'
 import { outwardOf, outwardOfDisguise, ROOM_VIEWER } from '@/lib/characters/outward'
@@ -121,10 +121,19 @@ export interface WearResult {
 // Shared machinery
 // ============================================================================
 
-/** Wait for the running turn chain, refuse a running autonomous room, then serialise per chat. */
-async function underChatLock<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
-  await waitForEarlierTurns(chatId)
-  return runSerialized(`disguise:${chatId}`, fn)
+/**
+ * Wait for the running turn chain, then serialise per chat (the autonomous-room
+ * refusal is `loadRoom`'s). The whole operation runs as a turn-control room
+ * change (#452): a turn that opens while it is in flight waits for it to
+ * finish, so no turn starts between the ledger write and the outfit, avatar
+ * and arrival steps and sees the new face over the old clothes. The room
+ * change, not the `disguise:` chain, is what the turn path waits on — the
+ * room change orders turns and changes by registration, so a change never
+ * waits on a turn that is waiting on it (see `runRoomChange`).
+ */
+async function underChatLock<T>(chatId: string, label: string, fn: () => Promise<T>): Promise<T> {
+  logger.debug('[Disguises] Wear operation queued', { context: CONTEXT, chatId, label })
+  return runRoomChange(chatId, `disguise:${label}`, () => runSerialized(`disguise:${chatId}`, fn))
 }
 
 async function loadRoom(input: WearBase): Promise<WearRoom> {
@@ -216,7 +225,7 @@ function seatOf(room: WearRoom, effectiveAt: string, source: DisguiseLedgerSourc
 
 /** Put a disguise on (or change into it, when the seat already wears one). */
 export function putOnDisguise(input: PutOnInput): Promise<WearResult> {
-  return underChatLock(input.chatId, async () => {
+  return underChatLock(input.chatId, 'put-on', async () => {
     const room = await loadRoom(input)
     const current = room.ledger.currentWearing(room.seat.id)
     return wearNew(room, input, current)
@@ -225,7 +234,7 @@ export function putOnDisguise(input: PutOnInput): Promise<WearResult> {
 
 /** Change from one disguise to another: one operation, one announcement. */
 export function changeDisguise(input: PutOnInput): Promise<WearResult> {
-  return underChatLock(input.chatId, async () => {
+  return underChatLock(input.chatId, 'change', async () => {
     const room = await loadRoom(input)
     const current = room.ledger.currentWearing(room.seat.id)
     if (!current) throw new WearRefusal('NOT_DISGUISED', `${room.wearer.name} is not wearing a disguise.`, 409)
@@ -329,7 +338,7 @@ async function wearNew(room: WearRoom, input: PutOnInput, current: Wearing | nul
 
 /** Take the disguise off. */
 export function takeOffDisguise(input: TakeOffInput): Promise<WearResult> {
-  return underChatLock(input.chatId, async () => {
+  return underChatLock(input.chatId, 'take-off', async () => {
     const room = await loadRoom(input)
     const current = room.ledger.currentWearing(room.seat.id)
     if (!current) throw new WearRefusal('NOT_DISGUISED', `${room.wearer.name} is not wearing a disguise.`, 409)
@@ -400,7 +409,7 @@ export function takeOffDisguise(input: TakeOffInput): Promise<WearResult> {
  * stay in on it.
  */
 export function refreshDisguise(input: WearBase & { announce?: Exclude<DisguiseAnnouncement, 'arrival'> }): Promise<WearResult> {
-  return underChatLock(input.chatId, async () => {
+  return underChatLock(input.chatId, 'refresh', async () => {
     const room = await loadRoom(input)
     const current = room.ledger.currentWearing(room.seat.id)
     if (!current) throw new WearRefusal('NOT_DISGUISED', `${room.wearer.name} is not wearing a disguise.`, 409)
@@ -453,7 +462,7 @@ export function refreshDisguise(input: WearBase & { announce?: Exclude<DisguiseA
 
 /** Let more seats in on the open wearing; the Host whispers to each. */
 export function setDisguiseAudience(input: SetAudienceInput): Promise<WearResult> {
-  return underChatLock(input.chatId, async () => {
+  return underChatLock(input.chatId, 'audience', async () => {
     const room = await loadRoom(input)
     const current = room.ledger.currentWearing(room.seat.id)
     if (!current) throw new WearRefusal('NOT_DISGUISED', `${room.wearer.name} is not wearing a disguise.`, 409)
